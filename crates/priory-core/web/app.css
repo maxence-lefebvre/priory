@@ -919,6 +919,8 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .jkinds .kind.mono { font: 400 13px/1 var(--font-mono); }
 .jkinds .kind[aria-pressed="true"] { background: var(--emph); color: var(--on-emph); box-shadow: none; }
 .jentries { margin-top: 12px; border-top: 1px solid var(--line); }
+/* The page keeps a scrolled place itself, also where the browser does not, so the two never add up. */
+.scroll:has(> .jentries) { overflow-anchor: none; }
 .jentry { display: flex; flex-direction: column; gap: 6px; padding: 12px var(--gutter); border-bottom: 1px solid var(--line); }
 .jentry .l1 { display: flex; align-items: center; gap: 8px; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
 .jentry .tag.mono { font: 400 12px/16px var(--font-mono); border-color: var(--line); }

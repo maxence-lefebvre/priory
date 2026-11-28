@@ -140,13 +140,23 @@ function useArrivals(entries, scope) {
   // What arrived is derived as the entries change, as React keeps a value from the last render.
   const next = arrive(seen, ids, scope, atTop);
   if (next !== seen) setSeen(next);
+  const anchor = useRef(null);
   useLayoutEffect(() => {
     const box = list.current?.closest(".scroll");
     if (!box) return undefined;
-    // Rows put above a scrolled place move it down by their height, so the person's row stays.
-    const rows = list.current.children;
-    if (seen.above && box.scrollTop > 0 && rows[seen.above]) box.scrollTop += rows[seen.above].offsetTop - rows[0].offsetTop;
-    const scrolled = () => setAtTop(box.scrollTop <= 0);
+    // The first row the person sees, and where: what arrives above it, rows or the pill, leaves it there.
+    const mark = () => {
+      const top = box.getBoundingClientRect().top;
+      const row = [...list.current.children].find((each) => each.getBoundingClientRect().bottom > top);
+      anchor.current = row && box.scrollTop > 0 ? { id: row.dataset.id, top: row.getBoundingClientRect().top } : null;
+    };
+    const held = anchor.current && [...list.current.children].find((each) => each.dataset.id === anchor.current.id);
+    if (held && seen.above) box.scrollTop += held.getBoundingClientRect().top - anchor.current.top;
+    mark();
+    const scrolled = () => {
+      setAtTop(box.scrollTop <= 0);
+      mark();
+    };
     box.addEventListener("scroll", scrolled, { passive: true });
     return () => box.removeEventListener("scroll", scrolled);
   }, [seen]);
@@ -159,7 +169,7 @@ const Entry = memo(function Entry({ entry, fresh }) {
   const text = bodyText(entry.body);
   const long = text.split("\n").length > CLIP_LINES || text.length > CLIP_CHARS;
   return (
-    <li className={fresh ? "jentry fresh" : "jentry"}>
+    <li className={fresh ? "jentry fresh" : "jentry"} data-id={entry.id}>
       <p className="l1"><span className="tag mono">{entry.kind}</span><span className="meta">{entry.task_id ? <a className="mono" href={`/tasks/${entry.task_id}`}>{writer(entry)}</a> : writer(entry)}</span><span className="sp" /><Time iso={entry.written} /></p>
       <p className="jsum">{summary(entry.body)}</p>
       <pre className={long && !whole ? "jbody clip" : "jbody"}>{text}</pre>
