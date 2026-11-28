@@ -1467,22 +1467,26 @@ fn a_comment_trigger_filters_on_the_pull_request_s_author() {
 }
 
 #[test]
-fn a_comment_trigger_needs_a_factory_of_one_runner() {
-    let comments = "source = \"github\"\nrepo = \"owner/name\"\non = \"pull_request.comment\"\nfilter = { author = \"max\" }\nworkflow = \"implement\"\n";
-    let mut files = with("triggers/agent-label.toml", comments);
+fn comment_and_review_triggers_load_in_a_factory_of_several_runners() {
+    let trigger = |on: &str| {
+        format!(
+            "source = \"github\"\nrepo = \"owner/name\"\non = \"{on}\"\nfilter = {{ author = \"max\" }}\nworkflow = \"implement\"\n"
+        )
+    };
+    let (comment, thread, review) = (
+        trigger("pull_request.comment"),
+        trigger("pull_request_review_comment"),
+        trigger("pull_request_review.submitted"),
+    );
+    let mut files = with("triggers/agent-label.toml", &comment);
+    files.push(("triggers/thread.toml", &thread));
+    files.push(("triggers/review.toml", &review));
     // `valid()` already holds one runner.
     files.push(("runners/two.toml", RUNNER));
 
     let outcome = check(&factory("comment-runners", &files));
 
-    assert_eq!(outcome.code, 1);
-    assert!(
-        outcome.stderr.contains(
-            "triggers/agent-label.toml:3: a `pull_request.comment` trigger needs one runner; this factory has 2\n"
-        ),
-        "{}",
-        outcome.stderr
-    );
+    assert_eq!(outcome.code, 0, "{}", outcome.stderr);
 }
 
 #[test]
