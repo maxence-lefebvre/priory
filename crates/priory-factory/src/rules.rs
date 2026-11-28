@@ -2160,6 +2160,15 @@ fn check_github_tokens(factory: &Factory, problems: &mut Vec<Problem>) {
         };
         problems.push(problem(settings, settings.lines.field("intake"), message));
     }
+    if let Some(login) = &settings.value.intake.github_login
+        && !owner_name(&format!("{login}/x"))
+    {
+        problems.push(problem(
+            settings,
+            settings.lines.field("intake"),
+            format!("`[intake] github_login` is `{login}`: a GitHub login, such as `octocat`"),
+        ));
+    }
 }
 
 /// Whether `name` is an environment variable name: a letter or `_`, then letters, digits or `_`.

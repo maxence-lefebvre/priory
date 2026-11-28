@@ -1988,6 +1988,40 @@ fn a_comment_trigger_requests_a_task_for_a_comment_on_its_author_s_pull_request(
 }
 
 #[test]
+fn github_login_marks_an_agent_comment_own_when_gh_reads_as_another_login() {
+    let setup = Setup::baseline("github-login");
+    write(
+        &setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[intake]\ngithub_login = \"max\"\n",
+    );
+    pr_trigger(
+        &setup,
+        "my-prs",
+        "on = \"pull_request.comment\"\nfilter = { author = \"max\" }\n",
+    );
+    let mut mine = pull(43, false, json!([]), json!([]));
+    mine["author"] = json!({ "login": "max" });
+    mine["comments"] = json!({ "nodes": [agent_comment(705)] });
+    // A GitHub App installation token reads as its bot, not as the login the runners post as.
+    setup.answer(&[
+        ("user", json!({ "login": "priory-intake[bot]" })),
+        (OPEN_PULLS, open_pulls(&[mine])),
+    ]);
+
+    succeeded(&setup.intake());
+
+    let own = setup
+        .published()
+        .into_iter()
+        .find(|stored| stored.message.data["github_id"] == 705)
+        .unwrap();
+    assert_eq!(own.message.data["own"], true);
+    assert_eq!(own.message.data["agent"], true);
+    assert_eq!(own.message.data["triggers"], json!([]));
+    assert!(requests(&setup).is_empty());
+}
+
+#[test]
 fn a_bot_review_starts_a_task_only_when_the_commenter_filter_names_the_bot() {
     let setup = Setup::baseline("pr-bot-review");
     pr_trigger(

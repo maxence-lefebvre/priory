@@ -5535,7 +5535,7 @@ fn trigger_labels_and_runner_filters_pass_and_each_bad_one_names_its_line() {
 
 #[test]
 fn github_tokens_maps_github_owners_to_variable_names() {
-    let settings = "name = \"demo\"\n\n[intake]\ngithub_tokens = { acme = \"GH_TOKEN_ACME\", \"-bad\" = \"GH_TOKEN_BAD\", other = \"1-TOKEN\" }\n";
+    let settings = "name = \"demo\"\n\n[intake]\ngithub_tokens = { acme = \"GH_TOKEN_ACME\", \"-bad\" = \"GH_TOKEN_BAD\", other = \"1-TOKEN\" }\ngithub_login = \"max/x\"\n";
 
     let outcome = check(&factory(
         "github-tokens-refused",
@@ -5546,6 +5546,7 @@ fn github_tokens_maps_github_owners_to_variable_names() {
     for problem in [
         "`[intake] github_tokens` names `-bad`: a GitHub owner, such as `acme`\n",
         "`[intake] github_tokens.other` is `1-TOKEN`: an environment variable name, such as `GH_TOKEN_ACME`\n",
+        "`[intake] github_login` is `max/x`: a GitHub login, such as `octocat`\n",
     ] {
         assert!(outcome.stderr.contains(problem), "{}", outcome.stderr);
     }

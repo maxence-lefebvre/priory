@@ -1,3 +1,4 @@
+use priory_factory::factory::Factory;
 use priory_runtime::runtime::{command_timeout, output_within};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -13,14 +14,18 @@ static VIEWER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 /// `[intake] github_tokens`.
 static TOKENS: std::sync::OnceLock<BTreeMap<String, String>> = std::sync::OnceLock::new();
 
-/// Sets the variable that holds each owner's GitHub token, once per process.
-pub(super) fn tokens(variables: &BTreeMap<String, String>) {
-    let variables = variables.iter();
+/// Sets the variable that holds each owner's GitHub token, and the login the runners post as, once
+/// per process. A set login is the viewer, so `gh` is never asked: a GitHub App's would differ.
+pub(super) fn configure(factory: &Factory) {
+    let variables = factory.github_tokens().into_iter().flatten();
     let _ = TOKENS.set(
         variables
             .map(|(owner, variable)| (owner.to_ascii_lowercase(), variable.clone()))
             .collect(),
     );
+    if let Some(login) = factory.github_login() {
+        let _ = VIEWER.set(login.to_owned());
+    }
 }
 
 /// The owner of the repository a call reads: from a `repos/<owner>/<name>` path, or the `owner=`

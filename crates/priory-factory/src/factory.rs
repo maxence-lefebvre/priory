@@ -1168,6 +1168,9 @@ pub struct IntakeSettings {
     #[serde(default)]
     #[schemars(extend("additionalProperties" = { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }))]
     pub github_tokens: BTreeMap<String, String>,
+    /// The GitHub login the runners' `gh` posts as, which marks a comment or review `own`; the
+    /// login of the intake's own `gh` when unset. Set it when the intake reads as a GitHub App.
+    pub github_login: Option<String>,
 }
 
 /// `[cloud]`: the bounds of cloud runs, which take no room and whose cost Priory cannot read.
@@ -2985,6 +2988,12 @@ impl Factory {
         self.settings
             .as_ref()
             .map(|settings| &settings.value.intake.github_tokens)
+    }
+
+    /// The login the runners' `gh` posts as, from `[intake] github_login`.
+    pub fn github_login(&self) -> Option<&str> {
+        let settings = self.settings.as_ref()?;
+        settings.value.intake.github_login.as_deref()
     }
 
     /// How long a gated command waits on the runner named `host` before it gives up; none never does.

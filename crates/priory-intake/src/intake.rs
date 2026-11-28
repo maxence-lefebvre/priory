@@ -406,9 +406,7 @@ pub fn run(
             .collect()
     };
     let (triggers, schedules) = (from("github"), from("schedule"));
-    if let Some(tokens) = factory.github_tokens() {
-        gh::tokens(tokens);
-    }
+    gh::configure(factory);
     // Any trigger's task can open a pull request whose checks and reviews its waits need.
     let repos: BTreeSet<&str> = factory
         .triggers

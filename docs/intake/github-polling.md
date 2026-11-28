@@ -135,6 +135,10 @@ When the variable is unset or empty, or its file cannot be read or is empty, tha
 without running `gh`. The poll's error, and so the intake's health, names the variable or the
 path, never a token.
 
+A GitHub App token reads as the app's bot, not as the login the runners post as. So an intake that
+reads as an app must set `[intake] github_login` to that login. Otherwise an agent's comment is not
+marked `own` and starts a feedback task on itself.
+
 ## Where polling stops
 
 The intake keeps no state file. On start, it reads `factory.intake` back, newest first, to each

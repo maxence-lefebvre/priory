@@ -191,7 +191,9 @@ The intake reads GitHub through `gh api`. An installation token covers one resou
 `GH_TOKEN_ACME=@/etc/priory/gh/acme.token`. The intake reads that file at each call and passes the
 token to `gh` as `GH_TOKEN` for that owner's repositories only, whether a trigger or a runner's wait
 names them, so `gh` is never signed in there. A timer refreshes each file before its hourly token
-expires, without restarting the intake ([github-polling.md](../intake/github-polling.md#tokens)). Every GitHub
+expires, without restarting the intake ([github-polling.md](../intake/github-polling.md#tokens)).
+The app reads as its bot, so the diocese's `factory.toml` must set `[intake] github_login` to the
+login the runners post as, or agents' comments start feedback tasks on themselves. Every GitHub
 write stays on the runners: pushes, comments, pull requests and merges use each runner's own `gh`.
 The Slack shortcut is the diocese's one write to a source: a form and an ephemeral reply.
 
