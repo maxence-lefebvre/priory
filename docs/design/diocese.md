@@ -169,7 +169,8 @@ grant's token is the only credential it takes.
   from its next read of the log, within a second. While the gateway cannot read the log for over
   10 seconds, it answers `503` to every call, so a revocation it has not read never leaves a grant
   working. A grant message it cannot record is skipped with an audit line, so it never blocks the
-  messages after it.
+  messages after it. A revocation it cannot record is not skipped: the gateway stops reading there
+  and answers `503` until it records it.
 - A run grant lasts until its run ends or its step's `timeout`, whichever comes first. The runner
   publishes `priory.run.revoked` when the run ends.
 
@@ -215,10 +216,23 @@ Postgres role of its own:
 | The gateway | every message | `priory.run.called` only | `priory.gateway` |
 
 A row security policy on `priory_log_messages` checks the `type` field of each inserted message
-against the role's list, and one on `priory_log_cursors` checks the consumer. A restricted role skips
-the schema step a client runs on connect, since it may not create tables. Slice 2 builds both with
-the intake's role, and slice 5 adds the gateway's with `priory log gateway-role ROLE`. The view
+against the role's list, and one on `priory_log_cursors` checks the consumer. A restricted role may
+insert only the `output`, `id`, `published` and `message` columns: with `seq` it could insert a
+message at seq 2^63-1 and push every reader's cursor past all later messages. A restricted role
+skips the schema step a client runs on connect, since it may not create tables. Slice 2 builds both
+with the intake's role, and slice 5 adds the gateway's with `priory log gateway-role ROLE`. The view
 daemon's follows in its own change.
+
+Each restricted role holds a capped number of connections: the intake's 3, its one and two spare
+for a restart, and the gateway's 10, one per write worker, its read of the log and one spare. A
+connection the cap refuses is an error its caller retries, not an outage. Running the role's SQL
+again upgrades a role an older version made.
+
+A restricted role still takes the advisory lock that orders publishes, since it publishes. Postgres
+grants the advisory lock functions to every role, and no grant can limit one key. So a restricted
+role can take that lock and stall every publisher: `pg_advisory_xact_lock` until its transaction
+ends, and `pg_advisory_lock` until it unlocks or its session disconnects. The role's connection cap
+bounds how many sessions do it; a person ends one with `pg_terminate_backend`.
 
 ### What an attacker with the VM gets
 
@@ -231,7 +245,9 @@ Code execution in the gateway, through a bug in its HTTP handling, gets the gate
 user and its database role. It can then:
 
 - publish `priory.run.called` for any live grant, so call `ask`, `wait` or `result` for any running
-  cloud run, and end its step with any outcome that the step routes to;
+  cloud run, and end its step with any outcome that the step routes to. The runner still refuses a
+  key the gateway's schema does not list, such as `ask`'s `command`, and a `wait` on anything but
+  time or a pull request of the task's own repository;
 - read the log, so every task's events, asks and answers;
 - record grants of its own in its state file, which reach only the gateway.
 
@@ -256,11 +272,20 @@ against a person's key, would take approval power away from the log. They are a 
 - **Rate limits.** 10 refused requests a minute in all, since behind the TLS proxy every request
   comes from loopback. 60 calls a minute per grant. Both answer `429` with `Retry-After`. Request
   bodies up to 64 KB, and at most 128 calls waiting on a reply at once from slice 6, when a call
-  first waits on a runner.
+  first waits on a runner. A grant hands at most 6 new calls a minute to its runner, each with
+  arguments of at most 8 KiB that its tool's schema lists, so one token writes at most 48 KiB a
+  minute to the log. The gateway checks this before it publishes. It prunes its calls and replies
+  once their grant ends.
+- **Call scope.** The runner checks each call it is handed, whoever published it. It refuses a key
+  the gateway's schema does not list, so a cloud session never proposes a command a person might
+  approve with one click. The schema's `result` has no `batch` or `branches`, so a cloud session
+  never plans a batch or names the branches `open-pr` opens pull requests for. It serves a `wait` only on time, or on a pull request, its checks or its
+  review in the task's own repository, so a cloud session never takes over a Slack thread, a Linear
+  issue or another repository's pull request.
 - **Audit log.** Each refusal, each MCP call and each skipped grant message is one JSON line on the
   diocese, with the time, the grant, the tool, the status and the outcome, and from slice 6 one span
   in OpenObserve. Refusals past the limit write one line a minute in all. A call's arguments and
-  the token are never logged.
+  the token are never logged, and a tool or method name keeps at most 64 bytes.
 
 ## Failure modes
 

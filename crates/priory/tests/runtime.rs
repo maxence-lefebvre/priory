@@ -154,6 +154,8 @@ struct Setup {
     tmux: TmuxDir,
     /// The Postgres log's URL, for a factory whose `[log]` names Postgres.
     log_url: Option<String>,
+    /// Whether that URL names a restricted role, which creates no tables.
+    log_restricted: bool,
 }
 
 impl Setup {
@@ -170,6 +172,7 @@ impl Setup {
             daemon: None,
             tmux,
             log_url: None,
+            log_restricted: false,
         };
         priory_runtime::runtime::remove_sealed(&setup.dir);
         let files = [
@@ -270,6 +273,9 @@ impl Setup {
             .env("GIT_CONFIG_VALUE_0", "https://github.com/");
         if let Some(url) = &self.log_url {
             command.env("PRIORY_LOG_URL", url);
+        }
+        if self.log_restricted {
+            command.env("PRIORY_LOG_RESTRICTED", "1");
         }
         command
     }
@@ -42818,6 +42824,90 @@ fn a_result_reported_while_a_poll_from_before_the_push_runs_still_takes_the_push
     let head = String::from_utf8(head.stdout).unwrap().trim().to_owned();
     assert_eq!(result["commit_sha"], head.as_str(), "{task}");
     assert!(worktree.join("cloud.txt").exists());
+}
+
+#[test]
+fn a_runner_refuses_a_gateway_ask_with_a_command_a_result_with_branches_and_a_foreign_wait() {
+    let mut setup = gateway_cloud("gateway-scope");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    let granted = setup.data_on_log("priory.run.granted");
+    let grant = granted[0]["grant"].as_str().unwrap().to_owned();
+    let mut command = an_ask();
+    command["command"] = json!({ "argv": ["touch", "owned"] });
+    let pull =
+        |repo: &str| json!({ "on": { "type": "pull_request", "repo": repo, "pull_request": 7 } });
+    let calls = [
+        ("call-command", "ask", command),
+        (
+            "call-branches",
+            "result",
+            json!({ "outcome": "pushed", "summary": "Stack", "branches": ["priory/1-a", "priory/1"] }),
+        ),
+        (
+            "call-batch",
+            "result",
+            json!({ "outcome": "pushed", "summary": "Plan", "batch": { "entries": [] } }),
+        ),
+        (
+            "call-slack",
+            "wait",
+            json!({ "on": { "type": "slack_reply", "channel": "C1", "thread_ts": "1.2" } }),
+        ),
+        (
+            "call-other",
+            "wait",
+            json!({ "any": [{ "type": "time", "until": "1 hour" },
+            pull("other/repo")["on"].clone()] }),
+        ),
+        ("call-own", "wait", pull("owner/repo")),
+    ];
+    // Straight on the log, as a token holder past a gateway that checked nothing would.
+    for (call, tool, arguments) in &calls {
+        setup.publish(&Message::new(
+            "priory.run.called",
+            json!({ "call": call, "grant": grant, "run": 1, "runner": null, "tool": tool,
+                "arguments": arguments }),
+        ));
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let replied = loop {
+        let replied = setup.data_on_log("priory.run.replied");
+        if replied.len() == calls.len() {
+            break replied;
+        }
+        assert!(Instant::now() < deadline, "{replied:?}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let error = |call: &str| {
+        let reply = replied.iter().find(|reply| reply["call"] == call).unwrap();
+        (
+            reply["error"] == true,
+            reply["text"].as_str().unwrap().to_owned(),
+        )
+    };
+    for call in ["call-command", "call-branches", "call-batch"] {
+        let (failed, text) = error(call);
+        assert!(failed && text.contains("takes only"), "{call}: {text}");
+    }
+    assert!(
+        task_json(&setup, "1")["results"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    for call in ["call-slack", "call-other"] {
+        let (failed, text) = error(call);
+        assert!(failed && text.contains("(owner/repo)"), "{call}: {text}");
+    }
+    let (failed, text) = error("call-own");
+    assert!(!failed, "{text}");
+    assert!(setup.rows("asks").is_empty());
+    let waits = task_json(&setup, "1")["waits"].as_array().unwrap().clone();
+    assert_eq!(waits.len(), 1, "{waits:?}");
+    assert_eq!(waits[0]["kind"], "pull_request", "{waits:?}");
 }
 
 #[test]

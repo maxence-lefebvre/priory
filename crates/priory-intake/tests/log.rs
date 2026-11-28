@@ -750,6 +750,83 @@ fn postgres_intake_role_publishes_only_the_intakes_types_and_moves_only_its_curs
 
 #[cfg(feature = "postgres")]
 #[test]
+fn postgres_restricted_role_upgrades_to_never_pick_a_seq_and_cap_its_connections() {
+    let Some(store) = Postgres::new("role_seq") else {
+        return;
+    };
+    let _runner = declared(&store);
+    let (role, as_role) = store.intake_role("seq");
+    let mut admin = ::postgres::Client::connect(&store.url(&store.url), ::postgres::NoTls).unwrap();
+    // A role made by an older version could insert into every column.
+    admin
+        .batch_execute(&format!(
+            "GRANT INSERT ON priory_log_messages TO {0}; ALTER ROLE {0} CONNECTION LIMIT -1",
+            role.name
+        ))
+        .unwrap();
+    admin
+        .batch_execute(&log::sql::intake_role(&role.name).unwrap())
+        .unwrap();
+
+    let mut intake = ::postgres::Client::connect(&as_role, ::postgres::NoTls).unwrap();
+    let message = r#"{"type":"github.issues.labeled","data":{}}"#;
+    let error = intake
+        .execute(
+            "INSERT INTO priory_log_messages (seq, output, id, published, message)
+             VALUES (9223372036854775807, $1, 'far', now(), $2)",
+            &[&OUTPUT, &message],
+        )
+        .unwrap_err();
+    assert!(
+        format!("{error:?}").contains("permission denied"),
+        "{error:?}"
+    );
+    intake
+        .execute(
+            "INSERT INTO priory_log_messages (output, id, published, message)
+             VALUES ($1, 'near', now(), $2)",
+            &[&OUTPUT, &message],
+        )
+        .unwrap();
+    let limit: i32 = admin
+        .query_one(
+            "SELECT rolconnlimit FROM pg_roles WHERE rolname = $1",
+            &[&role.name],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(limit, log::sql::INTAKE_CONNECTIONS as i32);
+}
+
+#[cfg(feature = "postgres")]
+#[test]
+fn postgres_a_connection_past_the_roles_limit_fails_the_open_instead_of_counting_as_an_outage() {
+    use priory_intake::log::postgres::Postgres as Log;
+    let Some(store) = Postgres::new("role_full") else {
+        return;
+    };
+    let _runner = declared(&store);
+    let (role, as_role) = store.intake_role("full");
+    let mut admin = ::postgres::Client::connect(&store.url(&store.url), ::postgres::NoTls).unwrap();
+    admin
+        .batch_execute(&format!("ALTER ROLE {} CONNECTION LIMIT 1", role.name))
+        .unwrap();
+    let held = ::postgres::Client::connect(&as_role, ::postgres::NoTls).unwrap();
+
+    let error = Log::connect(&as_role, TIMEOUT, true).err().unwrap();
+    assert!(!log::unreachable(&*error), "{error}");
+    assert!(format!("{error:?}").contains("53300"), "{error:?}");
+    drop(held);
+    // The server frees the slot once it sees the disconnect.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while Log::connect(&as_role, TIMEOUT, true).is_err() {
+        assert!(std::time::Instant::now() < deadline, "the slot never freed");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+#[cfg(feature = "postgres")]
+#[test]
 fn postgres_readers_skip_rows_a_restricted_role_wrote_that_do_not_parse() {
     let Some(store) = Postgres::new("poison") else {
         return;

@@ -233,19 +233,63 @@ pub fn serve_outside(session: Option<&str>) -> Result<(), String> {
     })
 }
 
-/// The schemas of the run tools a cloud session reaches through the diocese's gateway.
+/// The schemas of the run tools a cloud session reaches through the diocese's gateway. Its `ask`
+/// takes no `command`, and its `result` no `batch` or `branches`: a cloud session never proposes a
+/// command, plans a batch or names the branches `open-pr` opens.
 pub fn gateway_tools() -> Value {
     let tools = tools();
     let served = ["ask", "wait", "result"];
-    Value::Array(
-        tools
-            .as_array()
-            .expect("the run's tools are a list")
-            .iter()
-            .filter(|tool| served.iter().any(|name| tool["name"] == *name))
-            .cloned()
-            .collect(),
-    )
+    let mut served: Vec<Value> = tools
+        .as_array()
+        .expect("the run's tools are a list")
+        .iter()
+        .filter(|tool| served.iter().any(|name| tool["name"] == *name))
+        .cloned()
+        .collect();
+    for tool in &mut served {
+        if let Some(properties) = tool["inputSchema"]["properties"].as_object_mut() {
+            for key in ["command", "batch", "branches"] {
+                properties.remove(key);
+            }
+        }
+    }
+    Value::Array(served)
+}
+
+/// Why a gateway call of `tool` with `arguments` is refused: an unserved tool, arguments that are
+/// no object, or a key its gateway schema does not list. None when its keys are all listed.
+pub fn gateway_refusal(tool: &str, arguments: &Value) -> Option<String> {
+    let tools = gateway_tools();
+    let Some(schema) = tools
+        .as_array()
+        .and_then(|tools| tools.iter().find(|schema| schema["name"] == tool))
+    else {
+        return Some(format!(
+            "the gateway serves ask, wait and result, not {tool}"
+        ));
+    };
+    let properties = &schema["inputSchema"]["properties"];
+    let Some(arguments) = arguments.as_object() else {
+        return Some(format!("{tool}'s arguments must be an object"));
+    };
+    let listed = properties
+        .as_object()
+        .expect("a tool's properties are an object");
+    if arguments.keys().any(|key| !listed.contains_key(key)) {
+        let keys: Vec<&str> = listed.keys().map(String::as_str).collect();
+        return Some(format!(
+            "the gateway's {tool} takes only {}",
+            keys.join(", ")
+        ));
+    }
+    let missing: Vec<&str> = schema["inputSchema"]["required"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|key| !arguments.contains_key(*key))
+        .collect();
+    (!missing.is_empty()).then(|| format!("{tool} needs {}", missing.join(", ")))
 }
 
 /// The schemas of `priory mcp --outside`'s tools.

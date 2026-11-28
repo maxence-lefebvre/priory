@@ -123,15 +123,16 @@ fn view(factory: &Factory, diocese: bool) -> Result<(), Error> {
     runners::name(&db, Some(&viewer), true)?;
     let consumer = runners::view_consumer(&viewer);
     let listening = runtime::listen(&runtime::home(), lock)?;
-    let server = match factory.serve() {
-        Some(config) => Some(crate::serve::start(factory, config.listen)?),
-        None => None,
-    };
+    // The key exists before the view serves, so its first `/api/push/key` finds it.
     let home = runtime::home();
     let keys = push::keys(&home);
     if let Err(error) = &keys {
         eprintln!("priory daemon: notifications are off: {error}");
     }
+    let server = match factory.serve() {
+        Some(config) => Some(crate::serve::start(factory, config.listen)?),
+        None => None,
+    };
     let serving = server.is_some();
     let mut pushing = push::Sending::default();
     let mut live = Live::new(factory, watch, trace.revision.clone(), server);

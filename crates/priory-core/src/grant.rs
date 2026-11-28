@@ -134,11 +134,17 @@ pub(crate) fn apply(
         .collect::<rusqlite::Result<_>>()?;
     for (id, tool, arguments, run, session) in pending {
         let arguments: Value = serde_json::from_str(&arguments).unwrap_or(Value::Null);
+        // The runner judges each call itself: a call on the log need not have passed a gateway.
+        let refused = match priory_runtime::mcp::gateway_refusal(&tool, &arguments) {
+            None if tool == "wait" => foreign(db, trace, run, &arguments)?,
+            refused => refused,
+        };
         // shortcut: the tool and its reply commit apart, so a crash between them applies the call
         // again; move the reply into the tool's transaction if that ever shows.
-        let reply = match tool.as_str() {
-            "result" => report(db, trace, run, &arguments)?,
-            "ask" | "wait" => {
+        let reply = match (tool.as_str(), refused) {
+            (_, Some(why)) => Err(why),
+            ("result", None) => report(db, trace, run, &arguments)?,
+            (_, None) => {
                 let call = crate::tools::Call {
                     tool: tool.clone(),
                     session,
@@ -156,15 +162,46 @@ pub(crate) fn apply(
                 }
                 reply
             }
-            _ => Err(format!(
-                "the gateway serves ask, wait and result, not {tool}"
-            )),
         };
         let tx = db.transaction()?;
         answer(&tx, &id, reply)?;
         tx.commit()?;
     }
     Ok(())
+}
+
+/// Why a gateway `wait` reaches beyond its task: only `time` waits and pull request waits on the
+/// task's own repository are served, so a cloud session never takes another resource's events.
+fn foreign(
+    db: &Connection,
+    trace: &Trace,
+    run: i64,
+    arguments: &Value,
+) -> Result<Option<String>, Error> {
+    let (trigger, repo): (String, Option<String>) = db.query_row(
+        "SELECT tasks.trigger, tasks.repo FROM runs JOIN tasks ON tasks.id = runs.task
+         WHERE runs.id = ?1",
+        [run],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let repo = crate::daemon::repo_of(trace.factory, &trigger, repo.as_deref());
+    let mut conditions = arguments["any"].as_array().cloned().unwrap_or_default();
+    conditions.push(arguments["on"].clone());
+    let own = |on: &Value| match on["type"].as_str() {
+        Some("time") => true,
+        Some("pull_request" | "checks" | "review") => on["repo"]
+            .as_str()
+            .zip(repo)
+            .is_some_and(|(asked, own)| asked.eq_ignore_ascii_case(own)),
+        _ => false,
+    };
+    if conditions.iter().filter(|on| !on.is_null()).all(own) {
+        return Ok(None);
+    }
+    let repo = repo.unwrap_or("none: this task names no repository");
+    Ok(Some(format!(
+        "the gateway's wait takes time waits, and pull_request, checks or review waits on this task's repository ({repo}), nothing else"
+    )))
 }
 
 /// Keeps the result a session reported, which ends its step once Priory looked for its push.
