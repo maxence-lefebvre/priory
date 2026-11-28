@@ -281,6 +281,98 @@ fn a_journal_write_over_a_limit_fails_a_task_without_a_trigger_has_none_and_the_
 }
 
 #[test]
+fn a_person_appends_and_puts_from_their_shell_within_the_limits_and_a_runs_shell_cannot() {
+    let mut setup = Setup::new("journal-person");
+    setup.start();
+    let write = |args: &[&str], stdin: &str, session: Option<&str>| {
+        let mut command = setup.command(env!("CARGO_BIN_EXE_priory"));
+        command
+            .env("PRIORY_FACTORY", setup.dir.join("factory"))
+            .env("USER", "a-person")
+            .arg("journal")
+            .args(args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        if let Some(session) = session {
+            command.env("PRIORY_SESSION", session);
+        }
+        let mut child = command.spawn().unwrap();
+        std::io::Write::write_all(&mut child.stdin.take().unwrap(), stdin.as_bytes()).unwrap();
+        child.wait_with_output().unwrap()
+    };
+    let refused = |exit: &Exit, code: i32, why: &str| {
+        assert!(
+            exit.status.code() == Some(code) && String::from_utf8_lossy(&exit.stderr).contains(why),
+            "{exit:?}"
+        );
+    };
+
+    let appended = write(
+        &[
+            "append",
+            "--trigger",
+            "agent-label",
+            "--kind",
+            "upgrade",
+            r#"{"dep":"serde"}"#,
+        ],
+        "",
+        None,
+    );
+    assert!(appended.status.success(), "{appended:?}");
+    let put = write(
+        &["put", "notes", "--trigger", "agent-label"],
+        "# Upgraded by hand\n",
+        None,
+    );
+    assert!(put.status.success(), "{put:?}");
+
+    let big = format!("\"{}\"", "x".repeat(17 * 1024));
+    let over = write(
+        &["append", "--trigger", "agent-label", "--kind", "run", &big],
+        "",
+        None,
+    );
+    refused(&over, 1, "an entry holds at most 16 KB");
+    let secret = format!("token ghp_{}", "a".repeat(36));
+    let credential = write(&["put", "token", "--trigger", "agent-label"], &secret, None);
+    refused(&credential, 1, "looks like it holds a credential");
+    let in_run = write(
+        &["append", "--trigger", "agent-label", "--kind", "run", "1"],
+        "",
+        Some(""),
+    );
+    refused(&in_run, 2, "only a person runs it");
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let get = loop {
+        let get = setup.priory(&["journal", "get", "notes", "--trigger", "agent-label"]);
+        if get.status.success() {
+            break get;
+        }
+        assert!(Instant::now() < deadline, "the document never applied");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(String::from_utf8_lossy(&get.stdout), "# Upgraded by hand\n");
+    let read = setup.priory(&["journal", "read", "--trigger", "agent-label", "--json"]);
+    let read: serde_json::Value = serde_json::from_slice(&read.stdout).unwrap();
+    assert_eq!(
+        bodies(&read),
+        [json!({ "dep": "serde" })],
+        "only the person's entry"
+    );
+    assert_eq!(read["entries"][0]["kind"], "upgrade");
+    let documents = setup.priory(&["journal", "get", "--trigger", "agent-label", "--json"]);
+    let documents: serde_json::Value = serde_json::from_slice(&documents.stdout).unwrap();
+    assert_eq!(
+        documents["documents"].as_array().unwrap().len(),
+        1,
+        "no token document"
+    );
+}
+
+#[test]
 fn an_import_appends_a_files_lines_in_order_and_a_second_one_needs_again() {
     let mut setup = Setup::new("journal-import");
     setup.start();
