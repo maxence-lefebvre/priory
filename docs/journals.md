@@ -182,7 +182,9 @@ runner has read them. It refuses to run until every runner's daemon has read the
 create its role once with `priory log compact-role priory_compact`, give it a password, and run the
 command with that role's URL in `PRIORY_LOG_URL` and `PRIORY_LOG_RESTRICTED=1`. A message stays
 while deleting it would change the journal clock, which happens when the next journal write came more
-than a day later. So a factory whose journal writes come daily or more often compacts the most.
+than a day later. So a factory whose journal writes come daily or more often compacts the most. compact deletes
+candidates in log order up to the first one it must keep, so one such message holds back every
+later one: the `kept` line of `--dry-run` counts them.
 
 The [`morning-digest`](../examples/morning-digest/README.md) starter shows a step whose agent reads
 and appends its journal.

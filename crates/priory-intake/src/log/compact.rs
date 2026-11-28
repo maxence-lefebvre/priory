@@ -22,15 +22,14 @@ pub struct HerdrBus(pub PathBuf);
 impl Compact for HerdrBus {
     fn cursors(&self, output: &str) -> Result<Vec<(String, Seq)>> {
         let bus = Bus::open(&self.0)?;
-        // This machine's consumers go by their bare name, as they read; another's keeps its id.
-        let here = format!("@{}", bus.id());
+        // herdr-bus names a consumer `name@bus-id`; a file copied from another machine keeps its id.
         Ok(bus
             .connections()?
             .into_iter()
             .filter(|connection| connection.output == output || connection.output == herdr_bus::TAP)
             .map(|connection| {
-                let name = connection.consumer.strip_suffix(&here).map(str::to_owned);
-                (name.unwrap_or(connection.consumer), connection.cursor)
+                let name = connection.consumer.split('@').next().unwrap_or_default();
+                (name.to_owned(), connection.cursor)
             })
             .collect())
     }

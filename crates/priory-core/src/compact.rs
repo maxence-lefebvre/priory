@@ -107,9 +107,16 @@ fn decide(factory: &Factory, log: &[Stored], bound: Option<Seq>) -> Result<Plan,
     let full = replay(factory, log, &HashSet::new())?;
     let want = tables(&full).map_err(sql)?;
     let dropped = dropped(&full).map_err(sql)?;
+    let moved = moved(log);
     let candidates: Vec<&Stored> = log
         .iter()
-        .filter(|stored| stored.seq <= bound && dropped.contains(&stored.message.id.to_string()))
+        .filter(|stored| {
+            stored.seq <= bound
+                && dropped.contains(&stored.message.id.to_string())
+                && stored.message.data["trigger"]
+                    .as_str()
+                    .is_none_or(|trigger| !moved.contains(trigger))
+        })
         .collect();
     if candidates.is_empty() {
         return Ok(Plan {
@@ -155,6 +162,37 @@ fn decide(factory: &Factory, log: &[Stored], bound: Option<Seq>) -> Result<Plan,
         doomed,
         kept: candidates.len() - count,
     })
+}
+
+/// The triggers that requested a task whose Linear issue moved to another team on `log`. Each
+/// runner renames such a key only on the requests it did not accept, so runners may disagree on
+/// which of these triggers' writes apply, and a replay as one runner cannot speak for the others.
+fn moved(log: &[Stored]) -> HashSet<String> {
+    let keys: Vec<String> = log
+        .iter()
+        .filter(|stored| {
+            stored.message.kind == "linear.issue.updated"
+                && stored.message.data["changed"]
+                    .as_array()
+                    .is_some_and(|changed| changed.iter().any(|field| field == "identifier"))
+        })
+        .filter_map(|stored| stored.message.data["previous_issue"].as_str())
+        .map(|previous| format!("linear:{previous}"))
+        .collect();
+    log.iter()
+        .filter(|stored| stored.message.kind == "factory.task.requested")
+        .filter(|stored| {
+            stored.message.data["key"].as_str().is_some_and(|key| {
+                keys.iter().any(|moved| {
+                    key == moved
+                        || key
+                            .strip_prefix(moved.as_str())
+                            .is_some_and(|rest| rest.starts_with('.'))
+                })
+            })
+        })
+        .filter_map(|stored| stored.message.data["trigger"].as_str().map(str::to_owned))
+        .collect()
 }
 
 /// A state in memory that read `log`, but for the messages at `skip`, through the routing a
@@ -424,9 +462,10 @@ mod tests {
     }
 
     #[test]
-    fn compact_never_deletes_a_write_under_a_key_a_linear_team_move_renamed() {
+    fn compact_leaves_every_write_of_a_trigger_whose_task_moved_linear_team() {
         let factory = factory();
-        let mut messages = vec![request("linear:ENG-7", "daily")];
+        let other = "github:owner/repo#2";
+        let mut messages = vec![request("linear:ENG-7", "daily"), request(other, "weekly")];
         let mut moved = Message::new(
             "linear.issue.updated",
             json!({ "issue": "OPS-3", "linear_id": "l-1", "team": "OPS", "state": "Todo",
@@ -445,11 +484,17 @@ mod tests {
             entry.data["task"] = json!(key);
             messages.push(entry);
         }
+        for hour in [4, 5] {
+            let mut entry = write(JOURNAL_APPENDED, "run", json!(hour), json!(1), hour);
+            entry.data["trigger"] = json!("weekly");
+            entry.data["task"] = json!(other);
+            messages.push(entry);
+        }
         let log = logged(messages);
-        let plan = decide(&factory, &log, Some(Seq(5))).unwrap();
-        // Whatever the replay made of the write under the new key, only the entry that applied and
-        // that keep 1 dropped since may go.
-        assert!(seqs(&plan).iter().all(|seq| *seq == 4), "{plan:?}");
+        let plan = decide(&factory, &log, Some(Seq(8))).unwrap();
+        // daily's entry at seq 5 is one keep 1 dropped, and stays: runners may disagree on daily.
+        assert_eq!(seqs(&plan), [7], "only weekly's dropped entry goes");
+        assert!(plan.doomed.iter().all(|doomed| doomed.trigger == "weekly"));
     }
 
     #[test]

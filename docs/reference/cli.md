@@ -74,8 +74,11 @@ does and the page that describes it.
   log through the daemon's routing with and without them, and deletes only those whose removal
   leaves the same journal tables, carried keeps and journal clock, so a runner that reads the log
   from the start folds the same journals. It refuses to run while a runner of the factory has no
-  cursor on the log yet. It prints the messages and bytes per trigger and type, and how many it
-  kept because removing them would change the journal clock. Each backend deletes in one
+  cursor on the log yet, and deletes nothing of a trigger whose task's Linear issue moved team. It
+  deletes the longest run of candidates, in log order, that passes the check, so one early
+  message whose removal would move the journal clock keeps every later candidate too. It prints the
+  messages and bytes per trigger and type, and how many it kept because removing them would change
+  the journal clock: a large `kept` count in a `--dry-run` shows that case. Each backend deletes in one
   transaction. `--dry-run` prints the same and deletes nothing. A run's shell cannot run it. See
   [journals.md](../journals.md#7-compact-the-log).
 - `priory gateway grant [DIR] --for DURATION`: makes a run grant that lasts `DURATION`, such as

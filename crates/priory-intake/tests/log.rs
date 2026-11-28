@@ -910,6 +910,26 @@ fn herdr_compact_counts_a_tap_as_a_reader() {
     assert_eq!(file.delete_journal(OUTPUT, &seqs).unwrap(), 0);
 }
 
+#[test]
+fn herdr_compact_names_a_consumer_without_its_bus_id_even_from_another_bus() {
+    let store = Herdr::new("compact-names");
+    let path = store.0.join("bus.db");
+    let log = declared(&store);
+    let seqs = compactable(&*log);
+    drop(log);
+    let sql = rusqlite::Connection::open(&path).unwrap();
+    sql.execute(
+        "INSERT INTO connections (consumer, output, cursor, created)
+         VALUES ('priory.b@00000000-0000-0000-0000-000000000000', ?1, ?2, '2026-11-28T00:00:00Z')",
+        rusqlite::params![OUTPUT, seqs[1].0],
+    )
+    .unwrap();
+    let mut cursors = log::compact::HerdrBus(path).cursors(OUTPUT).unwrap();
+    cursors.sort();
+    let names: Vec<&str> = cursors.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["fast", "priory.b", "slow"]);
+}
+
 #[cfg(feature = "postgres")]
 #[test]
 fn postgres_compact_deletes_only_listed_journal_messages_below_every_cursor() {

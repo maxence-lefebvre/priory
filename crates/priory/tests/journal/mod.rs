@@ -526,6 +526,8 @@ fn same_journals(a: &Setup, b: &Setup) -> Vec<String> {
 fn a_new_runner_replays_a_compacted_log_into_the_journals_of_runs_a_prune_and_a_team_move() {
     let mut a = runner("compact", "a", None);
     let mut b = runner("compact", "b", Some(&a));
+    nightly(&a);
+    nightly(&b);
     let exe = Path::new(env!("CARGO_BIN_EXE_priory"));
     a.calls(&[ask(), ask()]);
     a.publish(&requested(1));
@@ -557,8 +559,11 @@ fn a_new_runner_replays_a_compacted_log_into_the_journals_of_runs_a_prune_and_a_
     let pruned = a.priory(&["journal", "prune", factory, "--trigger", "agent-label"]);
     assert!(pruned.status.success(), "{pruned:?}");
     write(&a, 0, "journal_append", json!({ "kind": "run", "body": 4 }));
-    // A task whose Linear issue moves to another team, whose run then writes.
-    a.publish(&linear_requested("ENG-7", "source"));
+    // A task of another trigger whose Linear issue moves to another team, whose run then writes.
+    // compact leaves that trigger's journal whole and still compacts agent-label's.
+    let mut moving = linear_requested("ENG-7", "source");
+    moving.data["trigger"] = json!("nightly");
+    a.publish(&moving);
     a.asleep(1);
     a.publish(&team_moved("ENG-7", "OPS-3"));
     let _ = a.tool(

@@ -261,7 +261,9 @@ Two choices of slice 1 and one gap:
 - **A Linear team move breaks a task's journal.** When an issue moves to another team, each runner
   renames the key in its tasks, and in the inbox only on requests no runner accepted. A run of the
   renamed task then finds no request of its new key on the log, and its writes fail. A follow-up
-  should match the key the request carried, followed through the log's rename events. Slice 1 screens a write for credentials, not
+  should match the key the request carried, followed through the log's rename events. Until then,
+  `priory log compact` deletes no journal message of a trigger whose task's issue moved team on the
+  log, since runners may disagree on which of its writes apply. Slice 1 screens a write for credentials, not
 yet for the factory's private terms, and its CLI reaches a journal through `PRIORY_SESSION` only, not
 through a `run` action's `PRIORY_TASK`.
 
