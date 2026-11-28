@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-const VERSION: i64 = 133;
+const VERSION: i64 = 134;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2383,6 +2383,17 @@ CREATE TABLE IF NOT EXISTS journal_keeps (
 PRAGMA user_version = 133;
 ";
 
+// The newest watch posting of each other runner: a pull request one of them watches is its own.
+const SCHEMA_134: &str = "
+CREATE TABLE IF NOT EXISTS postings (
+  runner   TEXT NOT NULL,
+  resource TEXT NOT NULL,
+  time     TEXT NOT NULL,
+  PRIMARY KEY (runner, resource)
+);
+PRAGMA user_version = 134;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2401,7 +2412,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_106, SCHEMA_107, SCHEMA_108, SCHEMA_109, SCHEMA_110, SCHEMA_111, SCHEMA_112, SCHEMA_113,
     SCHEMA_114, SCHEMA_115, SCHEMA_116, SCHEMA_117, SCHEMA_118, SCHEMA_119, SCHEMA_120, SCHEMA_121,
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
-    SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133,
+    SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134,
 ];
 
 /// A task's band rank, null for a band the factory no longer has.
@@ -2835,8 +2846,9 @@ pub(crate) fn handle_in(
     trace: &crate::trace::Trace,
     counter: Option<&crate::embed::Counter>,
 ) -> Result<Vec<String>, Box<dyn std::error::Error>> {
-    // A runner's watches are for the intake: the inbox would only fill with them.
+    // A runner's watches would only fill the inbox: keep the other runners' newest instead.
     if message.kind == priory_intake::intake::WATCH_POSTED {
+        crate::runners::posted(tx, message, trace)?;
         return Ok(Vec::new());
     }
     let seen = tx
@@ -3739,6 +3751,12 @@ fn joined(
         )
         .optional()?;
     Ok(reached.into_iter().chain(owners(tx, resources)?).collect())
+}
+
+/// Whether a comment's task request `message` joins a task here: the one its comment reached, or
+/// an active one that owns its pull request.
+pub(crate) fn joins(tx: &Transaction, message: &Message) -> rusqlite::Result<bool> {
+    Ok(!joined(tx, message, &route::resources(message))?.is_empty())
 }
 
 /// Whether the newest task keyed `key` failed or was dropped.

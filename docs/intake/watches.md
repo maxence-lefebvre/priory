@@ -28,6 +28,10 @@ posting. What it watches depends on the state file that `PRIORY_DB` names:
 The state file is fresher than its runner's posting, which follows up to 30 seconds later. So a
 single-machine factory with a SQLite log works as before.
 
+In a factory of several runners, each daemon also keeps the other runners' newest postings. With
+them, a comment's task request goes to the task that owns its pull request on another runner (see
+[runners.md](../daemon/runners.md#comments-on-pull-requests)).
+
 - A runner that ends a task posts a list without it, so the intake stops watching it on its next
   poll after that posting.
 - A runner's list expires 7 days after its last posting. A running daemon posts daily, so only a

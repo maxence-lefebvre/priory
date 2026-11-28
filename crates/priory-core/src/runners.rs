@@ -82,10 +82,11 @@ pub(crate) fn view(
     viewer: &str,
     trace: &Trace,
 ) -> Result<(), Error> {
-    if message.kind == intake::WATCH_POSTED {
-        return Ok(());
-    }
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if message.kind == intake::WATCH_POSTED {
+        posted(&tx, message, trace)?;
+        return Ok(tx.commit()?);
+    }
     let seen = tx
         .query_row(
             "SELECT 1 FROM inbox WHERE id = ?1",
@@ -590,6 +591,17 @@ fn requested(
             Ok(None)
         }
         Some(owner) if owner.hold != Hold::Ended => Ok(Some("elsewhere")),
+        // A comment on a pull request a task owns goes to that task, on whichever runner holds it.
+        _ if crate::route::feedback(message, trace.factory)
+            && crate::state::joins(tx, message)? =>
+        {
+            Ok(None)
+        }
+        _ if crate::route::feedback(message, trace.factory)
+            && watched_elsewhere(tx, message, &key)? =>
+        {
+            Ok(Some("elsewhere"))
+        }
         _ => {
             let now = intake::now().unwrap_or_else(|_| Timestamp::now());
             let Some(me) = trace
@@ -603,6 +615,48 @@ fn requested(
             Ok(Some("claiming"))
         }
     }
+}
+
+/// Keeps the newest watch posting of another runner of the factory, which names the pull requests
+/// and branches its tasks own. A view-only machine keeps every runner's.
+pub(crate) fn posted(tx: &Transaction, message: &Message, trace: &Trace) -> rusqlite::Result<()> {
+    let Some(runner) = message.data["runner"].as_str().filter(|runner| {
+        trace.factory.runners.len() > 1
+            && trace.runner.as_deref() != Some(*runner)
+            && trace.factory.runners.contains_key(*runner)
+    }) else {
+        return Ok(());
+    };
+    tx.execute("DELETE FROM postings WHERE runner = ?1", [runner])?;
+    let resources = message.data["watches"].as_array().into_iter().flatten();
+    for resource in resources.filter_map(|watch| watch["resource"].as_str()) {
+        tx.execute(
+            "INSERT OR IGNORE INTO postings (runner, resource, time) VALUES (?1, ?2, ?3)",
+            params![runner, resource, message.time.to_string()],
+        )?;
+    }
+    Ok(())
+}
+
+/// Whether another runner's posting, at most a week old at the comment request `message`, watches
+/// its pull request `key` or the pull request's head branch, which a task's branch posting names
+/// from its first run on.
+fn watched_elsewhere(tx: &Transaction, message: &Message, key: &str) -> rusqlite::Result<bool> {
+    let branch: Option<String> = tx
+        .query_row(
+            "SELECT 'github:' || json_extract(data, '$.repo') || '@' || json_extract(data, '$.head_branch')
+             FROM inbox WHERE id = ?1",
+            [message.data["source"].as_str()],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten();
+    tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM postings WHERE julianday(?3) - julianday(time) <= 7
+           AND (resource = ?1 OR resource = ?2 OR ?2 GLOB resource || '-?*'))",
+        params![key, branch, message.time.to_string()],
+        |row| row.get(0),
+    )
 }
 
 /// Publishes this runner's claim of `key` for its request `request`.
@@ -2606,6 +2660,166 @@ mod tests {
         b.beat(30);
         b.alive("b", 30);
         assert_eq!(b.taken(), 2);
+    }
+
+    /// Runners `a` and `b`, each with its state file, reading one log in order. The factory has a
+    /// comment trigger, `feedback`.
+    struct Pair {
+        dbs: [Connection; 2],
+        factory: Factory,
+        dir: std::path::PathBuf,
+    }
+
+    const RUNNERS: [&str; 2] = ["a", "b"];
+
+    impl Pair {
+        fn new() -> Pair {
+            let dir = std::env::temp_dir().join(format!("priory-feedback-{}", Uuid::new_v4()));
+            for (path, text) in [
+                ("factory.toml", "name = \"feedback\"\n"),
+                ("runners/a.toml", "platform = { os = \"linux\" }\n"),
+                ("runners/b.toml", "platform = { os = \"linux\" }\n"),
+                (
+                    "triggers/feedback.toml",
+                    "source = \"github\"\nrepo = \"owner/name\"\non = \"pull_request.comment\"\n\
+                     filter = { author = \"max\" }\nworkflow = \"implement\"\n",
+                ),
+            ] {
+                let file = dir.join(path);
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, text).unwrap();
+            }
+            let factory = priory_factory::factory::load(&dir).0;
+            let dbs = [crate::state::memory(), crate::state::memory()];
+            Pair { dbs, factory, dir }
+        }
+
+        /// Puts `message` on the log: each runner reads it, then what each queued, `first`'s first.
+        fn publish(&mut self, message: Message, first: usize) {
+            let mut log = vec![message];
+            while !log.is_empty() {
+                for message in std::mem::take(&mut log) {
+                    for (db, runner) in self.dbs.iter_mut().zip(RUNNERS) {
+                        let trace = Trace {
+                            factory: &self.factory,
+                            revision: None,
+                            machine: None,
+                            runner: Some(runner.to_owned()),
+                            usage: |_, _| None,
+                        };
+                        crate::state::handle(db, &message, &trace, None).unwrap();
+                    }
+                }
+                for index in [first, 1 - first] {
+                    let published = Published::default();
+                    flush(&self.dbs[index], &published).unwrap();
+                    log.extend(published.0.into_inner());
+                }
+            }
+        }
+
+        fn request(&mut self, key: &str, trigger: &str, source: &str, first: usize) {
+            let data = json!({ "workflow": "implement", "key": key, "trigger": trigger, "source": source });
+            self.publish(Message::new(TASK_REQUESTED, data), first);
+        }
+
+        /// A person's comment on pull request #3 and the task request the comment trigger makes.
+        fn comment(&mut self, first: usize) {
+            let data = json!({
+                "repo": "owner/name", "pull_request": 3, "head_branch": "fix", "open": true,
+                "author": "max", "commenter": "max", "url": "https://github.com/owner/name/pull/3#c1",
+            });
+            let comment = Message::new(COMMENTED, data);
+            let id = comment.id.to_string();
+            self.publish(comment, first);
+            self.request(PULL_REQUEST, "feedback", &id, first);
+        }
+
+        /// Each runner's tasks keyed `key`.
+        fn keyed(&self, key: &str) -> [i64; 2] {
+            self.dbs.each_ref().map(|db| {
+                db.query_row("SELECT count(*) FROM tasks WHERE key = ?1", [key], |row| {
+                    row.get(0)
+                })
+                .unwrap()
+            })
+        }
+
+        /// The outcome and task of the newest task request on each runner.
+        fn requested(&self) -> [(String, Option<i64>); 2] {
+            self.dbs.each_ref().map(|db| {
+                db.query_row(
+                    "SELECT outcome, task FROM inbox WHERE type = ?1 ORDER BY seq DESC LIMIT 1",
+                    [TASK_REQUESTED],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap()
+            })
+        }
+    }
+
+    impl Drop for Pair {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    const PULL_REQUEST: &str = "github:owner/name#3";
+    const TASK_REQUESTED: &str = "factory.task.requested";
+    const COMMENTED: &str = "github.pull_request.comment";
+
+    #[test]
+    fn a_comment_on_a_pull_request_a_task_on_another_runner_owns_reaches_that_task() {
+        let mut pair = Pair::new();
+        pair.request("cli:7", "cli", "", 1);
+        assert_eq!(pair.keyed("cli:7"), [0, 1]);
+        pair.dbs[1]
+            .execute(
+                "INSERT INTO subscriptions (task, resource) SELECT id, ?1 FROM tasks",
+                [PULL_REQUEST],
+            )
+            .unwrap();
+        let mut posted = crate::watches::Posted::default();
+        crate::watches::post(&mut pair.dbs[1], "b", Timestamp::now(), &mut posted).unwrap();
+        let published = Published::default();
+        flush(&pair.dbs[1], &published).unwrap();
+        for message in published.0.into_inner() {
+            pair.publish(message, 0);
+        }
+
+        // `a` reads the comment first, as it would claim first.
+        pair.comment(0);
+
+        assert_eq!(pair.keyed(PULL_REQUEST), [0, 0]);
+        let [(on_a, _), (on_b, task)] = pair.requested();
+        assert_eq!((on_a.as_str(), on_b.as_str()), ("elsewhere", "coalesced"));
+        let owner: i64 = pair.dbs[1]
+            .query_row("SELECT id FROM tasks WHERE key = 'cli:7'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(task, Some(owner));
+        let claims: i64 = pair.dbs[0]
+            .query_row(
+                "SELECT count(*) FROM inbox WHERE type = ?1 AND subject = ?2",
+                [CLAIMED, PULL_REQUEST],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(claims, 0);
+    }
+
+    #[test]
+    fn a_comment_on_a_pull_request_no_task_owns_starts_one_task_on_either_runner() {
+        for first in [0, 1] {
+            let mut pair = Pair::new();
+
+            pair.comment(first);
+
+            let mut keyed = [0, 0];
+            keyed[first] = 1;
+            assert_eq!(pair.keyed(PULL_REQUEST), keyed);
+        }
     }
 
     use proptest::prelude::*;
