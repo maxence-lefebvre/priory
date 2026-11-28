@@ -245,7 +245,7 @@ applies a message with no `task` only from that role.
 
 Each slice ships alone and leaves the factory working.
 
-Slices 1 to 3 are on `main`. Slices 4 and 5 are later slices. In slice 1, a runner decides whether a
+Slices 1, 2, 3 and 5 are on `main`. Slice 4 is a later slice. In slice 1, a runner decides whether a
 journal message applies from the message and the log before it alone: the `factory.task.requested`
 of its task by its trigger, and the messages it applied before. A runner's own writes on their way
 count only for its own write checks, so runners never diverge on what they keep.

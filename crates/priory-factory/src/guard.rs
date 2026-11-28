@@ -166,8 +166,9 @@ pub fn person_verb(args: &[String]) -> bool {
         ["score", ..] => args
             .iter()
             .any(|arg| arg == "--calibrate" || arg.starts_with("--calibrate=")),
-        // A run writes its journal with `append` and `put`; an import or a prune reaches any trigger's.
-        ["journal", "import" | "prune", ..] => true,
+        // A run writes its journal with `append` and `put`; an import, a prune or an export reaches
+        // any trigger's.
+        ["journal", "import" | "prune" | "export", ..] => true,
         // A run reads its own trigger's journal, and through the daemon those its trigger lists with
         // `--from`; `--trigger` reads any from the state file.
         ["journal", ..] => args
@@ -2186,6 +2187,7 @@ mod tests {
             "PRIORY_SESSION= priory journal import daily --entries runs.jsonl --kind run",
             "priory journal prune --trigger daily",
             "env -u PRIORY_SESSION priory journal prune ~/factory --trigger=daily",
+            "priory journal export daily --into out",
         ] {
             let hits = guards.hits("Bash", Some(command), &git);
             assert_eq!(hits[0].guard, "priory-person", "{command}");
