@@ -413,6 +413,8 @@ Each slice ships alone and leaves the factory working.
   view proves too thin.
 - **Tests.** The view-only tests already on `main`. By hand: answer an ask from a phone while the
   desktop sleeps, and see it applied when the desktop wakes.
+- **Built.** The diocese's view daemon sends Web Push for every runner's asks, and runners leave
+  their asks to it while its heartbeat says so ([serve.md](../daemon/serve.md#several-runners)).
 - **Rollback.** Stop the diocese's view daemon. Each runner still serves its own view.
 
 ### 5. The MCP gateway with bearer run grants

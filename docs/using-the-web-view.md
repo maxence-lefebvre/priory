@@ -69,6 +69,10 @@ your tailnet can connect. It assumes Tailscale runs on the machine and on the ph
 
 Under More, then Notifications, tap Turn on notifications, and allow them.
 
+In a factory of several runners with a diocese, do this on the diocese's web view only: it
+notifies for every runner's asks, and the runners then leave asks to it
+([serve.md](daemon/serve.md#several-runners)).
+
 A new ask now shows its title on the phone, or its task and step, and tapping it opens the ask. A
 task that turns blocked or failed shows `task <key> <state>`, and an intake that has failed to poll a
 source for 15 minutes shows `the intake fails to poll <source>`. A snoozed item sends nothing.

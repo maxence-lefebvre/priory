@@ -20,7 +20,7 @@ use uuid::Uuid;
 /// How long a runner's lease lasts past its last alive message.
 pub(crate) const LEASE: SignedDuration = SignedDuration::from_mins(30);
 /// A longer pause between two diocese heartbeats means the log was down.
-const GAP: SignedDuration = SignedDuration::from_mins(3);
+pub(crate) const GAP: SignedDuration = SignedDuration::from_mins(3);
 /// A diocese silent this long while runners reach the log is gone, and leases run as without one.
 const GONE: SignedDuration = SignedDuration::from_hours(1);
 const IDS: Uuid = Uuid::from_u128(0x7b1f_c2d4_9e3a_4c55_8a10_3f6e_2d9b_41c7);
@@ -163,7 +163,7 @@ pub(crate) fn handle(
             "noted"
         }
         DIOCESE_ALIVE => {
-            beat(tx, message.time)?;
+            beat(tx, message.time, message.data["pushes"] == true)?;
             "noted"
         }
         HELD => {
@@ -1190,7 +1190,7 @@ fn renew(tx: &Transaction, runner: &str, time: Timestamp) -> rusqlite::Result<()
 
 /// Notes a diocese heartbeat at `time`: one after a pause longer than `GAP` starts the log's uptime.
 /// The first one ever read changes no lease, so runners that started reading at different times agree.
-fn beat(tx: &Transaction, time: Timestamp) -> rusqlite::Result<()> {
+fn beat(tx: &Transaction, time: Timestamp, pushes: bool) -> rusqlite::Result<()> {
     tx.execute(
         "INSERT INTO diocese (id, last, back) VALUES (1, ?1, 0)
          ON CONFLICT (id) DO UPDATE SET
@@ -1199,6 +1199,13 @@ fn beat(tx: &Transaction, time: Timestamp) -> rusqlite::Result<()> {
            silent = NULL",
         params![time.as_second(), GAP.as_secs()],
     )?;
+    if pushes {
+        tx.execute(
+            "INSERT INTO diocese_pushes (id, last) VALUES (1, ?1)
+             ON CONFLICT (id) DO UPDATE SET last = max(last, excluded.last)",
+            [time.as_second()],
+        )?;
+    }
     Ok(())
 }
 
@@ -1233,15 +1240,26 @@ fn diocese(db: &Connection) -> rusqlite::Result<Option<Diocese>> {
 }
 
 /// Publishes the diocese's heartbeat once a minute. A failed one is not retried: it leaves the gap
-/// that tells the runners the log was down.
-pub(crate) fn heartbeat(log: &dyn Log, me: &str, now: Timestamp, said: &mut Option<i64>) {
+/// that tells the runners the log was down. `pushes` tells them the diocese sends ask notifications.
+pub(crate) fn heartbeat(
+    log: &dyn Log,
+    me: &str,
+    now: Timestamp,
+    pushes: bool,
+    said: &mut Option<i64>,
+) {
     let minute = now.as_second().div_euclid(60);
     if *said == Some(minute) {
         return;
     }
     *said = Some(minute);
     let name = format!("diocese/{me}/{minute}");
-    let beat = stamped(DIOCESE_ALIVE, json!({ "diocese": me }), &name).subject(me);
+    let beat = stamped(
+        DIOCESE_ALIVE,
+        json!({ "diocese": me, "pushes": pushes }),
+        &name,
+    )
+    .subject(me);
     if let Err(error) = log.publish(OUTPUT, &beat.time(now)) {
         eprintln!("priory: the diocese heartbeat did not reach the log: {error}");
     }
@@ -1637,7 +1655,11 @@ fn send_to(
 }
 
 /// Records which runner this state file belongs to, or that the factory has one runner only.
-pub(crate) fn name(db: &Connection, me: Option<&str>) -> rusqlite::Result<()> {
+pub(crate) fn name(db: &Connection, me: Option<&str>, viewing: bool) -> rusqlite::Result<()> {
+    match viewing {
+        true => db.execute("INSERT OR IGNORE INTO view_only (id) VALUES (1)", [])?,
+        false => db.execute("DELETE FROM view_only", [])?,
+    };
     match me {
         Some(me) => db.execute(
             "INSERT INTO runner (id, name) VALUES (1, ?1)
@@ -2481,12 +2503,36 @@ mod tests {
     }
 
     #[test]
+    fn a_runner_keeps_the_newest_diocese_heartbeat_that_said_it_sends_asks() {
+        let mut b = Reader::new(0);
+        let pushes = |b: &Reader| -> Option<i64> {
+            b.db.query_row("SELECT last FROM diocese_pushes", [], |row| row.get(0))
+                .optional()
+                .unwrap()
+        };
+        b.read(DIOCESE_ALIVE, json!({ "diocese": "d" }), at(0));
+        assert_eq!(pushes(&b), None);
+        b.read(
+            DIOCESE_ALIVE,
+            json!({ "diocese": "d", "pushes": true }),
+            at(1),
+        );
+        assert_eq!(pushes(&b), Some(at(1).as_second()));
+        b.read(
+            DIOCESE_ALIVE,
+            json!({ "diocese": "d", "pushes": false }),
+            at(2),
+        );
+        assert_eq!(pushes(&b), Some(at(1).as_second()));
+    }
+
+    #[test]
     fn the_diocese_publishes_one_heartbeat_a_minute_named_by_its_host() {
         let log = Published::default();
         let mut said = None;
         let seconds = |second| at(0) + SignedDuration::from_secs(second);
         for second in [0, 30, 59, 60] {
-            heartbeat(&log, "d", seconds(second), &mut said);
+            heartbeat(&log, "d", seconds(second), false, &mut said);
         }
         let published = log.0.into_inner();
         let beats: Vec<_> = published

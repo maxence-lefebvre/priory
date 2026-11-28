@@ -862,7 +862,7 @@ mod tests {
         setup
             .db
             .execute_batch(
-                "INSERT INTO runner VALUES (1, 'server');
+                "INSERT INTO runner (id, name) VALUES (1, 'server');
                  INSERT INTO claims (key, runner, request, won, hold)
                  VALUES ('cli:7', 'server', '7', 1, 'queued');",
             )

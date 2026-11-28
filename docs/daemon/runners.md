@@ -399,7 +399,9 @@ A view-only machine can:
 - list the memory candidates that agents wrote, and accept or drop one with
   `priory memories accept` or `priory memories drop`, which publishes the verdict for every runner
   (see [skills.md](skills.md));
-- record Since you looked with `priory seen` and `POST /api/seen`.
+- record Since you looked with `priory seen` and `POST /api/seen`;
+- store a browser's push subscription and notify it for every runner's asks, as
+  [serve.md](serve.md#several-runners) says.
 
 A view-only machine cannot:
 

@@ -1170,6 +1170,10 @@ pub struct Watched {
 pub struct DioceseAlive {
     /// The diocese's machine, named by its hostname.
     pub diocese: String,
+    /// The diocese serves the web view, a browser subscribes there, and it sends ask
+    /// notifications, so runners send none for asks while it is heard. Absent means false.
+    #[serde(default)]
+    pub pushes: bool,
 }
 
 /// A person answers an ask of another runner, with `priory answer RUNNER:ASK`. Only that runner

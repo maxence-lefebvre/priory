@@ -1656,6 +1656,7 @@ Schema: [`priory.diocese.alive.json`](../schemas/events/priory.diocese.alive.jso
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `diocese` | string | The diocese's machine, named by its hostname |
+| `pushes` | boolean, optional | The diocese serves the web view, a browser subscribes there, and it sends ask notifications, so a runner sends none for its asks while it hears the diocese. Absent means false |
 
 <!-- example: events/priory.diocese.alive.json -->
 ```json
@@ -1665,7 +1666,8 @@ Schema: [`priory.diocese.alive.json`](../schemas/events/priory.diocese.alive.jso
   "subject": "diocese",
   "time": "2026-11-21T10:00:00Z",
   "data": {
-    "diocese": "diocese"
+    "diocese": "diocese",
+    "pushes": true
   },
   "links": []
 }
