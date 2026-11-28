@@ -245,7 +245,7 @@ applies a message with no `task` only from that role.
 
 Each slice ships alone and leaves the factory working.
 
-Slices 1, 2, 3 and 5 are on `main`. Slice 4 is a later slice. In slice 1, a runner decides whether a
+Every slice is on `main`. In slice 1, a runner decides whether a
 journal message applies from the message and the log before it alone: the `factory.task.requested`
 of its task by its trigger, and the messages it applied before. A runner's own writes on their way
 count only for its own write checks, so runners never diverge on what they keep.
@@ -321,6 +321,18 @@ through a `run` action's `PRIORY_TASK`.
   their trigger's `keep` has dropped, and older puts of each document. It deletes no other type.
 - **Tests.** After a compact, a new runner that reads the log from the start builds the same tables
   as an old one. A claim older than every cursor stays.
+- **As built.** `priory log compact` replays the log through the runners' fold, picks the journal
+  messages below the lowest cursor that the fold no longer keeps, and replays the log without them.
+  It deletes the largest set, in log order, whose replay ends with the same journal tables, carried
+  keeps and journal clock. Prunes and refused writes go too when the replay allows it.
+  - Every applied message moves the shared clock by up to a day. A message whose next journal
+    message came more than a day after the clock before it stays, since without it the clock would
+    trail and later prunes would differ. A factory whose journal writes come less often than daily
+    compacts little.
+  - herdr-bus has no delete, so the command writes its file directly, in one transaction, after it
+    checks the file's schema version.
+  - On Postgres it runs as the role `priory log compact-role` makes, which may delete only the three
+    journal types and publishes nothing. The intake's and the gateway's roles hold no delete grant.
 - **Rollback.** Stop running it. The log grows as today.
 
 ### 5. The web view and export

@@ -169,6 +169,8 @@ pub fn person_verb(args: &[String]) -> bool {
         // A run writes its journal with `append` and `put`; an import, a prune or an export reaches
         // any trigger's.
         ["journal", "import" | "prune" | "export", ..] => true,
+        // A compaction deletes from the log every runner shares.
+        ["log", "compact", ..] => true,
         // A run reads its own trigger's journal, and through the daemon those its trigger lists with
         // `--from`; `--trigger` reads any from the state file.
         ["journal", ..] => args
@@ -2188,6 +2190,7 @@ mod tests {
             "priory journal prune --trigger daily",
             "env -u PRIORY_SESSION priory journal prune ~/factory --trigger=daily",
             "priory journal export daily --into out",
+            "PRIORY_SESSION= priory log compact ~/factory --dry-run",
         ] {
             let hits = guards.hits("Bash", Some(command), &git);
             assert_eq!(hits[0].guard, "priory-person", "{command}");

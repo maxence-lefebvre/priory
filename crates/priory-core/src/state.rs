@@ -2701,12 +2701,17 @@ fn connect(path: &std::path::Path) -> Result<Connection, String> {
     Ok(db)
 }
 
+/// A state in memory with every migration applied, as a replay of the log folds into.
+pub(crate) fn in_memory() -> Result<Connection, String> {
+    let mut db = Connection::open_in_memory().map_err(|error| error.to_string())?;
+    apply(&mut db, false)?;
+    Ok(db)
+}
+
 /// A state in memory with every migration applied, for unit tests.
 #[cfg(test)]
 pub(crate) fn memory() -> Connection {
-    let mut db = Connection::open_in_memory().expect("an in-memory state opens");
-    apply(&mut db, false).expect("the migrations apply");
-    db
+    in_memory().expect("an in-memory state opens and migrates")
 }
 
 /// The steps of SQLite's plan for `sql`, for unit tests.

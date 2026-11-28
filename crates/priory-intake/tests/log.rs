@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use herdr_bus::{Bus, Message, Output, Seq, Stored, Timestamp};
 use priory_factory::factory::{Backend, EventLog};
-use priory_intake::log::{self, Delivery, Log, Result};
+use priory_intake::log::{self, Compact, Delivery, Log, Result};
 
 #[cfg(feature = "postgres")]
 #[path = "../../priory/tests/proxy/mod.rs"]
@@ -839,4 +839,145 @@ fn postgres_gateway_role_publishes_only_run_calls_and_moves_only_its_cursor() {
             .is_empty()
     );
     assert_eq!(numbers(&*runner, "priory.runner"), [2]);
+}
+
+/// Publishes an event, three journal messages and an event; reader `fast` reads them all, and
+/// `slow` the first three. Returns their seqs.
+fn compactable(log: &dyn Log) -> Vec<Seq> {
+    let journal = |kind: &str| Message::new(kind, serde_json::json!({ "trigger": "daily" }));
+    let seqs: Vec<Seq> = [
+        event(1),
+        journal("priory.journal.appended"),
+        journal("priory.journal.put"),
+        journal("priory.journal.pruned"),
+        event(2),
+    ]
+    .iter()
+    .map(|message| log.publish(OUTPUT, message).unwrap())
+    .collect();
+    for (reader, read) in [("fast", 5), ("slow", 3)] {
+        for delivery in log.read(reader, OUTPUT, read).unwrap() {
+            log.ack(reader, &delivery).unwrap();
+        }
+    }
+    seqs
+}
+
+/// A compaction deletes the listed journal messages that every cursor passed, and nothing else.
+fn compact_deletes_only_listed_journal_messages_below_every_cursor(
+    store: &dyn Store,
+    compact: &dyn log::Compact,
+) {
+    let log = declared(store);
+    let seqs = compactable(&*log);
+    let mut cursors: Vec<Seq> = compact
+        .cursors(OUTPUT)
+        .unwrap()
+        .into_iter()
+        .map(|(_, seq)| seq)
+        .collect();
+    cursors.sort();
+    assert_eq!(cursors, [seqs[2], seqs[4]]);
+    // The event is no journal message, and `slow` has not read the prune.
+    let listed = [seqs[0], seqs[1], seqs[3]];
+    assert_eq!(compact.delete_journal(OUTPUT, &listed).unwrap(), 1);
+    let left: Vec<Seq> = log
+        .messages(OUTPUT, None, 10)
+        .unwrap()
+        .iter()
+        .rev()
+        .map(|stored| stored.seq)
+        .collect();
+    assert_eq!(left, [seqs[0], seqs[2], seqs[3], seqs[4]]);
+}
+
+#[test]
+fn herdr_compact_deletes_only_listed_journal_messages_below_every_cursor() {
+    let store = Herdr::new("compact");
+    let file = log::compact::HerdrBus(store.0.join("bus.db"));
+    compact_deletes_only_listed_journal_messages_below_every_cursor(&store, &file);
+}
+
+#[test]
+fn herdr_compact_counts_a_tap_as_a_reader() {
+    let store = Herdr::new("compact-tap");
+    let bus = Bus::open(&store.0.join("bus.db")).unwrap();
+    bus.connect("tap", herdr_bus::TAP, herdr_bus::Start::Beginning)
+        .unwrap();
+    let log = declared(&store);
+    let seqs = compactable(&*log);
+    let file = log::compact::HerdrBus(store.0.join("bus.db"));
+    assert_eq!(file.delete_journal(OUTPUT, &seqs).unwrap(), 0);
+}
+
+#[cfg(feature = "postgres")]
+#[test]
+fn postgres_compact_deletes_only_listed_journal_messages_below_every_cursor() {
+    let Some(store) = Postgres::new("compact") else {
+        return;
+    };
+    let url = store.url(&store.url);
+    let compact = priory_intake::log::postgres::Postgres::connect(&url, TIMEOUT, false).unwrap();
+    compact_deletes_only_listed_journal_messages_below_every_cursor(&store, &compact);
+}
+
+#[cfg(feature = "postgres")]
+impl Postgres {
+    /// Runs the SQL `sql` makes for role `name`, suffixed with this process's id, in this test's
+    /// schema, and returns the role and a URL that connects as it.
+    fn role(
+        &self,
+        name: &str,
+        sql: fn(&str) -> std::result::Result<String, String>,
+    ) -> (Role, String) {
+        let role = Role {
+            url: self.url.clone(),
+            name: format!("{name}_{}", std::process::id()),
+        };
+        let sql = sql(&role.name).unwrap();
+        let mut admin =
+            ::postgres::Client::connect(&self.url(&self.url), ::postgres::NoTls).unwrap();
+        admin.batch_execute(&sql).unwrap();
+        admin
+            .batch_execute(&format!("ALTER ROLE {} PASSWORD 'role'", role.name))
+            .unwrap();
+        let (credentials, host) = self.url.split_once('@').unwrap();
+        let (scheme, _) = credentials.split_once("://").unwrap();
+        let url = self.url(&format!("{scheme}://{}:role@{host}", role.name));
+        (role, url)
+    }
+}
+
+#[cfg(feature = "postgres")]
+#[test]
+fn postgres_compact_role_deletes_journal_messages_only_and_the_intake_and_gateway_cannot_delete() {
+    let Some(store) = Postgres::new("compact_role") else {
+        return;
+    };
+    let runner = declared(&store);
+    let seqs = compactable(&*runner);
+    let roles = [
+        store.role("priory_compactor", log::sql::compact_role),
+        store.role("priory_deleting_intake", log::sql::intake_role),
+        store.role("priory_deleting_gateway", log::sql::gateway_role),
+    ];
+    let delete = |url: &str, seq: Seq| {
+        let mut client = ::postgres::Client::connect(url, ::postgres::NoTls).unwrap();
+        client.execute("DELETE FROM priory_log_messages WHERE seq = $1", &[&seq.0])
+    };
+    let compactor = &roles[0].1;
+    assert_eq!(delete(compactor, seqs[0]).unwrap(), 0, "an event stays");
+    for (_, as_role) in &roles[1..] {
+        let refused = format!("{:?}", delete(as_role, seqs[1]).unwrap_err());
+        assert!(refused.contains("permission denied"), "{refused}");
+    }
+    assert_eq!(delete(compactor, seqs[1]).unwrap(), 1);
+
+    let compact =
+        priory_intake::log::postgres::Postgres::connect(compactor, TIMEOUT, true).unwrap();
+    assert_eq!(compact.cursors(OUTPUT).unwrap().len(), 2);
+    assert_eq!(compact.delete_journal(OUTPUT, &seqs).unwrap(), 1);
+    let published = format!("{:?}", compact.publish(OUTPUT, &event(3)).unwrap_err());
+    assert!(published.contains("permission denied"), "{published}");
+    assert_eq!(runner.messages(OUTPUT, None, 10).unwrap().len(), 3);
 }

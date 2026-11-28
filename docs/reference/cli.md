@@ -62,6 +62,20 @@ does and the page that describes it.
   bus's id, its outputs' descriptions and its requests' replies, which Postgres has no place for.
   `--dry-run` prints the same counts and writes no message or cursor. Stop the intake and every
   daemon on the factory first.
+- `priory log compact-role ROLE`: prints the SQL that creates the Postgres role that runs
+  `priory log compact`, as `priory log intake-role` does. The role reads every message and cursor,
+  deletes only `priory.journal.appended`, `priory.journal.put` and `priory.journal.pruned`
+  messages, and publishes nothing. Set `PRIORY_LOG_RESTRICTED=1` for the compaction that connects
+  as it. The intake's and the gateway's roles cannot delete.
+- `priory log compact [DIR] [--dry-run]`: deletes the journal messages that every reader's cursor
+  has passed and that no runner's journal keeps: entries past their trigger's `keep`, every put of
+  a document but its latest, refused writes and prunes. It deletes no other type. It replays the
+  log with and without them and deletes only those whose removal leaves the same journal tables,
+  carried keeps and journal clock, so a runner that reads the log from the start folds the same
+  journals. It prints the messages and bytes per trigger and type, and how many it kept because
+  removing them would change the journal clock. Each backend deletes in one transaction.
+  `--dry-run` prints the same and deletes nothing. A run's shell cannot run it. See
+  [journals.md](../journals.md#7-compact-the-log).
 - `priory gateway grant [DIR] --for DURATION`: makes a run grant that lasts `DURATION`, such as
   `30m`, from when the log takes it. It publishes `priory.run.granted` with the token's SHA-256, and
   prints `{ "grant", "token" }`. The token is printed once and reaches nothing else.
