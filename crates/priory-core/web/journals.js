@@ -50,3 +50,28 @@ export function counts({ entries, documents }) {
 
 /** The address of a trigger's journal part. */
 export const journalHref = (trigger, part = "entries") => `/journals/${encodeURIComponent(trigger)}${part === "documents" ? "/documents" : ""}`;
+
+/**
+ * What a list of entries, newest first, saw before and what just arrived. `ids` is the list's ids;
+ * `scope` the kind filter, whose change seeds the list again; `atTop` whether the person is at its
+ * top. Only ids above the newest one shown arrive: an older page appends below and counts for
+ * nothing. `above` is how many rows the last change put above the person's place, and `unseen`
+ * how many arrived while they were scrolled.
+ */
+export function arrive(seen, ids, scope, atTop) {
+  if (!seen || seen.scope !== scope || (!seen.all && ids.length)) {
+    return { scope, ids, all: ids.length ? new Set(ids) : null, fresh: new Set(), above: 0, unseen: 0 };
+  }
+  if (!seen.all) return seen;
+  if (ids.join("\n") === seen.ids.join("\n")) return atTop && seen.unseen ? { ...seen, above: 0, unseen: 0 } : seen;
+  const top = ids.findIndex((id) => seen.all.has(id));
+  const added = (top < 0 ? ids : ids.slice(0, top)).filter((id) => !seen.all.has(id));
+  return {
+    scope,
+    ids,
+    all: new Set([...seen.all, ...ids]),
+    fresh: new Set([...seen.fresh, ...added]),
+    above: added.length,
+    unseen: atTop ? 0 : seen.unseen + added.length,
+  };
+}

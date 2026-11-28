@@ -4,8 +4,8 @@ import { memo, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon.jsx";
 import { Time } from "../components/Text.jsx";
 import { useStore } from "../hooks/useData.js";
-import { useJournalDocuments, useJournalEntries, useJournals } from "../hooks/useJournals.js";
-import { bodyText, counts, journalHref, keepWords, size, summary, usage, writer } from "../journals.js";
+import { useJournalDocument, useJournalDocuments, useJournalEntries, useJournals } from "../hooks/useJournals.js";
+import { arrive, bodyText, counts, journalHref, keepWords, size, summary, usage, writer } from "../journals.js";
 import { decoded } from "../pages.js";
 import { failureWords, session } from "../session.js";
 import { listClass, usePlace } from "./place.js";
@@ -64,7 +64,7 @@ const List = memo(function List({ size }) {
 
 const Row = memo(function Row({ journal }) {
   const use = usage(journal.bytes, journal.limit);
-  const last = journal.last == null ? "No entries yet" : summary(journal.last);
+  const last = journal.summary ?? "No entries yet";
   return (
     <li><a href={journalHref(journal.trigger)}>
       <Icon name="journal" size="s20" />
@@ -134,28 +134,22 @@ const Entries = memo(function Entries({ trigger }) {
  */
 function useArrivals(entries, scope) {
   const list = useRef(null);
-  const height = useRef(0);
   const [atTop, setAtTop] = useState(true);
-  const [seen, setSeen] = useState({ scope, ids: "", all: null, fresh: new Set(), unseen: 0 });
-  const ids = entries.map((entry) => entry.id).join("\n");
+  const ids = entries.map((entry) => entry.id);
+  const [seen, setSeen] = useState(() => arrive(null, ids, scope, true));
   // What arrived is derived as the entries change, as React keeps a value from the last render.
-  // Another kind's entries, or none read yet, seed what is seen again.
-  if (scope !== seen.scope || (!seen.all && ids)) setSeen({ scope, ids, all: ids ? new Set(ids.split("\n")) : null, fresh: new Set(), unseen: 0 });
-  else if (ids !== seen.ids) {
-    const now = ids ? ids.split("\n") : [];
-    const added = seen.all ? now.filter((id) => !seen.all.has(id)) : [];
-    setSeen({ ids, all: new Set([...(seen.all ?? []), ...now]), fresh: new Set([...seen.fresh, ...added]), unseen: atTop ? 0 : seen.unseen + added.length });
-  } else if (atTop && seen.unseen) setSeen({ ...seen, unseen: 0 });
+  const next = arrive(seen, ids, scope, atTop);
+  if (next !== seen) setSeen(next);
   useLayoutEffect(() => {
     const box = list.current?.closest(".scroll");
     if (!box) return undefined;
     // Rows put above a scrolled place move it down by their height, so the person's row stays.
-    if (box.scrollTop > 0 && box.scrollHeight > height.current && height.current) box.scrollTop += box.scrollHeight - height.current;
-    height.current = box.scrollHeight;
+    const rows = list.current.children;
+    if (seen.above && box.scrollTop > 0 && rows[seen.above]) box.scrollTop += rows[seen.above].offsetTop - rows[0].offsetTop;
     const scrolled = () => setAtTop(box.scrollTop <= 0);
     box.addEventListener("scroll", scrolled, { passive: true });
     return () => box.removeEventListener("scroll", scrolled);
-  }, [seen.ids]);
+  }, [seen]);
   const top = () => list.current?.closest(".scroll")?.scrollTo({ top: 0 });
   return { fresh: seen.fresh, unseen: seen.unseen, top, list };
 }
@@ -175,23 +169,20 @@ const Entry = memo(function Entry({ entry, fresh }) {
 });
 
 const Documents = memo(function Documents({ trigger }) {
-  const read = useJournalDocuments(trigger, true);
+  const read = useJournalDocuments(trigger);
   const documents = read.data?.documents ?? [];
   return (
     <>
       <Status read={read} what={`the documents of ${trigger}`} />
       {read.data && !documents.length ? <p className="empty">{`No documents in ${trigger}. Its runs put one with `}<code>journal_put</code>.</p> : null}
-      <ul className="jdocs">{documents.map((document) => <Document key={document.name} document={document} />)}</ul>
+      <ul className="jdocs">{documents.map((document) => <Document key={document.name} trigger={trigger} document={document} />)}</ul>
       {documents.length ? <p className="cap jcap">A document keeps only its latest version on every runner. Older versions leave when the log is compacted.</p> : null}
     </>
   );
 });
 
-const Document = memo(function Document({ document }) {
+const Document = memo(function Document({ trigger, document }) {
   const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const text = bodyText(document.body);
-  const copy = () => navigator.clipboard?.writeText(text).then(() => setCopied(true), () => setCopied(false));
   const kb = Math.max(1, Math.round(document.bytes / 1024));
   return (
     <li>
@@ -200,12 +191,22 @@ const Document = memo(function Document({ document }) {
         <span className="jrow"><span className="mono">{document.name}</span><span className="meta">{`Put by ${writer(document)} `}<Time iso={document.written} />{`. ${kb} KB.`}</span></span>
         <Icon name={open ? "chevron-up" : "chevron-down"} size="s15" />
       </button>
-      {open ? (
-        <div className="jopen">
-          <pre className="jbody">{text}</pre>
-          <p className="acts"><button type="button" className="btn secondary" onClick={copy}>{copied ? "Copied" : "Copy"}</button>{document.task_id ? <a className="btn ghost" href={`/tasks/${document.task_id}`}>Open its run</a> : null}</p>
-        </div>
-      ) : null}
+      {open ? <Opened trigger={trigger} document={document} /> : null}
     </li>
+  );
+});
+
+/** An opened document: its body, read only once it opens, with Copy and Open its run. */
+const Opened = memo(function Opened({ trigger, document }) {
+  const read = useJournalDocument(trigger, document.name);
+  const [copied, setCopied] = useState(false);
+  const text = read.data ? bodyText(read.data.body) : "";
+  const copy = () => navigator.clipboard?.writeText(text).then(() => setCopied(true), () => setCopied(false));
+  return (
+    <div className="jopen">
+      <Status read={read} what={`the document ${document.name}`} />
+      {read.data ? <pre className="jbody">{text}</pre> : null}
+      <p className="acts">{read.data ? <button type="button" className="btn secondary" onClick={copy}>{copied ? "Copied" : "Copy"}</button> : null}{document.task_id ? <a className="btn ghost" href={`/tasks/${document.task_id}`}>Open its run</a> : null}</p>
+    </div>
   );
 });

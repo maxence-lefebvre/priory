@@ -836,11 +836,32 @@ pub fn listed(db: &Connection) -> rusqlite::Result<Vec<Value>> {
                 "bytes": used(db, &trigger, None, false)?,
                 "limit": JOURNAL_LIMIT,
                 "written": written,
-                "last": last.and_then(|body| serde_json::from_str::<Value>(&body).ok()),
+                "summary": last.and_then(|body| serde_json::from_str::<Value>(&body).ok()).map(|body| summary(&body)),
             }))
         })
         .collect()
 }
+
+/// An entry's one-line summary: its body's `summary` string when it has one, else the first
+/// non-blank line of its body as text, or of its JSON.
+pub fn summary(body: &Value) -> String {
+    let text = match body {
+        Value::Object(fields) => match fields.get("summary") {
+            Some(Value::String(summary)) if !summary.trim().is_empty() => summary.clone(),
+            _ => body.to_string(),
+        },
+        Value::String(text) => text.clone(),
+        body => body.to_string(),
+    };
+    text.lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// The newest task of this runner that has key `?`, for a journal row's link: none for a person's
+/// import, or a task another runner holds.
+const TASK_ID: &str = "(SELECT max(id) FROM tasks WHERE key = task AND task != '')";
 
 /// A page of trigger `trigger`'s entries, newest first: those of kind `kind` when given, before
 /// log position `before` when given. `next` is the `before` of the page after, null at the end.
@@ -851,14 +872,12 @@ pub fn page(
     kind: Option<&str>,
 ) -> rusqlite::Result<Value> {
     let rows: Vec<(Value, Option<i64>)> = db
-        .prepare(
-            "SELECT e.id, e.kind, e.body, e.task, e.runner, e.written, e.seq, t.id
-             FROM journal_entries e LEFT JOIN tasks t ON t.key = e.task AND e.task != ''
-             WHERE e.trigger = ?1 AND (?2 IS NULL OR e.kind = ?2)
-               AND (?3 IS NULL OR e.seq < ?3)
-             GROUP BY e.id
-             ORDER BY e.seq IS NULL DESC, e.seq DESC, e.rowid DESC LIMIT ?4",
-        )?
+        .prepare(&format!(
+            "SELECT id, kind, body, task, runner, written, seq, {TASK_ID}
+             FROM journal_entries
+             WHERE trigger = ?1 AND (?2 IS NULL OR kind = ?2) AND (?3 IS NULL OR seq < ?3)
+             ORDER BY seq IS NULL DESC, seq DESC, rowid DESC LIMIT ?4"
+        ))?
         .query_map(params![trigger, kind, before, PAGE + 1], |row| {
             let body: String = row.get(2)?;
             let seq: Option<i64> = row.get(6)?;
@@ -887,20 +906,18 @@ pub fn page(
     Ok(json!({ "trigger": trigger, "kinds": kinds, "entries": entries, "next": next }))
 }
 
-/// Trigger `trigger`'s documents with their latest bodies, by name, and the task that put each.
-pub fn bodies(db: &Connection, trigger: &str) -> rusqlite::Result<Value> {
+/// Trigger `trigger`'s documents by name, each without its body: its size, time and the task
+/// that put it.
+pub fn listed_documents(db: &Connection, trigger: &str) -> rusqlite::Result<Value> {
     let documents: Vec<Value> = db
-        .prepare(
-            "SELECT d.name, d.body, d.task, d.runner, d.written, t.id
-             FROM journal_documents d LEFT JOIN tasks t ON t.key = d.task AND d.task != ''
-             WHERE d.trigger = ?1 GROUP BY d.name ORDER BY d.name",
-        )?
+        .prepare(&format!(
+            "SELECT name, length(CAST(body AS BLOB)), task, runner, written, {TASK_ID}
+             FROM journal_documents WHERE trigger = ?1 ORDER BY name"
+        ))?
         .query_map([trigger], |row| {
-            let body: String = row.get(1)?;
             Ok(json!({
                 "name": row.get::<_, String>(0)?,
-                "body": serde_json::from_str::<Value>(&body).unwrap_or(Value::Null),
-                "bytes": body.len(),
+                "bytes": row.get::<_, i64>(1)?,
                 "task": row.get::<_, String>(2)?,
                 "runner": row.get::<_, Option<String>>(3)?,
                 "written": row.get::<_, String>(4)?,
@@ -909,6 +926,26 @@ pub fn bodies(db: &Connection, trigger: &str) -> rusqlite::Result<Value> {
         })?
         .collect::<rusqlite::Result<_>>()?;
     Ok(json!({ "trigger": trigger, "documents": documents }))
+}
+
+/// Trigger `trigger`'s document `name` with its body, or none.
+pub fn opened_document(
+    db: &Connection,
+    trigger: &str,
+    name: &str,
+) -> rusqlite::Result<Option<Value>> {
+    db.query_row(
+        "SELECT body FROM journal_documents WHERE trigger = ?1 AND name = ?2",
+        [trigger, name],
+        |row| row.get::<_, String>(0),
+    )
+    .optional()
+    .map(|body| {
+        body.map(|body| {
+            let body = serde_json::from_str::<Value>(&body).unwrap_or(Value::Null);
+            json!({ "trigger": trigger, "name": name, "body": body })
+        })
+    })
 }
 
 /// Each entry's kind or each document's name, and its body.
@@ -1575,7 +1612,7 @@ mod tests {
         fold(&mut empty, &log);
         assert_eq!(export(&empty, "daily").unwrap(), (entries, documents));
         let (one, other) = (&listed(&a).unwrap()[0], &listed(&empty).unwrap()[0]);
-        for field in ["entries", "documents", "bytes", "last"] {
+        for field in ["entries", "documents", "bytes", "summary"] {
             assert_eq!(one[field], other[field], "{field}");
         }
     }
@@ -1612,5 +1649,29 @@ mod tests {
             notes["entries"][0]["task_id"], 1,
             "a run's entry links its task"
         );
+        db.execute(
+            "INSERT INTO tasks (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered)
+             VALUES (?1, 'w', 'work', 'done', 'now', 'l', 0, 'daily', 's2', 'now')",
+            [KEY],
+        )
+        .unwrap();
+        let again = page(&db, "daily", None, None).unwrap();
+        assert_eq!(
+            again["entries"][0]["task_id"], 2,
+            "the newest task of a key gets the link"
+        );
+        assert_eq!(
+            again["entries"].as_array().unwrap().len(),
+            PAGE as usize,
+            "no row repeats"
+        );
+    }
+
+    #[test]
+    fn a_summary_is_the_bodys_summary_string_else_its_first_line() {
+        assert_eq!(summary(&json!({ "summary": "Sent\nit", "n": 1 })), "Sent");
+        assert_eq!(summary(&json!({ "summary": 7 })), r#"{"summary":7}"#);
+        assert_eq!(summary(&json!("\n# Notes\nkept")), "# Notes");
+        assert_eq!(summary(&json!([1, 2])), "[1,2]");
     }
 }

@@ -8556,7 +8556,8 @@ fn the_journal_endpoints_list_page_and_show_documents_and_refuse_every_write() {
         (daily["keep"].clone(), daily["reads"].clone()),
         (json!(500), json!(["other"]))
     );
-    assert_eq!(daily["last"], json!({ "summary": "<b>hi</b>" }));
+    assert_eq!(daily["summary"], "<b>hi</b>");
+    assert_eq!(daily.get("last"), None, "the list sends no entry body");
 
     let page = api(&address, "/api/journals/daily");
     let kinds: Vec<&Value> = page["entries"]
@@ -8574,8 +8575,25 @@ fn the_journal_endpoints_list_page_and_show_documents_and_refuse_every_write() {
     let older = api(&address, "/api/journals/daily?before=2");
     assert_eq!(older["entries"][0]["id"], "e1");
     let documents = api(&address, "/api/journals/daily/documents");
-    assert_eq!(documents["documents"][0]["body"], json!({ "seen": [1] }));
+    assert_eq!(documents["documents"][0]["name"], "history");
+    assert_eq!(documents["documents"][0]["bytes"], 12);
     assert_eq!(documents["documents"][0]["task_id"], 1);
+    assert_eq!(
+        documents["documents"][0].get("body"),
+        None,
+        "the list sends no body"
+    );
+    let opened = api(&address, "/api/journals/daily/documents/history");
+    assert_eq!(opened["body"], json!({ "seen": [1] }));
+    assert_eq!(
+        get(
+            &address,
+            "/api/journals/daily/documents/nothing",
+            Some(TOKEN)
+        )
+        .0,
+        404
+    );
     assert_eq!(
         get(&address, "/api/journals/daily?before=x", Some(TOKEN)).0,
         400
@@ -8587,6 +8605,7 @@ fn the_journal_endpoints_list_page_and_show_documents_and_refuse_every_write() {
         "/api/journals",
         "/api/journals/daily",
         "/api/journals/daily/documents",
+        "/api/journals/daily/documents/history",
     ] {
         assert_eq!(post(&address, path, "", "{}").0, 405, "POST {path}");
         for method in ["PUT", "DELETE"] {

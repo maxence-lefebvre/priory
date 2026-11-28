@@ -41,7 +41,8 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/attention?since=WINDOW&by=SPLIT` | `priory report attention --json --since WINDOW --by SPLIT` | an object: [Attention](#attention) |
 | `/api/journals` | | `journals`: each trigger whose journal holds an entry or a document. See [Journals](#journals) |
 | `/api/journals/{trigger}?before=SEQ&kind=KIND` | `priory journal read --trigger NAME --json` | a page of the trigger's entries, newest first. See [Journals](#journals) |
-| `/api/journals/{trigger}/documents` | `priory journal get --trigger NAME --json` | the trigger's documents with their bodies. See [Journals](#journals) |
+| `/api/journals/{trigger}/documents` | `priory journal get --trigger NAME --json` | the trigger's documents, without their bodies. See [Journals](#journals) |
+| `/api/journals/{trigger}/documents/{name}` | `priory journal get NAME --trigger NAME --json` | one document with its body. See [Journals](#journals) |
 | `/api/evidence/{id}` | | the evidence item's file. See [Evidence](#evidence) |
 | `/api/runs/{id}/screen?have=HASH&history=N` | `priory screen [DIR] --run ID --history N --json` | the run's screen in colour, after up to 2,000 rows of scrollback, with secrets hidden. See [Run screen](#run-screen) |
 | `/api/events?since=REV` | `priory wait --since REV` | `{"revision": N}` once it differs from `REV`. See [below](#apievents) |
@@ -861,7 +862,7 @@ a wait and away time. Minutes are numbers, not rounded.
 
 ## Journals
 
-The web view's [Journals panel](../../DESIGN.md#journals-panel) reads these three endpoints. They only
+The web view's [Journals panel](../../DESIGN.md#journals-panel) reads these four endpoints. They only
 read: any other method than `GET` gets `405`, and nothing changes.
 
 `/api/journals` returns `journals`, newest write first. Each one has:
@@ -873,18 +874,20 @@ read: any other method than `GET` gets `405`, and nothing changes.
 | `bytes` | The bytes its entries and documents hold, as the 8 MB check counts them |
 | `limit` | The most bytes a journal holds: 8,388,608 |
 | `written` | The time of its last write |
-| `last` | Its newest entry's body, or `null` |
+| `summary` | Its newest entry's summary: the body's `summary` string, else its first non-blank line. `null` with no entry |
 | `keep` | The trigger's [`keep`](triggers.md) as the log carries it: a count, or seconds such as `"7776000s"`. `null` for a trigger the factory no longer has |
 | `reads` | The other triggers whose journals its runs read |
 
 `/api/journals/{trigger}` returns `trigger`, `kinds` (each kind its entries use, sorted), `entries`
 and `next`. `entries` holds up to 50 entries, newest first, each with `id`, `kind`, `body`, `task`
-(empty for a person's import), `runner`, `written` and `task_id`, the task's number on this runner
-or `null`. `kind=KIND` keeps the entries of that kind. `next` is the `before` of the next page, or
+(empty for a person's import), `runner`, `written` and `task_id`: the number of this runner's
+newest task with that key, or `null`. `kind=KIND` keeps the entries of that kind. `next` is the `before` of the next page, or
 `null` on the last one.
 
 `/api/journals/{trigger}/documents` returns `trigger` and `documents`, by name, each with `name`,
-`body`, `bytes`, `task`, `runner`, `written` and `task_id`.
+`bytes`, `task`, `runner`, `written` and `task_id`. `/api/journals/{trigger}/documents/{name}`
+returns `trigger`, `name` and `body`, or `404` when the journal has no such document. Percent-encode
+a `/` in a trigger or document name.
 
 ## Views
 

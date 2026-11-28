@@ -17,7 +17,7 @@ const { journalEntries, journals } = await import("../reads/journals.js");
 
 const LIMIT = 8 * 1048576;
 const HOSTILE = '<img src=x onerror="alert(1)">';
-const JOURNAL = { trigger: "daily", entries: 2, documents: 0, bytes: 0.9 * LIMIT, limit: LIMIT, written: "2026-11-28T07:42:00Z", keep: 500, reads: ["ci-report"], last: { summary: HOSTILE } };
+const JOURNAL = { trigger: "daily", entries: 2, documents: 0, bytes: 0.9 * LIMIT, limit: LIMIT, written: "2026-11-28T07:42:00Z", keep: 500, reads: ["ci-report"], summary: HOSTILE };
 const ENTRIES = [
   { id: "e2", kind: "note", body: { summary: "<b>bold</b> claim", html: HOSTILE }, task: "", runner: null, written: "2026-11-28T07:42:00Z", task_id: null },
   { id: "e1", kind: "run", body: "<script>alert(2)</script>\nsecond line", task: "github:o/r#1", runner: "a", written: "2026-11-28T07:40:00Z", task_id: 4 },

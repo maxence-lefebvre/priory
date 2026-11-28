@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bodyText, counts, keepWords, summary, usage, writer } from "./journals.js";
+import { arrive, bodyText, counts, keepWords, summary, usage, writer } from "./journals.js";
 
 test("a summary is the body's summary string, else its first line", () => {
   assert.equal(summary({ summary: "Sent the report\nand more", run: 1 }), "Sent the report");
@@ -28,4 +28,22 @@ test("keep, counts, writers and bodies read as words", () => {
   assert.equal(writer({ task: "" }), "imported by a person");
   assert.equal(bodyText({ a: 1 }), '{\n  "a": 1\n}');
   assert.equal(bodyText("# kept as written"), "# kept as written");
+});
+
+test("a new entry fades in, an older page does not, and the pill counts only arrivals while scrolled", () => {
+  let seen = arrive(null, [], null, true);
+  assert.equal(arrive(seen, [], null, true), seen, "nothing read yet changes nothing, so a render settles");
+  seen = arrive(seen, ["e3", "e2"], null, true);
+  assert.deepEqual([...seen.fresh], [], "the first read fades nothing");
+  assert.equal(arrive(seen, ["e3", "e2"], null, true), seen, "the same ids keep the same state");
+  const older = arrive(seen, ["e3", "e2", "e1"], null, false);
+  assert.deepEqual([older.fresh.size, older.above, older.unseen], [0, 0, 0], "an older page appends below and counts for nothing");
+  const arrived = arrive(older, ["e5", "e4", "e3", "e2", "e1"], null, false);
+  assert.deepEqual([...arrived.fresh], ["e5", "e4"]);
+  assert.deepEqual([arrived.above, arrived.unseen], [2, 2], "two rows went above a scrolled place");
+  const atTop = arrive(arrived, ["e5", "e4", "e3", "e2", "e1"], null, true);
+  assert.equal(atTop.unseen, 0, "back at the top, the pill goes");
+  assert.deepEqual([...arrive(atTop, ["e6", "e5", "e4", "e3", "e2", "e1"], null, true).fresh], ["e5", "e4", "e6"]);
+  const kind = arrive(arrived, ["e2"], "note", false);
+  assert.deepEqual([kind.fresh.size, kind.unseen], [0, 0], "another kind seeds the list again");
 });

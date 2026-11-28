@@ -2036,23 +2036,35 @@ fn journals(db: &Connection, served: &Served) -> Reply {
     }
 }
 
-/// `GET /api/journals/{trigger}?before=SEQ&kind=KIND`: a page of its entries, newest first, and
-/// `GET /api/journals/{trigger}/documents`: its documents with their bodies.
+/// `GET /api/journals/{trigger}?before=SEQ&kind=KIND`: a page of its entries, newest first;
+/// `GET /api/journals/{trigger}/documents`: its documents without their bodies; and
+/// `GET /api/journals/{trigger}/documents/{name}`: one document with its body.
 fn journal(db: &Connection, rest: &str, query: &str) -> Reply {
-    let (trigger, documents) = match rest.strip_suffix("/documents") {
-        Some(trigger) => (trigger, true),
-        None => (rest, false),
+    // Each part is percent-encoded, so a `/` inside a trigger or document name never splits it.
+    let parts: Vec<Option<String>> = rest.split('/').map(decode).collect();
+    let (trigger, documents, name) = match &parts[..] {
+        [Some(trigger)] => (trigger, false, None),
+        [Some(trigger), Some(part)] if part == "documents" => (trigger, true, None),
+        [Some(trigger), Some(part), Some(name)] if part == "documents" => {
+            (trigger, true, Some(name))
+        }
+        _ => return Reply::error(404, "no such path"),
     };
-    let Some(trigger) =
-        decode(trigger).filter(|trigger| !trigger.is_empty() && !trigger.contains('/'))
-    else {
+    if trigger.is_empty() || name.is_some_and(String::is_empty) {
         return Reply::error(404, "no such path");
-    };
+    }
     let read = if documents {
         if !query.is_empty() {
             return Reply::error(400, "documents take no parameter");
         }
-        crate::journals::bodies(db, &trigger)
+        match name {
+            None => crate::journals::listed_documents(db, trigger),
+            Some(name) => match crate::journals::opened_document(db, trigger, name) {
+                Ok(Some(document)) => Ok(document),
+                Ok(None) => return Reply::error(404, "no such document"),
+                Err(error) => Err(error),
+            },
+        }
     } else {
         let (mut before, mut kind) = (None, None);
         for pair in query.split('&').filter(|pair| !pair.is_empty()) {
@@ -2068,7 +2080,7 @@ fn journal(db: &Connection, rest: &str, query: &str) -> Reply {
                 _ => return Reply::error(400, "a journal takes before=SEQ and kind=KIND"),
             }
         }
-        crate::journals::page(db, &trigger, before, kind.as_deref())
+        crate::journals::page(db, trigger, before, kind.as_deref())
     };
     match read {
         Ok(read) => Reply::json(200, read.to_string()),
