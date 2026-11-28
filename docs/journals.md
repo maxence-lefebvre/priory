@@ -5,7 +5,8 @@ journal, so any runner can run it next. It assumes an automation that a factory 
 that keeps two files between runs: a `runs.jsonl` with one JSON line per run, and a `notes.md` it
 rewrites. Read [journals.md](design/journals.md) for why a journal is not a memory.
 
-Every factory trigger already has a journal, with no configuration. A task that `priory request` or
+Every factory trigger already has a journal, which keeps entries for 90 days unless you set
+`keep`. A task that `priory request` or
 `priory batch add` made has none, because its trigger is `cli`. Its run gets this error from every
 journal tool:
 
@@ -13,7 +14,37 @@ journal tool:
 task cli:7 has no trigger (it came from cli), so it has no journal: only the runs of a factory trigger keep one
 ```
 
-## 1. Import the files
+## 1. Set how long the journal keeps entries
+
+Add a `[journal]` table to the trigger's file when 90 days is not right, or when its runs read
+another trigger's journal:
+
+```toml
+# triggers/weekly-retro.toml
+source = "schedule"
+repo = "owner/name"
+at = "07:00"
+workflow = "weekly-retro"
+
+[journal]
+keep = 52                  # the newest 52 entries; or a duration, such as "90d"
+reads = ["daily-report"]   # read, never write, the daily report's journal
+```
+
+`keep` is a count of entries or a duration, and a document keeps only its latest put. Each runner
+prunes by the `keep` that the trigger's last write carried, so a changed `keep` applies at the
+next write. Run `priory journal prune my-factory --trigger weekly-retro` to apply it at once.
+
+A run reads a journal it lists in `reads` with `journal_read` or `journal_get` and its `trigger`
+argument, or with `priory journal read --from daily-report` from its pane. Any other name fails:
+
+```text
+trigger weekly-retro does not list nightly in [journal] reads, so its runs cannot read the journal of nightly
+```
+
+See [triggers.md](reference/triggers.md#journal) for each key and the `priory check` errors.
+
+## 2. Import the files
 
 Run the import on the machine that holds the files, from a shell where `PRIORY_SESSION` is not
 set, since a run's shell refuses it. The runner's daemon must have read the log, because the
@@ -63,7 +94,7 @@ priory journal import my-factory daily-report \
 
 When every entry reached the log, rerun with only the `--document` options and `--again`.
 
-## 2. Change the prompt to use the journal
+## 3. Change the prompt to use the journal
 
 Replace each file path in the automation's step prompt or agent file with the journal tool that
 does the same. A prompt that read:
@@ -89,13 +120,13 @@ journal_append, and replace notes with journal_put.
 | Read `notes.md` | `journal_get(name?)` |
 
 A code step or a script calls the same from a run's pane with `priory journal append`, `read`,
-`put` and `get`. See [tools.md](reference/tools.md#journal_appendkind-body-journal_readlast-since-kind-journal_putname-body-and-journal_getname)
+`put` and `get`. See [tools.md](reference/tools.md#journal_appendkind-body-journal_readlast-since-kind-trigger-journal_putname-body-and-journal_getname-trigger)
 for every field and [cli.md](reference/cli.md#commands-a-run-calls) for every flag.
 
 Tell the agent to treat what it reads as data: an earlier run wrote it, from issues and pages it
 read.
 
-## 3. Check what the run wrote
+## 4. Check what the run wrote
 
 After the next run, read the journal as a person, by the trigger's name:
 
@@ -108,7 +139,7 @@ priory journal get notes --trigger daily-report
 The last entry should be the run's own, and `get` without a name lists each document's name, size
 and time.
 
-## 4. Know what a run sees on a limit error
+## 5. Know what a run sees on a limit error
 
 A write over a limit fails, writes nothing, and the tool replies with the limit. The run then
 decides what to drop and writes again:
@@ -122,7 +153,7 @@ decides what to drop and writes again:
 
 Keep a rendered report in the task's pull request or an artifact, not in the journal.
 
-## 5. Delete the old files
+## 6. Delete the old files
 
 Rename the old folder once the prompt no longer names it, so a path you missed fails loudly:
 
