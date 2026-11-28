@@ -357,9 +357,10 @@ An agent's settings and its shell call these. A person rarely does.
   or each document's name, size and time without it, as `journal_get` returns them. `--from` and
   `--trigger` read another journal as for `read`, and both refuse `append` and `put`. See
   [tools.md](tools.md#journal_appendkind-body-journal_readlast-since-kind-trigger-journal_putname-body-and-journal_getname-trigger).
-- `priory journal import [DIR] TRIGGER [--entries FILE --kind KIND [--skip N]] [--document NAME FILE]... [--again]`:
-  a person moves an automation's files onto trigger `TRIGGER`'s journal. Each non-blank
+- `priory journal import [DIR] TRIGGER [--entries FILE [--kind KIND] [--skip N]] [--document NAME FILE]... [--again]`:
+  a person moves an automation's files onto trigger `TRIGGER`'s journal. With `--kind`, each non-blank
   line of `--entries` must be one JSON object, and becomes an entry of kind `KIND`, in file order.
+  Without it, each line must be `{"kind": KIND, "body": BODY}`, as `journal export` writes it.
   Each `--document` puts file `FILE` as document `NAME`; a file that does not parse as JSON is
   Markdown text. The command checks every write against the size limits before it publishes the
   first, and prints how many entries it wrote and each document's size. It fails when the journal
@@ -372,6 +373,12 @@ An agent's settings and its shell call these. A person rarely does.
   [`keep`](triggers.md#journal) from the factory on every runner at once, such as after shortening
   it. It publishes `priory.journal.pruned` with that keep, and for a duration the time now minus
   it, before which entries go. A run's shell refuses it.
+- `priory journal export TRIGGER --into FOLDER`: a person writes trigger `TRIGGER`'s journal in the
+  shape `journal import` reads. It writes the applied entries, oldest first, to
+  `FOLDER/entries.jsonl`, one `{"kind", "body"}` line each, and each document to
+  `FOLDER/documents/N`, numbered by name order. It prints the `priory journal import` command that
+  puts them back, with each document's name. It reads this runner's tables, refuses a file that
+  exists, and fails on a journal with no entry and no document. A run's shell refuses it.
 - `priory memory [(acquire | lease) [--gb N] [--timeout D] -- COMMAND...]`: runs a heavy command once
   the machine has the memory for it, or prints the grants. `acquire` exits 75 when its wait passes
   the factory's `[memory] give_up_after`. See [memory-gate.md](../daemon/memory-gate.md).

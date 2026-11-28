@@ -8588,15 +8588,15 @@ fn the_journal_endpoints_list_page_and_show_documents_and_refuse_every_write() {
         "/api/journals/daily",
         "/api/journals/daily/documents",
     ] {
-        assert!(post(&address, path, "", "{}").0 >= 400, "POST {path}");
+        assert_eq!(post(&address, path, "", "{}").0, 405, "POST {path}");
         for method in ["PUT", "DELETE"] {
             let (status, _) = raw(
                 &address,
                 &format!(
-                    "{method} {path} HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {TOKEN}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+                    "{method} {path} HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {TOKEN}\r\nConnection: close\r\n\r\n"
                 ),
             );
-            assert!(status >= 400, "{method} {path}: {status}");
+            assert_eq!(status, 405, "{method} {path}");
         }
     }
     assert_eq!(journal_rows(&db), before, "a refused write changed nothing");

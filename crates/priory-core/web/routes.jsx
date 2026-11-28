@@ -11,7 +11,7 @@ const root = createRootRoute({ component: Shell, notFoundComponent: NotFound, er
 const page = createRoute({ getParentRoute: () => root, id: "page", component: PageGrid });
 
 // Only a page's first segment picks it, as before the router: `/runs/x` is Runs.
-const PAGES = ["asks", "tasks", "runs", "inbox", "reports", "queue", "terminal", "workflow", "costs", "more", "memories", "settings"];
+const PAGES = ["asks", "tasks", "runs", "inbox", "reports", "queue", "terminal", "workflow", "costs", "more", "memories", "settings", "journals"];
 const pageRoutes = ["/", "index.html", ...PAGES.flatMap((name) => [name, `${name}/$`]), "batches/$batch"]
   .map((path) => createRoute({ getParentRoute: () => page, path }));
 
