@@ -35,10 +35,14 @@ const BODY: usize = 64 * 1024;
 /// How old the last good read of the log may be before every call gets 503, so a revocation the
 /// gateway cannot read never leaves a grant working.
 const STALE: Duration = Duration::from_secs(10);
-/// The longest tool name an audit line keeps.
+/// The most bytes of a tool or method name an audit line keeps.
 const TOOL: usize = 64;
 /// Calls a minute one grant may make.
 const CALLS: u32 = 60;
+/// New calls a minute one grant may hand to its runner through the log.
+const HANDED: u32 = 6;
+/// The largest arguments, as JSON, a call hands to its runner.
+const ARGUMENTS: usize = 8 * 1024;
 /// Refused requests a minute, from anyone: behind the TLS proxy every peer is loopback anyway.
 const REFUSALS: u32 = 10;
 const MINUTE: Duration = Duration::from_secs(60);
@@ -103,6 +107,7 @@ pub fn serve(factory: &Factory, listen: SocketAddr) -> Result<(), String> {
     let gate = Arc::new(Gate {
         audit: Mutex::new(audit),
         calls: Mutex::new(Window::default()),
+        handed: Mutex::new(Window::default()),
         refusals: Mutex::new(Window::default()),
         synced: Mutex::new(Instant::now()),
         waiting: Mutex::new(HashMap::new()),
@@ -116,12 +121,11 @@ pub fn serve(factory: &Factory, listen: SocketAddr) -> Result<(), String> {
     let served = Arc::clone(&gate);
     let events = factory.log().clone();
     let make = move || {
-        let (gate, db) = (Arc::clone(&served), open(&state));
-        let log = priory_intake::log::open(&events).map_err(|error| error.to_string());
-        move |request: &Request| match (&db, &log) {
-            (Ok(db), Ok(log)) => gate.handle(db, &**log, request),
-            (Err(error), _) | (_, Err(error)) => Reply::error(500, error),
-        }
+        let (state, events) = (state.clone(), events.clone());
+        worker(Arc::clone(&served), move || {
+            let log = priory_intake::log::open(&events).map_err(|error| error.to_string());
+            open(&state).and_then(|db| Ok((db, log?)))
+        })
     };
     http::serve(
         listener,
@@ -145,6 +149,30 @@ pub fn serve(factory: &Factory, listen: SocketAddr) -> Result<(), String> {
     }
 }
 
+/// A handler thread's worker. It opens its connections on its first request, and again on each
+/// one after a failed open, so a log that was down at start is reached once it is back.
+fn worker(
+    gate: Arc<Gate>,
+    mut connect: impl FnMut() -> Result<(Connection, Box<dyn Log>), String>,
+) -> impl FnMut(&Request) -> Reply {
+    let mut opened = None;
+    move |request: &Request| {
+        if opened.is_none() {
+            match connect() {
+                Ok(connections) => opened = Some(connections),
+                Err(error) => eprintln!("priory gateway: open the state or the log: {error}"),
+            }
+        }
+        match &opened {
+            Some((db, log)) => gate.handle(db, &**log, request),
+            None => Reply::error(503, UNREACHABLE),
+        }
+    }
+}
+
+/// What a worker answers while it cannot open the gateway's state or the log; stderr says why.
+const UNREACHABLE: &str = "the gateway cannot reach its state or the log: retry in a minute";
+
 fn open(path: &Path) -> Result<Connection, String> {
     let db = Connection::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
     db.busy_timeout(Duration::from_secs(5))
@@ -159,12 +187,10 @@ fn open(path: &Path) -> Result<Connection, String> {
                  );",
             )?;
             let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-            if version > 0 {
-                return Ok(());
-            }
-            // The grants a runner makes per cloud run name their task, run and runner.
-            db.execute_batch(
-                "BEGIN IMMEDIATE;
+            if version == 0 {
+                // The grants a runner makes per cloud run name their task, run and runner.
+                db.execute_batch(
+                    "BEGIN IMMEDIATE;
                  ALTER TABLE grants ADD COLUMN task TEXT;
                  ALTER TABLE grants ADD COLUMN run INTEGER;
                  ALTER TABLE grants ADD COLUMN runner TEXT;
@@ -181,7 +207,18 @@ fn open(path: &Path) -> Result<Connection, String> {
                  );
                  PRAGMA user_version = 1;
                  COMMIT;",
-            )
+                )?;
+            }
+            if version <= 1 {
+                // A call names its grant, so the calls and replies of an ended grant are pruned.
+                db.execute_batch(
+                    "BEGIN IMMEDIATE;
+                     ALTER TABLE calls ADD COLUMN grant_id TEXT;
+                     PRAGMA user_version = 2;
+                     COMMIT;",
+                )?;
+            }
+            Ok(())
         })
         .map_err(|error| format!("{}: {error}", path.display()))?;
     Ok(db)
@@ -235,9 +272,20 @@ impl Window {
     }
 }
 
+/// `text` cut to at most `bytes` bytes, on a character boundary.
+fn cut(text: &str, bytes: usize) -> &str {
+    let end = (0..=bytes.min(text.len()))
+        .rev()
+        .find(|end| text.is_char_boundary(*end))
+        .unwrap_or_default();
+    &text[..end]
+}
+
 struct Gate {
     audit: Mutex<std::fs::File>,
     calls: Mutex<Window>,
+    /// The new calls each grant handed to its runner this minute.
+    handed: Mutex<Window>,
     refusals: Mutex<Window>,
     /// When the gateway last read the log to its end.
     synced: Mutex<Instant>,
@@ -290,6 +338,7 @@ impl Gate {
                 .read(GATEWAY_CONSUMER, OUTPUT, 100)
                 .map_err(|error| error.to_string())?;
             if read.is_empty() {
+                prune(db)?;
                 if let Ok(mut synced) = self.synced.lock() {
                     *synced = Instant::now();
                 }
@@ -299,6 +348,11 @@ impl Gate {
                 if let Err(why) = record(db, delivery) {
                     let grant = delivery.message.data["grant"].as_str();
                     let kind = &delivery.message.kind;
+                    // An unrecorded revocation stays unread, so the gateway goes stale and
+                    // answers 503 rather than keep its grant working.
+                    if kind == REVOKED && grant.is_some_and(|grant| !grant.is_empty()) {
+                        return Err(format!("record the revocation of {grant:?}: {why}"));
+                    }
                     self.audit(grant, None, None, &format!("skipped {kind}: {why}"));
                 }
                 log.ack(GATEWAY_CONSUMER, delivery)
@@ -346,7 +400,8 @@ impl Gate {
         let tool = match message["method"].as_str() {
             Some("tools/call") => message["params"]["name"].as_str(),
             method => method,
-        };
+        }
+        .map(|tool| cut(tool, TOOL));
         let deadline = jiff::Timestamp::from_second(grant.deadline)
             .map_or_else(|_| grant.deadline.to_string(), |at| at.to_string());
         let call = |params: &Value| match params["name"].as_str() {
@@ -379,7 +434,8 @@ impl Gate {
                             "served".to_owned()
                         }
                     },
-                    |error| format!("error: {error}"),
+                    // The error may echo the method name: keep as much of it as of a tool's.
+                    |error| format!("error: {}", cut(error, TOOL + 32)),
                 );
                 (200, reply.to_string(), outcome)
             }
@@ -425,14 +481,48 @@ impl Gate {
             || "its runner".to_owned(),
             |runner| format!("runner {runner}"),
         );
-        let key = hash(&format!("{}\n{tool}\n{arguments}", grant.id));
+        if let Some(why) = mcp::gateway_refusal(tool, arguments) {
+            return Err(why);
+        }
+        let text = arguments.to_string();
+        if text.len() > ARGUMENTS {
+            return Err(format!(
+                "{tool}'s arguments are {} bytes, over the gateway's {ARGUMENTS}",
+                text.len()
+            ));
+        }
+        let key = hash(&format!("{}\n{tool}\n{text}", grant.id));
+        let pending: bool = db
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM calls WHERE key = ?1 AND NOT delivered)",
+                [&key],
+                |row| row.get(0),
+            )
+            .map_err(|error| error.to_string())?;
+        // A call made again for its reply adds nothing to the log, so only new calls count.
+        if !pending
+            && self
+                .handed
+                .lock()
+                .map_or(u32::MAX, |mut w| w.count(&grant.id))
+                > HANDED
+        {
+            return Err(format!(
+                "over {HANDED} new calls a minute: call again in a minute"
+            ));
+        }
+        let Some(_waiting) = Waiting::begin(self, &grant.id) else {
+            return Err(format!(
+                "over {GRANT_WAITING} calls of this grant, or {WAITING} in all, wait on their runners: call again in a minute"
+            ));
+        };
         // The call is stored before it is published, and a call with no reply yet is the same call
         // again, so two requests or a crash between the two never make a second call.
         let mine = uuid::Uuid::now_v7().to_string();
         db.execute(
-            "INSERT INTO calls (key, call) VALUES (?1, ?2)
+            "INSERT INTO calls (key, call, grant_id) VALUES (?1, ?2, ?3)
              ON CONFLICT (key) DO UPDATE SET call = ?2, delivered = 0 WHERE delivered",
-            params![key, mine],
+            params![key, mine, grant.id],
         )
         .map_err(|error| error.to_string())?;
         let call: String = db
@@ -450,11 +540,6 @@ impl Gate {
             .time(intake::now()?);
         log.publish(OUTPUT, &message)
             .map_err(|error| format!("hand the call to {owner}: {error}"))?;
-        let Some(_waiting) = Waiting::begin(self, &grant.id) else {
-            return Err(format!(
-                "over {GRANT_WAITING} calls of this grant, or {WAITING} in all, wait on their runners: call again in a minute"
-            ));
-        };
         let Some(reply) = self.reply(db, &call)? else {
             return Err(format!(
                 "{owner} is away: it applies the call once it reads the log. Call the tool again with the same arguments for its reply"
@@ -625,6 +710,24 @@ fn record(db: &Connection, delivery: &priory_intake::log::Delivery) -> Result<()
     recorded.map(|_| ()).map_err(|error| error.to_string())
 }
 
+/// Deletes the calls of each revoked or expired grant, and the replies no call waits for.
+fn prune(db: &Connection) -> Result<(), String> {
+    let now = intake::now()?.as_second();
+    db.execute(
+        "DELETE FROM calls WHERE grant_id IS NULL
+           OR grant_id IN (SELECT id FROM grants WHERE revoked OR deadline <= ?1)",
+        [now],
+    )
+    .and_then(|_| {
+        db.execute(
+            "DELETE FROM replies WHERE call NOT IN (SELECT call FROM calls)",
+            [],
+        )
+    })
+    .map(|_| ())
+    .map_err(|error| error.to_string())
+}
+
 fn limited(status: u16, why: &str) -> Reply {
     let mut reply = Reply::error(status, why);
     if status == 429 {
@@ -711,16 +814,86 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_gateway_that_cannot_read_the_log_for_over_10s_answers_503() {
-        let db = Connection::open_in_memory().unwrap();
-        let gate = Gate {
+    fn gate() -> Gate {
+        Gate {
             audit: Mutex::new(std::fs::File::create("/dev/null").unwrap()),
             calls: Mutex::new(Window::default()),
+            handed: Mutex::new(Window::default()),
             refusals: Mutex::new(Window::default()),
             synced: Mutex::new(Instant::now()),
             waiting: Mutex::new(HashMap::new()),
-        };
+        }
+    }
+
+    /// A log that holds one revocation and counts its acks.
+    struct Revoking(Mutex<u32>);
+
+    impl Log for Revoking {
+        fn declare(&self, _: &Output) -> LogResult<()> {
+            Ok(())
+        }
+        fn publish(&self, _: &str, _: &Message) -> LogResult<Seq> {
+            Err("read only".into())
+        }
+        fn message(&self, _: Seq) -> LogResult<Stored> {
+            Err("read only".into())
+        }
+        fn messages(&self, _: &str, _: Option<Seq>, _: usize) -> LogResult<Vec<Stored>> {
+            Ok(Vec::new())
+        }
+        fn read(&self, _: &str, _: &str, _: usize) -> LogResult<Vec<Delivery>> {
+            Ok(vec![Delivery {
+                output: OUTPUT.to_owned(),
+                seq: Seq(1),
+                message: Message::new(REVOKED, json!({ "grant": "g1" })),
+                logged: None,
+            }])
+        }
+        fn ack(&self, _: &str, _: &Delivery) -> LogResult<()> {
+            *self.0.lock().unwrap() += 1;
+            Ok(())
+        }
+        fn backlog(&self, _: &str) -> LogResult<Vec<(String, u64)>> {
+            Ok(Vec::new())
+        }
+    }
+
+    #[test]
+    fn a_revocation_the_gateway_cannot_record_stays_unread() {
+        // No grants table, so recording any revocation fails.
+        let db = Connection::open_in_memory().unwrap();
+        let log = Revoking(Mutex::new(0));
+        let error = gate().sync(&log, &db).unwrap_err();
+        assert!(error.contains("g1"), "{error}");
+        assert_eq!(*log.0.lock().unwrap(), 0);
+    }
+
+    #[test]
+    fn a_worker_that_cannot_open_the_log_answers_a_fixed_503_and_opens_it_once_it_is_back() {
+        let mut opens = 0;
+        let mut worker = worker(Arc::new(gate()), move || {
+            opens += 1;
+            if opens == 1 {
+                return Err("postgres://user:secret@host refused".to_owned());
+            }
+            let log: Box<dyn Log> = Box::new(Down);
+            Ok((Connection::open_in_memory().unwrap(), log))
+        });
+        let request = Request::get(PATH, Instant::now());
+        let refused = worker(&request);
+        assert_eq!(refused.status, 503);
+        let body = String::from_utf8_lossy(&refused.body).into_owned();
+        assert!(
+            body.contains(UNREACHABLE) && !body.contains("secret"),
+            "{body}"
+        );
+        assert_eq!(worker(&request).status, 405);
+    }
+
+    #[test]
+    fn a_gateway_that_cannot_read_the_log_for_over_10s_answers_503() {
+        let db = Connection::open_in_memory().unwrap();
+        let gate = gate();
         let request = Request::get(PATH, Instant::now());
         assert!(gate.sync(&Down, &db).is_err());
         assert_eq!(gate.handle(&db, &Down, &request).status, 405);

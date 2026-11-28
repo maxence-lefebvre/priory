@@ -42765,6 +42765,72 @@ fn a_result_reported_while_a_poll_from_before_the_push_runs_still_takes_the_push
 }
 
 #[test]
+fn a_runner_refuses_a_gateway_ask_with_a_command_and_a_wait_beyond_its_tasks_repository() {
+    let mut setup = gateway_cloud("gateway-scope");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    let granted = setup.data_on_log("priory.run.granted");
+    let grant = granted[0]["grant"].as_str().unwrap().to_owned();
+    let mut command = an_ask();
+    command["command"] = json!({ "argv": ["touch", "owned"] });
+    let pull =
+        |repo: &str| json!({ "on": { "type": "pull_request", "repo": repo, "pull_request": 7 } });
+    let calls = [
+        ("call-command", "ask", command),
+        (
+            "call-slack",
+            "wait",
+            json!({ "on": { "type": "slack_reply", "channel": "C1", "thread_ts": "1.2" } }),
+        ),
+        (
+            "call-other",
+            "wait",
+            json!({ "any": [{ "type": "time", "until": "1 hour" },
+            pull("other/repo")["on"].clone()] }),
+        ),
+        ("call-own", "wait", pull("owner/repo")),
+    ];
+    // Straight on the log, as a token holder past a gateway that checked nothing would.
+    for (call, tool, arguments) in &calls {
+        setup.publish(&Message::new(
+            "priory.run.called",
+            json!({ "call": call, "grant": grant, "run": 1, "runner": null, "tool": tool,
+                "arguments": arguments }),
+        ));
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let replied = loop {
+        let replied = setup.data_on_log("priory.run.replied");
+        if replied.len() == calls.len() {
+            break replied;
+        }
+        assert!(Instant::now() < deadline, "{replied:?}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let error = |call: &str| {
+        let reply = replied.iter().find(|reply| reply["call"] == call).unwrap();
+        (
+            reply["error"] == true,
+            reply["text"].as_str().unwrap().to_owned(),
+        )
+    };
+    let (failed, text) = error("call-command");
+    assert!(failed && text.contains("takes only"), "{text}");
+    for call in ["call-slack", "call-other"] {
+        let (failed, text) = error(call);
+        assert!(failed && text.contains("(owner/repo)"), "{call}: {text}");
+    }
+    let (failed, text) = error("call-own");
+    assert!(!failed, "{text}");
+    assert!(setup.rows("asks").is_empty());
+    let waits = task_json(&setup, "1")["waits"].as_array().unwrap().clone();
+    assert_eq!(waits.len(), 1, "{waits:?}");
+    assert_eq!(waits[0]["kind"], "pull_request", "{waits:?}");
+}
+
+#[test]
 fn a_runner_refuses_a_call_of_its_ended_run_and_leaves_a_grant_it_never_made() {
     let mut setup = gateway_cloud("gateway-ended");
     setup.publish(&requested(42));

@@ -183,6 +183,73 @@ fn outcomes(audit: &[Value], status: u16) -> Vec<&str> {
         .collect()
 }
 
+/// The messages of type `kind` on the bus, oldest first.
+fn on_bus(bus: &Bus, kind: &str) -> Vec<Value> {
+    let query = herdr_bus::MessageQuery {
+        output: None,
+        connection: None,
+        before: None,
+        limit: 1000,
+    };
+    let mut found: Vec<Value> = bus
+        .messages(&query)
+        .unwrap()
+        .into_iter()
+        .filter(|stored| stored.message.kind == kind)
+        .map(|stored| stored.message.data)
+        .collect();
+    found.reverse();
+    found
+}
+
+/// Publishes a grant of cloud run 1 for `token`, as its runner does, and returns its id.
+fn grant_run(bus: &Bus, token: &str) -> String {
+    let hash: String = Sha256::digest(token.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let data = json!({ "grant": "run-grant", "hash": hash, "seconds": 3600, "task": null,
+        "run": 1, "runner": null });
+    bus.publish("factory.intake", &Message::new("priory.run.granted", data))
+        .unwrap();
+    "run-grant".to_owned()
+}
+
+/// A runner that replies "applied" to each call on the bus until `stop` is set.
+fn reply_to_calls(path: PathBuf, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    let bus = Bus::open(&path).unwrap();
+    let mut replied = std::collections::HashSet::new();
+    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+        for called in on_bus(&bus, "priory.run.called") {
+            let call = called["call"].as_str().unwrap().to_owned();
+            if replied.insert(call.clone()) {
+                let data = json!({ "call": call, "grant": called["grant"], "text": "applied",
+                    "error": false });
+                bus.publish("factory.intake", &Message::new("priory.run.replied", data))
+                    .unwrap();
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+fn tool_call(tool: &str, arguments: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/call",
+        "params": { "name": tool, "arguments": arguments } })
+}
+
+/// The text of a tool call's reply, and whether it is an error.
+fn called(address: &str, token: &str, message: &Value) -> (bool, String) {
+    let (status, body) = call(address, Some(token), message);
+    assert_eq!(status, 200, "{body}");
+    let reply: Value = serde_json::from_str(&body).unwrap();
+    let result = &reply["result"];
+    (
+        result["isError"] == true,
+        result["content"][0]["text"].as_str().unwrap().to_owned(),
+    )
+}
+
 fn whoami() -> Value {
     json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call",
         "params": { "name": "whoami", "arguments": {} } })
@@ -301,7 +368,7 @@ fn gateway_answers_429_past_60_calls_of_a_grant_and_10_refusals_a_minute() {
         .collect();
     assert_eq!(over.len(), 1, "{audit:#?}");
 
-    let long = format!("x{}", "a".repeat(300));
+    let long = format!("x{}", "é".repeat(300));
     let tool = json!({ "jsonrpc": "2.0", "id": 1, "method": long });
     let (_, valid) = setup.grant("2026-11-26T12:00:00Z", "1h");
     // The new grant reaches the gateway on its next read of the log, within a second.
@@ -318,11 +385,75 @@ fn gateway_answers_429_past_60_calls_of_a_grant_and_10_refusals_a_minute() {
         .iter()
         .filter_map(|line| line["tool"].as_str())
         .collect();
+    assert!(tools.iter().all(|tool| tool.len() <= 64), "{tools:?}");
+    assert!(tools.iter().any(|tool| tool.starts_with("xééé")));
+    let echoed: Vec<_> = audit
+        .iter()
+        .filter_map(|line| line["outcome"].as_str())
+        .filter(|outcome| outcome.contains("unknown method"))
+        .collect();
+    assert!(!echoed.is_empty(), "{audit:#?}");
     assert!(
-        tools.iter().all(|tool| tool.chars().count() <= 64),
-        "{tools:?}"
+        echoed.iter().all(|outcome| outcome.len() <= 103),
+        "{echoed:?}"
     );
-    assert!(tools.iter().any(|tool| tool.starts_with("xaaa")));
+}
+
+#[test]
+fn gateway_hands_over_only_schema_arguments_of_8_kib_6_new_calls_a_minute_and_prunes_them() {
+    let mut setup = Setup::new("hands");
+    // A grant by hand declares the log's output.
+    setup.grant("2026-11-26T12:00:00Z", "1h");
+    let bus = Bus::open(&setup.dir.join("bus.db")).unwrap();
+    let token = "00112233445566778899aabbccddeeff";
+    let grant = grant_run(&bus, token);
+    let address = setup.start("2026-11-26T12:00:30Z");
+    let ask = |question: &str| {
+        json!({ "question": question, "options": ["yes", "no"], "recommendation": "yes",
+            "tradeoff": "It adds a box." })
+    };
+
+    let mut command = ask("Run it?");
+    command["command"] = json!({ "argv": ["touch", "owned"] });
+    let (failed, text) = called(&address, token, &tool_call("ask", command));
+    assert!(failed && text.contains("takes only"), "{text}");
+    let (failed, text) = called(&address, token, &tool_call("ask", ask(&"x".repeat(9000))));
+    assert!(failed && text.contains("over the gateway's 8192"), "{text}");
+    assert!(on_bus(&bus, "priory.run.called").is_empty());
+
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let runner = {
+        let (path, stop) = (setup.dir.join("bus.db"), std::sync::Arc::clone(&stop));
+        std::thread::spawn(move || reply_to_calls(path, stop))
+    };
+    for n in 1..=6 {
+        let (failed, text) = called(&address, token, &tool_call("ask", ask(&format!("Q{n}?"))));
+        assert!(!failed && text == "applied", "call {n}: {text}");
+    }
+    let (failed, text) = called(&address, token, &tool_call("ask", ask("Q7?")));
+    assert!(
+        failed && text.contains("over 6 new calls a minute"),
+        "{text}"
+    );
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    runner.join().unwrap();
+    assert_eq!(on_bus(&bus, "priory.run.called").len(), 6);
+
+    let state = rusqlite::Connection::open(setup.dir.join("home/diocese-gateway.db")).unwrap();
+    let rows = |table: &str| -> i64 {
+        state
+            .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .unwrap()
+    };
+    assert_eq!((rows("calls"), rows("replies")), (6, 6));
+    setup.revoke("2026-11-26T12:00:30Z", &grant);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while (rows("calls"), rows("replies")) != (0, 0) {
+        assert!(std::time::Instant::now() < deadline, "never pruned");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
 }
 
 #[test]

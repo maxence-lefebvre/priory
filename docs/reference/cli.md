@@ -44,12 +44,14 @@ does and the page that describes it.
   agent gets. It refuses a script over 64 KB. See [cloud.md](../daemon/cloud.md#instructions-and-skills).
 - `priory log intake-role ROLE`: prints the SQL that creates the intake's Postgres role, `ROLE`,
   on a Postgres log. Pipe it into `psql` as the tables' owner, connected to the log's database
-  with its `search_path` on the log's schema. Running it again changes nothing. It sets no
+  with its `search_path` on the log's schema. Running it again brings a role an older version made
+  to the current rights, and otherwise changes nothing. It sets no
   password: set one with `ALTER ROLE ROLE PASSWORD`. `ROLE` is lowercase letters, digits and
   underscores, at most 49 bytes, so the policy names stay under Postgres's 63. See [factory.md](factory.md#the-intakes-role).
 - `priory log gateway-role ROLE`: prints the SQL that creates the diocese gateway's Postgres role,
   `ROLE`, as `priory log intake-role` does. The role reads every message, publishes only
-  `priory.run.called`, and moves only the `priory.gateway` cursor. Set `PRIORY_LOG_RESTRICTED=1`
+  `priory.run.called`, moves only the `priory.gateway` cursor, never sets a message's `seq`, and
+  holds at most 8 connections. Set `PRIORY_LOG_RESTRICTED=1`
   for the gateway that connects as it. See
   [the diocese](../design/diocese.md#database-roles).
 - `priory log copy [DIR] --from herdr-bus PATH [--dry-run]`: copies the herdr-bus file at `PATH`
@@ -79,14 +81,22 @@ does and the page that describes it.
   serves `whoami`, which names the grant and acts on nothing, and `ask`, `wait` and `result` to a
   grant a runner made for a cloud run. It hands each of those to that runner as
   `priory.run.called`, refuses it once the task's claim names another runner, and answers with the
-  runner's `priory.run.replied`, or that the runner is away after 40 seconds. At most 2 calls of one
+  runner's `priory.run.replied`, or that the runner is away after 40 seconds. Before it hands a call
+  over, it refuses arguments that are not an object, that hold a key the tool's schema does not
+  list or lack a required one, or that are over 8 KiB as JSON. A grant may hand over 6 new calls a
+  minute; making a call again for its reply does not count. `ask` takes no `command`. The runner
+  checks the keys again, and serves a `wait` only on `time`, or on `pull_request`, `checks` or
+  `review` in the task's own repository. At most 2 calls of one
   grant, and 128 in all, wait for a reply at once; past that, a call is refused at once. It reads grants, claims
   and replies from the
   log as the consumer `priory.gateway` into `$PRIORY_HOME/diocese-gateway.db`, each second, and
   answers `503` to every request while its last full read is over 10 seconds old. It skips a grant
-  message it cannot record, such as one whose hash another grant has. It appends one JSON line per
+  message it cannot record, such as one whose hash another grant has, but stops at a revocation it
+  cannot record, so it answers `503` until it does. It deletes the calls and replies of each revoked
+  or expired grant. A handler thread that cannot open the state file or the log answers `503` with
+  a fixed message, writes why to stderr, and opens them again on its next request. It appends one JSON line per
   call, refusal and skipped message to `$PRIORY_HOME/diocese-gateway.audit.jsonl`, without the
-  token or the arguments, and one line in all for the refusals past the limit in a minute. See
+  token or the arguments, with at most 64 bytes of a tool or method name, and one line in all for the refusals past the limit in a minute. See
   [the diocese](../design/diocese.md#sign-in-and-tokens).
 
 - `priory intake [DIR] [--once]`: polls the sources and publishes events. `--once` polls once and

@@ -67,6 +67,9 @@ pub const GATEWAY_TYPES: &[&str] = &["priory.run.called"];
 /// The consumer whose cursor the gateway's role may move.
 pub const GATEWAY_CONSUMER: &str = "priory.gateway";
 
+/// The most connections a restricted role holds at once.
+pub const CONNECTIONS: u32 = 8;
+
 /// The SQL that creates `role` for the intake, as `restricted_role` says.
 pub fn intake_role(role: &str) -> Result<String, String> {
     restricted_role(role, INTAKE_TYPES, INTAKE_CONSUMER)
@@ -77,10 +80,11 @@ pub fn gateway_role(role: &str) -> Result<String, String> {
     restricted_role(role, GATEWAY_TYPES, GATEWAY_CONSUMER)
 }
 
-/// The SQL an admin runs once on the log's database, in the schema the log's tables live in, to
-/// create `role`: it reads every message, publishes only `types`, and moves only `consumer`'s
-/// cursor. Every other role keeps what it had. Running it again changes nothing. It sets no
-/// password.
+/// The SQL an admin runs on the log's database, in the schema the log's tables live in, to create
+/// `role`: it reads every message, publishes only `types` and never picks a message's seq, moves
+/// only `consumer`'s cursor, and holds at most `CONNECTIONS` connections. Every other role keeps
+/// what it had. Running it again brings a role made by an older version to these rights. It sets
+/// no password.
 fn restricted_role(role: &str, types: &[&str], consumer: &str) -> Result<String, String> {
     let valid = role.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
         && role
@@ -109,7 +113,9 @@ DO $$ BEGIN
     END IF;
     EXECUTE format('GRANT USAGE ON SCHEMA %I TO {role}', current_schema());
 END $$;
-GRANT SELECT, INSERT ON priory_log_messages TO {role};
+ALTER ROLE {role} CONNECTION LIMIT {CONNECTIONS};
+REVOKE INSERT ON priory_log_messages FROM {role};
+GRANT SELECT, INSERT (output, id, published, message) ON priory_log_messages TO {role};
 GRANT USAGE ON SEQUENCE priory_log_messages_seq_seq TO {role};
 GRANT SELECT, INSERT, UPDATE ON priory_log_cursors TO {role};
 ALTER TABLE priory_log_messages ENABLE ROW LEVEL SECURITY;

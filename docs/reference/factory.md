@@ -226,9 +226,12 @@ the diocese, where the intake runs apart from the runners.
 | Read | every message and cursor |
 | Publish | the source events, `factory.*` messages and `priory.task.requested.cli`. Never an answer, claim, give, hold, alive message or other `priory.*` message |
 | Move the cursor of | `priory.intake` only |
+| Insert into | the `output`, `id`, `published` and `message` columns, never `seq` |
+| Hold | at most 8 connections at once |
 
 The SQL turns on row security on both tables, adds a policy that leaves every other role's access
-as it was, and adds restrictive policies for `ROLE`. The tables' owner skips row security.
+as it was, and adds restrictive policies for `ROLE`. The tables' owner skips row security. Running it again
+on a role an older version made takes away its table-wide `INSERT`.
 
 On Postgres, `timeout` bounds the connect, sets the server's `statement_timeout`, and sets
 `tcp_user_timeout` on the socket. TCP keepalives probe a quiet connection after 10 seconds, every
