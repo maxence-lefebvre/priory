@@ -5534,50 +5534,35 @@ fn trigger_labels_and_runner_filters_pass_and_each_bad_one_names_its_line() {
 }
 
 #[test]
-fn token_env_is_a_variable_name_on_a_github_trigger_one_per_repo() {
-    let mut files = with(
-        "triggers/agent-label.toml",
-        "source = \"github\"\nrepo = \"owner/repo\"\non = \"issues.labeled\"\nworkflow = \"implement\"\ntoken_env = \"TOKEN_A\"\n",
-    );
-    files.extend_from_slice(&[
-        (
-            "triggers/other.toml",
-            "source = \"github\"\nrepo = \"owner/repo\"\non = \"issues.opened\"\nworkflow = \"implement\"\ntoken_env = \"TOKEN_B\"\n",
-        ),
-        (
-            "triggers/bad-name.toml",
-            "source = \"github\"\nrepo = \"owner/lib\"\non = \"issues.labeled\"\nworkflow = \"implement\"\ntoken_env = \"1-TOKEN\"\n",
-        ),
-        (
-            "triggers/sentry.toml",
-            "source = \"sentry\"\non = \"issue.created\"\nrepo = \"owner/repo\"\nworkflow = \"implement\"\ntoken_env = \"TOKEN_A\"\n",
-        ),
-    ]);
+fn github_tokens_maps_github_owners_to_variable_names() {
+    let settings = "name = \"demo\"\n\n[intake]\ngithub_tokens = { acme = \"GH_TOKEN_ACME\", \"-bad\" = \"GH_TOKEN_BAD\", other = \"1-TOKEN\" }\n";
 
-    let outcome = check(&factory("token-env-refused", &files));
+    let outcome = check(&factory(
+        "github-tokens-refused",
+        &with("factory.toml", settings),
+    ));
 
     assert_eq!(outcome.code, 1);
     for problem in [
-        "triggers/bad-name.toml:5: `token_env` is `1-TOKEN`: an environment variable name, such as `GH_TOKEN_ACME`\n",
-        "triggers/sentry.toml:5: only a GitHub trigger that polls a `repo` names a `token_env`\n",
-        "triggers/other.toml:5: `token_env` is `TOKEN_B`, but trigger `agent-label` reads `owner/repo` with `TOKEN_A`: one variable per repository\n",
+        "`[intake] github_tokens` names `-bad`: a GitHub owner, such as `acme`\n",
+        "`[intake] github_tokens.other` is `1-TOKEN`: an environment variable name, such as `GH_TOKEN_ACME`\n",
     ] {
         assert!(outcome.stderr.contains(problem), "{}", outcome.stderr);
     }
 }
 
 #[test]
-fn an_unset_token_env_is_a_warning() {
-    let trigger = format!("{TRIGGER}token_env = \"TOKEN_ENV_TEST_UNSET\"\n");
-    let files = with("triggers/agent-label.toml", &trigger);
-    let dir = factory("token-env-unset", &files);
+fn an_unset_github_token_variable_is_a_warning() {
+    let settings =
+        "name = \"demo\"\n\n[intake]\ngithub_tokens = { acme = \"GH_TOKEN_TEST_UNSET\" }\n";
+    let dir = factory("github-tokens-unset", &with("factory.toml", settings));
 
     let outcome = check(&dir);
 
     assert_eq!(outcome.code, 0, "{}", outcome.stderr);
     assert_eq!(
         outcome.stderr,
-        "warning: triggers/agent-label.toml:8: `token_env` names `TOKEN_ENV_TEST_UNSET`, which is unset or empty here: the intake fails this repository's polls without it\n"
+        "warning: factory.toml:3: `[intake] github_tokens.acme` names `GH_TOKEN_TEST_UNSET`, which is unset or empty here: the intake fails the polls of `acme`'s repositories without it\n"
     );
     let set = harness::priory()
         .arg("check")
@@ -5586,7 +5571,7 @@ fn an_unset_token_env_is_a_warning() {
             "HERDR_APP_HOME",
             Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-herdr"),
         )
-        .env("TOKEN_ENV_TEST_UNSET", "x")
+        .env("GH_TOKEN_TEST_UNSET", "x")
         .output()
         .unwrap();
     assert!(set.status.success());

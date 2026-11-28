@@ -573,7 +573,7 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
             problems.push(problem(trigger, trigger.lines.field("journal"), message));
         }
     }
-    check_token_env(factory, &mut problems);
+    check_github_tokens(factory, &mut problems);
     for trigger in factory.triggers.values() {
         check_band(
             trigger,
@@ -1221,16 +1221,17 @@ pub fn warnings(factory: &Factory) -> Vec<Problem> {
     }
     warnings.extend(caps_warnings(factory));
     warnings.extend(cloud_warnings(factory));
-    for trigger in factory.triggers.values() {
-        if let Some(variable) = trigger.value.token_env.as_deref()
-            && variable_name(variable)
-            && std::env::var_os(variable).is_none_or(|value| value.is_empty())
-        {
-            warnings.push(problem(
-                trigger,
-                trigger.lines.field("token_env"),
-                format!("`token_env` names `{variable}`, which is unset or empty here: the intake fails this repository's polls without it"),
-            ));
+    if let Some(settings) = &factory.settings {
+        for (owner, variable) in &settings.value.intake.github_tokens {
+            if variable_name(variable)
+                && std::env::var_os(variable).is_none_or(|value| value.is_empty())
+            {
+                warnings.push(problem(
+                    settings,
+                    settings.lines.field("intake"),
+                    format!("`[intake] github_tokens.{owner}` names `{variable}`, which is unset or empty here: the intake fails the polls of `{owner}`'s repositories without it"),
+                ));
+            }
         }
     }
     warnings
@@ -2142,32 +2143,22 @@ fn recipe_problem(guards: &crate::guard::Guards, name: &str, recipe: &Recipe) ->
     ))
 }
 
-/// A trigger's `token_env`: a variable name, on a `github` trigger that polls a `repo`, and one
-/// variable per repository, since the intake polls each repository once.
-fn check_token_env(factory: &Factory, problems: &mut Vec<Problem>) {
-    let mut chosen: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
-    for (name, trigger) in &factory.triggers {
-        let Some(variable) = trigger.value.token_env.as_deref() else {
-            continue;
-        };
-        let line = trigger.lines.field("token_env");
-        let message = if !variable_name(variable) {
+/// `[intake] github_tokens`: each key a GitHub owner, each value an environment variable name.
+fn check_github_tokens(factory: &Factory, problems: &mut Vec<Problem>) {
+    let Some(settings) = &factory.settings else {
+        return;
+    };
+    for (owner, variable) in &settings.value.intake.github_tokens {
+        let message = if !owner_name(&format!("{owner}/x")) {
+            format!("`[intake] github_tokens` names `{owner}`: a GitHub owner, such as `acme`")
+        } else if !variable_name(variable) {
             format!(
-                "`token_env` is `{variable}`: an environment variable name, such as `GH_TOKEN_ACME`"
-            )
-        } else if trigger.value.source != "github" || trigger.value.on == REVIEW_REQUESTED {
-            "only a GitHub trigger that polls a `repo` names a `token_env`".into()
-        } else if let Some(repo) = trigger.value.repo.as_deref()
-            && let Some((other, theirs)) = chosen.insert(repo, (name, variable))
-            && theirs != variable
-        {
-            format!(
-                "`token_env` is `{variable}`, but trigger `{other}` reads `{repo}` with `{theirs}`: one variable per repository"
+                "`[intake] github_tokens.{owner}` is `{variable}`: an environment variable name, such as `GH_TOKEN_ACME`"
             )
         } else {
             continue;
         };
-        problems.push(problem(trigger, line, message));
+        problems.push(problem(settings, settings.lines.field("intake"), message));
     }
 }
 

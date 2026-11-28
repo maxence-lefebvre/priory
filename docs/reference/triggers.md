@@ -66,7 +66,6 @@ comments on or reviews a pull request that no task owns. See
 | `filter` | table | no | | `label`: only events that add this label. `*.labeled` only | `{ label = "agent" }` |
 | `key` | string | no | the number | `issue.number`, or `pull_request.number` for a `pull_request.*` event. The task key is `github:owner/name#42` | `"issue.number"` |
 | `backfill` | boolean | no | `false` | Whether the first poll's events start tasks too | `true` |
-| `token_env` | string | no | the intake's `GH_TOKEN` | The environment variable that holds the token the intake reads `repo` with. Every read of `repo` passes its value to `gh` as `GH_TOKEN`, and no other token. `priory check` refuses a name that is not a variable name and two variables for one `repo`, and warns when the variable is unset. When it is unset or empty at poll time, the poll of `repo` fails and the intake's health names the variable | `"GH_TOKEN_ACME"` |
 
 <!-- example: factory/triggers/agent-label.toml -->
 ```toml

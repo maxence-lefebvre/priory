@@ -1162,6 +1162,12 @@ pub struct IntakeSettings {
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub alarm_after: Option<Duration>,
+    /// The environment variable that holds the GitHub token for each repository owner, such as
+    /// `{ acme = "GH_TOKEN_ACME" }`. A value of `@<path>` in the variable names a file read at each
+    /// call. An owner not listed uses `GH_TOKEN`.
+    #[serde(default)]
+    #[schemars(extend("additionalProperties" = { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }))]
+    pub github_tokens: BTreeMap<String, String>,
 }
 
 /// `[cloud]`: the bounds of cloud runs, which take no room and whose cost Priory cannot read.
@@ -1806,10 +1812,6 @@ pub struct Trigger {
     pub reviewer: Option<String>,
     /// The GitHub teams, as `org/team`, whose review requests start tasks for `reviewer` too.
     pub teams: Option<Vec<String>>,
-    /// The environment variable whose value a `github` trigger's reads of `repo` run with as
-    /// `GH_TOKEN`, such as `GH_TOKEN_ACME`; the intake's own `GH_TOKEN` when unset.
-    #[schemars(regex(pattern = r"^[A-Za-z_][A-Za-z0-9_]*$"))]
-    pub token_env: Option<String>,
     /// The saved Linear view a `linear.view` trigger reads: its id, or the slug id ending its URL.
     pub view: Option<String>,
     /// The Linear project a `linear.project` trigger reads: its UUID or its slug id.
@@ -2976,6 +2978,13 @@ impl Factory {
             .as_ref()
             .and_then(|settings| settings.value.intake.alarm_after)
             .unwrap_or(Duration::from_secs(15 * 60))
+    }
+
+    /// The variable that holds the GitHub token of each repository owner, from `[intake]`.
+    pub fn github_tokens(&self) -> Option<&BTreeMap<String, String>> {
+        self.settings
+            .as_ref()
+            .map(|settings| &settings.value.intake.github_tokens)
     }
 
     /// How long a gated command waits on the runner named `host` before it gives up; none never does.

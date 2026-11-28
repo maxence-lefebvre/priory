@@ -112,12 +112,28 @@ the rest at 3 are 993 requests a poll, so about 5 polls spend the 5,000 points o
 120 requests a poll spend them in 41 polls. Poll such a repository less often. An outage of GitHub shrinks
 the page too when a smaller one happens to answer.
 
-A call that reads one repository runs with `GH_TOKEN` set from the `token_env` of the trigger that
-polls it ([triggers.md](../reference/triggers.md#github)). Other calls, and repositories with no
-`token_env`, use the intake's own environment.
-
 Each `gh api` call runs in its own process group. Past `command_timeout` in `factory.toml`, 5
 minutes by default, the call is killed and the poll fails with `timed out after <n>s`.
+
+## Tokens
+
+A fine-grained GitHub token or a GitHub App installation token covers one resource owner.
+`[intake] github_tokens` in `factory.toml` names the environment variable that holds each owner's
+token ([factory.md](../reference/factory.md#intake)). Each `gh` call reads one repository, so one
+owner: the intake finds it in the `repos/<owner>/<name>` path or the GraphQL `owner` field. It sets
+`GH_TOKEN` from that owner's variable on that call alone. The token is the same for a trigger's
+repository and for a repository that only a runner's wait, hold, subscription or task branch names.
+Calls that read no repository, such as the review-request search, and owners not listed, use the
+intake's own `GH_TOKEN`.
+
+When the variable's value is `@<path>`, such as
+`@/etc/priory/gh/acme.token`, the intake reads the token from that file at each call. That is how a
+GitHub App installation token, which expires after an hour, is rotated without restarting the
+intake: a timer writes a new token to the file before the old one expires.
+
+When the variable is unset or empty, or its file cannot be read or is empty, that call fails
+without running `gh`. The poll's error, and so the intake's health, names the variable or the
+path, never a token.
 
 ## Where polling stops
 

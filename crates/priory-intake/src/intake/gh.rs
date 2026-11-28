@@ -9,27 +9,55 @@ const PAGE: usize = 100;
 
 static VIEWER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
-/// The variable each repository's reads take `GH_TOKEN` from, by lowercase `owner/name`: the
-/// `token_env` of the `github` triggers that poll it.
+/// The variable that holds each repository owner's GitHub token, by lowercase owner:
+/// `[intake] github_tokens`.
 static TOKENS: std::sync::OnceLock<BTreeMap<String, String>> = std::sync::OnceLock::new();
 
-/// Sets the variable each repository's reads take `GH_TOKEN` from, once per process.
-pub(super) fn tokens<'a>(variables: impl Iterator<Item = (&'a str, &'a str)>) {
-    let variables =
-        variables.map(|(repo, variable)| (repo.to_ascii_lowercase(), variable.to_owned()));
-    let _ = TOKENS.set(variables.collect());
+/// Sets the variable that holds each owner's GitHub token, once per process.
+pub(super) fn tokens(variables: &BTreeMap<String, String>) {
+    let variables = variables.iter();
+    let _ = TOKENS.set(
+        variables
+            .map(|(owner, variable)| (owner.to_ascii_lowercase(), variable.clone()))
+            .collect(),
+    );
 }
 
-/// The `owner/name` a call reads: from a `repos/<owner>/<name>` path, or the `owner=` and `name=`
-/// fields of a GraphQL query.
-fn repo_of(path: &str, fields: &[&str]) -> Option<String> {
-    if let Some(rest) = path.strip_prefix("repos/") {
-        let mut parts = rest.split(['/', '?']);
-        let (owner, name) = (parts.next()?, parts.next()?);
-        return Some(format!("{owner}/{name}"));
+/// The owner of the repository a call reads: from a `repos/<owner>/<name>` path, or the `owner=`
+/// field of a GraphQL query. Each call reads one repository, so one owner.
+fn owner_of<'a>(path: &'a str, fields: &[&'a str]) -> Option<&'a str> {
+    match path.strip_prefix("repos/") {
+        Some(rest) => rest.split(['/', '?']).next(),
+        None => fields.iter().find_map(|field| field.strip_prefix("owner=")),
     }
-    let field = |key: &str| fields.iter().find_map(|field| field.strip_prefix(key));
-    Some(format!("{}/{}", field("owner=")?, field("name=")?))
+}
+
+/// The token of the owner a call reads, when `[intake] github_tokens` names a variable for it:
+/// the variable's value, or the file it names as `@<path>`. It is read at each call, so a rotated
+/// token takes effect without a restart. An error names the variable or the path, never a value.
+fn token(path: &str, fields: &[&str]) -> Result<Option<String>, String> {
+    let Some(owner) = owner_of(path, fields).map(str::to_ascii_lowercase) else {
+        return Ok(None);
+    };
+    let Some(variable) = TOKENS.get().and_then(|tokens| tokens.get(&owner)) else {
+        return Ok(None);
+    };
+    let value = std::env::var(variable).unwrap_or_default();
+    let token = match value.strip_prefix('@') {
+        Some(file) => std::fs::read_to_string(file).map_err(|error| {
+            format!(
+                "`{variable}` names `@{file}`, which cannot be read: {}",
+                error.kind()
+            )
+        })?,
+        None => value,
+    };
+    match token.trim() {
+        "" => Err(format!(
+            "the GitHub token of `{owner}`: `{variable}` is unset or empty"
+        )),
+        token => Ok(Some(token.to_owned())),
+    }
 }
 
 /// The login `gh` runs as, which a worker's `gh` posts as too. Kept once `gh` answers; a failed
@@ -115,18 +143,11 @@ impl Failed {
 fn call<T: DeserializeOwned>(path: &str, fields: &[&str]) -> Result<T, Failed> {
     let mut command = Command::new("gh");
     command.args(["api", path]).args(fields);
-    let variable =
-        repo_of(path, fields).and_then(|repo| TOKENS.get()?.get(&repo.to_ascii_lowercase()));
-    if let Some(variable) = variable {
-        // The trigger's own token replaces the intake's, so no other owner's token reaches it.
-        match std::env::var(variable) {
-            Ok(token) if !token.is_empty() => command.env("GH_TOKEN", token),
-            _ => {
-                return Err(Failed::Other(format!(
-                    "gh api {path}: token_env `{variable}` is unset or empty"
-                )));
-            }
-        };
+    let token =
+        token(path, fields).map_err(|error| Failed::Other(format!("gh api {path}: {error}")))?;
+    if let Some(token) = token {
+        // The owner's own token replaces the intake's, so no other owner's token reaches the call.
+        command.env("GH_TOKEN", token);
     }
     let output = output_within(&mut command)
         .map_err(|error| Failed::Other(format!("gh api {path}: {error}")))?
@@ -173,7 +194,7 @@ fn transient(stderr: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{repo_of, transient};
+    use super::{owner_of, transient};
     use proptest::prelude::*;
 
     #[test]
@@ -196,24 +217,24 @@ mod tests {
     }
 
     #[test]
-    fn a_call_names_its_repo_by_path_or_by_graphql_fields() {
-        let repo = |path, fields: &[&str]| repo_of(path, fields);
+    fn a_call_names_its_owner_by_path_or_by_graphql_fields() {
+        let graphql = [
+            "-f",
+            "owner=acme",
+            "-f",
+            "name=app",
+            "-f",
+            "query=q(owner: $owner)",
+        ];
         assert_eq!(
-            repo("repos/acme/app/issues/events?per_page=100", &[]).as_deref(),
-            Some("acme/app")
+            owner_of("repos/acme/app/issues/events?per_page=100", &[]),
+            Some("acme")
         );
-        assert_eq!(repo("repos/acme/app?x=1", &[]).as_deref(), Some("acme/app"));
-        assert_eq!(
-            repo(
-                "graphql",
-                &["-f", "query=q", "-f", "owner=acme", "-f", "name=app"]
-            )
-            .as_deref(),
-            Some("acme/app")
-        );
-        assert_eq!(repo("graphql", &["-f", "query=q"]), None);
-        assert_eq!(repo("user", &[]), None);
-        assert_eq!(repo("search/issues?q=is%3Apr", &[]), None);
+        assert_eq!(owner_of("repos/acme?x=1", &[]), Some("acme"));
+        assert_eq!(owner_of("graphql", &graphql), Some("acme"));
+        assert_eq!(owner_of("graphql", &["-f", "query=q"]), None);
+        assert_eq!(owner_of("user", &[]), None);
+        assert_eq!(owner_of("search/issues?q=is%3Apr", &[]), None);
     }
 
     proptest! {

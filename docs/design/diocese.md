@@ -181,15 +181,17 @@ grant's token is the only credential it takes.
 | The intake's database role | publishes only the event types the intake publishes, as Database roles says |
 | The gateway's database role | publishes only `priory.run.called` |
 | The view daemon's database role | publishes answers, dismisses and task actions, so it approves on any runner |
-| A read-only GitHub token, fine-grained, per resource owner, each in the variable its triggers' `token_env` names | reads issues, pull requests, checks and contents of that owner's repositories |
+| A read-only GitHub App installation token per resource owner, each in the file that the owner's variable in `[intake] github_tokens` names as `@<path>` | reads issues, pull requests, checks and contents of that owner's repositories |
 | Linear and Slack read tokens | reads what the triggers watch |
 | The Slack shortcut's tokens, `SLACK_APP_TOKEN` and `SLACK_BOT_TOKEN` | opens a Socket Mode connection with `connections:write`, opens the form with `views.open`, posts to the shortcut's `response_url` ([slack.md](../intake/slack.md#message-shortcut)) |
 | Webhook secrets, once webhooks move to the diocese | accepts a forged delivery |
 
-The intake reads GitHub through `gh api`. A fine-grained token covers one resource owner, so the
-intake's service environment holds one variable per owner, such as `GH_TOKEN_ACME`, and each
-`github` trigger names its owner's variable in `token_env`. The intake passes that token to `gh` as
-`GH_TOKEN` for that repository's reads only, so `gh` is never signed in there. Every GitHub
+The intake reads GitHub through `gh api`. An installation token covers one resource owner, so
+`[intake] github_tokens` maps each owner to a variable in the intake's service environment, such as
+`GH_TOKEN_ACME=@/etc/priory/gh/acme.token`. The intake reads that file at each call and passes the
+token to `gh` as `GH_TOKEN` for that owner's repositories only, whether a trigger or a runner's wait
+names them, so `gh` is never signed in there. A timer refreshes each file before its hourly token
+expires, without restarting the intake ([github-polling.md](../intake/github-polling.md#tokens)). Every GitHub
 write stays on the runners: pushes, comments, pull requests and merges use each runner's own `gh`.
 The Slack shortcut is the diocese's one write to a source: a form and an ephemeral reply.
 
