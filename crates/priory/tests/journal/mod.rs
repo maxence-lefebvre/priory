@@ -379,6 +379,44 @@ fn an_import_appends_a_files_lines_in_order_and_a_second_one_needs_again() {
         "{twice:?}"
     );
 
+    // An export writes what `import` reads back without --kind, and a document's file by number.
+    let out = setup.dir.join("export");
+    let export = setup.priory(&[
+        "journal",
+        "export",
+        "agent-label",
+        "--into",
+        out.to_str().unwrap(),
+    ]);
+    let said = String::from_utf8_lossy(&export.stdout);
+    assert!(
+        export.status.success() && said.contains("priory journal import 'agent-label' --entries"),
+        "{export:?}"
+    );
+    let lines = fs::read_to_string(out.join("entries.jsonl")).unwrap();
+    let lines: Vec<serde_json::Value> = lines
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(lines[0], json!({ "kind": "run", "body": { "run": 1 } }));
+    assert_eq!(lines.len(), 5);
+    assert_eq!(
+        fs::read_to_string(out.join("documents/1")).unwrap(),
+        r#"{"seen":[1,2,3]}"#
+    );
+    let twice = setup.priory(&[
+        "journal",
+        "export",
+        "agent-label",
+        "--into",
+        out.to_str().unwrap(),
+    ]);
+    assert_eq!(
+        twice.status.code(),
+        Some(1),
+        "an export never overwrites a file"
+    );
+
     // A person shortens the keep, and `prune` applies it on every runner before the next write.
     let file = setup.dir.join("factory/triggers/agent-label.toml");
     let trigger = fs::read_to_string(&file).unwrap();

@@ -8501,3 +8501,103 @@ fn a_day_cap_reached_pushes_its_line_once() {
         ]
     );
 }
+
+/// Trigger `daily`, which keeps 500 entries and reads `other`, and trigger `other`.
+const DAILY: &str = "source = \"schedule\"\nrepo = \"owner/repo\"\nat = \"07:00\"\nworkflow = \"implement\"\n\n[journal]\nkeep = 500\nreads = [\"other\"]\n";
+const OTHER: &str =
+    "source = \"schedule\"\nrepo = \"owner/repo\"\nat = \"08:00\"\nworkflow = \"implement\"\n";
+
+/// The journal tables, as a reply holds them, to see that a refused write changed nothing.
+fn journal_rows(db: &rusqlite::Connection) -> String {
+    let rows: Vec<String> = db
+        .prepare(
+            "SELECT json_array(id, kind, body, written) FROM journal_entries
+             UNION ALL SELECT json_array(name, body, written) FROM journal_documents",
+        )
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    rows.join("\n")
+}
+
+#[test]
+fn the_journal_endpoints_list_page_and_show_documents_and_refuse_every_write() {
+    let mut setup = Setup::new("journals", SERVE);
+    setup.seed();
+    for (name, text) in [("daily", DAILY), ("other", OTHER)] {
+        let file = setup.dir.join(format!("factory/triggers/{name}.toml"));
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute_batch(
+        "INSERT INTO journal_entries (id, trigger, kind, body, task, runner, written, at, seq) VALUES
+           ('e1', 'daily', 'run', '{\"run\":1}', 'cli:docs-1', 'a', '2026-11-17T07:00:00Z', 0, 1),
+           ('e2', 'daily', 'note', '{\"summary\":\"<b>hi</b>\"}', '', NULL, '2026-11-17T08:00:00Z', 0, 2);
+         INSERT INTO journal_documents (trigger, name, id, body, task, runner, written, seq) VALUES
+           ('daily', 'history', 'd1', '{\"seen\":[1]}', 'cli:docs-1', 'a', '2026-11-17T07:30:00Z', 3);",
+    )
+    .unwrap();
+    let address = setup.start(&["serve", &setup.factory()]);
+
+    let listed = api(&address, "/api/journals");
+    let daily = &listed["journals"][0];
+    assert_eq!(daily["trigger"], "daily");
+    assert_eq!(
+        (daily["entries"].clone(), daily["documents"].clone()),
+        (json!(2), json!(1))
+    );
+    assert_eq!(daily["bytes"], 9 + 23 + 12);
+    assert_eq!(daily["limit"], 8 * 1024 * 1024);
+    assert_eq!(daily["written"], "2026-11-17T08:00:00Z");
+    assert_eq!(
+        (daily["keep"].clone(), daily["reads"].clone()),
+        (json!(500), json!(["other"]))
+    );
+    assert_eq!(daily["last"], json!({ "summary": "<b>hi</b>" }));
+
+    let page = api(&address, "/api/journals/daily");
+    let kinds: Vec<&Value> = page["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| &e["kind"])
+        .collect();
+    assert_eq!(kinds, [&json!("note"), &json!("run")], "newest first");
+    assert_eq!(page["entries"][1]["task_id"], 1);
+    assert_eq!(page["kinds"], json!(["note", "run"]));
+    assert_eq!(page["next"], Value::Null);
+    let runs = api(&address, "/api/journals/daily?kind=run");
+    assert_eq!(runs["entries"].as_array().unwrap().len(), 1);
+    let older = api(&address, "/api/journals/daily?before=2");
+    assert_eq!(older["entries"][0]["id"], "e1");
+    let documents = api(&address, "/api/journals/daily/documents");
+    assert_eq!(documents["documents"][0]["body"], json!({ "seen": [1] }));
+    assert_eq!(documents["documents"][0]["task_id"], 1);
+    assert_eq!(
+        get(&address, "/api/journals/daily?before=x", Some(TOKEN)).0,
+        400
+    );
+    assert_eq!(get(&address, "/api/journals", None).0, 401);
+
+    let before = journal_rows(&db);
+    for path in [
+        "/api/journals",
+        "/api/journals/daily",
+        "/api/journals/daily/documents",
+    ] {
+        assert!(post(&address, path, "", "{}").0 >= 400, "POST {path}");
+        for method in ["PUT", "DELETE"] {
+            let (status, _) = raw(
+                &address,
+                &format!(
+                    "{method} {path} HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {TOKEN}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+                ),
+            );
+            assert!(status >= 400, "{method} {path}: {status}");
+        }
+    }
+    assert_eq!(journal_rows(&db), before, "a refused write changed nothing");
+}

@@ -484,6 +484,8 @@ struct Served {
     memories_repo: Option<priory_factory::factory::MemoriesRepo>,
     /// The factory's own memories, each name's text.
     memories: BTreeMap<String, String>,
+    /// Each trigger's journal `keep` and `reads`, for `GET /api/journals`.
+    journals: BTreeMap<String, serde_json::Value>,
 }
 
 impl Served {
@@ -517,6 +519,17 @@ impl Served {
                 .as_ref()
                 .and_then(|s| s.value.memories.clone()),
             memories: crate::memories::Held::of(factory).factory,
+            journals: factory
+                .triggers
+                .iter()
+                .map(|(name, trigger)| {
+                    let journal = serde_json::json!({
+                        "keep": trigger.value.keep().to_value(),
+                        "reads": trigger.value.reads(),
+                    });
+                    (name.clone(), journal)
+                })
+                .collect(),
         }
     }
 }
@@ -747,6 +760,10 @@ fn route(
         "/api/costs" => return costs(db, served, query),
         "/api/grades" => return grades(db, query),
         "/api/attention" => return attention(db, query),
+        "/api/journals" => return journals(db, served),
+        _ if path.starts_with("/api/journals/") => {
+            return journal(db, &path["/api/journals/".len()..], query);
+        }
         _ if path.starts_with("/api/batches/") => {
             return batches(db, path.strip_prefix("/api/batches/"));
         }
@@ -2000,6 +2017,62 @@ fn attention(db: &Connection, query: &str) -> Reply {
     match report::attention::attention(db, &window, &by) {
         Ok(attention) => Reply::json(200, attention.json().to_string()),
         Err(error) => Reply::error(500, &error),
+    }
+}
+
+/// `GET /api/journals`: each trigger with a journal, with its trigger's `keep` and `reads`.
+fn journals(db: &Connection, served: &Served) -> Reply {
+    match crate::journals::listed(db) {
+        Ok(mut listed) => {
+            for journal in &mut listed {
+                let trigger = journal["trigger"].as_str().unwrap_or_default();
+                let kept = served.journals.get(trigger);
+                journal["keep"] = kept.map_or(serde_json::Value::Null, |kept| kept["keep"].clone());
+                journal["reads"] = kept.map_or(serde_json::json!([]), |kept| kept["reads"].clone());
+            }
+            Reply::json(200, serde_json::json!({ "journals": listed }).to_string())
+        }
+        Err(error) => Reply::error(500, &error.to_string()),
+    }
+}
+
+/// `GET /api/journals/{trigger}?before=SEQ&kind=KIND`: a page of its entries, newest first, and
+/// `GET /api/journals/{trigger}/documents`: its documents with their bodies.
+fn journal(db: &Connection, rest: &str, query: &str) -> Reply {
+    let (trigger, documents) = match rest.strip_suffix("/documents") {
+        Some(trigger) => (trigger, true),
+        None => (rest, false),
+    };
+    let Some(trigger) =
+        decode(trigger).filter(|trigger| !trigger.is_empty() && !trigger.contains('/'))
+    else {
+        return Reply::error(404, "no such path");
+    };
+    let read = if documents {
+        if !query.is_empty() {
+            return Reply::error(400, "documents take no parameter");
+        }
+        crate::journals::bodies(db, &trigger)
+    } else {
+        let (mut before, mut kind) = (None, None);
+        for pair in query.split('&').filter(|pair| !pair.is_empty()) {
+            match pair.split_once('=') {
+                Some(("before", value)) => match value.parse::<i64>() {
+                    Ok(seq) => before = Some(seq),
+                    Err(_) => return Reply::error(400, "before is a log position"),
+                },
+                Some(("kind", value)) => match decode(value) {
+                    Some(value) => kind = Some(value),
+                    None => return Reply::error(400, "kind is not percent-encoded UTF-8"),
+                },
+                _ => return Reply::error(400, "a journal takes before=SEQ and kind=KIND"),
+            }
+        }
+        crate::journals::page(db, &trigger, before, kind.as_deref())
+    };
+    match read {
+        Ok(read) => Reply::json(200, read.to_string()),
+        Err(error) => Reply::error(500, &error.to_string()),
     }
 }
 

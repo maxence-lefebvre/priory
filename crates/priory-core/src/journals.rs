@@ -230,8 +230,7 @@ pub fn import(
     db: &Connection,
     trigger: &str,
     person: &str,
-    kind: &str,
-    entries: &[Value],
+    entries: &[(String, Value)],
     puts: &[(String, Value)],
     again: bool,
 ) -> Result<String, String> {
@@ -260,40 +259,8 @@ pub fn import(
             }
         }
     }
-    let keep = factory.triggers[trigger].value.keep().to_value();
-    let writes = entries
-        .iter()
-        .map(|body| (true, kind, body))
-        .chain(puts.iter().map(|(name, body)| (false, name.as_str(), body)));
-    // shortcut: a document that --again replaces counts twice here, which only refuses early near 8 MB.
-    let mut bytes = used(db, trigger, None, false).map_err(fail)?;
-    let mut messages = Vec::new();
-    for (n, (entry, label, body)) in writes.enumerate() {
-        let text = body.to_string();
-        let what = if entry {
-            format!("entry {}", n + 1)
-        } else {
-            format!("document {label}")
-        };
-        if let Some(why) = refused(entry, label, text.len()) {
-            return Err(format!("{what}: {why}"));
-        }
-        if crate::screen::holds_secret(&text) || crate::screen::holds_secret(label) {
-            return Err(format!(
-                "{what} looks like it holds a credential: keep secrets out of a journal"
-            ));
-        }
-        bytes += text.len();
-        let mut data = json!({
-            "trigger": trigger, "body": body, "person": person, "runner": null, "keep": keep,
-        });
-        data[if entry { "kind" } else { "name" }] = json!(label);
-        let kind = if entry { JOURNAL_APPENDED } else { JOURNAL_PUT };
-        messages.push(Message::new(kind, data).subject(trigger.to_owned()));
-    }
-    if bytes > JOURNAL_LIMIT {
-        return Err(full(trigger, bytes));
-    }
+    let keep = factory.triggers[trigger].value.keep();
+    let messages = imports(db, trigger, person, keep, entries, puts)?;
     crate::runners::publish_all(factory.log(), &messages).map_err(|(sent, unsent)| {
         // An unconfirmed publish may have reached the log before it failed.
         let (reached, why) = match unsent {
@@ -322,6 +289,53 @@ pub fn import(
         said += &format!("\nput document {name}, {} bytes", body.to_string().len());
     }
     Ok(said)
+}
+
+/// The messages that import `entries`, each a kind and a body, then `puts` into trigger
+/// `trigger`'s journal as person `person`, refused whole when one write breaks a limit.
+fn imports(
+    db: &Connection,
+    trigger: &str,
+    person: &str,
+    keep: Keep,
+    entries: &[(String, Value)],
+    puts: &[(String, Value)],
+) -> Result<Vec<Message>, String> {
+    let keep = keep.to_value();
+    let writes = entries
+        .iter()
+        .map(|(kind, body)| (true, kind.as_str(), body))
+        .chain(puts.iter().map(|(name, body)| (false, name.as_str(), body)));
+    // shortcut: a document that --again replaces counts twice here, which only refuses early near 8 MB.
+    let mut bytes = used(db, trigger, None, false).map_err(|error| error.to_string())?;
+    let mut messages = Vec::new();
+    for (n, (entry, label, body)) in writes.enumerate() {
+        let text = body.to_string();
+        let what = if entry {
+            format!("entry {}", n + 1)
+        } else {
+            format!("document {label}")
+        };
+        if let Some(why) = refused(entry, label, text.len()) {
+            return Err(format!("{what}: {why}"));
+        }
+        if crate::screen::holds_secret(&text) || crate::screen::holds_secret(label) {
+            return Err(format!(
+                "{what} looks like it holds a credential: keep secrets out of a journal"
+            ));
+        }
+        bytes += text.len();
+        let mut data = json!({
+            "trigger": trigger, "body": body, "person": person, "runner": null, "keep": keep,
+        });
+        data[if entry { "kind" } else { "name" }] = json!(label);
+        let kind = if entry { JOURNAL_APPENDED } else { JOURNAL_PUT };
+        messages.push(Message::new(kind, data).subject(trigger.to_owned()));
+    }
+    if bytes > JOURNAL_LIMIT {
+        return Err(full(trigger, bytes));
+    }
+    Ok(messages)
 }
 
 /// One journal write, as a message or an inbox row holds it.
@@ -787,6 +801,141 @@ pub fn documents(
     })
 }
 
+/// How many entries a page of the web view's journal holds.
+const PAGE: i64 = 50;
+
+/// Each trigger whose journal holds an entry or a document: its counts, the bytes it uses of
+/// `JOURNAL_LIMIT`, its last write and its newest entry's body, newest write first.
+pub fn listed(db: &Connection) -> rusqlite::Result<Vec<Value>> {
+    let triggers: Vec<String> = db
+        .prepare(
+            "SELECT trigger FROM (SELECT trigger, written FROM journal_entries
+                                  UNION ALL SELECT trigger, written FROM journal_documents)
+             GROUP BY trigger ORDER BY max(written) DESC, trigger",
+        )?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    triggers
+        .into_iter()
+        .map(|trigger| {
+            let (entries, documents, written, last): (i64, i64, String, Option<String>) = db
+                .query_row(
+                    "SELECT (SELECT count(*) FROM journal_entries WHERE trigger = ?1),
+                            (SELECT count(*) FROM journal_documents WHERE trigger = ?1),
+                            (SELECT max(written) FROM (SELECT written FROM journal_entries WHERE trigger = ?1
+                              UNION ALL SELECT written FROM journal_documents WHERE trigger = ?1)),
+                            (SELECT body FROM journal_entries WHERE trigger = ?1
+                             ORDER BY seq IS NULL DESC, seq DESC, rowid DESC LIMIT 1)",
+                    [&trigger],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                )?;
+            Ok(json!({
+                "trigger": trigger,
+                "entries": entries,
+                "documents": documents,
+                "bytes": used(db, &trigger, None, false)?,
+                "limit": JOURNAL_LIMIT,
+                "written": written,
+                "last": last.and_then(|body| serde_json::from_str::<Value>(&body).ok()),
+            }))
+        })
+        .collect()
+}
+
+/// A page of trigger `trigger`'s entries, newest first: those of kind `kind` when given, before
+/// log position `before` when given. `next` is the `before` of the page after, null at the end.
+pub fn page(
+    db: &Connection,
+    trigger: &str,
+    before: Option<i64>,
+    kind: Option<&str>,
+) -> rusqlite::Result<Value> {
+    let rows: Vec<(Value, Option<i64>)> = db
+        .prepare(
+            "SELECT e.id, e.kind, e.body, e.task, e.runner, e.written, e.seq, t.id
+             FROM journal_entries e LEFT JOIN tasks t ON t.key = e.task AND e.task != ''
+             WHERE e.trigger = ?1 AND (?2 IS NULL OR e.kind = ?2)
+               AND (?3 IS NULL OR e.seq < ?3)
+             GROUP BY e.id
+             ORDER BY e.seq IS NULL DESC, e.seq DESC, e.rowid DESC LIMIT ?4",
+        )?
+        .query_map(params![trigger, kind, before, PAGE + 1], |row| {
+            let body: String = row.get(2)?;
+            let seq: Option<i64> = row.get(6)?;
+            Ok((
+                json!({
+                    "id": row.get::<_, String>(0)?,
+                    "kind": row.get::<_, String>(1)?,
+                    "body": serde_json::from_str::<Value>(&body).unwrap_or(Value::Null),
+                    "task": row.get::<_, String>(3)?,
+                    "runner": row.get::<_, Option<String>>(4)?,
+                    "written": row.get::<_, String>(5)?,
+                    "task_id": row.get::<_, Option<i64>>(7)?,
+                }),
+                seq,
+            ))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let more = rows.len() > PAGE as usize;
+    let rows = &rows[..rows.len().min(PAGE as usize)];
+    let next = rows.last().and_then(|(_, seq)| *seq).filter(|_| more);
+    let kinds: Vec<String> = db
+        .prepare("SELECT DISTINCT kind FROM journal_entries WHERE trigger = ?1 ORDER BY kind")?
+        .query_map([trigger], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let entries: Vec<&Value> = rows.iter().map(|(entry, _)| entry).collect();
+    Ok(json!({ "trigger": trigger, "kinds": kinds, "entries": entries, "next": next }))
+}
+
+/// Trigger `trigger`'s documents with their latest bodies, by name, and the task that put each.
+pub fn bodies(db: &Connection, trigger: &str) -> rusqlite::Result<Value> {
+    let documents: Vec<Value> = db
+        .prepare(
+            "SELECT d.name, d.body, d.task, d.runner, d.written, t.id
+             FROM journal_documents d LEFT JOIN tasks t ON t.key = d.task AND d.task != ''
+             WHERE d.trigger = ?1 GROUP BY d.name ORDER BY d.name",
+        )?
+        .query_map([trigger], |row| {
+            let body: String = row.get(1)?;
+            Ok(json!({
+                "name": row.get::<_, String>(0)?,
+                "body": serde_json::from_str::<Value>(&body).unwrap_or(Value::Null),
+                "bytes": body.len(),
+                "task": row.get::<_, String>(2)?,
+                "runner": row.get::<_, Option<String>>(3)?,
+                "written": row.get::<_, String>(4)?,
+                "task_id": row.get::<_, Option<i64>>(5)?,
+            }))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(json!({ "trigger": trigger, "documents": documents }))
+}
+
+/// Each entry's kind or each document's name, and its body.
+pub type Labelled = Vec<(String, Value)>;
+
+/// Trigger `trigger`'s applied entries, oldest first, each `{"kind", "body"}` as `import` reads a
+/// line without `--kind`, and its documents by name.
+pub fn export(db: &Connection, trigger: &str) -> rusqlite::Result<(Labelled, Labelled)> {
+    let read = |sql: &str| -> rusqlite::Result<Labelled> {
+        db.prepare(sql)?
+            .query_map([trigger], |row| {
+                let body: String = row.get(1)?;
+                Ok((
+                    row.get(0)?,
+                    serde_json::from_str(&body).unwrap_or(Value::Null),
+                ))
+            })?
+            .collect()
+    };
+    Ok((
+        read(
+            "SELECT kind, body FROM journal_entries WHERE trigger = ?1 AND seq IS NOT NULL ORDER BY seq",
+        )?,
+        read("SELECT name, body FROM journal_documents WHERE trigger = ?1 ORDER BY name")?,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -801,8 +950,12 @@ mod tests {
     /// The factory of `factory()`, with `journal` after `daily`'s keys, and the triggers `weekly`,
     /// which reads `daily`, and `other`. Its folder is `name`'s.
     fn factory_with(name: &str, journal: &str) -> Factory {
-        let dir =
-            std::env::temp_dir().join(format!("priory-journals-{}-{name}", std::process::id()));
+        // One folder per test thread, so no test reads another's half-written files.
+        let thread = format!("{:?}", std::thread::current().id()).replace(['(', ')'], "");
+        let dir = std::env::temp_dir().join(format!(
+            "priory-journals-{}-{name}-{thread}",
+            std::process::id()
+        ));
         let trigger =
             "source = \"schedule\"\nrepo = \"owner/repo\"\nat = \"07:00\"\nworkflow = \"w\"\n";
         let daily = format!("{trigger}{journal}");
@@ -1382,6 +1535,82 @@ mod tests {
         assert!(
             reply(&weekly, "journal_get", json!({ "trigger": "other" }))
                 .is_err_and(|why| why.starts_with("trigger weekly does not list other"))
+        );
+    }
+    #[test]
+    fn an_export_imported_into_an_empty_factory_gives_the_same_journal() {
+        let mut a = runner("daily");
+        fold(
+            &mut a,
+            &[
+                written(JOURNAL_APPENDED, "run", json!({ "run": 1 })),
+                written(JOURNAL_APPENDED, "pick", json!({ "row": "ci" })),
+                written(
+                    JOURNAL_APPENDED,
+                    "run",
+                    json!({ "run": 2, "summary": "<b>x</b>" }),
+                ),
+                written(JOURNAL_PUT, "history", json!({ "seen": [1, 2] })),
+                written(JOURNAL_PUT, "notes", json!("# Notes\nkept as text")),
+            ],
+        );
+        let (entries, documents) = export(&a, "daily").unwrap();
+        assert_eq!(
+            entries
+                .iter()
+                .map(|(kind, _)| kind.as_str())
+                .collect::<Vec<_>>(),
+            ["run", "pick", "run"]
+        );
+        let mut empty = crate::state::memory();
+        let log = imports(
+            &empty,
+            "daily",
+            "a-person",
+            Keep::DEFAULT,
+            &entries,
+            &documents,
+        )
+        .unwrap();
+        fold(&mut empty, &log);
+        assert_eq!(export(&empty, "daily").unwrap(), (entries, documents));
+        let (one, other) = (&listed(&a).unwrap()[0], &listed(&empty).unwrap()[0]);
+        for field in ["entries", "documents", "bytes", "last"] {
+            assert_eq!(one[field], other[field], "{field}");
+        }
+    }
+
+    #[test]
+    fn a_page_lists_entries_newest_first_by_kind_and_ends_with_no_next() {
+        let mut db = runner("daily");
+        let log: Vec<Message> = (0..PAGE + 5)
+            .map(|n| {
+                written(
+                    JOURNAL_APPENDED,
+                    if n % 2 == 0 { "run" } else { "note" },
+                    json!({ "n": n }),
+                )
+            })
+            .collect();
+        fold(&mut db, &log);
+        let first = page(&db, "daily", None, None).unwrap();
+        assert_eq!(first["entries"].as_array().unwrap().len(), PAGE as usize);
+        assert_eq!(first["entries"][0]["body"]["n"], PAGE + 4);
+        assert_eq!(first["kinds"], json!(["note", "run"]));
+        let rest = page(&db, "daily", first["next"].as_i64(), None).unwrap();
+        assert_eq!(rest["entries"].as_array().unwrap().len(), 5);
+        assert_eq!(rest["next"], Value::Null);
+        let notes = page(&db, "daily", None, Some("note")).unwrap();
+        assert!(
+            notes["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|e| e["kind"] == "note")
+        );
+        assert_eq!(
+            notes["entries"][0]["task_id"], 1,
+            "a run's entry links its task"
         );
     }
 }
