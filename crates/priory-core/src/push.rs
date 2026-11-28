@@ -650,7 +650,7 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
                'task ' || (data ->> '$.key') || ' asks at ' || (data ->> '$.step'),
                'ask ' || (data ->> '$.id')), runner || ':' || ask FROM remote_asks
              WHERE rowid = ?1 AND data ->> '$.revision' IS ?2 AND data ->> '$.state' = 'open'
-             AND EXISTS (SELECT 1 FROM runner WHERE viewing)
+             AND EXISTS (SELECT 1 FROM view_only)
              AND coalesce(data ->> '$.snoozed_until', '') <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
             params![item, revision],
             |row| {
@@ -752,7 +752,9 @@ pub(crate) fn announced(
 /// Whether a diocese heard within `GAP` sends ask notifications, so this runner sends none.
 fn diocese_pushes(db: &Connection) -> rusqlite::Result<bool> {
     db.query_row(
-        "SELECT EXISTS (SELECT 1 FROM diocese WHERE pushes AND last > unixepoch() - ?1)",
+        // The newest heartbeat said so, and came within `GAP`.
+        "SELECT EXISTS (SELECT 1 FROM diocese JOIN diocese_pushes USING (last)
+           WHERE last > unixepoch() - ?1)",
         [crate::runners::GAP.as_secs()],
         |row| row.get(0),
     )
@@ -1647,13 +1649,22 @@ mod tests {
             [],
         )
         .unwrap();
+        // The diocese's heartbeat `ago` seconds back, and whether it said it sends asks.
         let beat = |pushes: bool, ago: i64| {
             db.execute(
-                "INSERT INTO diocese (id, last, back, pushes) VALUES (1, unixepoch() - ?1, 0, ?2)
-                 ON CONFLICT (id) DO UPDATE SET last = excluded.last, pushes = excluded.pushes",
-                params![ago, pushes],
+                "INSERT INTO diocese (id, last, back) VALUES (1, unixepoch() - ?1, 0)
+                 ON CONFLICT (id) DO UPDATE SET last = excluded.last",
+                [ago],
             )
             .unwrap();
+            if pushes {
+                db.execute(
+                    "INSERT INTO diocese_pushes (id, last) VALUES (1, unixepoch() - ?1)
+                     ON CONFLICT (id) DO UPDATE SET last = excluded.last",
+                    [ago],
+                )
+                .unwrap();
+            }
         };
         let sent = || {
             queued(&db)
@@ -1665,7 +1676,7 @@ mod tests {
         // Row 1 is the blocked alarm, row 2 the ask.
         beat(true, 60);
         assert_eq!(sent(), [true, false]);
-        beat(false, 60);
+        beat(false, 30);
         assert_eq!(sent(), [true, true]);
         beat(true, crate::runners::GAP.as_secs() + 60);
         assert_eq!(sent(), [true, true]);

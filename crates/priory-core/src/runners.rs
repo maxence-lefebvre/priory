@@ -1192,14 +1192,20 @@ fn renew(tx: &Transaction, runner: &str, time: Timestamp) -> rusqlite::Result<()
 /// The first one ever read changes no lease, so runners that started reading at different times agree.
 fn beat(tx: &Transaction, time: Timestamp, pushes: bool) -> rusqlite::Result<()> {
     tx.execute(
-        "INSERT INTO diocese (id, last, back, pushes) VALUES (1, ?1, 0, ?3)
+        "INSERT INTO diocese (id, last, back) VALUES (1, ?1, 0)
          ON CONFLICT (id) DO UPDATE SET
            back = CASE WHEN excluded.last - last > ?2 THEN excluded.last ELSE back END,
-           pushes = CASE WHEN excluded.last >= last THEN excluded.pushes ELSE pushes END,
            last = max(last, excluded.last),
            silent = NULL",
-        params![time.as_second(), GAP.as_secs(), pushes],
+        params![time.as_second(), GAP.as_secs()],
     )?;
+    if pushes {
+        tx.execute(
+            "INSERT INTO diocese_pushes (id, last) VALUES (1, ?1)
+             ON CONFLICT (id) DO UPDATE SET last = max(last, excluded.last)",
+            [time.as_second()],
+        )?;
+    }
     Ok(())
 }
 
@@ -1650,12 +1656,15 @@ fn send_to(
 
 /// Records which runner this state file belongs to, or that the factory has one runner only.
 pub(crate) fn name(db: &Connection, me: Option<&str>, viewing: bool) -> rusqlite::Result<()> {
+    match viewing {
+        true => db.execute("INSERT OR IGNORE INTO view_only (id) VALUES (1)", [])?,
+        false => db.execute("DELETE FROM view_only", [])?,
+    };
     match me {
         Some(me) => db.execute(
-            "INSERT INTO runner (id, name, viewing) VALUES (1, ?1, ?2)
-             ON CONFLICT (id) DO UPDATE SET name = excluded.name, viewing = excluded.viewing
-             WHERE name IS NOT excluded.name OR viewing IS NOT excluded.viewing",
-            params![me, viewing],
+            "INSERT INTO runner (id, name) VALUES (1, ?1)
+             ON CONFLICT (id) DO UPDATE SET name = excluded.name WHERE name IS NOT excluded.name",
+            [me],
         )?,
         None => db.execute("DELETE FROM runner", [])?,
     };
@@ -2491,6 +2500,30 @@ mod tests {
                 .unwrap();
             assert_eq!(sends, sent, "{case}");
         }
+    }
+
+    #[test]
+    fn a_runner_keeps_the_newest_diocese_heartbeat_that_said_it_sends_asks() {
+        let mut b = Reader::new(0);
+        let pushes = |b: &Reader| -> Option<i64> {
+            b.db.query_row("SELECT last FROM diocese_pushes", [], |row| row.get(0))
+                .optional()
+                .unwrap()
+        };
+        b.read(DIOCESE_ALIVE, json!({ "diocese": "d" }), at(0));
+        assert_eq!(pushes(&b), None);
+        b.read(
+            DIOCESE_ALIVE,
+            json!({ "diocese": "d", "pushes": true }),
+            at(1),
+        );
+        assert_eq!(pushes(&b), Some(at(1).as_second()));
+        b.read(
+            DIOCESE_ALIVE,
+            json!({ "diocese": "d", "pushes": false }),
+            at(2),
+        );
+        assert_eq!(pushes(&b), Some(at(1).as_second()));
     }
 
     #[test]
