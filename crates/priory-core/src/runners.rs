@@ -1649,12 +1649,13 @@ fn send_to(
 }
 
 /// Records which runner this state file belongs to, or that the factory has one runner only.
-pub(crate) fn name(db: &Connection, me: Option<&str>) -> rusqlite::Result<()> {
+pub(crate) fn name(db: &Connection, me: Option<&str>, viewing: bool) -> rusqlite::Result<()> {
     match me {
         Some(me) => db.execute(
-            "INSERT INTO runner (id, name) VALUES (1, ?1)
-             ON CONFLICT (id) DO UPDATE SET name = excluded.name WHERE name IS NOT excluded.name",
-            [me],
+            "INSERT INTO runner (id, name, viewing) VALUES (1, ?1, ?2)
+             ON CONFLICT (id) DO UPDATE SET name = excluded.name, viewing = excluded.viewing
+             WHERE name IS NOT excluded.name OR viewing IS NOT excluded.viewing",
+            params![me, viewing],
         )?,
         None => db.execute("DELETE FROM runner", [])?,
     };

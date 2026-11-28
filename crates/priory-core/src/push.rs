@@ -650,6 +650,7 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
                'task ' || (data ->> '$.key') || ' asks at ' || (data ->> '$.step'),
                'ask ' || (data ->> '$.id')), runner || ':' || ask FROM remote_asks
              WHERE rowid = ?1 AND data ->> '$.revision' IS ?2 AND data ->> '$.state' = 'open'
+             AND EXISTS (SELECT 1 FROM runner WHERE viewing)
              AND coalesce(data ->> '$.snoozed_until', '') <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
             params![item, revision],
             |row| {
@@ -661,6 +662,9 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
         )
         .optional()?
     } else if kind == "ask" && diocese_pushes(db)? {
+        eprintln!(
+            "priory daemon: the diocese sends the notification of ask {item}, not this runner"
+        );
         None
     } else if kind == "ask" {
         db.query_row(
@@ -726,6 +730,23 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
         let id = format!("{created}/{row}");
         serde_json::json!({ "id": id, "title": title, "url": url }).to_string()
     }))
+}
+
+/// Whether this view-only daemon tells the runners it sends ask notifications: it has its key,
+/// serves the web view and has a browser to send them to.
+pub(crate) fn announced(
+    db: &Connection,
+    keys: &Result<(), String>,
+    serving: bool,
+) -> rusqlite::Result<bool> {
+    if keys.is_err() || !serving {
+        return Ok(false);
+    }
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM push_subscriptions)",
+        [],
+        |row| row.get(0),
+    )
 }
 
 /// Whether a diocese heard within `GAP` sends ask notifications, so this runner sends none.
@@ -1448,16 +1469,22 @@ mod tests {
         priory_runtime::runtime::remove_sealed(&home);
     }
 
-    /// A view-only machine `v` of a factory of runners `a` and `b`, and runner `b`'s state.
+    /// A machine of a factory of runners `a` and `b` that reads `b`'s posts: the view-only machine
+    /// `v`, or runner `a` itself. Also runner `b`'s state.
     struct View {
         dir: PathBuf,
         factory: priory_factory::factory::Factory,
         view: Connection,
+        viewing: bool,
         b: Connection,
     }
 
     impl View {
         fn new() -> View {
+            View::reading(true)
+        }
+
+        fn reading(viewing: bool) -> View {
             let dir =
                 std::env::temp_dir().join(format!("priory-push-view-{}", uuid::Uuid::new_v4()));
             for (path, text) in [
@@ -1471,6 +1498,8 @@ mod tests {
             }
             let factory = priory_factory::factory::load(&dir).0;
             let view = crate::state::memory();
+            let me = if viewing { "v" } else { "a" };
+            crate::runners::name(&view, Some(me), viewing).unwrap();
             view.execute(
                 "INSERT INTO push_subscriptions (endpoint, p256dh, auth) VALUES ('e', '', '')",
                 [],
@@ -1493,11 +1522,12 @@ mod tests {
                 dir,
                 factory,
                 view,
+                viewing,
                 b,
             }
         }
 
-        /// Runner `b` posts ask 1 at `version`, and `v` reads the post from the log.
+        /// Runner `b` posts ask 1 at `version`, and this machine reads the post from the log.
         fn post(&mut self, version: i64) {
             let listed = crate::listing::ask(&self.b, 1).unwrap().unwrap();
             let data = serde_json::json!({
@@ -1508,10 +1538,14 @@ mod tests {
                 factory: &self.factory,
                 revision: None,
                 machine: None,
-                runner: None,
+                runner: (!self.viewing).then(|| "a".to_owned()),
                 usage: |_, _| None,
             };
-            crate::runners::view(&mut self.view, &message, "v", &trace).unwrap();
+            if self.viewing {
+                crate::runners::view(&mut self.view, &message, "v", &trace).unwrap();
+            } else {
+                crate::state::handle(&mut self.view, &message, &trace, None).unwrap();
+            }
         }
 
         /// The notification each queued row would send now.
@@ -1542,6 +1576,33 @@ mod tests {
         let notice = notices[0].as_ref().unwrap();
         assert_eq!(notice["title"], "which way?");
         assert_eq!(notice["url"], "/asks/b:1");
+    }
+
+    #[test]
+    fn a_runner_mirrors_another_runners_ask_and_notifies_for_none() {
+        let mut runner = View::reading(false);
+        runner.post(1);
+        let mirrored: i64 = runner
+            .view
+            .query_row("SELECT count(*) FROM remote_asks", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!((mirrored, queued(&runner.view)), (1, vec![]));
+    }
+
+    #[test]
+    fn a_view_announces_its_notifications_only_with_its_key_its_server_and_a_browser() {
+        let db = crate::state::memory();
+        let ok = Ok(());
+        let off = Err("push: Permission denied".to_owned());
+        assert!(!announced(&db, &ok, true).unwrap());
+        db.execute(
+            "INSERT INTO push_subscriptions (endpoint, p256dh, auth) VALUES ('e', '', '')",
+            [],
+        )
+        .unwrap();
+        assert!(announced(&db, &ok, true).unwrap());
+        assert!(!announced(&db, &ok, false).unwrap());
+        assert!(!announced(&db, &off, true).unwrap());
     }
 
     #[test]

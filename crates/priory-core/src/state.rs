@@ -2395,18 +2395,21 @@ PRAGMA user_version = 134;
 ";
 
 // A view-only machine notifies for another runner's ask once per revision, and a runner learns
-// that the diocese sends ask notifications, so it sends none of its own.
+// that the diocese sends ask notifications, so it sends none of its own. A runner mirrors other
+// runners' asks too, and notifies for none of them.
 const SCHEMA_135: &str = "
 ALTER TABLE diocese ADD COLUMN pushes INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE runner ADD COLUMN viewing INTEGER NOT NULL DEFAULT 0;
 CREATE TRIGGER IF NOT EXISTS push_a_mirrored_ask AFTER INSERT ON remote_asks
-  WHEN json_extract(NEW.data, '$.state') = 'open' AND EXISTS (SELECT 1 FROM push_subscriptions) BEGIN
+  WHEN json_extract(NEW.data, '$.state') = 'open' AND EXISTS (SELECT 1 FROM runner WHERE viewing)
+  AND EXISTS (SELECT 1 FROM push_subscriptions) BEGIN
   INSERT INTO push_queue (kind, item, revision, state)
     VALUES ('ask', NEW.rowid, json_extract(NEW.data, '$.revision'), 'remote');
 END;
 CREATE TRIGGER IF NOT EXISTS push_a_mirrored_ask_asked_again AFTER UPDATE OF data ON remote_asks
   WHEN json_extract(NEW.data, '$.state') = 'open'
   AND json_extract(NEW.data, '$.revision') IS NOT json_extract(OLD.data, '$.revision')
-  AND EXISTS (SELECT 1 FROM push_subscriptions) BEGIN
+  AND EXISTS (SELECT 1 FROM runner WHERE viewing) AND EXISTS (SELECT 1 FROM push_subscriptions) BEGIN
   INSERT INTO push_queue (kind, item, revision, state)
     VALUES ('ask', NEW.rowid, json_extract(NEW.data, '$.revision'), 'remote');
 END;

@@ -13,7 +13,7 @@
         },
         "pushes": {
           "default": false,
-          "description": "The diocese serves the web view and sends ask notifications, so runners send none for\nasks while it is heard. Absent means false.",
+          "description": "The diocese serves the web view, a browser subscribes there, and it sends ask\nnotifications, so runners send none for asks while it is heard. Absent means false.",
           "type": "boolean"
         }
       },

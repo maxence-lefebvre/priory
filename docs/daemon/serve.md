@@ -352,10 +352,15 @@ snoozed it. The notification opens `/asks/<runner>:<ask>` on the view-only daemo
 cannot notify for another runner's alarms, such as a task that turns `blocked`, since it does not
 read their states.
 
-Subscribe on the diocese only. While the diocese serves the web view, its heartbeat says it sends ask
-notifications, and each runner that heard that heartbeat in the last 3 minutes sends none for its
-own asks, so a browser subscribed on both gets each ask once. A runner still sends its alarms to the
-browsers subscribed to it.
+A runner mirrors other runners' asks too, and notifies for none of them: each runner notifies only
+the browsers subscribed to it, for its own asks.
+
+Subscribe on the diocese only. While the diocese serves the web view and a browser subscribes there,
+its heartbeat says it sends ask notifications. Each runner that heard that heartbeat in the last 3
+minutes sends none for its own asks, and logs each one it leaves to the diocese, so a browser
+subscribed on both gets each ask once. A runner still sends its alarms to the browsers subscribed to
+it. A runner decides when it sends, so an ask queued as the diocese stops or comes back within those
+3 minutes can reach a browser twice, or not at all.
 
 ### Each notification
 

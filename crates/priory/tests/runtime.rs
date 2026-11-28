@@ -32760,10 +32760,13 @@ fn a_view_only_machine_refuses_a_write_of_its_own() {
 }
 
 #[test]
-fn a_view_only_machine_serves_its_push_key_and_stores_a_subscription() {
+fn a_view_only_machine_notifies_its_subscriber_for_another_runners_ask() {
     use base64ct::{Base64UrlUnpadded, Encoding};
-    let (_a, laptop, ask, address) = asked_on_a_viewed("view-only-push");
-    until_ask(&address, &format!("a:{ask}"), |ask| ask["state"] == "open");
+    let test = "view-only-push";
+    let mut a = runner(test, "a", None);
+    let mut laptop = runner(test, "laptop", Some(&a));
+    with_serve(&laptop);
+    let address = laptop.start_viewing(T0);
     let browser = p256::SecretKey::from_slice(&[9; 32]).unwrap().public_key();
     let subscription = json!({
         "endpoint": "https://fcm.googleapis.com/fcm/send/laptop",
@@ -32780,18 +32783,36 @@ fn a_view_only_machine_serves_its_push_key_and_stores_a_subscription() {
         "/api/push/subscribe",
         &subscription.to_string(),
     );
-
     assert_eq!(key, 200, "{served}");
     assert_eq!(subscribed, 200, "{reply}");
     assert_eq!(reply["ok"], "subscribed", "{reply}");
-    let db = rusqlite::Connection::open(laptop.dir.join("priory.db")).unwrap();
-    let stored: i64 = db
-        .query_row("SELECT count(*) FROM push_subscriptions", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert_eq!(stored, 1);
-    assert!(laptop.dir.join("home/push/vapid.key").exists());
+
+    let mut asked = requested(1);
+    asked.data["workflow"] = json!("approve");
+    a.publish(&asked);
+    a.start_with(
+        Path::new(env!("CARGO_BIN_EXE_priory")),
+        &[("PRIORY_NOW", T0)],
+    );
+    let ask = a.until("asks", |rows| rows.len() == 1)[0][0].clone();
+    until_ask(&address, &format!("a:{ask}"), |ask| ask["state"] == "open");
+
+    let pushes = laptop.dir.join("fake/push.jsonl");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let sent = loop {
+        let sent = fs::read_to_string(&pushes).unwrap_or_default();
+        if !sent.is_empty() {
+            break sent;
+        }
+        assert!(Instant::now() < deadline, "the view sent no notification");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let lines: Vec<serde_json::Value> = sent
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 1, "{sent}");
+    assert_eq!(lines[0]["url"], subscription["endpoint"], "{sent}");
 }
 
 const VIEW_ONLY: &str = "this machine is view-only: it runs no task and changes none here. Answer \
