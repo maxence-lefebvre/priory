@@ -321,10 +321,14 @@ through a `run` action's `PRIORY_TASK`.
   their trigger's `keep` has dropped, and older puts of each document. It deletes no other type.
 - **Tests.** After a compact, a new runner that reads the log from the start builds the same tables
   as an old one. A claim older than every cursor stays.
-- **As built.** `priory log compact` replays the log through the runners' fold, picks the journal
-  messages below the lowest cursor that the fold no longer keeps, and replays the log without them.
-  It deletes the largest set, in log order, whose replay ends with the same journal tables, carried
-  keeps and journal clock. Prunes and refused writes go too when the replay allows it.
+- **As built.** `priory log compact` replays the log through the daemon's routing, picks the
+  entries below the lowest cursor that applied and that the carried keep dropped since, and the puts
+  a later put of the same document replaced, then replays the log without them. It deletes the
+  largest set, in log order, whose replay ends with the same journal tables, carried keeps and
+  journal clock. It never deletes a refused write, since a runner that renamed a task's key after a
+  Linear team move may have applied it, a prune, or a trigger's last message that carried a keep.
+  - It refuses to run while a runner of the factory has no cursor on the log, since the bound
+    comes from the cursors it sees.
   - Every applied message moves the shared clock by up to a day. A message whose next journal
     message came more than a day after the clock before it stays, since without it the clock would
     trail and later prunes would differ. A factory whose journal writes come less often than daily

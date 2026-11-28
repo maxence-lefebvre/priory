@@ -177,7 +177,8 @@ priory log compact my-factory --dry-run
 priory log compact my-factory
 ```
 
-It deletes only journal messages that every runner has read and that no journal keeps. On Postgres,
+It deletes only the entries a `keep` dropped and the older puts of each document, once every
+runner has read them. It refuses to run until every runner's daemon has read the log once. On Postgres,
 create its role once with `priory log compact-role priory_compact`, give it a password, and run the
 command with that role's URL in `PRIORY_LOG_URL` and `PRIORY_LOG_RESTRICTED=1`. A message stays
 while deleting it would change the journal clock, which happens when the next journal write came more

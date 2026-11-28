@@ -486,3 +486,107 @@ fn an_import_appends_a_files_lines_in_order_and_a_second_one_needs_again() {
     };
     assert_eq!(bodies(&read), [2, 3].map(|run| json!({ "run": run })));
 }
+
+/// What every runner must agree on, read from `setup`'s state file: the journal entries and
+/// documents but their local inbox position, each trigger's carried keep, and the journal clock.
+fn journal_tables(setup: &Setup) -> Vec<String> {
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let mut rows = Vec::new();
+    for sql in [
+        "SELECT json_array(id, trigger, kind, body, task, runner, written, at)
+         FROM journal_entries WHERE seq IS NOT NULL ORDER BY id",
+        "SELECT json_array(trigger, name, id, body, task, runner, written)
+         FROM journal_documents ORDER BY trigger, name",
+        "SELECT json_array(trigger, keep) FROM journal_keeps ORDER BY trigger",
+        "SELECT json_array(at) FROM journal_clock",
+    ] {
+        let mut statement = db.prepare(sql).unwrap();
+        let found = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap();
+        rows.extend(found.map(Result::unwrap));
+    }
+    rows
+}
+
+/// Waits until runner `b`'s journal tables are runner `a`'s, and returns them.
+fn same_journals(a: &Setup, b: &Setup) -> Vec<String> {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let (old, new) = (journal_tables(a), journal_tables(b));
+        if old == new {
+            return old;
+        }
+        assert!(Instant::now() < deadline, "{old:#?}\n{new:#?}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn a_new_runner_replays_a_compacted_log_into_the_journals_of_runs_a_prune_and_a_team_move() {
+    let mut a = runner("compact", "a", None);
+    let mut b = runner("compact", "b", Some(&a));
+    let exe = Path::new(env!("CARGO_BIN_EXE_priory"));
+    a.calls(&[ask(), ask()]);
+    a.publish(&requested(1));
+    a.start_as(exe);
+    a.asleep(0);
+    let write = |setup: &Setup, run: usize, tool: &str, arguments: serde_json::Value| {
+        let (text, failed) = setup.tool(run, journal(tool, arguments));
+        assert!(!failed, "{text}");
+    };
+    for n in 0..4 {
+        write(&a, 0, "journal_append", json!({ "kind": "run", "body": n }));
+    }
+    for runs in [json!([1]), json!([1, 2])] {
+        write(
+            &a,
+            0,
+            "journal_put",
+            json!({ "name": "history", "body": runs }),
+        );
+    }
+    // A person shortens the keep and prunes at once; the next write carries the new keep.
+    for setup in [&a, &b] {
+        let file = setup.dir.join("factory/triggers/agent-label.toml");
+        let trigger = fs::read_to_string(&file).unwrap();
+        fs::write(&file, format!("{trigger}\n[journal]\nkeep = 2\n")).unwrap();
+    }
+    let factory = a.dir.join("factory");
+    let factory = factory.to_str().unwrap();
+    let pruned = a.priory(&["journal", "prune", factory, "--trigger", "agent-label"]);
+    assert!(pruned.status.success(), "{pruned:?}");
+    write(&a, 0, "journal_append", json!({ "kind": "run", "body": 4 }));
+    // A task whose Linear issue moves to another team, whose run then writes.
+    a.publish(&linear_requested("ENG-7", "source"));
+    a.asleep(1);
+    a.publish(&team_moved("ENG-7", "OPS-3"));
+    let _ = a.tool(
+        1,
+        journal("journal_append", json!({ "kind": "run", "body": "moved" })),
+    );
+
+    b.start_as(exe);
+    let before = same_journals(&a, &b);
+    let compact = a.priory(&["log", "compact", factory]);
+    let said = String::from_utf8_lossy(&compact.stdout);
+    assert!(
+        compact.status.success() && said.starts_with("deleted ") && !said.starts_with("deleted 0"),
+        "{compact:?}"
+    );
+
+    // Runner b starts over: no state file and no cursor, so it reads the compacted log from the start.
+    b.crash();
+    for file in ["priory.db", "priory.db-wal", "priory.db-shm"] {
+        let _ = fs::remove_file(b.dir.join(file));
+    }
+    let bus = b.bus();
+    for connection in bus.connections().unwrap() {
+        if connection.consumer.starts_with("priory.b@") {
+            bus.disconnect(connection.id).unwrap();
+        }
+    }
+    b.start_as(exe);
+    b.rows("tasks");
+    assert_eq!(same_journals(&a, &b), before);
+}

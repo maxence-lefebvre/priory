@@ -1,6 +1,6 @@
 //! `priory log compact`: after a compaction, a runner that reads the log from the start folds the
-//! same journal as one that read it whole. A module of `check.rs`, whose whole file CI's Postgres
-//! job runs: the herdr-bus case runs there, and the Postgres case when `PRIORY_TEST_POSTGRES_URL`
+//! same journal as one that read it whole. A module of `check.rs`: the herdr-bus case always runs,
+//! and the Postgres case in a build with the `postgres` feature when `PRIORY_TEST_POSTGRES_URL`
 //! names a database.
 
 use super::harness;
@@ -88,14 +88,7 @@ impl Setup {
     fn log(&self) -> Box<dyn Log> {
         match &self.postgres {
             None => Box::new(Bus::open(&self.dir.join("bus.db")).unwrap()),
-            Some((url, _)) => Box::new(
-                priory_intake::log::postgres::Postgres::connect(
-                    url,
-                    std::time::Duration::from_secs(10),
-                    false,
-                )
-                .unwrap(),
-            ),
+            Some((url, _)) => postgres::log(url),
         }
     }
 
@@ -122,16 +115,10 @@ impl Setup {
                 }
             }
             Some((url, _)) => {
-                let mut sql = priory_intake::log::postgres::client::Client::connect(
+                postgres::run(
                     url,
-                    priory_intake::log::postgres::client::NoTls,
-                )
-                .unwrap();
-                sql.execute(
                     "DELETE FROM priory_log_cursors WHERE consumer = 'priory'",
-                    &[],
-                )
-                .unwrap();
+                );
             }
         }
     }
@@ -167,12 +154,37 @@ impl Drop for Setup {
             return;
         };
         let url = std::env::var("PRIORY_TEST_POSTGRES_URL").unwrap();
-        if let Ok(mut sql) = priory_intake::log::postgres::client::Client::connect(
-            &url,
-            priory_intake::log::postgres::client::NoTls,
-        ) {
-            let _ = sql.batch_execute(&format!("DROP SCHEMA {schema} CASCADE"));
-        }
+        postgres::run(&url, &format!("DROP SCHEMA {schema} CASCADE"));
+    }
+}
+
+/// The Postgres client, which only a build with the `postgres` feature has. A build without it
+/// makes no Postgres setup, so these are never called there.
+#[cfg(feature = "postgres")]
+mod postgres {
+    use priory_intake::log::Log;
+    use priory_intake::log::postgres::{Postgres, client};
+
+    pub fn log(url: &str) -> Box<dyn Log> {
+        Box::new(Postgres::connect(url, std::time::Duration::from_secs(10), false).unwrap())
+    }
+
+    pub fn run(url: &str, sql: &str) {
+        let mut client = client::Client::connect(url, client::NoTls).unwrap();
+        client.batch_execute(sql).unwrap();
+    }
+}
+
+#[cfg(not(feature = "postgres"))]
+mod postgres {
+    use priory_intake::log::Log;
+
+    pub fn log(_url: &str) -> Box<dyn Log> {
+        unreachable!("a Postgres case needs the postgres feature")
+    }
+
+    pub fn run(_url: &str, _sql: &str) {
+        unreachable!("a Postgres case needs the postgres feature")
     }
 }
 
@@ -263,6 +275,7 @@ fn herdr_bus_compaction_leaves_a_log_that_a_new_runner_folds_alike() {
     a_new_runner_folds_the_compacted_log_into_the_same_journal(&Setup::new("herdr-bus", None));
 }
 
+#[cfg(feature = "postgres")]
 #[test]
 fn postgres_compaction_leaves_a_log_that_a_new_runner_folds_alike() {
     let Ok(url) = std::env::var("PRIORY_TEST_POSTGRES_URL") else {
@@ -270,15 +283,10 @@ fn postgres_compaction_leaves_a_log_that_a_new_runner_folds_alike() {
         return;
     };
     let schema = format!("priory_compact_{}", std::process::id());
-    let mut sql = priory_intake::log::postgres::client::Client::connect(
+    postgres::run(
         &url,
-        priory_intake::log::postgres::client::NoTls,
-    )
-    .unwrap();
-    sql.batch_execute(&format!(
-        "DROP SCHEMA IF EXISTS {schema} CASCADE; CREATE SCHEMA {schema}"
-    ))
-    .unwrap();
+        &format!("DROP SCHEMA IF EXISTS {schema} CASCADE; CREATE SCHEMA {schema}"),
+    );
     let separator = if url.contains('?') { '&' } else { '?' };
     let schema_url = format!("{url}{separator}options=-csearch_path%3D{schema}");
     let setup = Setup::new("postgres", Some((schema_url, schema)));

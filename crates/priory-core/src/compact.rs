@@ -1,11 +1,12 @@
 //! `priory log compact`: deletes the journal messages that every reader has read and that no fold
 //! keeps any more, so the log stops growing with every journal write.
 //!
-//! The decision reads the log alone. It replays the log through the fold every runner runs, picks
-//! the entries the carried keep dropped, the puts a later put replaced, and the refused and pruned
-//! messages, then replays the log without them. It deletes only a set whose replay ends in the same
-//! journal tables, keeps and clock, so a runner that reads the compacted log from the start folds
-//! it as one that read the whole log did.
+//! The decision reads the log alone. It replays the log through the routing every daemon runs,
+//! picks the entries that applied and that the carried keep dropped since, and the puts a later put
+//! of the same document replaced, then replays the log without them. It deletes only a set whose
+//! replay ends in the same journal tables, keeps and clock, so a runner that reads the compacted
+//! log from the start folds it as one that read the whole log did. It never deletes a refused
+//! write, a prune, or the last message of a trigger that carried a keep.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write;
@@ -13,7 +14,7 @@ use std::fmt::Write;
 use herdr_bus::{Seq, Stored};
 use priory_factory::factory::Factory;
 use priory_intake::intake::{JOURNAL_APPENDED, JOURNAL_PUT, OUTPUT};
-use priory_intake::log::{self, compact::JOURNAL_TYPES};
+use priory_intake::log;
 use rusqlite::Connection;
 
 /// How many messages one page of the log holds as compact reads it.
@@ -43,20 +44,42 @@ pub fn compact(factory: &Factory, dry_run: bool) -> Result<String, String> {
     let text = |error: log::Error| error.to_string();
     let reader = log::open(factory.log()).map_err(text)?;
     let store = log::open_compact(factory.log()).map_err(text)?;
-    let bound = store
-        .cursors(OUTPUT)
-        .map_err(text)?
-        .into_iter()
-        .map(|(_, seq)| seq)
-        .min();
+    let cursors = store.cursors(OUTPUT).map_err(text)?;
+    let unread = unread(factory, &cursors);
+    if !unread.is_empty() {
+        return Err(format!(
+            "{} has no cursor on the log yet, so compact cannot tell what it has read: \
+             start its daemon and run compact once it has read the log",
+            unread.join(", ")
+        ));
+    }
+    let bound = cursors.into_iter().map(|(_, seq)| seq).min();
     let messages = oldest_first(&*reader).map_err(text)?;
-    let plan = decide(&messages, bound).map_err(|error| error.to_string())?;
+    let plan = decide(factory, &messages, bound)?;
     if dry_run || plan.doomed.is_empty() {
         return Ok(report(&plan, None));
     }
     let seqs: Vec<Seq> = plan.doomed.iter().map(|doomed| doomed.seq).collect();
     let deleted = store.delete_journal(OUTPUT, &seqs).map_err(text)?;
     Ok(report(&plan, Some(deleted)))
+}
+
+/// The consumer of each daemon `factory` runs that has no cursor on the log: a runner that has
+/// not acknowledged a message yet, whose reads a bound from the other cursors would skip.
+fn unread(factory: &Factory, cursors: &[(String, Seq)]) -> Vec<String> {
+    let daemons: Vec<String> = if factory.runners.len() < 2 {
+        vec![crate::runners::consumer(None)]
+    } else {
+        factory
+            .runners
+            .keys()
+            .map(|runner| crate::runners::consumer(Some(runner)))
+            .collect()
+    };
+    daemons
+        .into_iter()
+        .filter(|daemon| !cursors.iter().any(|(consumer, _)| consumer == daemon))
+        .collect()
 }
 
 /// Every message of the factory's output, oldest first.
@@ -76,24 +99,30 @@ fn oldest_first(reader: &dyn log::Log) -> log::Result<Vec<Stored>> {
 }
 
 /// The messages of `log`, oldest first, to delete when every reader has read up to `bound`.
-fn decide(log: &[Stored], bound: Option<Seq>) -> Result<Plan, String> {
+fn decide(factory: &Factory, log: &[Stored], bound: Option<Seq>) -> Result<Plan, String> {
     let Some(bound) = bound else {
         return Ok(Plan::default());
     };
-    let full = replay(log, &HashSet::new())?;
-    let want = tables(&full).map_err(|error| error.to_string())?;
-    let mut candidates = Vec::new();
-    for stored in log.iter().filter(|stored| stored.seq <= bound) {
-        if dropped(&full, stored).map_err(|error| error.to_string())? {
-            candidates.push(stored);
-        }
+    let sql = |error: rusqlite::Error| error.to_string();
+    let full = replay(factory, log, &HashSet::new())?;
+    let want = tables(&full).map_err(sql)?;
+    let dropped = dropped(&full).map_err(sql)?;
+    let candidates: Vec<&Stored> = log
+        .iter()
+        .filter(|stored| stored.seq <= bound && dropped.contains(&stored.message.id.to_string()))
+        .collect();
+    if candidates.is_empty() {
+        return Ok(Plan {
+            bound: Some(bound),
+            ..Plan::default()
+        });
     }
     let verifies = |count: usize| -> Result<bool, String> {
         let skip = candidates[..count]
             .iter()
             .map(|stored| stored.seq)
             .collect();
-        Ok(tables(&replay(log, &skip)?).map_err(|error| error.to_string())? == want)
+        Ok(tables(&replay(factory, log, &skip)?).map_err(sql)? == want)
     };
     // The largest prefix, in log order, whose deletion folds into the same tables.
     let mut count = candidates.len();
@@ -128,42 +157,44 @@ fn decide(log: &[Stored], bound: Option<Seq>) -> Result<Plan, String> {
     })
 }
 
-/// A state in memory that read `log`, but for the messages at `skip`, as a runner folds journals.
-fn replay(log: &[Stored], skip: &HashSet<Seq>) -> Result<Connection, String> {
+/// A state in memory that read `log`, but for the messages at `skip`, through the routing a
+/// daemon runs on each message it reads, as the factory's first runner when it has several.
+fn replay(factory: &Factory, log: &[Stored], skip: &HashSet<Seq>) -> Result<Connection, String> {
+    let trace = crate::trace::Trace {
+        factory,
+        revision: None,
+        machine: None,
+        runner: (factory.runners.len() > 1)
+            .then(|| factory.runners.keys().next().cloned())
+            .flatten(),
+        usage: |_, _| None,
+    };
     let mut db = crate::state::in_memory()?;
-    let folded = (|| {
-        let tx = db.transaction()?;
-        for stored in log {
-            let message = &stored.message;
-            if skip.contains(&stored.seq) || crate::route::outsider(message) {
-                continue;
-            }
-            if crate::journals::handle(&tx, message)?.is_none()
-                && message.kind == "factory.task.requested"
-            {
-                crate::state::record(&tx, message, None, "ignored", None)?;
-            }
-        }
-        crate::journals::prune(&tx)?;
-        tx.commit()
-    })();
-    folded.map_err(|error| error.to_string())?;
+    let tx = db.transaction().map_err(|error| error.to_string())?;
+    for stored in log.iter().filter(|stored| !skip.contains(&stored.seq)) {
+        crate::state::handle_in(&tx, &stored.message, &trace, None)
+            .map_err(|error| format!("replaying message {}: {error}", stored.seq.0))?;
+    }
+    crate::journals::prune(&tx).map_err(|error| error.to_string())?;
+    tx.commit().map_err(|error| error.to_string())?;
     Ok(db)
 }
 
-/// Whether the fold of the whole log keeps nothing of the journal message `stored`: an entry the
-/// keep dropped or a runner refused, a put a later one replaced, or any prune. False for every
-/// other type.
-fn dropped(db: &Connection, stored: &Stored) -> rusqlite::Result<bool> {
-    let kind = stored.message.kind.as_str();
-    let id = stored.message.id.to_string();
-    let held = match kind {
-        JOURNAL_APPENDED => "SELECT EXISTS (SELECT 1 FROM journal_entries WHERE id = ?1)",
-        JOURNAL_PUT => "SELECT EXISTS (SELECT 1 FROM journal_documents WHERE id = ?1)",
-        _ => return Ok(JOURNAL_TYPES.contains(&kind)),
-    };
-    db.query_row(held, [id], |row| row.get::<_, bool>(0))
-        .map(|held| !held)
+/// The ids of the journal messages the whole log's fold applied and keeps nothing of: entries the
+/// carried keep dropped since, and puts a later put of the same document replaced. A refused
+/// write, a prune, and each trigger's last applied message that carried a keep never count.
+fn dropped(db: &Connection) -> rusqlite::Result<HashSet<String>> {
+    db.prepare(&format!(
+        "SELECT id FROM inbox WHERE outcome = 'noted' AND type IN ('{JOURNAL_APPENDED}', '{JOURNAL_PUT}')
+           AND id NOT IN (SELECT id FROM journal_entries)
+           AND id NOT IN (SELECT id FROM journal_documents)
+           AND seq NOT IN (SELECT max(seq) FROM inbox
+                           WHERE outcome = 'noted' AND type LIKE 'priory.journal.%'
+                             AND json_extract(data, '$.keep') IS NOT NULL
+                           GROUP BY json_extract(data, '$.trigger'))"
+    ))?
+    .query_map([], |row| row.get(0))?
+    .collect()
 }
 
 /// What every runner must agree on: the journal entries and documents but their local inbox
@@ -221,8 +252,8 @@ fn report(plan: &Plan, deleted: Option<usize>) -> String {
     if plan.kept > 0 {
         let _ = write!(
             text,
-            "\nkept {} more that no fold keeps: without them the journal clock or a size check \
-             would differ for a runner that reads the log from the start",
+            "\nkept {} more that no fold keeps: without them the journal clock would differ for a \
+             runner that reads the log from the start",
             plan.kept
         );
     }
@@ -237,6 +268,36 @@ mod tests {
     use serde_json::{Value, json};
 
     const KEY: &str = "github:owner/repo#1";
+
+    /// A factory of one runner, with the triggers `daily` and `weekly` and a workflow they start.
+    fn factory() -> Factory {
+        let thread = format!("{:?}", std::thread::current().id()).replace(['(', ')'], "");
+        let dir =
+            std::env::temp_dir().join(format!("priory-compact-{}-{thread}", std::process::id()));
+        let trigger = "source = \"schedule\"\nrepo = \"owner/repo\"\nat = \"07:00\"\nworkflow = \"implement\"\n";
+        for (path, text) in [
+            ("factory.toml", "name = \"demo\"\n"),
+            (
+                "agents/implementer/agent.md",
+                "+++\ndescription = \"Implements.\"\nharness = \"claude-code\"\n+++\n",
+            ),
+            (
+                "workflows/implement.toml",
+                "start = \"implement\"\n\n[[steps]]\nid = \"implement\"\ndecides = \"model\"\n\
+                 agent = \"implementer\"\nprompt = \"Implement.\"\neffect = \"reversible\"\n\
+                 next = { passed = \"done\", failed = \"stop\" }\n",
+            ),
+            ("triggers/daily.toml", trigger),
+            ("triggers/weekly.toml", trigger),
+        ] {
+            let file = dir.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        let factory = priory_factory::factory::load(&dir).0;
+        assert!(factory.triggers.contains_key("daily"), "{dir:?}");
+        factory
+    }
 
     /// `hours` after a fixed start: a factory whose journal writes come hourly keeps a clock
     /// that tracks real time.
@@ -259,6 +320,16 @@ mod tests {
             .collect()
     }
 
+    /// Trigger `trigger`'s request of task `key`.
+    fn request(key: &str, trigger: &str) -> Message {
+        Message::new(
+            "factory.task.requested",
+            json!({ "key": key, "trigger": trigger, "workflow": "implement", "text": "t" }),
+        )
+        .subject(key.to_owned())
+        .time(at(0))
+    }
+
     /// A write of trigger `daily`'s task, at `hours`, that carries `keep`.
     fn write(kind: &str, label: &str, body: Value, keep: Value, hours: i64) -> Message {
         let field = if kind == JOURNAL_APPENDED {
@@ -275,46 +346,41 @@ mod tests {
     }
 
     /// A request, a claim, four hourly entries that keep 2, and two puts of one document.
-    fn journal() -> Vec<Stored> {
+    fn journal() -> Vec<Message> {
         let mut messages = vec![
-            Message::new(
-                "factory.task.requested",
-                json!({ "key": KEY, "trigger": "daily", "workflow": "w" }),
-            )
-            .time(at(0)),
+            request(KEY, "daily"),
             Message::new(TASK_CLAIMED, json!({ "task": KEY, "runner": "a" })).time(at(0)),
         ];
         for hour in 0..4 {
-            messages.push(write(
-                JOURNAL_APPENDED,
-                "run",
-                json!({ "hour": hour }),
-                json!(2),
-                hour,
-            ));
+            let body = json!({ "hour": hour });
+            messages.push(write(JOURNAL_APPENDED, "run", body, json!(2), hour));
         }
         messages.push(write(JOURNAL_PUT, "history", json!([1]), json!(2), 4));
         messages.push(write(JOURNAL_PUT, "history", json!([1, 2]), json!(2), 5));
-        logged(messages)
+        messages
     }
 
     fn seqs(plan: &Plan) -> Vec<i64> {
         plan.doomed.iter().map(|doomed| doomed.seq.0).collect()
     }
 
-    fn folded(log: &[Stored], skip: &[i64]) -> Vec<String> {
+    fn folded(factory: &Factory, log: &[Stored], skip: &[i64]) -> Vec<String> {
         let skip = skip.iter().map(|seq| Seq(*seq)).collect();
-        tables(&replay(log, &skip).unwrap()).unwrap()
+        tables(&replay(factory, log, &skip).unwrap()).unwrap()
     }
 
     #[test]
     fn compact_deletes_dropped_entries_and_replaced_puts_and_keeps_the_request_and_the_claim() {
-        let log = journal();
-        let plan = decide(&log, Some(Seq(8))).unwrap();
+        let factory = factory();
+        let log = logged(journal());
+        let plan = decide(&factory, &log, Some(Seq(8))).unwrap();
         // Seqs 3 and 4 are the entries keep 2 dropped, 7 the put that 8 replaced.
         assert_eq!(seqs(&plan), [3, 4, 7]);
         assert_eq!(plan.kept, 0);
-        assert_eq!(folded(&log, &seqs(&plan)), folded(&log, &[]));
+        assert_eq!(
+            folded(&factory, &log, &seqs(&plan)),
+            folded(&factory, &log, &[])
+        );
         let report = report(&plan, None);
         assert!(
             report.starts_with("would delete 3 journal messages")
@@ -325,21 +391,20 @@ mod tests {
     }
 
     #[test]
-    fn compact_keeps_what_a_lagging_cursor_has_not_read_and_everything_without_a_cursor() {
-        let log = journal();
-        assert_eq!(seqs(&decide(&log, Some(Seq(3))).unwrap()), [3]);
-        assert_eq!(
-            seqs(&decide(&log, Some(Seq(2))).unwrap()),
-            Vec::<i64>::new()
-        );
-        let none = decide(&log, None).unwrap();
-        assert!(none.doomed.is_empty());
-        assert!(report(&none, None).contains("nothing is deleted"));
+    fn compact_keeps_what_a_lagging_cursor_has_not_read_and_refuses_a_runner_without_one() {
+        let factory = factory();
+        let log = logged(journal());
+        assert_eq!(seqs(&decide(&factory, &log, Some(Seq(3))).unwrap()), [3]);
+        let early = decide(&factory, &log, Some(Seq(2))).unwrap();
+        assert_eq!(seqs(&early), Vec::<i64>::new());
+        assert_eq!(unread(&factory, &[]), ["priory"]);
+        let read = [("priory".to_owned(), Seq(3))];
+        assert_eq!(unread(&factory, &read), Vec::<String>::new());
     }
 
     #[test]
-    fn compact_deletes_refused_writes_and_a_prune_a_later_write_overrides() {
-        let mut messages: Vec<Message> = journal().into_iter().map(|s| s.message).collect();
+    fn compact_never_deletes_a_refused_write_or_a_prune() {
+        let mut messages = journal();
         // No request of this task by `weekly`, so every runner refuses it.
         let mut forged = write(JOURNAL_APPENDED, "run", json!("forged"), json!(2), 5);
         forged.data["trigger"] = json!("weekly");
@@ -352,38 +417,92 @@ mod tests {
             )
             .time(at(0)),
         );
+        let factory = factory();
         let log = logged(messages);
-        let plan = decide(&log, Some(Seq(10))).unwrap();
-        assert_eq!(seqs(&plan), [3, 4, 5, 6, 9]);
-        assert_eq!(folded(&log, &seqs(&plan)), folded(&log, &[]));
+        let plan = decide(&factory, &log, Some(Seq(10))).unwrap();
+        assert_eq!(seqs(&plan), [5, 6, 9]);
+    }
+
+    #[test]
+    fn compact_never_deletes_a_write_under_a_key_a_linear_team_move_renamed() {
+        let factory = factory();
+        let mut messages = vec![request("linear:ENG-7", "daily")];
+        let mut moved = Message::new(
+            "linear.issue.updated",
+            json!({ "issue": "OPS-3", "linear_id": "l-1", "team": "OPS", "state": "Todo",
+                    "changed": ["identifier"], "previous_issue": "ENG-7", "description": null }),
+        )
+        .subject("OPS-3")
+        .time(at(0));
+        moved.data["description"] = json!(null);
+        messages.push(moved);
+        for (hour, key) in [
+            (1, "linear:OPS-3"),
+            (2, "linear:ENG-7"),
+            (3, "linear:ENG-7"),
+        ] {
+            let mut entry = write(JOURNAL_APPENDED, "run", json!(hour), json!(1), hour);
+            entry.data["task"] = json!(key);
+            messages.push(entry);
+        }
+        let log = logged(messages);
+        let plan = decide(&factory, &log, Some(Seq(5))).unwrap();
+        // Whatever the replay made of the write under the new key, only the entry that applied and
+        // that keep 1 dropped since may go.
+        assert!(seqs(&plan).iter().all(|seq| *seq == 4), "{plan:?}");
+    }
+
+    #[test]
+    fn compact_keeps_the_last_message_that_carried_a_triggers_keep() {
+        let factory = factory();
+        let mut messages = vec![
+            request(KEY, "daily"),
+            request("github:owner/repo#2", "weekly"),
+        ];
+        messages.push(write(JOURNAL_APPENDED, "run", json!(0), json!("1h"), 0));
+        for hour in 1..4 {
+            let mut entry = write(JOURNAL_APPENDED, "run", json!(hour), json!(5), hour);
+            entry.data["trigger"] = json!("weekly");
+            entry.data["task"] = json!("github:owner/repo#2");
+            messages.push(entry);
+        }
+        let log = logged(messages);
+        let full = replay(&factory, &log, &HashSet::new()).unwrap();
+        let kept: i64 = full
+            .query_row(
+                "SELECT count(*) FROM journal_entries WHERE trigger = 'daily'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, 0, "the clock moved past daily's keep");
+        let plan = decide(&factory, &log, Some(Seq(6))).unwrap();
+        assert_eq!((seqs(&plan), plan.kept), (Vec::new(), 0));
     }
 
     #[test]
     fn compact_keeps_the_messages_that_move_a_journal_clock_that_trails_real_time() {
         // Weekly writes move the clock one day each, so it trails: without the first entry a new
         // runner's clock would start six days later.
-        let log = logged(
-            std::iter::once(
-                Message::new(
-                    "factory.task.requested",
-                    json!({ "key": KEY, "trigger": "daily", "workflow": "w" }),
-                )
-                .time(at(0)),
-            )
-            .chain((0..4).map(|week| {
-                write(
-                    JOURNAL_APPENDED,
-                    "run",
-                    json!(week),
-                    json!("2d"),
-                    week * 7 * 24,
-                )
-            }))
-            .collect(),
+        let factory = factory();
+        let mut messages = vec![request(KEY, "daily")];
+        for week in 0..4 {
+            messages.push(write(
+                JOURNAL_APPENDED,
+                "run",
+                json!(week),
+                json!("2d"),
+                week * 7 * 24,
+            ));
+        }
+        let log = logged(messages);
+        let full = folded(&factory, &log, &[]);
+        assert_ne!(
+            full,
+            folded(&factory, &log, &[2]),
+            "the clock differs without it"
         );
-        let full = folded(&log, &[]);
-        assert_ne!(full, folded(&log, &[2]), "the clock differs without it");
-        let plan = decide(&log, Some(Seq(5))).unwrap();
+        let plan = decide(&factory, &log, Some(Seq(5))).unwrap();
         assert_eq!((seqs(&plan), plan.kept), (Vec::new(), 1));
         assert!(report(&plan, None).contains("kept 1 more"));
     }

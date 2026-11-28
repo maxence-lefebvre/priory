@@ -1,6 +1,5 @@
 #[allow(dead_code)]
 mod harness;
-#[cfg(feature = "postgres")]
 mod log_compact;
 #[cfg(feature = "postgres")]
 mod log_copy;

@@ -22,11 +22,16 @@ pub struct HerdrBus(pub PathBuf);
 impl Compact for HerdrBus {
     fn cursors(&self, output: &str) -> Result<Vec<(String, Seq)>> {
         let bus = Bus::open(&self.0)?;
+        // This machine's consumers go by their bare name, as they read; another's keeps its id.
+        let here = format!("@{}", bus.id());
         Ok(bus
             .connections()?
             .into_iter()
             .filter(|connection| connection.output == output || connection.output == herdr_bus::TAP)
-            .map(|connection| (connection.consumer, connection.cursor))
+            .map(|connection| {
+                let name = connection.consumer.strip_suffix(&here).map(str::to_owned);
+                (name.unwrap_or(connection.consumer), connection.cursor)
+            })
             .collect())
     }
 

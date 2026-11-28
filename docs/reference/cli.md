@@ -68,13 +68,15 @@ does and the page that describes it.
   messages, and publishes nothing. Set `PRIORY_LOG_RESTRICTED=1` for the compaction that connects
   as it. The intake's and the gateway's roles cannot delete.
 - `priory log compact [DIR] [--dry-run]`: deletes the journal messages that every reader's cursor
-  has passed and that no runner's journal keeps: entries past their trigger's `keep`, every put of
-  a document but its latest, refused writes and prunes. It deletes no other type. It replays the
-  log with and without them and deletes only those whose removal leaves the same journal tables,
-  carried keeps and journal clock, so a runner that reads the log from the start folds the same
-  journals. It prints the messages and bytes per trigger and type, and how many it kept because
-  removing them would change the journal clock. Each backend deletes in one transaction.
-  `--dry-run` prints the same and deletes nothing. A run's shell cannot run it. See
+  has passed and that no runner's journal keeps: entries that applied and that their trigger's
+  `keep` dropped since, and every put of a document but its latest. It deletes no other message:
+  never a refused write, a prune, or a trigger's last message that carried a keep. It replays the
+  log through the daemon's routing with and without them, and deletes only those whose removal
+  leaves the same journal tables, carried keeps and journal clock, so a runner that reads the log
+  from the start folds the same journals. It refuses to run while a runner of the factory has no
+  cursor on the log yet. It prints the messages and bytes per trigger and type, and how many it
+  kept because removing them would change the journal clock. Each backend deletes in one
+  transaction. `--dry-run` prints the same and deletes nothing. A run's shell cannot run it. See
   [journals.md](../journals.md#7-compact-the-log).
 - `priory gateway grant [DIR] --for DURATION`: makes a run grant that lasts `DURATION`, such as
   `30m`, from when the log takes it. It publishes `priory.run.granted` with the token's SHA-256, and
