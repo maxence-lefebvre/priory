@@ -82,6 +82,48 @@ pub fn gateway_role(role: &str) -> Result<String, String> {
 /// cursor. Every other role keeps what it had. Running it again changes nothing. It sets no
 /// password.
 fn restricted_role(role: &str, types: &[&str], consumer: &str) -> Result<String, String> {
+    let head = role_head(role)?;
+    let types = quoted(types);
+    Ok(format!(
+        "{head}
+GRANT SELECT, INSERT ON priory_log_messages TO {role};
+GRANT USAGE ON SEQUENCE priory_log_messages_seq_seq TO {role};
+GRANT SELECT, INSERT, UPDATE ON priory_log_cursors TO {role};
+DROP POLICY IF EXISTS {role}_publishes ON priory_log_messages;
+CREATE POLICY {role}_publishes ON priory_log_messages AS RESTRICTIVE FOR INSERT TO {role}
+    WITH CHECK ((message::jsonb ->> 'type') = ANY (ARRAY[{types}]));
+DROP POLICY IF EXISTS {role}_adds_cursor ON priory_log_cursors;
+CREATE POLICY {role}_adds_cursor ON priory_log_cursors AS RESTRICTIVE FOR INSERT TO {role}
+    WITH CHECK (consumer = '{consumer}');
+DROP POLICY IF EXISTS {role}_moves_cursor ON priory_log_cursors;
+CREATE POLICY {role}_moves_cursor ON priory_log_cursors AS RESTRICTIVE FOR UPDATE TO {role}
+    USING (consumer = '{consumer}') WITH CHECK (consumer = '{consumer}');
+COMMIT;
+"
+    ))
+}
+
+/// The SQL an admin runs once on the log's database, as `restricted_role` says, to create `role`
+/// for `priory log compact`: it reads every message and cursor, and deletes only journal messages.
+/// It publishes nothing and moves no cursor.
+pub fn compact_role(role: &str) -> Result<String, String> {
+    let head = role_head(role)?;
+    let types = quoted(&super::compact::JOURNAL_TYPES);
+    Ok(format!(
+        "{head}
+GRANT SELECT, DELETE ON priory_log_messages TO {role};
+GRANT SELECT ON priory_log_cursors TO {role};
+DROP POLICY IF EXISTS {role}_deletes ON priory_log_messages;
+CREATE POLICY {role}_deletes ON priory_log_messages AS RESTRICTIVE FOR DELETE TO {role}
+    USING ((message::jsonb ->> 'type') = ANY (ARRAY[{types}]));
+COMMIT;
+"
+    ))
+}
+
+/// The start of a role's SQL, up to its grants: the tables, the role, and the policies that let
+/// every role that has a grant use it.
+fn role_head(role: &str) -> Result<String, String> {
     let valid = role.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
         && role
             .chars()
@@ -95,11 +137,6 @@ fn restricted_role(role: &str, types: &[&str], consumer: &str) -> Result<String,
     if role.len() > 49 {
         return Err(format!("{role:?} is longer than 49 bytes"));
     }
-    let types = types
-        .iter()
-        .map(|kind| format!("'{kind}'"))
-        .collect::<Vec<_>>()
-        .join(", ");
     Ok(format!(
         "BEGIN;
 {SCHEMA}
@@ -109,25 +146,19 @@ DO $$ BEGIN
     END IF;
     EXECUTE format('GRANT USAGE ON SCHEMA %I TO {role}', current_schema());
 END $$;
-GRANT SELECT, INSERT ON priory_log_messages TO {role};
-GRANT USAGE ON SEQUENCE priory_log_messages_seq_seq TO {role};
-GRANT SELECT, INSERT, UPDATE ON priory_log_cursors TO {role};
 ALTER TABLE priory_log_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE priory_log_cursors ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS priory_log_anyone ON priory_log_messages;
 CREATE POLICY priory_log_anyone ON priory_log_messages USING (true) WITH CHECK (true);
 DROP POLICY IF EXISTS priory_log_anyone ON priory_log_cursors;
-CREATE POLICY priory_log_anyone ON priory_log_cursors USING (true) WITH CHECK (true);
-DROP POLICY IF EXISTS {role}_publishes ON priory_log_messages;
-CREATE POLICY {role}_publishes ON priory_log_messages AS RESTRICTIVE FOR INSERT TO {role}
-    WITH CHECK ((message::jsonb ->> 'type') = ANY (ARRAY[{types}]));
-DROP POLICY IF EXISTS {role}_adds_cursor ON priory_log_cursors;
-CREATE POLICY {role}_adds_cursor ON priory_log_cursors AS RESTRICTIVE FOR INSERT TO {role}
-    WITH CHECK (consumer = '{consumer}');
-DROP POLICY IF EXISTS {role}_moves_cursor ON priory_log_cursors;
-CREATE POLICY {role}_moves_cursor ON priory_log_cursors AS RESTRICTIVE FOR UPDATE TO {role}
-    USING (consumer = '{consumer}') WITH CHECK (consumer = '{consumer}');
-COMMIT;
-"
+CREATE POLICY priory_log_anyone ON priory_log_cursors USING (true) WITH CHECK (true);"
     ))
+}
+
+fn quoted(types: &[&str]) -> String {
+    types
+        .iter()
+        .map(|kind| format!("'{kind}'"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }

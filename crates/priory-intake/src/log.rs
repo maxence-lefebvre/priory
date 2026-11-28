@@ -3,6 +3,7 @@
 use herdr_bus::{Bus, Message, Output, Seq, Start, Stored, Timestamp};
 use priory_factory::factory::{Backend, EventLog};
 
+pub mod compact;
 #[cfg(feature = "postgres")]
 pub mod copy;
 #[cfg(feature = "postgres")]
@@ -92,16 +93,46 @@ pub fn open(log: &EventLog) -> Result<Box<dyn Log>> {
 
 #[cfg(feature = "postgres")]
 fn open_postgres(log: &EventLog) -> Result<Box<dyn Log>> {
-    let restricted = std::env::var(RESTRICTED_ENV).is_ok_and(|value| value == "1");
-    Ok(Box::new(postgres::Postgres::connect(
-        &url(log)?,
-        log.timeout(),
-        restricted,
-    )?))
+    Ok(Box::new(connect_postgres(log)?))
 }
 
 #[cfg(not(feature = "postgres"))]
 fn open_postgres(_log: &EventLog) -> Result<Box<dyn Log>> {
+    Err(NO_POSTGRES.into())
+}
+
+#[cfg(feature = "postgres")]
+fn connect_postgres(log: &EventLog) -> Result<postgres::Postgres> {
+    let restricted = std::env::var(RESTRICTED_ENV).is_ok_and(|value| value == "1");
+    postgres::Postgres::connect(&url(log)?, log.timeout(), restricted)
+}
+
+/// What `priory log compact` needs of a log beyond reading it: where every reader stands, and a
+/// delete that reaches journal messages alone.
+pub trait Compact {
+    /// Each consumer's cursor on `output`, disabled ones and herdr-bus's taps included.
+    fn cursors(&self, output: &str) -> Result<Vec<(String, Seq)>>;
+    /// Deletes in one transaction the messages of `output` at `seqs` whose type is one of
+    /// `compact::JOURNAL_TYPES` and that every cursor on `output` has passed, and returns how many.
+    fn delete_journal(&self, output: &str, seqs: &[Seq]) -> Result<usize>;
+}
+
+/// The log the factory's `[log]` table names, opened to compact.
+pub fn open_compact(log: &EventLog) -> Result<Box<dyn Compact>> {
+    priory_runtime::upgrade::barrier()?;
+    match log.backend {
+        Backend::HerdrBus => Ok(Box::new(compact::HerdrBus(Bus::default_path()?))),
+        Backend::Postgres => compact_postgres(log),
+    }
+}
+
+#[cfg(feature = "postgres")]
+fn compact_postgres(log: &EventLog) -> Result<Box<dyn Compact>> {
+    Ok(Box::new(connect_postgres(log)?))
+}
+
+#[cfg(not(feature = "postgres"))]
+fn compact_postgres(_log: &EventLog) -> Result<Box<dyn Compact>> {
     Err(NO_POSTGRES.into())
 }
 

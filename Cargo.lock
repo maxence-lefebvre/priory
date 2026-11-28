@@ -1969,6 +1969,7 @@ dependencies = [
  "priory-factory",
  "priory-runtime",
  "proptest",
+ "rusqlite",
  "rustls",
  "schemars",
  "serde",

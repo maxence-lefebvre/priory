@@ -5,6 +5,7 @@ pub mod bench;
 pub mod capture;
 pub mod cloud;
 mod command;
+pub mod compact;
 mod connectors;
 pub mod consult;
 pub mod daemon;

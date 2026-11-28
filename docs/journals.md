@@ -181,5 +181,24 @@ After a week of runs on more than one runner, delete it:
 rm -r ~/reports.old
 ```
 
+## 7. Compact the log
+
+Every journal write stays on the log until you compact it. Run `priory log compact` once a day, on
+the machine that holds the factory, after a dry run shows what it deletes:
+
+```sh
+priory log compact my-factory --dry-run
+priory log compact my-factory
+```
+
+It deletes only the entries a `keep` dropped and the older puts of each document, once every
+runner has read them. It refuses to run until every runner's daemon has read the log once. On Postgres,
+create its role once with `priory log compact-role priory_compact`, give it a password, and run the
+command with that role's URL in `PRIORY_LOG_URL` and `PRIORY_LOG_RESTRICTED=1`. A message stays
+while deleting it would change the journal clock, which happens when the next journal write came more
+than a day later. So a factory whose journal writes come daily or more often compacts the most. compact deletes
+candidates in log order up to the first one it must keep, so one such message holds back every
+later one: the `kept` line of `--dry-run` counts them.
+
 The [`morning-digest`](../examples/morning-digest/README.md) starter shows a step whose agent reads
 and appends its journal.
