@@ -5532,3 +5532,63 @@ fn trigger_labels_and_runner_filters_pass_and_each_bad_one_names_its_line() {
         );
     }
 }
+
+#[test]
+fn token_env_is_a_variable_name_on_a_github_trigger_one_per_repo() {
+    let mut files = with(
+        "triggers/agent-label.toml",
+        "source = \"github\"\nrepo = \"owner/repo\"\non = \"issues.labeled\"\nworkflow = \"implement\"\ntoken_env = \"TOKEN_A\"\n",
+    );
+    files.extend_from_slice(&[
+        (
+            "triggers/other.toml",
+            "source = \"github\"\nrepo = \"owner/repo\"\non = \"issues.opened\"\nworkflow = \"implement\"\ntoken_env = \"TOKEN_B\"\n",
+        ),
+        (
+            "triggers/bad-name.toml",
+            "source = \"github\"\nrepo = \"owner/lib\"\non = \"issues.labeled\"\nworkflow = \"implement\"\ntoken_env = \"1-TOKEN\"\n",
+        ),
+        (
+            "triggers/sentry.toml",
+            "source = \"sentry\"\non = \"issue.created\"\nrepo = \"owner/repo\"\nworkflow = \"implement\"\ntoken_env = \"TOKEN_A\"\n",
+        ),
+    ]);
+
+    let outcome = check(&factory("token-env-refused", &files));
+
+    assert_eq!(outcome.code, 1);
+    for problem in [
+        "triggers/bad-name.toml:5: `token_env` is `1-TOKEN`: an environment variable name, such as `GH_TOKEN_ACME`\n",
+        "triggers/sentry.toml:5: only a GitHub trigger that polls a `repo` names a `token_env`\n",
+        "triggers/other.toml:5: `token_env` is `TOKEN_B`, but trigger `agent-label` reads `owner/repo` with `TOKEN_A`: one variable per repository\n",
+    ] {
+        assert!(outcome.stderr.contains(problem), "{}", outcome.stderr);
+    }
+}
+
+#[test]
+fn an_unset_token_env_is_a_warning() {
+    let trigger = format!("{TRIGGER}token_env = \"TOKEN_ENV_TEST_UNSET\"\n");
+    let files = with("triggers/agent-label.toml", &trigger);
+    let dir = factory("token-env-unset", &files);
+
+    let outcome = check(&dir);
+
+    assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    assert_eq!(
+        outcome.stderr,
+        "warning: triggers/agent-label.toml:8: `token_env` names `TOKEN_ENV_TEST_UNSET`, which is unset or empty here: the intake fails this repository's polls without it\n"
+    );
+    let set = harness::priory()
+        .arg("check")
+        .arg(&dir)
+        .env(
+            "HERDR_APP_HOME",
+            Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-herdr"),
+        )
+        .env("TOKEN_ENV_TEST_UNSET", "x")
+        .output()
+        .unwrap();
+    assert!(set.status.success());
+    assert_eq!(String::from_utf8_lossy(&set.stderr), "");
+}

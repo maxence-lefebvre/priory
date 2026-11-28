@@ -1806,6 +1806,10 @@ pub struct Trigger {
     pub reviewer: Option<String>,
     /// The GitHub teams, as `org/team`, whose review requests start tasks for `reviewer` too.
     pub teams: Option<Vec<String>>,
+    /// The environment variable whose value a `github` trigger's reads of `repo` run with as
+    /// `GH_TOKEN`, such as `GH_TOKEN_ACME`; the intake's own `GH_TOKEN` when unset.
+    #[schemars(regex(pattern = r"^[A-Za-z_][A-Za-z0-9_]*$"))]
+    pub token_env: Option<String>,
     /// The saved Linear view a `linear.view` trigger reads: its id, or the slug id ending its URL.
     pub view: Option<String>,
     /// The Linear project a `linear.project` trigger reads: its UUID or its slug id.

@@ -5,6 +5,7 @@ mod conform;
 
 use herdr_bus::{Bus, Message, MessageQuery, Stored};
 use serde_json::json;
+use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -5037,4 +5038,73 @@ fn log_intake_role_refuses_a_name_whose_policy_names_postgres_would_cut() {
         .output()
         .unwrap();
     assert!(longest.status.success());
+}
+
+#[test]
+fn each_repo_is_read_with_its_trigger_token_env_and_never_another() {
+    let setup = Setup::new("token-env", &[]);
+    for (name, repo, variable) in [("a", "acme/app", "TOKEN_A"), ("b", "other/lib", "TOKEN_B")] {
+        let trigger = TRIGGER.replace("owner/repo", repo).replace(
+            "band = \"today\"",
+            &format!("band = \"today\"\ntoken_env = \"{variable}\""),
+        );
+        write(
+            &setup.dir.join(format!("factory/triggers/{name}.toml")),
+            &trigger,
+        );
+    }
+    fs::remove_file(setup.dir.join("factory/triggers/agent-label.toml")).unwrap();
+    let log = setup.dir.join("tokens.log");
+    Setup::fake_gh(
+        &setup.dir,
+        &format!(
+            "#!/bin/sh\necho \"$GH_TOKEN $2\" >> '{}'\necho '[]'\n",
+            log.display()
+        ),
+    );
+
+    let output = setup
+        .command()
+        .env("GH_TOKEN", "ambient")
+        .env("TOKEN_A", "marker-a")
+        .env("TOKEN_B", "marker-b")
+        .output()
+        .unwrap();
+
+    succeeded(&output);
+    let log = fs::read_to_string(&log).unwrap();
+    let calls: Vec<(&str, &str)> = log
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .collect();
+    for (repo, marker) in [("acme/app", "marker-a"), ("other/lib", "marker-b")] {
+        let tokens: BTreeSet<&str> = calls
+            .iter()
+            .filter(|(_, path)| path.starts_with(&format!("repos/{repo}/")))
+            .map(|(token, _)| *token)
+            .collect();
+        assert_eq!(tokens, BTreeSet::from([marker]), "{repo}: {log}");
+    }
+    assert!(!log.contains("ambient"), "{log}");
+}
+
+#[test]
+fn an_unset_token_env_fails_the_poll_and_names_the_variable_in_the_health() {
+    let setup = Setup::new("token-env-unset", &[]);
+    write(
+        &setup.dir.join("factory/triggers/agent-label.toml"),
+        &format!("{TRIGGER}token_env = \"TOKEN_MISSING\"\n"),
+    );
+
+    let output = setup.intake_at(&minutes_ago(0));
+
+    assert_eq!(output.status.code(), Some(1));
+    let error = format!("gh api {EVENTS_PATH}: token_env `TOKEN_MISSING` is unset or empty");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(&error),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let banner = setup.desk()["intake"].as_str().unwrap().to_owned();
+    assert!(banner.ends_with(&format!(": {error}")), "{banner}");
 }

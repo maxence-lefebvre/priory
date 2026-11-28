@@ -181,13 +181,15 @@ grant's token is the only credential it takes.
 | The intake's database role | publishes only the event types the intake publishes, as Database roles says |
 | The gateway's database role | publishes only `priory.run.called` |
 | The view daemon's database role | publishes answers, dismisses and task actions, so it approves on any runner |
-| A read-only GitHub token, fine-grained, for the factory's repositories | reads issues, pull requests, checks and contents |
+| A read-only GitHub token, fine-grained, per resource owner, each in the variable its triggers' `token_env` names | reads issues, pull requests, checks and contents of that owner's repositories |
 | Linear and Slack read tokens | reads what the triggers watch |
 | The Slack shortcut's tokens, `SLACK_APP_TOKEN` and `SLACK_BOT_TOKEN` | opens a Socket Mode connection with `connections:write`, opens the form with `views.open`, posts to the shortcut's `response_url` ([slack.md](../intake/slack.md#message-shortcut)) |
 | Webhook secrets, once webhooks move to the diocese | accepts a forged delivery |
 
-The intake reads GitHub through `gh api`. On the diocese, the read-only token reaches `gh` as
-`GH_TOKEN` in the intake's service environment, so `gh` is never signed in there. Every GitHub
+The intake reads GitHub through `gh api`. A fine-grained token covers one resource owner, so the
+intake's service environment holds one variable per owner, such as `GH_TOKEN_ACME`, and each
+`github` trigger names its owner's variable in `token_env`. The intake passes that token to `gh` as
+`GH_TOKEN` for that repository's reads only, so `gh` is never signed in there. Every GitHub
 write stays on the runners: pushes, comments, pull requests and merges use each runner's own `gh`.
 The Slack shortcut is the diocese's one write to a source: a form and an ephemeral reply.
 

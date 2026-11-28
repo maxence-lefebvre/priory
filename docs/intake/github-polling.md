@@ -112,6 +112,10 @@ the rest at 3 are 993 requests a poll, so about 5 polls spend the 5,000 points o
 120 requests a poll spend them in 41 polls. Poll such a repository less often. An outage of GitHub shrinks
 the page too when a smaller one happens to answer.
 
+A call that reads one repository runs with `GH_TOKEN` set from the `token_env` of the trigger that
+polls it ([triggers.md](../reference/triggers.md#github)). Other calls, and repositories with no
+`token_env`, use the intake's own environment.
+
 Each `gh api` call runs in its own process group. Past `command_timeout` in `factory.toml`, 5
 minutes by default, the call is killed and the poll fails with `timed out after <n>s`.
 

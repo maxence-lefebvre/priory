@@ -1,12 +1,36 @@
 use priory_runtime::runtime::{command_timeout, output_within};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use std::collections::BTreeMap;
 use std::process::Command;
 use std::time::Duration;
 
 const PAGE: usize = 100;
 
 static VIEWER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// The variable each repository's reads take `GH_TOKEN` from, by lowercase `owner/name`: the
+/// `token_env` of the `github` triggers that poll it.
+static TOKENS: std::sync::OnceLock<BTreeMap<String, String>> = std::sync::OnceLock::new();
+
+/// Sets the variable each repository's reads take `GH_TOKEN` from, once per process.
+pub(super) fn tokens<'a>(variables: impl Iterator<Item = (&'a str, &'a str)>) {
+    let variables =
+        variables.map(|(repo, variable)| (repo.to_ascii_lowercase(), variable.to_owned()));
+    let _ = TOKENS.set(variables.collect());
+}
+
+/// The `owner/name` a call reads: from a `repos/<owner>/<name>` path, or the `owner=` and `name=`
+/// fields of a GraphQL query.
+fn repo_of(path: &str, fields: &[&str]) -> Option<String> {
+    if let Some(rest) = path.strip_prefix("repos/") {
+        let mut parts = rest.split(['/', '?']);
+        let (owner, name) = (parts.next()?, parts.next()?);
+        return Some(format!("{owner}/{name}"));
+    }
+    let field = |key: &str| fields.iter().find_map(|field| field.strip_prefix(key));
+    Some(format!("{}/{}", field("owner=")?, field("name=")?))
+}
 
 /// The login `gh` runs as, which a worker's `gh` posts as too. Kept once `gh` answers; a failed
 /// ask is asked again by the next caller.
@@ -89,7 +113,22 @@ impl Failed {
 }
 
 fn call<T: DeserializeOwned>(path: &str, fields: &[&str]) -> Result<T, Failed> {
-    let output = output_within(Command::new("gh").args(["api", path]).args(fields))
+    let mut command = Command::new("gh");
+    command.args(["api", path]).args(fields);
+    let variable =
+        repo_of(path, fields).and_then(|repo| TOKENS.get()?.get(&repo.to_ascii_lowercase()));
+    if let Some(variable) = variable {
+        // The trigger's own token replaces the intake's, so no other owner's token reaches it.
+        match std::env::var(variable) {
+            Ok(token) if !token.is_empty() => command.env("GH_TOKEN", token),
+            _ => {
+                return Err(Failed::Other(format!(
+                    "gh api {path}: token_env `{variable}` is unset or empty"
+                )));
+            }
+        };
+    }
+    let output = output_within(&mut command)
         .map_err(|error| Failed::Other(format!("gh api {path}: {error}")))?
         .ok_or_else(|| {
             let timeout = command_timeout().as_secs();
@@ -134,7 +173,7 @@ fn transient(stderr: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::transient;
+    use super::{repo_of, transient};
     use proptest::prelude::*;
 
     #[test]
@@ -154,6 +193,27 @@ mod tests {
         assert!(!transient("HTTP 404: Not Found"));
         assert!(!transient("HTTP 5"));
         assert!(!transient("HTTP 5000"));
+    }
+
+    #[test]
+    fn a_call_names_its_repo_by_path_or_by_graphql_fields() {
+        let repo = |path, fields: &[&str]| repo_of(path, fields);
+        assert_eq!(
+            repo("repos/acme/app/issues/events?per_page=100", &[]).as_deref(),
+            Some("acme/app")
+        );
+        assert_eq!(repo("repos/acme/app?x=1", &[]).as_deref(), Some("acme/app"));
+        assert_eq!(
+            repo(
+                "graphql",
+                &["-f", "query=q", "-f", "owner=acme", "-f", "name=app"]
+            )
+            .as_deref(),
+            Some("acme/app")
+        );
+        assert_eq!(repo("graphql", &["-f", "query=q"]), None);
+        assert_eq!(repo("user", &[]), None);
+        assert_eq!(repo("search/issues?q=is%3Apr", &[]), None);
     }
 
     proptest! {
