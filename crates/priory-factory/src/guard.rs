@@ -2188,6 +2188,9 @@ mod tests {
             "priory journal prune --trigger daily",
             "env -u PRIORY_SESSION priory journal prune ~/factory --trigger=daily",
             "priory journal export daily --into out",
+            "env -u PRIORY_SESSION priory journal append --trigger daily --kind upgrade done",
+            "priory journal put notes --trigger=daily",
+            "PRIORY_SESSION= priory journal append --kind run --trigger daily x",
         ] {
             let hits = guards.hits("Bash", Some(command), &git);
             assert_eq!(hits[0].guard, "priory-person", "{command}");

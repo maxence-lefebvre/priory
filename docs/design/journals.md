@@ -119,11 +119,13 @@ priory journal get history > history.json
 ```
 
 A person reads any journal by its trigger's name, with `--trigger daily-report`, and so does the web
-view. A person also runs the two commands a run never gets:
+view. A person also runs the commands a run never gets:
 
 - `priory journal import TRIGGER`, to move an automation over (see
   [Moving an automation over](#moving-an-automation-over)).
 - `priory journal prune --trigger NAME`, to apply the trigger's `keep` at once.
+- `priory journal append --trigger NAME` and `priory journal put --trigger NAME`, to record what a
+  person's own session did for the automation.
 
 ### Who may write and read
 
@@ -131,8 +133,9 @@ view. A person also runs the two commands a run never gets:
   session, so the tools take no trigger argument and a run cannot name another one.
 - A run reads only that journal, plus the journals its trigger lists in `journal.reads`, so a weekly
   retro may read the daily report's entries. Open question 3 covers this.
-- A person reads any journal and writes only through `import`. A person who wants to fix a document
-  runs `put` from a shell with `--trigger`, which the daemon records with the person's name.
+- A person reads any journal and writes it from their own shell with `import`, or with `append` and
+  `put` and `--trigger`. Each publishes a message with the person's name and no task, as an import
+  does.
 - The intake and the gateway write nothing (see [Security](#security)).
 
 ## Storage

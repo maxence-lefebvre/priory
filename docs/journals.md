@@ -153,7 +153,21 @@ decides what to drop and writes again:
 
 Keep a rendered report in the task's pull request or an artifact, not in the journal.
 
-## 6. Delete the old files
+## 6. Write the journal from your own session
+
+The automation's skill may also run in your own Claude session, with no Priory run and so no
+trigger. Record what that session did, such as a dependency it upgraded by hand, from your shell:
+
+```sh
+priory journal append --trigger daily-report --kind run '{"upgraded": "serde"}'
+priory journal put notes --trigger daily-report < notes.md
+```
+
+Run them where `PRIORY_FACTORY` names the factory, or from its folder. Each write carries your
+`$USER` and the trigger's `keep`, and the limits of step 5 apply. A run's shell refuses
+`--trigger`.
+
+## 7. Delete the old files
 
 Rename the old folder once the prompt no longer names it, so a path you missed fails loudly:
 
