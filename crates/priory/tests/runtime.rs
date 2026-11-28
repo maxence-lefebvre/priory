@@ -154,6 +154,8 @@ struct Setup {
     tmux: TmuxDir,
     /// The Postgres log's URL, for a factory whose `[log]` names Postgres.
     log_url: Option<String>,
+    /// Whether that URL names a restricted role, which creates no tables.
+    log_restricted: bool,
 }
 
 impl Setup {
@@ -170,6 +172,7 @@ impl Setup {
             daemon: None,
             tmux,
             log_url: None,
+            log_restricted: false,
         };
         priory_runtime::runtime::remove_sealed(&setup.dir);
         let files = [
@@ -270,6 +273,9 @@ impl Setup {
             .env("GIT_CONFIG_VALUE_0", "https://github.com/");
         if let Some(url) = &self.log_url {
             command.env("PRIORY_LOG_URL", url);
+        }
+        if self.log_restricted {
+            command.env("PRIORY_LOG_RESTRICTED", "1");
         }
         command
     }
@@ -42765,7 +42771,7 @@ fn a_result_reported_while_a_poll_from_before_the_push_runs_still_takes_the_push
 }
 
 #[test]
-fn a_runner_refuses_a_gateway_ask_with_a_command_and_a_wait_beyond_its_tasks_repository() {
+fn a_runner_refuses_a_gateway_ask_with_a_command_a_result_with_branches_and_a_foreign_wait() {
     let mut setup = gateway_cloud("gateway-scope");
     setup.publish(&requested(42));
     setup.start();
@@ -42778,6 +42784,16 @@ fn a_runner_refuses_a_gateway_ask_with_a_command_and_a_wait_beyond_its_tasks_rep
         |repo: &str| json!({ "on": { "type": "pull_request", "repo": repo, "pull_request": 7 } });
     let calls = [
         ("call-command", "ask", command),
+        (
+            "call-branches",
+            "result",
+            json!({ "outcome": "pushed", "summary": "Stack", "branches": ["priory/1-a", "priory/1"] }),
+        ),
+        (
+            "call-batch",
+            "result",
+            json!({ "outcome": "pushed", "summary": "Plan", "batch": { "entries": [] } }),
+        ),
         (
             "call-slack",
             "wait",
@@ -42816,8 +42832,16 @@ fn a_runner_refuses_a_gateway_ask_with_a_command_and_a_wait_beyond_its_tasks_rep
             reply["text"].as_str().unwrap().to_owned(),
         )
     };
-    let (failed, text) = error("call-command");
-    assert!(failed && text.contains("takes only"), "{text}");
+    for call in ["call-command", "call-branches", "call-batch"] {
+        let (failed, text) = error(call);
+        assert!(failed && text.contains("takes only"), "{call}: {text}");
+    }
+    assert!(
+        task_json(&setup, "1")["results"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
     for call in ["call-slack", "call-other"] {
         let (failed, text) = error(call);
         assert!(failed && text.contains("(owner/repo)"), "{call}: {text}");

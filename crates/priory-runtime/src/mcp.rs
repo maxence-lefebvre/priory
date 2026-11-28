@@ -234,7 +234,8 @@ pub fn serve_outside(session: Option<&str>) -> Result<(), String> {
 }
 
 /// The schemas of the run tools a cloud session reaches through the diocese's gateway. Its `ask`
-/// takes no `command`: a cloud session never proposes one.
+/// takes no `command`, and its `result` no `batch` or `branches`: a cloud session never proposes a
+/// command, plans a batch or names the branches `open-pr` opens.
 pub fn gateway_tools() -> Value {
     let tools = tools();
     let served = ["ask", "wait", "result"];
@@ -247,7 +248,9 @@ pub fn gateway_tools() -> Value {
         .collect();
     for tool in &mut served {
         if let Some(properties) = tool["inputSchema"]["properties"].as_object_mut() {
-            properties.remove("command");
+            for key in ["command", "batch", "branches"] {
+                properties.remove(key);
+            }
         }
     }
     Value::Array(served)

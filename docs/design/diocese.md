@@ -212,17 +212,21 @@ Postgres role of its own:
 A row security policy on `priory_log_messages` checks the `type` field of each inserted message
 against the role's list, and one on `priory_log_cursors` checks the consumer. A restricted role may
 insert only the `output`, `id`, `published` and `message` columns: with `seq` it could insert a
-message at seq 2^63-1 and push every reader's cursor past all later messages. Each restricted role
-holds at most 8 connections. Running the role's SQL again upgrades a role an older version made.
+message at seq 2^63-1 and push every reader's cursor past all later messages. A restricted role
+skips the schema step a client runs on connect, since it may not create tables. Slice 2 builds both
+with the intake's role, and slice 5 adds the gateway's with `priory log gateway-role ROLE`. The view
+daemon's follows in its own change.
+
+Each restricted role holds a capped number of connections: the intake's 3, its one and two spare
+for a restart, and the gateway's 10, one per write worker, its read of the log and one spare. A
+connection the cap refuses is an error its caller retries, not an outage. Running the role's SQL
+again upgrades a role an older version made.
 
 A restricted role still takes the advisory lock that orders publishes, since it publishes. Postgres
 grants the advisory lock functions to every role, and no grant can limit one key. So a restricted
-role can hold that lock while its transaction stays open, and stall every publisher until it ends.
-The role's 8 connections bound how many such transactions it holds; a person ends one with
-`pg_terminate_backend`. A restricted role skips
-the schema step a client runs on connect, since it may not create tables. Slice 2 builds both with
-the intake's role, and slice 5 adds the gateway's with `priory log gateway-role ROLE`. The view
-daemon's follows in its own change.
+role can take that lock and stall every publisher: `pg_advisory_xact_lock` until its transaction
+ends, and `pg_advisory_lock` until it unlocks or its session disconnects. The role's connection cap
+bounds how many sessions do it; a person ends one with `pg_terminate_backend`.
 
 ### What an attacker with the VM gets
 
@@ -268,7 +272,8 @@ against a person's key, would take approval power away from the log. They are a 
   once their grant ends.
 - **Call scope.** The runner checks each call it is handed, whoever published it. It refuses a key
   the gateway's schema does not list, so a cloud session never proposes a command a person might
-  approve with one click. It serves a `wait` only on time, or on a pull request, its checks or its
+  approve with one click. The schema's `result` has no `batch` or `branches`, so a cloud session
+  never plans a batch or names the branches `open-pr` opens pull requests for. It serves a `wait` only on time, or on a pull request, its checks or its
   review in the task's own repository, so a cloud session never takes over a Slack thread, a Linear
   issue or another repository's pull request.
 - **Audit log.** Each refusal, each MCP call and each skipped grant message is one JSON line on the

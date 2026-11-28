@@ -46,12 +46,13 @@ does and the page that describes it.
   on a Postgres log. Pipe it into `psql` as the tables' owner, connected to the log's database
   with its `search_path` on the log's schema. Running it again brings a role an older version made
   to the current rights, and otherwise changes nothing. It sets no
-  password: set one with `ALTER ROLE ROLE PASSWORD`. `ROLE` is lowercase letters, digits and
+  password: set one with `ALTER ROLE ROLE PASSWORD`. The role holds at most 3 connections.
+  `ROLE` is lowercase letters, digits and
   underscores, at most 49 bytes, so the policy names stay under Postgres's 63. See [factory.md](factory.md#the-intakes-role).
 - `priory log gateway-role ROLE`: prints the SQL that creates the diocese gateway's Postgres role,
   `ROLE`, as `priory log intake-role` does. The role reads every message, publishes only
   `priory.run.called`, moves only the `priory.gateway` cursor, never sets a message's `seq`, and
-  holds at most 8 connections. Set `PRIORY_LOG_RESTRICTED=1`
+  holds at most 10 connections: one per write worker, its read of the log, and one spare. Set `PRIORY_LOG_RESTRICTED=1`
   for the gateway that connects as it. See
   [the diocese](../design/diocese.md#database-roles).
 - `priory log copy [DIR] --from herdr-bus PATH [--dry-run]`: copies the herdr-bus file at `PATH`
@@ -84,7 +85,7 @@ does and the page that describes it.
   runner's `priory.run.replied`, or that the runner is away after 40 seconds. Before it hands a call
   over, it refuses arguments that are not an object, that hold a key the tool's schema does not
   list or lack a required one, or that are over 8 KiB as JSON. A grant may hand over 6 new calls a
-  minute; making a call again for its reply does not count. `ask` takes no `command`. The runner
+  minute; making a call again for its reply does not count. `ask` takes no `command`, and `result` no `batch` or `branches`. The runner
   checks the keys again, and serves a `wait` only on `time`, or on `pull_request`, `checks` or
   `review` in the task's own repository. At most 2 calls of one
   grant, and 128 in all, wait for a reply at once; past that, a call is refused at once. It reads grants, claims

@@ -44,7 +44,7 @@ fn busy() -> Reply {
     Reply::error(503, "every worker of this kind is busy: retry in a second")
 }
 /// The handlers run at once in each lane; a request read while its lane's are busy waits for one.
-const WRITES: usize = 8;
+pub const WRITES: usize = 8;
 const LISTINGS: usize = 2;
 const READS: usize = 6;
 

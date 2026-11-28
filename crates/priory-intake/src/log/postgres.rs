@@ -144,9 +144,11 @@ fn lost(error: Failure) -> Failure {
     };
     let gone = match postgres.code().map(postgres::error::SqlState::code) {
         Some(code) => {
+            // Too many connections for the role is no outage: its caller opens again later.
             ["08", "53", "57P"]
                 .iter()
                 .any(|class| code.starts_with(class))
+                && code != "53300"
                 || code == "57014"
         }
         None => {

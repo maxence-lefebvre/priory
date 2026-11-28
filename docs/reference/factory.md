@@ -227,7 +227,7 @@ the diocese, where the intake runs apart from the runners.
 | Publish | the source events, `factory.*` messages and `priory.task.requested.cli`. Never an answer, claim, give, hold, alive message or other `priory.*` message |
 | Move the cursor of | `priory.intake` only |
 | Insert into | the `output`, `id`, `published` and `message` columns, never `seq` |
-| Hold | at most 8 connections at once |
+| Hold | at most 3 connections at once: the intake's one, and two spare for a restart |
 
 The SQL turns on row security on both tables, adds a policy that leaves every other role's access
 as it was, and adds restrictive policies for `ROLE`. The tables' owner skips row security. Running it again

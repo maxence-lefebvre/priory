@@ -67,25 +67,34 @@ pub const GATEWAY_TYPES: &[&str] = &["priory.run.called"];
 /// The consumer whose cursor the gateway's role may move.
 pub const GATEWAY_CONSUMER: &str = "priory.gateway";
 
-/// The most connections a restricted role holds at once.
-pub const CONNECTIONS: u32 = 8;
+/// The connections the intake's role may hold: the intake's one, and two spare for a restart.
+pub const INTAKE_CONNECTIONS: usize = 1 + 2;
+
+/// The connections the gateway's role may hold: one per write worker, its read of the log each
+/// second, and one spare.
+pub const GATEWAY_CONNECTIONS: usize = priory_runtime::http::WRITES + 2;
 
 /// The SQL that creates `role` for the intake, as `restricted_role` says.
 pub fn intake_role(role: &str) -> Result<String, String> {
-    restricted_role(role, INTAKE_TYPES, INTAKE_CONSUMER)
+    restricted_role(role, INTAKE_TYPES, INTAKE_CONSUMER, INTAKE_CONNECTIONS)
 }
 
 /// The SQL that creates `role` for the diocese's gateway, as `restricted_role` says.
 pub fn gateway_role(role: &str) -> Result<String, String> {
-    restricted_role(role, GATEWAY_TYPES, GATEWAY_CONSUMER)
+    restricted_role(role, GATEWAY_TYPES, GATEWAY_CONSUMER, GATEWAY_CONNECTIONS)
 }
 
 /// The SQL an admin runs on the log's database, in the schema the log's tables live in, to create
 /// `role`: it reads every message, publishes only `types` and never picks a message's seq, moves
-/// only `consumer`'s cursor, and holds at most `CONNECTIONS` connections. Every other role keeps
+/// only `consumer`'s cursor, and holds at most `connections` connections. Every other role keeps
 /// what it had. Running it again brings a role made by an older version to these rights. It sets
 /// no password.
-fn restricted_role(role: &str, types: &[&str], consumer: &str) -> Result<String, String> {
+fn restricted_role(
+    role: &str,
+    types: &[&str],
+    consumer: &str,
+    connections: usize,
+) -> Result<String, String> {
     let valid = role.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
         && role
             .chars()
@@ -113,7 +122,7 @@ DO $$ BEGIN
     END IF;
     EXECUTE format('GRANT USAGE ON SCHEMA %I TO {role}', current_schema());
 END $$;
-ALTER ROLE {role} CONNECTION LIMIT {CONNECTIONS};
+ALTER ROLE {role} CONNECTION LIMIT {connections};
 REVOKE INSERT ON priory_log_messages FROM {role};
 GRANT SELECT, INSERT (output, id, published, message) ON priory_log_messages TO {role};
 GRANT USAGE ON SEQUENCE priory_log_messages_seq_seq TO {role};

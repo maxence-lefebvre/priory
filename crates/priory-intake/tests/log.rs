@@ -750,7 +750,7 @@ fn postgres_intake_role_publishes_only_the_intakes_types_and_moves_only_its_curs
 
 #[cfg(feature = "postgres")]
 #[test]
-fn postgres_restricted_role_upgrades_to_never_pick_a_seq_and_hold_at_most_8_connections() {
+fn postgres_restricted_role_upgrades_to_never_pick_a_seq_and_cap_its_connections() {
     let Some(store) = Postgres::new("role_seq") else {
         return;
     };
@@ -795,7 +795,34 @@ fn postgres_restricted_role_upgrades_to_never_pick_a_seq_and_hold_at_most_8_conn
         )
         .unwrap()
         .get(0);
-    assert_eq!(limit, 8);
+    assert_eq!(limit, log::sql::INTAKE_CONNECTIONS as i32);
+}
+
+#[cfg(feature = "postgres")]
+#[test]
+fn postgres_a_connection_past_the_roles_limit_fails_the_open_instead_of_counting_as_an_outage() {
+    use priory_intake::log::postgres::Postgres as Log;
+    let Some(store) = Postgres::new("role_full") else {
+        return;
+    };
+    let _runner = declared(&store);
+    let (role, as_role) = store.intake_role("full");
+    let mut admin = ::postgres::Client::connect(&store.url(&store.url), ::postgres::NoTls).unwrap();
+    admin
+        .batch_execute(&format!("ALTER ROLE {} CONNECTION LIMIT 1", role.name))
+        .unwrap();
+    let held = ::postgres::Client::connect(&as_role, ::postgres::NoTls).unwrap();
+
+    let error = Log::connect(&as_role, TIMEOUT, true).err().unwrap();
+    assert!(!log::unreachable(&*error), "{error}");
+    assert!(format!("{error:?}").contains("53300"), "{error:?}");
+    drop(held);
+    // The server frees the slot once it sees the disconnect.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while Log::connect(&as_role, TIMEOUT, true).is_err() {
+        assert!(std::time::Instant::now() < deadline, "the slot never freed");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
 }
 
 #[cfg(feature = "postgres")]

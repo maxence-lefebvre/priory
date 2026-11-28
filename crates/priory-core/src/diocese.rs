@@ -538,8 +538,11 @@ impl Gate {
             .id(id)
             .subject(&call)
             .time(intake::now()?);
-        log.publish(OUTPUT, &message)
-            .map_err(|error| format!("hand the call to {owner}: {error}"))?;
+        // The log's error may name its role or host: stderr keeps it, the session gets a fixed line.
+        if let Err(error) = log.publish(OUTPUT, &message) {
+            eprintln!("priory gateway: hand call {call} to {owner}: {error}");
+            return Err(UNREACHABLE.to_owned());
+        }
         let Some(reply) = self.reply(db, &call)? else {
             return Err(format!(
                 "{owner} is away: it applies the call once it reads the log. Call the tool again with the same arguments for its reply"
@@ -888,6 +891,22 @@ mod tests {
             "{body}"
         );
         assert_eq!(worker(&request).status, 405);
+    }
+
+    #[test]
+    fn a_call_the_log_refuses_tells_the_session_a_fixed_line_and_never_the_logs_error() {
+        let db = open(Path::new(":memory:")).unwrap();
+        let grant = Grant {
+            id: "g1".to_owned(),
+            deadline: i64::MAX,
+            task: None,
+            run: Some(1),
+            runner: None,
+        };
+        let ask = json!({ "question": "Ship?", "options": ["yes"], "recommendation": "yes",
+            "tradeoff": "None." });
+        let refused = gate().hand_over(&db, &Down, &grant, "ask", &ask);
+        assert_eq!(refused, Err(UNREACHABLE.to_owned()));
     }
 
     #[test]
