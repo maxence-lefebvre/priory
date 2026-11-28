@@ -342,6 +342,23 @@ reached, a stall ended, or a person snoozed it.
 A notification leaves the queue once every browser got it or the daemon gave up on that browser,
 so a queue left by a stopped daemon goes out when the next one starts.
 
+### Several runners
+
+A view-only daemon, such as the diocese's, stores subscriptions too, and notifies them for each ask
+another runner posts: once when the ask first reaches it open, and once for each new revision. A
+post that keeps the revision, such as for a refused answer, sends nothing. Before it sends, it reads
+the runner's last post again, and sends nothing when the ask closed, was asked again, or its runner
+snoozed it. The notification opens `/asks/<runner>:<ask>` on the view-only daemon's own web view. It
+cannot notify for another runner's alarms, such as a task that turns `blocked`, since it does not
+read their states.
+
+Subscribe on the diocese only. While the diocese serves the web view, its heartbeat says it sends ask
+notifications, and each runner that heard that heartbeat in the last 3 minutes sends none for its
+own asks, so a browser subscribed on both gets each ask once. A runner still sends its alarms to the
+browsers subscribed to it.
+
+### Each notification
+
 Each notification carries an id and the ask's title, or the task's key and step or state, and the path that
 opens it, `/asks/<id>` or `/tasks/<id>`, with the same `id` the web view's lists link: an outside
 ask opens by its name, such as `/asks/notify.test`, not by its row in the state file. Another alarm carries the desk's title for it, such as

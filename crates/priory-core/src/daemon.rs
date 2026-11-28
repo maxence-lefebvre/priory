@@ -127,6 +127,15 @@ fn view(factory: &Factory, diocese: bool) -> Result<(), Error> {
         Some(config) => Some(crate::serve::start(factory, config.listen)?),
         None => None,
     };
+    let home = runtime::home();
+    let pushes = match push::keys(&home) {
+        Ok(()) => server.is_some(),
+        Err(error) => {
+            eprintln!("priory daemon: notifications are off: {error}");
+            false
+        }
+    };
+    let mut pushing = push::Sending::default();
     let mut live = Live::new(factory, watch, trace.revision.clone(), server);
     let mut link = Link::default();
     let mut beat = None;
@@ -139,13 +148,14 @@ fn view(factory: &Factory, diocese: bool) -> Result<(), Error> {
         let mut behind = false;
         if link.due() {
             if diocese {
-                runners::heartbeat(&*bus, &viewer, intake::now()?, &mut beat);
+                runners::heartbeat(&*bus, &viewer, intake::now()?, pushes, &mut beat);
             }
             let drained = view_drain(&*bus, &consumer, &mut db, &viewer, &trace);
             metered(&*bus, drained.as_ref().map(|_| ()));
             behind = matches!(drained, Ok(false));
             link.tried(&db, drained.map(drop))?;
         }
+        push::tick(&db, &home, &mut pushing)?;
         let wait = if behind { Duration::ZERO } else { EVERY };
         match listening.lines.recv_timeout(wait) {
             Ok(line) => seen(&mut db, factory, line)?,
@@ -163,6 +173,7 @@ fn seen(db: &mut Connection, factory: &Factory, line: Line) -> Result<(), Error>
             state::seen(db, &line.seen.person, line.seen.at).map_err(|error| error.to_string())
         }
         Ok(Input::AutopilotOff(_)) => autopilot_off(db, factory, room::hostname().as_deref()),
+        Ok(Input::Push(line)) => push::change(db, &line)?,
         _ => Err(VIEW_ONLY.to_owned()),
     };
     let reply = serde_json::to_string(&reply).expect("a result serializes");

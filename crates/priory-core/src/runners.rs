@@ -20,7 +20,7 @@ use uuid::Uuid;
 /// How long a runner's lease lasts past its last alive message.
 pub(crate) const LEASE: SignedDuration = SignedDuration::from_mins(30);
 /// A longer pause between two diocese heartbeats means the log was down.
-const GAP: SignedDuration = SignedDuration::from_mins(3);
+pub(crate) const GAP: SignedDuration = SignedDuration::from_mins(3);
 /// A diocese silent this long while runners reach the log is gone, and leases run as without one.
 const GONE: SignedDuration = SignedDuration::from_hours(1);
 const IDS: Uuid = Uuid::from_u128(0x7b1f_c2d4_9e3a_4c55_8a10_3f6e_2d9b_41c7);
@@ -163,7 +163,7 @@ pub(crate) fn handle(
             "noted"
         }
         DIOCESE_ALIVE => {
-            beat(tx, message.time)?;
+            beat(tx, message.time, message.data["pushes"] == true)?;
             "noted"
         }
         HELD => {
@@ -1190,14 +1190,15 @@ fn renew(tx: &Transaction, runner: &str, time: Timestamp) -> rusqlite::Result<()
 
 /// Notes a diocese heartbeat at `time`: one after a pause longer than `GAP` starts the log's uptime.
 /// The first one ever read changes no lease, so runners that started reading at different times agree.
-fn beat(tx: &Transaction, time: Timestamp) -> rusqlite::Result<()> {
+fn beat(tx: &Transaction, time: Timestamp, pushes: bool) -> rusqlite::Result<()> {
     tx.execute(
-        "INSERT INTO diocese (id, last, back) VALUES (1, ?1, 0)
+        "INSERT INTO diocese (id, last, back, pushes) VALUES (1, ?1, 0, ?3)
          ON CONFLICT (id) DO UPDATE SET
            back = CASE WHEN excluded.last - last > ?2 THEN excluded.last ELSE back END,
+           pushes = CASE WHEN excluded.last >= last THEN excluded.pushes ELSE pushes END,
            last = max(last, excluded.last),
            silent = NULL",
-        params![time.as_second(), GAP.as_secs()],
+        params![time.as_second(), GAP.as_secs(), pushes],
     )?;
     Ok(())
 }
@@ -1233,15 +1234,26 @@ fn diocese(db: &Connection) -> rusqlite::Result<Option<Diocese>> {
 }
 
 /// Publishes the diocese's heartbeat once a minute. A failed one is not retried: it leaves the gap
-/// that tells the runners the log was down.
-pub(crate) fn heartbeat(log: &dyn Log, me: &str, now: Timestamp, said: &mut Option<i64>) {
+/// that tells the runners the log was down. `pushes` tells them the diocese sends ask notifications.
+pub(crate) fn heartbeat(
+    log: &dyn Log,
+    me: &str,
+    now: Timestamp,
+    pushes: bool,
+    said: &mut Option<i64>,
+) {
     let minute = now.as_second().div_euclid(60);
     if *said == Some(minute) {
         return;
     }
     *said = Some(minute);
     let name = format!("diocese/{me}/{minute}");
-    let beat = stamped(DIOCESE_ALIVE, json!({ "diocese": me }), &name).subject(me);
+    let beat = stamped(
+        DIOCESE_ALIVE,
+        json!({ "diocese": me, "pushes": pushes }),
+        &name,
+    )
+    .subject(me);
     if let Err(error) = log.publish(OUTPUT, &beat.time(now)) {
         eprintln!("priory: the diocese heartbeat did not reach the log: {error}");
     }
@@ -2486,7 +2498,7 @@ mod tests {
         let mut said = None;
         let seconds = |second| at(0) + SignedDuration::from_secs(second);
         for second in [0, 30, 59, 60] {
-            heartbeat(&log, "d", seconds(second), &mut said);
+            heartbeat(&log, "d", seconds(second), false, &mut said);
         }
         let published = log.0.into_inner();
         let beats: Vec<_> = published

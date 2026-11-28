@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-const VERSION: i64 = 134;
+const VERSION: i64 = 135;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2394,6 +2394,25 @@ CREATE TABLE IF NOT EXISTS postings (
 PRAGMA user_version = 134;
 ";
 
+// A view-only machine notifies for another runner's ask once per revision, and a runner learns
+// that the diocese sends ask notifications, so it sends none of its own.
+const SCHEMA_135: &str = "
+ALTER TABLE diocese ADD COLUMN pushes INTEGER NOT NULL DEFAULT 0;
+CREATE TRIGGER IF NOT EXISTS push_a_mirrored_ask AFTER INSERT ON remote_asks
+  WHEN json_extract(NEW.data, '$.state') = 'open' AND EXISTS (SELECT 1 FROM push_subscriptions) BEGIN
+  INSERT INTO push_queue (kind, item, revision, state)
+    VALUES ('ask', NEW.rowid, json_extract(NEW.data, '$.revision'), 'remote');
+END;
+CREATE TRIGGER IF NOT EXISTS push_a_mirrored_ask_asked_again AFTER UPDATE OF data ON remote_asks
+  WHEN json_extract(NEW.data, '$.state') = 'open'
+  AND json_extract(NEW.data, '$.revision') IS NOT json_extract(OLD.data, '$.revision')
+  AND EXISTS (SELECT 1 FROM push_subscriptions) BEGIN
+  INSERT INTO push_queue (kind, item, revision, state)
+    VALUES ('ask', NEW.rowid, json_extract(NEW.data, '$.revision'), 'remote');
+END;
+PRAGMA user_version = 135;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2412,7 +2431,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_106, SCHEMA_107, SCHEMA_108, SCHEMA_109, SCHEMA_110, SCHEMA_111, SCHEMA_112, SCHEMA_113,
     SCHEMA_114, SCHEMA_115, SCHEMA_116, SCHEMA_117, SCHEMA_118, SCHEMA_119, SCHEMA_120, SCHEMA_121,
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
-    SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134,
+    SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135,
 ];
 
 /// A task's band rank, null for a band the factory no longer has.

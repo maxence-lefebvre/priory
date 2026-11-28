@@ -990,7 +990,7 @@ page loads nothing from another host.
 
 `GET /api/push/key` returns `{"key": "<base64url>"}`: the uncompressed P-256 public key, 65 bytes,
 that a browser passes to `PushManager.subscribe` as `applicationServerKey`. Before a daemon made the
-key pair, it returns `503`.
+key pair, it returns `503`. A full daemon and a view-only daemon each make their own pair.
 
 `POST /api/push/subscribe` stores the browser's subscription, or replaces the keys of one with the
 same `endpoint`. The daemon refuses it with `422` when:

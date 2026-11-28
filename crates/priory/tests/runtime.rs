@@ -32759,6 +32759,41 @@ fn a_view_only_machine_refuses_a_write_of_its_own() {
     assert_eq!(status, 200, "{seen}");
 }
 
+#[test]
+fn a_view_only_machine_serves_its_push_key_and_stores_a_subscription() {
+    use base64ct::{Base64UrlUnpadded, Encoding};
+    let (_a, laptop, ask, address) = asked_on_a_viewed("view-only-push");
+    until_ask(&address, &format!("a:{ask}"), |ask| ask["state"] == "open");
+    let browser = p256::SecretKey::from_slice(&[9; 32]).unwrap().public_key();
+    let subscription = json!({
+        "endpoint": "https://fcm.googleapis.com/fcm/send/laptop",
+        "keys": {
+            "p256dh": Base64UrlUnpadded::encode_string(&browser.to_sec1_bytes()),
+            "auth": Base64UrlUnpadded::encode_string(&[7; 16]),
+        },
+    });
+
+    let (key, served) = runner_http(&address, "GET", "/api/push/key", "");
+    let (subscribed, reply) = runner_http(
+        &address,
+        "POST",
+        "/api/push/subscribe",
+        &subscription.to_string(),
+    );
+
+    assert_eq!(key, 200, "{served}");
+    assert_eq!(subscribed, 200, "{reply}");
+    assert_eq!(reply["ok"], "subscribed", "{reply}");
+    let db = rusqlite::Connection::open(laptop.dir.join("priory.db")).unwrap();
+    let stored: i64 = db
+        .query_row("SELECT count(*) FROM push_subscriptions", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(stored, 1);
+    assert!(laptop.dir.join("home/push/vapid.key").exists());
+}
+
 const VIEW_ONLY: &str = "this machine is view-only: it runs no task and changes none here. Answer \
      or dismiss an ask as <runner>:<ask>, or act on a task as <runner>:<key>, which goes to its \
      runner through the log";
