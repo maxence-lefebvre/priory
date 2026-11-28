@@ -5536,3 +5536,49 @@ fn trigger_labels_and_runner_filters_pass_and_each_bad_one_names_its_line() {
         );
     }
 }
+
+#[test]
+fn github_tokens_maps_github_owners_to_variable_names() {
+    let settings = "name = \"demo\"\n\n[intake]\ngithub_tokens = { acme = \"GH_TOKEN_ACME\", \"-bad\" = \"GH_TOKEN_BAD\", other = \"1-TOKEN\" }\ngithub_login = \"max/x\"\n";
+
+    let outcome = check(&factory(
+        "github-tokens-refused",
+        &with("factory.toml", settings),
+    ));
+
+    assert_eq!(outcome.code, 1);
+    for problem in [
+        "`[intake] github_tokens` names `-bad`: a GitHub owner, such as `acme`\n",
+        "`[intake] github_tokens.other` is `1-TOKEN`: an environment variable name, such as `GH_TOKEN_ACME`\n",
+        "`[intake] github_login` is `max/x`: a GitHub login, such as `octocat`\n",
+    ] {
+        assert!(outcome.stderr.contains(problem), "{}", outcome.stderr);
+    }
+}
+
+#[test]
+fn an_unset_github_token_variable_is_a_warning() {
+    let settings =
+        "name = \"demo\"\n\n[intake]\ngithub_tokens = { acme = \"GH_TOKEN_TEST_UNSET\" }\n";
+    let dir = factory("github-tokens-unset", &with("factory.toml", settings));
+
+    let outcome = check(&dir);
+
+    assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    assert_eq!(
+        outcome.stderr,
+        "warning: factory.toml:3: `[intake] github_tokens.acme` names `GH_TOKEN_TEST_UNSET`, which is unset or empty here: the intake fails the polls of `acme`'s repositories without it\n"
+    );
+    let set = harness::priory()
+        .arg("check")
+        .arg(&dir)
+        .env(
+            "HERDR_APP_HOME",
+            Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-herdr"),
+        )
+        .env("GH_TOKEN_TEST_UNSET", "x")
+        .output()
+        .unwrap();
+    assert!(set.status.success());
+    assert_eq!(String::from_utf8_lossy(&set.stderr), "");
+}
