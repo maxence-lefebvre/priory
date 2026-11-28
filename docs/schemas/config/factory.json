@@ -422,6 +422,22 @@
           "description": "How long a source's polls fail before the intake posts its report, which the desk ranks as\nan alarm; 15 minutes when unset. Until then the desk shows only its banner.",
           "pattern": "^0*[1-9][0-9]*[smhd]$",
           "type": "string"
+        },
+        "github_login": {
+          "description": "The GitHub login the runners' `gh` posts as, which marks a comment or review `own`; the\nlogin of the intake's own `gh` when unset. Set it when the intake reads as a GitHub App.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "github_tokens": {
+          "additionalProperties": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "type": "string"
+          },
+          "default": {},
+          "description": "The environment variable that holds the GitHub token for each repository owner, such as\n`{ acme = \"GH_TOKEN_ACME\" }`. A value of `@<path>` in the variable names a file read at each\ncall. An owner not listed uses `GH_TOKEN`.",
+          "type": "object"
         }
       },
       "type": "object"

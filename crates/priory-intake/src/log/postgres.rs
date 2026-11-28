@@ -8,8 +8,9 @@ use herdr_bus::{Message, Output, Seq, Stored, Timestamp};
 use postgres::{Client, Config, Row};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
+use super::compact::JOURNAL_TYPES;
 use super::sql::SCHEMA;
-use super::{Delivery, Log, NO_ANSWER, Result, Unreachable};
+use super::{Compact, Delivery, Log, NO_ANSWER, Result, Unreachable};
 
 /// The Postgres client, for the tests that set up the database a log lives in.
 pub use postgres as client;
@@ -323,6 +324,40 @@ impl Log for Postgres {
                 (row.get("consumer"), u64::try_from(past).unwrap_or_default())
             })
             .collect())
+    }
+}
+
+impl Compact for Postgres {
+    fn cursors(&self, output: &str) -> Result<Vec<(String, Seq)>> {
+        let output = output.to_owned();
+        let rows = self.run(move |client| {
+            Ok(client.query(
+                "SELECT consumer, seq FROM priory_log_cursors WHERE output = $1 ORDER BY consumer",
+                &[&output],
+            )?)
+        })?;
+        Ok(rows
+            .iter()
+            .map(|row| (row.get("consumer"), Seq(row.get("seq"))))
+            .collect())
+    }
+
+    fn delete_journal(&self, output: &str, seqs: &[Seq]) -> Result<usize> {
+        let output = output.to_owned();
+        let seqs: Vec<i64> = seqs.iter().map(|seq| seq.0).collect();
+        let types: Vec<String> = JOURNAL_TYPES
+            .iter()
+            .map(|kind| (*kind).to_owned())
+            .collect();
+        let deleted = self.run(move |client| {
+            Ok(client.execute(
+                "DELETE FROM priory_log_messages WHERE output = $1 AND seq = ANY($2)
+                   AND (message::jsonb ->> 'type') = ANY($3)
+                   AND seq <= (SELECT min(seq) FROM priory_log_cursors WHERE output = $1)",
+                &[&output, &seqs, &types],
+            )?)
+        })?;
+        Ok(usize::try_from(deleted)?)
     }
 }
 

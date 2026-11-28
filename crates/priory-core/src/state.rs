@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-const VERSION: i64 = 133;
+const VERSION: i64 = 135;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2383,6 +2383,46 @@ CREATE TABLE IF NOT EXISTS journal_keeps (
 PRAGMA user_version = 133;
 ";
 
+// The newest watch posting of each other runner: a pull request one of them watches is its own.
+const SCHEMA_134: &str = "
+CREATE TABLE IF NOT EXISTS postings (
+  runner   TEXT NOT NULL,
+  resource TEXT NOT NULL,
+  time     TEXT NOT NULL,
+  PRIMARY KEY (runner, resource)
+);
+PRAGMA user_version = 134;
+";
+
+// A view-only machine notifies for another runner's ask once per revision, and a runner learns
+// that the diocese sends ask notifications, so it sends none of its own. A runner mirrors other
+// runners' asks too, and notifies for none of them. Tables of their own, for the reason
+// `cloud_heads` gives: `view_only` holds a row on a view-only machine, and `diocese_pushes` the
+// time of the newest diocese heartbeat that said it sends ask notifications.
+const SCHEMA_135: &str = "
+CREATE TABLE IF NOT EXISTS view_only (
+  id INTEGER PRIMARY KEY CHECK (id = 1)
+);
+CREATE TABLE IF NOT EXISTS diocese_pushes (
+  id   INTEGER PRIMARY KEY CHECK (id = 1),
+  last INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS push_a_mirrored_ask AFTER INSERT ON remote_asks
+  WHEN json_extract(NEW.data, '$.state') = 'open' AND EXISTS (SELECT 1 FROM view_only)
+  AND EXISTS (SELECT 1 FROM push_subscriptions) BEGIN
+  INSERT INTO push_queue (kind, item, revision, state)
+    VALUES ('ask', NEW.rowid, json_extract(NEW.data, '$.revision'), 'remote');
+END;
+CREATE TRIGGER IF NOT EXISTS push_a_mirrored_ask_asked_again AFTER UPDATE OF data ON remote_asks
+  WHEN json_extract(NEW.data, '$.state') = 'open'
+  AND json_extract(NEW.data, '$.revision') IS NOT json_extract(OLD.data, '$.revision')
+  AND EXISTS (SELECT 1 FROM view_only) AND EXISTS (SELECT 1 FROM push_subscriptions) BEGIN
+  INSERT INTO push_queue (kind, item, revision, state)
+    VALUES ('ask', NEW.rowid, json_extract(NEW.data, '$.revision'), 'remote');
+END;
+PRAGMA user_version = 135;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2401,7 +2441,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_106, SCHEMA_107, SCHEMA_108, SCHEMA_109, SCHEMA_110, SCHEMA_111, SCHEMA_112, SCHEMA_113,
     SCHEMA_114, SCHEMA_115, SCHEMA_116, SCHEMA_117, SCHEMA_118, SCHEMA_119, SCHEMA_120, SCHEMA_121,
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
-    SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133,
+    SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135,
 ];
 
 /// A task's band rank, null for a band the factory no longer has.
@@ -2701,12 +2741,17 @@ fn connect(path: &std::path::Path) -> Result<Connection, String> {
     Ok(db)
 }
 
+/// A state in memory with every migration applied, as a replay of the log folds into.
+pub(crate) fn in_memory() -> Result<Connection, String> {
+    let mut db = Connection::open_in_memory().map_err(|error| error.to_string())?;
+    apply(&mut db, false)?;
+    Ok(db)
+}
+
 /// A state in memory with every migration applied, for unit tests.
 #[cfg(test)]
 pub(crate) fn memory() -> Connection {
-    let mut db = Connection::open_in_memory().expect("an in-memory state opens");
-    apply(&mut db, false).expect("the migrations apply");
-    db
+    in_memory().expect("an in-memory state opens and migrates")
 }
 
 /// The steps of SQLite's plan for `sql`, for unit tests.
@@ -2835,8 +2880,9 @@ pub(crate) fn handle_in(
     trace: &crate::trace::Trace,
     counter: Option<&crate::embed::Counter>,
 ) -> Result<Vec<String>, Box<dyn std::error::Error>> {
-    // A runner's watches are for the intake: the inbox would only fill with them.
+    // A runner's watches would only fill the inbox: keep the other runners' newest instead.
     if message.kind == priory_intake::intake::WATCH_POSTED {
+        crate::runners::posted(tx, message, trace)?;
         return Ok(Vec::new());
     }
     let seen = tx
@@ -3739,6 +3785,12 @@ fn joined(
         )
         .optional()?;
     Ok(reached.into_iter().chain(owners(tx, resources)?).collect())
+}
+
+/// Whether a comment's task request `message` joins a task here: the one its comment reached, or
+/// an active one that owns its pull request.
+pub(crate) fn joins(tx: &Transaction, message: &Message) -> rusqlite::Result<bool> {
+    Ok(!joined(tx, message, &route::resources(message))?.is_empty())
 }
 
 /// Whether the newest task keyed `key` failed or was dropped.

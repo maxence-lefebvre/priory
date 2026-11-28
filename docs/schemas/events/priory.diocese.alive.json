@@ -10,10 +10,16 @@
         "diocese": {
           "description": "The diocese's machine, named by its hostname.",
           "type": "string"
+        },
+        "pushes": {
+          "default": false,
+          "description": "The diocese serves the web view, a browser subscribes there, and it sends ask\nnotifications, so runners send none for asks while it is heard. Absent means false.",
+          "type": "boolean"
         }
       },
       "required": [
-        "diocese"
+        "diocese",
+        "pushes"
       ],
       "type": "object"
     },

@@ -120,13 +120,20 @@ fn view(factory: &Factory, diocese: bool) -> Result<(), Error> {
         usage: transcript::usage,
     };
     // The listings add every runner's asks and tasks once this state file names its machine.
-    runners::name(&db, Some(&viewer))?;
+    runners::name(&db, Some(&viewer), true)?;
     let consumer = runners::view_consumer(&viewer);
     let listening = runtime::listen(&runtime::home(), lock)?;
     let server = match factory.serve() {
         Some(config) => Some(crate::serve::start(factory, config.listen)?),
         None => None,
     };
+    let home = runtime::home();
+    let keys = push::keys(&home);
+    if let Err(error) = &keys {
+        eprintln!("priory daemon: notifications are off: {error}");
+    }
+    let serving = server.is_some();
+    let mut pushing = push::Sending::default();
     let mut live = Live::new(factory, watch, trace.revision.clone(), server);
     let mut link = Link::default();
     let mut beat = None;
@@ -139,13 +146,15 @@ fn view(factory: &Factory, diocese: bool) -> Result<(), Error> {
         let mut behind = false;
         if link.due() {
             if diocese {
-                runners::heartbeat(&*bus, &viewer, intake::now()?, &mut beat);
+                let pushes = push::announced(&db, &keys, serving)?;
+                runners::heartbeat(&*bus, &viewer, intake::now()?, pushes, &mut beat);
             }
             let drained = view_drain(&*bus, &consumer, &mut db, &viewer, &trace);
             metered(&*bus, drained.as_ref().map(|_| ()));
             behind = matches!(drained, Ok(false));
             link.tried(&db, drained.map(drop))?;
         }
+        push::tick(&db, &home, &mut pushing)?;
         let wait = if behind { Duration::ZERO } else { EVERY };
         match listening.lines.recv_timeout(wait) {
             Ok(line) => seen(&mut db, factory, line)?,
@@ -163,6 +172,7 @@ fn seen(db: &mut Connection, factory: &Factory, line: Line) -> Result<(), Error>
             state::seen(db, &line.seen.person, line.seen.at).map_err(|error| error.to_string())
         }
         Ok(Input::AutopilotOff(_)) => autopilot_off(db, factory, room::hostname().as_deref()),
+        Ok(Input::Push(line)) => push::change(db, &line)?,
         _ => Err(VIEW_ONLY.to_owned()),
     };
     let reply = serde_json::to_string(&reply).expect("a result serializes");
@@ -243,7 +253,7 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
         bus.declare(&intake::output())?;
     }
     let mut posted = crate::watches::Posted::default();
-    runners::name(&db, trace.runner.as_deref())?;
+    runners::name(&db, trace.runner.as_deref(), false)?;
     // What came before writes the state alone, which a rollback puts back. A dispatch reaches further.
     let held = match lock {
         Some(lock) if !once && upgrade::held(&home) => Held::Listening(hold(factory, &home, lock)?),

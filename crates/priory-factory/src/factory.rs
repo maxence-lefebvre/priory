@@ -1162,6 +1162,15 @@ pub struct IntakeSettings {
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub alarm_after: Option<Duration>,
+    /// The environment variable that holds the GitHub token for each repository owner, such as
+    /// `{ acme = "GH_TOKEN_ACME" }`. A value of `@<path>` in the variable names a file read at each
+    /// call. An owner not listed uses `GH_TOKEN`.
+    #[serde(default)]
+    #[schemars(extend("additionalProperties" = { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }))]
+    pub github_tokens: BTreeMap<String, String>,
+    /// The GitHub login the runners' `gh` posts as, which marks a comment or review `own`; the
+    /// login of the intake's own `gh` when unset. Set it when the intake reads as a GitHub App.
+    pub github_login: Option<String>,
 }
 
 /// `[cloud]`: the bounds of cloud runs, which take no room and whose cost Priory cannot read.
@@ -2972,6 +2981,19 @@ impl Factory {
             .as_ref()
             .and_then(|settings| settings.value.intake.alarm_after)
             .unwrap_or(Duration::from_secs(15 * 60))
+    }
+
+    /// The variable that holds the GitHub token of each repository owner, from `[intake]`.
+    pub fn github_tokens(&self) -> Option<&BTreeMap<String, String>> {
+        self.settings
+            .as_ref()
+            .map(|settings| &settings.value.intake.github_tokens)
+    }
+
+    /// The login the runners' `gh` posts as, from `[intake] github_login`.
+    pub fn github_login(&self) -> Option<&str> {
+        let settings = self.settings.as_ref()?;
+        settings.value.intake.github_login.as_deref()
     }
 
     /// How long a gated command waits on the runner named `host` before it gives up; none never does.

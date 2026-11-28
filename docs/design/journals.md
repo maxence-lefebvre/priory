@@ -248,7 +248,7 @@ applies a message with no `task` only from that role.
 
 Each slice ships alone and leaves the factory working.
 
-Slices 1, 2, 3 and 5 are on `main`. Slice 4 is a later slice. In slice 1, a runner decides whether a
+Every slice is on `main`. In slice 1, a runner decides whether a
 journal message applies from the message and the log before it alone: the `factory.task.requested`
 of its task by its trigger, and the messages it applied before. A runner's own writes on their way
 count only for its own write checks, so runners never diverge on what they keep.
@@ -264,7 +264,9 @@ Two choices of slice 1 and one gap:
 - **A Linear team move breaks a task's journal.** When an issue moves to another team, each runner
   renames the key in its tasks, and in the inbox only on requests no runner accepted. A run of the
   renamed task then finds no request of its new key on the log, and its writes fail. A follow-up
-  should match the key the request carried, followed through the log's rename events. Slice 1 screens a write for credentials, not
+  should match the key the request carried, followed through the log's rename events. Until then,
+  `priory log compact` deletes no journal message of a trigger whose task's issue moved team on the
+  log, since runners may disagree on which of its writes apply. Slice 1 screens a write for credentials, not
 yet for the factory's private terms, and its CLI reaches a journal through `PRIORY_SESSION` only, not
 through a `run` action's `PRIORY_TASK`.
 
@@ -324,6 +326,22 @@ through a `run` action's `PRIORY_TASK`.
   their trigger's `keep` has dropped, and older puts of each document. It deletes no other type.
 - **Tests.** After a compact, a new runner that reads the log from the start builds the same tables
   as an old one. A claim older than every cursor stays.
+- **As built.** `priory log compact` replays the log through the daemon's routing, picks the
+  entries below the lowest cursor that applied and that the carried keep dropped since, and the puts
+  a later put of the same document replaced, then replays the log without them. It deletes the
+  largest set, in log order, whose replay ends with the same journal tables, carried keeps and
+  journal clock. It never deletes a refused write, since a runner that renamed a task's key after a
+  Linear team move may have applied it, a prune, or a trigger's last message that carried a keep.
+  - It refuses to run while a runner of the factory has no cursor on the log, since the bound
+    comes from the cursors it sees.
+  - Every applied message moves the shared clock by up to a day. A message whose next journal
+    message came more than a day after the clock before it stays, since without it the clock would
+    trail and later prunes would differ. A factory whose journal writes come less often than daily
+    compacts little.
+  - herdr-bus has no delete, so the command writes its file directly, in one transaction, after it
+    checks the file's schema version.
+  - On Postgres it runs as the role `priory log compact-role` makes, which may delete only the three
+    journal types and publishes nothing. The intake's and the gateway's roles hold no delete grant.
 - **Rollback.** Stop running it. The log grows as today.
 
 ### 5. The web view and export

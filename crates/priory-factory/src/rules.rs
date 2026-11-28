@@ -573,6 +573,7 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
             problems.push(problem(trigger, trigger.lines.field("journal"), message));
         }
     }
+    check_github_tokens(factory, &mut problems);
     for trigger in factory.triggers.values() {
         check_band(
             trigger,
@@ -603,21 +604,6 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
         check_auto_answer(trigger, &mut problems);
         check_pre(factory, trigger, &mut problems);
         check_intent(trigger, &mut problems);
-        // A runner's claim of a key cannot see the pull requests another runner's tasks own.
-        if trigger.value.source == "github"
-            && FEEDBACK.contains(&trigger.value.on.as_str())
-            && factory.runners.len() > 1
-        {
-            problems.push(problem(
-                trigger,
-                trigger.lines.field("on"),
-                format!(
-                    "a `{}` trigger needs one runner; this factory has {}",
-                    trigger.value.on,
-                    factory.runners.len()
-                ),
-            ));
-        }
         match trigger.value.source.as_str() {
             "github" => check_github(trigger, &mut problems),
             "linear" | "linear.view" | "linear.project" => check_linear(trigger, &mut problems),
@@ -1220,6 +1206,19 @@ pub fn warnings(factory: &Factory) -> Vec<Problem> {
     }
     warnings.extend(caps_warnings(factory));
     warnings.extend(cloud_warnings(factory));
+    if let Some(settings) = &factory.settings {
+        for (owner, variable) in &settings.value.intake.github_tokens {
+            if variable_name(variable)
+                && std::env::var_os(variable).is_none_or(|value| value.is_empty())
+            {
+                warnings.push(problem(
+                    settings,
+                    settings.lines.field("intake"),
+                    format!("`[intake] github_tokens.{owner}` names `{variable}`, which is unset or empty here: the intake fails the polls of `{owner}`'s repositories without it"),
+                ));
+            }
+        }
+    }
     warnings
 }
 
@@ -2127,6 +2126,43 @@ fn recipe_problem(guards: &crate::guard::Guards, name: &str, recipe: &Recipe) ->
         "{name} runs `{}`, which the guard `{}` holds irreversible: a recipe runs with no person's approval",
         hit.call, hit.guard
     ))
+}
+
+/// `[intake] github_tokens`: each key a GitHub owner, each value an environment variable name.
+fn check_github_tokens(factory: &Factory, problems: &mut Vec<Problem>) {
+    let Some(settings) = &factory.settings else {
+        return;
+    };
+    for (owner, variable) in &settings.value.intake.github_tokens {
+        let message = if !owner_name(&format!("{owner}/x")) {
+            format!("`[intake] github_tokens` names `{owner}`: a GitHub owner, such as `acme`")
+        } else if !variable_name(variable) {
+            format!(
+                "`[intake] github_tokens.{owner}` is `{variable}`: an environment variable name, such as `GH_TOKEN_ACME`"
+            )
+        } else {
+            continue;
+        };
+        problems.push(problem(settings, settings.lines.field("intake"), message));
+    }
+    if let Some(login) = &settings.value.intake.github_login
+        && !owner_name(&format!("{login}/x"))
+    {
+        problems.push(problem(
+            settings,
+            settings.lines.field("intake"),
+            format!("`[intake] github_login` is `{login}`: a GitHub login, such as `octocat`"),
+        ));
+    }
+}
+
+/// Whether `name` is an environment variable name: a letter or `_`, then letters, digits or `_`.
+fn variable_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|next| next.is_ascii_alphanumeric() || next == '_')
 }
 
 fn owner_name(repo: &str) -> bool {
