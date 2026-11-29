@@ -870,8 +870,9 @@ fn batches(db: &Connection, which: Option<&str>) -> Reply {
 /// outside ask, its name. `Act` is a desk action on a task: `resume`, `revive`, `cancel`, `release`
 /// or `say`. `Read` marks a report read.
 enum Write<'a> {
-    Answer(&'a str),
-    Dismiss(&'a str),
+    // The ask's id, percent-decoded: a web view encodes the `:` of `<runner>:<ask>`.
+    Answer(String),
+    Dismiss(String),
     Snooze,
     Add,
     Comment(sections::Remark),
@@ -961,8 +962,8 @@ impl<'a> Write<'a> {
             return Some(Write::Act(task, act));
         }
         match path.strip_prefix("/api/asks/")?.split_once('/')? {
-            (ask, "answer") => Some(Write::Answer(ask)),
-            (ask, "dismiss") => Some(Write::Dismiss(ask)),
+            (ask, "answer") => Some(Write::Answer(decode(ask)?)),
+            (ask, "dismiss") => Some(Write::Dismiss(decode(ask)?)),
             _ => None,
         }
     }
@@ -2285,7 +2286,7 @@ mod tests {
             let written = DB.with(|db| {
                 db.execute("INSERT OR IGNORE INTO asks (id, kind, name, question, options)
                     VALUES (1, 'outside', '1', 'q', '[]')", []).unwrap();
-                write_line(db, &Write::Answer("1"), body.as_bytes(), &[])
+                write_line(db, &Write::Answer("1".to_owned()), body.as_bytes(), &[])
             });
             if let Ok((line, _)) = written {
                 let line: crate::tools::Called<crate::tools::Answer> = serde_json::from_str(&line).unwrap();

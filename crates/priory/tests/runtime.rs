@@ -30887,6 +30887,23 @@ fn another_runners_open_ask_is_listed_with_its_runner_on_the_asks_and_desk_endpo
 }
 
 #[test]
+fn an_answer_to_another_runners_ask_whose_id_the_web_view_encoded_is_accepted() {
+    let (_a, _b, ask, address) = asked_on_a("remote-answer-encoded");
+    until_ask(&address, &format!("a:{ask}"), |ask| ask["state"] == "open");
+
+    // The web view sends `encodeURIComponent("a:<ask>")`, so the `:` arrives as `%3A`.
+    let (status, sent) = runner_http(
+        &address,
+        "POST",
+        &format!("/api/asks/a%3A{ask}/answer"),
+        r#"{"option": "approved", "revision": 1}"#,
+    );
+
+    assert_eq!(status, 202, "{sent}");
+    assert_eq!(sent["sent"], "a");
+}
+
+#[test]
 fn an_answer_sent_to_another_runners_ask_is_accepted_applied_by_its_runner_and_its_outcome_listed()
 {
     let (a, _b, ask, address) = asked_on_a("remote-answer");
