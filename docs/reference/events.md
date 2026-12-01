@@ -33,11 +33,16 @@ Each type has a JSON Schema in [`docs/schemas/events/`](../schemas/events/), nam
   [`factory.task.requested`](#factorytaskrequested), [`factory.intake.dropped`](#factoryintakedropped),
   [`factory.intake.baseline`](#factoryintakebaseline)
 - Runners: [`priory.task.claimed`](#priorytaskclaimed), [`priory.task.held`](#priorytaskheld),
-  [`priory.runner.alive`](#prioryrunneralive), [`priory.ask.answered`](#prioryaskanswered),
+  [`priory.runner.alive`](#prioryrunneralive), [`priory.diocese.alive`](#priorydiocesealive),
+  [`priory.ask.answered`](#prioryaskanswered),
   [`priory.ask.dismissed`](#prioryaskdismissed), [`priory.ask.posted`](#prioryaskposted),
-  [`priory.ask.applied`](#prioryaskapplied), [`priory.task.dropped`](#priorytaskdropped)
+  [`priory.ask.applied`](#prioryaskapplied), [`priory.task.dropped`](#priorytaskdropped),
+  [`priory.watch.posted`](#priorywatchposted)
+- Run grants: [`priory.run.granted`](#prioryrungranted), [`priory.run.revoked`](#prioryrunrevoked)
 - Memories: [`priory.memory.written`](#priorymemorywritten),
   [`priory.memory.accepted`](#priorymemoryaccepted), [`priory.memory.dropped`](#priorymemorydropped)
+- Journals: [`priory.journal.appended`](#prioryjournalappended),
+  [`priory.journal.put`](#prioryjournalput), [`priory.journal.pruned`](#prioryjournalpruned)
 - Autopilot: [`priory.autopilot.set`](#prioryautopilotset)
 
 ## The envelope
@@ -1597,6 +1602,77 @@ Schema: [`priory.runner.alive.json`](../schemas/events/priory.runner.alive.json)
 }
 ```
 
+### `priory.watch.posted`
+
+A runner lists what its intake would watch: its open waits, holds, subscriptions and task branches.
+Its daemon posts the list on start, when it changes and once a day. An intake keeps each runner's
+newest list for 7 days after its `time` ([watches.md](../intake/watches.md)). Subject: the runner.
+Schema: [`priory.watch.posted.json`](../schemas/events/priory.watch.posted.json).
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner, named by its runner file, or by its hostname in a factory of one runner |
+| `watches` | array | Every resource it watches. An empty list stops every watch of the runner |
+| `watches[].resource` | string | `github:<owner/name>#<number>`, `github:<owner/name>@<branch>`, `linear:<issue>` or `slack:<channel>:<thread ts>` |
+| `watches[].since` | string | The time the intake reads it from, RFC 3339 |
+| `watches[].rank` | integer | Which the intake reads first when a source limits its reads: 0 for an open wait or hold, 1 for an active task, 2 for a task that ended |
+
+<!-- example: events/priory.watch.posted.json -->
+```json
+{
+  "id": "4f1c2a8e-7b3d-4e9a-9c61-2d8b5a0e3f17",
+  "type": "priory.watch.posted",
+  "subject": "desktop",
+  "time": "2026-11-21T10:00:00Z",
+  "data": {
+    "runner": "desktop",
+    "watches": [
+      {
+        "resource": "github:owner/name#42",
+        "since": "2026-11-21T09:58:00Z",
+        "rank": 0
+      },
+      {
+        "resource": "github:owner/name@priory/7",
+        "since": "2026-11-21T09:30:00Z",
+        "rank": 1
+      }
+    ]
+  },
+  "links": []
+}
+```
+
+### `priory.diocese.alive`
+
+The diocese's view daemon, `priory daemon --view-only --diocese`, says the log is up, once a minute.
+A pause of more than 3 minutes between two of these is a gap: no runner's lease ends while the
+gap lasts, and each lease runs again for 30 minutes from the first message after it. A diocese
+silent for an hour while runners reach the log counts as gone, as
+[runners.md](../daemon/runners.md#a-log-outage-with-a-diocese) says. Subject: the diocese's
+machine.
+Schema: [`priory.diocese.alive.json`](../schemas/events/priory.diocese.alive.json).
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `diocese` | string | The diocese's machine, named by its hostname |
+| `pushes` | boolean, optional | The diocese serves the web view, a browser subscribes there, and it sends ask notifications, so a runner sends none for its asks while it hears the diocese. Absent means false |
+
+<!-- example: events/priory.diocese.alive.json -->
+```json
+{
+  "id": "4e8a1c37-2b6d-5f90-b3c4-d5e6f7a8b9c0",
+  "type": "priory.diocese.alive",
+  "subject": "diocese",
+  "time": "2026-11-21T10:00:00Z",
+  "data": {
+    "diocese": "diocese",
+    "pushes": true
+  },
+  "links": []
+}
+```
+
 ### `priory.ask.answered`
 
 One message per answer to another runner's ask, from `priory answer RUNNER:ASK` or
@@ -1839,6 +1915,139 @@ Schema: [`priory.task.dropped.json`](../schemas/events/priory.task.dropped.json)
 }
 ```
 
+## Run grants
+
+A runner publishes a grant when a cloud run starts with `[cloud] gateway = true`, and revokes it
+once the run ends. `priory gateway grant` and `priory gateway revoke` publish them by hand. The
+diocese's gateway publishes `priory.run.called`, and the runner that made the grant answers with
+`priory.run.replied`. All go on `factory.intake`, and the gateway reads them as the consumer
+`priory.gateway`. See [cloud.md](../daemon/cloud.md#through-the-gateway) and
+[the diocese design](../design/diocese.md#sign-in-and-tokens).
+
+### `priory.run.granted`
+
+A runner made a run grant: a token that signs a cloud run in at the gateway. The token itself never
+reaches the log. Subject: the grant's id.
+Schema: [`priory.run.granted.json`](../schemas/events/priory.run.granted.json).
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `grant` | UUID string | The grant's id |
+| `hash` | string | The token's SHA-256, in lowercase hex |
+| `seconds` | integer | How long the grant lasts, in seconds from when the log took this message |
+| `task` | string or null | The key of the task whose cloud run the grant signs in; null on a grant made by hand |
+| `run` | integer or null | The cloud run's id on its runner; null on a grant made by hand |
+| `runner` | string or null | The runner that made the grant and applies its calls; null on a grant made by hand or with no runner files |
+
+<!-- example: events/priory.run.granted.json -->
+```json
+{
+  "id": "0196c0a2-7f3e-7b41-9a5d-2e6f8c1b4d70",
+  "type": "priory.run.granted",
+  "subject": "0196c0a2-7f3e-7b41-9a5d-2e6f8c1b4d6f",
+  "time": "2026-11-21T10:00:00Z",
+  "data": {
+    "grant": "0196c0a2-7f3e-7b41-9a5d-2e6f8c1b4d6f",
+    "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "seconds": 7200,
+    "task": "github:owner/repo#42",
+    "run": 12,
+    "runner": "desktop"
+  },
+  "links": []
+}
+```
+
+### `priory.run.revoked`
+
+A run grant stops working: the gateway refuses its token from its next read of the log on. Subject:
+the grant's id. Schema: [`priory.run.revoked.json`](../schemas/events/priory.run.revoked.json).
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `grant` | string | The grant's id |
+
+<!-- example: events/priory.run.revoked.json -->
+```json
+{
+  "id": "0196c0a9-1c2d-7e3f-8a4b-5c6d7e8f9a0b",
+  "type": "priory.run.revoked",
+  "subject": "0196c0a2-7f3e-7b41-9a5d-2e6f8c1b4d6f",
+  "time": "2026-11-21T10:05:00Z",
+  "data": {
+    "grant": "0196c0a2-7f3e-7b41-9a5d-2e6f8c1b4d6f"
+  },
+  "links": []
+}
+```
+
+### `priory.run.called`
+
+The gateway hands a cloud session's `ask`, `wait` or `result` to the runner its grant names.
+Subject: the call's id. Schema: [`priory.run.called.json`](../schemas/events/priory.run.called.json).
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `call` | UUID string | The call's id. The same arguments, sent again before a reply reached the session, make the same call |
+| `grant` | string | The grant the session signed in with |
+| `run` | integer | The cloud run the grant names |
+| `runner` | string or null | The runner the grant names; null on a factory with no runner files |
+| `tool` | string | `ask`, `wait` or `result` |
+| `arguments` | object | The tool's arguments, as the session sent them |
+
+<!-- example: events/priory.run.called.json -->
+```json
+{
+  "id": "0196c0a4-2b1c-7d3e-9f40-6a7b8c9d0e1f",
+  "type": "priory.run.called",
+  "subject": "0196c0a4-2b1c-7d3e-9f40-6a7b8c9d0e1e",
+  "time": "2026-11-21T10:02:00Z",
+  "data": {
+    "call": "0196c0a4-2b1c-7d3e-9f40-6a7b8c9d0e1e",
+    "grant": "0196c0a2-7f3e-7b41-9a5d-2e6f8c1b4d6f",
+    "run": 12,
+    "runner": "desktop",
+    "tool": "ask",
+    "arguments": {
+      "question": "Ship the widget?",
+      "options": ["yes", "no"],
+      "recommendation": "yes",
+      "tradeoff": "It adds a box."
+    }
+  },
+  "links": []
+}
+```
+
+### `priory.run.replied`
+
+The runner applied a call once, and replies with the tool's text. Subject: the call's id. Schema:
+[`priory.run.replied.json`](../schemas/events/priory.run.replied.json).
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `call` | string | The call's id |
+| `grant` | string | The grant the call came with |
+| `text` | string | What the tool said |
+| `error` | boolean | Whether the tool refused the call |
+
+<!-- example: events/priory.run.replied.json -->
+```json
+{
+  "id": "0196c0a4-3c2d-7e4f-8a51-7b8c9d0e1f20",
+  "type": "priory.run.replied",
+  "subject": "0196c0a4-2b1c-7d3e-9f40-6a7b8c9d0e1e",
+  "time": "2026-11-21T10:02:01Z",
+  "data": {
+    "call": "0196c0a4-2b1c-7d3e-9f40-6a7b8c9d0e1e",
+    "grant": "0196c0a2-7f3e-7b41-9a5d-2e6f8c1b4d6f",
+    "text": "ask 7 stored: end your turn now; Priory wakes you with its answer",
+    "error": false
+  },
+  "links": []
+}
+```
+
 ## Memories
 
 Every daemon publishes `priory.memory.written` when an agent calls `remember` or `forget`, in a
@@ -1929,6 +2138,129 @@ Schema: [`priory.memory.dropped.json`](../schemas/events/priory.memory.dropped.j
   "time": "2026-11-21T17:00:05Z",
   "data": {
     "candidate": "0196f1d0-9a8b-7c6d-8e9f-0a1b2c3d4e5f"
+  },
+  "links": []
+}
+```
+
+## Journals
+
+Every daemon publishes `priory.journal.appended` and `priory.journal.put` when a run calls
+`journal_append` or `journal_put`, in a factory of one runner too. Every runner reads them in log
+order into its tables of the trigger's journal. A runner records as `refused` a message with no
+trigger or body, one over its size limit, one that would take its trigger's journal past 8 MB, or
+one whose `task` no earlier `factory.task.requested` of its `trigger` names. A message with no
+`task` applies when it names a `person`: `priory journal import` publishes those. Each check reads only
+the message and the log before it, so every runner applies the same messages. A daemon that recorded
+journal messages before it could read them applies them, in log order, when it upgrades.
+
+Each runner also deletes the entries past their trigger's [`keep`](triggers.md#journal), as the
+trigger's last applied journal message carried it, or `90d` before one does. A count keeps the
+newest entries in log order. A duration compares each entry's time with the journal clock, which
+each applied journal message moves to its `time`, by at most one day, and never back. A runner's
+own factory and clock decide nothing, so every runner deletes the same entries, however often it
+ticks. A runner records as `refused` a message whose `keep` is no count or duration. See
+[tools.md](tools.md#journal_appendkind-body-journal_readlast-since-kind-trigger-journal_putname-body-and-journal_getname-trigger)
+and the [design note](../design/journals.md).
+
+### `priory.journal.appended`
+
+One entry of a trigger's journal. The message's `id` is the entry's id. A runner refuses a body
+over 16 KB as JSON, or a `kind` that is not one line of at most 200 bytes. Subject: the trigger.
+Schema: [`priory.journal.appended.json`](../schemas/events/priory.journal.appended.json).
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `trigger` | string | The trigger whose journal holds the entry |
+| `kind` | string | What the entry is, such as `run`, `note` or `handover` |
+| `body` | any JSON value | The entry: a JSON value, or a string of Markdown |
+| `task` | string, absent from an import | The key of the task whose run wrote it |
+| `person` | string, absent from a run's write | The person who wrote it with `priory journal import` |
+| `runner` | string or null | The runner that wrote it, or null in a factory of one runner or an import |
+| `keep` | integer or duration string, absent from an older daemon's write | The trigger's `keep` in the writer's factory, which every runner then prunes by |
+
+<!-- example: events/priory.journal.appended.json -->
+```json
+{
+  "id": "0196f1d2-6c7d-7e8f-9a0b-1c2d3e4f5a60",
+  "type": "priory.journal.appended",
+  "subject": "daily-report",
+  "time": "2026-11-26T07:05:00Z",
+  "data": {
+    "trigger": "daily-report",
+    "kind": "run",
+    "body": { "date": "2026-11-26", "items": 14 },
+    "task": "schedule:daily-report@2026-11-26T07:00:00Z",
+    "runner": "desktop",
+    "keep": "90d"
+  },
+  "links": []
+}
+```
+
+### `priory.journal.put`
+
+One document of a trigger's journal, which replaces the document of its name. Between two puts of
+one name, the later in log order wins. A runner refuses a body over 256 KB as JSON, or a `name`
+that is not one line of at most 200 bytes. Subject: the trigger.
+Schema: [`priory.journal.put.json`](../schemas/events/priory.journal.put.json).
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `trigger` | string | The trigger whose journal holds the document |
+| `name` | string | The document's name |
+| `body` | any JSON value | The document: a JSON value, or a string of Markdown |
+| `task` | string, absent from an import | The key of the task whose run wrote it |
+| `person` | string, absent from a run's write | The person who wrote it with `priory journal import` |
+| `runner` | string or null | The runner that wrote it, or null in a factory of one runner or an import |
+| `keep` | integer or duration string, absent from an older daemon's write | The trigger's `keep` in the writer's factory, which every runner then prunes by |
+
+<!-- example: events/priory.journal.put.json -->
+```json
+{
+  "id": "0196f1d2-7d8e-7f9a-8b0c-2d3e4f5a6b70",
+  "type": "priory.journal.put",
+  "subject": "daily-report",
+  "time": "2026-11-26T07:06:00Z",
+  "data": {
+    "trigger": "daily-report",
+    "name": "history",
+    "body": { "runs": ["2026-11-25", "2026-11-26"] },
+    "task": "schedule:daily-report@2026-11-26T07:00:00Z",
+    "runner": "desktop",
+    "keep": "90d"
+  },
+  "links": []
+}
+```
+
+### `priory.journal.pruned`
+
+A person applies a trigger's `keep` at once, with `priory journal prune`. Every runner applies it in
+log order: the trigger's journal keeps by its `keep` from then on, and loses the entries written
+before `before`. A runner records as `refused` one with no `trigger` or `person`, a `before` that is
+no RFC 3339 time, or a `keep` that is no count or duration. Subject: the trigger.
+Schema: [`priory.journal.pruned.json`](../schemas/events/priory.journal.pruned.json).
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `trigger` | string | The trigger whose journal it prunes |
+| `before` | date-time string, absent for a count | Entries written before this time go |
+| `person` | string | The person who ran `priory journal prune` |
+| `keep` | integer or duration string | The trigger's `keep` in the person's factory |
+
+<!-- example: events/priory.journal.pruned.json -->
+```json
+{
+  "id": "0196f1d2-8e9f-7a0b-9c1d-3e4f5a6b7c80",
+  "type": "priory.journal.pruned",
+  "subject": "daily-report",
+  "time": "2026-11-26T09:00:00Z",
+  "data": {
+    "trigger": "daily-report",
+    "before": "2026-08-28T09:00:00Z",
+    "person": "a-person",
+    "keep": "90d"
   },
   "links": []
 }

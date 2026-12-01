@@ -76,6 +76,8 @@ See [cloud.md](../daemon/cloud.md) for what a cloud run is.
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `max` | integer, at least 1 | no | `4` | How many cloud runs a runner has at once. Past it, a task waits to start one | `2` |
 | `sessions` | integer, at least 1 | no | `10` | How many cloud sessions one task may start. Past it, the task blocks | `3` |
+| `gateway` | boolean | no | `false` | Whether each cloud run gets a run grant and calls `ask`, `wait` and `result` through the diocese's gateway, and a cloud step may route any outcome. When false, a cloud run reports by its branch push only. See [cloud.md](../daemon/cloud.md#through-the-gateway) | `true` |
+| `gateway_url` | string | with `gateway = true` | none | The gateway's MCP endpoint, which each cloud session connects to with its token: `https://`, or `http://` to a loopback host only | `"https://diocese.example/mcp"` |
 
 ## `[intake]`
 
@@ -84,6 +86,8 @@ See [desk.md](../daemon/desk.md#intake-banner) for the report and the banner a f
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `alarm_after` | duration | no | `"15m"` | How long a source's polls fail before the intake posts its `intake` report, which the desk ranks as an alarm and Web Push sends. Until then, the desk shows only the banner `the intake retries <source> ...`. A source that cannot start reports at once | `"5m"` |
+| `github_tokens` | table of strings | no | every call uses `GH_TOKEN` | The environment variable that holds the GitHub token of each repository owner. Every `gh` call the intake makes for a repository of a listed owner runs with `GH_TOKEN` set from that variable, and no other token. A variable whose value starts with `@` names a file that holds the token. The intake reads the variable or file at each call. An owner not listed uses `GH_TOKEN`. `priory check` refuses a key that is not a GitHub owner and a value that is not a variable name, and warns when the variable is unset. See [github-polling.md](../intake/github-polling.md#tokens) | `{ acme = "GH_TOKEN_ACME" }` |
+| `github_login` | string | no | the login of the intake's own `gh`, from `gh api user` | The GitHub login the runners' `gh` posts as. A comment or review by it is `own`, and one that also holds the agent marker starts no feedback task. When set, the intake never asks `gh` for its login. Set it when the intake reads GitHub as a GitHub App, whose login is its bot. `priory check` refuses a value that is not a GitHub login | `"octocat"` |
 
 ## `[memory]`
 
@@ -210,6 +214,26 @@ Where the intake publishes its events and the daemon reads them. See
 Priory creates the tables `priory_log_messages` and `priory_log_cursors` on first connect. It uses
 TLS when the server offers it and the machine's root certificates trust it; add `sslmode=require`
 to the URL to refuse a plain connection.
+
+A client whose environment sets `PRIORY_LOG_RESTRICTED=1` skips creating the tables, since a
+restricted role may not create them. Set it for a process that connects as the intake's role.
+
+### The intake's role
+
+`priory log intake-role ROLE` prints the SQL that gives the intake a role of its own, such as on
+the diocese, where the intake runs apart from the runners.
+
+| The role may | What it allows |
+| ------------ | -------------- |
+| Read | every message and cursor |
+| Publish | the source events, `factory.*` messages and `priory.task.requested.cli`. Never an answer, claim, give, hold, alive message or other `priory.*` message |
+| Move the cursor of | `priory.intake` only |
+| Insert into | the `output`, `id`, `published` and `message` columns, never `seq` |
+| Hold | at most 3 connections at once: the intake's one, and two spare for a restart |
+
+The SQL turns on row security on both tables, adds a policy that leaves every other role's access
+as it was, and adds restrictive policies for `ROLE`. The tables' owner skips row security. Running it again
+on a role an older version made takes away its table-wide `INSERT`.
 
 On Postgres, `timeout` bounds the connect, sets the server's `statement_timeout`, and sets
 `tcp_user_timeout` on the socket. TCP keepalives probe a quiet connection after 10 seconds, every

@@ -91,6 +91,16 @@ split, and a task's page lists each run's scores under it. Herdr's Costs and Tas
 
 ![Costs on a phone in dark mode.](../images/web-view-costs-390-dark.png)
 
+The web view's Journals page is no panel of a view: it sits under More on a phone and above Settings
+on the rail. It lists each trigger's journal with its size against the 8 MB limit, and shows a
+trigger's entries, newest first, and its documents, as `priory journal read` and `priory journal
+get` print them. It only reads. See [serve.md's Journals](serve.md#journals) and
+[docs/design/journals.md](../design/journals.md).
+
+![A trigger's journal near its 8 MB limit, on a 1440 px screen in light mode.](../images/web-view-journal-1440-light.png)
+
+![A trigger's documents on a phone in light mode.](../images/web-view-journal-documents-390-light.png)
+
 ## The default view
 
 ```toml
