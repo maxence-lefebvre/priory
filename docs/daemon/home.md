@@ -149,7 +149,7 @@ refuses to start.
 
 ### Push keys
 
-The daemon makes `push/`, readable by its owner only, with the VAPID key pair that signs Web Push
+The daemon, and a view-only daemon too, makes `push/`, readable by its owner only, with the VAPID key pair that signs Web Push
 notifications. `vapid.key` holds the private key, mode `0600`, written once and whole; `vapid.pub`
 holds the public key that `GET /api/push/key` serves, written again from it on every start. Delete both files
 to make a new pair: every browser then has to turn notifications on again. The private key never

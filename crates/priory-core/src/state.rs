@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 128;
+pub(crate) const VERSION: i64 = 136;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2266,15 +2266,172 @@ CREATE INDEX IF NOT EXISTS inbox_by_pull_nocase ON inbox (('github:' || json_ext
 PRAGMA user_version = 127;
 ";
 
+// The commit a cloud run's session started from, which its push must descend from. A table of its
+// own, since SQLite has no ADD COLUMN IF NOT EXISTS and a file set back a version migrates again.
+const SCHEMA_128: &str = "
+CREATE TABLE IF NOT EXISTS cloud_heads (
+  run  INTEGER PRIMARY KEY,
+  head TEXT NOT NULL
+);
+PRAGMA user_version = 128;
+";
+
+// What each run used, measured from its scope while it lived and its worktree when it ended. A
+// table of its own for the same reason as `cloud_heads`. A NULL value was not measured.
+const SCHEMA_129: &str = "
+CREATE TABLE IF NOT EXISTS run_usage (
+  run         INTEGER PRIMARY KEY,
+  cpu_usec    INTEGER,
+  user_usec   INTEGER,
+  system_usec INTEGER,
+  memory_peak INTEGER,
+  io_read     INTEGER,
+  io_write    INTEGER,
+  disk        INTEGER,
+  measured    TEXT
+);
+PRAGMA user_version = 129;
+";
+
+// The diocese's heartbeats as read from the log: the last one, and the first after the latest gap.
+const SCHEMA_130: &str = "
+CREATE TABLE IF NOT EXISTS diocese (
+  id   INTEGER PRIMARY KEY CHECK (id = 1),
+  last INTEGER NOT NULL,
+  back INTEGER NOT NULL,
+  silent INTEGER
+);
+PRAGMA user_version = 130;
+";
+
+// Each cloud run's grant at the diocese's gateway, by the token's hash only, and the calls it carried.
+const SCHEMA_131: &str = "
+CREATE TABLE IF NOT EXISTS run_grants (
+  run      INTEGER PRIMARY KEY,
+  grant_id TEXT NOT NULL UNIQUE,
+  hash     TEXT NOT NULL,
+  revoked  INTEGER NOT NULL DEFAULT 0,
+  reported TEXT,
+  wake     INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS run_calls (
+  call      TEXT PRIMARY KEY,
+  grant_id  TEXT NOT NULL,
+  tool      TEXT NOT NULL,
+  arguments TEXT NOT NULL,
+  reply     TEXT,
+  failed    INTEGER
+);
+PRAGMA user_version = 131;
+";
+
+// Each trigger's journal as read from the log: its entries in log order, and the latest put of each
+// document. An entry this runner wrote has no `seq` until it reads its own message back; a put it
+// wrote waits in `journal_pending`, apart from the version every runner holds. `at` is `written` in
+// milliseconds, which `since` compares.
+const SCHEMA_132: &str = "
+CREATE TABLE IF NOT EXISTS journal_entries (
+  id      TEXT PRIMARY KEY,
+  trigger TEXT NOT NULL,
+  kind    TEXT NOT NULL,
+  body    TEXT NOT NULL,
+  task    TEXT NOT NULL,
+  runner  TEXT,
+  written TEXT NOT NULL,
+  at      INTEGER NOT NULL,
+  seq     INTEGER
+);
+CREATE INDEX IF NOT EXISTS journal_entries_by_trigger ON journal_entries (trigger, seq);
+CREATE TABLE IF NOT EXISTS journal_documents (
+  trigger TEXT NOT NULL,
+  name    TEXT NOT NULL,
+  id      TEXT NOT NULL,
+  body    TEXT NOT NULL,
+  task    TEXT NOT NULL,
+  runner  TEXT,
+  written TEXT NOT NULL,
+  seq     INTEGER NOT NULL,
+  PRIMARY KEY (trigger, name)
+);
+CREATE TABLE IF NOT EXISTS journal_pending (
+  id      TEXT PRIMARY KEY,
+  trigger TEXT NOT NULL,
+  name    TEXT NOT NULL,
+  body    TEXT NOT NULL,
+  task    TEXT NOT NULL,
+  runner  TEXT,
+  written TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS inbox_requests_by_key ON inbox (json_extract(data, '$.key'))
+  WHERE type = 'factory.task.requested';
+CREATE INDEX IF NOT EXISTS inbox_journal_writes ON inbox (seq)
+  WHERE type IN ('priory.journal.appended', 'priory.journal.put');
+PRAGMA user_version = 132;
+";
+
+// The journal clock, in milliseconds, which pruning by age compares, and the keep each trigger's
+// last journal message carried. Both follow from the log alone, so every runner prunes alike.
+const SCHEMA_133: &str = "
+CREATE TABLE IF NOT EXISTS journal_clock (
+  one INTEGER PRIMARY KEY CHECK (one = 1),
+  at  INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS journal_keeps (
+  trigger TEXT PRIMARY KEY,
+  keep    TEXT NOT NULL
+);
+PRAGMA user_version = 133;
+";
+
+// The newest watch posting of each other runner: a pull request one of them watches is its own.
+const SCHEMA_134: &str = "
+CREATE TABLE IF NOT EXISTS postings (
+  runner   TEXT NOT NULL,
+  resource TEXT NOT NULL,
+  time     TEXT NOT NULL,
+  PRIMARY KEY (runner, resource)
+);
+PRAGMA user_version = 134;
+";
+
+// A view-only machine notifies for another runner's ask once per revision, and a runner learns
+// that the diocese sends ask notifications, so it sends none of its own. A runner mirrors other
+// runners' asks too, and notifies for none of them. Tables of their own, for the reason
+// `cloud_heads` gives: `view_only` holds a row on a view-only machine, and `diocese_pushes` the
+// time of the newest diocese heartbeat that said it sends ask notifications.
+const SCHEMA_135: &str = "
+CREATE TABLE IF NOT EXISTS view_only (
+  id INTEGER PRIMARY KEY CHECK (id = 1)
+);
+CREATE TABLE IF NOT EXISTS diocese_pushes (
+  id   INTEGER PRIMARY KEY CHECK (id = 1),
+  last INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS push_a_mirrored_ask AFTER INSERT ON remote_asks
+  WHEN json_extract(NEW.data, '$.state') = 'open' AND EXISTS (SELECT 1 FROM view_only)
+  AND EXISTS (SELECT 1 FROM push_subscriptions) BEGIN
+  INSERT INTO push_queue (kind, item, revision, state)
+    VALUES ('ask', NEW.rowid, json_extract(NEW.data, '$.revision'), 'remote');
+END;
+CREATE TRIGGER IF NOT EXISTS push_a_mirrored_ask_asked_again AFTER UPDATE OF data ON remote_asks
+  WHEN json_extract(NEW.data, '$.state') = 'open'
+  AND json_extract(NEW.data, '$.revision') IS NOT json_extract(OLD.data, '$.revision')
+  AND EXISTS (SELECT 1 FROM view_only) AND EXISTS (SELECT 1 FROM push_subscriptions) BEGIN
+  INSERT INTO push_queue (kind, item, revision, state)
+    VALUES ('ask', NEW.rowid, json_extract(NEW.data, '$.revision'), 'remote');
+END;
+PRAGMA user_version = 135;
+";
+
 // The reply to each line that came with a call id, kept an hour, so a line sent again after a lost
 // reply gets it instead of a second apply. A reply that is null marks a line taken but not answered.
-const SCHEMA_128: &str = "
+const SCHEMA_136: &str = "
 CREATE TABLE IF NOT EXISTS replies (
   call    TEXT PRIMARY KEY,
   reply   TEXT,
   taken   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
-PRAGMA user_version = 128;
+PRAGMA user_version = 136;
 ";
 
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
@@ -2294,7 +2451,8 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_98, SCHEMA_99, SCHEMA_100, SCHEMA_101, SCHEMA_102, SCHEMA_103, SCHEMA_104, SCHEMA_105,
     SCHEMA_106, SCHEMA_107, SCHEMA_108, SCHEMA_109, SCHEMA_110, SCHEMA_111, SCHEMA_112, SCHEMA_113,
     SCHEMA_114, SCHEMA_115, SCHEMA_116, SCHEMA_117, SCHEMA_118, SCHEMA_119, SCHEMA_120, SCHEMA_121,
-    SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128,
+    SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
+    SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136,
 ];
 
 /// What a migration does to the releases before it.
@@ -2319,6 +2477,16 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 126 swaps a column of `asks`, and writes a reason no release before it knows.
     Kind::Rebuild,
     Kind::Additive,
+    Kind::Additive,
+    Kind::Additive,
+    // 130, 132, 133 and 134 mirror the log: a release before them would leave them behind.
+    Kind::Rebuild,
+    Kind::Additive,
+    Kind::Rebuild,
+    Kind::Rebuild,
+    Kind::Rebuild,
+    // 135 adds triggers on `remote_asks`, which a release before it writes.
+    Kind::Rebuild,
     Kind::Additive,
 ];
 
@@ -2631,12 +2799,17 @@ fn connect(path: &std::path::Path) -> Result<Connection, String> {
     Ok(db)
 }
 
+/// A state in memory with every migration applied, as a replay of the log folds into.
+pub(crate) fn in_memory() -> Result<Connection, String> {
+    let mut db = Connection::open_in_memory().map_err(|error| error.to_string())?;
+    apply(&mut db, false)?;
+    Ok(db)
+}
+
 /// A state in memory with every migration applied, for unit tests.
 #[cfg(test)]
 pub(crate) fn memory() -> Connection {
-    let mut db = Connection::open_in_memory().expect("an in-memory state opens");
-    apply(&mut db, false).expect("the migrations apply");
-    db
+    in_memory().expect("an in-memory state opens and migrates")
 }
 
 /// The steps of SQLite's plan for `sql`, for unit tests.
@@ -2672,8 +2845,14 @@ fn apply(db: &mut Connection, new: bool) -> Result<(), String> {
         return Err(found.newer());
     };
     tx.execute_batch(&pending.concat()).map_err(at)?;
-    // No migration here declares a floor, so no older binary may open the result.
-    tx.pragma_update(None, "application_id", 0).map_err(at)?;
+    // An older daemon recorded journal messages it could not read: fold them now, in log order.
+    if (1..132).contains(&found.version) {
+        crate::journals::backfill(&tx).map_err(at)?;
+    }
+    // A file older than the journal clock sets it as a runner reading the whole log would.
+    if (1..133).contains(&found.version) {
+        crate::journals::replay_clock(&tx).map_err(at)?;
+    }
     let broken: i64 = tx
         .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
             row.get(0)
@@ -2760,6 +2939,11 @@ pub(crate) fn handle_in(
     trace: &crate::trace::Trace,
     counter: Option<&crate::embed::Counter>,
 ) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    // A runner's watches would only fill the inbox: keep the other runners' newest instead.
+    if message.kind == priory_intake::intake::WATCH_POSTED {
+        crate::runners::posted(tx, message, trace)?;
+        return Ok(Vec::new());
+    }
     let seen = tx
         .query_row(
             "SELECT 1 FROM inbox WHERE id = ?1",
@@ -2849,8 +3033,12 @@ pub(crate) fn route_in(
         return Ok(Vec::new());
     }
     if crate::memories::handle(tx, message)?.is_some()
+        || crate::journals::handle(tx, message)?.is_some()
         || crate::autopilot::handle(tx, message, trace.runner.is_some())?.is_some()
     {
+        return Ok(Vec::new());
+    }
+    if crate::grant::called(tx, message)? {
         return Ok(Vec::new());
     }
     if let Some(me) = trace.runner.as_deref()
@@ -3522,7 +3710,8 @@ pub fn ended(db: &Connection, key: &str) -> rusqlite::Result<u64> {
 /// The resource and the agent's last prompt of each open wait that the intake polls for, then the
 /// pull request or Linear issue and creation time of each unmet merge condition and each issue
 /// condition of an open hold, met or not, then each subscription of a task that has not failed or
-/// been dropped, and the own key of the newest task on a key that did, then the branch of each
+/// been dropped, nor been done for 7 days, and the own key of the newest task on a key that failed or
+/// was dropped, then the branch of each
 /// active task, or of a task done in the last 10 minutes whose branch no event named yet, so the
 /// intake sees a pull request its worker opened itself. Each comes with its rank: 0 for an open wait
 /// or hold, 1 for an active task, 2 for one that ended.
@@ -3551,6 +3740,8 @@ pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
            -- Slack reads one thread per call, so an ended task's own thread is read for a week only.
            WHERE NOT (tasks.state IN ('done', 'failed', 'dropped') AND subscriptions.resource = tasks.key
              AND tasks.key GLOB 'slack:*' AND julianday('now') - julianday(tasks.changed) >= 7)
+           -- Feedback reopens a done task for a week; after that its subscriptions only grow the list.
+           AND NOT (tasks.state = 'done' AND julianday('now') - julianday(tasks.changed) >= 7)
            UNION ALL
            SELECT 3, owns.rowid, owns.resource, tasks.changed,
              CASE WHEN tasks.state IN ('done', 'failed', 'dropped') THEN 2 ELSE 1 END FROM owns
@@ -3559,7 +3750,7 @@ pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
              OR (tasks.state = 'done' AND julianday('now') - julianday(tasks.changed) < 10.0 / 1440
                AND NOT EXISTS (SELECT 1 FROM inbox WHERE inbox.outcome != 'outsider' AND owns.resource =
                  'github:' || json_extract(inbox.data, '$.repo') || '@' || json_extract(inbox.data, '$.head_branch'))))
-         ) ORDER BY source, id",
+         ) WHERE since IS NOT NULL ORDER BY source, id",
     )?
     .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
     .collect()
@@ -3653,6 +3844,12 @@ fn joined(
         )
         .optional()?;
     Ok(reached.into_iter().chain(owners(tx, resources)?).collect())
+}
+
+/// Whether a comment's task request `message` joins a task here: the one its comment reached, or
+/// an active one that owns its pull request.
+pub(crate) fn joins(tx: &Transaction, message: &Message) -> rusqlite::Result<bool> {
+    Ok(!joined(tx, message, &route::resources(message))?.is_empty())
 }
 
 /// Whether the newest task keyed `key` failed or was dropped.
@@ -4030,10 +4227,18 @@ pub(crate) fn admissible<'r>(
             None if helper => None,
             None => crowded(db, factory, &admission)?,
         };
+        let busy = match (busy, agent) {
+            (None, Some((_, agent))) if crate::cloud::is_cloud(agent) => {
+                crate::cloud::waits(db, factory, admission.task)?
+            }
+            (busy, _) => busy,
+        };
         let waits = match (busy, head) {
             (Some(reason), _) => Some(reason),
             // The sweeper frees the room the queue waits for, so it never waits for room itself.
             (None, _) if admission.trigger == crate::stall::TRIGGER => None,
+            // A cloud run takes no room here, so it never waits for it or behind a task that does.
+            (None, _) if agent.is_some_and(|(_, agent)| crate::cloud::is_cloud(agent)) => None,
             (None, Some((head, cause))) => {
                 *waiting.entry(cause).or_default() += 1;
                 Some(format!("waits behind task {head}, which waits for room"))
@@ -4293,7 +4498,7 @@ pub(crate) fn promised(db: &Connection, factory: &Factory) -> rusqlite::Result<r
         live.push((run, session.to_owned()));
         crate::usage::memory(run, tmux, session)
     })?;
-    crate::usage::keep(&live);
+    crate::usage::keep(db, &live);
     Ok(promised)
 }
 
@@ -4311,7 +4516,8 @@ pub(crate) fn promised_with(
         |row| row.get(0),
     )?;
     let mut statement = db.prepare(
-        "SELECT id, agent, tmux, session FROM runs WHERE ended IS NULL AND task IS NOT ?1",
+        "SELECT id, agent, tmux, session FROM runs WHERE ended IS NULL AND task IS NOT ?1
+         AND harness IS NOT 'claude-cloud'",
     )?;
     // A run recorded before schema 5 has no agent.
     let mut runs = statement.query_map([except], |row| {
@@ -4755,6 +4961,28 @@ pub(crate) fn unread(
     Ok(events)
 }
 
+/// The line of `task`'s source event, as its first prompt had it; empty without an event.
+pub(crate) fn source(tx: &Transaction, task: i64) -> rusqlite::Result<String> {
+    let event = tx
+        .query_row(
+            "SELECT type, subject, data FROM inbox
+             WHERE id = (SELECT source FROM tasks WHERE id = ?1)",
+            [task],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            },
+        )
+        .optional()?;
+    match event {
+        Some((kind, subject, data)) => requested(tx, task, &kind, subject.as_deref(), &data),
+        None => Ok(String::new()),
+    }
+}
+
 /// The line of `task`'s source event, with the title and text its trigger's `pre` script gave in
 /// place of the event's, and the context it added after it.
 fn requested(
@@ -4956,6 +5184,8 @@ pub(crate) struct LiveRun {
     pub ready: bool,
     /// The seconds since it started, while no `SessionStart` arrived.
     pub waited: Option<i64>,
+    /// The name of the harness it started in, whatever its agent's is now.
+    pub harness: Option<String>,
     /// 1 when it started under `direnv exec`, 2 once direnv failed and it started without, else 0.
     pub direnv: i64,
     /// It resumed a session rather than starting one.
@@ -5022,7 +5252,7 @@ pub(crate) fn live(db: &Connection) -> rusqlite::Result<Vec<LiveRun>> {
         "SELECT runs.id, runs.task, runs.step, tasks.workflow, runs.tmux, runs.session, tasks.worktree,
          CASE WHEN NOT runs.ready THEN unixepoch('now') - unixepoch(runs.started) END,
          unixepoch('now') - unixepoch(runs.turn), runs.prompted, coalesce(runs.agent, ''), runs.ready,
-         coalesce(runs.direnv, 0), coalesce(runs.resumes, 0)
+         coalesce(runs.direnv, 0), runs.harness, coalesce(runs.resumes, 0)
          FROM runs JOIN tasks ON tasks.id = runs.task WHERE runs.ended IS NULL ORDER BY runs.id",
     )?;
     statement
@@ -5041,7 +5271,8 @@ pub(crate) fn live(db: &Connection) -> rusqlite::Result<Vec<LiveRun>> {
                 agent: row.get(10)?,
                 ready: row.get(11)?,
                 direnv: row.get(12)?,
-                resumes: row.get(13)?,
+                harness: row.get(13)?,
+                resumes: row.get(14)?,
             })
         })?
         .collect()
@@ -5226,7 +5457,7 @@ pub(crate) fn attempt(db: &mut Connection) -> rusqlite::Result<Option<Attempt>> 
         .query_row(
             &format!("SELECT outbox.id, runs.id, runs.tmux, runs.session, outbox.text, outbox.compact FROM runs
              JOIN outbox ON outbox.task = runs.task AND outbox.state = 'queued'
-             WHERE runs.ended IS NULL AND runs.idle = 1
+             WHERE runs.ended IS NULL AND runs.idle = 1 AND runs.harness IS NOT 'claude-cloud'
              AND (runs.session_started IS NULL
                OR julianday(runs.session_started) <= julianday('now', '-{SETTLE}'))
              AND NOT EXISTS (SELECT 1 FROM gates WHERE gates.run = runs.id AND gates.state = 'grading')
@@ -5883,6 +6114,145 @@ mod inbox_lookups {
 
         assert!(ignored.contains("INDEX inbox_by_day "), "{ignored}");
         assert!(of_task.contains("INDEX inbox_by_task "), "{of_task}");
+    }
+
+    #[test]
+    fn an_upgrade_from_128_keeps_old_runs_with_no_usage() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(&MIGRATIONS[..128].concat()).unwrap();
+        db.execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+               VALUES (1, 'k', 'w', 's', 'done', 't', 'e');
+             INSERT INTO runs (id, task, step, tmux, session, ended)
+               VALUES (7, 1, 's', 'm', 'n', '2026-11-26T10:00:00Z');",
+        )
+        .unwrap();
+
+        apply(&mut db, false).unwrap();
+
+        let found: (i64, i64, i64) = db
+            .query_row(
+                "SELECT id, (SELECT count(*) FROM run_usage),
+                   (SELECT user_version FROM pragma_user_version) FROM runs",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(found, (7, 0, VERSION));
+    }
+
+    #[test]
+    fn an_upgrade_from_131_folds_the_journal_messages_an_older_daemon_recorded() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(&MIGRATIONS[..131].concat()).unwrap();
+        let row = |seq: i64, kind: &str, data: serde_json::Value| {
+            db.execute(
+                "INSERT INTO inbox (seq, id, type, time, data, links, outcome)
+                 VALUES (?1, ?2, ?3, '2026-11-26T10:00:00Z', ?4, '[]', 'ignored')",
+                params![seq, format!("m{seq}"), kind, data.to_string()],
+            )
+            .unwrap();
+        };
+        let key = "github:owner/repo#1";
+        let write = |field: &str, label: &str| serde_json::json!({ "trigger": "daily", field: label, "body": 1, "task": key, "runner": "a" });
+        row(
+            1,
+            "factory.task.requested",
+            serde_json::json!({ "key": key, "trigger": "daily" }),
+        );
+        row(2, "priory.journal.appended", write("kind", "run"));
+        row(3, "priory.journal.put", write("name", "history"));
+        let mut foreign = write("kind", "run");
+        foreign["trigger"] = serde_json::json!("weekly");
+        row(4, "priory.journal.appended", foreign);
+        let pruned = serde_json::json!({ "trigger": "weekly", "person": "a-person", "keep": 1 });
+        row(5, "priory.journal.pruned", pruned);
+
+        apply(&mut db, false).unwrap();
+
+        let outcomes: Vec<String> = db
+            .prepare("SELECT outcome FROM inbox WHERE seq > 1 ORDER BY seq")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(outcomes, ["noted", "noted", "refused", "noted"]);
+        let found: (String, i64, String) = db
+            .query_row(
+                "SELECT (SELECT id FROM journal_entries WHERE seq = 2),
+                   (SELECT count(*) FROM journal_entries), (SELECT id FROM journal_documents)",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(found, ("m2".to_owned(), 1, "m3".to_owned()));
+    }
+
+    #[test]
+    fn an_upgrade_from_132_sets_the_journal_clock_from_every_journal_message_that_applied() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(&MIGRATIONS[..132].concat()).unwrap();
+        for (seq, kind, time, outcome) in [
+            (
+                1,
+                "priory.journal.appended",
+                "2026-11-26T10:00:00Z",
+                "noted",
+            ),
+            (2, "priory.journal.put", "2026-11-26T12:00:00Z", "noted"),
+            (
+                3,
+                "priory.journal.appended",
+                "2026-11-26T13:00:00Z",
+                "refused",
+            ),
+        ] {
+            db.execute(
+                "INSERT INTO inbox (seq, id, type, time, data, links, outcome)
+                 VALUES (?1, ?2, ?3, ?4, '{}', '[]', ?5)",
+                params![seq, format!("m{seq}"), kind, time, outcome],
+            )
+            .unwrap();
+        }
+
+        apply(&mut db, false).unwrap();
+
+        let clock: i64 = db
+            .query_row("SELECT at FROM journal_clock", [], |row| row.get(0))
+            .unwrap();
+        let put: jiff::Timestamp = "2026-11-26T12:00:00Z".parse().unwrap();
+        assert_eq!(
+            clock,
+            put.as_millisecond(),
+            "a put moves it, a refused write does not"
+        );
+    }
+
+    #[test]
+    fn an_upgrade_from_127_adds_the_start_commit_over_the_runs_it_keeps() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(&MIGRATIONS[..127].concat()).unwrap();
+        db.execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+               VALUES (1, 'k', 'w', 's', 'running', 't', 'e');
+             INSERT INTO runs (id, task, step, tmux, session) VALUES (7, 1, 's', 'm', 'n');",
+        )
+        .unwrap();
+
+        apply(&mut db, false).unwrap();
+
+        let found: (i64, Option<String>, i64) = db
+            .query_row(
+                "SELECT id, (SELECT head FROM cloud_heads WHERE run = runs.id),
+                   (SELECT user_version FROM pragma_user_version) FROM runs",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(found, (7, None, VERSION));
+        db.prepare("SELECT 1 FROM inbox INDEXED BY inbox_by_task WHERE task = 1")
+            .unwrap();
     }
 
     #[test]

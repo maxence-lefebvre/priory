@@ -124,6 +124,43 @@
       ],
       "type": "string"
     },
+    "Cloud": {
+      "additionalProperties": false,
+      "description": "`[cloud]`: the bounds of cloud runs, which take no room and whose cost Priory cannot read.",
+      "properties": {
+        "gateway": {
+          "default": false,
+          "description": "Whether each cloud run gets a run grant and reaches `ask`, `wait` and `result` through the\ndiocese's gateway. False when unset: a cloud run reports by its branch push only.",
+          "type": "boolean"
+        },
+        "gateway_url": {
+          "description": "The gateway's public MCP endpoint, such as `https://diocese.example/mcp`, which a cloud\nsession connects to. `gateway = true` needs it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max": {
+          "description": "How many cloud runs a runner has at once, 4 when unset. Past it, a task waits to start one.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sessions": {
+          "description": "How many cloud sessions one task may start, 10 when unset. Past it, the task blocks.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "CloudwatchWebhook": {
       "additionalProperties": false,
       "description": "CloudWatch alarm state changes, from an EventBridge API destination at `POST /hooks/cloudwatch`.",
@@ -385,6 +422,22 @@
           "description": "How long a source's polls fail before the intake posts its report, which the desk ranks as\nan alarm; 15 minutes when unset. Until then the desk shows only its banner.",
           "pattern": "^0*[1-9][0-9]*[smhd]$",
           "type": "string"
+        },
+        "github_login": {
+          "description": "The GitHub login the runners' `gh` posts as, which marks a comment or review `own`; the\nlogin of the intake's own `gh` when unset. Set it when the intake reads as a GitHub App.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "github_tokens": {
+          "additionalProperties": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "type": "string"
+          },
+          "default": {},
+          "description": "The environment variable that holds the GitHub token for each repository owner, such as\n`{ acme = \"GH_TOKEN_ACME\" }`. A value of `@<path>` in the variable names a file read at each\ncall. An owner not listed uses `GH_TOKEN`.",
+          "type": "object"
         }
       },
       "type": "object"
@@ -733,6 +786,18 @@
           },
           "type": [
             "array",
+            "null"
+          ]
+        },
+        "cloud": {
+          "default": false,
+          "description": "Whether a task of the repository may start Claude cloud sessions, which push its branch to\nGitHub before a person approves `open-pr`.",
+          "type": "boolean"
+        },
+        "cloud_setup": {
+          "description": "A script in the repository that installs what its checks need in a Claude cloud session.\n`priory cloud setup-script` copies it into the cloud environment's setup script. It holds\nno secret: anyone who uses the environment can read it.",
+          "type": [
+            "string",
             "null"
           ]
         },
@@ -1351,6 +1416,9 @@
         }
       ],
       "description": "Spend caps in dollars for every task, and for each lane by its name."
+    },
+    "cloud": {
+      "$ref": "#/definitions/Cloud"
     },
     "command_timeout": {
       "default": null,

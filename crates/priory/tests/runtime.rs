@@ -8,6 +8,7 @@ mod consult;
 mod debate;
 mod evidence;
 mod hold_running;
+mod journal;
 mod live_upgrade;
 mod metrics;
 mod outside_answer;
@@ -83,7 +84,7 @@ macro_rules! undo_scheduled_sweeps {
     };
 }
 
-/// Undoes the news and pairs migrations and migrations 119, who answered each revision, 117, labels, 114, a Linear place, 113, a subscription's kinds, 112, scheduled sweeps, 111, memory lapses, 110, a run under direnv, 107, a run's sandbox, 106, a run's start time, harness and resumption, 105, a gate's ask and judges, 103, a lesson's step and a gate's lessons, 98, the stated confidence and the
+/// Undoes migration 126, a cloud run's start commit, the news and pairs migrations and migrations 119, who answered each revision, 117, labels, 114, a Linear place, 113, a subscription's kinds, 112, scheduled sweeps, 111, memory lapses, 110, a run under direnv, 107, a run's sandbox, 106, a run's start time, harness and resumption, 105, a gate's ask and judges, 103, a lesson's step and a gate's lessons, 98, the stated confidence and the
 /// `auto_answer` level, 97, the task's `added_by`, and 93: the `pre` script's task columns and the
 /// pending requests.
 macro_rules! undo_pre {
@@ -154,6 +155,8 @@ struct Setup {
     tmux: TmuxDir,
     /// The Postgres log's URL, for a factory whose `[log]` names Postgres.
     log_url: Option<String>,
+    /// Whether that URL names a restricted role, which creates no tables.
+    log_restricted: bool,
 }
 
 impl Setup {
@@ -170,6 +173,7 @@ impl Setup {
             daemon: None,
             tmux,
             log_url: None,
+            log_restricted: false,
         };
         priory_runtime::runtime::remove_sealed(&setup.dir);
         let files = [
@@ -270,6 +274,9 @@ impl Setup {
             .env("GIT_CONFIG_VALUE_0", "https://github.com/");
         if let Some(url) = &self.log_url {
             command.env("PRIORY_LOG_URL", url);
+        }
+        if self.log_restricted {
+            command.env("PRIORY_LOG_RESTRICTED", "1");
         }
         command
     }
@@ -6539,6 +6546,27 @@ fn a_human_step_asks_ends_the_run_and_sleeps_until_an_answer_resumes_the_session
     assert_eq!(setup.rows("tasks")[0][4], "running");
 }
 
+#[test]
+fn a_human_step_after_a_plan_step_asks_with_the_summarys_first_line_only() {
+    let mut setup = Setup::with_workflow("human-plan-line", STEPS);
+    // One long first line, as an agent that writes no title line sends it.
+    let line = format!("Plan: {}", "x".repeat(300));
+    setup.calls(&[json!({ "name": "result", "arguments": {
+        "outcome": "unsure",
+        "summary": format!("{line}\n\nThe role reads only.")
+    } })]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.until("asks", |rows| rows.len() == 1);
+    // The Plan section shows the summary whole, so Why does not repeat it.
+    assert_eq!(
+        asks_json(&setup)["asks"][0]["question"],
+        format!("approve: {}…", &line[..160])
+    );
+}
+
 /// The data of each trace record of `kind`, oldest first.
 fn trace_records(setup: &Setup, kind: &str) -> Vec<serde_json::Value> {
     let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
@@ -9702,7 +9730,10 @@ fn the_desk_lists_an_uncertain_prompt_a_blocked_task_and_an_open_ask_oldest_firs
     );
     assert_eq!(
         desk[0][5],
-        prompted("Plan the change.", "hopeless, ready, unsure").replace('\n', "\\n")
+        format!(
+            "a prompt was typed but never confirmed: {}",
+            prompted("Plan the change.", "hopeless, ready, unsure").replace('\n', "\\n")
+        )
     );
     assert_eq!(
         desk[1][5],
@@ -10234,6 +10265,14 @@ fn the_mcp_server_lists_its_tools() {
         "{instructions}"
     );
     assert!(!instructions.contains("75"), "{instructions}");
+    assert!(
+        instructions.contains("short paragraphs of one idea each"),
+        "an agent learns how to write an ask: {instructions}"
+    );
+    assert!(
+        instructions.contains("Open a result's summary with one plain line that works as a title"),
+        "an agent learns that a summary's first line is a title: {instructions}"
+    );
     assert_eq!(
         replies[1]["result"]["tools"][0]["inputSchema"]["properties"]["feedback"]["type"],
         "object"
@@ -10259,6 +10298,10 @@ fn the_mcp_server_lists_its_tools() {
             "remember",
             "forget",
             "memory",
+            "journal_append",
+            "journal_read",
+            "journal_put",
+            "journal_get",
             "compact",
             "tldr",
             "report",
@@ -16718,6 +16761,29 @@ impl Setup {
     /// prints [], since the branch of an active task makes the intake poll `owner/repo`. Without a
     /// fake `curl`, Linear has nothing new, since a Linear task subscribes to its issue.
     fn poll(&self, env: &[(&str, &str)]) -> Exit {
+        self.polling(env).output().unwrap()
+    }
+
+    /// One poll of `priory intake` with no state file, as on a machine that runs no daemon, on a
+    /// factory with this one's runner files: it watches only what the runners post on the log.
+    fn intake_from_log(&self) {
+        let mut polling = self.polling(&[]);
+        let runners = self.dir.join("factory/runners");
+        let into = self.dir.join("intake-factory/runners");
+        fs::create_dir_all(&into).unwrap();
+        for runner in fs::read_dir(&runners).into_iter().flatten() {
+            let runner = runner.unwrap();
+            fs::copy(runner.path(), into.join(runner.file_name())).unwrap();
+        }
+        let output = polling.env_remove("PRIORY_DB").output().unwrap();
+        assert!(
+            output.status.success(),
+            "intake: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    fn polling(&self, env: &[(&str, &str)]) -> Command {
         let gh = self.dir.join("bin/gh");
         if !gh.exists() {
             fs::create_dir_all(gh.parent().unwrap()).unwrap();
@@ -16745,15 +16811,15 @@ impl Setup {
                 .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
         )
         .unwrap();
-        self.command(env!("CARGO_BIN_EXE_priory"))
+        let mut command = self.command(env!("CARGO_BIN_EXE_priory"));
+        command
             .args(["intake", "--once"])
             .arg(&factory)
             .env("PATH", path)
             .env("SLACK_BOT_TOKEN", SLACK_TOKEN)
             .env("LINEAR_API_KEY", "lin_api_secret_test_key")
-            .envs(env.iter().copied())
-            .output()
-            .unwrap()
+            .envs(env.iter().copied());
+        command
     }
 }
 
@@ -17554,6 +17620,138 @@ fn a_restarted_intake_resumes_a_wait_only_repository_where_it_stopped() {
         .map(|stored| stored.message.data["baseline"].clone())
         .collect();
     assert_eq!(labeled, [json!(false)]);
+}
+
+/// Waits until `runner`'s newest `priory.watch.posted` lists resources that `done` accepts.
+fn posted(setup: &Setup, runner: &str, done: impl Fn(&[String]) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let newest = setup
+            .bus()
+            .messages(&herdr_bus::MessageQuery {
+                output: Some(OUTPUT.into()),
+                limit: 1000,
+                ..herdr_bus::MessageQuery::default()
+            })
+            .unwrap()
+            .into_iter()
+            .filter(|stored| {
+                stored.message.kind == "priory.watch.posted"
+                    && stored.message.data["runner"] == runner
+            })
+            .inspect(|stored| conform::conforms(&serde_json::to_value(&stored.message).unwrap()))
+            .max_by_key(|stored| stored.seq);
+        let resources: Vec<String> = newest
+            .iter()
+            .flat_map(|stored| stored.message.data["watches"].as_array().unwrap().clone())
+            .map(|watch| watch["resource"].as_str().unwrap().to_owned())
+            .collect();
+        if newest.is_some() && done(&resources) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "{runner} posted {resources:?}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Starts task 1 on runner `a` of two, whose first turn calls `wait(on)`, and returns once its run
+/// ended asleep.
+fn runner_asleep_on(test: &str, on: serde_json::Value) -> Setup {
+    let mut a = runner(test, "a", None);
+    a.calls(&[wait(on)]);
+    a.publish(&requested(42));
+    a.start();
+    a.until_own_tasks(|rows| rows.first().is_some_and(|row| row[4] == "asleep"));
+    a
+}
+
+#[test]
+fn a_pull_request_wait_reaches_an_intake_without_a_state_file_and_its_review_wakes_the_task() {
+    let setup = runner_asleep_on("watch-from-log", on_pull_7("review"));
+    posted(&setup, "a", |resources| {
+        resources.contains(&"github:owner/repo#7".to_owned())
+    });
+    let review = json!({
+        "databaseId": 501,
+        "state": "APPROVED",
+        "body": "Ship it.",
+        "submittedAt": after_wait_stored(&setup).to_string(),
+        "url": "https://github.com/owner/repo/pull/7#pullrequestreview-501",
+        "commit": { "oid": "fff000" },
+        "author": { "login": "reviewer" }
+    });
+    let pull = json!({
+        "number": 7, "headRefName": "feature", "headRefOid": "abc123", "baseRefName": "main",
+        "merged": false, "state": "OPEN", "updatedAt": "2999-01-01T00:00:00Z",
+        "reviews": { "nodes": [review] },
+        "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "contexts": {
+            "totalCount": 0, "nodes": []
+        } } } }] }
+    });
+    let open = json!({ "data": { "repository": { "pullRequests": { "nodes": [pull] } } } });
+    let answer = setup.dir.join("open-pulls.json");
+    fs::write(&answer, open.to_string()).unwrap();
+    let bin = setup.dir.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(
+        bin.join("gh"),
+        format!(
+            "#!/bin/sh\ncase \"$*\" in\n  *'graphql -F'*) cat '{}' ;;\n  *) echo '[]' ;;\nesac\n",
+            answer.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(bin.join("gh"), fs::Permissions::from_mode(0o755)).unwrap();
+
+    setup.intake_from_log();
+
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    assert!(
+        setup
+            .typed()
+            .iter()
+            .any(|typed| typed.starts_with("wait 1 fired: reviewer reviewed github:owner/repo#7")),
+        "{:?}",
+        setup.typed()
+    );
+}
+
+#[test]
+fn an_intake_with_no_posting_on_the_log_reads_the_state_file() {
+    let setup = asleep_on(
+        "watch-state-file",
+        json!({ "type": "slack_reply", "channel": "C0123", "thread_ts": THREAD }),
+    );
+    setup.answer_slack(&[]);
+    let empty = setup.dir.join("empty-bus.db");
+
+    setup.intake_with(&[("HERDR_BUS_DB", empty.to_str().unwrap())]);
+
+    let args = fs::read_to_string(setup.dir.join("curl-args")).unwrap();
+    assert!(args.contains("conversations.replies"), "{args}");
+}
+
+#[test]
+fn a_runner_that_ends_its_task_stops_the_intake_watching_its_thread() {
+    let setup = runner_asleep_on(
+        "watch-ended",
+        json!({ "type": "slack_reply", "channel": "C0123", "thread_ts": THREAD }),
+    );
+    let thread = format!("slack:C0123:{THREAD}");
+    posted(&setup, "a", |resources| resources.contains(&thread));
+    setup.answer_slack(&[]);
+    setup.intake_from_log();
+    let args = fs::read_to_string(setup.dir.join("curl-args")).unwrap();
+    assert!(args.contains("conversations.replies"), "{args}");
+
+    let cancelled = setup.priory(&["cancel", "1"]);
+    assert!(cancelled.status.success(), "{cancelled:?}");
+    posted(&setup, "a", |resources| !resources.contains(&thread));
+    fs::remove_file(setup.dir.join("curl-args")).unwrap();
+    setup.intake_from_log();
+
+    let args = fs::read_to_string(setup.dir.join("curl-args")).unwrap_or_default();
+    assert!(!args.contains("conversations.replies"), "{args}");
 }
 
 /// Waits until the daemon answers on its socket.
@@ -24913,7 +25111,11 @@ fn a_comment_on_a_claimed_stack_reaches_the_running_task_naming_the_place() {
         "github.pull_request.opened",
         json!({ "github_id": 908 }),
     ));
-    setup.until("inbox", |rows| rows.len() == 3);
+    // Both opens go out first, so the comment's delivery is its own.
+    setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[4].contains("github.pull_request.opened owner/repo#8"))
+    });
     let comment = on_stack(
         8,
         "github.pull_request.comment",
@@ -26327,19 +26529,24 @@ fn overlapping_as(
     first: impl Fn(&Setup),
     work: impl Fn(&Setup),
 ) -> Setup {
-    overlapping_in(name, TWO_MODEL_STEPS, request, factory, first, work)
+    overlapping_in(name, &[], request, factory, first, work)
 }
 
+/// As `overlapping_as`, with each `(name, toml)` of `workflows` written over the default ones.
 fn overlapping_in(
     name: &str,
-    workflow: &str,
+    workflows: &[(&str, &str)],
     request: &Message,
     factory: &str,
     first: impl Fn(&Setup),
     work: impl Fn(&Setup),
 ) -> Setup {
-    let mut setup = Setup::with_workflow(name, workflow);
+    let mut setup = Setup::with_workflow(name, TWO_MODEL_STEPS);
     fs::write(setup.dir.join("factory/factory.toml"), factory).unwrap();
+    for (workflow, toml) in workflows {
+        let file = setup.dir.join(format!("factory/workflows/{workflow}.toml"));
+        fs::write(file, toml).unwrap();
+    }
     setup.publish(&requested(42));
     setup.start();
     setup.until("tasks", |rows| with(rows, 4, "running") == 1);
@@ -26418,7 +26625,7 @@ fn a_factory_with_overlap_off_holds_no_task() {
 fn a_task_whose_workflow_turns_overlap_off_is_not_held() {
     let setup = overlapping_in(
         "overlap-workflow-off",
-        &format!("overlap = false\n{TWO_MODEL_STEPS}"),
+        &[("implement", &format!("overlap = false\n{TWO_MODEL_STEPS}"))],
         &requested(43),
         "name = \"demo\"",
         |_| {},
@@ -26433,6 +26640,47 @@ fn a_task_whose_workflow_turns_overlap_off_is_not_held() {
     });
 
     assert_eq!(state_of(&setup, "2").0, "running");
+}
+
+#[test]
+fn a_task_whose_workflow_turns_overlap_off_still_holds_a_later_task_of_another_workflow() {
+    let key = "github:owner/repo#43";
+    let request = Message::new(
+        "factory.task.requested",
+        json!({
+            "workflow": "strict",
+            "key": key,
+            "band": null,
+            "lane": null,
+            "trigger": "agent-label",
+            "source": "source"
+        }),
+    )
+    .subject(key);
+    let setup = overlapping_in(
+        "overlap-workflow-off-holds",
+        &[
+            ("implement", &format!("overlap = false\n{TWO_MODEL_STEPS}")),
+            ("strict", TWO_MODEL_STEPS),
+        ],
+        &request,
+        "name = \"demo\"",
+        |_| {},
+        |setup| {
+            setup.commit(2, "shared.txt");
+        },
+    );
+    setup.until("tasks", |rows| {
+        rows.iter().any(|row| row[0] == "2" && row[4] != "ready")
+    });
+
+    let (state, reason) = state_of(&setup, "2");
+
+    assert_eq!(state, "held", "{reason}");
+    assert!(
+        reason.starts_with("held: overlaps task 1 on shared.txt"),
+        "{reason}"
+    );
 }
 
 #[test]
@@ -27515,6 +27763,28 @@ fn a_runner_several_ticks_behind_applies_no_line_before_it_read_the_whole_log() 
     assert!(reply.contains("Ok"), "{reply}");
     assert!(a.rows("inbox").len() >= 1500);
     a.crash();
+}
+
+#[test]
+fn a_runners_wait_reaches_the_intake_through_the_log_and_its_reply_wakes_only_that_runner() {
+    let on = json!({ "type": "slack_reply", "channel": "C0123", "thread_ts": THREAD });
+    let a = runner_asleep_on("watch-route", on);
+    let mut b = runner("watch-route", "b", Some(&a));
+    b.start();
+    let thread = format!("slack:C0123:{THREAD}");
+    posted(&a, "a", |resources| resources.contains(&thread));
+    posted(&a, "b", |_| true);
+    a.answer_slack(&[slack_message(&ts(after_wait_stored(&a)), "U0PERSON")]);
+
+    a.intake_from_log();
+
+    a.until_own_tasks(|rows| rows.first().is_some_and(|row| row[4] == "running"));
+    b.until("inbox", |rows| {
+        rows.iter()
+            .any(|row| row.contains(&"slack.thread.replied".to_owned()))
+    });
+    assert!(b.own_tasks().is_empty(), "{:?}", b.rows("tasks"));
+    assert!(b.rows("runs").is_empty());
 }
 
 #[test]
@@ -30663,6 +30933,23 @@ fn another_runners_open_ask_is_listed_with_its_runner_on_the_asks_and_desk_endpo
 }
 
 #[test]
+fn an_answer_to_another_runners_ask_whose_id_the_web_view_encoded_is_accepted() {
+    let (_a, _b, ask, address) = asked_on_a("remote-answer-encoded");
+    until_ask(&address, &format!("a:{ask}"), |ask| ask["state"] == "open");
+
+    // The web view sends `encodeURIComponent("a:<ask>")`, so the `:` arrives as `%3A`.
+    let (status, sent) = runner_http(
+        &address,
+        "POST",
+        &format!("/api/asks/a%3A{ask}/answer"),
+        r#"{"option": "approved", "revision": 1}"#,
+    );
+
+    assert_eq!(status, 202, "{sent}");
+    assert_eq!(sent["sent"], "a");
+}
+
+#[test]
 fn an_answer_sent_to_another_runners_ask_is_accepted_applied_by_its_runner_and_its_outcome_listed()
 {
     let (a, _b, ask, address) = asked_on_a("remote-answer");
@@ -32539,6 +32826,62 @@ fn a_view_only_machine_refuses_a_write_of_its_own() {
     );
     // Since you looked is this machine's own, so the view records it.
     assert_eq!(status, 200, "{seen}");
+}
+
+#[test]
+fn a_view_only_machine_notifies_its_subscriber_for_another_runners_ask() {
+    use base64ct::{Base64UrlUnpadded, Encoding};
+    let test = "view-only-push";
+    let mut a = runner(test, "a", None);
+    let mut laptop = runner(test, "laptop", Some(&a));
+    with_serve(&laptop);
+    let address = laptop.start_viewing(T0);
+    let browser = p256::SecretKey::from_slice(&[9; 32]).unwrap().public_key();
+    let subscription = json!({
+        "endpoint": "https://fcm.googleapis.com/fcm/send/laptop",
+        "keys": {
+            "p256dh": Base64UrlUnpadded::encode_string(&browser.to_sec1_bytes()),
+            "auth": Base64UrlUnpadded::encode_string(&[7; 16]),
+        },
+    });
+
+    let (key, served) = runner_http(&address, "GET", "/api/push/key", "");
+    let (subscribed, reply) = runner_http(
+        &address,
+        "POST",
+        "/api/push/subscribe",
+        &subscription.to_string(),
+    );
+    assert_eq!(key, 200, "{served}");
+    assert_eq!(subscribed, 200, "{reply}");
+    assert_eq!(reply["ok"], "subscribed", "{reply}");
+
+    let mut asked = requested(1);
+    asked.data["workflow"] = json!("approve");
+    a.publish(&asked);
+    a.start_with(
+        Path::new(env!("CARGO_BIN_EXE_priory")),
+        &[("PRIORY_NOW", T0)],
+    );
+    let ask = a.until("asks", |rows| rows.len() == 1)[0][0].clone();
+    until_ask(&address, &format!("a:{ask}"), |ask| ask["state"] == "open");
+
+    let pushes = laptop.dir.join("fake/push.jsonl");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let sent = loop {
+        let sent = fs::read_to_string(&pushes).unwrap_or_default();
+        if !sent.is_empty() {
+            break sent;
+        }
+        assert!(Instant::now() < deadline, "the view sent no notification");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let lines: Vec<serde_json::Value> = sent
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 1, "{sent}");
+    assert_eq!(lines[0]["url"], subscription["endpoint"], "{sent}");
 }
 
 const VIEW_ONLY: &str = "this machine is view-only: it runs no task and changes none here. Answer \
@@ -38833,6 +39176,2006 @@ fn a_parked_task_is_left_out_of_the_queue_and_the_task_list() {
     assert!(found.contains("owner/repo#7"), "{found}");
 }
 
+const CLOUD_AGENT: &str = "+++\ndescription = \"Implements one task in a cloud session.\"\nharness = \"claude-cloud\"\n+++\nYou implement one issue.\n";
+
+const CLOUD: &str = r#"
+start = "implement"
+
+[[steps]]
+id = "implement"
+decides = "model"
+agent = "implementer"
+prompt = "Implement the issue."
+effect = "reversible"
+next = { pushed = "approve-pr", failed = "stop" }
+
+[[steps]]
+id = "approve-pr"
+decides = "human"
+effect = "none"
+approves = ["open-pr"]
+options = ["open", "stop"]
+next = { open = "open-pr", stop = "stop" }
+
+[[steps]]
+id = "open-pr"
+decides = "code"
+action = "open-pr"
+effect = "irreversible"
+next = { opened = "done", failed = "stop" }
+"#;
+
+/// A setup whose implementer runs in a cloud session, on `workflow`.
+fn cloud(name: &str, workflow: &str) -> Setup {
+    let setup = Setup::with_workflow(name, workflow);
+    fs::write(
+        setup.dir.join("factory/agents/implementer/agent.md"),
+        CLOUD_AGENT,
+    )
+    .unwrap();
+    setup.settings(CLOUD_ON);
+    setup
+}
+
+impl Setup {
+    /// The prompts the fake `claude --cloud` got, in order.
+    fn cloud_prompts(&self) -> Vec<String> {
+        self.faked("cloud.log")
+            .split_terminator("---\n")
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
+#[test]
+fn a_cloud_step_starts_one_cloud_session_and_its_pushed_branch_reaches_open_pr() {
+    let mut setup = cloud("cloud-pushed", CLOUD);
+    fs::write(
+        setup.dir.join("fake/cloud-push"),
+        "Add the widget\n\nIt draws a box.\n",
+    )
+    .unwrap();
+    // A cloud run takes no room here, so a machine with no free memory still starts it.
+    setup.memory(0);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.until("asks", |rows| rows.len() == 1);
+    let prompts = setup.cloud_prompts();
+    assert_eq!(prompts.len(), 1, "{prompts:?}");
+    let prompt = &prompts[0];
+    assert!(
+        prompt.starts_with("You implement one issue.\n\nImplement the issue.\n\nWhen you are done, commit your work and push it to the branch `claude/priory-1-"),
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains("`git push origin HEAD:claude/priory-1-"),
+        "{prompt}"
+    );
+    assert!(!prompt.contains("result tool"), "{prompt}");
+    assert!(setup.typed().is_empty(), "no local claude ran");
+    let runs = setup.rows("runs");
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(runs[0][4], "session_01Fake1");
+    setup.gone("priory-cloud-1");
+    let task = task_json(&setup, "1");
+    let result = &task["results"][0];
+    assert_eq!(result["outcome"], "pushed", "{task}");
+    assert_eq!(result["summary"], "Add the widget", "{task}");
+    let worktree = setup.dir.join("home/worktrees/owner/repo/1");
+    let head = git(&worktree).args(["rev-parse", "HEAD"]).output().unwrap();
+    let head = String::from_utf8(head.stdout).unwrap().trim().to_owned();
+    assert_eq!(result["commit_sha"], head.as_str(), "{task}");
+    let start = git(&worktree)
+        .args(["rev-parse", "HEAD^"])
+        .output()
+        .unwrap();
+    let start = String::from_utf8(start.stdout).unwrap().trim().to_owned();
+    assert_eq!(task["runs"][0]["thread"], "session_01Fake1", "{task}");
+    assert_eq!(task["runs"][0]["cloud_head"], start.as_str(), "{task}");
+    assert!(worktree.join("cloud.txt").exists());
+    let factory = setup.dir.join("factory");
+    let costs = setup.priory(&["costs", factory.to_str().unwrap()]);
+    let costs = String::from_utf8_lossy(&costs.stdout);
+    assert!(
+        costs.contains("implement\t-\ttokens unknown for 1 record\n"),
+        "{costs}"
+    );
+
+    let answered = setup.priory(&["answer", "1", "open", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("actions", |rows| rows.len() == 1);
+    let created: Vec<Vec<String>> = setup
+        .gh()
+        .into_iter()
+        .filter(|call| call[..2] == ["pr", "create"])
+        .collect();
+    assert_eq!(created.len(), 1, "{created:?}");
+    assert_eq!(
+        [&created[0][7], &created[0][9]],
+        ["priory/1", "Add the widget"]
+    );
+    assert_eq!(setup.pushed("priory/1"), head);
+}
+
+#[test]
+fn a_cloud_step_that_pushes_nothing_by_its_timeout_ends_failed_with_the_session_link() {
+    let mut setup = cloud(
+        "cloud-deadline",
+        &CLOUD.replace(
+            "effect = \"reversible\"",
+            "effect = \"reversible\"\ntimeout = \"2s\"",
+        ),
+    );
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let runs = setup.until("runs", |rows| rows.first().is_some_and(|row| row[7] != "-"));
+    assert_eq!(runs[0][4], "session_01Fake1");
+    let task = task_json(&setup, "1");
+    let result = &task["results"][0];
+    assert_eq!(result["outcome"], "failed", "{task}");
+    let summary = result["summary"].as_str().unwrap();
+    assert!(
+        summary.starts_with("cloud session session_01Fake1 pushed no branch claude/priory-1-"),
+        "{summary}"
+    );
+    assert!(
+        summary.ends_with("within 2s. A cloud run cannot ask, so open the session to see why: https://claude.ai/code/session_01Fake1"),
+        "{summary}"
+    );
+    assert_eq!(setup.cloud_prompts().len(), 1);
+}
+
+#[test]
+fn a_cloud_session_that_did_not_start_ends_its_step_failed() {
+    for (name, file, says) in [
+        (
+            "cloud-fail",
+            "cloud-fail",
+            "claude --cloud exited 1: Error: Not logged in. Run claude auth login.",
+        ),
+        (
+            "cloud-trust",
+            "cloud-trust",
+            "claude --cloud asked whether to trust ",
+        ),
+    ] {
+        let mut setup = cloud(name, CLOUD);
+        setup.hold(file);
+        setup.publish(&requested(42));
+
+        setup.start();
+
+        let runs = setup.until("runs", |rows| rows.first().is_some_and(|row| row[7] != "-"));
+        let task = task_json(&setup, "1");
+        let result = &task["results"][0];
+        assert_eq!(result["outcome"], "failed", "{task}");
+        let summary = result["summary"].as_str().unwrap();
+        assert!(
+            summary.starts_with(&format!("the cloud session did not start: {says}")),
+            "{summary}"
+        );
+        assert_eq!(setup.cloud_prompts().len(), 1, "{runs:?}");
+    }
+}
+
+#[test]
+fn cloud_setup_script_prints_a_script_that_writes_the_factorys_instructions_and_skills() {
+    let setup = Setup::new("cloud-setup-script");
+    setup.kit("Run the gate before every result.\n");
+    let factory = setup.dir.join("factory");
+
+    let printed = setup.priory(&["cloud", "setup-script", factory.to_str().unwrap()]);
+
+    assert!(printed.status.success(), "{printed:?}");
+    let home = setup.dir.join("cloud-home");
+    let ran = setup
+        .command("bash")
+        .arg("-c")
+        .arg(String::from_utf8(printed.stdout).unwrap())
+        .env("HOME", &home)
+        .output()
+        .unwrap();
+    assert!(ran.status.success(), "{ran:?}");
+    assert_eq!(
+        fs::read_to_string(home.join(".claude/CLAUDE.md")).unwrap(),
+        "Run the gate before every result.\n"
+    );
+    assert_eq!(
+        fs::read_to_string(home.join(".claude/skills/release-notes/SKILL.md")).unwrap(),
+        SKILL
+    );
+    assert_eq!(
+        fs::read(home.join(".claude/skills/release-notes/templates/notes.md")).unwrap(),
+        b"## Changes\n\xff\n"
+    );
+}
+
+/// `CLOUD` whose pushed implement step leads to a cloud step `fix` of the same agent, and whose
+/// failed one runs again.
+fn cloud_then_fix() -> String {
+    let again = CLOUD.replace(
+        "pushed = \"approve-pr\", failed = \"stop\"",
+        "pushed = \"fix\", failed = \"implement\"",
+    );
+    format!(
+        "{again}\n[[steps]]\nid = \"fix\"\ndecides = \"model\"\nagent = \"implementer\"\nprompt = \"Fix the review.\"\neffect = \"reversible\"\nnext = {{ pushed = \"approve-pr\", failed = \"stop\" }}\n"
+    )
+}
+
+impl Setup {
+    /// What each `claude --cloud` saw: its folder, heads, dirty files and CCR_FORCE_BUNDLE.
+    fn cloud_seen(&self) -> Vec<String> {
+        self.faked("cloud-seen.log")
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn settings(&self, text: &str) {
+        fs::write(
+            self.dir.join("factory/factory.toml"),
+            format!("name = \"demo\"\n{text}"),
+        )
+        .unwrap();
+    }
+
+    /// Requests a task whose source is issue 42's label event.
+    fn request_with_issue(&self) {
+        let source = labeled(42);
+        let mut request = requested(42);
+        request.data["source"] = json!(source.id.to_string());
+        self.publish(&source);
+        self.publish(&request);
+    }
+
+    /// Makes each cloud session push a commit with `message`.
+    fn cloud_pushes(&self, message: &str) {
+        fs::write(self.dir.join("fake/cloud-push"), message).unwrap();
+    }
+
+    /// Commits to the branch the `nth` prompt named, as its session does, from `priory/1`.
+    fn cloud_push(&self, nth: usize) {
+        let prompt = &self.cloud_prompts()[nth];
+        let branch = pushed_branch(prompt);
+        let work = self.dir.join(format!("session-{nth}"));
+        let bare = self.dir.join("origin/owner/repo.git");
+        assert!(
+            git(&self.dir)
+                .args(["clone", "-q", "-b", "priory/1"])
+                .arg(&bare)
+                .arg(&work)
+                .status()
+                .unwrap()
+                .success()
+        );
+        fs::write(work.join("cloud.txt"), "cloud\n").unwrap();
+        for args in [
+            &["add", "cloud.txt"][..],
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-qm",
+                "Add the widget",
+            ],
+            &["push", "-q", "origin", &format!("HEAD:refs/heads/{branch}")],
+        ] {
+            assert!(git(&work).args(args).status().unwrap().success());
+        }
+    }
+
+    /// Waits until run `1`'s cloud session started.
+    fn cloud_started(&self) {
+        self.until("runs", |rows| {
+            rows.first().is_some_and(|row| row[4] == "session_01Fake1")
+        });
+    }
+
+    /// Waits until the daemon's log holds `text`.
+    fn logged(&self, text: &str) {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let log = fs::read_to_string(self.dir.join("daemon.log")).unwrap_or_default();
+            if log.contains(text) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "no {text:?} in: {log}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// Adds a workflow whose one local step runs the reviewer, and a request for it.
+    fn local_task(&self, issue: u64) {
+        fs::write(
+            self.dir.join("factory/workflows/local.toml"),
+            "start = \"look\"\n\n[[steps]]\nid = \"look\"\ndecides = \"model\"\nagent = \"reviewer\"\nprompt = \"Look.\"\neffect = \"reversible\"\nnext = { passed = \"done\", failed = \"stop\" }\n",
+        )
+        .unwrap();
+        let mut message = requested(issue);
+        message.data["workflow"] = json!("local");
+        self.publish(&message);
+    }
+}
+
+fn pushed_branch(prompt: &str) -> String {
+    prompt
+        .split("git push origin HEAD:")
+        .nth(1)
+        .and_then(|rest| rest.split('`').next())
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn each_cloud_step_of_one_agent_starts_its_own_session_with_the_whole_prompt() {
+    let mut setup = cloud("cloud-fix", &cloud_then_fix());
+    setup.cloud_pushes("Add the widget\n");
+    setup.request_with_issue();
+    setup.hold("cloud-orphan");
+
+    setup.start();
+
+    setup.within(150, "asks", |rows| rows.len() == 1);
+    let prompts = setup.cloud_prompts();
+    assert_eq!(prompts.len(), 3, "{prompts:?}");
+    for (prompt, step) in prompts.iter().zip([
+        "Implement the issue.",
+        "Implement the issue.",
+        "Fix the review.",
+    ]) {
+        assert!(
+            prompt.starts_with(&format!("You implement one issue.\n\n{step}\n\n")),
+            "{prompt}"
+        );
+        assert_eq!(prompt.matches(step).count(), 1, "{prompt}");
+        assert_eq!(
+            prompt
+                .matches("github.issues.labeled owner/repo#42")
+                .count(),
+            1,
+            "{prompt}"
+        );
+        assert!(!prompt.contains("result tool"), "{prompt}");
+    }
+    let mut branches: Vec<_> = prompts.iter().map(|prompt| pushed_branch(prompt)).collect();
+    branches.dedup();
+    assert_eq!(branches.len(), 3, "{branches:?}");
+    let task = task_json(&setup, "1");
+    let results = task["results"].as_array().unwrap();
+    let outcomes: Vec<_> = results.iter().map(|result| &result["outcome"]).collect();
+    assert_eq!(outcomes, ["failed", "pushed", "pushed"], "{task}");
+    assert!(
+        results[0]["summary"]
+            .as_str()
+            .unwrap()
+            .contains("does not descend from"),
+        "{task}"
+    );
+    assert_ne!(results[1]["commit_sha"], results[2]["commit_sha"], "{task}");
+    let worktree = setup.dir.join("home/worktrees/owner/repo/1");
+    assert!(worktree.join("README.md").exists());
+    assert_eq!(
+        fs::read_to_string(worktree.join("cloud.txt")).unwrap(),
+        "cloud 3\n"
+    );
+}
+
+const COMMITS: &str = "git -c user.name=t -c user.email=t@t commit -qm";
+
+#[test]
+fn a_cloud_session_starts_from_the_pushed_task_branch_and_sees_no_other() {
+    let mut setup = cloud("cloud-isolated", CLOUD);
+    setup.settings(&format!(
+        "[repos.\"owner/repo\"]\ncloud = true\nsetup = {{ shell = \"echo local > local.txt; git add local.txt; {COMMITS} local; git branch other; git switch -q other; {COMMITS} secret --allow-empty; git switch -q priory/1\" }}\n"
+    ));
+    setup.cloud_pushes("Add the widget\n");
+    setup.publish(&requested(42));
+
+    setup.start_with(
+        Path::new(env!("CARGO_BIN_EXE_priory")),
+        &[("CCR_FORCE_BUNDLE", "1")],
+    );
+
+    setup.until("asks", |rows| rows.len() == 1);
+    let seen = setup.cloud_seen();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert!(
+        seen[0].ends_with("home/cloud/owner/repo heads=priory/1 dirty=0 bundle=unset"),
+        "{seen:?}"
+    );
+    let worktree = setup.dir.join("home/worktrees/owner/repo/1");
+    for file in ["local.txt", "cloud.txt"] {
+        assert!(worktree.join(file).exists(), "{file}");
+    }
+    let parent = git(&worktree)
+        .args(["rev-parse", "HEAD^"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(parent.stdout).unwrap().trim(),
+        setup.pushed("priory/1")
+    );
+    assert!(!setup.dir.join("home/cloud/owner/repo/.git").exists());
+}
+
+#[test]
+fn a_worktree_with_changes_starts_no_cloud_session() {
+    let mut setup = cloud("cloud-dirty", CLOUD);
+    setup.settings(
+        "[repos.\"owner/repo\"]\ncloud = true\nsetup = { shell = \"echo mine > mine.txt; echo more >> README.md\" }\n",
+    );
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let reason = setup.blocked();
+    assert!(
+        reason.contains("1 unstaged") && reason.contains("1 untracked"),
+        "{reason}"
+    );
+    assert_eq!(setup.cloud_prompts().len(), 0);
+    let worktree = setup.dir.join("home/worktrees/owner/repo/1");
+    assert!(worktree.join("mine.txt").exists());
+}
+
+#[test]
+fn a_task_branch_that_origin_refuses_starts_no_cloud_session() {
+    let mut setup = cloud("cloud-refused", CLOUD);
+    let hook = setup.dir.join("origin/owner/repo.git/hooks/pre-receive");
+    fs::write(&hook, "#!/bin/sh\necho no pushes >&2\nexit 1\n").unwrap();
+    fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.until("runs", |rows| rows.first().is_some_and(|row| row[7] != "-"));
+    let task = task_json(&setup, "1");
+    let result = &task["results"][0];
+    assert_eq!(result["outcome"], "failed", "{task}");
+    let summary = result["summary"].as_str().unwrap();
+    assert!(
+        summary.starts_with("the cloud session did not start: ") && summary.contains("no pushes"),
+        "{summary}"
+    );
+    assert_eq!(setup.cloud_prompts().len(), 0);
+}
+
+#[test]
+fn a_start_that_may_have_made_a_session_blocks_the_task_and_a_resume_sends_the_whole_prompt() {
+    for (name, file, text, says) in [
+        ("cloud-quiet", "cloud-quiet", "", "printed no session id"),
+        ("cloud-late", "cloud-hang", "", "did not exit within 8s"),
+        (
+            "cloud-unsent",
+            "cloud-wake-fail",
+            "",
+            "cloud session session_01Fake1 started, but its prompt was not sent",
+        ),
+        (
+            "cloud-elsewhere",
+            "cloud-note",
+            "Branch priory/1 is not on GitHub, so the cloud session starts from the default branch, main\n",
+            "https://claude.ai/code/session_01Fake1",
+        ),
+    ] {
+        let mut setup = cloud(name, CLOUD);
+        setup.settings(&format!("command_timeout = \"8s\"\n{CLOUD_ON}"));
+        fs::write(setup.dir.join("fake").join(file), text).unwrap();
+        setup.request_with_issue();
+
+        setup.start();
+
+        let reason = setup.blocked();
+        assert!(
+            reason.contains("may have started a cloud session"),
+            "{reason}"
+        );
+        assert!(reason.contains(says), "{reason}");
+        assert_eq!(setup.cloud_prompts().len(), 1);
+        setup.release(file);
+
+        person(&setup, "resume", &["1"]);
+
+        setup.until("runs", |rows| {
+            rows.iter().any(|row| row[4] == "session_01Fake2")
+        });
+        let prompt = &setup.cloud_prompts()[1];
+        for part in [
+            "\n\nImplement the issue.\n\n",
+            "github.issues.labeled owner/repo#42",
+        ] {
+            assert_eq!(prompt.matches(part).count(), 1, "{prompt}");
+        }
+    }
+}
+
+#[test]
+fn a_daemon_that_stops_while_claude_cloud_runs_blocks_the_task() {
+    let mut setup = cloud("cloud-stopped", CLOUD);
+    setup.hold("cloud-hang");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.written("fake/cloud-seen.log");
+
+    setup.crash();
+    setup.start();
+
+    let reason = setup.blocked();
+    assert!(
+        reason.contains("may or may not have started a cloud session"),
+        "{reason}"
+    );
+    assert_eq!(setup.cloud_prompts().len(), 1);
+}
+
+#[test]
+fn a_cloud_start_hangs_off_the_tick_and_a_kill_blocks_its_task() {
+    let mut setup = cloud("cloud-hang", CLOUD);
+    setup.hold("cloud-hang");
+    setup.calls(&[result("passed")]);
+    setup.local_task(43);
+    setup.publish(&requested(42));
+    // The factory is read at the start, so its local workflow is there by then.
+    setup.start();
+    setup.written("fake/cloud-seen.log");
+
+    setup.until("tasks", |rows| with(rows, 4, "done") == 1);
+
+    let runs = setup.rows("runs");
+    let task = runs
+        .iter()
+        .find(|row| row.iter().any(|cell| cell == "implement"))
+        .unwrap_or_else(|| panic!("{runs:?}"))[1]
+        .clone();
+    setup.tmux(&["kill-session", "-t", &format!("=priory-cloud-{task}")]);
+    let tasks = setup.until("tasks", |rows| with(rows, 4, "blocked") == 1);
+    assert!(
+        tasks
+            .iter()
+            .any(|row| row[7].contains("may have started a cloud session")),
+        "{tasks:?}"
+    );
+    assert_eq!(setup.cloud_prompts().len(), 1);
+}
+
+#[test]
+fn a_cloud_poll_hangs_off_the_tick_and_never_prompts() {
+    let mut setup = cloud("cloud-poll", CLOUD);
+    setup.calls(&[result("passed")]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    setup.crash();
+    setup.hold("git-hang-ls");
+    setup.local_task(43);
+    setup.start();
+    setup.written("fake/git-ls.log");
+
+    setup.until("tasks", |rows| with(rows, 4, "done") == 1);
+
+    let asked = setup.faked("git-ls.log");
+    assert!(
+        asked.starts_with("0 ") && asked.contains("-oBatchMode=yes"),
+        "{asked}"
+    );
+    setup.logged("ls-remote");
+}
+
+#[test]
+fn a_push_that_cannot_be_taken_yet_waits_and_loses_nothing() {
+    let mut setup = cloud("cloud-wait", CLOUD);
+    let worktree = setup.dir.join("home/worktrees/owner/repo/1");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    setup.crash();
+    setup.cloud_push(0);
+
+    setup.hold("git-no-commit");
+    setup.start();
+    setup.logged("the connection dropped");
+    setup.crash();
+    setup.release("git-no-commit");
+
+    fs::write(worktree.join("README.md"), "mine\n").unwrap();
+    setup.start();
+    setup.logged("1 unstaged");
+    setup.crash();
+    assert_eq!(
+        fs::read_to_string(worktree.join("README.md")).unwrap(),
+        "mine\n"
+    );
+    for args in [
+        &["checkout", "-q", "README.md"][..],
+        &["switch", "-qc", "mine"],
+    ] {
+        assert!(git(&worktree).args(args).status().unwrap().success());
+    }
+    setup.start();
+    setup.logged("is on mine, not on priory/1");
+    setup.crash();
+    assert!(!worktree.join("cloud.txt").exists());
+    assert!(
+        git(&worktree)
+            .args(["switch", "-q", "priory/1"])
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    setup.start();
+
+    setup.until("asks", |rows| rows.len() == 1);
+    assert!(worktree.join("cloud.txt").exists());
+    assert_eq!(task_json(&setup, "1")["results"][0]["outcome"], "pushed");
+    assert_eq!(setup.cloud_prompts().len(), 1);
+}
+
+#[test]
+fn feedback_during_a_cloud_run_reaches_the_next_steps_ask_and_keeps_the_push() {
+    let mut setup = cloud("cloud-feedback", CLOUD);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    setup.publish(&issue_commented(801));
+    setup.until("inbox", |rows| rows.len() == 2 && rows[1][4] == "kept");
+    setup.crash();
+    setup.cloud_push(0);
+
+    setup.start();
+
+    setup.until("asks", |rows| rows.len() == 1);
+    let task = task_json(&setup, "1");
+    assert_eq!(task["results"][0]["outcome"], "pushed", "{task}");
+    assert!(
+        task["asks"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Also the empty case."),
+        "{task}"
+    );
+}
+
+#[test]
+fn feedback_during_a_cloud_run_reaches_the_next_cloud_steps_prompt() {
+    let mut setup = cloud("cloud-feedback-fix", &cloud_then_fix());
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    setup.publish(&issue_commented(801));
+    setup.until("inbox", |rows| rows.len() == 2 && rows[1][4] == "kept");
+    setup.crash();
+    setup.cloud_push(0);
+
+    setup.start();
+
+    setup.until("runs", |rows| {
+        rows.iter().any(|row| row[4] == "session_01Fake2")
+    });
+    let prompt = &setup.cloud_prompts()[1];
+    assert!(prompt.contains("Fix the review."), "{prompt}");
+    assert!(prompt.contains("Also the empty case."), "{prompt}");
+}
+
+#[test]
+fn a_live_cloud_run_stays_one_when_its_agent_turns_local() {
+    let mut setup = cloud("cloud-to-local", CLOUD);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    setup.crash();
+    fs::write(setup.dir.join("factory/agents/implementer/agent.md"), AGENT).unwrap();
+    setup.cloud_push(0);
+
+    setup.start();
+
+    setup.until("asks", |rows| rows.len() == 1);
+    let runs = setup.rows("runs");
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(task_json(&setup, "1")["results"][0]["outcome"], "pushed");
+    assert!(setup.typed().is_empty(), "{:?}", setup.typed());
+}
+
+#[test]
+fn a_live_local_run_that_exits_ends_when_its_agent_turned_cloud() {
+    let workflow = CLOUD.replace("pushed =", "passed =");
+    let mut setup = Setup::with_workflow("local-to-cloud", &workflow);
+    setup.hold("hold-call");
+    setup.calls(&[result("passed")]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.written("fake/submitted");
+    setup.crash();
+    fs::write(
+        setup.dir.join("factory/agents/implementer/agent.md"),
+        CLOUD_AGENT,
+    )
+    .unwrap();
+    fs::write(setup.dir.join("factory/workflows/implement.toml"), CLOUD).unwrap();
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "-");
+
+    setup.tmux(&["kill-session", "-t", "=priory-1"]);
+
+    setup.until("runs", |rows| rows.first().is_some_and(|row| row[7] != "-"));
+}
+
+#[test]
+fn cloud_runs_past_the_cap_wait_and_hold_up_no_local_task() {
+    let mut setup = cloud("cloud-cap", CLOUD);
+    setup.settings(&format!("[cloud]\nmax = 1\n{CLOUD_ON}"));
+    setup.calls(&[result("passed")]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    setup.crash();
+    setup.publish(&requested(44));
+    setup.local_task(43);
+
+    setup.start();
+
+    let tasks = setup.until("tasks", |rows| with(rows, 4, "done") == 1);
+    assert!(
+        tasks
+            .iter()
+            .any(|row| row[7].contains("waits for a cloud run to end: 1 of at most 1")),
+        "{tasks:?}"
+    );
+    assert_eq!(setup.cloud_prompts().len(), 1);
+}
+
+#[test]
+fn a_cloud_agent_never_starts_in_a_sandboxed_workflow() {
+    let mut setup = cloud("cloud-sandbox", &format!("sandbox = \"jail\"\n{CLOUD}"));
+    setup.settings("[sandboxes.jail]\nkind = \"bwrap\"\n");
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.logged("runs in the cloud, so the workflow cannot have `sandbox`");
+    let code = setup.daemon.as_mut().unwrap().wait().unwrap().code();
+    assert_eq!(code, Some(1));
+    assert_eq!(setup.cloud_prompts().len(), 0);
+}
+
+#[test]
+fn a_daemon_restart_keeps_a_live_cloud_run_and_claims_its_later_push() {
+    let mut setup = cloud("cloud-restart", CLOUD);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| {
+        rows.first().is_some_and(|row| row[4] == "session_01Fake1")
+    });
+    setup.crash();
+    setup.cloud_push(0);
+
+    setup.start();
+
+    setup.until("asks", |rows| rows.len() == 1);
+    let runs = setup.rows("runs");
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(setup.cloud_prompts().len(), 1);
+    assert_eq!(task_json(&setup, "1")["results"][0]["outcome"], "pushed");
+}
+
+impl Setup {
+    /// Whether the bare origin has `branch`.
+    fn on_origin(&self, branch: &str) -> bool {
+        git(&self.dir.join("origin/owner/repo.git"))
+            .args(["show-ref", "--verify", "--quiet"])
+            .arg(format!("refs/heads/{branch}"))
+            .status()
+            .unwrap()
+            .success()
+    }
+
+    /// Writes an executable hook of the bare origin.
+    fn origin_hook(&self, name: &str, script: &str) {
+        let hook = self.dir.join("origin/owner/repo.git/hooks").join(name);
+        fs::write(&hook, format!("#!/bin/sh\n{script}")).unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+/// Cloud tasks that a review request starts and its removal drops.
+fn cloud_reviews(name: &str) -> Setup {
+    let setup = cloud(name, CLOUD);
+    fs::write(
+        setup.dir.join("factory/triggers/review.toml"),
+        REVIEW_TRIGGER,
+    )
+    .unwrap();
+    setup
+}
+
+/// More events than one pass of the loop handles.
+fn publish_a_backlog(setup: &Setup) {
+    for at in 0..150 {
+        setup.publish(&Message::new("t.event", json!({ "at": at })));
+    }
+}
+
+#[test]
+fn a_backlog_that_withdraws_a_cloud_task_starts_no_session_and_pushes_nothing() {
+    let mut setup = cloud_reviews("cloud-backlog-start");
+    setup.publish_all(&review_request(1));
+    publish_a_backlog(&setup);
+    setup.publish(&review_event(
+        "github.pull_request.review_request_removed",
+        2,
+    ));
+
+    setup.start();
+
+    setup.until("tasks", |rows| rows.len() == 1 && rows[0][4] == "dropped");
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(setup.rows("runs").is_empty());
+    assert!(setup.cloud_prompts().is_empty());
+    assert!(!setup.on_origin("priory/1"));
+}
+
+#[test]
+fn a_backlog_that_withdraws_a_live_cloud_run_takes_no_push() {
+    let mut setup = cloud_reviews("cloud-backlog-push");
+    setup.publish_all(&review_request(1));
+    setup.start();
+    setup.cloud_started();
+    setup.crash();
+    setup.cloud_push(0);
+    publish_a_backlog(&setup);
+    setup.publish(&review_event(
+        "github.pull_request.review_request_removed",
+        2,
+    ));
+
+    setup.start();
+
+    setup.until("tasks", |rows| rows[0][4] == "dropped");
+    std::thread::sleep(Duration::from_secs(2));
+    let [_, reason] = held_as(&setup, "1");
+    assert!(
+        reason.contains("its cloud session still runs: https://claude.ai/code/session_01Fake1"),
+        "{reason}"
+    );
+    assert!(task_json(&setup, "1")["results"][0].is_null());
+    assert!(
+        !setup
+            .dir
+            .join("home/worktrees/owner/repo/1/cloud.txt")
+            .exists()
+    );
+}
+
+#[test]
+fn a_cloud_push_is_taken_once_the_daemon_read_its_backlog() {
+    let mut setup = cloud_reviews("cloud-backlog-taken");
+    setup.publish_all(&review_request(1));
+    setup.start();
+    setup.cloud_started();
+    setup.crash();
+    setup.cloud_push(0);
+    publish_a_backlog(&setup);
+
+    setup.start();
+
+    setup.until("asks", |rows| rows.len() == 1);
+    assert_eq!(setup.cloud_prompts().len(), 1);
+    assert_eq!(task_json(&setup, "1")["results"][0]["outcome"], "pushed");
+}
+
+#[test]
+fn a_cloud_push_never_replaces_an_ignored_local_file() {
+    let mut setup = cloud("cloud-ignored", CLOUD);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    setup.crash();
+    let worktree = setup.dir.join("home/worktrees/owner/repo/1");
+    let exclude = setup.dir.join("home/repos/owner/repo/.git/info/exclude");
+    fs::create_dir_all(exclude.parent().unwrap()).unwrap();
+    fs::write(exclude, "cloud.txt\n").unwrap();
+    let file = worktree.join("cloud.txt");
+    fs::write(&file, "mine\n").unwrap();
+    setup.cloud_push(0);
+
+    setup.start();
+
+    setup.logged("would be overwritten by merge");
+    setup.crash();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "mine\n");
+    fs::remove_file(&file).unwrap();
+    setup.start();
+    setup.until("asks", |rows| rows.len() == 1);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "cloud\n");
+}
+
+#[test]
+fn a_cloud_push_of_the_start_commit_is_no_work_yet() {
+    let mut setup = cloud("cloud-start-commit", CLOUD);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    setup.crash();
+    let branch = pushed_branch(&setup.cloud_prompts()[0]);
+    let bare = setup.dir.join("origin/owner/repo.git");
+    let start = setup.pushed("priory/1");
+    assert!(
+        git(&bare)
+            .args(["update-ref", &format!("refs/heads/{branch}"), &start])
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    setup.start();
+
+    // The first poll comes at once after a restart.
+    std::thread::sleep(Duration::from_secs(4));
+    let runs = setup.rows("runs");
+    assert_eq!(runs[0][7], "-", "{runs:?}");
+    setup.crash();
+    setup.cloud_push(0);
+    setup.start();
+    setup.until("asks", |rows| rows.len() == 1);
+    assert_eq!(task_json(&setup, "1")["results"][0]["outcome"], "pushed");
+}
+
+#[test]
+fn a_staged_task_starts_no_cloud_session_and_pushes_nothing() {
+    let mut setup = cloud("cloud-staged", CLOUD);
+    setup.staged();
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    assert_eq!(
+        setup.blocked(),
+        "staged: step implement pushes the task's branch to GitHub, so its cloud run did not start"
+    );
+    assert_eq!(setup.cloud_prompts().len(), 0);
+    assert!(!setup.on_origin("priory/1"));
+}
+
+#[test]
+fn a_retry_after_a_failed_cloud_session_reads_the_feedback_again() {
+    let workflow = cloud_then_fix();
+    let (first, fix) = workflow.rsplit_once("failed = \"stop\"").unwrap();
+    let mut setup = cloud(
+        "cloud-feedback-retry",
+        &format!("{first}failed = \"fix\"{fix}"),
+    );
+    setup.request_with_issue();
+    setup.start();
+    setup.cloud_started();
+    setup.publish(&issue_commented(801));
+    setup.until("inbox", |rows| {
+        rows.iter().filter(|row| row[4] == "kept").count() == 1
+    });
+    setup.crash();
+    setup.cloud_push(0);
+    setup.cloud_pushes("Fix the widget\n");
+    setup.hold("cloud-orphan");
+
+    setup.start();
+
+    setup.within(150, "asks", |rows| rows.len() == 1);
+    let prompts = setup.cloud_prompts();
+    assert_eq!(prompts.len(), 3, "{prompts:?}");
+    for prompt in &prompts[1..] {
+        for part in [
+            "Fix the review.",
+            "Also the empty case.",
+            "github.issues.labeled owner/repo#42",
+        ] {
+            assert_eq!(prompt.matches(part).count(), 1, "{part}: {prompt}");
+        }
+        assert!(!prompt.contains("result tool"), "{prompt}");
+    }
+}
+
+/// Task 3, blocked since it holds a commit of task 2, the parent it stacks on, that is not on origin.
+fn stacked_on_unpushed(name: &str) -> Setup {
+    let workflow = CLOUD.replace("\"implementer\"", "\"cloud\"");
+    let mut setup = batched_with(name, &workflow);
+    let settings = setup.dir.join("factory/factory.toml");
+    let text = fs::read_to_string(&settings).unwrap();
+    fs::write(settings, format!("{text}\n{CLOUD_ON}")).unwrap();
+    let agent = setup.dir.join("factory/agents/cloud");
+    fs::create_dir_all(&agent).unwrap();
+    fs::write(agent.join("agent.md"), CLOUD_AGENT).unwrap();
+    let mut entries = [entry("e1", "ENG-40", &[]), entry("e2", "ENG-41", &["e1"])];
+    entries[1]["after"][0]["moment"] = json!("waiting");
+    setup.calls(&[planned(json!({ "title": "t", "entries": entries }))]);
+    setup.cloud_pushes("Add the widget\n");
+    let parent = setup.dir.join("home/worktrees/owner/repo/2");
+    let hooked = setup.dir.join("hooked");
+    // A commit the parent makes right after `open-pr` pushed its branch.
+    setup.origin_hook(
+        "post-receive",
+        &format!(
+            "git cat-file -e priory/2:cloud.txt 2> /dev/null || exit 0\n\
+             [ -e '{hooked}' ] && exit 0\ntouch '{hooked}'\n\
+             unset $(git rev-parse --local-env-vars)\ncd '{parent}'\n\
+             {COMMITS} unpushed --allow-empty\n",
+            hooked = hooked.display(),
+            parent = parent.display(),
+        ),
+    );
+    batch_add(&setup, &["ENG-40", "ENG-41"]);
+    setup.start();
+    let go = setup.until("asks", |rows| rows.len() == 1);
+    person(&setup, "answer", &[&go[0][0], "go", "--revision", "1"]);
+    let asks = setup.until("asks", |rows| rows.iter().any(|row| row[1] == "2"));
+
+    person(&setup, "answer", &[&asks[0][0], "open", "--revision", "1"]);
+
+    blocked_on_parent(&setup);
+    setup
+}
+
+fn blocked_on_parent(setup: &Setup) {
+    let tasks = setup.until("tasks", |rows| {
+        rows.iter().any(|row| row[0] == "3" && row[4] == "blocked")
+    });
+    let child = tasks.iter().find(|row| row[0] == "3").unwrap();
+    assert!(
+        child[7].contains("holds commits of priory/2 that are not on origin"),
+        "{child:?}"
+    );
+    assert_eq!(setup.cloud_prompts().len(), 1);
+    assert!(!setup.on_origin("priory/3"));
+}
+
+/// Publishes the close of task 2's pull request, then resumes task 3.
+fn resume_after_close(setup: &Setup, merged: bool) {
+    let kind = "github.pull_request.closed";
+    setup.publish(&on_pull_2(
+        kind,
+        json!({ "merged": merged, "github_id": 400 }),
+    ));
+    setup.until("inbox", |rows| {
+        rows.iter().any(|row| row[1] == kind && row[4] != "-")
+    });
+    person(setup, "resume", &["3"]);
+}
+
+/// Pushes the commit task 3 started from to its parent's branch, and resumes task 3.
+fn starts_once_pushed(setup: &Setup) {
+    let child = setup.dir.join("home/worktrees/owner/repo/3");
+    setup.git(
+        &child,
+        &["push", "-q", "origin", "HEAD:refs/heads/priory/2"],
+    );
+    person(setup, "resume", &["3"]);
+    setup.until("asks", |rows| rows.iter().any(|row| row[1] == "3"));
+    assert_eq!(setup.cloud_prompts().len(), 2);
+}
+
+#[test]
+fn a_stacked_task_never_pushes_its_parents_unpushed_commits() {
+    starts_once_pushed(&stacked_on_unpushed("cloud-stacked"));
+}
+
+#[test]
+fn a_stacked_task_never_pushes_a_closed_parents_unpushed_commits() {
+    let setup = stacked_on_unpushed("cloud-stacked-closed");
+    // The close wakes the parent, whose own cloud step would push the commit.
+    setup.origin_hook("pre-receive", "! grep -q refs/heads/priory/2\n");
+
+    resume_after_close(&setup, false);
+
+    blocked_on_parent(&setup);
+    setup.origin_hook("pre-receive", "exit 0\n");
+    starts_once_pushed(&setup);
+}
+
+#[test]
+fn a_stacked_task_never_pushes_a_merged_parents_unpushed_commits() {
+    let setup = stacked_on_unpushed("cloud-stacked-merged");
+
+    resume_after_close(&setup, true);
+
+    blocked_on_parent(&setup);
+    starts_once_pushed(&setup);
+}
+
+#[test]
+fn a_stacked_task_never_pushes_unpushed_commits_of_a_merged_parent_whose_branch_is_gone() {
+    let setup = stacked_on_unpushed("cloud-stacked-gone");
+    let clone = setup.dir.join("home/repos/owner/repo");
+    let parent = setup.dir.join("home/worktrees/owner/repo/2");
+    let parent = parent.to_str().unwrap();
+    setup.git(&clone, &["worktree", "remove", "--force", parent]);
+    setup.git(&clone, &["branch", "-q", "-D", "priory/2"]);
+
+    resume_after_close(&setup, true);
+
+    blocked_on_parent(&setup);
+    starts_once_pushed(&setup);
+}
+
+#[test]
+fn a_persons_own_class_is_kept_when_other_feedback_of_a_cloud_run_has_none() {
+    let mut setup = cloud("cloud-own-class", &cloud_then_fix());
+    setup.request_with_issue();
+    setup.start();
+    setup.cloud_started();
+    let mut own = issue_commented(802);
+    own.data["url"] = json!("mine");
+    own.data["own"] = json!(true);
+    own.data["agent"] = json!(false);
+    setup.publish(&issue_commented(801));
+    setup.publish(&own);
+    setup.until("inbox", |rows| {
+        rows.iter().filter(|row| row[4] == "kept").count() == 2
+    });
+    setup.crash();
+    setup.cloud_push(0);
+    setup.cloud_pushes("Fix the widget\n");
+
+    setup.start();
+
+    setup.until("asks", |rows| rows.len() == 1);
+    let triage = &task_json(&setup, "1")["triage"];
+    assert_eq!(triage.as_array().unwrap().len(), 1, "{triage}");
+    assert_eq!(triage[0]["item"], "mine");
+    assert_eq!(triage[0]["class"], "persons-call");
+}
+
+#[test]
+fn a_resume_after_an_uncertain_cloud_start_reads_the_feedback_again() {
+    let mut setup = cloud("cloud-uncertain-feedback", &cloud_then_fix());
+    setup.request_with_issue();
+    setup.start();
+    setup.cloud_started();
+    setup.publish(&issue_commented(801));
+    setup.until("inbox", |rows| {
+        rows.iter().filter(|row| row[4] == "kept").count() == 1
+    });
+    setup.crash();
+    setup.cloud_push(0);
+    setup.hold("cloud-hang");
+    setup.start();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while setup.cloud_prompts().len() < 2 {
+        assert!(Instant::now() < deadline, "the fix step never started");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    setup.crash();
+    setup.start();
+    setup.blocked();
+    setup.release("cloud-hang");
+    setup.cloud_pushes("Fix the widget\n");
+
+    person(&setup, "resume", &["1"]);
+
+    setup.until("asks", |rows| rows.len() == 1);
+    let prompts = setup.cloud_prompts();
+    assert_eq!(prompts.len(), 3, "{prompts:?}");
+    assert_eq!(prompts[2].matches("Also the empty case.").count(), 1);
+}
+
+#[test]
+fn bench_replay_of_a_cloud_step_starts_no_session() {
+    let (setup, case, _) = replayable("replay-cloud", 1);
+    let cloud = REPLAYED.replace("passed = \"approve\"", "pushed = \"approve\"");
+    fs::write(setup.dir.join("factory/workflows/implement.toml"), cloud).unwrap();
+    fs::write(
+        setup.dir.join("factory/agents/implementer/agent.md"),
+        CLOUD_AGENT,
+    )
+    .unwrap();
+
+    let output = setup.replay(&case, &["--budget", "1"]);
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains(
+            "ending: agent error: a replay starts no cloud session, and step implement needs one"
+        ),
+        "{output:?}"
+    );
+    assert!(setup.cloud_prompts().is_empty(), "{stdout}");
+    assert!(!setup.on_origin("priory/1"));
+}
+
+#[test]
+fn a_cancel_during_a_cloud_start_names_the_session_it_may_leave() {
+    let mut setup = cloud("cloud-cancel-hang", CLOUD);
+    setup.hold("cloud-hang");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.written("fake/cloud-seen.log");
+
+    let said = person(&setup, "cancel", &["1"]);
+
+    assert!(
+        said.contains("its cloud session may still start: look for it at https://claude.ai/code"),
+        "{said}"
+    );
+    setup.logged("may have started a cloud session");
+    let [state, reason] = held_as(&setup, "1");
+    assert_eq!(state, "dropped");
+    assert!(
+        reason.contains("may have started a cloud session"),
+        "{reason}"
+    );
+    assert!(!reason.contains("may still start"), "{reason}");
+}
+
+#[test]
+fn a_cancel_during_the_push_of_a_cloud_start_starts_no_session() {
+    let mut setup = cloud("cloud-cancel-push", CLOUD);
+    let pushing = setup.dir.join("pushing");
+    let go = setup.dir.join("go");
+    setup.origin_hook(
+        "pre-receive",
+        &format!(
+            "echo x > '{}'\nuntil [ -e '{}' ]; do sleep 0.1; done\n",
+            pushing.display(),
+            go.display()
+        ),
+    );
+    setup.publish(&requested(42));
+    setup.start();
+    setup.written("pushing");
+
+    person(&setup, "cancel", &["1"]);
+    fs::write(&go, "").unwrap();
+
+    setup.logged("ended before its session started");
+    assert_eq!(setup.cloud_prompts(), [""; 0]);
+    let [state, reason] = held_as(&setup, "1");
+    assert_eq!(state, "dropped");
+    // The look at origin that follows can time out under load, which changes the reason's tail.
+    assert!(
+        reason.starts_with("cancelled from the desk; no cloud session started"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn a_cancel_during_the_private_terms_screen_of_a_cloud_start_pushes_nothing() {
+    let mut setup = cloud("cloud-cancel-screen", CLOUD);
+    setup.settings(&format!(
+        "[private]\nrepos = [\"owner/repo\"]\nterms = [{{ label = \"host\", text = [\"vault9\"] }}]\n{CLOUD_ON}"
+    ));
+    setup.hold("git-hang-log");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.written("fake/git-log-held");
+
+    person(&setup, "cancel", &["1"]);
+    setup.release("git-hang-log");
+
+    setup.logged("ended before its session started");
+    let bare = setup.dir.join("origin/owner/repo.git");
+    let pushed = git(&bare)
+        .args(["branch", "--list", "priory/1"])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&pushed.stdout), "");
+    assert_eq!(setup.cloud_prompts(), [""; 0]);
+    assert_eq!(
+        held_as(&setup, "1")[1],
+        "cancelled from the desk; no cloud session started"
+    );
+}
+
+#[test]
+fn a_repository_without_cloud_keeps_a_persons_prune_setting() {
+    let mut setup = cloud("cloud-prune", CLOUD);
+    setup.settings("");
+    setup.calls(&[result("passed")]);
+    setup.hold("git-hang-config");
+    setup.local_task(43);
+
+    setup.start();
+
+    setup.until("tasks", |rows| with(rows, 4, "done") == 1);
+    setup.release("git-hang-config");
+    assert_eq!(setup.prune(), "");
+}
+
+#[test]
+fn a_cloud_repository_keeps_its_merged_branches() {
+    let mut setup = cloud("cloud-no-prune", CLOUD);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.cloud_started();
+    assert_eq!(setup.prune(), "false\n");
+}
+
+impl Setup {
+    /// What Priory's clone sets `remote.origin.prune` to.
+    fn prune(&self) -> String {
+        let output = git(&self.dir.join("home/repos/owner/repo"))
+            .args(["config", "--local", "--get", "remote.origin.prune"])
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    }
+}
+
+#[test]
+fn a_cloud_step_after_a_duplicate_gets_no_pair_instruction_and_its_ask_shows_it() {
+    let mut setup = cloud("cloud-pair-prompt", &cloud_then_fix());
+    setup.publish(&linear_requested("ENG-9", "first"));
+    setup.start();
+    setup.cloud_started();
+    setup.publish(&linear_requested("ENG-7", "second"));
+    setup.until("runs", |rows| {
+        rows.iter().any(|row| row[4] == "session_01Fake2")
+    });
+    setup.publish(&moved_to("Duplicate", "canceled"));
+    setup.until("inbox", |rows| {
+        rows.iter()
+            .any(|row| row[1] == "linear.issue.state_changed")
+    });
+    setup.crash();
+    setup.cloud_push(0);
+    setup.cloud_pushes("Fix the widget\n");
+
+    setup.start();
+
+    setup.within(120, "asks", |rows| rows.len() == 1);
+    let prompt = &setup.cloud_prompts()[2];
+    assert!(prompt.contains("Fix the review."), "{prompt}");
+    for tool in ["hand_over", "message tool", "ask tool"] {
+        assert!(!prompt.contains(tool), "{prompt}");
+    }
+    let task = task_json(&setup, "1");
+    let text = task["asks"][0]["text"].as_str().unwrap_or_default();
+    assert!(text.contains("Agree with task 2 which of you"), "{task}");
+}
+
+#[test]
+fn a_pair_text_an_ask_showed_is_not_on_the_next_cloud_ask() {
+    let again = CLOUD
+        .replace("\"open\", \"stop\"]", "\"open\", \"again\", \"stop\"]")
+        .replace(
+            "next = { open = \"open-pr\",",
+            "next = { again = \"implement\", open = \"open-pr\",",
+        );
+    let mut setup = cloud("cloud-pair-once", &again);
+    setup.publish(&linear_requested("ENG-9", "first"));
+    setup.start();
+    setup.cloud_started();
+    setup.publish(&linear_requested("ENG-7", "second"));
+    setup.until("runs", |rows| {
+        rows.iter().any(|row| row[4] == "session_01Fake2")
+    });
+    setup.publish(&moved_to("Duplicate", "canceled"));
+    setup.until("inbox", |rows| {
+        rows.iter()
+            .any(|row| row[1] == "linear.issue.state_changed")
+    });
+    setup.crash();
+    setup.cloud_push(0);
+    setup.cloud_pushes("Fix the widget\n");
+    setup.start();
+    setup.within(120, "asks", |rows| rows.len() == 1);
+    let asked = |setup: &Setup| {
+        let task = task_json(setup, "1");
+        let asks = task["asks"].as_array().unwrap();
+        let open = asks.iter().find(|ask| ask["answer"].is_null());
+        open.unwrap().clone()
+    };
+    let first = asked(&setup);
+    let text = first["text"].as_str().unwrap_or_default();
+    assert!(text.contains("Agree with task 2 which of you"), "{first}");
+
+    let (id, revision) = (first["id"].to_string(), first["revision"].to_string());
+    person(&setup, "answer", &[&id, "again", "--revision", &revision]);
+
+    setup.within(120, "asks", |rows| rows.len() == 1 && rows[0][0] != id);
+    let second = asked(&setup);
+    let text = second["text"].as_str().unwrap_or_default();
+    assert!(!text.contains("Agree with task 2"), "{second}");
+}
+
+#[test]
+fn a_push_waits_while_the_task_branch_has_a_commit_the_session_lacks() {
+    let mut setup = cloud("cloud-moved", CLOUD);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    setup.crash();
+    let mine = setup.commit(1, "mine.txt");
+    setup.cloud_push(0);
+
+    setup.start();
+
+    setup.logged(&format!("priory/1 moved to {mine}"));
+    let worktree = setup.dir.join("home/worktrees/owner/repo/1");
+    let head = git(&worktree).args(["rev-parse", "HEAD"]).output().unwrap();
+    assert_eq!(String::from_utf8(head.stdout).unwrap().trim(), mine);
+    assert!(!worktree.join("cloud.txt").exists());
+    assert_eq!(setup.rows("runs")[0][7], "-");
+}
+
+#[test]
+fn a_missed_deadline_names_the_upload_its_session_started_from() {
+    let mut setup = cloud(
+        "cloud-upload",
+        &CLOUD.replace(
+            "effect = \"reversible\"",
+            "effect = \"reversible\"\ntimeout = \"2s\"",
+        ),
+    );
+    fs::write(
+        setup.dir.join("fake/cloud-note"),
+        "Uploaded this repository\n",
+    )
+    .unwrap();
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.logged("started from an uploaded copy of the task's branch: Uploaded this repository");
+    setup.until("runs", |rows| rows.first().is_some_and(|row| row[7] != "-"));
+    let task = task_json(&setup, "1");
+    let summary = task["results"][0]["summary"].as_str().unwrap();
+    assert!(
+        summary.contains("It started from an upload, so the Claude GitHub App may not be on the repository: Uploaded this repository."),
+        "{summary}"
+    );
+}
+
+#[test]
+fn a_cloud_run_that_serves_a_jailed_task_is_refused_at_its_start() {
+    let mut setup = cloud("cloud-jailed-start", CLOUD);
+    setup.settings(&format!(
+        "[sandboxes.jail]\nkind = \"bwrap\"\nenv = [\"FAKE_DIR\"]\n{CLOUD_ON}"
+    ));
+    let jailed = WORKFLOW.replace("\"implementer\"", "\"reviewer\"");
+    fs::write(
+        setup.dir.join("factory/workflows/jailed.toml"),
+        format!("sandbox = \"jail\"\n{jailed}"),
+    )
+    .unwrap();
+    setup.calls(&[result("passed")]);
+    let mut first = requested(43);
+    first.data["workflow"] = json!("jailed");
+    setup.publish(&first);
+    setup.publish(&requested(42));
+    let factory = setup.dir.join("factory");
+    let routed = setup.priory(&["daemon", factory.to_str().unwrap(), "--once"]);
+    assert!(routed.status.success(), "{routed:?}");
+    // `priory check` refuses every factory in which a cloud agent could serve a jailed task.
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute_batch(
+        "PRAGMA foreign_keys = OFF;
+         INSERT INTO consults (task, run, generation, step, agent, investigator, question, asked,
+           deadline, cap, investigation, outcome)
+         VALUES (1, 1, 1, 's', 'a', 'i', 'q', '', '', 0, 2, 'withdrawn');",
+    )
+    .unwrap();
+    drop(db);
+
+    setup.start();
+
+    let tasks = setup.until("tasks", |rows| {
+        rows.iter().any(|row| row[0] == "2" && row[4] == "blocked")
+    });
+    let served = tasks.iter().find(|row| row[0] == "2").unwrap();
+    assert!(
+        served[7].contains("workflow jailed needs sandbox jail, and a cloud run cannot be jailed"),
+        "{served:?}"
+    );
+    assert_eq!(setup.cloud_prompts().len(), 0);
+}
+
+/// The `factory.toml` lines that let a task's repository start cloud sessions.
+const CLOUD_ON: &str = "[repos.\"owner/repo\"]\ncloud = true\n";
+
+#[test]
+fn a_cloud_push_reaches_its_ask_without_the_pre_review_and_the_ask_says_so() {
+    let mut setup = cloud("cloud-pre-review", CLOUD);
+    pre_review(&setup, LESSON_TESTS, &["fail\nIt adds no test."]);
+    let judged = judge_prompts(&setup).len();
+    setup.settings(&format!("pre_review = \"asked\"\n{CLOUD_ON}"));
+    setup.cloud_pushes("Add the widget\n");
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.until("asks", |rows| rows.len() == 1);
+    let task = task_json(&setup, "1");
+    assert_eq!(task["results"][0]["outcome"], "pushed", "{task}");
+    assert!(
+        task["asks"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("no pre-review or gate read this push: asked"),
+        "{task}"
+    );
+    assert_eq!(judge_prompts(&setup).len(), judged);
+    assert_eq!(setup.cloud_prompts().len(), 1);
+}
+
+fn with_timeout(timeout: &str) -> String {
+    let effect = "effect = \"reversible\"";
+    CLOUD.replace(effect, &format!("{effect}\ntimeout = \"{timeout}\""))
+}
+
+#[test]
+fn a_network_error_past_the_deadline_never_loses_a_push() {
+    let mut setup = cloud("cloud-late-error", &with_timeout("20s"));
+    setup.cloud_pushes("Add the widget\n");
+    setup.hold("git-no-commit");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    std::thread::sleep(Duration::from_secs(24));
+    let runs = setup.rows("runs");
+    assert_eq!(runs[0][7], "-", "{runs:?}");
+
+    setup.release("git-no-commit");
+
+    setup.until("asks", |rows| rows.len() == 1);
+    assert_eq!(task_json(&setup, "1")["results"][0]["outcome"], "pushed");
+}
+
+#[test]
+fn a_network_error_that_outlasts_the_grace_ends_the_run_with_its_reason() {
+    let mut setup = cloud("cloud-grace", &with_timeout("2s"));
+    setup.cloud_pushes("Add the widget\n");
+    setup.hold("git-no-commit");
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.until("runs", |rows| rows.first().is_some_and(|row| row[7] != "-"));
+    let task = task_json(&setup, "1");
+    assert_eq!(task["results"][0]["outcome"], "failed", "{task}");
+    let summary = task["results"][0]["summary"].as_str().unwrap();
+    assert!(summary.contains("the connection dropped"), "{summary}");
+}
+
+#[test]
+fn a_push_that_moves_between_two_polls_is_taken_where_it_settles() {
+    let mut setup = cloud("cloud-settles", CLOUD);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    setup.crash();
+    setup.cloud_push(0);
+    setup.start();
+    std::thread::sleep(Duration::from_secs(4));
+    let runs = setup.rows("runs");
+    assert_eq!(runs[0][7], "-", "{runs:?}");
+    let work = setup.dir.join("session-0");
+    let branch = pushed_branch(&setup.cloud_prompts()[0]);
+    for args in [
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "--amend",
+            "-m",
+            "Add the whole widget",
+        ][..],
+        &[
+            "push",
+            "-qf",
+            "origin",
+            &format!("HEAD:refs/heads/{branch}"),
+        ],
+    ] {
+        assert!(git(&work).args(args).status().unwrap().success());
+    }
+
+    setup.until("asks", |rows| rows.len() == 1);
+
+    let task = task_json(&setup, "1");
+    assert_eq!(
+        task["results"][0]["summary"], "Add the whole widget",
+        "{task}"
+    );
+}
+
+#[test]
+fn a_cloud_start_that_keeps_failing_waits_before_the_next() {
+    let retry = CLOUD.replace(
+        "failed = \"stop\" }\n\n[[steps]]\nid = \"approve-pr\"",
+        "failed = \"implement\" }\n\n[[steps]]\nid = \"approve-pr\"",
+    );
+    let mut setup = cloud("cloud-backoff", &retry);
+    setup.hold("cloud-fail");
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let tasks = setup.until("tasks", |rows| {
+        rows.first()
+            .is_some_and(|row| row[7].contains("waits to start a cloud session again"))
+    });
+    std::thread::sleep(Duration::from_secs(5));
+    assert_eq!(setup.cloud_prompts().len(), 1, "{tasks:?}");
+}
+
+#[test]
+fn a_task_at_its_session_limit_blocks_before_another_session() {
+    let mut setup = cloud("cloud-sessions", &cloud_then_fix());
+    setup.settings(&format!("[cloud]\nsessions = 1\n{CLOUD_ON}"));
+    setup.cloud_pushes("Add the widget\n");
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let reason = setup.blocked();
+    assert!(
+        reason.contains("1 of at most 1 cloud sessions") && reason.contains("[cloud] sessions"),
+        "{reason}"
+    );
+    assert_eq!(setup.cloud_prompts().len(), 1);
+}
+
+#[test]
+fn a_cancelled_tasks_reason_links_the_cloud_session_it_leaves() {
+    let mut setup = cloud("cloud-cancel-live", CLOUD);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+
+    person(&setup, "cancel", &["1"]);
+
+    let [state, reason] = held_as(&setup, "1");
+    assert_eq!(state, "dropped");
+    assert!(
+        reason.contains("its cloud session still runs: https://claude.ai/code/session_01Fake1"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn a_repository_that_did_not_opt_in_starts_no_cloud_session_and_pushes_nothing() {
+    let mut setup = cloud("cloud-opt-in", CLOUD);
+    setup.settings("");
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let reason = setup.blocked();
+    assert!(
+        reason.contains("[repos.\"owner/repo\"] cloud = true"),
+        "{reason}"
+    );
+    assert!(setup.cloud_prompts().is_empty());
+    assert!(!setup.on_origin("priory/1"));
+}
+
+#[test]
+fn a_hold_never_stops_a_live_cloud_run() {
+    let mut setup = cloud("cloud-hold", CLOUD);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+
+    let now = setup.priory(&["hold", "1", "--reason", "wait", "--now"]);
+    let after = setup.priory(&["hold", "1", "--reason", "wait"]);
+
+    assert!(!now.status.success(), "{now:?}");
+    let said = String::from_utf8_lossy(&now.stderr);
+    assert!(
+        said.contains("task 1 runs in a cloud session, which Priory cannot stop"),
+        "{said}"
+    );
+    assert!(after.status.success(), "{after:?}");
+    std::thread::sleep(Duration::from_secs(3));
+    let runs = setup.rows("runs");
+    assert_eq!(runs[0][7], "-", "{runs:?}");
+}
+
+/// Waits until file `name` of the fake's folder has `lines` lines.
+fn faked_lines(setup: &Setup, name: &str, lines: usize) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while fs::read_to_string(setup.dir.join("fake").join(name))
+        .unwrap_or_default()
+        .lines()
+        .count()
+        < lines
+    {
+        assert!(Instant::now() < deadline, "{name} has under {lines} lines");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn news_during_a_cloud_run_reaches_its_ask_and_keeps_the_push() {
+    let mut setup = cloud("cloud-news", CLOUD);
+    setup.publish(&linear_requested("ENG-7", "source"));
+    setup.start();
+    setup.cloud_started();
+    setup.publish(&moved_to("Canceled", "canceled"));
+    setup.until("inbox", |rows| rows.len() == 2 && rows[1][4] == "kept");
+    setup.crash();
+    setup.cloud_push(0);
+
+    setup.start();
+
+    setup.until("asks", |rows| rows.len() == 1);
+    let task = task_json(&setup, "1");
+    assert_eq!(task["results"][0]["outcome"], "pushed", "{task}");
+    let text = task["asks"][0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("ENG-7") && text.contains("Canceled"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_duplicate_during_a_cloud_run_shows_its_ask_the_task_to_agree_with() {
+    let mut setup = cloud("cloud-duplicate", CLOUD);
+    setup.publish(&linear_requested("ENG-9", "first"));
+    setup.start();
+    setup.cloud_started();
+    setup.publish(&linear_requested("ENG-7", "second"));
+    setup.until("runs", |rows| {
+        rows.iter().any(|row| row[4] == "session_01Fake2")
+    });
+    setup.publish(&moved_to("Duplicate", "canceled"));
+    setup.until("inbox", |rows| {
+        rows.iter()
+            .any(|row| row[1] == "linear.issue.state_changed")
+    });
+    setup.crash();
+    setup.cloud_push(0);
+
+    setup.start();
+
+    setup.until("asks", |rows| rows.len() == 1);
+    let task = task_json(&setup, "1");
+    assert_eq!(task["results"][0]["outcome"], "pushed", "{task}");
+    let text = task["asks"][0]["text"].as_str().unwrap_or_default();
+    assert!(
+        text.contains("Task 2 (linear:ENG-7) works on ENG-7, now a duplicate of ENG-9"),
+        "{task}"
+    );
+}
+
+#[test]
+fn taking_a_cloud_push_hangs_off_the_tick() {
+    let mut setup = cloud("cloud-take", CLOUD);
+    setup.calls(&[result("passed"), result("passed")]);
+    setup.publish(&requested(42));
+    setup.local_task(43);
+    setup.start();
+    setup.until("tasks", |rows| with(rows, 4, "done") == 1);
+    setup.cloud_started();
+    setup.crash();
+    setup.cloud_push(0);
+    setup.hold("git-hang-merge");
+    setup.start();
+    setup.written("fake/git-merging");
+
+    setup.local_task(44);
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while with(&setup.rows("tasks"), 4, "done") < 2 {
+        assert!(Instant::now() < deadline, "the local task waits for git");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn a_push_of_a_cancelled_cloud_run_moves_nothing() {
+    let mut setup = cloud("cloud-cancel-take", CLOUD);
+    let worktree = setup.dir.join("home/worktrees/owner/repo/1");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    setup.crash();
+    setup.cloud_push(0);
+    setup.start();
+    faked_lines(&setup, "git-shas", 1);
+    // The second poll checks the worktree before it takes the push.
+    setup.hold("git-hang-status");
+    setup.written("fake/git-status-held");
+
+    let cancelled = setup.priory(&["cancel", "1"]);
+    assert!(cancelled.status.success(), "{cancelled:?}");
+    setup.until("tasks", |rows| rows[0][4] == "dropped");
+    std::thread::sleep(Duration::from_secs(2));
+    setup.release("git-hang-status");
+
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(!worktree.join("cloud.txt").exists());
+}
+
+#[test]
+fn a_slow_worktree_check_delays_a_cloud_start_and_blocks_nothing() {
+    let mut setup = cloud("cloud-slow", CLOUD);
+    setup.settings(&format!("command_timeout = \"8s\"\n{CLOUD_ON}"));
+    setup.hold("git-hang-status");
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let tasks = setup.until("tasks", |rows| {
+        with(
+            rows,
+            7,
+            "waits to check its worktree again: git was too slow 1 of 5 times",
+        ) == 1
+    });
+    assert_ne!(tasks[0][4], "blocked");
+    setup.release("git-hang-status");
+    setup.settings(CLOUD_ON);
+    // The wait is a minute, and a restart forgets it.
+    setup.crash();
+    setup.start();
+    setup.cloud_started();
+}
+
+#[test]
+fn a_cloud_start_pushes_its_branch_and_no_tag() {
+    let mut setup = cloud("cloud-tags", CLOUD);
+    let worktree = setup.dir.join("home/worktrees/owner/repo/1");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    setup.crash();
+    setup.cloud_push(0);
+    setup.start();
+    setup.until("asks", |rows| rows.len() == 1);
+    let bare = setup.dir.join("origin/owner/repo.git");
+    for args in [
+        &["config", "push.followTags", "true"][..],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "tag",
+            "-am",
+            "Mine",
+            "mine",
+        ],
+    ] {
+        assert!(git(&worktree).args(args).status().unwrap().success());
+    }
+
+    let cancelled = setup.priory(&["cancel", "1"]);
+    assert!(cancelled.status.success(), "{cancelled:?}");
+    let revived = setup.priory(&["revive", "1", "--step", "implement"]);
+    assert!(revived.status.success(), "{revived:?}");
+    setup.until("runs", |rows| {
+        rows.iter().any(|row| row[4] == "session_01Fake2")
+    });
+
+    assert_eq!(
+        runtime_rev(&bare, "priory/1"),
+        runtime_rev(&worktree, "HEAD")
+    );
+    let tags = git(&bare).args(["tag", "--list"]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&tags.stdout), "");
+}
+
+#[test]
+fn private_terms_stop_the_push_before_a_cloud_start() {
+    let mut setup = cloud("cloud-private", CLOUD);
+    setup.settings(&format!(
+        "[private]\nrepos = [\"Owner/repo\"]\nterms = [{{ label = \"host\", text = [\"vault9\"] }}]\n{CLOUD_ON}"
+    ));
+    let worktree = setup.dir.join("home/worktrees/owner/repo/1");
+    setup.publish(&requested(42));
+    setup.hold("cloud-fail");
+    setup.start();
+    setup.until("runs", |rows| rows.first().is_some_and(|row| row[7] != "-"));
+    fs::write(worktree.join("note.txt"), "on vault9\n").unwrap();
+    for args in [
+        &["add", "note.txt"][..],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            "Note",
+        ],
+    ] {
+        assert!(git(&worktree).args(args).status().unwrap().success());
+    }
+    setup.release("cloud-fail");
+    // The failed start holds the next one back for a minute.
+    setup.crash();
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute(
+        "UPDATE runs SET ended = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour')",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    setup.start();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !setup
+        .priory(&["revive", "1", "--step", "implement"])
+        .status
+        .success()
+    {
+        assert!(Instant::now() < deadline, "the daemon never listened");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    let tasks = setup.until("tasks", |rows| rows[0][4] == "blocked");
+
+    let reason = &tasks[0][7];
+    assert!(reason.contains("rule host"), "{reason}");
+    assert!(!reason.contains("vault9"), "{reason}");
+    assert_eq!(setup.cloud_prompts().len(), 1);
+    let held = runtime_rev(&setup.dir.join("origin/owner/repo.git"), "priory/1");
+    let mine = runtime_rev(&worktree, "HEAD");
+    assert_ne!(held, mine);
+}
+
+/// The commit `name` is at in `dir`.
+fn runtime_rev(dir: &Path, name: &str) -> String {
+    let output = git(dir).args(["rev-parse", name]).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+#[test]
+fn a_cloud_run_that_never_sends_session_start_starts_no_new_session() {
+    let mut setup = cloud("cloud-silent", CLOUD);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    setup.crash();
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute(
+        "UPDATE runs SET started = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour')",
+        [],
+    )
+    .unwrap();
+    drop(db);
+
+    setup.start();
+
+    std::thread::sleep(Duration::from_secs(3));
+    let runs = setup.rows("runs");
+    assert_eq!((runs.len(), runs[0][7].as_str()), (1, "-"), "{runs:?}");
+    assert_eq!(setup.cloud_prompts().len(), 1);
+}
+
+#[test]
+fn a_live_cloud_run_counts_toward_its_lanes_window_cap() {
+    let mut setup = windowed("cloud-window", "");
+    fs::write(setup.dir.join("factory/workflows/implement.toml"), CLOUD).unwrap();
+    fs::write(
+        setup.dir.join("factory/agents/implementer/agent.md"),
+        CLOUD_AGENT,
+    )
+    .unwrap();
+    setup.settings(CLOUD_ON);
+    setup.publish(&requested_lane(42, "a/x"));
+    setup.publish(&requested_lane(43, "a/x"));
+
+    start_at(&mut setup, MONDAY_10);
+
+    setup.until("tasks", |rows| {
+        rows.iter()
+            .any(|row| row[7] == "waits for its lane: 1 of 1 running")
+    });
+    setup.cloud_started();
+    assert_eq!(setup.cloud_prompts().len(), 1);
+}
+
 /// A runner file whose filter keeps tasks labelled `project=oss` off it on weekdays, 08:00 to 18:00 UTC.
 const OSS_OFF_BY_DAY: &str = r#"platform = { os = "linux" }
 
@@ -40029,4 +42372,646 @@ fn a_runner_that_takes_only_labelled_tasks_starts_its_sweeper() {
             .any(|row| row[1] == "priory:sweep" && row[4] == "running")
     });
     setup.crash();
+}
+
+/// A cloud step that may also end `nothing`, which only a `result` through the gateway reaches.
+const GATEWAY: &str = "[cloud]\ngateway = true\ngateway_url = \"https://diocese.example/mcp\"\n";
+
+/// A setup whose cloud runs get a run grant at the diocese's gateway.
+fn gateway_cloud(name: &str) -> Setup {
+    let workflow = CLOUD.replace(
+        "next = { pushed = \"approve-pr\", failed = \"stop\" }",
+        "next = { pushed = \"approve-pr\", nothing = \"stop\", failed = \"stop\" }",
+    );
+    let setup = cloud(name, &workflow);
+    setup.settings(&format!("{GATEWAY}{CLOUD_ON}"));
+    setup
+}
+
+/// A diocese gateway on this setup's log, which the test stops when it drops it.
+struct Gateway {
+    child: Child,
+    address: String,
+}
+
+impl Gateway {
+    fn start(setup: &Setup) -> Self {
+        let factory = setup.dir.join("factory");
+        let child = setup
+            .command(env!("CARGO_BIN_EXE_priory"))
+            .args([
+                "gateway",
+                factory.to_str().unwrap(),
+                "--listen",
+                "127.0.0.1:0",
+            ])
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        // The guard holds the child first, so a failed start still kills and reaps it.
+        let mut gateway = Gateway {
+            child,
+            address: String::new(),
+        };
+        let mut stderr = std::io::BufReader::new(gateway.child.stderr.take().unwrap());
+        loop {
+            let mut line = String::new();
+            use std::io::BufRead;
+            assert!(
+                stderr.read_line(&mut line).unwrap() > 0,
+                "the gateway exited"
+            );
+            if let Some(address) = line.trim().strip_prefix("priory: serving on http://") {
+                gateway.address = address.to_owned();
+                std::thread::spawn(move || std::io::copy(&mut stderr, &mut std::io::sink()));
+                return gateway;
+            }
+        }
+    }
+
+    /// Calls `tool` with `arguments` as a cloud session does, and returns the HTTP status and the
+    /// tool's result.
+    fn call(
+        &self,
+        token: &str,
+        tool: &str,
+        arguments: serde_json::Value,
+    ) -> (u16, serde_json::Value) {
+        use std::io::{Read, Write};
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": tool, "arguments": arguments } })
+        .to_string();
+        let mut stream = std::net::TcpStream::connect(&self.address).unwrap();
+        write!(
+            stream,
+            "POST /mcp HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            self.address,
+            body.len()
+        )
+        .unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        let status = response[9..12].parse().unwrap();
+        let body = response.split_once("\r\n\r\n").map_or("", |(_, body)| body);
+        let reply: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+        (status, reply["result"].clone())
+    }
+
+    /// Waits until the gateway read the grant of `token` from the log.
+    fn until_granted(&self, token: &str) {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while self.call(token, "whoami", json!({})).0 != 200 {
+            assert!(
+                Instant::now() < deadline,
+                "the gateway never read the grant"
+            );
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+}
+
+impl Drop for Gateway {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// The text of a tool's result.
+fn said(result: &serde_json::Value) -> &str {
+    result["content"][0]["text"].as_str().unwrap_or_default()
+}
+
+impl Setup {
+    /// The run grant's token each `claude --cloud` got as its MCP server's bearer token, in order.
+    fn cloud_tokens(&self) -> Vec<String> {
+        self.faked("cloud-mcp.log")
+            .split_terminator("---\n")
+            .map(|servers| {
+                let servers: serde_json::Value = serde_json::from_str(servers.trim()).unwrap();
+                let header = &servers["mcpServers"]["priory"]["headers"]["Authorization"];
+                header
+                    .as_str()
+                    .unwrap()
+                    .strip_prefix("Bearer ")
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect()
+    }
+
+    /// What each `claude -p MSG --cloud ID` sent: the session's id, then the message.
+    fn cloud_wakes(&self) -> Vec<String> {
+        self.faked("cloud-wake.log")
+            .split_terminator("---\n")
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The number of messages of `kind` on the log.
+    fn on_log(&self, kind: &str) -> usize {
+        self.bus()
+            .messages(&herdr_bus::MessageQuery {
+                output: Some(OUTPUT.into()),
+                limit: 10_000,
+                ..herdr_bus::MessageQuery::default()
+            })
+            .unwrap()
+            .iter()
+            .filter(|stored| stored.message.kind == kind)
+            .count()
+    }
+}
+
+fn an_ask() -> serde_json::Value {
+    json!({ "question": "Ship the widget?", "options": ["yes", "no"], "recommendation": "yes",
+        "tradeoff": "It adds a box." })
+}
+
+#[test]
+fn a_cloud_session_calls_ask_wait_and_result_through_the_gateway_and_each_applies_once() {
+    let mut setup = gateway_cloud("gateway-calls");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    let tokens = setup.cloud_tokens();
+    assert_eq!(tokens.len(), 1);
+    let token = &tokens[0];
+    let prompt = &setup.cloud_prompts()[0];
+    assert!(!prompt.contains(token.as_str()), "{prompt}");
+    assert!(
+        prompt.contains("call the `result` tool of the `priory` MCP server"),
+        "{prompt}"
+    );
+    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap();
+    assert!(!log.contains(token.as_str()));
+    let gateway = Gateway::start(&setup);
+    gateway.until_granted(token);
+
+    let (status, asked) = gateway.call(token, "ask", an_ask());
+
+    assert_eq!(status, 200);
+    assert_eq!(asked["isError"], false, "{asked}");
+    let asks = setup.rows("asks");
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    let answered = setup.priory(&["answer", "--revision", "1", &asks[0][0], "yes"]);
+    assert!(answered.status.success(), "{answered:?}");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while setup.cloud_wakes().is_empty() {
+        assert!(Instant::now() < deadline, "no wake");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let wake = &setup.cloud_wakes()[0];
+    assert!(wake.starts_with("session_01Fake1\n"), "{wake}");
+    assert!(wake.contains("yes"), "{wake}");
+
+    let (_, waited) = gateway.call(
+        token,
+        "wait",
+        json!({ "on": { "type": "time", "until": "1 second" } }),
+    );
+
+    assert_eq!(waited["isError"], false, "{waited}");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while setup.cloud_wakes().len() < 2 {
+        assert!(Instant::now() < deadline, "no wake for the wait");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    let (_, wrong) = gateway.call(
+        token,
+        "result",
+        json!({ "outcome": "passed", "summary": "Done" }),
+    );
+    assert_eq!(wrong["isError"], true, "{wrong}");
+    let (_, reported) = gateway.call(
+        token,
+        "result",
+        json!({ "outcome": "nothing", "summary": "Nothing to change" }),
+    );
+
+    assert_eq!(reported["isError"], false, "{reported}");
+    setup.until("runs", |rows| rows.first().is_some_and(|row| row[7] != "-"));
+    let task = task_json(&setup, "1");
+    let results = task["results"].as_array().unwrap();
+    assert_eq!(results.len(), 1, "{task}");
+    assert_eq!(results[0]["outcome"], "nothing", "{task}");
+    assert_eq!(setup.on_log("priory.run.called"), 4);
+    assert_eq!(setup.on_log("priory.run.replied"), 4);
+    // The ended run's grant is revoked, so the gateway refuses its token.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while gateway.call(token, "whoami", json!({})).0 != 401 {
+        assert!(
+            Instant::now() < deadline,
+            "the ended run's grant still works"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let (status, _) = gateway.call(token, "ask", an_ask());
+    assert_eq!(status, 401);
+    assert_eq!(setup.on_log("priory.run.called"), 4);
+}
+
+#[test]
+fn a_call_whose_runner_is_away_answers_runner_away_after_40s_and_its_retry_applies_once() {
+    let mut setup = gateway_cloud("gateway-away");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    let token = setup.cloud_tokens().remove(0);
+    let gateway = Gateway::start(&setup);
+    gateway.until_granted(&token);
+    setup.crash();
+    let began = Instant::now();
+
+    let (status, away) = gateway.call(&token, "ask", an_ask());
+
+    assert_eq!(status, 200);
+    assert!(
+        began.elapsed() >= Duration::from_secs(40),
+        "{:?}",
+        began.elapsed()
+    );
+    assert_eq!(away["isError"], true, "{away}");
+    assert!(said(&away).contains("is away"), "{away}");
+    setup.start();
+
+    let (_, asked) = gateway.call(&token, "ask", an_ask());
+
+    assert_eq!(asked["isError"], false, "{asked}");
+    assert_eq!(setup.rows("asks").len(), 1);
+    assert_eq!(setup.on_log("priory.run.called"), 1);
+}
+
+#[test]
+fn a_grant_made_by_hand_reaches_no_tool() {
+    let mut setup = gateway_cloud("gateway-refused");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    let token = setup.cloud_tokens().remove(0);
+    let factory = setup.dir.join("factory");
+    let made = setup.priory(&["gateway", "grant", factory.to_str().unwrap(), "--for", "1h"]);
+    let made: serde_json::Value = serde_json::from_slice(&made.stdout).unwrap();
+    let other = made["token"].as_str().unwrap();
+    let gateway = Gateway::start(&setup);
+    gateway.until_granted(&token);
+    gateway.until_granted(other);
+
+    let (_, refused) = gateway.call(other, "ask", an_ask());
+
+    assert_eq!(refused["isError"], true, "{refused}");
+    assert!(said(&refused).contains("names no cloud run"), "{refused}");
+    assert_eq!(setup.on_log("priory.run.called"), 0);
+    assert!(setup.rows("asks").is_empty());
+}
+
+/// Runs `commit` in a clone of the task's branch with the run grant's token, then pushes its
+/// branch where the session pushes, and checks that the push fails the step and revokes the grant.
+fn leaks(name: &str, commit: impl Fn(&Path, &str)) {
+    let mut setup = gateway_cloud(name);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    let token = setup.cloud_tokens().remove(0);
+    let branch = pushed_branch(&setup.cloud_prompts()[0]);
+    let work = setup.dir.join("session-leak");
+    let bare = setup.dir.join("origin/owner/repo.git");
+    let mut cloned = git(&setup.dir);
+    cloned
+        .args(["clone", "-q", "-b", "priory/1"])
+        .arg(&bare)
+        .arg(&work);
+    assert!(cloned.status().unwrap().success());
+    commit(&work, &token);
+    let push = ["push", "-q", "origin", &format!("HEAD:refs/heads/{branch}")];
+    assert!(git(&work).args(push).status().unwrap().success());
+
+    // A push is seen by the minute's poll and taken 15 seconds later.
+    setup.within(180, "runs", |rows| {
+        rows.first().is_some_and(|row| row[7] != "-")
+    });
+
+    let task = task_json(&setup, "1");
+    let result = &task["results"][0];
+    assert_eq!(result["outcome"], "failed", "{task}");
+    let summary = result["summary"].as_str().unwrap();
+    assert!(summary.contains("hold the run grant's token"), "{summary}");
+    assert!(!summary.contains(token.as_str()), "{summary}");
+    let worktree = setup.dir.join("home/worktrees/owner/repo/1");
+    assert!(!worktree.join("config.txt").exists());
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while setup.on_log("priory.run.revoked") == 0 {
+        assert!(Instant::now() < deadline, "no revocation");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Runs git in `work` as the test's committer, and checks that it succeeded.
+fn session_git(work: &Path, args: &[&str]) {
+    let mut command = git(work);
+    command
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .args(args);
+    assert!(command.status().unwrap().success(), "git {args:?}");
+}
+
+#[test]
+fn a_pushed_commit_that_holds_the_run_grants_token_fails_the_step_and_revokes_the_grant() {
+    leaks("gateway-leak", |work, token| {
+        fs::write(work.join("config.txt"), format!("token = {token}\n")).unwrap();
+        session_git(work, &["add", "config.txt"]);
+        session_git(work, &["commit", "-qm", "Add the config"]);
+    });
+}
+
+#[test]
+fn a_pushed_token_in_a_file_that_git_does_not_diff_still_fails_the_step() {
+    leaks("gateway-leak-nodiff", |work, token| {
+        fs::write(work.join(".gitattributes"), "* -diff\n").unwrap();
+        fs::write(work.join("config.txt"), format!("token = {token}\n")).unwrap();
+        session_git(work, &["add", ".gitattributes", "config.txt"]);
+        session_git(work, &["commit", "-qm", "Add the config"]);
+    });
+}
+
+#[test]
+fn a_pushed_token_that_only_a_merge_commit_adds_still_fails_the_step() {
+    leaks("gateway-leak-merge", |work, token| {
+        session_git(work, &["checkout", "-qb", "side"]);
+        fs::write(work.join("side.txt"), "side\n").unwrap();
+        session_git(work, &["add", "side.txt"]);
+        session_git(work, &["commit", "-qm", "Side"]);
+        session_git(work, &["checkout", "-q", "priory/1"]);
+        fs::write(work.join("main.txt"), "main\n").unwrap();
+        session_git(work, &["add", "main.txt"]);
+        session_git(work, &["commit", "-qm", "Main"]);
+        session_git(work, &["merge", "-q", "--no-ff", "--no-commit", "side"]);
+        fs::write(work.join("config.txt"), format!("token = {token}\n")).unwrap();
+        session_git(work, &["add", "config.txt"]);
+        session_git(work, &["commit", "-qm", "Merge side"]);
+    });
+}
+
+#[test]
+fn a_pushed_token_in_a_commits_author_still_fails_the_step() {
+    leaks("gateway-leak-author", |work, token| {
+        fs::write(work.join("plain.txt"), "plain\n").unwrap();
+        session_git(work, &["add", "plain.txt"]);
+        let author = format!("--author=t <{token}@example.com>");
+        session_git(work, &["commit", "-qm", "Add a file", &author]);
+    });
+}
+
+#[test]
+fn a_cloud_task_given_to_another_runner_gets_a_new_grant_and_the_old_one_is_refused() {
+    let mut a = runner("gateway-give", "a", None);
+    let mut b = runner("gateway-give", "b", Some(&a));
+    for setup in [&a, &b] {
+        fs::write(
+            setup.dir.join("factory/agents/implementer/agent.md"),
+            CLOUD_AGENT,
+        )
+        .unwrap();
+        fs::write(setup.dir.join("factory/workflows/implement.toml"), CLOUD).unwrap();
+        setup.settings(&format!("{GATEWAY}{CLOUD_ON}"));
+    }
+    a.publish(&requested(1));
+    a.start();
+    a.cloud_started();
+    let old = a.cloud_tokens().remove(0);
+    let gateway = Gateway::start(&a);
+    gateway.until_granted(&old);
+    b.start();
+    b.until("inbox", |rows| {
+        rows.iter().any(|row| {
+            row.contains(&"priory.runner.alive".to_owned()) && row.contains(&"b".to_owned())
+        })
+    });
+
+    let factory = b.dir.join("factory");
+    let given = b.priory(&[
+        "give",
+        factory.to_str().unwrap(),
+        "github:owner/repo#1",
+        "b",
+        "--force",
+    ]);
+
+    assert!(
+        given.status.success(),
+        "{}",
+        String::from_utf8_lossy(&given.stderr)
+    );
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while b.cloud_tokens().is_empty() {
+        assert!(Instant::now() < deadline, "b started no cloud run");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let new = b.cloud_tokens().remove(0);
+    assert_ne!(new, old);
+    gateway.until_granted(&new);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let (status, refused) = gateway.call(&old, "ask", an_ask());
+        if status == 401 || said(&refused).contains("moved to runner b") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{status} {refused}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let (_, asked) = gateway.call(&new, "ask", an_ask());
+    assert_eq!(asked["isError"], false, "{asked}");
+    assert!(
+        a.rows("asks").iter().all(|row| row[0].contains(':')),
+        "a applied no call"
+    );
+}
+
+impl Setup {
+    /// The data of each message of `kind` on the log, in order.
+    fn data_on_log(&self, kind: &str) -> Vec<serde_json::Value> {
+        self.bus()
+            .messages(&herdr_bus::MessageQuery {
+                output: Some(OUTPUT.into()),
+                limit: 10_000,
+                ..herdr_bus::MessageQuery::default()
+            })
+            .unwrap()
+            .into_iter()
+            .filter(|stored| stored.message.kind == kind)
+            .map(|stored| stored.message.data)
+            .collect()
+    }
+
+    /// Waits until the fake file `file` exists.
+    fn until_faked(&self, file: &str) {
+        let deadline = Instant::now() + Duration::from_secs(120);
+        while !self.dir.join("fake").join(file).exists() {
+            assert!(Instant::now() < deadline, "no {file}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+#[test]
+fn a_result_reported_while_a_poll_from_before_the_push_runs_still_takes_the_push() {
+    let mut setup = gateway_cloud("gateway-race");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    let token = setup.cloud_tokens().remove(0);
+    let gateway = Gateway::start(&setup);
+    gateway.until_granted(&token);
+    let hold = setup.dir.join("fake/git-hold-ls");
+    fs::write(&hold, "").unwrap();
+    setup.until_faked("git-ls-held");
+    setup.cloud_push(0);
+
+    let (_, reported) = gateway.call(
+        &token,
+        "result",
+        json!({ "outcome": "pushed", "summary": "Add the widget" }),
+    );
+    fs::remove_file(&hold).unwrap();
+
+    assert_eq!(reported["isError"], false, "{reported}");
+    setup.within(180, "runs", |rows| {
+        rows.first().is_some_and(|row| row[7] != "-")
+    });
+    let task = task_json(&setup, "1");
+    let result = &task["results"][0];
+    assert_eq!(result["outcome"], "pushed", "{task}");
+    let worktree = setup.dir.join("home/worktrees/owner/repo/1");
+    let head = git(&worktree).args(["rev-parse", "HEAD"]).output().unwrap();
+    let head = String::from_utf8(head.stdout).unwrap().trim().to_owned();
+    assert_eq!(result["commit_sha"], head.as_str(), "{task}");
+    assert!(worktree.join("cloud.txt").exists());
+}
+
+#[test]
+fn a_runner_refuses_a_gateway_ask_with_a_command_a_result_with_branches_and_a_foreign_wait() {
+    let mut setup = gateway_cloud("gateway-scope");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    let granted = setup.data_on_log("priory.run.granted");
+    let grant = granted[0]["grant"].as_str().unwrap().to_owned();
+    let mut command = an_ask();
+    command["command"] = json!({ "argv": ["touch", "owned"] });
+    let pull =
+        |repo: &str| json!({ "on": { "type": "pull_request", "repo": repo, "pull_request": 7 } });
+    let calls = [
+        ("call-command", "ask", command),
+        (
+            "call-branches",
+            "result",
+            json!({ "outcome": "pushed", "summary": "Stack", "branches": ["priory/1-a", "priory/1"] }),
+        ),
+        (
+            "call-batch",
+            "result",
+            json!({ "outcome": "pushed", "summary": "Plan", "batch": { "entries": [] } }),
+        ),
+        (
+            "call-slack",
+            "wait",
+            json!({ "on": { "type": "slack_reply", "channel": "C1", "thread_ts": "1.2" } }),
+        ),
+        (
+            "call-other",
+            "wait",
+            json!({ "any": [{ "type": "time", "until": "1 hour" },
+            pull("other/repo")["on"].clone()] }),
+        ),
+        ("call-own", "wait", pull("owner/repo")),
+    ];
+    // Straight on the log, as a token holder past a gateway that checked nothing would.
+    for (call, tool, arguments) in &calls {
+        setup.publish(&Message::new(
+            "priory.run.called",
+            json!({ "call": call, "grant": grant, "run": 1, "runner": null, "tool": tool,
+                "arguments": arguments }),
+        ));
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let replied = loop {
+        let replied = setup.data_on_log("priory.run.replied");
+        if replied.len() == calls.len() {
+            break replied;
+        }
+        assert!(Instant::now() < deadline, "{replied:?}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let error = |call: &str| {
+        let reply = replied.iter().find(|reply| reply["call"] == call).unwrap();
+        (
+            reply["error"] == true,
+            reply["text"].as_str().unwrap().to_owned(),
+        )
+    };
+    for call in ["call-command", "call-branches", "call-batch"] {
+        let (failed, text) = error(call);
+        assert!(failed && text.contains("takes only"), "{call}: {text}");
+    }
+    assert!(
+        task_json(&setup, "1")["results"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    for call in ["call-slack", "call-other"] {
+        let (failed, text) = error(call);
+        assert!(failed && text.contains("(owner/repo)"), "{call}: {text}");
+    }
+    let (failed, text) = error("call-own");
+    assert!(!failed, "{text}");
+    assert!(setup.rows("asks").is_empty());
+    let waits = task_json(&setup, "1")["waits"].as_array().unwrap().clone();
+    assert_eq!(waits.len(), 1, "{waits:?}");
+    assert_eq!(waits[0]["kind"], "pull_request", "{waits:?}");
+}
+
+#[test]
+fn a_runner_refuses_a_call_of_its_ended_run_and_leaves_a_grant_it_never_made() {
+    let mut setup = gateway_cloud("gateway-ended");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    let granted = setup.data_on_log("priory.run.granted");
+    assert_eq!(granted.len(), 1);
+    assert_eq!(granted[0]["task"], "github:owner/repo#42");
+    let grant = granted[0]["grant"].as_str().unwrap().to_owned();
+    assert!(setup.priory(&["cancel", "1"]).status.success());
+    setup.until("runs", |rows| rows.first().is_some_and(|row| row[7] != "-"));
+
+    for (call, grant) in [
+        ("call-unknown", "a-grant-of-another-runner"),
+        ("call-ended", &*grant),
+    ] {
+        setup.publish(&Message::new(
+            "priory.run.called",
+            json!({ "call": call, "grant": grant, "run": 1, "runner": null, "tool": "ask",
+                "arguments": an_ask() }),
+        ));
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let replied = loop {
+        let replied = setup.data_on_log("priory.run.replied");
+        if !replied.is_empty() {
+            break replied;
+        }
+        assert!(Instant::now() < deadline, "no reply");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert_eq!(replied.len(), 1, "{replied:?}");
+    assert_eq!(replied[0]["call"], "call-ended");
+    assert_eq!(replied[0]["error"], true);
+    assert!(
+        replied[0]["text"].as_str().unwrap().contains("is revoked"),
+        "{replied:?}"
+    );
+    assert!(setup.rows("asks").is_empty());
 }
