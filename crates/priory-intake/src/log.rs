@@ -3,8 +3,19 @@
 use herdr_bus::{Bus, Message, Output, Seq, Start, Stored, Timestamp};
 use priory_factory::factory::{Backend, EventLog};
 
+pub mod compact;
+#[cfg(feature = "postgres")]
+pub mod copy;
 #[cfg(feature = "postgres")]
 pub mod postgres;
+pub mod sql;
+
+/// The environment variable that, set to `1`, tells a Postgres log client its role may not create
+/// tables, such as the intake's role on the diocese.
+pub const RESTRICTED_ENV: &str = "PRIORY_LOG_RESTRICTED";
+
+/// The counter of the rows a Postgres log's reader skipped, since they do not parse as a message.
+pub const SKIPPED: &str = "priory.log.skipped";
 
 pub type Error = Box<dyn std::error::Error>;
 pub type Result<T, E = Error> = std::result::Result<T, E>;
@@ -82,16 +93,81 @@ pub fn open(log: &EventLog) -> Result<Box<dyn Log>> {
 
 #[cfg(feature = "postgres")]
 fn open_postgres(log: &EventLog) -> Result<Box<dyn Log>> {
-    let url_env = log.url_env();
-    let url = std::env::var(url_env).map_err(|_| {
-        format!("[log] backend = \"postgres\" reads its connection string from ${url_env}, which is not set")
-    })?;
-    Ok(Box::new(postgres::Postgres::connect(&url, log.timeout())?))
+    Ok(Box::new(connect_postgres(log)?))
 }
 
 #[cfg(not(feature = "postgres"))]
 fn open_postgres(_log: &EventLog) -> Result<Box<dyn Log>> {
-    Err("[log] backend = \"postgres\" needs a priory built with `--features postgres`".into())
+    Err(NO_POSTGRES.into())
+}
+
+#[cfg(feature = "postgres")]
+fn connect_postgres(log: &EventLog) -> Result<postgres::Postgres> {
+    let restricted = std::env::var(RESTRICTED_ENV).is_ok_and(|value| value == "1");
+    postgres::Postgres::connect(&url(log)?, log.timeout(), restricted)
+}
+
+/// What `priory log compact` needs of a log beyond reading it: where every reader stands, and a
+/// delete that reaches journal messages alone.
+pub trait Compact {
+    /// Each consumer's cursor on `output`, disabled ones and herdr-bus's taps included.
+    fn cursors(&self, output: &str) -> Result<Vec<(String, Seq)>>;
+    /// Deletes in one transaction the messages of `output` at `seqs` whose type is one of
+    /// `compact::JOURNAL_TYPES` and that every cursor on `output` has passed, and returns how many.
+    fn delete_journal(&self, output: &str, seqs: &[Seq]) -> Result<usize>;
+}
+
+/// The log the factory's `[log]` table names, opened to compact.
+pub fn open_compact(log: &EventLog) -> Result<Box<dyn Compact>> {
+    priory_runtime::upgrade::barrier()?;
+    match log.backend {
+        Backend::HerdrBus => Ok(Box::new(compact::HerdrBus(Bus::default_path()?))),
+        Backend::Postgres => compact_postgres(log),
+    }
+}
+
+#[cfg(feature = "postgres")]
+fn compact_postgres(log: &EventLog) -> Result<Box<dyn Compact>> {
+    Ok(Box::new(connect_postgres(log)?))
+}
+
+#[cfg(not(feature = "postgres"))]
+fn compact_postgres(_log: &EventLog) -> Result<Box<dyn Compact>> {
+    Err(NO_POSTGRES.into())
+}
+
+#[cfg(not(feature = "postgres"))]
+const NO_POSTGRES: &str =
+    "[log] backend = \"postgres\" needs a priory built with `--features postgres`";
+
+/// The connection string of the Postgres log `log` names, from its `url_env`.
+#[cfg(feature = "postgres")]
+fn url(log: &EventLog) -> Result<String> {
+    let url_env = log.url_env();
+    Ok(std::env::var(url_env).map_err(|_| {
+        format!("[log] backend = \"postgres\" reads its connection string from ${url_env}, which is not set")
+    })?)
+}
+
+/// Copies the herdr-bus file at `from` into the empty Postgres log that `log` names, or with
+/// `dry_run` only counts what it would copy, and returns the counts to print.
+pub fn copy(log: &EventLog, from: &std::path::Path, dry_run: bool) -> Result<String> {
+    if log.backend != Backend::Postgres {
+        return Err("priory log copy fills the Postgres log: set [log] backend = \"postgres\" in factory.toml first".into());
+    }
+    copy_postgres(log, from, dry_run)
+}
+
+#[cfg(feature = "postgres")]
+fn copy_postgres(log: &EventLog, from: &std::path::Path, dry_run: bool) -> Result<String> {
+    // One transaction moves the whole log, so it gets minutes where a call gets `[log]`'s timeout.
+    let target = postgres::Postgres::connect(&url(log)?, copy::TIMEOUT, false)?;
+    copy::from_herdr_bus(from, &target, dry_run)
+}
+
+#[cfg(not(feature = "postgres"))]
+fn copy_postgres(_log: &EventLog, _from: &std::path::Path, _dry_run: bool) -> Result<String> {
+    Err(NO_POSTGRES.into())
 }
 
 impl Log for Bus {

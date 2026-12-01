@@ -7,7 +7,7 @@ use priory_factory::factory::{EventLog, Factory};
 use priory_factory::filters::{self, Labels};
 use priory_intake::intake::{
     self, ASK_ANSWERED as ANSWERED, ASK_APPLIED as APPLIED, ASK_DISMISSED as DISMISSED,
-    ASK_POSTED as POSTED, OUTPUT, RUNNER_ALIVE as ALIVE, TASK_ACTED as ACTED,
+    ASK_POSTED as POSTED, DIOCESE_ALIVE, OUTPUT, RUNNER_ALIVE as ALIVE, TASK_ACTED as ACTED,
     TASK_APPLIED as ACT_APPLIED, TASK_CLAIMED as CLAIMED, TASK_DROPPED as DROPPED,
     TASK_HELD as HELD,
 };
@@ -19,6 +19,10 @@ use uuid::Uuid;
 
 /// How long a runner's lease lasts past its last alive message.
 pub(crate) const LEASE: SignedDuration = SignedDuration::from_mins(30);
+/// A longer pause between two diocese heartbeats means the log was down.
+pub(crate) const GAP: SignedDuration = SignedDuration::from_mins(3);
+/// A diocese silent this long while runners reach the log is gone, and leases run as without one.
+const GONE: SignedDuration = SignedDuration::from_hours(1);
 const IDS: Uuid = Uuid::from_u128(0x7b1f_c2d4_9e3a_4c55_8a10_3f6e_2d9b_41c7);
 
 type Error = Box<dyn std::error::Error>;
@@ -79,6 +83,10 @@ pub(crate) fn view(
     trace: &Trace,
 ) -> Result<(), Error> {
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if message.kind == intake::WATCH_POSTED {
+        posted(&tx, message, trace)?;
+        return Ok(tx.commit()?);
+    }
     let seen = tx
         .query_row(
             "SELECT 1 FROM inbox WHERE id = ?1",
@@ -90,6 +98,7 @@ pub(crate) fn view(
         let outcome = if crate::route::outsider(message) {
             Some("outsider")
         } else if crate::memories::handle(&tx, message)?.is_some()
+            || crate::journals::handle(&tx, message)?.is_some()
             || crate::autopilot::handle(&tx, message, true)?.is_some()
             || handle(&tx, message, viewer, trace, None)?.is_some()
         {
@@ -140,6 +149,7 @@ pub(crate) fn handle(
     let mut kill = Vec::new();
     let outcome = match kind {
         ALIVE => {
+            silence(tx, message.time)?;
             renew(tx, text("runner"), message.time)?;
             match trace.runner.as_deref() {
                 // A view-only machine has no alive message of its own, and takes nothing.
@@ -150,6 +160,10 @@ pub(crate) fn handle(
                 }
                 Some(_) => {}
             }
+            "noted"
+        }
+        DIOCESE_ALIVE => {
+            beat(tx, message.time, message.data["pushes"] == true)?;
             "noted"
         }
         HELD => {
@@ -577,6 +591,17 @@ fn requested(
             Ok(None)
         }
         Some(owner) if owner.hold != Hold::Ended => Ok(Some("elsewhere")),
+        // A comment on a pull request a task owns goes to that task, on whichever runner holds it.
+        _ if crate::route::feedback(message, trace.factory)
+            && crate::state::joins(tx, message)? =>
+        {
+            Ok(None)
+        }
+        _ if crate::route::feedback(message, trace.factory)
+            && watched_elsewhere(tx, message, &key)? =>
+        {
+            Ok(Some("elsewhere"))
+        }
         _ => {
             let now = intake::now().unwrap_or_else(|_| Timestamp::now());
             let Some(me) = trace
@@ -590,6 +615,48 @@ fn requested(
             Ok(Some("claiming"))
         }
     }
+}
+
+/// Keeps the newest watch posting of another runner of the factory, which names the pull requests
+/// and branches its tasks own. A view-only machine keeps every runner's.
+pub(crate) fn posted(tx: &Transaction, message: &Message, trace: &Trace) -> rusqlite::Result<()> {
+    let Some(runner) = message.data["runner"].as_str().filter(|runner| {
+        trace.factory.runners.len() > 1
+            && trace.runner.as_deref() != Some(*runner)
+            && trace.factory.runners.contains_key(*runner)
+    }) else {
+        return Ok(());
+    };
+    tx.execute("DELETE FROM postings WHERE runner = ?1", [runner])?;
+    let resources = message.data["watches"].as_array().into_iter().flatten();
+    for resource in resources.filter_map(|watch| watch["resource"].as_str()) {
+        tx.execute(
+            "INSERT OR IGNORE INTO postings (runner, resource, time) VALUES (?1, ?2, ?3)",
+            params![runner, resource, message.time.to_string()],
+        )?;
+    }
+    Ok(())
+}
+
+/// Whether another runner's posting, at most a week old at the comment request `message`, watches
+/// its pull request `key` or the pull request's head branch, which a task's branch posting names
+/// from its first run on.
+fn watched_elsewhere(tx: &Transaction, message: &Message, key: &str) -> rusqlite::Result<bool> {
+    let branch: Option<String> = tx
+        .query_row(
+            "SELECT 'github:' || json_extract(data, '$.repo') || '@' || json_extract(data, '$.head_branch')
+             FROM inbox WHERE id = ?1",
+            [message.data["source"].as_str()],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten();
+    tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM postings WHERE julianday(?3) - julianday(time) <= 7
+           AND (resource = ?1 OR resource = ?2 OR ?2 GLOB resource || '-?*'))",
+        params![key, branch, message.time.to_string()],
+        |row| row.get(0),
+    )
 }
 
 /// Publishes this runner's claim of `key` for its request `request`.
@@ -939,6 +1006,7 @@ fn claimed(
         from: data["from"].as_str(),
         given,
         fresh,
+        diocese: diocese(tx)?,
         time: message.time,
     };
     let held = current.as_ref().map(|current| Owner {
@@ -1088,10 +1156,13 @@ fn take_over(
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    let diocese = diocese(tx)?;
     for (key, from, request, renewed, data) in lapsed_keys {
         let renewed = renewed.and_then(|second| Timestamp::from_second(second).ok());
         let labels = labels(&serde_json::from_str(&data).unwrap_or_default());
-        if !lapsed(renewed, alive.time) || refusal(factory, me, &labels, alive.time).is_some() {
+        if !lapsed(renewed, diocese, alive.time)
+            || refusal(factory, me, &labels, alive.time).is_some()
+        {
             continue;
         }
         let claim = json!({ "key": key, "runner": me, "request": request, "from": from });
@@ -1115,6 +1186,83 @@ fn renew(tx: &Transaction, runner: &str, time: Timestamp) -> rusqlite::Result<()
         ],
     )?;
     Ok(())
+}
+
+/// Notes a diocese heartbeat at `time`: one after a pause longer than `GAP` starts the log's uptime.
+/// The first one ever read changes no lease, so runners that started reading at different times agree.
+fn beat(tx: &Transaction, time: Timestamp, pushes: bool) -> rusqlite::Result<()> {
+    tx.execute(
+        "INSERT INTO diocese (id, last, back) VALUES (1, ?1, 0)
+         ON CONFLICT (id) DO UPDATE SET
+           back = CASE WHEN excluded.last - last > ?2 THEN excluded.last ELSE back END,
+           last = max(last, excluded.last),
+           silent = NULL",
+        params![time.as_second(), GAP.as_secs()],
+    )?;
+    if pushes {
+        tx.execute(
+            "INSERT INTO diocese_pushes (id, last) VALUES (1, ?1)
+             ON CONFLICT (id) DO UPDATE SET last = max(last, excluded.last)",
+            [time.as_second()],
+        )?;
+    }
+    Ok(())
+}
+
+/// Notes a runner's alive message at `time` that the log took while the diocese was silent: from
+/// the first, the log is up without it, and the diocese counts as gone `GONE` later.
+fn silence(tx: &Transaction, time: Timestamp) -> rusqlite::Result<()> {
+    tx.execute(
+        "UPDATE diocese SET silent = ?1 WHERE silent IS NULL AND ?1 - last > ?2",
+        params![time.as_second(), GAP.as_secs()],
+    )?;
+    Ok(())
+}
+
+/// The diocese's heartbeats as read from the log so far, if any.
+fn diocese(db: &Connection) -> rusqlite::Result<Option<Diocese>> {
+    let row = db
+        .query_row("SELECT last, back, silent FROM diocese", [], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, Option<i64>>(2)?,
+            ))
+        })
+        .optional()?;
+    Ok(row.and_then(|(last, back, silent)| {
+        Some(Diocese {
+            last: Timestamp::from_second(last).ok()?,
+            back: Timestamp::from_second(back).ok()?,
+            silent: silent.and_then(|silent| Timestamp::from_second(silent).ok()),
+        })
+    }))
+}
+
+/// Publishes the diocese's heartbeat once a minute. A failed one is not retried: it leaves the gap
+/// that tells the runners the log was down. `pushes` tells them the diocese sends ask notifications.
+pub(crate) fn heartbeat(
+    log: &dyn Log,
+    me: &str,
+    now: Timestamp,
+    pushes: bool,
+    said: &mut Option<i64>,
+) {
+    let minute = now.as_second().div_euclid(60);
+    if *said == Some(minute) {
+        return;
+    }
+    *said = Some(minute);
+    let name = format!("diocese/{me}/{minute}");
+    let beat = stamped(
+        DIOCESE_ALIVE,
+        json!({ "diocese": me, "pushes": pushes }),
+        &name,
+    )
+    .subject(me);
+    if let Err(error) = log.publish(OUTPUT, &beat.time(now)) {
+        eprintln!("priory: the diocese heartbeat did not reach the log: {error}");
+    }
 }
 
 fn lease(tx: &Transaction, runner: &str) -> rusqlite::Result<Option<Timestamp>> {
@@ -1507,7 +1655,11 @@ fn send_to(
 }
 
 /// Records which runner this state file belongs to, or that the factory has one runner only.
-pub(crate) fn name(db: &Connection, me: Option<&str>) -> rusqlite::Result<()> {
+pub(crate) fn name(db: &Connection, me: Option<&str>, viewing: bool) -> rusqlite::Result<()> {
+    match viewing {
+        true => db.execute("INSERT OR IGNORE INTO view_only (id) VALUES (1)", [])?,
+        false => db.execute("DELETE FROM view_only", [])?,
+    };
     match me {
         Some(me) => db.execute(
             "INSERT INTO runner (id, name) VALUES (1, ?1)
@@ -1924,10 +2076,19 @@ pub fn give(
         .map_err(|error| error.to_string())?
         .and_then(|second| Timestamp::from_second(second).ok());
     let now = intake::now()?;
-    if let Some(alive) = alive.filter(|alive| !force && !lapsed(Some(*alive), now)) {
+    let diocese = diocese(db).map_err(|error| error.to_string())?;
+    if let Some(alive) = alive.filter(|alive| !force && !lapsed(Some(*alive), diocese, now)) {
+        let diocese = diocese.filter(|diocese| diocese.counts(now));
+        if let Some(diocese) = diocese.filter(|diocese| diocese.frozen(now)) {
+            return Err(format!(
+                "runner {from}'s lease is frozen: no diocese heartbeat since {}, so the log may have been down. Pass --force to give {key} now",
+                diocese.last
+            ));
+        }
+        let start = diocese.map_or(alive, |diocese| alive.max(diocese.back));
         return Err(format!(
             "runner {from}'s lease lasts until {}, and {from} may still run {key}: give it then, or pass --force",
-            alive + LEASE
+            start + LEASE
         ));
     }
     let claim =
@@ -1939,22 +2100,37 @@ pub fn give(
 }
 
 pub(crate) fn publish(log: &EventLog, message: &Message) -> Result<(), Unsent> {
-    let log = priory_intake::log::open(log).map_err(|error| Unsent::Nothing(error.to_string()))?;
+    publish_all(log, std::slice::from_ref(message)).map_err(|(_, unsent)| unsent)
+}
+
+/// Publishes `messages` in order on one connection, or says how many it published before one failed.
+pub(crate) fn publish_all(log: &EventLog, messages: &[Message]) -> Result<(), (usize, Unsent)> {
+    let log =
+        priory_intake::log::open(log).map_err(|error| (0, Unsent::Nothing(error.to_string())))?;
     log.declare(&intake::output())
-        .map_err(|error| Unsent::Nothing(error.to_string()))?;
-    let mut message = message.clone();
-    // An autopilot setting is ordered by when the person made it, not when the log took it.
-    if message.kind != priory_intake::intake::AUTOPILOT_SET {
-        message = message.time(intake::now().map_err(Unsent::Nothing)?);
-    }
-    // The publish may have reached the log before it failed, such as a commit whose answer the
-    // connection lost.
-    log.publish(OUTPUT, &message).map(|_| ()).map_err(|error| {
-        if priory_intake::log::unreachable(&*error) {
-            return Unsent::Unconfirmed(format!("{error}: try again when it is back"));
+        .map_err(|error| (0, Unsent::Nothing(error.to_string())))?;
+    for (sent, message) in messages.iter().enumerate() {
+        let mut message = message.clone();
+        // An autopilot setting is ordered by when the person made it, not when the log took it.
+        if message.kind != priory_intake::intake::AUTOPILOT_SET {
+            message = message.time(intake::now().map_err(|why| (sent, Unsent::Nothing(why)))?);
         }
-        Unsent::Unconfirmed(format!("publish on {OUTPUT}: {error}"))
-    })
+        // The publish may have reached the log before it failed, such as a commit whose answer the
+        // connection lost.
+        log.publish(OUTPUT, &message).map_err(|error| {
+            if priory_intake::log::unreachable(&*error) {
+                return (
+                    sent,
+                    Unsent::Unconfirmed(format!("{error}: try again when it is back")),
+                );
+            }
+            (
+                sent,
+                Unsent::Unconfirmed(format!("publish on {OUTPUT}: {error}")),
+            )
+        })?;
+    }
+    Ok(())
 }
 
 /// Why a message for the log may not be on it.
@@ -2041,7 +2217,33 @@ pub(crate) struct Claim<'a> {
     pub(crate) given: bool,
     /// No claim of its request won a key before, so it is not a late copy of one that did.
     pub(crate) fresh: bool,
+    /// The diocese's heartbeats read before the claim.
+    pub(crate) diocese: Option<Diocese>,
     pub(crate) time: Timestamp,
+}
+
+/// The diocese's heartbeats as a machine read them from the log.
+#[derive(Clone, Copy)]
+pub(crate) struct Diocese {
+    pub(crate) last: Timestamp,
+    /// The first heartbeat after the latest gap: the log has been up since then.
+    pub(crate) back: Timestamp,
+    /// The first runner alive message read since the last heartbeat and more than `GAP` after it.
+    pub(crate) silent: Option<Timestamp>,
+}
+
+impl Diocese {
+    /// Whether the diocese still decides leases at `at`: not once silent for `GONE` while runners
+    /// reached the log.
+    fn counts(&self, at: Timestamp) -> bool {
+        self.silent
+            .is_none_or(|silent| at.duration_since(silent) < GONE)
+    }
+
+    /// Whether no lease runs at `at`, since the last heartbeat is more than `GAP` old.
+    fn frozen(&self, at: Timestamp) -> bool {
+        at.duration_since(self.last) > GAP
+    }
 }
 
 /// Whether `claim` takes its key from `owner`.
@@ -2055,21 +2257,26 @@ pub(crate) fn wins(claim: &Claim, owner: Option<&Owner>) -> bool {
     match owner.hold {
         Hold::Ended => false,
         _ if claim.given => true,
-        Hold::Waiting => lapsed(owner.alive, claim.time),
+        Hold::Waiting => lapsed(owner.alive, claim.diocese, claim.time),
         Hold::Kept => false,
     }
 }
 
-/// Whether a lease last renewed at `alive` is over at `at`.
-pub(crate) fn lapsed(alive: Option<Timestamp>, at: Timestamp) -> bool {
-    alive.is_none_or(|alive| at.duration_since(alive) >= LEASE)
+/// Whether a lease last renewed at `alive` is over at `at`. With a diocese, the lease runs only
+/// while its heartbeats go on, and starts again when they come back after a gap.
+pub(crate) fn lapsed(alive: Option<Timestamp>, diocese: Option<Diocese>, at: Timestamp) -> bool {
+    let Some(diocese) = diocese.filter(|diocese| diocese.counts(at)) else {
+        return alive.is_none_or(|alive| at.duration_since(alive) >= LEASE);
+    };
+    !diocese.frozen(at)
+        && alive.is_none_or(|alive| at.duration_since(alive.max(diocese.back)) >= LEASE)
 }
 
 /// `message` at the log's own time when the log gives one, so leases compare one clock rather than
 /// each runner's. Only the runners' messages take it: routing reads the others' event times.
 pub(crate) fn clocked(mut message: Message, logged: Option<Timestamp>) -> Message {
     if let Some(logged) = logged
-        && [ALIVE, CLAIMED, HELD].contains(&message.kind.as_str())
+        && [ALIVE, DIOCESE_ALIVE, CLAIMED, HELD].contains(&message.kind.as_str())
     {
         message.time = logged;
     }
@@ -2185,6 +2392,7 @@ mod tests {
             from,
             given,
             fresh: true,
+            diocese: None,
             time: at(minutes),
         }
     }
@@ -2250,9 +2458,9 @@ mod tests {
 
     #[test]
     fn a_runner_never_seen_alive_holds_no_lease() {
-        assert!(lapsed(None, at(0)));
-        assert!(!lapsed(Some(at(0)), at(29)));
-        assert!(lapsed(Some(at(0)), at(30)));
+        assert!(lapsed(None, None, at(0)));
+        assert!(!lapsed(Some(at(0)), None, at(29)));
+        assert!(lapsed(Some(at(0)), None, at(30)));
     }
 
     #[test]
@@ -2291,6 +2499,448 @@ mod tests {
                 .query_row("SELECT count(*) FROM sends", [], |row| row.get(0))
                 .unwrap();
             assert_eq!(sends, sent, "{case}");
+        }
+    }
+
+    #[test]
+    fn a_runner_keeps_the_newest_diocese_heartbeat_that_said_it_sends_asks() {
+        let mut b = Reader::new(0);
+        let pushes = |b: &Reader| -> Option<i64> {
+            b.db.query_row("SELECT last FROM diocese_pushes", [], |row| row.get(0))
+                .optional()
+                .unwrap()
+        };
+        b.read(DIOCESE_ALIVE, json!({ "diocese": "d" }), at(0));
+        assert_eq!(pushes(&b), None);
+        b.read(
+            DIOCESE_ALIVE,
+            json!({ "diocese": "d", "pushes": true }),
+            at(1),
+        );
+        assert_eq!(pushes(&b), Some(at(1).as_second()));
+        b.read(
+            DIOCESE_ALIVE,
+            json!({ "diocese": "d", "pushes": false }),
+            at(2),
+        );
+        assert_eq!(pushes(&b), Some(at(1).as_second()));
+    }
+
+    #[test]
+    fn the_diocese_publishes_one_heartbeat_a_minute_named_by_its_host() {
+        let log = Published::default();
+        let mut said = None;
+        let seconds = |second| at(0) + SignedDuration::from_secs(second);
+        for second in [0, 30, 59, 60] {
+            heartbeat(&log, "d", seconds(second), false, &mut said);
+        }
+        let published = log.0.into_inner();
+        let beats: Vec<_> = published
+            .iter()
+            .map(|beat| (beat.kind.as_str(), beat.data["diocese"].clone(), beat.time))
+            .collect();
+        assert_eq!(
+            beats,
+            [
+                (DIOCESE_ALIVE, json!("d"), at(0)),
+                (DIOCESE_ALIVE, json!("d"), at(1))
+            ]
+        );
+    }
+
+    fn diocese_at(last: i64, back: i64) -> Option<Diocese> {
+        Some(Diocese {
+            last: at(last),
+            back: at(back),
+            silent: None,
+        })
+    }
+
+    #[test]
+    fn a_lease_runs_only_while_the_diocese_was_heard_within_three_minutes() {
+        assert!(lapsed(Some(at(0)), diocese_at(57, 0), at(60)));
+        assert!(!lapsed(Some(at(0)), diocese_at(56, 0), at(60)));
+    }
+
+    #[test]
+    fn a_lease_starts_again_when_the_diocese_comes_back_after_a_gap() {
+        assert!(!lapsed(Some(at(0)), diocese_at(69, 40), at(69)));
+        assert!(lapsed(Some(at(0)), diocese_at(70, 40), at(70)));
+        assert!(lapsed(None, diocese_at(70, 40), at(70)));
+    }
+
+    #[test]
+    fn a_diocese_silent_an_hour_while_runners_reach_the_log_is_gone() {
+        let silent = Some(Diocese {
+            silent: Some(at(10)),
+            ..diocese_at(0, 0).unwrap()
+        });
+        assert!(!lapsed(Some(at(0)), silent, at(69)));
+        assert!(lapsed(Some(at(0)), silent, at(70)));
+    }
+
+    /// Runner `b` of a factory of `a` and `b`, reading the log.
+    struct Reader {
+        db: Connection,
+        factory: Factory,
+        dir: std::path::PathBuf,
+    }
+
+    impl Reader {
+        /// `b`, holding none of `a`'s `keys` waiting tasks yet.
+        fn new(keys: usize) -> Reader {
+            let dir = std::env::temp_dir().join(format!("priory-leases-{}", Uuid::new_v4()));
+            for (path, text) in [
+                ("factory.toml", "name = \"leases\"\n"),
+                ("runners/a.toml", "platform = { os = \"linux\" }\n"),
+                ("runners/b.toml", "platform = { os = \"linux\" }\n"),
+            ] {
+                let file = dir.join(path);
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, text).unwrap();
+            }
+            let factory = priory_factory::factory::load(&dir).0;
+            let db = crate::state::memory();
+            for key in 0..keys {
+                db.execute(
+                    "INSERT INTO claims (key, runner, request, hold) VALUES (?1, 'a', ?1, 'waiting')",
+                    [format!("cli:{key}")],
+                )
+                .unwrap();
+            }
+            Reader { db, factory, dir }
+        }
+
+        fn read(&mut self, kind: &str, data: Value, time: Timestamp) {
+            let trace = Trace {
+                factory: &self.factory,
+                revision: None,
+                machine: None,
+                runner: Some("b".to_owned()),
+                usage: |_, _| None,
+            };
+            let tx = self.db.transaction().unwrap();
+            let message = Message::new(kind, data).time(time);
+            handle(&tx, &message, "b", &trace, None).unwrap();
+            tx.commit().unwrap();
+        }
+
+        fn alive(&mut self, runner: &str, minute: i64) {
+            self.read(ALIVE, json!({ "runner": runner }), at(minute));
+        }
+
+        fn beat(&mut self, minute: i64) {
+            self.read(DIOCESE_ALIVE, json!({ "diocese": "d" }), at(minute));
+        }
+
+        /// How many of `a`'s keys `b` claimed.
+        fn taken(&self) -> usize {
+            self.db
+                .query_row(
+                    "SELECT count(DISTINCT json_extract(message, '$.subject')) FROM sends
+                     WHERE json_extract(message, '$.type') = ?1",
+                    [CLAIMED],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap() as usize
+        }
+    }
+
+    impl Drop for Reader {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[test]
+    fn a_heartbeat_after_a_pause_over_three_minutes_marks_the_log_back() {
+        let mut b = Reader::new(0);
+        b.beat(0);
+        b.beat(3);
+        assert_eq!(diocese(&b.db).unwrap().unwrap().back, Timestamp::UNIX_EPOCH);
+        let late = at(6) + SignedDuration::from_secs(1);
+        b.read(DIOCESE_ALIVE, json!({ "diocese": "d" }), late);
+        let read = diocese(&b.db).unwrap().unwrap();
+        assert_eq!((read.last, read.back), (late, late));
+    }
+
+    #[test]
+    fn a_log_outage_over_a_day_still_moves_no_waiting_task() {
+        let mut b = Reader::new(2);
+        for minute in 0..10 {
+            b.beat(minute);
+            b.alive("a", minute);
+            b.alive("b", minute);
+        }
+        b.alive("b", 24 * 60 + 10);
+        assert_eq!(b.taken(), 0);
+    }
+
+    #[test]
+    fn a_diocese_that_stops_while_runners_reach_the_log_counts_as_gone_an_hour_later() {
+        let mut b = Reader::new(2);
+        for minute in 0..10 {
+            b.beat(minute);
+            b.alive("a", minute);
+        }
+        // The first alive message more than 3 minutes after the last heartbeat, at 9, is at 13.
+        for minute in 0..73 {
+            b.alive("b", minute);
+        }
+        assert_eq!(b.taken(), 0);
+        b.alive("b", 73);
+        assert_eq!(b.taken(), 2);
+    }
+
+    #[test]
+    fn a_runner_that_first_reads_heartbeats_late_ends_a_lease_as_one_that_read_none() {
+        let mut b = Reader::new(2);
+        b.alive("a", 0);
+        for minute in 0..30 {
+            if minute >= 20 {
+                b.beat(minute);
+            }
+            b.alive("b", minute);
+        }
+        assert_eq!(b.taken(), 0);
+        b.beat(30);
+        b.alive("b", 30);
+        assert_eq!(b.taken(), 2);
+    }
+
+    /// Runners `a` and `b`, each with its state file, reading one log in order. The factory has a
+    /// comment trigger, `feedback`.
+    struct Pair {
+        dbs: [Connection; 2],
+        factory: Factory,
+        dir: std::path::PathBuf,
+    }
+
+    const RUNNERS: [&str; 2] = ["a", "b"];
+
+    impl Pair {
+        fn new() -> Pair {
+            let dir = std::env::temp_dir().join(format!("priory-feedback-{}", Uuid::new_v4()));
+            for (path, text) in [
+                ("factory.toml", "name = \"feedback\"\n"),
+                ("runners/a.toml", "platform = { os = \"linux\" }\n"),
+                ("runners/b.toml", "platform = { os = \"linux\" }\n"),
+                (
+                    "triggers/feedback.toml",
+                    "source = \"github\"\nrepo = \"owner/name\"\non = \"pull_request.comment\"\n\
+                     filter = { author = \"max\" }\nworkflow = \"implement\"\n",
+                ),
+            ] {
+                let file = dir.join(path);
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, text).unwrap();
+            }
+            let factory = priory_factory::factory::load(&dir).0;
+            let dbs = [crate::state::memory(), crate::state::memory()];
+            Pair { dbs, factory, dir }
+        }
+
+        /// Puts `message` on the log: each runner reads it, then what each queued, `first`'s first.
+        fn publish(&mut self, message: Message, first: usize) {
+            let mut log = vec![message];
+            while !log.is_empty() {
+                for message in std::mem::take(&mut log) {
+                    for (db, runner) in self.dbs.iter_mut().zip(RUNNERS) {
+                        let trace = Trace {
+                            factory: &self.factory,
+                            revision: None,
+                            machine: None,
+                            runner: Some(runner.to_owned()),
+                            usage: |_, _| None,
+                        };
+                        crate::state::handle(db, &message, &trace, None).unwrap();
+                    }
+                }
+                for index in [first, 1 - first] {
+                    let published = Published::default();
+                    flush(&self.dbs[index], &published).unwrap();
+                    log.extend(published.0.into_inner());
+                }
+            }
+        }
+
+        fn request(&mut self, key: &str, trigger: &str, source: &str, first: usize) {
+            let data = json!({ "workflow": "implement", "key": key, "trigger": trigger, "source": source });
+            self.publish(Message::new(TASK_REQUESTED, data), first);
+        }
+
+        /// A person's comment on pull request #3 and the task request the comment trigger makes.
+        fn comment(&mut self, first: usize) {
+            let data = json!({
+                "repo": "owner/name", "pull_request": 3, "head_branch": "fix", "open": true,
+                "author": "max", "commenter": "max", "url": "https://github.com/owner/name/pull/3#c1",
+            });
+            let comment = Message::new(COMMENTED, data);
+            let id = comment.id.to_string();
+            self.publish(comment, first);
+            self.request(PULL_REQUEST, "feedback", &id, first);
+        }
+
+        /// Each runner's tasks keyed `key`.
+        fn keyed(&self, key: &str) -> [i64; 2] {
+            self.dbs.each_ref().map(|db| {
+                db.query_row("SELECT count(*) FROM tasks WHERE key = ?1", [key], |row| {
+                    row.get(0)
+                })
+                .unwrap()
+            })
+        }
+
+        /// The outcome and task of the newest task request on each runner.
+        fn requested(&self) -> [(String, Option<i64>); 2] {
+            self.dbs.each_ref().map(|db| {
+                db.query_row(
+                    "SELECT outcome, task FROM inbox WHERE type = ?1 ORDER BY seq DESC LIMIT 1",
+                    [TASK_REQUESTED],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap()
+            })
+        }
+    }
+
+    impl Drop for Pair {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    const PULL_REQUEST: &str = "github:owner/name#3";
+    const TASK_REQUESTED: &str = "factory.task.requested";
+    const COMMENTED: &str = "github.pull_request.comment";
+
+    #[test]
+    fn a_comment_on_a_pull_request_a_task_on_another_runner_owns_reaches_that_task() {
+        let mut pair = Pair::new();
+        pair.request("cli:7", "cli", "", 1);
+        assert_eq!(pair.keyed("cli:7"), [0, 1]);
+        pair.dbs[1]
+            .execute(
+                "INSERT INTO subscriptions (task, resource) SELECT id, ?1 FROM tasks",
+                [PULL_REQUEST],
+            )
+            .unwrap();
+        let mut posted = crate::watches::Posted::default();
+        crate::watches::post(&mut pair.dbs[1], "b", Timestamp::now(), &mut posted).unwrap();
+        let published = Published::default();
+        flush(&pair.dbs[1], &published).unwrap();
+        for message in published.0.into_inner() {
+            pair.publish(message, 0);
+        }
+
+        // `a` reads the comment first, as it would claim first.
+        pair.comment(0);
+
+        assert_eq!(pair.keyed(PULL_REQUEST), [0, 0]);
+        let [(on_a, _), (on_b, task)] = pair.requested();
+        assert_eq!((on_a.as_str(), on_b.as_str()), ("elsewhere", "coalesced"));
+        let owner: i64 = pair.dbs[1]
+            .query_row("SELECT id FROM tasks WHERE key = 'cli:7'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(task, Some(owner));
+        let claims: i64 = pair.dbs[0]
+            .query_row(
+                "SELECT count(*) FROM inbox WHERE type = ?1 AND subject = ?2",
+                [CLAIMED, PULL_REQUEST],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(claims, 0);
+    }
+
+    #[test]
+    fn a_comment_on_a_pull_request_no_task_owns_starts_one_task_on_either_runner() {
+        for first in [0, 1] {
+            let mut pair = Pair::new();
+
+            pair.comment(first);
+
+            let mut keyed = [0, 0];
+            keyed[first] = 1;
+            assert_eq!(pair.keyed(PULL_REQUEST), keyed);
+        }
+    }
+
+    use proptest::prelude::*;
+
+    proptest! {
+        // Each case migrates a state file, so few cases keep the debug build to seconds.
+        #![proptest_config(ProptestConfig::with_cases(12))]
+
+        /// The log ran `up` minutes with the diocese beating, `a` last alive `quiet` minutes before
+        /// it went down for `gap` minutes. `b` comes back first.
+        #[test]
+        fn after_a_log_gap_the_first_runner_back_claims_none_of_the_others_waiting_tasks(
+            up in 1i64..30,
+            quiet in 0i64..30,
+            gap in 31i64..=600,
+            beat_first: bool,
+            keys in 1usize..4,
+        ) {
+            let mut b = Reader::new(keys);
+            for minute in 0..up {
+                b.beat(minute);
+                if minute <= (up - 1 - quiet).max(0) {
+                    b.alive("a", minute);
+                }
+                b.alive("b", minute);
+            }
+            prop_assert_eq!(b.taken(), 0);
+            let back = up - 1 + gap;
+            if beat_first {
+                b.beat(back);
+            }
+            b.alive("b", back);
+            prop_assert_eq!(b.taken(), 0);
+        }
+
+        /// The diocese beats on while `a` sleeps `asleep` minutes from minute `up`.
+        #[test]
+        fn with_heartbeats_going_on_a_runner_asleep_for_its_lease_loses_its_waiting_tasks(
+            up in 0i64..10,
+            asleep in 30i64..40,
+            keys in 1usize..4,
+        ) {
+            let mut b = Reader::new(keys);
+            for minute in 0..=up + asleep {
+                b.beat(minute);
+                if minute <= up {
+                    b.alive("a", minute);
+                }
+                b.alive("b", minute);
+            }
+            prop_assert_eq!(b.taken(), keys);
+        }
+
+        /// With no diocese, `b` takes `a`'s keys exactly when today's rule says so.
+        #[test]
+        fn with_no_heartbeat_leases_end_as_they_did_before_the_diocese(
+            a in proptest::collection::btree_set(0i64..120, 0..10),
+            b_alive in proptest::collection::btree_set(0i64..120, 1..10),
+        ) {
+            let mut b = Reader::new(2);
+            let mut last = None;
+            let mut expected = 0;
+            for minute in 0..120 {
+                if a.contains(&minute) {
+                    b.alive("a", minute);
+                    last = Some(minute);
+                }
+                if b_alive.contains(&minute) {
+                    b.alive("b", minute);
+                    if last.is_none_or(|last| minute - last >= 30) {
+                        expected = 2;
+                    }
+                }
+            }
+            prop_assert_eq!(b.taken(), expected);
         }
     }
 }

@@ -10,7 +10,7 @@ the CLI command with `--json`, with the state's `revision`, an integer, read in 
 transaction. A listing that is an object has a `revision` field. A listing that is a list comes as
 `{"revision": N, "<name>": [...]}`, where `<name>` is `inbox` or `tasks`. `/api/runs` comes as
 `{"revision": N, "runs": [...], "older": N}`.
-`/api/costs`, `/api/attention` and `/api/grades` are reports rather than listings: they have no `revision`.
+`/api/costs`, `/api/attention`, `/api/grades` and the [journal](#journals) endpoints are reports rather than listings: they have no `revision`.
 
 `/api/asks`, `/api/tasks` and `/api/runs` leave out the rows that closed over a week ago, and add
 `older`, the number they left out: see [Asks](#asks), [Tasks](#tasks) and [Runs](#runs). `?all=1` returns every row, as the CLI
@@ -39,6 +39,10 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/costs?since=WINDOW&by=SPLIT` | `priory costs --json --since WINDOW --by SPLIT` | an object: [Costs](#costs) |
 | `/api/grades?since=WINDOW` | `priory grades --json --since WINDOW` | an object: [Grades](#grades) |
 | `/api/attention?since=WINDOW&by=SPLIT` | `priory report attention --json --since WINDOW --by SPLIT` | an object: [Attention](#attention) |
+| `/api/journals` | | `journals`: each trigger whose journal holds an entry or a document. See [Journals](#journals) |
+| `/api/journals/{trigger}?before=SEQ&kind=KIND` | `priory journal read --trigger NAME --json` | a page of the trigger's entries, newest first. See [Journals](#journals) |
+| `/api/journals/{trigger}/documents` | `priory journal get --trigger NAME --json` | the trigger's documents, without their bodies. See [Journals](#journals) |
+| `/api/journals/{trigger}/documents/{name}` | `priory journal get NAME --trigger NAME --json` | one document with its body. See [Journals](#journals) |
 | `/api/evidence/{id}` | | the evidence item's file. See [Evidence](#evidence) |
 | `/api/runs/{id}/screen?have=HASH&history=N` | `priory screen [DIR] --run ID --history N --json` | the run's screen in colour, after up to 2,000 rows of scrollback, with secrets hidden. See [Run screen](#run-screen) |
 | `/api/events?since=REV` | `priory wait --since REV` | `{"revision": N}` once it differs from `REV`. See [below](#apievents) |
@@ -196,7 +200,7 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 | -------- | ---- |
 | `POST /api/asks/{id}/answer` | `revision`, an integer, and one of `option` or `text`, a string. Both become the answer: a human step's ask takes one of its options, `OPTION: NOTE` or a written answer (see [waits.md](../daemon/waits.md#asks-and-answers)). `run`, a boolean, default `false`: `true` confirms an answer that runs the ask's command, as `priory answer --run` does. Without it, that answer gets `422`. `call`, optional, as below |
 | `POST /api/asks/{id}/dismiss` | `revision`, an integer, and optionally `call` |
-| `POST /api/snooze` | `kind` (`ask`, `blocked`, `failed` or `prompt`) and `id`, an integer, then one of: `for`, a duration such as `1h`; `until`, an RFC 3339 time; or `"clear": true` |
+| `POST /api/snooze` | `kind` (`ask`, `blocked`, `failed` or `prompt`) and `id`, an integer, or for an ask also its name, such as `review-7`, then one of: `for`, a duration such as `1h`; `until`, an RFC 3339 time; or `"clear": true` |
 | `POST /api/request` | `text`, a string, then optionally `workflow`, `band`, `lane` and `repo`, strings, `intervention`, `plan` or `hands-off`, and `auto_answer`, `high` or `medium`. What it leaves unset comes from `[request]` and the URLs in `text`, as for [`priory add`](../intake/cli.md#priory-add) |
 | `POST /api/tasks/{id}/resume` | `{}` |
 | `POST /api/tasks/{id}/revive` | optionally `step`, a string: the step to restart at, as `--step` |
@@ -856,6 +860,35 @@ a wait and away time. Minutes are numbers, not rounded.
 | `median_minutes`, `p90_minutes` | The acted waits' median and nearest-rank 90th percentile; null with none |
 | `median_present_minutes`, `p90_present_minutes` | The same, without the time the person was away |
 
+## Journals
+
+The web view's [Journals panel](../../DESIGN.md#journals-panel) reads these four endpoints. They only
+read: any other method than `GET` gets `405`, and nothing changes.
+
+`/api/journals` returns `journals`, newest write first. Each one has:
+
+| Field | Meaning |
+| ----- | ------- |
+| `trigger` | The trigger's name |
+| `entries`, `documents` | How many of each its journal holds |
+| `bytes` | The bytes its entries and documents hold, as the 8 MB check counts them |
+| `limit` | The most bytes a journal holds: 8,388,608 |
+| `written` | The time of its last write |
+| `summary` | Its newest entry's summary: the body's `summary` string, else its first non-blank line. `null` with no entry |
+| `keep` | The trigger's [`keep`](triggers.md) as the log carries it: a count, or seconds such as `"7776000s"`. `null` for a trigger the factory no longer has |
+| `reads` | The other triggers whose journals its runs read |
+
+`/api/journals/{trigger}` returns `trigger`, `kinds` (each kind its entries use, sorted), `entries`
+and `next`. `entries` holds up to 50 entries, newest first, each with `id`, `kind`, `body`, `task`
+(empty for a person's import), `runner`, `written` and `task_id`: the number of this runner's
+newest task with that key, or `null`. `kind=KIND` keeps the entries of that kind. `next` is the `before` of the next page, or
+`null` on the last one.
+
+`/api/journals/{trigger}/documents` returns `trigger` and `documents`, by name, each with `name`,
+`bytes`, `task`, `runner`, `written` and `task_id`. `/api/journals/{trigger}/documents/{name}`
+returns `trigger`, `name` and `body`, or `404` when the journal has no such document. Percent-encode
+a `/` in a trigger or document name.
+
 ## Views
 
 | Field | Type | Meaning |
@@ -957,7 +990,7 @@ page loads nothing from another host.
 
 `GET /api/push/key` returns `{"key": "<base64url>"}`: the uncompressed P-256 public key, 65 bytes,
 that a browser passes to `PushManager.subscribe` as `applicationServerKey`. Before a daemon made the
-key pair, it returns `503`.
+key pair, it returns `503`. A full daemon and a view-only daemon each make their own pair.
 
 `POST /api/push/subscribe` stores the browser's subscription, or replaces the keys of one with the
 same `endpoint`. The daemon refuses it with `422` when:

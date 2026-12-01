@@ -17,9 +17,9 @@ Almost every part of that already exists in Priory under other names. An abbot g
   Every open ask also takes a free-text answer: the web view's ask detail has "Write an answer"
   ([DESIGN.md](../../DESIGN.md#ask-detail), item 6).
 - A trigger names its tasks' `lane` and `labels`
-  ([triggers.md](../reference/triggers.md#keys-every-trigger-takes), lines 39 and 40). A label is a
+  ([triggers.md](../reference/triggers.md#keys-every-trigger-takes), lines 40 and 41). A label is a
   `key=value` pair on a task, and `priory add --label` and `priory request --label` set one on a
-  task a person or an agent adds ([cli.md](../reference/cli.md), lines 67 and 69).
+  task a person or an agent adds ([cli.md](../reference/cli.md), lines 147 and 149).
 - A schedule trigger fires at a time of day, and `priory schedules --json` prints each one's next
   firing ([schedule.md](../intake/schedule.md#next-firing)). The web view shows firings only as
   entries of the Desk's Up next strip, the next 3 runs of any kind, and of the Queue panel
@@ -31,7 +31,7 @@ Almost every part of that already exists in Priory under other names. An abbot g
   irreversible step run and one whose answer runs a command
   ([triggers.md](../reference/triggers.md#intervention-and-lead)).
 - `priory say TASK TEXT` sends a task's agent a message and wakes it if it sleeps
-  ([cli.md](../reference/cli.md), line 142). The task page has a "Say to the agent" box
+  ([cli.md](../reference/cli.md), line 222). The task page has a "Say to the agent" box
   (`Say`, `crates/priory-core/web/pages/TaskPage.jsx:79`). `say` is a person verb: the tool guard
   denies it to a run (`PERSON_VERBS`, `crates/priory-factory/src/guard.rs:132`), as it denies
   `answer`, `dismiss`, `cancel`, `label` and `memories accept`.
@@ -46,18 +46,25 @@ Almost every part of that already exists in Priory under other names. An abbot g
   `answer`, and three skills, `desk`, `ask` and `add`.
 - Memories are one flat folder per factory, kit or memories repository. A memory's file name is
   lowercase letters, digits and hyphens, with no subfolder
-  (`crates/priory-factory/src/factory.rs:3771`). Every run gets the index of every memory
+  (`crates/priory-factory/src/factory.rs:3950`). Every run gets the index of every memory
   ([skills.md](../daemon/skills.md#memories)). An agent's `skills` key narrows the skills its runs
   get ([skills.md](../daemon/skills.md#skills-per-agent)); no key narrows memories.
 - A nightly dream proposes memories from the day with `priory recap`, and a person accepts each
   one ([dreaming.md](dreaming.md), [examples/dreaming/](../../examples/dreaming/)). Accepted
   candidates reach the kit or memories repository through a pull request
   ([shared-skills-and-memories.md](shared-skills-and-memories.md#memories)).
+- A trigger keeps a journal on the shared log: entries its runs append and documents they put,
+  with `journal_append`, `journal_read`, `journal_put` and `journal_get`
+  ([tools.md](../reference/tools.md#journal_appendkind-body-journal_readlast-since-kind-trigger-journal_putname-body-and-journal_getname-trigger),
+  [journals.md](journals.md)). A trigger's `journal` key sets how long it keeps entries and which
+  other triggers' journals its runs may read
+  ([triggers.md](../reference/triggers.md#journal)). The web view's Journals panel shows each
+  trigger's journal at `/journals/NAME`, read-only ([DESIGN.md](../../DESIGN.md#journals-panel)).
 - The PRD lists "A chat interface." among its non-goals ([prd.md](../prd.md#non-goals)).
 - No file, view, command or doc names an abbot.
 
-So the parts exist: asks with options, labels, lanes, schedules, shared sessions, `say`, and
-memories behind a person's accept. Missing are a file that ties them to one name, a panel that
+So the parts exist: asks with options, labels, lanes, schedules, shared sessions, `say`,
+journals per trigger, and memories behind a person's accept. Missing are a file that ties them to one name, a panel that
 shows them together, a thread for one item, a way to talk to the abbot, and memories of its own.
 
 ## The model
@@ -104,7 +111,8 @@ One panel, `abbot`, with the abbot's id as its argument. The web view serves it 
    with "Show all" opening the Tasks view filtered on its label.
 4. **Automations**: its triggers, each with an icon for its source, its name and, for a schedule,
    its next firing ("16:00", "Mon 09:00"). Another source reads what it waits for: "on a Sentry
-   issue". A held or paused trigger says so.
+   issue". A held or paused trigger says so. A trigger with a journal links its name to
+   `/journals/<trigger>`, so the person reads what the automation kept from its last run.
 5. **Say to Wren**: from [slice 3](#later-slices) on, a text box at the foot, with the hint "Ask
    Wren to run something on a schedule or when something happens." Before that slice the panel
    has no foot.
@@ -151,8 +159,10 @@ abbot is `say` to one standing task.
   person verb, so the plugin's hook denies it to the session's model, and that stays.
 - The abbot replies in the standing task's thread with a new tool, `note(text)`, which records one
   message and ends nothing. `progress` keeps one current state of a task and `tldr` one summary,
-  and each replaces the last; a reply is a new entry that the thread keeps. When the abbot needs a
-  decision, it asks, as every agent does.
+  and each replaces the last; a reply is a new entry that the thread keeps. A journal entry of kind
+  `note` is no substitute: a journal belongs to a trigger and serves its next run, while a reply
+  belongs to the conversation a person reads. When the abbot needs a decision, it asks, as every
+  agent does.
 
 What the abbot may do from a chat, and what stays with a person:
 
@@ -185,6 +195,11 @@ session, compacted by `compactAt` as any lead's is. Its facts, such as "the pers
 - The abbot's "Tidy memory" automation is a dream ([dreaming.md](dreaming.md#one-night)) scoped to
   its label: `priory recap --label abbot=wren` reads only its items, and its candidates carry its
   prefix. A factory with several abbots runs one dream each, in band `later`.
+- What an automation carries from one run to the next, such as the last pull requests Look around
+  saw, stays in its trigger's journal, not in memories. A journal needs no accept, since only that
+  trigger's runs, and the triggers that list it in `reads`, read it. The standing task belongs
+  to a built-in trigger, `abbot-<id>`, whose `journal.reads` lists every trigger the abbot owns, so
+  its chat can answer "what did you find this morning" from their journals. Memories hold facts every run of the abbot should know.
 - Accepted candidates reach the kit or memories repository by the existing daily pull request
   ([shared-skills-and-memories.md](shared-skills-and-memories.md#memories)), as files named with
   the prefix. A person reviews them there.
