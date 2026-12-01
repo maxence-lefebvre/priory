@@ -1,5 +1,8 @@
 #[allow(dead_code)]
 mod harness;
+mod log_compact;
+#[cfg(feature = "postgres")]
+mod log_copy;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1465,22 +1468,26 @@ fn a_comment_trigger_filters_on_the_pull_request_s_author() {
 }
 
 #[test]
-fn a_comment_trigger_needs_a_factory_of_one_runner() {
-    let comments = "source = \"github\"\nrepo = \"owner/name\"\non = \"pull_request.comment\"\nfilter = { author = \"max\" }\nworkflow = \"implement\"\n";
-    let mut files = with("triggers/agent-label.toml", comments);
+fn comment_and_review_triggers_load_in_a_factory_of_several_runners() {
+    let trigger = |on: &str| {
+        format!(
+            "source = \"github\"\nrepo = \"owner/name\"\non = \"{on}\"\nfilter = {{ author = \"max\" }}\nworkflow = \"implement\"\n"
+        )
+    };
+    let (comment, thread, review) = (
+        trigger("pull_request.comment"),
+        trigger("pull_request_review_comment"),
+        trigger("pull_request_review.submitted"),
+    );
+    let mut files = with("triggers/agent-label.toml", &comment);
+    files.push(("triggers/thread.toml", &thread));
+    files.push(("triggers/review.toml", &review));
     // `valid()` already holds one runner.
     files.push(("runners/two.toml", RUNNER));
 
     let outcome = check(&factory("comment-runners", &files));
 
-    assert_eq!(outcome.code, 1);
-    assert!(
-        outcome.stderr.contains(
-            "triggers/agent-label.toml:3: a `pull_request.comment` trigger needs one runner; this factory has 2\n"
-        ),
-        "{}",
-        outcome.stderr
-    );
+    assert_eq!(outcome.code, 0, "{}", outcome.stderr);
 }
 
 #[test]
@@ -4847,6 +4854,59 @@ fn a_trigger_with_an_intent_and_noop_cases_passes() {
 }
 
 #[test]
+fn check_refuses_a_bad_journal_keep_and_a_reads_name_that_is_no_other_trigger() {
+    let outcome = |name: &str, journal: &str| {
+        check(&factory(
+            name,
+            &with(
+                "triggers/agent-label.toml",
+                &format!("{TRIGGER}[journal]\n{journal}\n"),
+            ),
+        ))
+    };
+    let ok = outcome("journal-ok", "keep = 500\nreads = []");
+    let days = outcome("journal-days", "keep = \"90d\"");
+    let zero = outcome("journal-zero", "keep = 0");
+    let soon = outcome("journal-soon", "keep = \"soon\"");
+    let unknown = outcome("journal-unknown", "reads = [\"daily-report\"]");
+    let itself = outcome("journal-itself", "reads = [\"agent-label\"]");
+
+    assert_eq!((ok.code, ok.stderr.as_str()), (0, ""));
+    assert_eq!((days.code, days.stderr.as_str()), (0, ""));
+    for (bad, message) in [
+        (
+            &zero,
+            "`keep` is 0: keep at least 1 entry, or give a duration such as 90d",
+        ),
+        (
+            &soon,
+            "`keep` is \"soon\": give a count of entries such as 500 or a duration such as 90d",
+        ),
+    ] {
+        assert_eq!(bad.code, 1);
+        assert!(
+            bad.stderr.starts_with("triggers/agent-label.toml:") && bad.stderr.contains(message),
+            "{}",
+            bad.stderr
+        );
+    }
+    assert_eq!(
+        (unknown.code, unknown.stderr.as_str()),
+        (
+            1,
+            "triggers/agent-label.toml:8: `[journal] reads` lists `daily-report`, which is no trigger of the factory\n"
+        )
+    );
+    assert_eq!(
+        (itself.code, itself.stderr.as_str()),
+        (
+            1,
+            "triggers/agent-label.toml:8: `[journal] reads` lists `agent-label` itself: its runs read their own journal already\n"
+        )
+    );
+}
+
+#[test]
 fn an_intent_is_one_line_and_each_noop_case_says_something() {
     let blank = format!("{TRIGGER}intent = \"  \"\n");
     let lines = format!("{TRIGGER}intent = \"\"\"\nFix bugs.\nAnd more.\"\"\"\n");
@@ -5294,6 +5354,65 @@ fn a_cloud_step_with_a_proof_a_guard_a_plan_field_or_another_outcome_fails_the_c
 }
 
 #[test]
+fn a_cloud_step_routes_any_outcome_only_through_the_gateway() {
+    let agent = ("agents/implementer/agent.md", CLOUD_AGENT);
+    let mut files = with(agent.0, agent.1);
+    files.retain(|(file, _)| !["workflows/implement.toml", "factory.toml"].contains(file));
+    files.push(("workflows/implement.toml", WORKFLOW));
+    let on =
+        "name = \"demo\"\n[cloud]\ngateway = true\ngateway_url = \"https://diocese.example/mcp\"\n";
+    files.push(("factory.toml", on));
+
+    let outcome = check(&factory("cloud-gateway-outcome", &files));
+
+    assert!(
+        !outcome.stderr.contains("cannot name outcome"),
+        "{}",
+        outcome.stderr
+    );
+    assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+
+    for (name, url, code) in [
+        ("cloud-gateway-no-url", None, 1),
+        (
+            "cloud-gateway-plain-http",
+            Some("http://diocese.example/mcp"),
+            1,
+        ),
+        (
+            "cloud-gateway-lookalike",
+            Some("http://127.0.0.1.example/mcp"),
+            1,
+        ),
+        (
+            "cloud-gateway-loopback",
+            Some("http://127.0.0.1:7429/mcp"),
+            0,
+        ),
+        (
+            "cloud-gateway-loopback-v6",
+            Some("http://[::1]:7429/mcp"),
+            0,
+        ),
+        ("cloud-gateway-localhost", Some("http://localhost/mcp"), 0),
+    ] {
+        let url = url.map_or(String::new(), |url| format!("gateway_url = \"{url}\"\n"));
+        let settings = format!("name = \"demo\"\n[cloud]\ngateway = true\n{url}");
+        let mut each = files.clone();
+        each.pop();
+        each.push(("factory.toml", &settings));
+
+        let outcome = check(&factory(name, &each));
+
+        assert_eq!(outcome.code, code, "{name}: {}", outcome.stderr);
+        let refused = outcome
+            .stderr
+            .contains("`[cloud] gateway = true` needs `gateway_url`");
+        assert_eq!(refused, code == 1, "{name}: {}", outcome.stderr);
+    }
+}
+
+#[test]
 fn a_cloud_step_that_may_change_nothing_fails_the_check() {
     for effect in ["none", "read"] {
         let workflow = WORKFLOW
@@ -5417,4 +5536,50 @@ fn trigger_labels_and_runner_filters_pass_and_each_bad_one_names_its_line() {
             "{to:?}"
         );
     }
+}
+
+#[test]
+fn github_tokens_maps_github_owners_to_variable_names() {
+    let settings = "name = \"demo\"\n\n[intake]\ngithub_tokens = { acme = \"GH_TOKEN_ACME\", \"-bad\" = \"GH_TOKEN_BAD\", other = \"1-TOKEN\" }\ngithub_login = \"max/x\"\n";
+
+    let outcome = check(&factory(
+        "github-tokens-refused",
+        &with("factory.toml", settings),
+    ));
+
+    assert_eq!(outcome.code, 1);
+    for problem in [
+        "`[intake] github_tokens` names `-bad`: a GitHub owner, such as `acme`\n",
+        "`[intake] github_tokens.other` is `1-TOKEN`: an environment variable name, such as `GH_TOKEN_ACME`\n",
+        "`[intake] github_login` is `max/x`: a GitHub login, such as `octocat`\n",
+    ] {
+        assert!(outcome.stderr.contains(problem), "{}", outcome.stderr);
+    }
+}
+
+#[test]
+fn an_unset_github_token_variable_is_a_warning() {
+    let settings =
+        "name = \"demo\"\n\n[intake]\ngithub_tokens = { acme = \"GH_TOKEN_TEST_UNSET\" }\n";
+    let dir = factory("github-tokens-unset", &with("factory.toml", settings));
+
+    let outcome = check(&dir);
+
+    assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    assert_eq!(
+        outcome.stderr,
+        "warning: factory.toml:3: `[intake] github_tokens.acme` names `GH_TOKEN_TEST_UNSET`, which is unset or empty here: the intake fails the polls of `acme`'s repositories without it\n"
+    );
+    let set = harness::priory()
+        .arg("check")
+        .arg(&dir)
+        .env(
+            "HERDR_APP_HOME",
+            Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-herdr"),
+        )
+        .env("GH_TOKEN_TEST_UNSET", "x")
+        .output()
+        .unwrap();
+    assert!(set.status.success());
+    assert_eq!(String::from_utf8_lossy(&set.stderr), "");
 }

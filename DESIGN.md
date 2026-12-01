@@ -224,7 +224,7 @@ and the rubric red `--count`.
   saved view of the desk on wide screens, and the Desk's Up next strip links to its panel.
   A view file that names the `terminal` panel adds Terminal, which lists the running tasks, each a
   link to its task page's terminal. The default view leaves it out.
-- More lists those panels, then Appearance and Notifications, as rows with a chevron. "Sign out of
+- More lists those panels, then Journals, Appearance and Notifications, as rows with a chevron. "Sign out of
   this device" is a `.btn secondary` in its own group under them, with no chevron: it acts at
   once, and it opens no page.
 - "Asks" names the list of every ask. The PRD's inbox stays the log of events (R3).
@@ -250,8 +250,8 @@ and the rubric red `--count`.
 
 - **Top bar**: the factory name and connection state, and the [Add](#add) button on the right.
 - **Rail**, `--rail` (72 px) on `--bar`: the default view's panels (Desk, Asks, Tasks, Runs,
-  Inbox, Queue, Reports, Flows and Costs), each an icon over a label, then Settings at the
-  bottom. The active item sits on `--raised` in `--text`. The Desk item carries the open-ask
+  Inbox, Queue, Reports, Flows and Costs), each an icon over a label, then Journals and Settings
+  at the bottom. The active item sits on `--raised` in `--text`. The Desk item carries the open-ask
   count as on the tab bar.
 - **List**: the selected view as an explorer list (below), at least 600 px wide at 1440 px. It
   holds no facet column and no histogram: facets are chips, and the histogram lives in Runs.
@@ -1351,6 +1351,46 @@ left, with a hairline between them.
 Opening the panel reads both reports again when the last read is over a minute old. While a
 read over a minute old shows, "Costs as read" says when it was read. A comparison
 with no change shows its line without an icon.
+
+### Journals panel
+
+The Journals panel shows what each trigger's runs keep between them: its
+[journal](docs/design/journals.md). It only reads. Runs write a journal and people read it.
+It lives under More on a phone and above Settings on the rail. Its pages are at most 960 px wide,
+like the task page.
+
+- **List** (`/journals`): one row per trigger with a journal, newest write first. A row holds the
+  trigger's name in mono, the time of its last write, the newest entry's summary on one line, then
+  its counts and a 64 px usage bar with the size beside it, such as "1.1 MB of 8 MB".
+- **Trigger page** (`/journals/NAME`): the back link to Journals, the name in mono, a full-width
+  usage bar, and a caption line with the trigger's `keep` and the journals it reads, each a link.
+  Under them, an Entries and Documents segmented control, each with its count.
+- **Entries**: kind chips, with All kinds first, when the journal has two kinds or more. Each entry
+  shows its kind as a mono tag, who wrote it (its task, as a link when this runner has it, or
+  "imported by a person"), its time, and a one-line summary. Under them, the body sits as plain
+  text in a `pre` block on `--raised`, clipped to 64 px when it runs past four lines.
+  "Show the whole entry" opens it. "Show older entries" reads the next 50.
+- **Documents** (`/journals/NAME/documents`): one row per document, its name, who put it, when
+  and its size. A row opens to its body in a `pre` block, with Copy and "Open its run".
+- **Summary**: the body's `summary` string when it has one, else its first line.
+- **Agent text**: bodies and summaries are text children, never HTML or [Markdown](#markdown).
+- **Usage bar**: `--tile-live` on `--raised`. Over 80 % of 8 MB, the bar is `--tile-warn` and its
+  size `--warn-text`. Nothing else changes color.
+- **New entries**: an entry that arrives while the page is open fades in from `--action-soft`, as
+  in [Motion](#motion). When the person has scrolled, the list keeps their place and a "1 new"
+  pill at the top scrolls back up.
+
+| State | What it shows |
+| ----- | ------------- |
+| Empty list | "No journals yet. An automation writes one with `journal_append` or `journal_put`, or you move its files in with `priory journal import`." |
+| Empty journal | "No entries in NAME. Its runs add one each time they call `journal_append`." Documents say the same of `journal_put`. |
+| Loading | "Loading the journal of NAME…". A list that has rows keeps them while it reads again. |
+| Offline | The strip under the header: "Reconnecting. Last update 2 min ago." Every row stays. |
+| Error | "Could not load the journal of NAME: WHY. Check that the daemon runs on its runner, then retry." with a Retry button. |
+| Near the limit | The ochre bar and "7.1 MB of 8 MB. Writes past 8 MB fail. Lower the trigger's keep, or prune with `priory journal prune`." |
+
+![The Journals list on a phone.](docs/images/web-view-journals-390-light.png)
+![A trigger's entries on a phone in dark mode.](docs/images/web-view-journal-390-dark.png)
 
 ### Buttons and inputs
 

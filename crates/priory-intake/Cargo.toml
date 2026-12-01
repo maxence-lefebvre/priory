@@ -11,6 +11,7 @@ hmac.workspace = true
 jiff.workspace = true
 priory-factory.workspace = true
 priory-runtime.workspace = true
+rusqlite.workspace = true
 rustls.workspace = true
 schemars.workspace = true
 serde.workspace = true

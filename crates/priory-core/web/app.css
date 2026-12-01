@@ -914,3 +914,62 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .mem .by { font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
 .mem .by .mono { color: var(--text-2); }
 .mem .task-acts { margin: 0; grid-column: auto; }
+
+/* Journals panel (DESIGN.md, Journals panel) */
+.jhead { display: flex; align-items: baseline; gap: 8px; padding: 14px var(--gutter) 4px; }
+.jhead h1 { font: var(--display-weight) 22px/1.2 var(--font-display); font-stretch: var(--display-stretch); }
+.jhead h1.mono { font: 500 16px/20px var(--font-mono); }
+.jhead .meta { font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+.jcap, .jabout .cap { padding: 4px var(--gutter) 8px; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); max-width: var(--measure); }
+.jabout .cap { padding: 0; }
+.jabout .cap a { color: var(--action-text); }
+.jlist li, .jdocs li { border-bottom: 1px solid var(--line); }
+.jlist a, .jdoc { width: 100%; display: flex; gap: 12px; align-items: flex-start; min-height: var(--row-min); padding: 12px var(--gutter); text-align: left; }
+.jlist a > .ico, .jdoc > .ico:first-child { flex: none; margin-top: 1px; color: var(--text-2); }
+.jdoc > .ico:last-child { flex: none; margin-top: 2px; color: var(--text-3); }
+.jrow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.jrow .l1, .jrow .l3 { display: flex; align-items: center; gap: 8px; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+.jrow .l1 .mono, .jrow > .mono { color: var(--text); font-weight: 500; }
+.jrow .l2 { font: 400 15px/20px var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jrow > .meta { font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+.jbar { display: block; flex: none; width: 64px; height: 6px; border-radius: var(--radius-full); background: var(--raised); overflow: hidden; }
+.jbar.wide { flex: 1; width: auto; }
+.jbar > span { display: block; height: 100%; background: var(--tile-live); }
+.jbar.near > span { background: var(--tile-warn); }
+.jabout { display: flex; flex-direction: column; gap: 8px; padding: 12px var(--gutter); border-bottom: 1px solid var(--line); }
+.jusage { display: flex; align-items: center; gap: 8px; font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
+.jtabs { grid-template-columns: repeat(2, 1fr); margin: 12px var(--gutter) 0; }
+.wide .page > .scroll > .jtabs { max-width: calc(960px - 2 * var(--gutter)); }
+.jtabs a { display: flex; align-items: center; justify-content: center; gap: 4px; border-radius: calc(var(--radius-md) - 3px); font: 500 var(--type-small) var(--font-ui); color: var(--text-2); }
+.jtabs a[aria-selected="true"] { background: var(--surface); color: var(--text); font-weight: 600; }
+.jtabs .num { color: var(--text-3); }
+.jkinds { padding: 12px var(--gutter) 0; }
+.jkinds .kind { height: var(--chip); padding: 0 12px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--control-line); font: 500 13px/1 var(--font-ui); }
+.jkinds .kind.mono { font: 400 13px/1 var(--font-mono); }
+.jkinds .kind[aria-pressed="true"] { background: var(--emph); color: var(--on-emph); box-shadow: none; }
+.jentries { margin-top: 12px; border-top: 1px solid var(--line); }
+/* The page keeps a scrolled place itself, also where the browser does not, so the two never add up. */
+.scroll:has(> .jentries) { overflow-anchor: none; }
+.jentry { display: flex; flex-direction: column; gap: 6px; padding: 12px var(--gutter); border-bottom: 1px solid var(--line); }
+.jentry .l1 { display: flex; align-items: center; gap: 8px; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+.jentry .tag.mono { font: 400 12px/16px var(--font-mono); border-color: var(--line); }
+.jentry .meta a { color: var(--text-2); }
+.jsum { font: 400 15px/20px var(--font-ui); overflow-wrap: anywhere; }
+.jbody { padding: 8px 10px; border-radius: var(--radius-md); background: var(--raised); font: 400 12px/16px var(--font-mono); color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 300px; overflow: auto; }
+.jbody.clip { max-height: 64px; overflow: hidden; }
+.jentry .ghost { align-self: flex-start; min-height: 44px; padding: 0; font-size: 13px; }
+.jentry.fresh { animation: jfresh 1.2s var(--ease-out); }
+@keyframes jfresh { from { background: var(--action-soft); } }
+@media (prefers-reduced-motion: reduce) {
+  .jentry.fresh { animation: none; }
+  .jentry.fresh .l1::before { content: ""; width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--action-text); }
+}
+.jnew { position: sticky; top: 8px; z-index: 1; display: block; margin: 8px auto 0; height: 44px; padding: 0 16px; border-radius: var(--radius-full); background: var(--emph); color: var(--on-emph); font: 600 13px/1 var(--font-ui); }
+.jolder { margin: 12px var(--gutter); }
+.jopen { display: flex; flex-direction: column; gap: 8px; padding: 0 var(--gutter) 16px; }
+.jopen .jbody { color: var(--text); }
+.jopen .acts { display: flex; gap: 8px; }
+.jstate { padding: 10px var(--gutter) 0; align-items: center; }
+.jstate .btn { margin-left: auto; }
+.rail .journals { margin-top: auto; }
+.rail .journals + .settings { margin-top: 0; }
