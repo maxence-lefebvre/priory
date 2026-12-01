@@ -338,11 +338,16 @@ pub(crate) fn call(
         return Ok((Err(refused), None));
     }
     // The run moves on from the asks and waits of earlier runs. A refused call rolls this back.
-    tx.execute(
+    // A wait does not move the task on: this run takes over the asks of earlier runs, before the
+    // wait can fire, so an answer withdraws its wait and its firing withdraws them.
+    let asks = if call.tool == "wait" {
+        "UPDATE asks SET run = ?2 WHERE task = ?1
+         AND run IS NOT NULL AND run != ?2 AND answer IS NULL AND withdrawn IS NULL"
+    } else {
         "UPDATE asks SET withdrawn = 1, withdrawn_reason = 'moved-on' WHERE task = ?1
-         AND run IS NOT NULL AND run != ?2 AND answer IS NULL AND withdrawn IS NULL",
-        params![run.task, run.id],
-    )?;
+         AND run IS NOT NULL AND run != ?2 AND answer IS NULL AND withdrawn IS NULL"
+    };
+    tx.execute(asks, params![run.task, run.id])?;
     tx.execute(
         "UPDATE waits SET withdrawn = 1, withdrawn_reason = 'moved-on' WHERE task = ?1 AND run != ?2
          AND fired IS NULL AND withdrawn IS NULL AND NOT daemon",
