@@ -1162,6 +1162,15 @@ pub struct IntakeSettings {
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub alarm_after: Option<Duration>,
+    /// The environment variable that holds the GitHub token for each repository owner, such as
+    /// `{ acme = "GH_TOKEN_ACME" }`. A value of `@<path>` in the variable names a file read at each
+    /// call. An owner not listed uses `GH_TOKEN`.
+    #[serde(default)]
+    #[schemars(extend("additionalProperties" = { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }))]
+    pub github_tokens: BTreeMap<String, String>,
+    /// The GitHub login the runners' `gh` posts as, which marks a comment or review `own`; the
+    /// login of the intake's own `gh` when unset. Set it when the intake reads as a GitHub App.
+    pub github_login: Option<String>,
 }
 
 /// `[cloud]`: the bounds of cloud runs, which take no room and whose cost Priory cannot read.
@@ -1172,6 +1181,13 @@ pub struct Cloud {
     pub max: Option<std::num::NonZeroU32>,
     /// How many cloud sessions one task may start, 10 when unset. Past it, the task blocks.
     pub sessions: Option<std::num::NonZeroU32>,
+    /// Whether each cloud run gets a run grant and reaches `ask`, `wait` and `result` through the
+    /// diocese's gateway. False when unset: a cloud run reports by its branch push only.
+    #[serde(default)]
+    pub gateway: bool,
+    /// The gateway's public MCP endpoint, such as `https://diocese.example/mcp`, which a cloud
+    /// session connects to. `gateway = true` needs it.
+    pub gateway_url: Option<String>,
 }
 
 /// `[memory]`: how long a command waits in the memory gate.
@@ -1889,6 +1905,100 @@ pub struct Trigger {
     #[serde(default)]
     #[schemars(extend("items" = { "minLength": 1 }))]
     pub noop: Vec<String>,
+    /// How long its journal keeps entries, and which other triggers' journals its runs may read.
+    pub journal: Option<TriggerJournal>,
+}
+
+impl Trigger {
+    /// How long its journal keeps entries: 90 days when unset.
+    pub fn keep(&self) -> Keep {
+        self.journal
+            .as_ref()
+            .and_then(|journal| journal.keep)
+            .unwrap_or(Keep::DEFAULT)
+    }
+
+    /// The other triggers whose journals its runs may read.
+    pub fn reads(&self) -> &[String] {
+        self.journal
+            .as_ref()
+            .map_or(&[], |journal| journal.reads.as_slice())
+    }
+}
+
+/// A trigger's `[journal]` table.
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TriggerJournal {
+    /// How many entries it keeps, such as `500`, or for how long, such as `90d`; `90d` when unset.
+    /// A document keeps only its latest put.
+    #[serde(default, deserialize_with = "keep")]
+    #[schemars(with = "KeepSchema")]
+    pub keep: Option<Keep>,
+    /// Other triggers whose journals its runs may read, never write.
+    #[serde(default)]
+    pub reads: Vec<String>,
+}
+
+/// How long a journal keeps entries: the newest `Count`, or those written in the last `For`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Keep {
+    Count(u32),
+    For(Duration),
+}
+
+impl Keep {
+    /// What a trigger keeps with no `keep`, and what a journal keeps before a write names one.
+    pub const DEFAULT: Keep = Keep::For(Duration::from_secs(90 * 86_400));
+
+    /// The keep a journal message carries: a count, or a duration such as `90d`.
+    pub fn parse(value: &serde_json::Value) -> Option<Keep> {
+        keep(value.clone()).ok().flatten()
+    }
+
+    /// The JSON a journal message carries, which `parse` reads back.
+    pub fn to_value(self) -> serde_json::Value {
+        match self {
+            Keep::Count(count) => count.into(),
+            Keep::For(kept) => format!("{}s", kept.as_secs()).into(),
+        }
+    }
+}
+
+#[derive(JsonSchema)]
+#[serde(untagged)]
+#[schemars(rename = "Keep")]
+#[allow(dead_code)]
+enum KeepSchema {
+    Count(#[schemars(range(min = 1))] u32),
+    For(#[schemars(regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))] String),
+}
+
+fn keep<'de, D: Deserializer<'de>>(input: D) -> Result<Option<Keep>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Raw {
+        Count(i64),
+        Text(String),
+    }
+    match Raw::deserialize(input)? {
+        Raw::Count(count) => u32::try_from(count)
+            .ok()
+            .filter(|count| *count >= 1)
+            .map(|count| Some(Keep::Count(count)))
+            .ok_or_else(|| {
+                D::Error::custom(format!(
+                    "`keep` is {count}: keep at least 1 entry, or give a duration such as 90d"
+                ))
+            }),
+        Raw::Text(text) => duration(text.clone().into_deserializer())
+            .map(|kept| kept.map(Keep::For))
+            .map_err(|_: D::Error| {
+                D::Error::custom(format!(
+                    "`keep` is {text:?}: give a count of entries such as 500 or a duration such as 90d"
+                ))
+            }),
+    }
 }
 
 /// What a trigger's filter takes for one key.
@@ -2873,6 +2983,19 @@ impl Factory {
             .unwrap_or(Duration::from_secs(15 * 60))
     }
 
+    /// The variable that holds the GitHub token of each repository owner, from `[intake]`.
+    pub fn github_tokens(&self) -> Option<&BTreeMap<String, String>> {
+        self.settings
+            .as_ref()
+            .map(|settings| &settings.value.intake.github_tokens)
+    }
+
+    /// The login the runners' `gh` posts as, from `[intake] github_login`.
+    pub fn github_login(&self) -> Option<&str> {
+        let settings = self.settings.as_ref()?;
+        settings.value.intake.github_login.as_deref()
+    }
+
     /// How long a gated command waits on the runner named `host` before it gives up; none never does.
     pub fn give_up_after(&self, host: Option<&str>) -> Option<Duration> {
         host.and_then(|host| self.runners.get(host))
@@ -3246,6 +3369,15 @@ impl Factory {
             .as_ref()
             .and_then(|settings| settings.value.cloud.sessions)
             .map_or(10, std::num::NonZeroU32::get)
+    }
+
+    /// The gateway's MCP endpoint when cloud runs reach it, which `[cloud] gateway = true` turns on.
+    pub fn cloud_gateway(&self) -> Option<&str> {
+        self.settings
+            .as_ref()
+            .map(|settings| &settings.value.cloud)
+            .filter(|cloud| cloud.gateway)
+            .and_then(|cloud| cloud.gateway_url.as_deref())
     }
 
     /// Whether a task of `repo` may start cloud sessions.

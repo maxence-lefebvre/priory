@@ -17,7 +17,7 @@ use crate::{
     deliver, embed, handler, hold, notify, overlap, progress, push, search, sections, stall,
     subscribe, summary, sweep,
 };
-use priory_factory::factory::{self, Factory, Harness, OnChange, PermissionMode, Session};
+use priory_factory::factory::{self, Backend, Factory, Harness, OnChange, PermissionMode, Session};
 use priory_intake::intake::{self, OUTPUT};
 use priory_intake::log::{self, Log};
 use priory_runtime::runtime::{self, Launch, Line};
@@ -98,12 +98,13 @@ pub const VIEW_ONLY: &str = "this machine is view-only: it runs no task and chan
 
 /// Reads the whole log into mirrors of every runner's asks and tasks, and serves them when the
 /// factory has `[serve]`. It claims, runs and publishes nothing: a person's answer, dismiss or task
-/// action goes to its runner through the log, from the server or the command line.
-pub fn view_only(factory: &Factory) -> Result<(), String> {
-    view(factory).map_err(|error| error.to_string())
+/// action goes to its runner through the log, from the server or the command line. As the
+/// `diocese`, it also publishes the heartbeat that keeps leases from running across a log outage.
+pub fn view_only(factory: &Factory, diocese: bool) -> Result<(), String> {
+    view(factory, diocese).map_err(|error| error.to_string())
 }
 
-fn view(factory: &Factory) -> Result<(), Error> {
+fn view(factory: &Factory, diocese: bool) -> Result<(), Error> {
     let watch = reload::Watch::new(factory);
     let machine = room::hostname();
     let viewer = runners::viewer(factory, machine.as_deref())?;
@@ -119,15 +120,24 @@ fn view(factory: &Factory) -> Result<(), Error> {
         usage: transcript::usage,
     };
     // The listings add every runner's asks and tasks once this state file names its machine.
-    runners::name(&db, Some(&viewer))?;
+    runners::name(&db, Some(&viewer), true)?;
     let consumer = runners::view_consumer(&viewer);
     let listening = runtime::listen(&runtime::home(), lock)?;
+    // The key exists before the view serves, so its first `/api/push/key` finds it.
+    let home = runtime::home();
+    let keys = push::keys(&home);
+    if let Err(error) = &keys {
+        eprintln!("priory daemon: notifications are off: {error}");
+    }
     let server = match factory.serve() {
         Some(config) => Some(crate::serve::start(factory, config.listen)?),
         None => None,
     };
+    let serving = server.is_some();
+    let mut pushing = push::Sending::default();
     let mut live = Live::new(factory, watch, trace.revision.clone(), server);
     let mut link = Link::default();
+    let mut beat = None;
     loop {
         if runtime::stopping() {
             return listening.stop(|line| seen(&mut db, factory, line));
@@ -136,11 +146,16 @@ fn view(factory: &Factory) -> Result<(), Error> {
         let trace = live.trace(&trace);
         let mut behind = false;
         if link.due() {
+            if diocese {
+                let pushes = push::announced(&db, &keys, serving)?;
+                runners::heartbeat(&*bus, &viewer, intake::now()?, pushes, &mut beat);
+            }
             let drained = view_drain(&*bus, &consumer, &mut db, &viewer, &trace);
             metered(&*bus, drained.as_ref().map(|_| ()));
             behind = matches!(drained, Ok(false));
             link.tried(&db, drained.map(drop))?;
         }
+        push::tick(&db, &home, &mut pushing)?;
         let wait = if behind { Duration::ZERO } else { EVERY };
         match listening.lines.recv_timeout(wait) {
             Ok(line) => seen(&mut db, factory, line)?,
@@ -158,6 +173,7 @@ fn seen(db: &mut Connection, factory: &Factory, line: Line) -> Result<(), Error>
             state::seen(db, &line.seen.person, line.seen.at).map_err(|error| error.to_string())
         }
         Ok(Input::AutopilotOff(_)) => autopilot_off(db, factory, room::hostname().as_deref()),
+        Ok(Input::Push(line)) => push::change(db, &line)?,
         _ => Err(VIEW_ONLY.to_owned()),
     };
     let reply = serde_json::to_string(&reply).expect("a result serializes");
@@ -229,7 +245,16 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
         usage: transcript::usage,
     };
     let consumer = runners::consumer(trace.runner.as_deref());
-    runners::name(&db, trace.runner.as_deref())?;
+    // Only a log another machine reads carries the watches: an intake beside a SQLite log has the
+    // state file. A factory of one runner has no runner name, so it posts by its hostname.
+    let poster = (trace.runner.is_some() || factory.log().backend == Backend::Postgres)
+        .then(|| trace.runner.clone().or_else(|| trace.machine.clone()))
+        .map(|name| name.unwrap_or_else(|| "priory".to_owned()));
+    if poster.is_some() {
+        bus.declare(&intake::output())?;
+    }
+    let mut posted = crate::watches::Posted::default();
+    runners::name(&db, trace.runner.as_deref(), false)?;
     // What came before writes the state alone, which a rollback puts back. A dispatch reaches further.
     let held = match lock {
         Some(lock) if !once && upgrade::held(&home) => Held::Listening(hold(factory, &home, lock)?),
@@ -245,6 +270,9 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
     }
     if once {
         drain(&*bus, &consumer, &mut db, &trace, counting.get(&home))?;
+        if let Some(poster) = &poster {
+            crate::watches::post(&mut db, poster, intake::now()?, &mut posted)?;
+        }
         runners::flush(&db, &*bus)?;
         crate::held::tick(&mut db, &trace, intake::now()?)?;
         match state::waiting(&db)? {
@@ -309,6 +337,7 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
     let mut probed = factory.sandboxed();
     let mut jailing = if probed { probe() } else { Ok(()) };
     state::uncertain(&db)?;
+    priory_runtime::cloud::sweep_servers(&home);
     crate::keyboard::adopt(&mut db, &trace)?;
     // No one watches a compaction a stopped daemon started, so it never types its `/compact`.
     for tmux in idle::tmux_sessions(&db)? {
@@ -506,11 +535,15 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
         });
         // What a runner says follows from the whole log, so it says nothing before it read it.
         let behind = matches!(drained, Some(Ok(false)));
+        crate::journals::prune(&db)?;
         holds_lines = behind && trace.runner.is_some();
         if let Some(me) = &trace.runner
             && !behind
         {
             runners::tick(&mut db, me, factory, intake::now()?, &mut alive)?;
+        }
+        if let Some(poster) = poster.as_deref().filter(|_| !behind) {
+            crate::watches::post(&mut db, poster, intake::now()?, &mut posted)?;
         }
         if let Some(drained) = drained {
             let tried = drained.and_then(|caught_up| match caught_up {
@@ -1646,6 +1679,15 @@ fn take(
             replied(crate::memories::write(db, &call, trace, kit)?),
             None,
         )),
+        Ok(Input::Call(call)) if matches!(call.tool.as_str(), "journal_append" | "journal_put") => {
+            Ok((replied(crate::journals::write(db, &call, trace)?), None))
+        }
+        Ok(Input::Call(call)) if matches!(call.tool.as_str(), "journal_read" | "journal_get") => {
+            Ok((
+                replied(crate::journals::read(db, &call, trace.factory)?),
+                None,
+            ))
+        }
         Ok(Input::Call(call)) if call.tool == "memory" => Ok((
             replied(crate::memories::recall(db, &call, trace.factory, kit)?),
             None,
@@ -3188,6 +3230,13 @@ fn start(
                 None => Ok(()),
             }
         };
+        let mcp = {
+            let tx = db.transaction()?;
+            let seconds = crate::cloud::lifetime(step).as_secs();
+            let mcp = crate::grant::make(&tx, trace, run, admission.task, seconds)?;
+            tx.commit()?;
+            mcp
+        };
         let start = priory_runtime::cloud::Start {
             tmux: crate::cloud::tmux(admission.task),
             home: home.to_path_buf(),
@@ -3196,6 +3245,7 @@ fn start(
             branch,
             head,
             prompt: factory.prompt(&agent.value),
+            mcp,
         };
         crate::cloud::dispatch(db, step, run, admission.task, &session, start, screen)?;
         return Ok(Ok(()));
