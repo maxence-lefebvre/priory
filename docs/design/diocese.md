@@ -542,7 +542,9 @@ repository.
 
 The person picked the last way. The repository's `.mcp.json` declares the `priory` server with
 `Authorization: Bearer ${PRIORY_CLOUD_KEY}` and `X-Priory-Session: ${CLAUDE_CODE_REMOTE_SESSION_ID}`.
-Claude Code sets that variable to `cse_<id>` for the session the CLI prints as `session_<id>`. The
+Claude Code sets that variable to `cse_<id>` for the session the CLI prints as `session_<id>`:
+a fourth session, checked on 2026-12-01 with Claude Code 2.1.333, read its own id as `cse_` and
+the same suffix the CLI printed after `session_`. The
 runner binds the run's grant to that session once the CLI printed it, and the gateway compares the
 key's SHA-256 and finds the grant by the session. With the right key, a session connects and lists
 the tools before its grant arrives, since its MCP client connects once, as the session starts. A
