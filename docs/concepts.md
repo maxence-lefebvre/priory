@@ -93,6 +93,17 @@ labels: `project=oss` or `!project=oss`, optionally only on some days and hours.
 starts only the tasks its filters accept, so a desktop can leave a project's tasks to a server by
 day. See [docs/daemon/runners.md](daemon/runners.md#placing-tasks-with-filters).
 
+**Diocese.** A small rented VM that is always on and holds what every runner shares: the log, the
+intake, the trace store and an MCP gateway for cloud runs. It runs no agent. A diocese oversees many
+priories, as this VM serves every runner. It is designed but not built yet. See
+[docs/design/diocese.md](design/diocese.md).
+
+**Journal.** The state one trigger keeps between its runs: append-only entries, such as one line
+per run, and documents a run replaces, such as a JSON history. It travels on the log, so the next
+run finds it on any runner. Unlike a memory, nobody accepts it and only its trigger's runs read it.
+See [docs/journals.md](journals.md) to move an automation's files onto it, and
+[docs/design/journals.md](design/journals.md) for its design.
+
 **Health.** Every second, the daemon checks each run for an unexpected exit, a timeout or a
 permission prompt. It never approves a permission prompt. A crashed run gets one repair attempt.
 A step's `budget` limits the dollars a task may spend at that step. When a fix fails the

@@ -246,3 +246,17 @@ INSERT INTO row_comments (task,row,reply_to,author,text,created,resolved) VALUES
 INSERT INTO autopilot_windows (id,setting,started,until,level,lanes) VALUES
 (1,'seed-autopilot',strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 hours'),strftime('%Y-%m-%dT%H:%M:%SZ','now','+8 hours'),'high','[]');
 INSERT INTO autopilot_asks (window,ask,revision,verdict,why) VALUES (1,4,1,'left','its confidence, medium, is below high');
+-- three journals: daily-report's entries of three kinds and two documents, deps-upgrade's one
+-- entry, and weekly-retro's, near the 8 MB limit; one body looks like HTML, which shows as text
+INSERT INTO journal_entries (id,trigger,kind,body,task,runner,written,at,seq) VALUES
+('j1','daily-report','run','{"summary":"Sent the morning report; nothing left open","report":40,"sections":5,"picks_open":0}','ENG-201','workstation',strftime('%Y-%m-%dT%H:%M:%SZ','now','-25 hours'),0,9001),
+('j2','daily-report','note','{"summary":"Linear rate limit hit at 07:31; retried once","source":"linear","status":429,"retried":true}','ENG-201','workstation',strftime('%Y-%m-%dT%H:%M:%SZ','now','-24 hours'),0,9002),
+('j3','daily-report','pick','{"summary":"The CI cache fix was taken, the flake left for Monday","rows":[{"row":"ci-cache","picked":"Take"},{"row":"e2e-flake","picked":"Later"}]}','ENG-212','workstation',strftime('%Y-%m-%dT%H:%M:%SZ','now','-2 hours'),0,9003),
+('j4','daily-report','note','"<b>Release notes</b> drafted\nfor the 1.4 tag, waiting on the changelog\nthen the docs\nthen the tag\nthen the post"','',NULL,strftime('%Y-%m-%dT%H:%M:%SZ','now','-90 minutes'),0,9004),
+('j5','daily-report','run','{"summary":"Sent the morning report; 3 picks left open","report":41,"sections":6,"picks_open":3,"sent":"07:41"}','ENG-212','workstation',strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 hours'),0,9005),
+('j6','deps-upgrade','run','{"summary":"Bumped 12 packages; held vite at 7.2","bumped":12,"held":["vite"]}','ENG-231','laptop',strftime('%Y-%m-%dT%H:%M:%SZ','now','-20 hours'),0,9006),
+('j7','weekly-retro','run','{"summary":"Ranked 5 fixes; CI cache first","fixes":5}','ENG-219','desktop',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 days'),0,9007);
+INSERT INTO journal_documents (trigger,name,id,body,task,runner,written,seq) VALUES
+('daily-report','history','jd1','{"last_report":41,"open_picks":["ci-cache","e2e-flake","sso-renewal"],"seen_prs":[198,205,212],"quiet_days":0}','ENG-212','workstation',strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 hours'),9008),
+('daily-report','seeds','jd2','"# Seeds\n\nThe report reads these sections in order: payments, search, infra."','',NULL,strftime('%Y-%m-%dT%H:%M:%SZ','now','-2 days'),9009),
+('weekly-retro','transcripts','jd3','"' || hex(zeroblob(3700000)) || '"','ENG-219','desktop',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 days'),9010);

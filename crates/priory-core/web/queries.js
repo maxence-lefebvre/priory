@@ -55,7 +55,7 @@ export function client({ api, failed = () => {}, refused = () => {} }) {
     }),
     defaultOptions: {
       queries: {
-        queryFn: ({ queryKey, signal, meta }) => (meta?.read ? meta.read(api, signal) : read(api, queryKey, signal)),
+        queryFn: ({ queryKey, signal, meta, pageParam }) => (meta?.read ? meta.read(api, signal, pageParam) : read(api, queryKey, signal)),
         // A read that started is worth its answer offline too: the fetch itself says it failed.
         networkMode: "always",
         retry: false,

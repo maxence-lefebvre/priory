@@ -42,8 +42,82 @@ does and the page that describes it.
   environment's setup script. It writes the factory's instructions and skills, the kit's first,
   under `~/.claude`, then runs each `[repos]` `cloud_setup` script. `--agent` keeps the skills that
   agent gets. It refuses a script over 64 KB. See [cloud.md](../daemon/cloud.md#instructions-and-skills).
+- `priory log intake-role ROLE`: prints the SQL that creates the intake's Postgres role, `ROLE`,
+  on a Postgres log. Pipe it into `psql` as the tables' owner, connected to the log's database
+  with its `search_path` on the log's schema. Running it again brings a role an older version made
+  to the current rights, and otherwise changes nothing. It sets no
+  password: set one with `ALTER ROLE ROLE PASSWORD`. The role holds at most 3 connections.
+  `ROLE` is lowercase letters, digits and
+  underscores, at most 49 bytes, so the policy names stay under Postgres's 63. See [factory.md](factory.md#the-intakes-role).
+- `priory log gateway-role ROLE`: prints the SQL that creates the diocese gateway's Postgres role,
+  `ROLE`, as `priory log intake-role` does. The role reads every message, publishes only
+  `priory.run.called`, moves only the `priory.gateway` cursor, never sets a message's `seq`, and
+  holds at most 10 connections: one per write worker, its read of the log, and one spare. Set `PRIORY_LOG_RESTRICTED=1`
+  for the gateway that connects as it. See
+  [the diocese](../design/diocese.md#database-roles).
+- `priory log copy [DIR] --from herdr-bus PATH [--dry-run]`: copies the herdr-bus file at `PATH`
+  into the Postgres log the factory's `[log]` names, from its `url_env`, in one transaction. Each
+  message keeps its seq, id, body and published time, and each consumer keeps its cursor, so the
+  intake fires no schedule slot again and polls no baseline again. Later publishes get seqs past the
+  last copied one. It refuses a Postgres log that holds any message or cursor, and a failed copy
+  writes nothing. It prints the messages per output and the cursor per consumer. It refuses a cursor
+  past the last copied message, which a reader that acked during the copy leaves. It skips taps, the
+  bus's id, its outputs' descriptions and its requests' replies, which Postgres has no place for.
+  `--dry-run` prints the same counts and writes no message or cursor. Stop the intake and every
+  daemon on the factory first.
+- `priory log compact-role ROLE`: prints the SQL that creates the Postgres role that runs
+  `priory log compact`, as `priory log intake-role` does. The role reads every message and cursor,
+  deletes only `priory.journal.appended`, `priory.journal.put` and `priory.journal.pruned`
+  messages, and publishes nothing. Set `PRIORY_LOG_RESTRICTED=1` for the compaction that connects
+  as it. The intake's and the gateway's roles cannot delete.
+- `priory log compact [DIR] [--dry-run]`: deletes the journal messages that every reader's cursor
+  has passed and that no runner's journal keeps: entries that applied and that their trigger's
+  `keep` dropped since, and every put of a document but its latest. It deletes no other message:
+  never a refused write, a prune, or a trigger's last message that carried a keep. It replays the
+  log through the daemon's routing with and without them, and deletes only those whose removal
+  leaves the same journal tables, carried keeps and journal clock, so a runner that reads the log
+  from the start folds the same journals. It refuses to run while a runner of the factory has no
+  cursor on the log yet, and deletes nothing of a trigger whose task's Linear issue moved team. It
+  deletes the longest run of candidates, in log order, that passes the check, so one early
+  message whose removal would move the journal clock keeps every later candidate too. It prints the
+  messages and bytes per trigger and type, and how many it kept because removing them would change
+  the journal clock: a large `kept` count in a `--dry-run` shows that case. Each backend deletes in one
+  transaction. `--dry-run` prints the same and deletes nothing. A run's shell cannot run it. See
+  [journals.md](../journals.md#7-compact-the-log).
+- `priory gateway grant [DIR] --for DURATION`: makes a run grant that lasts `DURATION`, such as
+  `30m`, from when the log takes it. It publishes `priory.run.granted` with the token's SHA-256, and
+  prints `{ "grant", "token" }`. The token is printed once and reaches nothing else.
+- `priory gateway revoke [DIR] GRANT`: publishes `priory.run.revoked`. The gateway refuses the
+  grant from its next read of the log, within a second.
 
 ## The processes
+
+- `priory gateway [DIR] [--listen ADDR]`: serves the diocese's MCP endpoint at `POST /mcp`, on
+  `127.0.0.1:7429` unless `--listen` names another loopback address; it refuses any other. A TLS
+  proxy or `tailscale funnel` fronts it. Each request carries a run grant's token as
+  `Authorization: Bearer`, and a missing, unknown, expired or revoked one gets `401`. A grant may
+  make 60 calls a minute, and all requests together 10 refused ones, past which they get `429`. A
+  method other than `POST` gets `405`, and a body over 64 KiB gets `413` before it is read. It
+  serves `whoami`, which names the grant and acts on nothing, and `ask`, `wait` and `result` to a
+  grant a runner made for a cloud run. It hands each of those to that runner as
+  `priory.run.called`, refuses it once the task's claim names another runner, and answers with the
+  runner's `priory.run.replied`, or that the runner is away after 40 seconds. Before it hands a call
+  over, it refuses arguments that are not an object, that hold a key the tool's schema does not
+  list or lack a required one, or that are over 8 KiB as JSON. A grant may hand over 6 new calls a
+  minute; making a call again for its reply does not count. `ask` takes no `command`, and `result` no `batch` or `branches`. The runner
+  checks the keys again, and serves a `wait` only on `time`, or on `pull_request`, `checks` or
+  `review` in the task's own repository. At most 2 calls of one
+  grant, and 128 in all, wait for a reply at once; past that, a call is refused at once. It reads grants, claims
+  and replies from the
+  log as the consumer `priory.gateway` into `$PRIORY_HOME/diocese-gateway.db`, each second, and
+  answers `503` to every request while its last full read is over 10 seconds old. It skips a grant
+  message it cannot record, such as one whose hash another grant has, but stops at a revocation it
+  cannot record, so it answers `503` until it does. It deletes the calls and replies of each revoked
+  or expired grant. A handler thread that cannot open the state file or the log answers `503` with
+  a fixed message, writes why to stderr, and opens them again on its next request. It appends one JSON line per
+  call, refusal and skipped message to `$PRIORY_HOME/diocese-gateway.audit.jsonl`, without the
+  token or the arguments, with at most 64 bytes of a tool or method name, and one line in all for the refusals past the limit in a minute. See
+  [the diocese](../design/diocese.md#sign-in-and-tokens).
 
 - `priory intake [DIR] [--once]`: polls the sources and publishes events. `--once` polls once and
   exits. See [the intake](../intake/README.md).
@@ -56,9 +130,11 @@ does and the page that describes it.
   pending, grades the tasks a `held` scorer is due to grade, starts no run and exits. On a state of an
   older schema it takes the daemon's lock and migrates it, so it is refused while a daemon runs.
   Otherwise it runs beside a running daemon. See [the daemon](../daemon/README.md).
-- `priory daemon --view-only [DIR]`: on a machine with no runner file, mirrors every runner's asks
-  and tasks, serves them and runs nothing. See
-  [runners.md](../daemon/runners.md#a-machine-that-only-views).
+- `priory daemon --view-only [--diocese] [DIR]`: on a machine with no runner file, mirrors every
+  runner's asks and tasks, serves them and runs nothing. See
+  [runners.md](../daemon/runners.md#a-machine-that-only-views). `--diocese` also publishes
+  `priory.diocese.alive` once a minute, so no lease runs across a log outage. See
+  [runners.md](../daemon/runners.md#a-log-outage-with-a-diocese).
 - `priory serve [DIR] [--listen ADDR]`: runs the HTTP server on its own, without a daemon. See
   [serve.md](../daemon/serve.md#where-it-runs).
 
@@ -297,6 +373,47 @@ An agent's settings and its shell call these. A person rarely does.
 - `priory evidence add FILE --caption TEXT`: adds an asciicast v2 recording inside the run's
   worktree to the run's result, once it passes the admission checks. It refuses an image or a
   video. See [evidence.md](../daemon/evidence.md#a-cast-the-agent-adds).
+- `priory journal append --kind KIND [--trigger NAME] [BODY]`: appends an entry to the journal of the run's task's
+  trigger, as `journal_append` does, from the pane where `PRIORY_SESSION` is set. It reads the body
+  from stdin when `BODY` is absent. A body that does not parse as JSON is Markdown text. With
+  `--trigger NAME`, a person appends to trigger `NAME`'s journal from their own shell, as a
+  one-entry `journal import --again` does: the message carries `$USER` and no task, and the command
+  checks the size limits and the credential screen before it publishes. It loads the factory from
+  `PRIORY_FACTORY` or the current folder. A run's shell refuses `--trigger`.
+- `priory journal read [--last N] [--since TIME] [--kind KIND] [--json] [--trigger NAME | --from NAME]`: prints the
+  entries, one line each with its time, kind and body, as `journal_read` returns them. `--json`
+  prints the reply as JSON. `--from NAME` reads trigger `NAME`'s journal through the daemon, which
+  refuses it unless the run's trigger lists `NAME` in [`[journal] reads`](triggers.md#journal). A
+  person reads any trigger's journal from the state file with `--trigger`, which a run's pane,
+  where `PRIORY_SESSION` is set, refuses.
+- `priory journal put NAME [--trigger NAME] < BODY`: replaces the document `NAME` with stdin, as
+  `journal_put` does. `--trigger` writes trigger `NAME`'s journal as a person, as for `append`.
+- `priory journal get [NAME] [--json] [--trigger NAME | --from NAME]`: prints the document `NAME` as it was put,
+  or each document's name, size and time without it, as `journal_get` returns them. `--from` and
+  `--trigger` read another journal as for `read`. `--from` refuses `append` and `put`. See
+  [tools.md](tools.md#journal_appendkind-body-journal_readlast-since-kind-trigger-journal_putname-body-and-journal_getname-trigger).
+- `priory journal import [DIR] TRIGGER [--entries FILE [--kind KIND] [--skip N]] [--document NAME FILE]... [--again]`:
+  a person moves an automation's files onto trigger `TRIGGER`'s journal. With `--kind`, each non-blank
+  line of `--entries` must be one JSON object, and becomes an entry of kind `KIND`, in file order.
+  Without it, each line must be `{"kind": KIND, "body": BODY}`, as `journal export` writes it.
+  Each `--document` puts file `FILE` as document `NAME`; a file that does not parse as JSON is
+  Markdown text. The command checks every write against the size limits before it publishes the
+  first, and prints how many entries it wrote and each document's size. It fails when the journal
+  already holds entries, or a named document, unless `--again` is given. It reads this runner's
+  tables, so run it on the runner whose daemon has read the log. When the log fails partway, the
+  error says how many writes reached it. `--skip N` then leaves out the file's first `N` entries, so
+  a rerun with `--again` publishes only the rest. A run's shell, where `PRIORY_SESSION` is set,
+  even to an empty value, refuses it.
+- `priory journal prune [DIR] --trigger NAME`: a person applies trigger `NAME`'s
+  [`keep`](triggers.md#journal) from the factory on every runner at once, such as after shortening
+  it. It publishes `priory.journal.pruned` with that keep, and for a duration the time now minus
+  it, before which entries go. A run's shell refuses it.
+- `priory journal export TRIGGER --into FOLDER`: a person writes trigger `TRIGGER`'s journal in the
+  shape `journal import` reads. It writes the applied entries, oldest first, to
+  `FOLDER/entries.jsonl`, one `{"kind", "body"}` line each, and each document to
+  `FOLDER/documents/N`, numbered by name order. It prints the `priory journal import` command that
+  puts them back, with each document's name. It reads this runner's tables, refuses a file that
+  exists, and fails on a journal with no entry and no document. A run's shell refuses it.
 - `priory memory [(acquire | lease) [--gb N] [--timeout D] -- COMMAND...]`: runs a heavy command once
   the machine has the memory for it, or prints the grants. `acquire` exits 75 when its wait passes
   the factory's `[memory] give_up_after`. See [memory-gate.md](../daemon/memory-gate.md).
@@ -316,8 +433,13 @@ thread), started, ended, how it ended, the hash and kit commit of the factory's 
 instructions and memories it got, the commit of the memories repository it got (see
 [skills.md](../daemon/skills.md#what-a-run-records)), and the sandbox its agent started in, or `-`
 (see [sandboxes.md](../daemon/sandboxes.md)).
-`priory runs --json` prints every run as `/api/runs?all=1` serves it, with its task, outcome, model
-and tokens.
+`priory runs --json` prints every run as `/api/runs?all=1` serves it, with its task, outcome, model,
+tokens and `usage`. `usage` holds what the run used: `cpu_usec`, `user_usec` and `system_usec` (CPU
+time in microseconds), `memory_peak`, `io_read`, `io_write` and `disk` (bytes). A value Priory did
+not measure is `null`, never 0: a run outside a scope has `null` for all but `disk`. See
+[agents-slice.md](../daemon/agents-slice.md#what-each-run-used). `priory task TASK --json` shows
+the same `usage` on each of its runs, and the task's own `usage`: CPU and IO summed over its runs,
+the highest `memory_peak`, and the `disk` of its last run that measured one.
 
 `priory outbox` prints each prompt: id, task, run, state and text, with newlines shown as `\n`.
 
