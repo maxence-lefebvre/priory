@@ -3,7 +3,7 @@
 
 use crate::runtime::{
     ClaudeCode, Harness, NESTED, as_one, changes, command_timeout, descends, fed_soon, fed_within,
-    git, kill, one_line, run, soon, tmux, tmux_socket, tmux_socket_fits, write_private,
+    git, kill, one_line, run, soon, tmux, tmux_socket, tmux_socket_fits,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -47,10 +47,6 @@ pub struct Start {
     /// The session's first message. It reaches the CLI on stdin, never its arguments, which another
     /// user of the machine can read.
     pub prompt: String,
-    /// The MCP servers the session loads, as `--mcp-config` JSON: the gateway with the run grant's
-    /// token. It reaches the CLI through a private file, never its arguments, and the file goes once
-    /// the CLI exits.
-    pub mcp: Option<String>,
 }
 
 /// The folder `claude --cloud` runs in for `repo`: a clone of one branch, made anew per start.
@@ -169,7 +165,6 @@ pub fn start(
         .map_err(NotStarted::Refused)
         .and_then(|()| create(start, &dir, goes_on));
     let _ = fs::remove_dir_all(&dir);
-    let _ = fs::remove_file(servers(start));
     let started = started?;
     // A run cancelled while the CLI ran gets no prompt.
     goes_on()
@@ -183,17 +178,9 @@ pub fn start(
     Ok(started)
 }
 
-/// The file that holds `start`'s MCP servers while the CLI starts.
-fn servers(start: &Start) -> PathBuf {
-    start
-        .home
-        .join("prompts")
-        .join(format!("{}.mcp.json", start.tmux))
-}
-
-/// Removes the MCP server files a start left under `home`: a daemon killed during a start never
-/// removed its token. Removes the prompt files an older Priory left there too. No start runs while
-/// the daemon starts.
+/// Removes the MCP server files with run grant tokens and the prompt files an older Priory left
+/// under `home`: `claude --cloud` never passed `--mcp-config` on to the session. No start runs
+/// while the daemon starts.
 pub fn sweep_servers(home: &Path) {
     let Ok(entries) = fs::read_dir(home.join("prompts")) else {
         return;
@@ -277,12 +264,6 @@ fn create(
 ) -> Result<Started, NotStarted> {
     tmux_socket_fits(&tmux_socket())?;
     let name = start.tmux.as_str();
-    if let Some(mcp) = &start.mcp {
-        let path = servers(start);
-        fs::create_dir_all(path.parent().expect("the file has a parent"))
-            .and_then(|()| write_private(&path, mcp.as_bytes()))
-            .map_err(|error| format!("{}: {error}", path.display()))?;
-    }
     let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     let mark = format!("{EXIT}{:x}=", since.unwrap_or_default().as_nanos());
     let mut new = launch(start, dir, &mark);
@@ -341,8 +322,8 @@ fn create(
 
 const EXIT: &str = "priory-cloud-exit-";
 
-/// The tmux command that runs `claude --cloud` in `dir` and then prints `mark`. It names the MCP
-/// server file, never its content.
+/// The tmux command that runs `claude --cloud` in `dir` and then prints `mark`. It passes no MCP
+/// server: the session loads the repository's `.mcp.json`, and nothing else from this machine.
 fn launch(start: &Start, dir: &Path, mark: &str) -> Command {
     let upload = ["CCR_FORCE_BUNDLE", "CCR_ENABLE_BUNDLE"];
     let mut new = tmux();
@@ -366,9 +347,6 @@ fn launch(start: &Start, dir: &Path, mark: &str) -> Command {
             .flat_map(|variable| ["-u", variable]),
     )
     .arg("claude");
-    if start.mcp.is_some() {
-        new.arg("--mcp-config").arg(servers(start));
-    }
     new.arg("--cloud").arg(description(start));
     new
 }
@@ -618,7 +596,7 @@ mod tests {
     use proptest::prelude::*;
 
     #[test]
-    fn no_argument_of_a_cloud_launch_or_wake_holds_the_prompt_or_the_token() {
+    fn no_argument_of_a_cloud_launch_or_wake_holds_the_prompt_or_an_mcp_config() {
         let start = Start {
             tmux: "priory-cloud-7".into(),
             home: PathBuf::from("/home/p"),
@@ -627,7 +605,6 @@ mod tests {
             branch: "priory/7".into(),
             head: "abc".into(),
             prompt: "Fix the secret-prompt bug.".into(),
-            mcp: Some(r#"{"headers":{"Authorization":"Bearer secret-token"}}"#.into()),
         };
         let launch = launch(&start, Path::new("/d"), "priory-cloud-exit-1=");
         let wake = wake_command("session_01");
@@ -635,9 +612,8 @@ mod tests {
         for arg in &args {
             let arg = arg.to_string_lossy();
             assert!(!arg.contains("secret-prompt"), "{arg}");
-            assert!(!arg.contains("secret-token"), "{arg}");
         }
-        assert!(args.contains(&servers(&start).as_os_str()));
+        assert!(!args.iter().any(|arg| *arg == "--mcp-config"), "{args:?}");
         assert_eq!(wake.get_program(), "claude");
         assert_eq!(
             wake.get_args().collect::<Vec<_>>(),

@@ -97,13 +97,12 @@ The gateway is the first part of Priory that a machine outside the factory reach
 a runner. It hands each call to the runner that owns the task through the log, as `priory answer`
 and `priory give` already hand writes to another runner.
 
-1. Before a cloud run starts, its runner makes a run grant: a random token, the task, the run, the
-   runner and a deadline. It publishes `priory.run.granted` with the token's hash, and gives the
-   token to the session's HTTP MCP server settings as its bearer token. The token itself never
-   reaches the log, a trace or a file the runner keeps.
-2. The session calls `ask`, `wait` or `result` on the gateway's MCP server, which sends the token
-   as `Authorization: Bearer`.
-3. The gateway finds the grant by the token's hash. The gateway reads
+1. Once a cloud run's session started, its runner makes a run grant: the session, the task, the
+   run, the runner and a deadline. It publishes `priory.run.granted`. The repository's `.mcp.json`
+   declares the gateway's MCP server, and the cloud environment holds the cloud key.
+2. The session calls `ask`, `wait` or `result` on the gateway's MCP server, which sends the key as
+   `Authorization: Bearer` and the session's id as `X-Priory-Session`.
+3. The gateway checks the key and finds the grant by the session. The gateway reads
    the log as its own consumer, `priory.gateway`, and keeps the grants, claims and replies it needs
    in a state file of its own. It refuses a grant that is unknown, past its deadline or revoked, and a tool
    other than `ask`, `wait` and `result`.
@@ -471,12 +470,12 @@ Each slice ships alone and leaves the factory working.
   grant of another task, an ended run and a moved task are refused. An owner away answers "runner
   away" after 40 seconds, and the retry applies once. A pushed commit holding the token fails the
   step. A task given to the other runner gets a new grant, and the old one is refused.
-- **Built.** `[cloud] gateway = true` and `gateway_url` make a grant per cloud run, passed as
-  `claude --mcp-config FILE --cloud`; the gateway serves `ask`, `wait` and `result` through
+- **Built.** `[cloud] gateway = true` and `gateway_url` make a grant per cloud run, bound to its
+  session, which reaches the gateway through the repository's `.mcp.json` and the cloud key; the gateway serves `ask`, `wait` and `result` through
   `priory.run.called` and `priory.run.replied`; a `result` ends the step once the daemon looked for
   the push; a push holding the token fails the step; [ADR 0006](../adr/0006-a-cloud-run-reports-through-the-gateway-and-its-branch-push-carries-its-code.md)
-  records it, and [cloud.md](../daemon/cloud.md#through-the-gateway) explains it. A real cloud
-  session does not get the server: see below.
+  records it, and [cloud.md](../daemon/cloud.md#through-the-gateway) explains it. `--mcp-config`
+  never reached a real cloud session: see below.
 - **Rollback.** Set `[cloud] gateway = false`: cloud runs report by branch push only, as today.
 
 #### What a CLI-started cloud session loads
@@ -529,8 +528,8 @@ session. A person saves one through a form in the session or in the environment'
 
 #### Ways to give the session its token
 
-None of them keeps the token per run and out of the prompt, the arguments, the logs and the
-repository, so slice 6 stops here until a person picks one.
+None of them keeps a token per run and out of the prompt, the arguments, the logs and the
+repository.
 
 | Way | Per run? | Where the token is exposed |
 | --- | --- | --- |
@@ -539,3 +538,13 @@ repository, so slice 6 stops here until a person picks one.
 | `.mcp.json` with `${PRIORY_RUN_TOKEN}`, the daemon setting the environment's variable before each start | Yes, if the daemon can update the environment | Everyone who uses the environment, and the session. No documented API lets the daemon update an environment |
 | A network secret for the gateway's host, with the run named by a header in `.mcp.json` | No: one token per environment | Never in the session. Any session of the environment can call for any live run |
 | A self-hosted environment, `claude --cloud --environment ccpool_...`, on a machine the person owns | Unknown | Not checked |
+| A cloud key in the environment's variables, with the grant bound to the session's id (chosen) | The key: no. The grant: yes | Everyone who uses the environment, and every session. The key alone calls for no run: a call also names a live session |
+
+The person picked the last way. The repository's `.mcp.json` declares the `priory` server with
+`Authorization: Bearer ${PRIORY_CLOUD_KEY}` and `X-Priory-Session: ${CLAUDE_CODE_REMOTE_SESSION_ID}`.
+Claude Code sets that variable to `cse_<id>` for the session the CLI prints as `session_<id>`. The
+runner binds the run's grant to that session once the CLI printed it, and the gateway compares the
+key's SHA-256 and finds the grant by the session. With the right key, a session connects and lists
+the tools before its grant arrives, since its MCP client connects once, as the session starts. A
+tool call of a session with no live grant gets `401`. A runner that holds the key screens each push
+for it, as it screened pushes for a run's token.

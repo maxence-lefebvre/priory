@@ -172,17 +172,23 @@ With `[cloud] gateway = true` in `factory.toml`, a cloud run also reaches `ask`,
 `result`, through the [diocese's gateway](../design/diocese.md#an-mcp-call-from-a-cloud-session).
 With it false, the default, everything else on this page holds as written.
 
-- **The grant.** Right after it records the run, the daemon makes a run grant: a random token that
-  lasts twice the step's `timeout` and a minute, as long as the run may live with its grace. It publishes `priory.run.granted` with the token's SHA-256, the
-  task's key, the run and the runner, and keeps only the hash. The token reaches the CLI once, as
-  the `Authorization: Bearer` header of an HTTP MCP server named `priory` at `[cloud] gateway_url`,
-  in a file only the daemon's user reads, passed as `claude --mcp-config FILE --cloud DESCRIPTION`. The
-  file goes once the CLI exits, and a daemon that starts removes any such file a killed start left.
-  The token is in no prompt, argument, log line or trace. A real `claude --cloud` does not pass
-  `--mcp-config` on to the session, so the session has no `priory` server and cannot call the
-  gateway. It still ends its step by its push. The session reaches the gateway only on port 443,
-  with its host in the cloud environment's allowed hosts. Checked on 2026-12-01 with Claude
-  Code 2.1.333: [what a cloud session loads](../design/diocese.md#what-a-cli-started-cloud-session-loads).
+- **The server.** A cloud session loads the MCP servers of the repository's `.mcp.json` and nothing
+  from the runner: `claude --cloud` passes on no `--mcp-config`, setting or variable
+  ([checked on 2026-12-01](../design/diocese.md#what-a-cli-started-cloud-session-loads)). So the
+  repository declares a server named `priory` at `[cloud] gateway_url`, which sends the cloud key
+  and the session's id, as [How to run a step in the cloud](../running-a-step-in-the-cloud.md#reach-the-gateway)
+  shows. The cloud environment holds the key in `PRIORY_CLOUD_KEY`, and Claude Code sets
+  `CLAUDE_CODE_REMOTE_SESSION_ID` to the session's id, `cse_<id>`.
+- **The grant.** Once the session started, the daemon makes a run grant bound to it: the session
+  the CLI printed, `session_<id>`, which the session itself knows as `cse_<id>`. It lasts twice the
+  step's `timeout` and a minute, as long as the run may live with its grace. The daemon publishes
+  `priory.run.granted` with the session, the task's key, the run and the runner. The grant holds no
+  token, and the key is in no prompt, argument, log line or trace.
+- **Signing in.** The gateway holds the key in its own `PRIORY_CLOUD_KEY`, and compares the
+  SHA-256 of the key a request sends with it. With the right key, a session may connect and list
+  the tools before its grant reaches the gateway. A tool call needs a live grant for its session:
+  a wrong key, an unknown session or a revoked or expired grant gets `401`. A session whose server
+  never loads still ends its step by its push.
 - **The rules.** The prompt still tells the session to push its branch, then to call `result`, and
   to call `ask` or `wait` and end its turn when it needs a person or an event.
 - **A call.** The gateway publishes `priory.run.called`. The runner that made the grant reads it on
@@ -198,13 +204,17 @@ With it false, the default, everything else on this page holds as written.
   as above, or ends the step without one when a look that began after the result finds no new
   commit. A step's `next` may
   name any outcome, and a `result` naming one the step lacks is refused at once.
-- **The token in a push.** Before it takes a push, the daemon hashes every run of 32 hex digits in
-  the pushed commits' messages, authors, committers and changes, and fails the step when one is the
-  grant's token. It reads each change in full: a merge's against each parent, binary files and
-  files marked `-diff` as text, and no diff driver or textconv of the repository. The summary never
-  holds the token. It misses the token written in another form, such as base64 or split across
-  lines; on another branch or tag the session pushed; in a commit a later push replaced; and in a
-  file Git LFS stores outside the repository.
+- **The key in a push.** Every session reads the key, so a push may hold it. A runner whose
+  `PRIORY_CLOUD_KEY` holds the key hashes every run of 32 hex digits in the pushed commits'
+  messages, authors, committers and changes before it takes a push, and fails the step when one is
+  the key. It reads each change in full: a merge's against each parent, binary files and files
+  marked `-diff` as text, and no diff driver or textconv of the repository. The summary never holds
+  the key. It misses the key written in another form, such as base64 or split across lines; on
+  another branch or tag the session pushed; in a commit a later push replaced; and in a file Git
+  LFS stores outside the repository. A runner without the key screens nothing. A daemon whose
+  `PRIORY_CLOUD_KEY` is not 32 hex digits does not start. Make a new key once one leaks: the
+  session's id alone signs no call in, but anyone with the key and a live session's id can call
+  for that run.
 - **The end of a grant.** The daemon publishes `priory.run.revoked` within a second of its run
   ending: by a result, a failure, a cancel, a move or a give. The gateway also refuses a call once
   the task's claim names another runner, so a task given away gets a new run with a new grant, and
@@ -279,8 +289,9 @@ branch name is all that ties a push to its run: anyone who can push to the repos
 
 ## Secrets
 
-Priory passes the session its prompt and no environment variable. With `[cloud] gateway = true`
-it also passes the run grant's token, as [Through the gateway](#through-the-gateway) says. It pushes the task's
+Priory passes the session its prompt and no environment variable. With `[cloud] gateway = true`,
+the cloud environment holds the cloud key, which every session of that environment and everyone who
+uses the environment can read, as [Through the gateway](#through-the-gateway) says. It pushes the task's
 branch to GitHub before the session starts, so the branch's commits are there before a person
 approves `open-pr`. A workflow of the repository with `on: push` runs on that push, with the
 repository's secrets, before that approval too. A repository therefore opts in with `cloud = true`,

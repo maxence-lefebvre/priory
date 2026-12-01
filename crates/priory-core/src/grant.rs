@@ -11,38 +11,37 @@ use serde_json::{Value, json};
 
 type Error = Box<dyn std::error::Error>;
 
-/// Makes run `run`'s grant for `seconds` and queues its hash for the log. Returns the MCP servers
-/// its session loads, which hold the token, or none when the factory has no gateway.
+/// Makes run `run`'s grant for `seconds`, bound to its cloud session `session`, and queues it for
+/// the log, when the factory has a gateway. The session reaches the gateway with the cloud key and
+/// its session's id, so the grant holds no token.
 pub(crate) fn make(
     tx: &Transaction,
     trace: &Trace,
     run: i64,
     task: i64,
+    session: &str,
     seconds: u64,
-) -> Result<Option<String>, Error> {
-    let Some(url) = trace.factory.cloud_gateway() else {
-        return Ok(None);
-    };
-    let token = crate::serve::new_secret()?;
+) -> Result<(), Error> {
+    if trace.factory.cloud_gateway().is_none() {
+        return Ok(());
+    }
     let id = uuid::Uuid::now_v7().to_string();
-    let hash = crate::diocese::hash(&token);
     let key: Option<String> =
         tx.query_row("SELECT key FROM tasks WHERE id = ?1", [task], |row| {
             row.get(0)
         })?;
+    // shortcut: `hash` stays empty, since no grant of a cloud run has a token any more.
     tx.execute(
-        "INSERT INTO run_grants (run, grant_id, hash) VALUES (?1, ?2, ?3)",
-        params![run, id, hash],
+        "INSERT INTO run_grants (run, grant_id, hash) VALUES (?1, ?2, '')",
+        params![run, id],
     )?;
-    let data = json!({ "grant": id, "hash": hash, "seconds": seconds, "task": key, "run": run,
-        "runner": trace.runner });
+    let data = json!({ "grant": id, "session": session, "seconds": seconds, "task": key,
+        "run": run, "runner": trace.runner });
     let message = Message::new(GRANTED, data)
         .subject(&id)
         .time(intake::now()?);
     crate::runners::send(tx, &message)?;
-    let servers = json!({ "mcpServers": { "priory": { "type": "http", "url": url,
-        "headers": { "Authorization": format!("Bearer {token}") } } } });
-    Ok(Some(servers.to_string()))
+    Ok(())
 }
 
 /// Revokes each grant whose run ended: by its result, a failure, a cancel, a move or a give.

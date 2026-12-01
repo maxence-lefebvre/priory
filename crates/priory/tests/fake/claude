@@ -52,11 +52,6 @@ fi
 # message to the branch the prompt names in `git push origin HEAD:<branch>`, from the folder's
 # branch on origin, as the cloud session would. cloud-orphan, which one push consumes, makes that
 # commit descend from nothing.
-# `claude --mcp-config FILE --cloud DESCRIPTION` first copies FILE, ended by ---, to cloud-mcp.log.
-if [ "${1-}" = --mcp-config ] && [ "${3-}" = --cloud ]; then
-  { cat "$2"; echo; echo '---'; } >> "$FAKE_DIR/cloud-mcp.log"
-  shift 2
-fi
 # `claude -p --cloud ID` reads MSG on stdin. A session's first MSG is its prompt; each later one
 # appends ID, MSG and --- to cloud-wake.log, as a message to a session.
 if [ "${1-}" = -p ] && [ "${2-}" = --cloud ]; then

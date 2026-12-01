@@ -19,7 +19,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// A runner made a run grant: the token's hash and how long it lasts from when the log took it.
+/// A runner made a run grant: the cloud session it binds, or a token's hash for a grant made by
+/// hand, and how long it lasts from when the log took it.
 pub const GRANTED: &str = "priory.run.granted";
 /// A run grant stops working.
 pub const REVOKED: &str = "priory.run.revoked";
@@ -27,6 +28,13 @@ pub const REVOKED: &str = "priory.run.revoked";
 pub const CALLED: &str = "priory.run.called";
 /// That runner applied the call once, with this text or error.
 pub const REPLIED: &str = "priory.run.replied";
+
+/// The variable that holds the cloud key: on the gateway's machine, in the cloud environment, and on
+/// a runner that screens its cloud runs' pushes for it.
+pub const CLOUD_KEY: &str = "PRIORY_CLOUD_KEY";
+/// The header that names a cloud session: `cse_<suffix>` for the session the runner knows as
+/// `session_<suffix>`.
+const SESSION: &str = "x-priory-session";
 
 /// The one path the gateway serves.
 const PATH: &str = "/mcp";
@@ -74,6 +82,21 @@ pub fn grant(factory: &Factory, span: &str) -> Result<String, String> {
     Ok(json!({ "grant": id, "token": token }).to_string())
 }
 
+/// The cloud key this process holds in `PRIORY_CLOUD_KEY`, or none when it is unset, or why it is
+/// no key: 32 hex digits, as `openssl rand -hex 16` prints, so a push scan finds it.
+pub fn cloud_key() -> Result<Option<String>, String> {
+    let Ok(key) = std::env::var(CLOUD_KEY) else {
+        return Ok(None);
+    };
+    let key = key.trim();
+    if key.len() != TOKEN || !key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(format!(
+            "{CLOUD_KEY} is not 32 hex digits: make one with `openssl rand -hex 16`"
+        ));
+    }
+    Ok(Some(key.to_ascii_lowercase()))
+}
+
 /// Publishes that grant `id` stops working.
 pub fn revoke(factory: &Factory, id: &str) -> Result<String, String> {
     let data = json!({ "grant": id });
@@ -105,6 +128,7 @@ pub fn serve(factory: &Factory, listen: SocketAddr) -> Result<(), String> {
         .open(&audit)
         .map_err(|error| format!("{}: {error}", audit.display()))?;
     let gate = Arc::new(Gate {
+        key: cloud_key()?.map(|key| hash(&key)),
         audit: Mutex::new(audit),
         calls: Mutex::new(Window::default()),
         handed: Mutex::new(Window::default()),
@@ -218,6 +242,16 @@ fn open(path: &Path) -> Result<Connection, String> {
                      COMMIT;",
                 )?;
             }
+            if version <= 2 {
+                // A cloud run's grant names its session instead of a token's hash.
+                db.execute_batch(
+                    "BEGIN IMMEDIATE;
+                     ALTER TABLE grants ADD COLUMN session TEXT;
+                     CREATE UNIQUE INDEX grants_session ON grants (session);
+                     PRAGMA user_version = 3;
+                     COMMIT;",
+                )?;
+            }
             Ok(())
         })
         .map_err(|error| format!("{}: {error}", path.display()))?;
@@ -282,6 +316,8 @@ fn cut(text: &str, bytes: usize) -> &str {
 }
 
 struct Gate {
+    /// The SHA-256 of the cloud key, which every cloud session sends with its session's id.
+    key: Option<String>,
     audit: Mutex<std::fs::File>,
     calls: Mutex<Window>,
     /// The new calls each grant handed to its runner this minute.
@@ -372,7 +408,9 @@ impl Gate {
         if request.method != "POST" {
             return Reply::error(405, "POST a JSON-RPC message to /mcp");
         }
-        let grant = match self.grant(db, request) {
+        let line = String::from_utf8_lossy(request.body);
+        let message: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+        let grant = match self.grant(db, request, message["method"] == "tools/call") {
             Ok(grant) => grant,
             Err(why) => {
                 let count = self.refusals.lock().map_or(u32::MAX, |mut w| w.count(""));
@@ -395,8 +433,6 @@ impl Gate {
             self.audit(Some(id), None, Some(429), &why);
             return limited(429, &why);
         }
-        let line = String::from_utf8_lossy(request.body);
-        let message: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
         let tool = match message["method"].as_str() {
             Some("tools/call") => message["params"]["name"].as_str(),
             method => method,
@@ -576,18 +612,50 @@ impl Gate {
         }
     }
 
-    /// The grant the request's bearer token names, while it is live, or why it is refused.
-    fn grant(&self, db: &Connection, request: &Request) -> Result<Grant, String> {
+    /// The grant the request names, while it is live, or why it is refused. A cloud session sends
+    /// the cloud key and its session's id; any other caller sends a grant's token. A session whose
+    /// grant the gateway has not read yet still connects, but no tool call of it passes.
+    fn grant(&self, db: &Connection, request: &Request, calls_tool: bool) -> Result<Grant, String> {
         let token = request
             .header("authorization")
             .and_then(|value| value.get(..7).zip(value.get(7..)))
             .filter(|(scheme, _)| scheme.eq_ignore_ascii_case(b"bearer "))
             .and_then(|(_, token)| std::str::from_utf8(token).ok())
             .ok_or("send the run grant's token as `Authorization: Bearer <token>`")?;
+        let Some(session) = request.header(SESSION) else {
+            return self.granted(db, "hash", &hash(token));
+        };
+        // Equal digests say nothing of where two keys differ, so the comparison leaks no prefix.
+        if self.key.as_deref() != Some(hash(token.trim()).as_str()) {
+            return Err("the cloud key is wrong, or the gateway has none".to_owned());
+        }
+        let suffix = std::str::from_utf8(session)
+            .ok()
+            .and_then(|session| session.strip_prefix("cse_"))
+            .filter(|suffix| {
+                !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_alphanumeric())
+            })
+            .ok_or("send the session's id as `X-Priory-Session: cse_<id>`")?;
+        match self.granted(db, "session", &format!("session_{suffix}")) {
+            Err(_) if !calls_tool => Ok(Grant {
+                id: format!("cse_{suffix}"),
+                deadline: i64::MAX,
+                task: None,
+                run: None,
+                runner: None,
+            }),
+            found => found,
+        }
+    }
+
+    /// The live grant whose `column`, `hash` or `session`, is `value`, or why there is none.
+    fn granted(&self, db: &Connection, column: &str, value: &str) -> Result<Grant, String> {
         let found = db
             .query_row(
-                "SELECT id, deadline, revoked, task, run, runner FROM grants WHERE hash = ?1",
-                [hash(token)],
+                &format!(
+                    "SELECT id, deadline, revoked, task, run, runner FROM grants WHERE {column} = ?1"
+                ),
+                [value],
                 |row| {
                     Ok((
                         Grant {
@@ -604,7 +672,10 @@ impl Gate {
             .optional()
             .map_err(|error| error.to_string())?;
         let Some((grant, revoked)) = found else {
-            return Err("no run grant has this token".to_owned());
+            return Err(match column {
+                "session" => format!("no run grant names cloud session {value}"),
+                _ => "no run grant has this token".to_owned(),
+            });
         };
         if revoked {
             return Err(format!("run grant {} is revoked", grant.id));
@@ -679,10 +750,20 @@ fn record(db: &Connection, delivery: &priory_intake::log::Delivery) -> Result<()
         .ok_or("it names no grant")?;
     let recorded = match kind {
         GRANTED => {
+            let session = data["session"].as_str();
+            if session.is_some_and(|session| {
+                session
+                    .strip_prefix("session_")
+                    .is_none_or(|suffix| suffix.is_empty())
+            }) {
+                return Err("its session is no `session_<id>`".to_owned());
+            }
             let hash = data["hash"]
                 .as_str()
-                .filter(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
-                .ok_or("its hash is no SHA-256 in hex")?;
+                .filter(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()));
+            if hash.is_none() && session.is_none() {
+                return Err("its hash is no SHA-256 in hex, and it names no session".to_owned());
+            }
             let seconds = data["seconds"]
                 .as_i64()
                 .filter(|seconds| *seconds > 0)
@@ -692,8 +773,8 @@ fn record(db: &Connection, delivery: &priory_intake::log::Delivery) -> Result<()
             db.execute(
                 // A grant is made once: a later message with its id changes nothing, and one revoked
                 // before its grant was read stays revoked.
-                "INSERT INTO grants (id, hash, deadline, task, run, runner)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (id) DO NOTHING",
+                "INSERT INTO grants (id, hash, deadline, task, run, runner, session)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (id) DO NOTHING",
                 params![
                     id,
                     hash,
@@ -701,6 +782,7 @@ fn record(db: &Connection, delivery: &priory_intake::log::Delivery) -> Result<()
                     data["task"].as_str(),
                     data["run"].as_i64(),
                     data["runner"].as_str(),
+                    session,
                 ],
             )
         }
@@ -819,6 +901,7 @@ mod tests {
 
     fn gate() -> Gate {
         Gate {
+            key: None,
             audit: Mutex::new(std::fs::File::create("/dev/null").unwrap()),
             calls: Mutex::new(Window::default()),
             handed: Mutex::new(Window::default()),

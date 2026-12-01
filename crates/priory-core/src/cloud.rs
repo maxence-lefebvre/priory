@@ -295,6 +295,7 @@ fn entry(tx: &Transaction, task: i64, step: &Step) -> rusqlite::Result<String> {
 /// Starts the cloud session of the recorded run `run` on a thread, with the agent's prompt, which
 /// `start` holds, the step's, the task's event, what is queued for the task and the push rules.
 /// `screen` says first, on that thread, why nothing may be pushed.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn dispatch(
     db: &mut Connection,
     step: &Step,
@@ -302,6 +303,7 @@ pub(crate) fn dispatch(
     task: i64,
     session: &str,
     mut start: Start,
+    gateway: bool,
     screen: impl FnOnce() -> Result<(), String> + Send + 'static,
 ) -> Result<(), Error> {
     let mut queued = Vec::new();
@@ -331,7 +333,7 @@ pub(crate) fn dispatch(
         &entry,
         source.trim(),
         &queued,
-        &rules(&branch(task, session), start.mcp.is_some()),
+        &rules(&branch(task, session), gateway),
     ]
     .into_iter()
     .filter(|part| !part.is_empty())
@@ -450,11 +452,17 @@ fn collect(db: &mut Connection, trace: &Trace, kit: crate::kit::Current<'_>) -> 
     };
     match started {
         Ok(started) => {
-            db.execute(
+            let tx = db.transaction()?;
+            tx.execute(
                 "UPDATE runs SET thread = ?2,
                  session_started = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1",
                 params![run, started.id],
             )?;
+            if let Some(step) = step_of(trace, &workflow, &step) {
+                let seconds = lifetime(step).as_secs();
+                crate::grant::make(&tx, trace, run, task, &started.id, seconds)?;
+            }
+            tx.commit()?;
             db.execute(
                 "UPDATE outbox SET state = 'confirmed', confirmed = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
                  WHERE run = ?1 AND state = 'attempted'",
@@ -578,7 +586,7 @@ struct Live {
     workflow: String,
     step: String,
     age: i64,
-    /// The hash of its grant's token, when it has one.
+    /// Whether it has a grant at the gateway: empty when it has, none when it has not.
     hash: Option<String>,
 }
 
@@ -767,7 +775,14 @@ fn follow(
         watch.polling = Some(receiver);
         let worktree = Path::new(&run.worktree).to_path_buf();
         let (branch, head) = (run.branch.clone(), run.head.clone());
-        let (seen, id, hash) = (watch.seen.clone(), run.id, run.hash.clone());
+        // The daemon checked the key as it started.
+        let key = crate::diocese::cloud_key().ok().flatten();
+        let hash = run
+            .hash
+            .as_ref()
+            .and(key)
+            .map(|key| crate::diocese::hash(&key));
+        let (seen, id) = (watch.seen.clone(), run.id);
         let poll = Poll::begin();
         std::thread::spawn(move || {
             let _poll = poll;
@@ -827,7 +842,7 @@ impl Drop for Poll {
 }
 
 /// Polls `pushes`, and takes the commit a poll before found there as `seen`, while `live` says so.
-/// A push whose commits hold the token of the grant whose hash is `hash` is never taken.
+/// A push whose commits hold the cloud key whose hash is `hash` is never taken.
 fn look(
     worktree: &Path,
     pushes: &str,
@@ -864,7 +879,8 @@ fn look(
         let shown = runtime::run(runtime::git(worktree).args(log)).map_err(NotTaken::Later)?;
         if crate::diocese::holds_token(&shown, &hash) {
             return Err(NotTaken::Never(
-                "its commits hold the run grant's token, so Priory revoked the grant".to_owned(),
+                "its commits hold the cloud key, so Priory revoked the run's grant. Make a new key"
+                    .to_owned(),
             ));
         }
     }
