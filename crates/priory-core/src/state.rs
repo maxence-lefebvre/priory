@@ -2423,15 +2423,21 @@ END;
 PRAGMA user_version = 135;
 ";
 
-// The context gauge: the step a session's runs last heard, when a compaction last ended in a run
-// and the tokens before one whose after a later turn reads, and a daemon `/compact` typed first
-// with the tokens it compacts.
+// The context gauge: per session, the step its runs last heard and when a compaction of it last
+// ended; per `/compact` the daemon queued, the tokens before it, whether it goes first, and whether
+// its record is written. Tables of their own, for the reason `cloud_heads` gives.
 const SCHEMA_136: &str = "
-ALTER TABLE runs ADD COLUMN warned INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE runs ADD COLUMN compacted TEXT;
-ALTER TABLE runs ADD COLUMN compacting INTEGER;
-ALTER TABLE outbox ADD COLUMN first INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE outbox ADD COLUMN context INTEGER;
+CREATE TABLE IF NOT EXISTS gauge_sessions (
+  session   TEXT PRIMARY KEY,
+  warned    INTEGER NOT NULL DEFAULT 0,
+  compacted TEXT
+);
+CREATE TABLE IF NOT EXISTS gauge_compactions (
+  outbox   INTEGER PRIMARY KEY,
+  before   INTEGER NOT NULL,
+  first    INTEGER NOT NULL,
+  recorded INTEGER NOT NULL DEFAULT 0
+);
 PRAGMA user_version = 136;
 ";
 
@@ -5422,7 +5428,8 @@ pub(crate) fn attempt(db: &mut Connection) -> rusqlite::Result<Option<Attempt>> 
                AND typed.ended IS NULL)
              AND NOT EXISTS (SELECT 1 FROM keyboard_grants AS held WHERE held.run = runs.id
                AND held.ended IS NULL AND julianday(held.ends) > julianday('now'))
-             ORDER BY outbox.first AND EXISTS (SELECT 1 FROM outbox AS typed
+             ORDER BY EXISTS (SELECT 1 FROM gauge_compactions AS gauge
+               WHERE gauge.outbox = outbox.id AND gauge.first) AND EXISTS (SELECT 1 FROM outbox AS typed
                WHERE typed.run = runs.id AND typed.state = 'confirmed') DESC, outbox.id LIMIT 1"),
             [],
             |row| {

@@ -85,7 +85,7 @@ pub(crate) fn warned(
         return Ok(Ok(String::new()));
     };
     let heard: i64 = tx.query_row(
-        "SELECT coalesce(max(warned), 0) FROM runs WHERE session = ?1",
+        "SELECT coalesce((SELECT warned FROM gauge_sessions WHERE session = ?1), 0)",
         [&reading.session],
         |row| row.get(0),
     )?;
@@ -93,8 +93,9 @@ pub(crate) fn warned(
         return Ok(Ok(String::new()));
     }
     tx.execute(
-        "UPDATE runs SET warned = ?2 WHERE id = ?1",
-        params![run.id, step as i64],
+        "INSERT INTO gauge_sessions (session, warned) VALUES (?1, ?2)
+         ON CONFLICT (session) DO UPDATE SET warned = excluded.warned",
+        params![reading.session, step as i64],
     )?;
     let fields = json!({ "percent": percent, "tokens": reading.context, "window": window });
     crate::trace::terminal(&tx, trace, "factory.context.warned", run.id, fields)?;
@@ -121,7 +122,10 @@ pub(crate) fn limit(tx: &Transaction, task: i64, agent: &Agent) -> rusqlite::Res
 
 /// Lets the session's runs hear the gauge again, once a reading is below it.
 pub(crate) fn reset(tx: &Transaction, session: &str) -> rusqlite::Result<()> {
-    tx.execute("UPDATE runs SET warned = 0 WHERE session = ?1", [session])?;
+    tx.execute(
+        "UPDATE gauge_sessions SET warned = 0 WHERE session = ?1",
+        [session],
+    )?;
     Ok(())
 }
 
@@ -129,7 +133,7 @@ pub(crate) fn reset(tx: &Transaction, session: &str) -> rusqlite::Result<()> {
 /// minutes ago, or its agent is inside a tool call.
 pub(crate) fn held(tx: &Transaction, session: &str) -> rusqlite::Result<bool> {
     let (recent, transcript): (bool, Option<String>) = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM runs WHERE session = ?1
+        "SELECT EXISTS (SELECT 1 FROM gauge_sessions WHERE session = ?1
            AND julianday(compacted) > julianday('now', '-10 minutes')),
          (SELECT transcript FROM runs WHERE session = ?1 AND ended IS NULL)",
         [session],
@@ -198,16 +202,22 @@ pub(crate) fn after(
     let Some(after) = context else {
         return Ok(());
     };
-    let before: Option<i64> = tx
-        .query_row("SELECT compacting FROM runs WHERE id = ?1", [run], |row| {
-            row.get(0)
-        })
-        .optional()?
-        .flatten();
-    let Some(before) = before else {
+    let ended: Option<(i64, i64)> = tx
+        .query_row(
+            "SELECT gauge.outbox, gauge.before FROM gauge_compactions AS gauge
+             JOIN outbox ON outbox.id = gauge.outbox
+             WHERE outbox.run = ?1 AND outbox.state = 'confirmed' AND NOT gauge.recorded",
+            [run],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((outbox, before)) = ended else {
         return Ok(());
     };
-    tx.execute("UPDATE runs SET compacting = NULL WHERE id = ?1", [run])?;
+    tx.execute(
+        "UPDATE gauge_compactions SET recorded = 1 WHERE outbox = ?1",
+        [outbox],
+    )?;
     let fields = json!({ "before": before, "after": after });
     crate::trace::terminal(tx, trace, "factory.context.compacted", run, fields)
 }
@@ -336,9 +346,10 @@ mod tests {
         let mut db = running();
         db.execute_batch(
             "UPDATE tasks SET ending = 'End the step.';
-             INSERT INTO outbox (task, run, text, compact, state, attempted, context)
+             INSERT INTO outbox (task, run, text, compact, state, attempted)
              VALUES (1, 1, '/compact Keep it.', 1, 'attempted',
-               strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-6 minutes'), 9000);
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-6 minutes'));
+             INSERT INTO gauge_compactions (outbox, before, first) VALUES (1, 9000, 1);
              INSERT INTO outbox (task, text) VALUES (1, 'A person says: read the review');
              UPDATE runs SET idle = 0;",
         )
@@ -380,13 +391,14 @@ mod tests {
     fn a_compaction_that_ended_holds_the_next_one_for_ten_minutes() {
         let mut db = running();
         db.execute_batch(
-            "UPDATE runs SET compacted = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-9 minutes')",
+            "INSERT INTO gauge_sessions (session, compacted)
+             VALUES ('s', strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-9 minutes'))",
         )
         .unwrap();
         let tx = db.transaction().unwrap();
         assert!(held(&tx, "s").unwrap());
         tx.execute(
-            "UPDATE runs SET compacted = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-11 minutes')",
+            "UPDATE gauge_sessions SET compacted = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-11 minutes')",
             [],
         )
         .unwrap();

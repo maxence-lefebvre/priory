@@ -843,12 +843,17 @@ pub(crate) fn overflow(
         _ => format!("/compact {}", crate::gauge::focus(tx, run.task, run.id)?),
     };
     tx.execute(
-        "INSERT INTO outbox (task, text, compact, first, context) VALUES (?1, ?2, 1, ?3, ?4)",
-        params![run.task, text, first, context as i64],
+        "INSERT INTO outbox (task, text, compact) VALUES (?1, ?2, 1)",
+        params![run.task, text],
+    )?;
+    let outbox = tx.last_insert_rowid();
+    tx.execute(
+        "INSERT INTO gauge_compactions (outbox, before, first) VALUES (?1, ?2, ?3)",
+        params![outbox, context as i64, first],
     )?;
     tx.execute(
         "UPDATE runs SET crossed = ?2 WHERE session = ?1",
-        params![session, tx.last_insert_rowid()],
+        params![session, outbox],
     )?;
     Ok(true)
 }
@@ -864,7 +869,9 @@ pub(crate) fn compacted(
 ) -> rusqlite::Result<()> {
     let Some((id, task, step, before)) = tx
         .query_row(
-            "SELECT outbox.id, runs.task, tasks.step, outbox.context FROM outbox
+            "SELECT outbox.id, runs.task, tasks.step,
+               (SELECT before FROM gauge_compactions WHERE gauge_compactions.outbox = outbox.id)
+             FROM outbox
              JOIN runs ON runs.id = outbox.run JOIN tasks ON tasks.id = runs.task
              WHERE outbox.run = ?1 AND outbox.compact = 1 AND outbox.state IN ('attempted', 'uncertain')",
             [run],
@@ -889,13 +896,22 @@ pub(crate) fn compacted(
         [id],
     )?;
     tx.execute(
+        "UPDATE runs SET idle = 1, turn = NULL, nudgeable = 0 WHERE id = ?1",
+        [run],
+    )?;
+    tx.execute(
         &format!(
-            "UPDATE runs SET idle = 1, turn = NULL, nudgeable = 0, compacted = {NOW},
-               compacting = ?2 WHERE id = ?1"
+            "INSERT INTO gauge_sessions (session, compacted)
+             SELECT session, {NOW} FROM runs WHERE id = ?1
+             ON CONFLICT (session) DO UPDATE SET compacted = excluded.compacted"
         ),
-        params![run, before.filter(|_| !timed_out)],
+        [run],
     )?;
     if timed_out {
+        tx.execute(
+            "UPDATE gauge_compactions SET recorded = 1 WHERE outbox = ?1",
+            [id],
+        )?;
         let fields = json!({ "before": before, "timed_out": true });
         crate::trace::terminal(tx, trace, "factory.context.compacted", run, fields)?;
     }
@@ -3819,16 +3835,23 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
     }
     // A queued `/compact` must be typed alone, so it follows the new prompt instead of joining it.
     let moved = tx.execute(
-        "INSERT INTO outbox (task, text, compact, first, context) SELECT task, text, 1, first, context
-         FROM outbox WHERE task = ?1 AND state = 'queued' AND compact = 1 AND id < ?2",
+        "INSERT INTO outbox (task, text, compact) SELECT task, text, 1 FROM outbox
+         WHERE task = ?1 AND state = 'queued' AND compact = 1 AND id < ?2",
         [task, id],
     )?;
     if moved > 0 {
-        tx.execute(
-            "UPDATE runs SET crossed = ?3 WHERE crossed IN (SELECT id FROM outbox
-             WHERE task = ?1 AND state = 'queued' AND compact = 1 AND id < ?2)",
-            params![task, id, tx.last_insert_rowid()],
-        )?;
+        for table in [
+            "runs SET crossed = ?3 WHERE crossed",
+            "gauge_compactions SET outbox = ?3 WHERE outbox",
+        ] {
+            tx.execute(
+                &format!(
+                    "UPDATE {table} IN (SELECT id FROM outbox
+                     WHERE task = ?1 AND state = 'queued' AND compact = 1 AND id < ?2)"
+                ),
+                params![task, id, tx.last_insert_rowid()],
+            )?;
+        }
     }
     tx.execute(
         "DELETE FROM outbox WHERE task = ?1 AND state = 'queued' AND compact = 1 AND id < ?2",
