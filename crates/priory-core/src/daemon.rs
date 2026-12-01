@@ -3208,6 +3208,8 @@ fn start(
                 harness: agent.value.harness.name(),
                 resumes: false,
                 sandbox: None,
+                checkout: None,
+                instructions: None,
                 review: None,
             },
         )?;
@@ -3327,6 +3329,25 @@ fn start(
         Some(turn) => turn.prompt.clone(),
         None => tools::step_prompt(step),
     };
+    let instructions = match detached {
+        true => {
+            let tx = db.transaction()?;
+            Some(tools::entry_prompt(&tx, admission.task, step)?)
+        }
+        false => None,
+    };
+    let checkout = match head.as_deref().filter(|_| detached) {
+        Some(head) => match runtime::checkout(home, repo, &session, head) {
+            Ok(path) => Some(path),
+            Err(reason) => {
+                return Ok(Err(format!(
+                    "step {} cannot check out {head}: {reason}",
+                    step.id
+                )));
+            }
+        },
+        None => None,
+    };
     let run = state::start(
         db,
         &NewRun {
@@ -3351,21 +3372,11 @@ fn start(
             harness: agent.value.harness.name(),
             resumes: resume.is_some(),
             sandbox: sandbox.map(|(name, _)| name),
+            checkout: checkout.as_deref().and_then(Path::to_str),
+            instructions: instructions.as_deref(),
             review: review.as_deref(),
         },
     )?;
-    let checkout = match head.as_deref().filter(|_| detached) {
-        Some(head) => match runtime::checkout(home, repo, &session, head) {
-            Ok(path) => Some(path),
-            Err(reason) => {
-                return Ok(Err(format!(
-                    "step {} cannot check out {head}: {reason}",
-                    step.id
-                )));
-            }
-        },
-        None => None,
-    };
     let dir = checkout.as_deref().unwrap_or(&worktree);
     // The new run is the task's only live one, so a session of this name is an ended run's agent.
     runtime::kill(&tmux);

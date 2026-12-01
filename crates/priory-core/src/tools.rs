@@ -3,8 +3,8 @@ use crate::route;
 use crate::trace::{self, Trace};
 use priory_factory::explain;
 use priory_factory::factory::{
-    Confidence, Decider, Effect, Factory, Harness, Intervention, Loaded, Step, StepAfter, Workflow,
-    lead_workflow,
+    Checkout, Confidence, Decider, Effect, Factory, Harness, Intervention, Loaded, Step, StepAfter,
+    Workflow, lead_workflow,
 };
 use priory_intake::intake::{
     CHECK_RUNS, CHECKED, COMMENTED, ISSUE_CLOSED, ISSUE_COMMENTED, PASSING, PR_CLOSED as CLOSED,

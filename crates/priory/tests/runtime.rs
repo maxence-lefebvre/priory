@@ -1661,17 +1661,130 @@ fn a_workflow_with_a_claude_step_then_a_codex_step_runs_to_done() {
     assert!(replies.iter().all(|r| !reply(r).1), "{replies:?}");
 }
 
-/// Runs at each launch of the fake `claude`, in its run's folder. On the task's branch it commits
-/// the change. Detached, it logs where it runs, then commits and moves the task's branch there.
+/// Runs at each launch of the fake `claude`, in its run's folder. On the task's branch it logs
+/// where it runs and commits the change once. Detached, it logs where it runs, adds a cast it wrote
+/// there as evidence, then commits and moves the task's branch there.
 const DETACHED_PROBE: &str = r#"
 if git symbolic-ref -q HEAD > /dev/null; then
-  echo change > change.txt && git add change.txt && git -c user.name=t -c user.email=t@t commit -qm change
+  pwd >> "$FAKE_DIR/builder.log"
+  [ -e change.txt ] || { echo change > change.txt && git add change.txt && git -c user.name=t -c user.email=t@t commit -qm change; }
 else
   { pwd; git rev-parse HEAD; git symbolic-ref -q HEAD || echo detached
+    printf '{"version": 2, "width": 80, "height": 24}\n[0.5, "o", "cargo test: ok"]\n' > checks.cast
+    PRIORY_BIN evidence add checks.cast --caption "The checks"
     git -c user.name=t -c user.email=t@t commit -q --allow-empty -m review
     git branch -f priory/1 HEAD; git rev-parse HEAD; } >> "$FAKE_DIR/review.log" 2>&1
 fi
 "#;
+
+impl Setup {
+    fn detached_probe(&self) {
+        let probe = DETACHED_PROBE.replace("PRIORY_BIN", env!("CARGO_BIN_EXE_priory"));
+        fs::write(self.dir.join("fake/probe"), probe).unwrap();
+    }
+
+    /// The lines the probe logged in `file` under the fake's folder.
+    fn probed(&self, file: &str) -> Vec<String> {
+        fs::read_to_string(self.dir.join("fake").join(file))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
+/// One agent writes the change, reviews it in a detached checkout, then describes it.
+const ONE_AGENT_DETACHED: &str = r#"
+start = "implement"
+
+[[steps]]
+id = "implement"
+decides = "model"
+agent = "implementer"
+prompt = "Implement the issue."
+effect = "reversible"
+next = { passed = "review", failed = "stop" }
+
+[[steps]]
+id = "review"
+decides = "model"
+agent = "implementer"
+prompt = "Review the change."
+effect = "read"
+checkout = "detached"
+next = { approved = "describe", changes = "implement" }
+
+[[steps]]
+id = "describe"
+decides = "model"
+agent = "implementer"
+prompt = "Describe the change."
+effect = "reversible"
+next = { described = "done" }
+"#;
+
+#[test]
+fn one_agent_never_carries_its_run_into_or_out_of_a_detached_step() {
+    let mut setup = Setup::with_workflow("detached-same-agent", ONE_AGENT_DETACHED);
+    setup.detached_probe();
+    setup.calls(&[result("passed"), result("approved"), result("described")]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
+    let runs = setup.rows("runs");
+    let steps: Vec<_> = runs.iter().map(|run| run[2].as_str()).collect();
+    assert_eq!(steps, ["implement", "review", "describe"], "{runs:?}");
+    assert_ne!(
+        runs[1][4], runs[0][4],
+        "the review got a session of its own"
+    );
+    assert_eq!(
+        runs[2][4], runs[0][4],
+        "describe resumed the builder's session"
+    );
+    let worktree = setup.dir.join("home/worktrees/owner/repo/1");
+    let worktree = worktree.to_str().unwrap();
+    assert_eq!(setup.probed("builder.log"), [worktree, worktree]);
+    assert!(setup.probed("review.log")[0].contains("/home/checkouts/"));
+}
+
+#[test]
+fn a_detached_run_woken_by_an_answer_in_a_new_conversation_gets_the_steps_prompt_again() {
+    let workflow = TWO_AGENTS.replace(
+        "prompt = \"Review the change.\"\n",
+        "prompt = \"Review the change.\"\ncheckout = \"detached\"\n",
+    );
+    let mut setup = Setup::with_workflow("detached-answer", &workflow);
+    setup.calls(&[result("passed"), ask(), result("approved")]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("asks", |rows| !rows.is_empty());
+
+    let answered = setup.priory(&["answer", "1", "sqlite", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
+    let typed = setup.typed();
+    let woken: Vec<_> = typed
+        .iter()
+        .filter(|prompt| prompt.contains("Answer to ask 1"))
+        .collect();
+    assert_eq!(woken.len(), 1, "{typed:?}");
+    assert!(woken[0].starts_with("Review the change.\n"), "{}", woken[0]);
+    assert_eq!(
+        woken[0].matches("Review the change.").count(),
+        1,
+        "{}",
+        woken[0]
+    );
+    assert!(woken[0].contains("own checkout of commit"), "{}", woken[0]);
+}
 
 #[test]
 fn a_detached_review_checks_the_candidate_in_its_own_checkout_that_reaches_nothing() {
@@ -1680,8 +1793,8 @@ fn a_detached_review_checks_the_candidate_in_its_own_checkout_that_reaches_nothi
         "prompt = \"Review the change.\"\ncheckout = \"detached\"\n",
     );
     let mut setup = Setup::with_workflow("detached-review", &workflow);
-    fs::write(setup.dir.join("fake/probe"), DETACHED_PROBE).unwrap();
-    let left = setup.dir.join("home/checkouts/left-by-a-crash");
+    setup.detached_probe();
+    let left = setup.dir.join("home/checkouts/an-empty-orphan");
     fs::create_dir_all(&left).unwrap();
     setup.calls(&[
         result("passed"),
@@ -1706,10 +1819,14 @@ fn a_detached_review_checks_the_candidate_in_its_own_checkout_that_reaches_nothi
         .output()
         .unwrap();
     let branch = String::from_utf8(output.stdout).unwrap();
-    assert_eq!(seen.len(), 4, "{seen:?}");
+    assert_eq!(seen.len(), 5, "{seen:?}");
     assert!(seen[0].contains("/home/checkouts/"), "{seen:?}");
     assert_eq!([seen[1], seen[2]], [branch.trim(), "detached"]);
-    assert_ne!(seen[3], seen[1], "the review commit");
+    assert!(
+        seen[3].starts_with("evidence 1 added to task 1"),
+        "{seen:?}"
+    );
+    assert_ne!(seen[4], seen[1], "the review commit");
     let deadline = Instant::now() + Duration::from_secs(30);
     while Path::new(seen[0]).exists() || left.exists() {
         assert!(Instant::now() < deadline, "a checkout outlived its run");

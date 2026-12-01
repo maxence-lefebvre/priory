@@ -383,9 +383,9 @@ pub(crate) fn add(
     checked_out: &dyn Fn(&Path) -> Option<String>,
 ) -> rusqlite::Result<Result<String, String>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let Some((run, task, worktree, branch)) = tx
+    let Some((run, task, worktree, branch, checkout)) = tx
         .query_row(
-            "SELECT runs.id, runs.task, tasks.worktree, tasks.branch
+            "SELECT runs.id, runs.task, tasks.worktree, tasks.branch, runs.checkout
              FROM runs JOIN tasks ON tasks.id = runs.task
              WHERE runs.ended IS NULL AND runs.session = ?1",
             [&add.session],
@@ -395,6 +395,7 @@ pub(crate) fn add(
                     row.get::<_, i64>(1)?,
                     row.get::<_, Option<String>>(2)?,
                     row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
                 ))
             },
         )
@@ -405,8 +406,10 @@ pub(crate) fn add(
     let (Some(worktree), Some(branch)) = (worktree, branch) else {
         return Ok(Err(format!("task {task} has no worktree")));
     };
+    // A run in a detached checkout works there, at the head of the task's branch.
+    let folder = checkout.unwrap_or_else(|| worktree.clone());
     let shown = &add.file;
-    let inside = Path::new(&worktree)
+    let inside = Path::new(&folder)
         .canonicalize()
         .ok()
         .zip(Path::new(&add.file).canonicalize().ok())
@@ -437,7 +440,7 @@ pub(crate) fn add(
     let Some(commit) = head(Path::new(&worktree), &branch) else {
         return Ok(Err(format!("branch {branch} of task {task} has no commit")));
     };
-    let at = checked_out(Path::new(&worktree)).unwrap_or_default();
+    let at = checked_out(Path::new(&folder)).unwrap_or_default();
     if at != commit {
         return Ok(Err(format!(
             "the worktree is at {at}, not at the head of its branch, {commit}: check out the branch, then add it again"

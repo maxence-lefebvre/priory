@@ -29,8 +29,9 @@ band rules as any run, and heavy commands in it still go through `priory memory 
 
 ## What the reviewer reads
 
-The run always starts a fresh session, so it never reads the conversation of the agent that wrote
-the change. Its first prompt is the step's prompt, then:
+Each run of the step starts a new conversation and never resumes another run's, so it never reads
+the conversation of the agent that wrote the change. No run carries into the step or out of it,
+even when one agent runs both steps. Its first prompt is the step's prompt, then:
 
 - a line that says it may build, test and run its own scripts in the checkout, and that nothing it
   changes there reaches the task's branch;
@@ -40,17 +41,25 @@ the change. Its first prompt is the step's prompt, then:
   the task;
 - the diff from the task's base to the checked-out commit, cut at 200,000 bytes.
 
-## What the reviewer cannot do
+When an answer, a wait or a lost run starts the step again, the new conversation gets the step's
+prompt again before what woke it, unless the queued prompt already holds it.
+
+The reviewer can add a cast it recorded in its checkout with `priory evidence add`, as from a
+worktree.
+
+## What the reviewer can and cannot do
 
 - A commit or a `git branch -f` in the checkout changes only the checkout, since it shares no refs
   with Priory's clone.
-- The tool guard denies every push, pull request and `gh api` write from the run, whatever the
-  workflow's `guard.allow` says.
-- The daemon removes the checkout within a second after the run ends. After a crash, the next
-  daemon removes every checkout whose run is no longer live.
+- The tool guard denies each push, pull request and `gh api` write it reads in the agent's tool
+  calls, whatever the workflow's `guard.allow` says. It does not read inside a script file the
+  agent writes and then runs.
+- On each pass, the daemon removes every checkout whose run is no longer live. That covers a run
+  that ended and a checkout a stopped daemon left behind.
 
-An agent that is not jailed runs as your user, so it can still change into the task's worktree and
-write there. To close that, jail the workflow too (see
+The checkout is not a jail. Unless the workflow names a `sandbox`, the agent and every script it
+runs in the checkout run as your user, so they can read and write elsewhere on the machine, the
+task's worktree included. To close that, jail the workflow too (see
 [How to jail a workflow's agents](jailing-a-workflow.md)): a jailed detached run binds its checkout
 and reads the clone's objects, and never sees the task's worktree.
 
