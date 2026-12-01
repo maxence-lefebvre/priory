@@ -1,0 +1,5 @@
+{"mcpServers":{
+ "probe-repo":{"type":"http","url":"https://mcp.deepwiki.com/mcp"},
+ "probe-repo-env":{"type":"http","url":"https://mcp.deepwiki.com/mcp","headers":{"X-Probe":"${PRIORY_PROBE_SETTINGS:-unset}"}},
+ "probe-helper":{"type":"http","url":"https://mcp.deepwiki.com/mcp","headersHelper":"sh probe/helper.sh"}
+}}
