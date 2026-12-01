@@ -403,8 +403,18 @@ pub fn start(factory: &Factory, listen: SocketAddr) -> Result<Server, String> {
             }
         }
     };
-    let workers = http::serve(listener, token, origins, hooks, public, lane, wait, make)
-        .map_err(|error| format!("start the server threads: {error}"))?;
+    let workers = http::serve(
+        listener,
+        token,
+        origins,
+        hooks,
+        http::BODY,
+        public,
+        lane,
+        wait,
+        make,
+    )
+    .map_err(|error| format!("start the server threads: {error}"))?;
     eprintln!("priory: serving on http://{bound}");
     Ok(Server {
         workers,
@@ -474,6 +484,8 @@ struct Served {
     memories_repo: Option<priory_factory::factory::MemoriesRepo>,
     /// The factory's own memories, each name's text.
     memories: BTreeMap<String, String>,
+    /// Each trigger's journal `keep` and `reads`, for `GET /api/journals`.
+    journals: BTreeMap<String, serde_json::Value>,
 }
 
 impl Served {
@@ -507,6 +519,17 @@ impl Served {
                 .as_ref()
                 .and_then(|s| s.value.memories.clone()),
             memories: crate::memories::Held::of(factory).factory,
+            journals: factory
+                .triggers
+                .iter()
+                .map(|(name, trigger)| {
+                    let journal = serde_json::json!({
+                        "keep": trigger.value.keep().to_value(),
+                        "reads": trigger.value.reads(),
+                    });
+                    (name.clone(), journal)
+                })
+                .collect(),
         }
     }
 }
@@ -737,6 +760,10 @@ fn route(
         "/api/costs" => return costs(db, served, query),
         "/api/grades" => return grades(db, query),
         "/api/attention" => return attention(db, query),
+        "/api/journals" => return journals(db, served),
+        _ if path.starts_with("/api/journals/") => {
+            return journal(db, &path["/api/journals/".len()..], query);
+        }
         _ if path.starts_with("/api/batches/") => {
             return batches(db, path.strip_prefix("/api/batches/"));
         }
@@ -843,8 +870,9 @@ fn batches(db: &Connection, which: Option<&str>) -> Reply {
 /// outside ask, its name. `Act` is a desk action on a task: `resume`, `revive`, `cancel`, `release`
 /// or `say`. `Read` marks a report read.
 enum Write<'a> {
-    Answer(&'a str),
-    Dismiss(&'a str),
+    // The ask's id, percent-decoded: a web view encodes the `:` of `<runner>:<ask>`.
+    Answer(String),
+    Dismiss(String),
     Snooze,
     Add,
     Comment(sections::Remark),
@@ -934,8 +962,8 @@ impl<'a> Write<'a> {
             return Some(Write::Act(task, act));
         }
         match path.strip_prefix("/api/asks/")?.split_once('/')? {
-            (ask, "answer") => Some(Write::Answer(ask)),
-            (ask, "dismiss") => Some(Write::Dismiss(ask)),
+            (ask, "answer") => Some(Write::Answer(decode(ask)?)),
+            (ask, "dismiss") => Some(Write::Dismiss(decode(ask)?)),
             _ => None,
         }
     }
@@ -987,12 +1015,20 @@ struct MoveBody {
 #[serde(deny_unknown_fields)]
 struct SnoozeBody {
     kind: String,
-    id: i64,
+    id: SnoozeId,
     #[serde(rename = "for")]
     span: Option<String>,
     until: Option<String>,
     #[serde(default)]
     clear: bool,
+}
+
+/// A snooze's item: a number, or for an ask also the name a daemon-made or outside ask lists.
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum SnoozeId {
+    Number(i64),
+    Name(String),
 }
 
 /// The pick endpoint's body: `revision` is the report's revision the client showed.
@@ -1292,7 +1328,7 @@ fn type_in(db: &Connection, home: &Path, request: &Request, run: &str, typing: T
 }
 
 /// 128 random bits as hex, from the kernel.
-fn new_secret() -> Result<String, String> {
+pub(crate) fn new_secret() -> Result<String, String> {
     use std::io::Read;
     let mut bytes = [0u8; 16];
     std::fs::File::open("/dev/urandom")
@@ -1562,10 +1598,17 @@ fn write_line(
                 _ => return Err(Reply::error(400, "send one of for, until and clear: true")),
             }
             .map_err(|error| Reply::error(400, &error))?;
+            let id = match (&body.id, body.kind.as_str()) {
+                (SnoozeId::Number(id), _) => *id,
+                (SnoozeId::Name(name), "ask") => ask_id(db, name)?,
+                (SnoozeId::Name(_), kind) => {
+                    return Err(Reply::error(400, &format!("a {kind} id is a number")));
+                }
+            };
             let snooze = snooze::Snooze {
                 snooze: snooze::Item {
                     kind: body.kind,
-                    id: body.id,
+                    id,
                 },
                 until,
             };
@@ -1993,6 +2036,74 @@ fn attention(db: &Connection, query: &str) -> Reply {
     }
 }
 
+/// `GET /api/journals`: each trigger with a journal, with its trigger's `keep` and `reads`.
+fn journals(db: &Connection, served: &Served) -> Reply {
+    match crate::journals::listed(db) {
+        Ok(mut listed) => {
+            for journal in &mut listed {
+                let trigger = journal["trigger"].as_str().unwrap_or_default();
+                let kept = served.journals.get(trigger);
+                journal["keep"] = kept.map_or(serde_json::Value::Null, |kept| kept["keep"].clone());
+                journal["reads"] = kept.map_or(serde_json::json!([]), |kept| kept["reads"].clone());
+            }
+            Reply::json(200, serde_json::json!({ "journals": listed }).to_string())
+        }
+        Err(error) => Reply::error(500, &error.to_string()),
+    }
+}
+
+/// `GET /api/journals/{trigger}?before=SEQ&kind=KIND`: a page of its entries, newest first;
+/// `GET /api/journals/{trigger}/documents`: its documents without their bodies; and
+/// `GET /api/journals/{trigger}/documents/{name}`: one document with its body.
+fn journal(db: &Connection, rest: &str, query: &str) -> Reply {
+    // Each part is percent-encoded, so a `/` inside a trigger or document name never splits it.
+    let parts: Vec<Option<String>> = rest.split('/').map(decode).collect();
+    let (trigger, documents, name) = match &parts[..] {
+        [Some(trigger)] => (trigger, false, None),
+        [Some(trigger), Some(part)] if part == "documents" => (trigger, true, None),
+        [Some(trigger), Some(part), Some(name)] if part == "documents" => {
+            (trigger, true, Some(name))
+        }
+        _ => return Reply::error(404, "no such path"),
+    };
+    if trigger.is_empty() || name.is_some_and(String::is_empty) {
+        return Reply::error(404, "no such path");
+    }
+    let read = if documents {
+        if !query.is_empty() {
+            return Reply::error(400, "documents take no parameter");
+        }
+        match name {
+            None => crate::journals::listed_documents(db, trigger),
+            Some(name) => match crate::journals::opened_document(db, trigger, name) {
+                Ok(Some(document)) => Ok(document),
+                Ok(None) => return Reply::error(404, "no such document"),
+                Err(error) => Err(error),
+            },
+        }
+    } else {
+        let (mut before, mut kind) = (None, None);
+        for pair in query.split('&').filter(|pair| !pair.is_empty()) {
+            match pair.split_once('=') {
+                Some(("before", value)) => match value.parse::<i64>() {
+                    Ok(seq) => before = Some(seq),
+                    Err(_) => return Reply::error(400, "before is a log position"),
+                },
+                Some(("kind", value)) => match decode(value) {
+                    Some(value) => kind = Some(value),
+                    None => return Reply::error(400, "kind is not percent-encoded UTF-8"),
+                },
+                _ => return Reply::error(400, "a journal takes before=SEQ and kind=KIND"),
+            }
+        }
+        crate::journals::page(db, trigger, before, kind.as_deref())
+    };
+    match read {
+        Ok(read) => Reply::json(200, read.to_string()),
+        Err(error) => Reply::error(500, &error.to_string()),
+    }
+}
+
 /// The time from which `/api/tasks` keeps ended tasks: a week ago, or none for `all=1`.
 fn since(query: &str) -> Result<Option<String>, Reply> {
     match query {
@@ -2190,7 +2301,7 @@ mod tests {
             let written = DB.with(|db| {
                 db.execute("INSERT OR IGNORE INTO asks (id, kind, name, question, options)
                     VALUES (1, 'outside', '1', 'q', '[]')", []).unwrap();
-                write_line(db, &Write::Answer("1"), body.as_bytes(), &[])
+                write_line(db, &Write::Answer("1".to_owned()), body.as_bytes(), &[])
             });
             if let Ok((line, _)) = written {
                 let line: crate::tools::Called<crate::tools::Answer> = serde_json::from_str(&line).unwrap();

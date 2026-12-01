@@ -29,6 +29,7 @@ impl Github {
     pub fn new(secret: String, factory: &Factory) -> Result<Self, String> {
         let bus = log::open(factory.log()).map_err(|error| error.to_string())?;
         bus.declare(&output()).map_err(|error| error.to_string())?;
+        super::gh::configure(factory);
         let triggers = factory
             .triggers
             .iter()

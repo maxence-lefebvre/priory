@@ -58,7 +58,9 @@ while the owner routes it as [routing.md](routing.md) says.
 The runners publish more message types on the same output, which
 [events.md](../reference/events.md#runners) lists: `priory.task.claimed`, `priory.task.held`,
 `priory.runner.alive`, `priory.ask.posted`, `priory.ask.applied`, `priory.ask.answered`,
-`priory.ask.dismissed`, `priory.task.acted`, `priory.task.applied` and `priory.task.dropped`, and the memory messages
+`priory.ask.dismissed`, `priory.task.acted`, `priory.task.applied` and `priory.task.dropped`,
+`priory.watch.posted`, which lists what the intake watches for it (see
+[watches.md](../intake/watches.md#where-the-list-comes-from)), and the memory messages
 `priory.memory.written`, `priory.memory.accepted` and `priory.memory.dropped` (see
 [skills.md](skills.md#memories-agents-write)), and `priory.autopilot.set`, which turns
 [autopilot](waits.md#autopilot) on or off on every runner. A runner applies its own setting at once
@@ -103,6 +105,25 @@ claim of a request that came before the key's last winning claim never wins, so 
 the log late does not start a finished task over. Another request of the key that arrived while the
 claim was pending goes to the winner's task, as it would had the task existed. A task that moves
 gets those requests again on its new runner.
+
+### Comments on pull requests
+
+A [comment or review trigger](../reference/triggers.md#comments-and-reviews) keys its task request
+to the pull request. A task that owns the pull request through a subscription or its branch has
+another key, so no claim shows it. Each runner keeps the other runners' newest
+[`priory.watch.posted`](../reference/events.md#priorywatchposted), which lists each task's
+subscriptions and branches. It reads those postings in log order, like every other runner. Before
+it claims a comment's task request, a runner checks, in order:
+
+1. A task of its own owns the pull request, or the comment reached it: the request joins that task,
+   and the runner claims nothing.
+2. Another runner's posting, at most 7 days old, lists the pull request or its head branch: the
+   request is `elsewhere`. That runner's task gets it.
+3. Otherwise it claims the key, as above. The first claim wins, so a pull request no task owns gets
+   one task.
+
+A task's branch is in its runner's posting from its first run, before its agent opens the pull
+request. So a pull request a task opened is covered from its first comment.
 
 ## Placing tasks with filters
 
@@ -192,6 +213,39 @@ On Postgres, an alive, claim or held message takes the time the database stored 
 compare one clock. On herdr-bus, each message keeps its sender's time, so a takeover compares two
 machines' clocks. Keep the runners' clocks synchronized, with NTP, or a runner whose clock runs
 ahead takes waiting tasks before their lease ends.
+
+### A log outage with a diocese
+
+When the log itself is down, no runner can publish an alive message. Once it is back, the first
+runner to publish sees the other's last alive message more than 30 minutes old, and would take its
+`waiting` tasks before the other's queued alive message lands.
+
+The diocese prevents that. Its view daemon, `priory daemon --view-only --diocese`, publishes
+`priory.diocese.alive` once a minute, stamped by the log like an alive message. Every runner reads
+those heartbeats in log order:
+
+- A pause of more than 3 minutes between two heartbeats is a gap: the log was down.
+- No lease ends while the latest heartbeat is more than 3 minutes old.
+- After a gap, every lease runs again for 30 minutes from the first heartbeat back.
+- The first heartbeat a runner ever reads changes no lease.
+
+While the heartbeats go on, leases end as they do without a diocese, so a runner asleep for 30
+minutes still loses its `waiting` tasks. A factory that never saw a heartbeat keeps the rule
+above.
+
+A heartbeat proves only that the log took a write. A runner whose own link to the log is cut stays
+away as without a diocese, and its lease ends 30 minutes after its last alive message.
+
+When the diocese's daemon stops while the log stays up, such as in a crash loop or after a bad
+upgrade, every takeover waits. The silence counts from the first runner alive message the log
+takes more than 3 minutes after the last heartbeat. An hour later, the diocese counts as gone and
+leases run as without one, until its next heartbeat. During that hour, `priory give` says the
+lease is frozen, and `priory give --force` moves a task. An outage of the log itself takes no
+alive message, so however long it lasts, it moves no task.
+
+Upgrade every runner to a version that reads the heartbeat before you start the diocese's daemon.
+A runner that skips the heartbeats ends leases by the rule above while the others wait, and a task
+it takes may then run on two runners.
 
 When a runner reads its own alive message, it claims each `waiting` key of another runner whose
 lease ended before it. That takeover wins only if the old owner sent no alive message in between
@@ -321,7 +375,7 @@ newest submission shows under its title: sent, refused with why, or applied.
 ## A machine that only views
 
 ```sh
-priory daemon --view-only [DIR]
+priory daemon --view-only [--diocese] [DIR]
 ```
 
 serves every runner's asks and tasks on a machine with no runner file, such as a laptop. It needs
@@ -345,7 +399,9 @@ A view-only machine can:
 - list the memory candidates that agents wrote, and accept or drop one with
   `priory memories accept` or `priory memories drop`, which publishes the verdict for every runner
   (see [skills.md](skills.md));
-- record Since you looked with `priory seen` and `POST /api/seen`.
+- record Since you looked with `priory seen` and `POST /api/seen`;
+- store a browser's push subscription and notify it for every runner's asks, as
+  [serve.md](serve.md#several-runners) says.
 
 A view-only machine cannot:
 
@@ -500,6 +556,11 @@ Every runner also refuses a claim for a runner without a runner file.
 - A key's newer task starts at generation 1 again. An action sent to the old task and read after
   the key's new task started can apply to the new one.
 - Each runner adds one alive message a minute to `factory.intake`.
+- A runner posts a new subscription up to 30 seconds after a task makes it. A comment's task
+  request that reaches the log before that posting can start a second task on another runner. This
+  happens only for a pull request the task subscribed to and did not open.
+- When tasks on two runners own one pull request and one of them ends, the other runner's posting
+  still lists it, and the first runner can claim a comment's request and start a new task.
 - A task its runner claimed waits there while that runner's filter holds it, even when another
   runner would accept it. A filter lifted at the window's end takes up to a minute to claim a
   request no runner accepted.
