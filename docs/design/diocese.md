@@ -475,6 +475,64 @@ Each slice ships alone and leaves the factory working.
   `claude --mcp-config FILE --cloud`; the gateway serves `ask`, `wait` and `result` through
   `priory.run.called` and `priory.run.replied`; a `result` ends the step once the daemon looked for
   the push; a push holding the token fails the step; [ADR 0006](../adr/0006-a-cloud-run-reports-through-the-gateway-and-its-branch-push-carries-its-code.md)
-  records it, and [cloud.md](../daemon/cloud.md#through-the-gateway) explains it. Not yet checked
-  against a real cloud session: whether `claude --cloud` passes `--mcp-config` on to the session.
+  records it, and [cloud.md](../daemon/cloud.md#through-the-gateway) explains it. A real cloud
+  session does not get the server: see below.
 - **Rollback.** Set `[cloud] gateway = false`: cloud runs report by branch push only, as today.
+
+#### What a CLI-started cloud session loads
+
+Checked on 2026-12-01 with Claude Code 2.1.333, from a desktop, with two cloud sessions started on
+a disposable branch of this repository. Every probe server pointed at a public MCP server that
+needs no token, so no secret took part.
+
+The first session ran:
+
+```sh
+env PRIORY_PROBE_SHELL=from-shell claude --debug-file debug.log \
+  --mcp-config flag.json --settings settings.json --cloud "PROMPT"
+```
+
+`flag.json` declared an HTTP server named `probe-flag`. `settings.json` held
+`{"env":{"PRIORY_PROBE_SETTINGS":"from-settings"}}`. The branch held a `.mcp.json` with three
+HTTP servers: one plain, one with a header of `${PRIORY_PROBE_SETTINGS:-unset}`, and one with a
+`headersHelper`. Its `.claude/settings.json` held `{"enableAllProjectMcpServers": true}`. The
+prompt asked the session to list its servers and environment, and to push what it found.
+
+| Way to declare the server | In the session? |
+| --- | --- |
+| `--mcp-config FILE` | No. The session had no `probe-flag` |
+| `--settings FILE` with an `env` key | No. The variable was unset |
+| The environment of the `claude --cloud` process | No. The variable was unset |
+| `.mcp.json` committed on the branch | Yes. The session loaded all three servers and tried to connect |
+| A `headersHelper` in that `.mcp.json` | No sign that it ran |
+| The cloud environment's variables | None set. The environment allows setting them |
+
+The CLI's debug log shows why the first three fail. The request that creates the session holds a
+title, the prompt, the repository and branch, the model and the environment's id. It holds no MCP
+server, setting or variable. A cloud session gets the prompt, the branch's files and the cloud
+environment's configuration, and nothing else from the desktop. Claude Code's
+[cloud environments page](https://code.claude.com/docs/en/cloud-environments) agrees: a session
+loads the repository's `.mcp.json` and no server of `~/.claude.json`. Only the claude.ai settings
+edit an environment, and anyone who uses the environment can read its variables.
+
+The three servers that loaded did not connect. The environment's proxy refused the host with `403`,
+since the environment's network access is `limited`. The second session found that the gateway's
+host is refused the same way: the connection is reset before any HTTP reply. So every way below
+needs the gateway's host in the cloud environment's allowed hosts first.
+
+The cloud environment also has network secrets. The environment's proxy adds a saved header to
+every request to one host, from every session of that environment. The value never enters the
+session. A person saves one through a form in the session or in the environment's settings.
+
+#### Ways to give the session its token
+
+None of them keeps the token per run and out of the prompt, the arguments, the logs and the
+repository, so slice 6 stops here until a person picks one.
+
+| Way | Per run? | Where the token is exposed |
+| --- | --- | --- |
+| `--mcp-config` (built) | Yes | Nowhere, but the session never gets it |
+| The token in the prompt | Yes | The session's transcript on claude.ai, for as long as it is kept |
+| `.mcp.json` with `${PRIORY_RUN_TOKEN}`, the daemon setting the environment's variable before each start | Yes, if the daemon can update the environment | Everyone who uses the environment, and the session. No documented API lets the daemon update an environment |
+| A network secret for the gateway's host, with the run named by a header in `.mcp.json` | No: one token per environment | Never in the session. Any session of the environment can call for any live run |
+| A self-hosted environment, `claude --cloud --environment ccpool_...`, on a machine the person owns | Unknown | Not checked |
