@@ -20,7 +20,8 @@ contextGauge = 85
 A lower value compacts sooner and keeps more room for the step that follows. Compacting too early
 loses detail the agent still uses, so stay at 80 or above. Set `contextGauge = 0` to turn off both
 the line and the compaction at a percent. A `compactAt` the agent sets still compacts at its token
-count. With neither, Claude Code compacts by itself only when the window is full.
+count, and an `idleCompactAt` still compacts a shared session idle for 55 minutes. With none of the
+three, Claude Code compacts by itself only when the window is full.
 
 ## 2. Name the window when Priory does not know the model
 

@@ -2381,7 +2381,13 @@ fn a_run_of_a_known_model_compacts_from_the_window_its_transcript_names_after_a_
 #[test]
 fn a_say_that_beats_the_stop_of_a_result_that_ends_the_task_is_typed_before_it_ends() {
     let mut setup = Setup::new("say-before-done");
-    setup.calls(&[result("passed")]);
+    // The follow-up turn records what it did with the say: a tool that ends no step works there.
+    let progress =
+        json!({ "goal": "Ship", "latestChange": "Read the review.", "nextAction": "None" });
+    setup.calls(&[
+        result("passed"),
+        json!({ "name": "progress", "arguments": progress }),
+    ]);
     setup.hold("hold-stop");
     setup.publish(&requested(42));
     setup.start();
@@ -2402,6 +2408,9 @@ fn a_say_that_beats_the_stop_of_a_result_that_ends_the_task_is_typed_before_it_e
         typed[1].starts_with("A person says: read the review"),
         "{typed:?}"
     );
+    let replies = setup.replies();
+    assert_eq!(replies.len(), 2, "{replies:?}");
+    assert!(!reply(&replies[1]).1, "{replies:?}");
 }
 
 #[test]
@@ -38319,7 +38328,7 @@ fn a_gate_scorer_that_errors_refuses_the_outcome_as_a_failing_one_does() {
 }
 
 #[test]
-fn an_event_that_arrives_while_the_gate_grades_waits_for_its_verdict() {
+fn a_say_that_arrives_while_the_gate_grades_is_typed_before_its_verdict_ends_the_task() {
     let hold = Path::new(env!("CARGO_TARGET_TMPDIR")).join("rt/gate-hold-file");
     fs::write(&hold, "").unwrap();
     let script = format!(
@@ -38360,9 +38369,16 @@ fn an_event_that_arrives_while_the_gate_grades_waits_for_its_verdict() {
 
     fs::remove_file(&hold).unwrap();
 
-    setup.until("tasks", |rows| rows[0][4] == "done");
-    assert_eq!(setup.typed().len(), 1, "{:?}", setup.typed());
-    assert_ne!(setup.rows("outbox")[1][3], "confirmed");
+    // The verdict lets outcome passed through to done, which no agent runs, so the say is typed
+    // first, and the turn after it ends the task.
+    setup.until("tasks", |rows| rows.is_empty() || rows[0][4] == "done");
+    let typed = setup.typed();
+    assert_eq!(typed.len(), 2, "{typed:?}");
+    assert!(
+        typed[1].starts_with("A person says: Also add b.txt."),
+        "{typed:?}"
+    );
+    assert_eq!(setup.listed(&["tasks", "--all"])[0][4], "done");
 }
 
 /// Task 1 at `GATED_STEP` gated by the judge `asked` with no calibration, holding outcome passed

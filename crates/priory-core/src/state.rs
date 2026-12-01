@@ -2424,8 +2424,9 @@ PRAGMA user_version = 135;
 ";
 
 // The context gauge: per session, the step its runs last heard and when a compaction of it last
-// ended; per `/compact` the daemon queued, the tokens before it, whether it goes first, and whether
-// its record is written. Tables of their own, for the reason `cloud_heads` gives.
+// ended; per `/compact` the daemon queued, the tokens before it, whether it goes first, whether a
+// turn started while it was typed, and whether its record is written. Tables of their own, for the
+// reason `cloud_heads` gives.
 const SCHEMA_136: &str = "
 CREATE TABLE IF NOT EXISTS gauge_sessions (
   session   TEXT PRIMARY KEY,
@@ -2436,7 +2437,8 @@ CREATE TABLE IF NOT EXISTS gauge_compactions (
   outbox   INTEGER PRIMARY KEY,
   before   INTEGER NOT NULL,
   first    INTEGER NOT NULL,
-  recorded INTEGER NOT NULL DEFAULT 0
+  recorded INTEGER NOT NULL DEFAULT 0,
+  interrupted INTEGER NOT NULL DEFAULT 0
 );
 PRAGMA user_version = 136;
 ";
@@ -5335,6 +5337,12 @@ pub(crate) fn signal(
         "UserPromptSubmit" => {
             tx.execute(
                 &format!("UPDATE runs SET idle = 0, turn = {NOW}, nudgeable = 0 WHERE id = ?1"),
+                [run],
+            )?;
+            // A `/compact` fires no UserPromptSubmit, so this turn started after one still typed.
+            tx.execute(
+                "UPDATE gauge_compactions SET interrupted = 1 WHERE outbox IN (SELECT id FROM outbox
+                 WHERE run = ?1 AND compact = 1 AND state IN ('attempted', 'uncertain'))",
                 [run],
             )?;
             let attempted = tx

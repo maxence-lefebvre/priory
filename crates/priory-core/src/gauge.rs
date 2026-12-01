@@ -392,9 +392,25 @@ mod tests {
         let factory = factory();
         let trace = trace(&factory);
         let mut db = timed_out(true);
-        // A person interrupted the compaction and started a turn of their own.
+        // A person interrupted the compaction and started a turn of their own in the same second
+        // the `/compact` was typed: the turn's hook marks it, whatever the clock says.
         db.execute(
-            "UPDATE runs SET turn = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 minutes')",
+            "UPDATE runs SET turn = (SELECT attempted FROM outbox WHERE id = 1)",
+            [],
+        )
+        .unwrap();
+        let signal = crate::state::Signal {
+            event: "UserPromptSubmit".into(),
+            session: "s".into(),
+            prompt: Some("stop that".into()),
+            message: None,
+            transcript: None,
+            thread: None,
+            source: None,
+        };
+        crate::state::signal(&mut db, &signal, &trace, &|_| false).unwrap();
+        db.execute(
+            "UPDATE runs SET turn = (SELECT attempted FROM outbox WHERE id = 1)",
             [],
         )
         .unwrap();

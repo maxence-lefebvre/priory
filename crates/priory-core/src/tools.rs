@@ -865,8 +865,8 @@ pub(crate) fn overflow(
 /// Ends a `/compact` Priory typed into `run`, at its harness's hook or, `timed_out`, when none came
 /// in time; a compaction it did not type changes nothing. A gauge compaction starts the session's
 /// 10 minutes, and leaves its tokens before for the next turn's reading, or records the time out.
-/// A time out leaves alone a turn that started after the `/compact`, as when a person typed into
-/// the pane: what waits goes out once that turn ends.
+/// A time out leaves alone the run of a turn that started after the `/compact` was typed, as when
+/// a person typed into the pane: what waits goes out once that turn ends.
 pub(crate) fn compacted(
     tx: &Transaction,
     trace: &Trace,
@@ -875,8 +875,7 @@ pub(crate) fn compacted(
 ) -> rusqlite::Result<()> {
     let Some((id, task, step, before, newer)) = tx
         .query_row(
-            "SELECT outbox.id, runs.task, tasks.step, gauge.before,
-               coalesce(julianday(runs.turn) > julianday(outbox.attempted), 0)
+            "SELECT outbox.id, runs.task, tasks.step, gauge.before, coalesce(gauge.interrupted, 0)
              FROM outbox
              JOIN runs ON runs.id = outbox.run JOIN tasks ON tasks.id = runs.task
              LEFT JOIN gauge_compactions AS gauge ON gauge.outbox = outbox.id
@@ -2780,8 +2779,10 @@ pub(crate) fn stop(
 }
 
 /// Whether a person's `say` that beat this `Stop` must be typed before the run's result moves the
-/// task: the result's next step is not a model step, whose first prompt would carry it. The run
-/// stays live for it, and its next `Stop` settles the result.
+/// task: the result's next step is not a model step, whose first prompt would carry it, and the
+/// run's harness takes another turn. The run stays live for it, and its next `Stop` settles the
+/// result. Results are immutable, so the follow-up turn keeps it: the journal, progress, message
+/// and report tools work, and a tool that would end the step another way is refused.
 fn says_first(tx: &Transaction, run: &Run, trace: &Trace) -> rusqlite::Result<bool> {
     let outcome: Option<String> = tx
         .query_row(
@@ -2790,7 +2791,11 @@ fn says_first(tx: &Transaction, run: &Run, trace: &Trace) -> rusqlite::Result<bo
             |row| row.get(0),
         )
         .optional()?;
-    let Some(outcome) = outcome.filter(|_| run.debate.is_none()) else {
+    // A cloud run takes no other turn, so its result settles at once.
+    if run.debate.is_some() || crate::cloud::is_cloud_run(tx, run.id)? {
+        return Ok(false);
+    }
+    let Some(outcome) = outcome else {
         return Ok(false);
     };
     let workflows = &trace.factory.workflows;
@@ -3311,6 +3316,9 @@ pub(crate) fn release(
         return Ok(Ok(None));
     }
     if !parked {
+        if says_first(tx, &run, trace)? {
+            return Ok(Ok(None));
+        }
         return Ok(Ok(settle(tx, &run, trace)?.flatten()));
     }
     // The run ended when it slept on the gate's ask; the answer only says how.
@@ -6618,6 +6626,58 @@ mod tests {
         assert!(!peeked.due(1, 200, 100, later), "it did not grow since");
         assert!(peeked.due(1, 300, 100, later));
         assert!(peeked.due(2, 50, 0, soon), "each run has its own minute");
+    }
+
+    /// Whether a `Stop` of run 1 of `harness`, whose result `passed` leads to done, waits to type a
+    /// `say` queued during its turn.
+    fn says_first_on(harness: &str) -> bool {
+        let dir =
+            std::env::temp_dir().join(format!("priory-says-{harness}-{}", std::process::id()));
+        let files = [
+            ("factory.toml", "name = \"demo\"\n"),
+            (
+                "agents/implementer/agent.md",
+                "+++\ndescription = \"Implements.\"\nharness = \"claude-code\"\n+++\nWork.\n",
+            ),
+            (
+                "workflows/build.toml",
+                "start = \"implement\"\n\n[[steps]]\nid = \"implement\"\ndecides = \"model\"\nagent = \"implementer\"\nprompt = \"Do it.\"\neffect = \"reversible\"\nnext = { passed = \"done\", failed = \"stop\" }\n",
+            ),
+        ];
+        for (path, text) in files {
+            let file = dir.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        let factory = priory_factory::factory::load(&dir).0;
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        let mut db = crate::state::memory();
+        db.execute_batch(&format!(
+            "INSERT INTO tasks
+               (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered)
+             VALUES ('cli:a', 'build', 'implement', 'running', 'now', 'cli', 0, 'cli', 'a',
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+             INSERT INTO runs (task, step, agent, tmux, session, harness)
+             VALUES (1, 'implement', 'implementer', 'priory-1', 's', '{harness}');
+             INSERT INTO results (run, task, step, outcome, summary) VALUES (1, 1, 'implement', 'passed', 'Done');
+             INSERT INTO outbox (task, text, wakes) VALUES (1, 'A person says: wait', 1);"
+        ))
+        .unwrap();
+        let tx = db.transaction().unwrap();
+        let run = run(&tx, "s").unwrap().unwrap();
+        says_first(&tx, &run, &trace).unwrap()
+    }
+
+    #[test]
+    fn a_say_waits_for_a_turn_of_a_local_run_and_never_for_a_cloud_one() {
+        assert!(says_first_on("claude-code"));
+        assert!(!says_first_on("claude-cloud"));
     }
 
     /// A state with task 1 waiting on an open step ask at revision 1.
