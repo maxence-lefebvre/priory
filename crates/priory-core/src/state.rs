@@ -4667,6 +4667,9 @@ pub(crate) struct NewRun<'a> {
     pub resumes: bool,
     /// The sandbox of the task's workflow its agent starts in, if any.
     pub sandbox: Option<&'a str>,
+    /// What a run in a detached checkout reads after the step's prompt: the checkout, the brief and
+    /// the diff.
+    pub review: Option<&'a str>,
 }
 
 /// The agent's shared session, once a run of it reached `SessionStart`, which every task resumes.
@@ -4788,6 +4791,12 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
         params![run.task, route::branch(run.repo, run.branch)],
     )?;
     let mut text = run.prompt.unwrap_or_default().to_owned();
+    if let Some(review) = run.review {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(review);
+    }
     let unread = match run.debate {
         Some(_) => Vec::new(),
         None => unread(&tx, run.task, true, None)?,
@@ -4855,6 +4864,25 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
     }
     tx.commit()?;
     Ok(id)
+}
+
+/// The task's brief: its plan's fields, else its source event as its first prompt carried it.
+pub(crate) fn brief(db: &mut Connection, task: i64) -> rusqlite::Result<Option<String>> {
+    let tx = db.transaction()?;
+    let plan = crate::tools::plan_text(&tx, task)?;
+    if plan.is_some() {
+        return Ok(plan);
+    }
+    let source: Option<(String, Option<String>, String)> = tx
+        .query_row(
+            "SELECT type, subject, data FROM inbox WHERE id = (SELECT source FROM tasks WHERE id = ?1)",
+            [task],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    source
+        .map(|(kind, subject, data)| requested(&tx, task, &kind, subject.as_deref(), &data))
+        .transpose()
 }
 
 /// The texts held for `task`, such as what a person said during a debate or a pair's line, by

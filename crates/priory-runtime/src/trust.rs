@@ -56,7 +56,8 @@ pub struct Grant {
 }
 
 /// Records `harness`'s trust in `worktree` of `repo` and in its clone, both under Priory `home`.
-/// A path outside `home/worktrees/<repo>` or `home/repos/<repo>` gets a refused grant only.
+/// A path outside `home/worktrees/<repo>`, `home/checkouts` or `home/repos/<repo>` gets a refused
+/// grant only.
 pub fn grant(harness: &dyn Harness, home: &Path, repo: &str, worktree: &Path) -> Vec<Grant> {
     match own(home, repo, worktree) {
         Ok((worktree, clone)) => harness.grant_trust(&worktree, &clone),
@@ -489,6 +490,9 @@ fn own(home: &Path, repo: &str, worktree: &Path) -> Result<(PathBuf, PathBuf), S
     let worktrees = home.join("worktrees").join(repo);
     if real(&clone)? != clone {
         return Err(format!("{} leads out of Priory home", clone.display()));
+    }
+    if worktree.parent() == Some(crate::runtime::checkouts(&home).as_path()) {
+        return Ok((worktree, clone));
     }
     if worktree.parent() != Some(worktrees.as_path()) {
         return Err(format!(

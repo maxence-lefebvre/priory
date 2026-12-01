@@ -1661,6 +1661,78 @@ fn a_workflow_with_a_claude_step_then_a_codex_step_runs_to_done() {
     assert!(replies.iter().all(|r| !reply(r).1), "{replies:?}");
 }
 
+/// Runs at each launch of the fake `claude`, in its run's folder. On the task's branch it commits
+/// the change. Detached, it logs where it runs, then commits and moves the task's branch there.
+const DETACHED_PROBE: &str = r#"
+if git symbolic-ref -q HEAD > /dev/null; then
+  echo change > change.txt && git add change.txt && git -c user.name=t -c user.email=t@t commit -qm change
+else
+  { pwd; git rev-parse HEAD; git symbolic-ref -q HEAD || echo detached
+    git -c user.name=t -c user.email=t@t commit -q --allow-empty -m review
+    git branch -f priory/1 HEAD; git rev-parse HEAD; } >> "$FAKE_DIR/review.log" 2>&1
+fi
+"#;
+
+#[test]
+fn a_detached_review_checks_the_candidate_in_its_own_checkout_that_reaches_nothing() {
+    let workflow = TWO_AGENTS.replace(
+        "prompt = \"Review the change.\"\n",
+        "prompt = \"Review the change.\"\ncheckout = \"detached\"\n",
+    );
+    let mut setup = Setup::with_workflow("detached-review", &workflow);
+    fs::write(setup.dir.join("fake/probe"), DETACHED_PROBE).unwrap();
+    let left = setup.dir.join("home/checkouts/left-by-a-crash");
+    fs::create_dir_all(&left).unwrap();
+    setup.calls(&[
+        result("passed"),
+        json!([bash("git push origin HEAD:priory/1"), result("approved")]),
+    ]);
+    let source = labeled(42);
+    let mut request = requested(42);
+    request.data["source"] = json!(source.id.to_string());
+    setup.publish(&source);
+    setup.publish(&request);
+
+    setup.start();
+
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
+    let seen = fs::read_to_string(setup.dir.join("fake/review.log")).unwrap();
+    let seen: Vec<_> = seen.lines().collect();
+    let clone = setup.dir.join("home/repos/owner/repo");
+    let output = git(&clone)
+        .args(["rev-parse", "priory/1"])
+        .output()
+        .unwrap();
+    let branch = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(seen.len(), 4, "{seen:?}");
+    assert!(seen[0].contains("/home/checkouts/"), "{seen:?}");
+    assert_eq!([seen[1], seen[2]], [branch.trim(), "detached"]);
+    assert_ne!(seen[3], seen[1], "the review commit");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Path::new(seen[0]).exists() || left.exists() {
+        assert!(Instant::now() < deadline, "a checkout outlived its run");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let typed = setup.typed();
+    assert!(typed[0].starts_with("Implement the issue."), "{typed:?}");
+    let review = &typed[1];
+    assert!(review.starts_with("Review the change.\n"), "{review}");
+    assert!(
+        review.contains("github.issues.labeled owner/repo#42"),
+        "{review}"
+    );
+    assert!(
+        review.contains("+++ b/change.txt\n@@ -0,0 +1 @@\n+change"),
+        "{review}"
+    );
+    assert!(!review.contains("Implement the issue."), "{review}");
+    let replies = setup.replied(3);
+    let reason = guard_denied(&replies[1]).unwrap_or_else(|| panic!("{}", replies[1]));
+    assert!(reason.contains("detached checkout"), "{reason}");
+}
+
 #[test]
 fn a_run_in_a_tmux_server_started_elsewhere_still_finds_the_daemons_socket() {
     let mut setup = Setup::new("pane-runtime-dir");

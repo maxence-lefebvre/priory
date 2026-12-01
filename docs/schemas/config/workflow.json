@@ -13,6 +13,21 @@
       ],
       "type": "string"
     },
+    "Checkout": {
+      "description": "Where a model step's agent runs.",
+      "oneOf": [
+        {
+          "const": "task",
+          "description": "The task's worktree, on the task's branch.",
+          "type": "string"
+        },
+        {
+          "const": "detached",
+          "description": "A clone of its own, detached at the head of the task's branch, with no remote.",
+          "type": "string"
+        }
+      ]
+    },
     "Debate": {
       "additionalProperties": false,
       "description": "A debate step's `debate` table: two agents, in speaking order, the rounds after their\nopenings, and the most the debate may cost.",
@@ -171,6 +186,15 @@
           "default": {},
           "description": "Who decides an outcome's edge, where it differs from the step's decider.",
           "type": "object"
+        },
+        "checkout": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Checkout"
+            }
+          ],
+          "default": "task",
+          "description": "Model steps only: where the step's agent runs. `detached` gives each run its own clone at the\nhead of the task's branch, which nothing pushes from, removed when the run ends."
         },
         "command": {
           "anyOf": [

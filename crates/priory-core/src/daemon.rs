@@ -1787,7 +1787,7 @@ fn tend(
     let factory = trace.factory;
     let live = state::live(db)?;
     sweeping.forget_repairs(|id| live.iter().any(|run| run.id == id));
-    for folder in ["direnv", "news"] {
+    for folder in ["direnv", "news", "checkouts"] {
         priory_runtime::trust::forget(&home.join(folder), &|session| {
             live.iter().any(|run| run.session == session)
         });
@@ -3208,6 +3208,7 @@ fn start(
                 harness: agent.value.harness.name(),
                 resumes: false,
                 sandbox: None,
+                review: None,
             },
         )?;
         // `claude --cloud` shows Claude's trust dialog in a folder it does not trust.
@@ -3282,9 +3283,12 @@ fn start(
     if state::filtered(db, factory, runner, admission.task)?.is_some() {
         return Ok(Ok(()));
     }
-    let shared = matches!(agent.value.session, Session::Shared);
+    let detached = step.checkout == factory::Checkout::Detached;
+    // A run in a detached checkout reads the change afresh, never another run's conversation.
+    let shared = matches!(agent.value.session, Session::Shared) && !detached;
     let resumed = match &turn {
         Some(turn) => turn.resume.clone(),
+        None if detached => None,
         None if shared => state::shared(db, name)?,
         None => state::resumable(db, admission.task, name)?,
     };
@@ -3309,6 +3313,16 @@ fn start(
         .filter(|_| resume.is_some())
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let tmux = format!("priory-{}", admission.task);
+    let review = match (detached, head.as_deref()) {
+        (false, _) => None,
+        (true, None) => {
+            return Ok(Err(format!(
+                "step {} checks out the head of {branch}, which Priory cannot read",
+                step.id
+            )));
+        }
+        (true, Some(head)) => Some(review(db, admission.task, &worktree, head)?),
+    };
     let prompt = match &turn {
         Some(turn) => turn.prompt.clone(),
         None => tools::step_prompt(step),
@@ -3337,8 +3351,22 @@ fn start(
             harness: agent.value.harness.name(),
             resumes: resume.is_some(),
             sandbox: sandbox.map(|(name, _)| name),
+            review: review.as_deref(),
         },
     )?;
+    let checkout = match head.as_deref().filter(|_| detached) {
+        Some(head) => match runtime::checkout(home, repo, &session, head) {
+            Ok(path) => Some(path),
+            Err(reason) => {
+                return Ok(Err(format!(
+                    "step {} cannot check out {head}: {reason}",
+                    step.id
+                )));
+            }
+        },
+        None => None,
+    };
+    let dir = checkout.as_deref().unwrap_or(&worktree);
     // The new run is the task's only live one, so a session of this name is an ended run's agent.
     runtime::kill(&tmux);
     let first = match agent.value.harness {
@@ -3358,12 +3386,17 @@ fn start(
         .chain(guard_env(factory))
         .chain(crate::todo::connectors_env(db)?)
         .chain(servers_env(&agent.value, &servers))
+        .chain(
+            checkout
+                .is_some()
+                .then(|| "PRIORY_CHECKOUT=detached".to_owned()),
+        )
         .collect();
     let mut trust = false;
     let mut direnv = None;
     if factory.trust_worktrees() {
         let grants = if factory.names_repo(repo) {
-            priory_runtime::trust::grant(harness(&agent.value.harness), home, repo, &worktree)
+            priory_runtime::trust::grant(harness(&agent.value.harness), home, repo, dir)
         } else {
             vec![priory_runtime::trust::Grant {
                 path: worktree.clone(),
@@ -3381,7 +3414,8 @@ fn start(
             use priory_runtime::trust::Outcome;
             matches!(grant.outcome, Outcome::Granted | Outcome::Present)
         });
-        if factory.names_repo(repo) {
+        // direnv's grant names the task's worktree, so a detached checkout loads no `.envrc`.
+        if factory.names_repo(repo) && checkout.is_none() {
             let folder = priory_runtime::trust::direnv_folder(home, &session);
             let base = state::root_base(db, admission.task)?;
             let grants =
@@ -3406,7 +3440,7 @@ fn start(
     let started = Started {
         name,
         tmux: &tmux,
-        dir: &worktree,
+        dir,
         session: &session,
         resume: resume.as_deref(),
         prompt: first.as_deref(),
@@ -3422,6 +3456,34 @@ fn start(
         crate::attach::start(db, trace, home, admission.task, run, &tmux, attaching)?;
     }
     Ok(launched)
+}
+
+/// The most of the diff a detached run's first prompt carries.
+const REVIEW_DIFF: usize = 200_000;
+
+/// What a run in a detached checkout of `head` reads after its step's prompt: what it may do there,
+/// how to report its checks, the task's brief and the diff against the task's base.
+fn review(db: &mut Connection, task: i64, worktree: &Path, head: &str) -> rusqlite::Result<String> {
+    let base: Option<String> =
+        db.query_row("SELECT base_sha FROM tasks WHERE id = ?1", [task], |row| {
+            row.get(0)
+        })?;
+    let range = format!("{}...{head}", base.as_deref().unwrap_or("origin/HEAD"));
+    let mut diff = runtime::run(runtime::git(worktree).args(["diff", &range]))
+        .unwrap_or_else(|error| format!("Priory could not read the diff: {error}"));
+    if diff.len() > REVIEW_DIFF {
+        diff.truncate(diff.floor_char_boundary(REVIEW_DIFF));
+        diff.push_str(&format!(
+            "\n[The diff is cut at {REVIEW_DIFF} bytes. Run `git diff {range}` for the rest.]"
+        ));
+    }
+    let brief = state::brief(db, task)?.unwrap_or_else(|| "(none)".to_owned());
+    Ok(format!(
+        "You run in your own checkout of commit {head}, detached. Build, run the tests and run your own scripts there. Nothing you change there reaches the task's branch, and Priory denies every push from it.\n\
+         Report each check you run in your result's `evidence`: the command, its exit code and the output lines that matter.\n\
+         The task's brief:\n{brief}\n\
+         The change, as `git diff {range}`:\n{diff}"
+    ))
 }
 
 /// What a shared session starts with: digests of its agent's prompt, tools, model and flags.

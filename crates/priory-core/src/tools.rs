@@ -663,7 +663,7 @@ const PLAN_FIELDS: [(&str, &str); 4] = [
 ];
 
 /// The plan fields a plan result proposed, as Markdown, if it sent any.
-fn plan_text(tx: &Transaction, task: i64) -> rusqlite::Result<Option<String>> {
+pub(crate) fn plan_text(tx: &Transaction, task: i64) -> rusqlite::Result<Option<String>> {
     let columns: Vec<_> = PLAN_FIELDS.iter().map(|(_, column)| *column).collect();
     let stored: Vec<Option<String>> = tx.query_row(
         &format!("SELECT {} FROM tasks WHERE id = ?1", columns.join(", ")),
