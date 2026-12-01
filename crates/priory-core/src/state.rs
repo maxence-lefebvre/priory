@@ -2423,9 +2423,13 @@ END;
 PRAGMA user_version = 135;
 ";
 
-// The detached checkout a run works in, which an agent's evidence comes from.
+// The detached checkout a run works in, which an agent's evidence comes from. A table of its own
+// for the same reason as `cloud_heads`.
 const SCHEMA_136: &str = "
-ALTER TABLE runs ADD COLUMN checkout TEXT;
+CREATE TABLE IF NOT EXISTS run_checkouts (
+  run  INTEGER PRIMARY KEY,
+  path TEXT NOT NULL
+);
 PRAGMA user_version = 136;
 ";
 
@@ -4710,7 +4714,7 @@ pub(crate) fn resumable(
          AND session NOT IN (SELECT session FROM runs GROUP BY session HAVING count(DISTINCT task) > 1)
          AND session NOT IN (SELECT session FROM runs WHERE ended_as = 'unresumed')
          -- A detached checkout's conversation ran in a folder that is gone.
-         AND checkout IS NULL
+         AND session NOT IN (SELECT session FROM runs JOIN run_checkouts ON run_checkouts.run = runs.id)
          ORDER BY id DESC LIMIT 1",
         params![task, agent],
         |row| row.get(0),
@@ -4756,8 +4760,8 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute(
         "INSERT INTO runs (task, step, agent, tmux, session, kit_hash, kit_commit, memories_commit,
-           debate, harness, resumes, sandbox, checkout)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+           debate, harness, resumes, sandbox)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             run.task,
             run.step,
@@ -4770,11 +4774,16 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
             run.debate,
             run.harness,
             run.resumes,
-            run.sandbox,
-            run.checkout
+            run.sandbox
         ],
     )?;
     let id = tx.last_insert_rowid();
+    if let Some(checkout) = run.checkout {
+        tx.execute(
+            "INSERT INTO run_checkouts (run, path) VALUES (?1, ?2)",
+            params![id, checkout],
+        )?;
+    }
     tx.execute(
         "UPDATE tasks SET state = 'running', branch = ?2, worktree = ?3, reason = NULL, ending = ?4,
            retired = NULL

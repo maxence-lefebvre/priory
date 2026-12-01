@@ -385,8 +385,9 @@ pub(crate) fn add(
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let Some((run, task, worktree, branch, checkout)) = tx
         .query_row(
-            "SELECT runs.id, runs.task, tasks.worktree, tasks.branch, runs.checkout
+            "SELECT runs.id, runs.task, tasks.worktree, tasks.branch, run_checkouts.path
              FROM runs JOIN tasks ON tasks.id = runs.task
+             LEFT JOIN run_checkouts ON run_checkouts.run = runs.id
              WHERE runs.ended IS NULL AND runs.session = ?1",
             [&add.session],
             |row| {

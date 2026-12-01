@@ -1762,7 +1762,10 @@ fn a_detached_run_woken_by_an_answer_in_a_new_conversation_gets_the_steps_prompt
     setup.calls(&[result("passed"), ask(), result("approved")]);
     setup.publish(&requested(42));
     setup.start();
-    setup.until("asks", |rows| !rows.is_empty());
+    // An answer to a live run reaches its own conversation, so only a sleeping one starts anew.
+    setup.until("runs", |rows| {
+        rows.get(1).is_some_and(|row| row[7] == "asleep")
+    });
 
     let answered = setup.priory(&["answer", "1", "sqlite", "--revision", "1"]);
 
