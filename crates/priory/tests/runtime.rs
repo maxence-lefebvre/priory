@@ -42449,7 +42449,7 @@ impl Setup {
     /// The cloud session each run grant on the log binds, in order, as the session names itself:
     /// `cse_<id>` for `session_<id>`.
     fn cloud_sessions(&self) -> Vec<String> {
-        self.data_on_log("priory.run.granted")
+        self.grants()
             .iter()
             .map(|granted| {
                 let session = granted["session"].as_str().unwrap();
@@ -42458,16 +42458,29 @@ impl Setup {
             .collect()
     }
 
-    /// The cloud session of the first run grant, once the runner made it.
-    fn cloud_session(&self) -> String {
+    /// The data of each run grant on the log, oldest first.
+    fn grants(&self) -> Vec<serde_json::Value> {
+        let mut grants = self.data_on_log("priory.run.granted");
+        grants.reverse();
+        grants
+    }
+
+    /// The data of the first run grant, once the runner made it as its session started.
+    fn first_grant(&self) -> serde_json::Value {
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
-            if let Some(session) = self.cloud_sessions().into_iter().next() {
-                return session;
+            if let Some(grant) = self.grants().into_iter().next() {
+                return grant;
             }
             assert!(Instant::now() < deadline, "no run grant");
             std::thread::sleep(Duration::from_millis(100));
         }
+    }
+
+    /// The cloud session of the first run grant, once the runner made it.
+    fn cloud_session(&self) -> String {
+        let session = self.first_grant()["session"].as_str().unwrap().to_owned();
+        format!("cse_{}", session.strip_prefix("session_").unwrap())
     }
 
     /// What each `claude -p MSG --cloud ID` sent: the session's id, then the message.
@@ -42897,8 +42910,7 @@ fn a_runner_refuses_a_gateway_ask_with_a_command_a_result_with_branches_and_a_fo
     setup.publish(&requested(42));
     setup.start();
     setup.cloud_started();
-    let granted = setup.data_on_log("priory.run.granted");
-    let grant = granted[0]["grant"].as_str().unwrap().to_owned();
+    let grant = setup.first_grant()["grant"].as_str().unwrap().to_owned();
     let mut command = an_ask();
     command["command"] = json!({ "argv": ["touch", "owned"] });
     let pull =
@@ -42981,10 +42993,11 @@ fn a_runner_refuses_a_call_of_its_ended_run_and_leaves_a_grant_it_never_made() {
     setup.publish(&requested(42));
     setup.start();
     setup.cloud_started();
-    let granted = setup.data_on_log("priory.run.granted");
-    assert_eq!(granted.len(), 1);
-    assert_eq!(granted[0]["task"], "github:owner/repo#42");
-    let grant = granted[0]["grant"].as_str().unwrap().to_owned();
+    let granted = setup.first_grant();
+    assert_eq!(granted["task"], "github:owner/repo#42");
+    assert_eq!(granted["session"], "session_01Fake1");
+    assert!(granted.get("hash").is_none(), "{granted}");
+    let grant = granted["grant"].as_str().unwrap().to_owned();
     assert!(setup.priory(&["cancel", "1"]).status.success());
     setup.until("runs", |rows| rows.first().is_some_and(|row| row[7] != "-"));
 
