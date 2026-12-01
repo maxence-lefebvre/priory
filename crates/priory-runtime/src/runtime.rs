@@ -834,6 +834,28 @@ pub fn worktree(
     Ok((path, branch, Added::New(start)))
 }
 
+/// The folder that holds each detached checkout under Priory `home`, one per live run's session.
+pub fn checkouts(home: &Path) -> PathBuf {
+    home.join("checkouts")
+}
+
+/// A checkout of `sha` for the run `session`, detached. It is a clone of Priory's clone of `repo`
+/// with no remote: a worktree would share the clone's refs, so a `git branch -f` there would move
+/// the task's branch. It borrows the clone's objects rather than copying them.
+pub fn checkout(home: &Path, repo: &str, session: &str, sha: &str) -> Result<PathBuf, String> {
+    check_repo(repo)?;
+    let folder = checkouts(home);
+    fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    let path = folder.join(session);
+    run(Command::new("git")
+        .args(["clone", "--quiet", "--shared", "--no-checkout"])
+        .arg(home.join("repos").join(repo))
+        .arg(&path))?;
+    run(git(&path).args(["remote", "remove", "origin"]))?;
+    run(git(&path).args(["checkout", "--quiet", "--detach", sha]))?;
+    Ok(path)
+}
+
 /// Turns off a person's `fetch.prune` in `clone`, which would drop a merged branch, whose commits
 /// then look never pushed. Best effort.
 fn never_prune(clone: &Path) {
