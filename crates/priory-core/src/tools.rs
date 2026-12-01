@@ -3,8 +3,8 @@ use crate::route;
 use crate::trace::{self, Trace};
 use priory_factory::explain;
 use priory_factory::factory::{
-    Confidence, Decider, Effect, Factory, Harness, Intervention, Loaded, Step, StepAfter, Workflow,
-    lead_workflow,
+    Checkout, Confidence, Decider, Effect, Factory, Harness, Intervention, Loaded, Step, StepAfter,
+    Workflow, lead_workflow,
 };
 use priory_intake::intake::{
     CHECK_RUNS, CHECKED, COMMENTED, ISSUE_CLOSED, ISSUE_COMMENTED, PASSING, PR_CLOSED as CLOSED,
@@ -338,11 +338,16 @@ pub(crate) fn call(
         return Ok((Err(refused), None));
     }
     // The run moves on from the asks and waits of earlier runs. A refused call rolls this back.
-    tx.execute(
+    // A wait does not move the task on: this run takes over the asks of earlier runs, before the
+    // wait can fire, so an answer withdraws its wait and its firing withdraws them.
+    let asks = if call.tool == "wait" {
+        "UPDATE asks SET run = ?2 WHERE task = ?1
+         AND run IS NOT NULL AND run != ?2 AND answer IS NULL AND withdrawn IS NULL"
+    } else {
         "UPDATE asks SET withdrawn = 1, withdrawn_reason = 'moved-on' WHERE task = ?1
-         AND run IS NOT NULL AND run != ?2 AND answer IS NULL AND withdrawn IS NULL",
-        params![run.task, run.id],
-    )?;
+         AND run IS NOT NULL AND run != ?2 AND answer IS NULL AND withdrawn IS NULL"
+    };
+    tx.execute(asks, params![run.task, run.id])?;
     tx.execute(
         "UPDATE waits SET withdrawn = 1, withdrawn_reason = 'moved-on' WHERE task = ?1 AND run != ?2
          AND fired IS NULL AND withdrawn IS NULL AND NOT daemon",
@@ -663,7 +668,7 @@ const PLAN_FIELDS: [(&str, &str); 4] = [
 ];
 
 /// The plan fields a plan result proposed, as Markdown, if it sent any.
-fn plan_text(tx: &Transaction, task: i64) -> rusqlite::Result<Option<String>> {
+pub(crate) fn plan_text(tx: &Transaction, task: i64) -> rusqlite::Result<Option<String>> {
     let columns: Vec<_> = PLAN_FIELDS.iter().map(|(_, column)| *column).collect();
     let stored: Vec<Option<String>> = tx.query_row(
         &format!("SELECT {} FROM tasks WHERE id = ?1", columns.join(", ")),
@@ -4029,11 +4034,16 @@ fn step_in(
         Decider::Model => {
             queue_first(tx, task, &entry_prompt(tx, task, step)?)?;
             // An irreversible step starts a new run, whose start checks its approval. A debater's
-            // process never carries into the next step.
+            // process never carries into the next step, nor a process into or out of a detached
+            // checkout, which runs elsewhere.
+            let task_checkout =
+                |step: Option<&Step>| step.is_none_or(|step| step.checkout == Checkout::Task);
             let carry = |run: &&Run| {
                 run.agent == step.agent
                     && step.effect != Effect::Irreversible
                     && run.debate.is_none()
+                    && task_checkout(Some(step))
+                    && task_checkout(self::step(workflows, workflow, &run.step))
             };
             // A cloud run has no process to carry on: each step starts its own session.
             let cloud = match from {

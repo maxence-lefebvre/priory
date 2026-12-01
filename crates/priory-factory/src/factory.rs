@@ -2355,6 +2355,21 @@ pub struct Step {
     /// command, which opens the run where a person can watch it.
     #[serde(default)]
     pub attach: bool,
+    /// Model steps only: where the step's agent runs. `detached` gives each run its own clone at the
+    /// head of the task's branch, which nothing pushes from, removed when the run ends.
+    #[serde(default)]
+    pub checkout: Checkout,
+}
+
+/// Where a model step's agent runs.
+#[derive(Debug, Default, Deserialize, Serialize, Clone, Copy, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Checkout {
+    /// The task's worktree, on the task's branch.
+    #[default]
+    Task,
+    /// A clone of its own, detached at the head of the task's branch, with no remote.
+    Detached,
 }
 
 impl Step {
