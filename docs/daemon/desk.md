@@ -290,7 +290,10 @@ prompts.
 
 - A running task's agent gets TEXT once its run is idle. When the agent ends that turn with an ask
   or a wait, its run stays live for TEXT instead of going to sleep, as for an answer that beats the
-  `Stop`. The ask or wait stays open.
+  `Stop`. The ask or wait stays open. When it ends that turn with a result whose next step no
+  agent runs, such as `done`, its run stays live for TEXT too, and the next `Stop` moves the task
+  by that result. A result whose next step is a model step carries TEXT into that step's first
+  prompt.
 - An asleep task becomes `ready`, and its next run resumes the agent's session with TEXT as its
   first prompt. Its open asks and waits stay open, so the agent sleeps on them again unless it
   ends them.

@@ -19,12 +19,15 @@ contextGauge = 85
 
 A lower value compacts sooner and keeps more room for the step that follows. Compacting too early
 loses detail the agent still uses, so stay at 80 or above. Set `contextGauge = 0` to turn off both
-the line and the compaction. Claude Code then compacts by itself only when the window is full.
+the line and the compaction at a percent. A `compactAt` the agent sets still compacts at its token
+count. With neither, Claude Code compacts by itself only when the window is full.
 
 ## 2. Name the window when Priory does not know the model
 
-Priory knows the window of Claude's own model ids, such as `claude-opus-5-5`, from the model the
-transcript names. For any other model, the gauge stays silent. Set `contextWindow` in tokens:
+Without `contextWindow`, Priory reads the window from the model the transcript names. An id of
+Claude's opus, sonnet, haiku, fable or mythos family gets 1M tokens from version 4.6 on, and 200k
+before. Priory reads the family and version, not a list of models, so set `contextWindow` when a
+model's window differs. For any other model, the gauge stays silent. Set it in tokens:
 
 ```toml
 contextWindow = 200000

@@ -768,21 +768,22 @@ fn compact(
 }
 
 /// Queues `/compact` once per crossing when the session's `context` reaches its agent's
-/// `compactAt`, or its `contextGauge` percent of the model's window. Every run of the session
-/// shares the crossing. A run with a result is skipped, since the result may move the task to
-/// another conversation, and so is a task whose answer's command runs, a session compacted less
-/// than 10 minutes ago, and an agent inside a tool call. A Claude Code run's `/compact` names what
-/// the task must keep. At a `Stop`, it goes `first`, ahead of the prompts already queued, which it
-/// holds until the compaction ends. Says whether the compact it queued for the crossing is still
-/// queued, so the run must not sleep yet. A reading below the limit withdraws that compact if it
-/// was never typed.
+/// `compactAt`, or its `contextGauge` percent of the window of the model the reading names. Every
+/// run of the session shares the crossing. A run with a result is skipped, since the result may
+/// move the task to another conversation, and so is a task whose answer's command runs. A Claude
+/// Code run's `/compact` is a gauge compaction: it names what the task must keep, waits 10 minutes
+/// after the session's last one and while the agent is inside a tool call, and, at a `Stop`, goes
+/// `first`, ahead of the prompts already queued, which it holds until the compaction ends. Says
+/// whether the compact it queued for the crossing is still queued, so the run must not sleep yet.
+/// A reading below the limit withdraws that compact if it was never typed.
 pub(crate) fn overflow(
     tx: &Transaction,
     session: &str,
-    context: Option<u64>,
+    context: &trace::Context,
     trace: &Trace,
     first: bool,
 ) -> rusqlite::Result<bool> {
+    let (context, model) = (context.0, context.1.as_deref());
     let Some(run) = run(tx, session)? else {
         return Ok(false);
     };
@@ -793,7 +794,7 @@ pub(crate) fn overflow(
     else {
         return Ok(false);
     };
-    let gauge = crate::gauge::limit(tx, run.task, &agent.value)?;
+    let gauge = crate::gauge::limit(&agent.value, model);
     if context.is_some_and(|context| gauge.is_some_and(|gauge| context < gauge)) {
         crate::gauge::reset(tx, session)?;
     }
@@ -834,23 +835,26 @@ pub(crate) fn overflow(
     let Some(context) = context else {
         return Ok(false);
     };
-    if result || compact_queued(tx, run.task)? || crate::gauge::held(tx, session)? {
+    let gauged = matches!(agent.value.harness, Harness::ClaudeCode);
+    if result || compact_queued(tx, run.task)? || (gauged && crate::gauge::held(tx, session)?) {
         return Ok(false);
     }
     // Codex's `/compact` takes no focus.
-    let text = match agent.value.harness {
-        Harness::Codex => "/compact".to_owned(),
-        _ => format!("/compact {}", crate::gauge::focus(tx, run.task, run.id)?),
+    let text = match gauged {
+        true => format!("/compact {}", crate::gauge::focus(tx, run.task, run.id)?),
+        false => "/compact".to_owned(),
     };
     tx.execute(
         "INSERT INTO outbox (task, text, compact) VALUES (?1, ?2, 1)",
         params![run.task, text],
     )?;
     let outbox = tx.last_insert_rowid();
-    tx.execute(
-        "INSERT INTO gauge_compactions (outbox, before, first) VALUES (?1, ?2, ?3)",
-        params![outbox, context as i64, first],
-    )?;
+    if gauged {
+        tx.execute(
+            "INSERT INTO gauge_compactions (outbox, before, first) VALUES (?1, ?2, ?3)",
+            params![outbox, context as i64, first],
+        )?;
+    }
     tx.execute(
         "UPDATE runs SET crossed = ?2 WHERE session = ?1",
         params![session, outbox],
@@ -859,20 +863,23 @@ pub(crate) fn overflow(
 }
 
 /// Ends a `/compact` Priory typed into `run`, at its harness's hook or, `timed_out`, when none came
-/// in time; a compaction it did not type changes nothing. A compaction the daemon queued leaves
-/// its tokens before for the next turn's reading, or records the time out.
+/// in time; a compaction it did not type changes nothing. A gauge compaction starts the session's
+/// 10 minutes, and leaves its tokens before for the next turn's reading, or records the time out.
+/// A time out leaves alone a turn that started after the `/compact`, as when a person typed into
+/// the pane: what waits goes out once that turn ends.
 pub(crate) fn compacted(
     tx: &Transaction,
     trace: &Trace,
     run: i64,
     timed_out: bool,
 ) -> rusqlite::Result<()> {
-    let Some((id, task, step, before)) = tx
+    let Some((id, task, step, before, newer)) = tx
         .query_row(
-            "SELECT outbox.id, runs.task, tasks.step,
-               (SELECT before FROM gauge_compactions WHERE gauge_compactions.outbox = outbox.id)
+            "SELECT outbox.id, runs.task, tasks.step, gauge.before,
+               coalesce(julianday(runs.turn) > julianday(outbox.attempted), 0)
              FROM outbox
              JOIN runs ON runs.id = outbox.run JOIN tasks ON tasks.id = runs.task
+             LEFT JOIN gauge_compactions AS gauge ON gauge.outbox = outbox.id
              WHERE outbox.run = ?1 AND outbox.compact = 1 AND outbox.state IN ('attempted', 'uncertain')",
             [run],
             |row| {
@@ -881,6 +888,7 @@ pub(crate) fn compacted(
                     row.get::<_, i64>(1)?,
                     row.get::<_, String>(2)?,
                     row.get::<_, Option<i64>>(3)?,
+                    row.get::<_, bool>(4)?,
                 ))
             },
         )
@@ -895,18 +903,22 @@ pub(crate) fn compacted(
         ),
         [id],
     )?;
-    tx.execute(
-        "UPDATE runs SET idle = 1, turn = NULL, nudgeable = 0 WHERE id = ?1",
-        [run],
-    )?;
-    tx.execute(
-        &format!(
-            "INSERT INTO gauge_sessions (session, compacted)
-             SELECT session, {NOW} FROM runs WHERE id = ?1
-             ON CONFLICT (session) DO UPDATE SET compacted = excluded.compacted"
-        ),
-        [run],
-    )?;
+    if !(timed_out && newer) {
+        tx.execute(
+            "UPDATE runs SET idle = 1, turn = NULL, nudgeable = 0 WHERE id = ?1",
+            [run],
+        )?;
+    }
+    if before.is_some() {
+        tx.execute(
+            &format!(
+                "INSERT INTO gauge_sessions (session, compacted)
+                 SELECT session, {NOW} FROM runs WHERE id = ?1
+                 ON CONFLICT (session) DO UPDATE SET compacted = excluded.compacted"
+            ),
+            [run],
+        )?;
+    }
     if timed_out {
         tx.execute(
             "UPDATE gauge_compactions SET recorded = 1 WHERE outbox = ?1",
@@ -2753,6 +2765,9 @@ pub(crate) fn stop(
     if let Some(kill) = over_spent(tx, &run, trace)? {
         return Ok(kill);
     }
+    if says_first(tx, &run, trace)? {
+        return Ok(None);
+    }
     let settled = match run.debate {
         Some(debate) => crate::debate::settle(tx, &run, debate, trace)?,
         None => settle(tx, &run, trace)?,
@@ -2762,6 +2777,28 @@ pub(crate) fn stop(
     }
     nudge(tx, run.id, run.task)?;
     Ok(None)
+}
+
+/// Whether a person's `say` that beat this `Stop` must be typed before the run's result moves the
+/// task: the result's next step is not a model step, whose first prompt would carry it. The run
+/// stays live for it, and its next `Stop` settles the result.
+fn says_first(tx: &Transaction, run: &Run, trace: &Trace) -> rusqlite::Result<bool> {
+    let outcome: Option<String> = tx
+        .query_row(
+            "SELECT outcome FROM results WHERE run = ?1",
+            [run.id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(outcome) = outcome.filter(|_| run.debate.is_none()) else {
+        return Ok(false);
+    };
+    let workflows = &trace.factory.workflows;
+    let carries = step(workflows, &run.workflow, &run.step)
+        .and_then(|at| at.next.get(&outcome))
+        .and_then(|target| step(workflows, &run.workflow, target))
+        .is_some_and(|next| next.decides == Decider::Model);
+    Ok(!carries && said(tx, run.task)?)
 }
 
 /// Whether the run sent its result.
@@ -3408,6 +3445,10 @@ pub(crate) fn settle(
         )
         .optional()?;
     if let Some((outcome, summary, reason)) = outcome {
+        let target = step(workflows, &run.workflow, &run.step)
+            .and_then(|step| step.next.get(&outcome))
+            .cloned()
+            .unwrap_or_else(|| format!("{}?{outcome}", run.step));
         if GRADES.contains(&outcome.as_str()) {
             let reason = reason.as_deref().unwrap_or(&summary);
             tx.execute(
@@ -3425,10 +3466,6 @@ pub(crate) fn settle(
              WHERE id = ?1 AND EXISTS (SELECT 1 FROM results WHERE run = ?2 AND merge_risk IS NOT NULL)",
             params![run.task, run.id],
         )?;
-        let target = step(workflows, &run.workflow, &run.step)
-            .and_then(|step| step.next.get(&outcome))
-            .cloned()
-            .unwrap_or_else(|| format!("{}?{outcome}", run.step));
         let debate = match run.debate {
             Some(debate) => crate::debate::record(tx, trace.factory, debate)?,
             None => None,

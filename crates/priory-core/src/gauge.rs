@@ -11,8 +11,17 @@ use std::path::Path;
 /// The percent points between two warnings.
 const STEP: u64 = 5;
 
-/// The longest focus the daemon types after `/compact`, in characters.
-const FOCUS_LIMIT: usize = 1000;
+/// The longest goal the focus after `/compact` names, in characters.
+const GOAL_LIMIT: usize = 300;
+
+/// The longest branch, pull request or journal trigger the focus names, in characters.
+const FIELD_LIMIT: usize = 120;
+
+/// The longest finding key the focus names, of at most 10, in characters.
+const KEY_LIMIT: usize = 40;
+
+/// The longest transcript path the focus names, in characters.
+const PATH_LIMIT: usize = 300;
 
 /// The hook's reading of its transcript: `{"gauge": {"session": ..., "context": N, "model": ...}}`.
 #[derive(serde::Deserialize)]
@@ -105,19 +114,11 @@ pub(crate) fn warned(
     )))
 }
 
-/// The context size, in tokens, from which `agent`'s gauge compacts a run of task `task`: its
-/// `contextGauge` percent of the window of the task's model.
-pub(crate) fn limit(tx: &Transaction, task: i64, agent: &Agent) -> rusqlite::Result<Option<u64>> {
-    let Some(percent) = agent.gauge() else {
-        return Ok(None);
-    };
-    let model: Option<String> =
-        tx.query_row("SELECT model FROM tasks WHERE id = ?1", [task], |row| {
-            row.get(0)
-        })?;
-    Ok(agent
-        .window(model.as_deref())
-        .map(|window| window * u64::from(percent) / 100))
+/// The context size, in tokens, from which `agent`'s gauge compacts a run whose transcript names
+/// `model`: its `contextGauge` percent of that model's window.
+pub(crate) fn limit(agent: &Agent, model: Option<&str>) -> Option<u64> {
+    let percent = agent.gauge()?;
+    Some(agent.window(model)? * u64::from(percent) / 100)
 }
 
 /// Lets the session's runs hear the gauge again, once a reading is below it.
@@ -169,26 +170,32 @@ pub(crate) fn focus(tx: &Transaction, task: i64, run: i64) -> rusqlite::Result<S
         .query_map([task], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     let pull_request = crate::tools::pull_request(tx, task)?;
+    // Each field has its own budget, so a long goal never cuts the references after it.
     let mut parts = vec![format!("Keep what task {task} needs next.")];
-    parts.extend(goal.map(|goal| format!("Goal: {goal}.")));
-    parts.extend(branch.map(|branch| format!("Branch: {branch}.")));
-    parts.extend(pull_request.map(|pull| format!("Pull request: {pull}.")));
+    parts.extend(goal.map(|goal| format!("Goal: {}.", clip(&goal, GOAL_LIMIT))));
+    parts.extend(branch.map(|branch| format!("Branch: {}.", clip(&branch, FIELD_LIMIT))));
+    parts.extend(pull_request.map(|pull| format!("Pull request: {}.", clip(&pull, FIELD_LIMIT))));
     if !findings.is_empty() {
-        parts.push(format!("Open findings: {}.", findings.join(", ")));
+        let keys: Vec<String> = findings.iter().map(|key| clip(key, KEY_LIMIT)).collect();
+        parts.push(format!("Open findings: {}.", keys.join(", ")));
     }
-    parts.push(format!("Journal trigger: {trigger}."));
+    parts.push(format!("Journal trigger: {}.", clip(&trigger, FIELD_LIMIT)));
     parts.extend(transcript.map(|path| {
-        format!("The full transcript stays at {path}: read it back for any detail you need.")
+        format!(
+            "The full transcript stays at {}: read it back for any detail you need.",
+            clip(&path, PATH_LIMIT)
+        )
     }));
-    let focus = parts
-        .join(" ")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    Ok(match focus.char_indices().nth(FOCUS_LIMIT) {
-        Some((cut, _)) => focus[..cut].to_owned(),
-        None => focus,
-    })
+    Ok(parts.join(" "))
+}
+
+/// `text` on one line, cut to `limit` characters.
+fn clip(text: &str, limit: usize) -> String {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    match text.char_indices().nth(limit) {
+        Some((cut, _)) => text[..cut].to_owned(),
+        None => text,
+    }
 }
 
 /// Records the compaction that ended in `run` once a turn after it reads `context`:
@@ -222,13 +229,14 @@ pub(crate) fn after(
     crate::trace::terminal(tx, trace, "factory.context.compacted", run, fields)
 }
 
-/// Ends each `/compact` typed into a live run that no hook ended within 5 minutes, as its end
+/// Ends each gauge `/compact` typed into a live run that no hook ended within 5 minutes, as its end
 /// would, so the prompts held behind it go out, and records it as timed out.
 pub(crate) fn time_out(db: &mut Connection, trace: &Trace) -> rusqlite::Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let late: Vec<i64> = tx
         .prepare(
             "SELECT outbox.run FROM outbox JOIN runs ON runs.id = outbox.run
+             JOIN gauge_compactions AS gauge ON gauge.outbox = outbox.id
              WHERE outbox.compact = 1 AND outbox.state IN ('attempted', 'uncertain')
              AND runs.ended IS NULL
              AND julianday(outbox.attempted) < julianday('now', '-300 seconds')",
@@ -337,6 +345,96 @@ mod tests {
             focus,
             "Keep what task 1 needs next. Goal: Ship the gauge. Branch: priory/1. Pull request: github:o/r#7. Open findings: f1. Journal trigger: cli. The full transcript stays at /t/s.jsonl: read it back for any detail you need."
         );
+    }
+
+    #[test]
+    fn a_long_goal_is_cut_and_never_drops_the_references_after_it() {
+        let mut db = running();
+        db.execute("UPDATE tasks SET plan_goal = ?1", [&"g".repeat(5000)])
+            .unwrap();
+        let tx = db.transaction().unwrap();
+
+        let focus = focus(&tx, 1, 1).unwrap();
+
+        assert!(
+            focus.contains(&format!("Goal: {}.", "g".repeat(GOAL_LIMIT))),
+            "{focus}"
+        );
+        assert!(!focus.contains(&"g".repeat(GOAL_LIMIT + 1)), "{focus}");
+        assert!(focus.ends_with("Branch: priory/1. Journal trigger: cli. The full transcript stays at /t/s.jsonl: read it back for any detail you need."), "{focus}");
+    }
+
+    /// A state whose run 1 had a `/compact` typed 6 minutes ago, as a gauge compaction when
+    /// `gauged`, with a say queued behind it.
+    fn timed_out(gauged: bool) -> Connection {
+        let db = running();
+        db.execute_batch(
+            "UPDATE tasks SET ending = 'End the step.';
+             INSERT INTO outbox (task, run, text, compact, state, attempted)
+             VALUES (1, 1, '/compact Keep it.', 1, 'attempted',
+               strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-6 minutes'));
+             INSERT INTO outbox (task, text) VALUES (1, 'A person says: read the review');
+             UPDATE runs SET idle = 0, turn = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-6 minutes');",
+        )
+        .unwrap();
+        if gauged {
+            db.execute(
+                "INSERT INTO gauge_compactions (outbox, before, first) VALUES (1, 9000, 1)",
+                [],
+            )
+            .unwrap();
+        }
+        db
+    }
+
+    #[test]
+    fn a_time_out_leaves_a_turn_started_after_the_compact_busy_and_queues_what_waits() {
+        let factory = factory();
+        let trace = trace(&factory);
+        let mut db = timed_out(true);
+        // A person interrupted the compaction and started a turn of their own.
+        db.execute(
+            "UPDATE runs SET turn = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 minutes')",
+            [],
+        )
+        .unwrap();
+
+        time_out(&mut db, &trace).unwrap();
+
+        let (idle, turn): (bool, Option<String>) = db
+            .query_row("SELECT idle, turn FROM runs WHERE id = 1", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap();
+        assert!(!idle);
+        assert!(turn.is_some());
+        let queued: String = db
+            .query_row(
+                "SELECT group_concat(text, '|') FROM outbox WHERE state = 'queued'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(
+            queued.contains("A person says: read the review"),
+            "{queued}"
+        );
+    }
+
+    #[test]
+    fn a_codex_compact_is_never_timed_out() {
+        let factory = factory();
+        let trace = trace(&factory);
+        let mut db = timed_out(false);
+
+        time_out(&mut db, &trace).unwrap();
+
+        let state: String = db
+            .query_row("SELECT state FROM outbox WHERE id = 1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(state, "attempted");
     }
 
     #[test]

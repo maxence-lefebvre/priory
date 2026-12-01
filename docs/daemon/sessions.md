@@ -44,9 +44,11 @@ loses accuracy. So Priory tells a Claude Code agent how full its context is from
 compacts it between turns, before the window fills.
 
 An agent's `contextGauge` is a percent of its model's window, 85 by default. `0` turns the gauge
-off. The window comes from the model the transcript names, for Claude's own model ids, or from the
-agent's `contextWindow`. The gauge stays silent for any other model. Codex and cloud agents have
-no gauge.
+off. The agent's `contextWindow` sets the window. Without it, the model the transcript names
+decides: an id of Claude's opus, sonnet, haiku, fable or mythos family has 1M tokens from version
+4.6 on, such as `claude-opus-5-5`, and 200k before, such as `claude-haiku-4-5`. Priory reads the
+family and version, not a list of models. The gauge stays silent for any other model. Codex and
+cloud agents have no gauge.
 
 Each tool call that reaches Priory's `PreToolUse` hook reads the last 256 KiB of the session's
 transcript. It takes the context of the last message, as `compactAt` does. At or past the
@@ -57,27 +59,34 @@ Context at 87%. Finish the current step, then record what the next step needs in
 ```
 
 It adds it once per 5 points: at 85, again at 90 and at 95, and not at 87. Every run of the
-session shares those steps. A reading below the threshold starts them over. A subagent's call,
+session shares those steps. A turn whose context reads below the threshold at its `Stop` starts
+them over: the hook says nothing below it, so it starts nothing over itself. A subagent's call,
 and a call when the daemon does not answer within a second, hear nothing. Each line is a
 `factory.context.warned` trace record.
 
 The same threshold compacts the conversation at the next boundary, as `compactAt` does (see
 Compacting a long session): at the turn's `Stop`, so before the task sleeps on an ask, a wait or
-a review. A session's first prompt after a resume is never the `/compact`. The daemon's `/compact`
-goes ahead of the prompts already queued, such as a `priory say` that came during the turn. They
-follow the compaction, after its continuation line. Its focus names what the task must keep:
+a review. The daemon reads the window from the model of the same reading, so a step that just
+started knows it too. A session's first prompt after a resume is never the `/compact`. The
+daemon's `/compact` goes ahead of the prompts already queued, such as a `priory say` that came
+during the turn. They follow the compaction, after its continuation line. A result that carries
+the task into the next step on the same process compacts there before that step's prompt. Its
+focus names what the task must keep:
 
 ```
 /compact Keep what task 42 needs next. Goal: <goal>. Branch: <branch>. Pull request: <pull request>. Open findings: <keys>. Journal trigger: <trigger>. The full transcript stays at <path>: read it back for any detail you need.
 ```
 
 The goal is the plan's goal, the progress goal, or the task's title, in that order. A part the task
-lacks is left out. The focus stops at 1000 characters.
+lacks is left out. Each part has its own limit, so a long goal never cuts the references after it:
+the goal stops at 300 characters, the branch, pull request and trigger at 120, each of at most 10
+finding keys at 40, and the transcript path at 300.
 
 The daemon never compacts a session less than 10 minutes after one of its compactions ended, nor
 while the agent is inside a tool call. A compaction ends at Claude's `SessionStart` with `source:
 compact`. When none comes within 5 minutes of the `/compact`, the daemon ends it anyway, delivers
-the held prompts and records it as timed out. Each compaction is a `factory.context.compacted`
+the held prompts and records it as timed out. A turn that started after the `/compact`, as when a
+person typed into the pane, keeps its run busy: the held prompts go out once it ends. Each compaction is a `factory.context.compacted`
 record, with the tokens before and, from the next turn, after. The task's page in the web view
 shows both kinds of record under their run.
 
@@ -93,7 +102,8 @@ Known limits:
 An agent's `compactAt` is a context size in tokens, such as `150000`. When a turn ends with the
 conversation's context at or past it, the daemon queues a `/compact`, as the `compact` tool does. It
 types it once the run is idle, then the same continuation line. [outbox.md](outbox.md) describes
-that path under Compact. Unset, Priory never compacts on its own.
+that path under Compact. Unset, Priory compacts a Claude Code session only at its
+`contextGauge` (see The context gauge).
 
 The context size is a count, not a fraction of the model's window. For a fraction, use
 `contextGauge`.
@@ -106,8 +116,9 @@ error message Claude writes itself, marked `<synthetic>`, does not count. So the
 one turn: a turn that passes `compactAt` is compacted after it ends, never during it. Claude can
 still compact a turn itself if it fills the window first.
 
-The daemon's `/compact` carries the focus that The context gauge describes, except on Codex,
-whose `/compact` takes none. The gauge's 10 minute and tool call rules apply to `compactAt` too.
+On Claude Code, a compaction at `compactAt` is a gauge compaction: it carries the focus, the
+10 minute and tool call rules and the 5 minute time out that The context gauge describes. On
+Codex, it is a bare `/compact`, as Codex's takes no focus, with none of those rules.
 
 It compacts once per crossing. After the daemon queues a `/compact`, it queues no other until a
 turn's context reads below `compactAt` again. Every run of the session shares that state, so a

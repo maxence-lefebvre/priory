@@ -2132,7 +2132,8 @@ fn a_result_carried_into_the_next_step_compacts_there() {
 
     setup.start();
 
-    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 5);
+    // The carried pane compacts before the next step's prompt, which the continuation carries.
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
     assert_eq!(setup.compactions(), 1, "{typed:?}");
     assert!(
@@ -2339,6 +2340,87 @@ fn a_turn_past_the_gauge_types_compact_with_its_focus_before_a_say_then_delivers
     };
     assert_eq!(compacted["before"], 9000, "{compacted}");
     assert_eq!(compacted["after"], 2000, "{compacted}");
+}
+
+#[test]
+fn a_run_of_a_known_model_compacts_from_the_window_its_transcript_names_after_a_carried_result() {
+    let mut setup = Setup::with_workflow("gauge-model", STEPS);
+    // claude-haiku-4-5 has a 200,000 token window, so 180,000 tokens is 90%.
+    fs::write(setup.dir.join("fake/model"), "claude-haiku-4-5").unwrap();
+    setup.contexts(&[180_000, 2000]);
+    setup.calls(&[result("ready")]);
+    setup.hold("hold-stop");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.written("fake/tools.log");
+
+    let said = setup.priory(&["say", "1", "read the review"]);
+    assert!(said.status.success(), "{said:?}");
+    setup.release("hold-stop");
+
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
+    let typed = setup.typed();
+    // The pane carries into step implement, and compacts before that step's prompt and the say.
+    assert!(
+        typed[1].starts_with("/compact Keep what task 1 needs next."),
+        "{typed:?}"
+    );
+    assert!(
+        typed[2].starts_with(
+            "Priory compacted this conversation, as you asked. You are on task 1, at step implement."
+        ),
+        "{typed:?}"
+    );
+    assert!(typed[2].contains("Implement the plan."), "{typed:?}");
+    assert!(
+        typed[2].contains("A person says: read the review"),
+        "{typed:?}"
+    );
+}
+
+#[test]
+fn a_say_that_beats_the_stop_of_a_result_that_ends_the_task_is_typed_before_it_ends() {
+    let mut setup = Setup::new("say-before-done");
+    setup.calls(&[result("passed")]);
+    setup.hold("hold-stop");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.written("fake/tools.log");
+
+    let said = setup.priory(&["say", "1", "read the review"]);
+    assert!(said.status.success(), "{said:?}");
+    setup.release("hold-stop");
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while setup.listed(&["tasks", "--all"])[0][4] != "done" {
+        assert!(Instant::now() < deadline, "{:?}", setup.typed());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let typed = setup.typed();
+    assert_eq!(typed.len(), 2, "{typed:?}");
+    assert!(
+        typed[1].starts_with("A person says: read the review"),
+        "{typed:?}"
+    );
+}
+
+#[test]
+fn a_codex_session_past_compact_at_compacts_again_within_ten_minutes_with_no_focus() {
+    let mut setup = Setup::new("compact-at-codex-again");
+    let agent = CODEX.replace("effort = \"low\"\n", "effort = \"low\"\ncompactAt = 5000\n");
+    fs::write(setup.dir.join("factory/agents/implementer/agent.md"), agent).unwrap();
+    setup.contexts(&[6000, 1000, 6000]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 7);
+    let typed = setup.typed();
+    let compacts: Vec<&String> = typed
+        .iter()
+        .filter(|prompt| prompt.starts_with("/compact"))
+        .collect();
+    assert_eq!(compacts, ["/compact\n", "/compact\n"], "{typed:?}");
 }
 
 #[test]
