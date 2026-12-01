@@ -41,11 +41,16 @@ export const routedNote = (ask) => (routedMark(ask) ? `${ask.routed_to} is answe
 /** A plan file's path from its worktree, such as `.priory/brief.md`. @param {string} path */
 export const planName = (path) => path.slice(path.lastIndexOf("/.priory/") + 1);
 
-/** Whether an open ask of this runner approves its task's plan. Its answer waits until that plan is read. @param {any} ask */
-export const plansFirst = (ask) => ask.state === "open" && Boolean(ask.approves_plan) && !runnerOf(ask);
+/** Whether an open ask approves a plan this page can show: its task's, or the one another runner posted with it. Its answer waits until that plan is read. @param {any} ask */
+export const plansFirst = (ask) => ask.state === "open" && Boolean(ask.approves_plan) && (!runnerOf(ask) || Boolean(ask.plan_file));
 
-/** Whether `task`, as last read, lacks the plan this revision of the ask approves: no answer goes until it is read. @param {any} ask @param {any} task */
-export const planUnread = (ask, task) => plansFirst(ask) && !(task?.plan_file?.ask === ask.id && task.plan_file.revision === ask.revision);
+/** Whether `task`, as last read, lacks the plan this revision of the ask approves: no answer goes until it is read. Another runner's ask carries its own plan. @param {any} ask @param {any} task */
+export const planUnread = (ask, task) =>
+  plansFirst(ask) && !(runnerOf(ask) ? ask.plan_file.revision === ask.revision : task?.plan_file?.ask === ask.id && task.plan_file.revision === ask.revision);
+
+/** Where an older runner's approval ask keeps its plan, since it posted none, else null. @param {any} ask */
+export const planElsewhere = (ask) =>
+  ask.state === "open" && ask.approves_plan && runnerOf(ask) && !("plan_file" in ask) ? `The plan this ask approves is on ${runnerOf(ask)}'s view.` : null;
 
 /** Each part of a plan: its file, else its result, with its text. @param {any} plan */
 export const planParts = (plan) => plan.files.map((/** @type {any} */ file) => ({ ...file, from: file.path ? planName(file.path) : `${plan.step}, run ${plan.run}` }));

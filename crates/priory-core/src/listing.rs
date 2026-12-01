@@ -1980,7 +1980,7 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
 /// answered ask's plan gives way to a later plan result, and a task another runner holds has none
 /// here.
 fn plan_file(db: &Connection, task: i64) -> rusqlite::Result<Value> {
-    let mut found = rows(
+    let found = rows(
         db,
         "SELECT asks.id AS ask, asks.revision, ask_plans.step, ask_plans.run, ask_plans.files
          FROM ask_plans JOIN asks ON asks.id = ask_plans.ask JOIN tasks ON tasks.id = asks.task
@@ -1996,12 +1996,27 @@ fn plan_file(db: &Connection, task: i64) -> rusqlite::Result<Value> {
          ORDER BY asks.answer IS NULL AND asks.withdrawn IS NULL DESC, asks.id DESC LIMIT 1",
         params![task, crate::plan::NO_PLAN],
     )?;
+    Ok(parsed_plan(found))
+}
+
+/// The plan ask `ask`'s current revision shows, shaped as a task's `plan_file`, or null.
+pub(crate) fn ask_plan(db: &Connection, ask: i64) -> rusqlite::Result<Value> {
+    let found = rows(
+        db,
+        "SELECT asks.id AS ask, asks.revision, ask_plans.step, ask_plans.run, ask_plans.files
+         FROM ask_plans JOIN asks ON asks.id = ask_plans.ask WHERE asks.id = ?1",
+        [ask],
+    )?;
+    Ok(parsed_plan(found))
+}
+
+fn parsed_plan(mut found: Value) -> Value {
     let Some(mut plan) = found.as_array_mut().and_then(Vec::pop) else {
-        return Ok(Value::Null);
+        return Value::Null;
     };
     let files = plan["files"].as_str().unwrap_or_default();
     plan["files"] = serde_json::from_str(files).unwrap_or(Value::Null);
-    Ok(plan)
+    plan
 }
 
 /// The latest pull request task `id` owns, as its stored GitHub events tell it: its title, state,

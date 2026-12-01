@@ -1756,6 +1756,7 @@ Schema: [`priory.ask.posted.json`](../schemas/events/priory.ask.posted.json).
 | `version` | integer | Raised by every change the post shows. A refused answer raises it, never the question's `revision` |
 | `kind` | `step`, `agent` or `outside` | Who asked: a human step, an agent, or a session Priory did not start |
 | `listed` | object | The ask as the runner's own `priory asks --json` lists it. See [serve.md](serve.md#asks) |
+| `plan_file` | object, null or absent | The plan an open ask's revision shows, as the owner's [task detail](serve.md#task-in-detail) serves it in `plan_file`. Null for a closed ask or one that approves no plan. An older runner leaves it out |
 
 <!-- example: events/priory.ask.posted.json -->
 ```json

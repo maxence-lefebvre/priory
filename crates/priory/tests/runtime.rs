@@ -31452,6 +31452,59 @@ fn a_mirror_keeps_the_highest_version_of_a_post_whatever_order_it_reads_them_in(
 }
 
 #[test]
+fn a_mirror_lists_the_plan_of_the_latest_post_and_none_from_an_older_runner() {
+    let mut b = runner("remote-plan", "b", None);
+    let post = |ask: i64, version: i64, plan: Option<&str>| {
+        let mut data = json!({
+            "runner": "a", "ask": ask, "version": version, "kind": "step",
+            "listed": { "id": ask, "state": "open", "revision": version, "question": "approve?",
+              "approves_plan": true },
+        });
+        if let Some(text) = plan {
+            data["plan_file"] = json!({ "ask": ask, "revision": version, "step": "plan", "run": 1,
+              "files": [{ "path": "/w/.priory/plan.md", "text": text, "truncated": false }] });
+        }
+        Message::new("priory.ask.posted", data)
+    };
+    b.publish(&post(7, 1, Some("first plan")));
+    b.publish(&post(7, 2, Some("second plan")));
+    b.publish(&post(8, 1, None));
+    b.publish(&requested(1));
+
+    b.start_with(
+        Path::new(env!("CARGO_BIN_EXE_priory")),
+        &[("PRIORY_NOW", T0)],
+    );
+    b.until("inbox", |rows| {
+        rows.iter().any(|row| row[1] == "factory.task.requested")
+    });
+
+    let asks = b.priory(&["asks", "--json"]);
+    let asks: serde_json::Value = serde_json::from_slice(&asks.stdout).unwrap();
+    let listed = |id: &str| {
+        asks["asks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|ask| ask["id"] == id)
+            .unwrap_or_else(|| panic!("{asks}"))
+            .clone()
+    };
+    let current = listed("a:7");
+    assert_eq!(
+        (
+            &current["plan_file"]["revision"],
+            &current["plan_file"]["files"][0]["text"]
+        ),
+        (&json!(2), &json!("second plan")),
+        "{current}"
+    );
+    let older = listed("a:8");
+    assert_eq!(older["approves_plan"], true, "{older}");
+    assert!(older.get("plan_file").is_none(), "{older}");
+}
+
+#[test]
 fn a_command_answer_to_another_runners_ask_says_where_it_runs_and_needs_run() {
     let mut b = runner("remote-command", "b", None);
     b.publish(&Message::new(
