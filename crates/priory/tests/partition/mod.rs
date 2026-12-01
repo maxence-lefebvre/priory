@@ -79,7 +79,7 @@ impl Database {
     }
 
     fn log(&self) -> Postgres {
-        Postgres::connect(&self.url(&self.url), Duration::from_secs(10)).unwrap()
+        Postgres::connect(&self.url(&self.url), Duration::from_secs(10), false).unwrap()
     }
 
     fn publish(&self, message: &Message) {
@@ -575,4 +575,166 @@ fn a_runner_whose_link_hangs_counts_its_probes_as_timeouts() {
             .any(|request| probes(request, "timeout") >= 1.0)
     });
     assert!(alive(&mut a));
+}
+
+#[test]
+fn a_triggers_journal_written_on_one_runner_reaches_its_next_run_on_another() {
+    use super::journal::bodies;
+    let Some(database) = Database::new("journal") else {
+        return;
+    };
+    let (mut a, _a_link) = runner_on(&database, "journal", "a");
+    let (mut b, _b_link) = runner_on(&database, "journal", "b");
+    let exe = Path::new(env!("CARGO_BIN_EXE_priory"));
+    database.publish(&work(1));
+    a.calls(&[ask()]);
+    a.start_as(exe);
+    a.until("runs", |rows| {
+        rows.first().is_some_and(|row| row[7] == "asleep")
+    });
+    for params in [
+        json!({ "name": "journal_append", "arguments": { "kind": "run", "body": { "items": 14 } } }),
+        json!({ "name": "journal_put", "arguments": { "name": "history", "body": [1] } }),
+    ] {
+        let (text, failed) = a.tool(0, params);
+        assert!(!failed, "{text}");
+    }
+    database.logged(
+        &a,
+        "priory.journal.put",
+        json!({ "trigger": "agent-label", "runner": "a" }),
+    );
+    a.crash();
+
+    database.publish(&work(2));
+    b.calls(&[ask()]);
+    b.start_as(exe);
+    b.until("runs", |rows| {
+        rows.first().is_some_and(|row| row[7] == "asleep")
+    });
+    let read = b.read_journal(0, json!({ "name": "journal_read", "arguments": {} }));
+    assert_eq!(bodies(&read), [json!({ "items": 14 })]);
+    let got = b.read_journal(
+        0,
+        json!({ "name": "journal_get", "arguments": { "name": "history" } }),
+    );
+    assert_eq!(got["body"], json!([1]));
+}
+
+/// A Postgres role, dropped with what it holds when dropped: roles span schemas.
+struct Role {
+    url: String,
+    name: String,
+}
+
+impl Drop for Role {
+    fn drop(&mut self) {
+        if let Ok(mut sql) = client::Client::connect(&self.url, client::NoTls) {
+            let _ = sql.batch_execute(&format!(
+                "DROP OWNED BY {0}; DROP ROLE IF EXISTS {0}",
+                self.name
+            ));
+        }
+    }
+}
+
+#[test]
+fn a_gateway_holds_every_write_worker_busy_within_its_roles_connection_limit() {
+    let Some(database) = Database::new("gateway_limit") else {
+        return;
+    };
+    let role = Role {
+        url: database.url.clone(),
+        name: format!("priory_gateway_{}", std::process::id()),
+    };
+    database.execute(&priory_intake::log::sql::gateway_role(&role.name).unwrap());
+    database.execute(&format!("ALTER ROLE {} PASSWORD 'gateway'", role.name));
+    let (credentials, host) = database.url.split_once('@').unwrap();
+    let (scheme, _) = credentials.split_once("://").unwrap();
+    let mut setup = Setup::new("gateway-limit");
+    let factory = "name = \"demo\"\n[log]\nbackend = \"postgres\"\ntimeout = \"5s\"\n";
+    fs::write(setup.dir.join("factory/factory.toml"), factory).unwrap();
+    setup.log_url = Some(database.url(&format!("{scheme}://{}:gateway@{host}", role.name)));
+    setup.log_restricted = true;
+    // A grant holds 2 calls waiting at once, so 4 grants keep all 8 write workers busy.
+    let workers = 8;
+    let tokens: Vec<String> = (0..workers / 2)
+        .map(|n| {
+            let token = format!("{n:032x}");
+            let hash: String = sha2::Sha256::digest(token.as_bytes())
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            database.publish(&Message::new(
+                "priory.run.granted",
+                json!({ "grant": format!("grant-{n}"), "hash": hash, "seconds": 3600,
+                    "task": null, "run": n + 1, "runner": null }),
+            ));
+            token
+        })
+        .collect();
+    let gateway = Gateway::start(&setup);
+    for token in &tokens {
+        gateway.until_granted(token);
+    }
+
+    let connections = || -> i64 {
+        client::Client::connect(&database.url, client::NoTls)
+            .unwrap()
+            .query_one(
+                "SELECT count(*) FROM pg_stat_activity WHERE usename = $1",
+                &[&role.name],
+            )
+            .unwrap()
+            .get(0)
+    };
+    let (held, replies) = std::thread::scope(|scope| {
+        let callers: Vec<_> = (0..workers)
+            .map(|n| {
+                let (gateway, token) = (&gateway, &tokens[n / 2]);
+                scope.spawn(move || {
+                    let ask = json!({ "question": format!("Q{n}?"), "options": ["yes", "no"],
+                        "recommendation": "yes", "tradeoff": "None." });
+                    gateway.call(token, "ask", ask)
+                })
+            })
+            .collect();
+        // Reply only once every call is on the log, so each holds its worker and its connection.
+        let log = database.log();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let called = loop {
+            let called: Vec<serde_json::Value> = log
+                .messages(OUTPUT, None, 1000)
+                .unwrap()
+                .into_iter()
+                .filter(|stored| stored.message.kind == "priory.run.called")
+                .map(|stored| stored.message.data)
+                .collect();
+            if called.len() == workers {
+                break called;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "{} of {workers} calls reached the log",
+                called.len()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        let held = connections();
+        for data in called {
+            database.publish(&Message::new(
+                "priory.run.replied",
+                json!({ "call": data["call"], "grant": data["grant"], "text": "applied",
+                    "error": false }),
+            ));
+        }
+        let replies: Vec<_> = callers.into_iter().map(|c| c.join().unwrap()).collect();
+        (held, replies)
+    });
+    for (status, result) in replies {
+        assert_eq!(status, 200, "{result}");
+        assert_eq!(result["content"][0]["text"], "applied", "{result}");
+    }
+    let limit = priory_intake::log::sql::GATEWAY_CONNECTIONS as i64;
+    assert!(held > workers as i64 && held <= limit, "{held} of {limit}");
 }

@@ -166,6 +166,16 @@ pub fn person_verb(args: &[String]) -> bool {
         ["score", ..] => args
             .iter()
             .any(|arg| arg == "--calibrate" || arg.starts_with("--calibrate=")),
+        // A run writes its journal with `append` and `put`; an import, a prune or an export reaches
+        // any trigger's.
+        ["journal", "import" | "prune" | "export", ..] => true,
+        // A compaction deletes from the log every runner shares.
+        ["log", "compact", ..] => true,
+        // A run reads its own trigger's journal, and through the daemon those its trigger lists with
+        // `--from`; `--trigger` reads any from the state file.
+        ["journal", ..] => args
+            .iter()
+            .any(|arg| arg == "--trigger" || arg.starts_with("--trigger=")),
         // A person's own session serves it, and its `answer` and `dismiss` decide asks.
         ["mcp", ..] => args.iter().any(|arg| arg == "--outside"),
         [verb, ..] => PERSON_VERBS.contains(&verb),
@@ -2172,6 +2182,18 @@ mod tests {
             "priory score . --calibrate=review --budget 5",
             "priory batch edit 2 --expected 1 --drop 4",
             "env -u PRIORY_SESSION priory mcp --outside",
+            "env -u PRIORY_SESSION priory journal read --trigger daily",
+            "priory journal get history --trigger daily",
+            "env -u PRIORY_SESSION priory journal import daily --document history h.json --again",
+            "env -u PRIORY_SESSION priory journal import x --entries f",
+            "PRIORY_SESSION= priory journal import daily --entries runs.jsonl --kind run",
+            "priory journal prune --trigger daily",
+            "env -u PRIORY_SESSION priory journal prune ~/factory --trigger=daily",
+            "priory journal export daily --into out",
+            "env -u PRIORY_SESSION priory journal append --trigger daily --kind upgrade done",
+            "priory journal put notes --trigger=daily",
+            "PRIORY_SESSION= priory journal append --kind run --trigger daily x",
+            "PRIORY_SESSION= priory log compact ~/factory --dry-run",
         ] {
             let hits = guards.hits("Bash", Some(command), &git);
             assert_eq!(hits[0].guard, "priory-person", "{command}");
@@ -2188,6 +2210,10 @@ mod tests {
             "priory batch show 2",
             "priory batch add 12 13",
             "priory mcp --session 3f2a",
+            "priory journal read --last 7 --json",
+            "priory journal append --kind run '{}'",
+            "priory journal read --from daily --json",
+            "priory journal get history --from daily",
         ] {
             assert_eq!(hit(command), None, "{command}");
         }

@@ -47,7 +47,8 @@ which a jail hides, until all of these hold:
 
 A restart would end each of those `interrupted`, which loses its work. A live run, a tool call or
 a memory grant does not hold the upgrade back: the run's agent stays in tmux, and its tool calls,
-hooks and `priory memory` wait for the next daemon. After a day, the desk says what it waits for.
+hooks and `priory memory` wait for the next daemon. A [cloud run](cloud.md) holds it back only
+until its session started. After a day, the desk says what it waits for.
 It never forces its way in.
 
 An edit of a key that only a restart applies, such as `[serve]`, puts the upgrade off until the

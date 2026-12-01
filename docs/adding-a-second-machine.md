@@ -88,8 +88,12 @@ each command unless you pass `--run`. Replace `me@second` with your ssh target.
    scripts/second-machine.sh --run down me@second
    ```
 
-`tunnel-down`, `tunnel-up`, `stop local|remote` and `start local|remote` let you cut the link or
-stop a runner on purpose.
+`cut local|remote` and `mend local|remote` cut and restore one runner's link to the log and leave
+the other's: this machine's runner reaches the log through a relay of its own, and the second
+machine's through the tunnel. `tunnel-down` and `tunnel-up` do the same for the second machine.
+`stop local|remote` and `start local|remote` stop and start a runner on purpose.
+`up` also starts a diocese on this machine, `priory daemon --view-only --diocese`, which
+publishes the heartbeat straight to the log. `diocese-down` and `diocese-up` stop and start it.
 
 ## 2. Run your own factory on two machines
 
@@ -122,7 +126,18 @@ stop a runner on purpose.
    `postgresql://priory:PASSWORD@127.0.0.1:PORT/priory?sslmode=disable` in the daemon's
    environment, from a file only you can read. The tunnel encrypts the link, so the plain
    connection inside it stays on loopback.
-6. Start this machine's daemon first, then the second machine's, each with
+6. If the factory already ran on herdr-bus, stop its intake and daemon, then copy its log into
+   Postgres, so that schedules, polls and readers resume where they stood:
+
+   ```sh
+   priory log copy <factory folder> --from herdr-bus "$HERDR_BUS_DB"
+   ```
+
+   Set `HERDR_BUS_DB` to the file the daemon used: its value in the daemon's environment, or
+   `~/.local/share/herdr-bus/bus.db` when it set none.
+
+   Add `--dry-run` first to see what it would copy. See [cli.md](reference/cli.md).
+7. Start this machine's daemon first, then the second machine's, each with
    `priory daemon <factory folder>`.
 
 ## Limits
@@ -135,6 +150,8 @@ added this guide.
 - Whoever holds the password can approve on both runners: a message on the log is applied as a
   person's answer, as [runners.md](daemon/runners.md#every-runner-reads-the-whole-log) says. Give
   `PRIORY_LOG_URL` only to the two daemons and to people who may approve.
+  An intake that runs apart from the runners connects as a role that cannot approve, as
+  [factory.md](reference/factory.md#the-intakes-role) says.
 - When the tunnel closes or hangs, the second daemon keeps its started tasks going and shows
   `the log is unreachable since <time>` on its desk, as
   [runners.md](daemon/runners.md#a-runner-cut-off-from-the-log) says. It catches up once the
@@ -145,3 +162,8 @@ added this guide.
   it is back, as when the tunnel closes.
 - A runner's tasks move only 30 minutes after its last alive message, and only those that never
   started. Use `priory give --force` to move one sooner.
+- With a diocese, `priory daemon --view-only --diocese` on the machine that holds the log, no
+  lease runs across a gap in its heartbeats, so a Postgres or machine outage moves no task. The
+  heartbeats prove only that Postgres is up: a runner cut off from it by the network still loses
+  its `waiting` tasks 30 minutes after its last alive message. Upgrade both runners before you start
+  the diocese. See [A log outage with a diocese](daemon/runners.md#a-log-outage-with-a-diocese).

@@ -6,6 +6,7 @@ import { costs } from "./costs.js";
 import { desk } from "./desk.js";
 import { flows } from "./flows.js";
 import { inbox } from "./inbox.js";
+import { journals } from "./journals.js";
 import { memories } from "./memories.js";
 import { more } from "./more.js";
 import { queue } from "./queue.js";
@@ -15,4 +16,4 @@ import { settings } from "./settings.js";
 import { tasks } from "./tasks.js";
 import { terminal } from "./terminal.js";
 
-register([terminal, costs, flows, settings, memories, tasks, runs, batches, desk, queue, inbox, reports, more, asks]);
+register([terminal, costs, flows, settings, memories, tasks, runs, batches, desk, queue, inbox, reports, more, asks, journals]);
