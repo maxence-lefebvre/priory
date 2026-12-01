@@ -1,0 +1,119 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.journal.pruned.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "JournalKeep": {
+      "anyOf": [
+        {
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "pattern": "^0*[1-9][0-9]*[smhd]$",
+          "type": "string"
+        }
+      ],
+      "description": "A trigger's `keep`: how many entries its journal keeps, or for how long, such as `90d`."
+    },
+    "JournalPruned": {
+      "additionalProperties": false,
+      "description": "A person applies a trigger's `keep` at once with `priory journal prune`. Every runner applies it\nin log order, unless it names no person.",
+      "properties": {
+        "before": {
+          "description": "Entries written before this time go. Absent when `keep` is a count.",
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "keep": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/JournalKeep"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The trigger's `keep` in the person's factory, which every runner then prunes the journal by."
+        },
+        "person": {
+          "description": "The person who ran `priory journal prune`.",
+          "type": "string"
+        },
+        "trigger": {
+          "description": "The trigger whose journal it prunes.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "trigger",
+        "person"
+      ],
+      "type": "object"
+    },
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A person applies a trigger's `keep` at once with `priory journal prune`. Every runner applies it\nin log order, unless it names no person.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/JournalPruned"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.journal.pruned",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.journal.pruned",
+  "type": "object"
+}
