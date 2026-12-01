@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-const VERSION: i64 = 135;
+const VERSION: i64 = 136;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2423,6 +2423,16 @@ END;
 PRAGMA user_version = 135;
 ";
 
+// The detached checkout a run works in, which an agent's evidence comes from. A table of its own
+// for the same reason as `cloud_heads`.
+const SCHEMA_136: &str = "
+CREATE TABLE IF NOT EXISTS run_checkouts (
+  run  INTEGER PRIMARY KEY,
+  path TEXT NOT NULL
+);
+PRAGMA user_version = 136;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2441,7 +2451,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_106, SCHEMA_107, SCHEMA_108, SCHEMA_109, SCHEMA_110, SCHEMA_111, SCHEMA_112, SCHEMA_113,
     SCHEMA_114, SCHEMA_115, SCHEMA_116, SCHEMA_117, SCHEMA_118, SCHEMA_119, SCHEMA_120, SCHEMA_121,
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
-    SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135,
+    SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136,
 ];
 
 /// A task's band rank, null for a band the factory no longer has.
@@ -4667,6 +4677,13 @@ pub(crate) struct NewRun<'a> {
     pub resumes: bool,
     /// The sandbox of the task's workflow its agent starts in, if any.
     pub sandbox: Option<&'a str>,
+    /// The detached checkout the run works in, if any.
+    pub checkout: Option<&'a str>,
+    /// The step's entry prompt, which a run in a detached checkout reads in each new conversation.
+    pub instructions: Option<&'a str>,
+    /// What a run in a detached checkout reads after the step's prompt: the checkout, the brief and
+    /// the diff.
+    pub review: Option<&'a str>,
 }
 
 /// The agent's shared session, once a run of it reached `SessionStart`, which every task resumes.
@@ -4696,6 +4713,8 @@ pub(crate) fn resumable(
          AND session NOT IN (SELECT session FROM shared_sessions)
          AND session NOT IN (SELECT session FROM runs GROUP BY session HAVING count(DISTINCT task) > 1)
          AND session NOT IN (SELECT session FROM runs WHERE ended_as = 'unresumed')
+         -- A detached checkout's conversation ran in a folder that is gone.
+         AND session NOT IN (SELECT session FROM runs JOIN run_checkouts ON run_checkouts.run = runs.id)
          ORDER BY id DESC LIMIT 1",
         params![task, agent],
         |row| row.get(0),
@@ -4759,6 +4778,12 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
         ],
     )?;
     let id = tx.last_insert_rowid();
+    if let Some(checkout) = run.checkout {
+        tx.execute(
+            "INSERT INTO run_checkouts (run, path) VALUES (?1, ?2)",
+            params![id, checkout],
+        )?;
+    }
     tx.execute(
         "UPDATE tasks SET state = 'running', branch = ?2, worktree = ?3, reason = NULL, ending = ?4,
            retired = NULL
@@ -4788,6 +4813,12 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
         params![run.task, route::branch(run.repo, run.branch)],
     )?;
     let mut text = run.prompt.unwrap_or_default().to_owned();
+    if let Some(review) = run.review {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(review);
+    }
     let unread = match run.debate {
         Some(_) => Vec::new(),
         None => unread(&tx, run.task, true, None)?,
@@ -4824,16 +4855,32 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
         )?,
         _ => None,
     };
+    // A new conversation that an answer, a wait or a lost run starts lacks the step's prompt.
+    let lead = match (run.prompt, run.instructions, entry) {
+        (None, Some(instructions), Some(entry)) => {
+            let queued: String =
+                tx.query_row("SELECT text FROM outbox WHERE id = ?1", [entry], |row| {
+                    row.get(0)
+                })?;
+            (!queued.contains(instructions)).then_some(instructions)
+        }
+        (None, Some(instructions), None) => Some(instructions),
+        _ => None,
+    };
     if !text.is_empty() {
         let prompt = match entry {
             Some(entry) => {
                 tx.execute(
-                    "UPDATE outbox SET text = text || char(10) || ?2 WHERE id = ?1",
-                    params![entry, text],
+                    "UPDATE outbox SET text = coalesce(?3 || char(10), '') || text || char(10) || ?2
+                     WHERE id = ?1",
+                    params![entry, text, lead],
                 )?;
                 entry
             }
             None => {
+                if let Some(lead) = lead {
+                    text = format!("{lead}\n{text}");
+                }
                 tx.execute(
                     "INSERT INTO outbox (task, text) VALUES (?1, ?2)",
                     params![run.task, text],
@@ -4855,6 +4902,25 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
     }
     tx.commit()?;
     Ok(id)
+}
+
+/// The task's brief: its plan's fields, else its source event as its first prompt carried it.
+pub(crate) fn brief(db: &mut Connection, task: i64) -> rusqlite::Result<Option<String>> {
+    let tx = db.transaction()?;
+    let plan = crate::tools::plan_text(&tx, task)?;
+    if plan.is_some() {
+        return Ok(plan);
+    }
+    let source: Option<(String, Option<String>, String)> = tx
+        .query_row(
+            "SELECT type, subject, data FROM inbox WHERE id = (SELECT source FROM tasks WHERE id = ?1)",
+            [task],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    source
+        .map(|(kind, subject, data)| requested(&tx, task, &kind, subject.as_deref(), &data))
+        .transpose()
 }
 
 /// The texts held for `task`, such as what a person said during a debate or a pair's line, by
