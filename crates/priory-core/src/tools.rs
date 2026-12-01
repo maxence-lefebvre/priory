@@ -768,28 +768,43 @@ fn compact(
 }
 
 /// Queues `/compact` once per crossing when the session's `context` reaches its agent's
-/// `compactAt`. Every run of the session shares the crossing. A run with a result is skipped, since
-/// the result may move the task to another conversation, and so is a task whose answer's command
-/// runs. Says whether the compact it queued for the crossing is still queued, so the run must not
-/// sleep yet. A reading below `compactAt` withdraws that compact if it was never typed.
+/// `compactAt`, or its `contextGauge` percent of the model's window. Every run of the session
+/// shares the crossing. A run with a result is skipped, since the result may move the task to
+/// another conversation, and so is a task whose answer's command runs, a session compacted less
+/// than 10 minutes ago, and an agent inside a tool call. A Claude Code run's `/compact` names what
+/// the task must keep. At a `Stop`, it goes `first`, ahead of the prompts already queued, which it
+/// holds until the compaction ends. Says whether the compact it queued for the crossing is still
+/// queued, so the run must not sleep yet. A reading below the limit withdraws that compact if it
+/// was never typed.
 pub(crate) fn overflow(
     tx: &Transaction,
     session: &str,
     context: Option<u64>,
-    factory: &Factory,
+    trace: &Trace,
+    first: bool,
 ) -> rusqlite::Result<bool> {
     let Some(run) = run(tx, session)? else {
         return Ok(false);
     };
-    let Some(limit) = run
+    let Some(agent) = run
         .agent
         .as_ref()
-        .and_then(|agent| factory.agents.get(agent))
-        .and_then(|agent| agent.value.compact_at)
+        .and_then(|agent| trace.factory.agents.get(agent))
     else {
         return Ok(false);
     };
-    if context.is_some_and(|context| context < limit.get()) {
+    let gauge = crate::gauge::limit(tx, run.task, &agent.value)?;
+    if context.is_some_and(|context| gauge.is_some_and(|gauge| context < gauge)) {
+        crate::gauge::reset(tx, session)?;
+    }
+    let Some(limit) = [agent.value.compact_at.map(|limit| limit.get()), gauge]
+        .into_iter()
+        .flatten()
+        .min()
+    else {
+        return Ok(false);
+    };
+    if context.is_some_and(|context| context < limit) {
         tx.execute(
             "DELETE FROM outbox WHERE state = 'queued'
              AND id IN (SELECT crossed FROM runs WHERE session = ?1)",
@@ -816,12 +831,20 @@ pub(crate) fn overflow(
         [run.id],
         |row| row.get(0),
     )?;
-    if context.is_none() || result || compact_queued(tx, run.task)? {
+    let Some(context) = context else {
+        return Ok(false);
+    };
+    if result || compact_queued(tx, run.task)? || crate::gauge::held(tx, session)? {
         return Ok(false);
     }
+    // Codex's `/compact` takes no focus.
+    let text = match agent.value.harness {
+        Harness::Codex => "/compact".to_owned(),
+        _ => format!("/compact {}", crate::gauge::focus(tx, run.task, run.id)?),
+    };
     tx.execute(
-        "INSERT INTO outbox (task, text, compact) VALUES (?1, '/compact', 1)",
-        [run.task],
+        "INSERT INTO outbox (task, text, compact, first, context) VALUES (?1, ?2, 1, ?3, ?4)",
+        params![run.task, text, first, context as i64],
     )?;
     tx.execute(
         "UPDATE runs SET crossed = ?2 WHERE session = ?1",
@@ -830,15 +853,29 @@ pub(crate) fn overflow(
     Ok(true)
 }
 
-/// Ends a `/compact` Priory typed into `run`; a compaction it did not type changes nothing.
-pub(crate) fn compacted(tx: &Transaction, run: i64) -> rusqlite::Result<()> {
-    let Some((id, task, step)) = tx
+/// Ends a `/compact` Priory typed into `run`, at its harness's hook or, `timed_out`, when none came
+/// in time; a compaction it did not type changes nothing. A compaction the daemon queued leaves
+/// its tokens before for the next turn's reading, or records the time out.
+pub(crate) fn compacted(
+    tx: &Transaction,
+    trace: &Trace,
+    run: i64,
+    timed_out: bool,
+) -> rusqlite::Result<()> {
+    let Some((id, task, step, before)) = tx
         .query_row(
-            "SELECT outbox.id, runs.task, tasks.step FROM outbox
+            "SELECT outbox.id, runs.task, tasks.step, outbox.context FROM outbox
              JOIN runs ON runs.id = outbox.run JOIN tasks ON tasks.id = runs.task
              WHERE outbox.run = ?1 AND outbox.compact = 1 AND outbox.state IN ('attempted', 'uncertain')",
             [run],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?)),
+            |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<i64>>(3)?,
+                ))
+            },
         )
         .optional()?
     else {
@@ -852,9 +889,16 @@ pub(crate) fn compacted(tx: &Transaction, run: i64) -> rusqlite::Result<()> {
         [id],
     )?;
     tx.execute(
-        "UPDATE runs SET idle = 1, turn = NULL, nudgeable = 0 WHERE id = ?1",
-        [run],
+        &format!(
+            "UPDATE runs SET idle = 1, turn = NULL, nudgeable = 0, compacted = {NOW},
+               compacting = ?2 WHERE id = ?1"
+        ),
+        params![run, before.filter(|_| !timed_out)],
     )?;
+    if timed_out {
+        let fields = json!({ "before": before, "timed_out": true });
+        crate::trace::terminal(tx, trace, "factory.context.compacted", run, fields)?;
+    }
     wake(
         tx,
         task,
@@ -3775,8 +3819,8 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
     }
     // A queued `/compact` must be typed alone, so it follows the new prompt instead of joining it.
     let moved = tx.execute(
-        "INSERT INTO outbox (task, text, compact) SELECT task, text, 1 FROM outbox
-         WHERE task = ?1 AND state = 'queued' AND compact = 1 AND id < ?2",
+        "INSERT INTO outbox (task, text, compact, first, context) SELECT task, text, 1, first, context
+         FROM outbox WHERE task = ?1 AND state = 'queued' AND compact = 1 AND id < ?2",
         [task, id],
     )?;
     if moved > 0 {

@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-const VERSION: i64 = 135;
+const VERSION: i64 = 136;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2423,6 +2423,18 @@ END;
 PRAGMA user_version = 135;
 ";
 
+// The context gauge: the step a session's runs last heard, when a compaction last ended in a run
+// and the tokens before one whose after a later turn reads, and a daemon `/compact` typed first
+// with the tokens it compacts.
+const SCHEMA_136: &str = "
+ALTER TABLE runs ADD COLUMN warned INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE runs ADD COLUMN compacted TEXT;
+ALTER TABLE runs ADD COLUMN compacting INTEGER;
+ALTER TABLE outbox ADD COLUMN first INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE outbox ADD COLUMN context INTEGER;
+PRAGMA user_version = 136;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2441,7 +2453,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_106, SCHEMA_107, SCHEMA_108, SCHEMA_109, SCHEMA_110, SCHEMA_111, SCHEMA_112, SCHEMA_113,
     SCHEMA_114, SCHEMA_115, SCHEMA_116, SCHEMA_117, SCHEMA_118, SCHEMA_119, SCHEMA_120, SCHEMA_121,
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
-    SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135,
+    SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136,
 ];
 
 /// A task's band rank, null for a band the factory no longer has.
@@ -5271,7 +5283,7 @@ pub(crate) fn signal(
         "SessionStart" | "PostCompact"
             if signal.event == "PostCompact" || signal.source.as_deref() == Some("compact") =>
         {
-            crate::tools::compacted(&tx, run)?;
+            crate::tools::compacted(&tx, trace, run, false)?;
         }
         "SessionStart" => {
             tx.execute(
@@ -5282,11 +5294,12 @@ pub(crate) fn signal(
             )?;
             let context = crate::trace::begin(&tx, trace, run, signal.transcript.as_deref())?;
             // A resumed session may already be past `compactAt`, as when every task ends in one result.
-            crate::tools::overflow(&tx, &signal.session, context, trace.factory)?;
+            crate::tools::overflow(&tx, &signal.session, context, trace, false)?;
         }
         "Stop" => {
             tx.execute("UPDATE runs SET idle = 1, turn = NULL WHERE id = ?1", [run])?;
             let context = crate::trace::account(&tx, trace, run, signal.transcript.as_deref())?;
+            crate::gauge::after(&tx, trace, run, context)?;
             // A run marked for a hold or an urgent wake ends here; its resumed session compacts instead.
             if crate::hold::stops(&tx, run, trace.factory)? {
                 kill = crate::tools::stop_marked(
@@ -5307,9 +5320,9 @@ pub(crate) fn signal(
             // grades waits, idle, for the verdict, which settles it.
             } else if crate::gates::grading(&tx, run)?.is_some() {
                 kill = crate::tools::held_stop(&tx, &signal.session, trace)?;
-            } else if !crate::tools::overflow(&tx, &signal.session, context, trace.factory)? {
+            } else if !crate::tools::overflow(&tx, &signal.session, context, trace, true)? {
                 kill = crate::tools::stop(&tx, &signal.session, trace)?;
-                crate::tools::overflow(&tx, &signal.session, context, trace.factory)?;
+                crate::tools::overflow(&tx, &signal.session, context, trace, true)?;
             }
             tx.execute("UPDATE runs SET nudgeable = 0 WHERE id = ?1", [run])?;
         }
@@ -5388,7 +5401,8 @@ pub(crate) struct Attempt {
 const SETTLE: &str = "1 seconds";
 
 /// Marks the oldest queued prompt of an idle live run `attempted` and the run busy, in one
-/// transaction, before anything is typed. A task with an attempted or uncertain prompt gets none
+/// transaction, before anything is typed. A `/compact` queued `first` goes ahead, once the run
+/// took a prompt, so a new run's first prompt is never one. A task with an attempted or uncertain prompt gets none
 /// while the process it went to may still hold its text: its run is live, as a run carried into the
 /// next step takes over the prompts of the run it continues. A run whose keyboard a person holds
 /// gets none until the grant ends, and a run gets none within `SETTLE` of its `SessionStart`.
@@ -5408,7 +5422,8 @@ pub(crate) fn attempt(db: &mut Connection) -> rusqlite::Result<Option<Attempt>> 
                AND typed.ended IS NULL)
              AND NOT EXISTS (SELECT 1 FROM keyboard_grants AS held WHERE held.run = runs.id
                AND held.ended IS NULL AND julianday(held.ends) > julianday('now'))
-             ORDER BY outbox.id LIMIT 1"),
+             ORDER BY outbox.first AND EXISTS (SELECT 1 FROM outbox AS typed
+               WHERE typed.run = runs.id AND typed.state = 'confirmed') DESC, outbox.id LIMIT 1"),
             [],
             |row| {
                 Ok((

@@ -168,6 +168,47 @@ goes on. See [sessions.md](daemon/sessions.md#opening-a-run-when-it-starts).
 | `reason` | yes      | `exit <code>`, `killed by a signal`, `timed out after 30s`, or why the command could not start |
 | `output` | no       | The tail of what the command printed, at most 2000 bytes, with the factory's secrets hidden |
 
+## `factory.context.warned` and `factory.context.compacted`
+
+`factory.context.warned`: a Claude Code run's hook added its context usage to the run's context,
+once the session reached its agent's `contextGauge`, and at most once per 5 points.
+`factory.context.compacted`: a `/compact` that Priory typed ended. The record of a compaction the
+daemon queued comes with the first turn after it, which reads the context after. See
+[sessions.md](daemon/sessions.md#the-context-gauge).
+
+```json
+{
+  "specversion": "1.0",
+  "id": "0196f1d4-0000-7000-8000-000000000008",
+  "source": "factory://example/desktop",
+  "type": "factory.context.compacted",
+  "time": "2026-11-28T21:04:10Z",
+  "datacontenttype": "application/json",
+  "data": {
+    "factory": "example",
+    "factory_revision": "999daf0",
+    "workflow": "implement",
+    "task": "42",
+    "key": "github:owner/repo#42",
+    "generation": 1,
+    "step": "implement",
+    "run": "57",
+    "machine": "desktop",
+    "before": 871204,
+    "after": 61530
+  }
+}
+```
+
+| Field       | Required | Meaning |
+| ----------- | -------- | ------- |
+| `percent`   | no       | For `warned`: the share of the window the context took |
+| `tokens`    | no       | For `warned`: the context size, in tokens |
+| `window`    | no       | For `warned`: the model's window, in tokens |
+| `before`    | no       | For `compacted`: the context size when the daemon queued the `/compact`; absent for one the agent asked for |
+| `after`     | no       | For `compacted`: the context size of the first turn after it |
+| `timed_out` | no       | For `compacted`: `true` when no hook ended it within 5 minutes, so the daemon delivered the prompts held behind it anyway |
+
 ## `factory.task.repaired`
 
 A factory's attempt to repair a task whose agent failed. It shares `factory`, `factory_revision`,

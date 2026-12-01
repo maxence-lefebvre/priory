@@ -1356,7 +1356,8 @@ pub(crate) fn source(trace: &Trace) -> String {
     }
 }
 
-/// Appends a `factory.terminal.*` record of `kind` for `run`, with `fields` beside its task's.
+/// Appends a record of `kind` about `run`, such as `factory.terminal.*`, with `fields` beside its
+/// task's.
 pub(crate) fn terminal(
     tx: &Transaction,
     trace: &Trace,

@@ -186,8 +186,8 @@ hook() {
 pretool() {
   jq -r --arg name "$1" '.hooks.PreToolUse[]? | select(.matcher as $m | $m != "AskUserQuestion" and ($name | test("^(" + $m + ")$"))) | .hooks[].command' <<<"$settings" |
     while IFS= read -r command; do
-      jq -nc --arg session "$session" --arg name "$1" --argjson input "$2" --arg cwd "$PWD" \
-        '{session_id: $session, hook_event_name: "PreToolUse", tool_name: $name, tool_input: $input, cwd: $cwd}' |
+      jq -nc --arg session "$session" --arg name "$1" --argjson input "$2" --arg cwd "$PWD" --arg transcript "$transcript_file" \
+        '{session_id: $session, hook_event_name: "PreToolUse", tool_name: $name, tool_input: $input, cwd: $cwd, transcript_path: $transcript}' |
         sh -c "$command"
     done
 }

@@ -2049,7 +2049,10 @@ fn a_session_past_compact_at_gets_one_compaction_once_idle_then_the_continuation
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
-    assert_eq!(typed[1], "/compact\n", "{typed:?}");
+    assert!(
+        typed[1].starts_with("/compact Keep what task "),
+        "{typed:?}"
+    );
     assert!(
         typed[2].starts_with(CONTINUED.lines().next().unwrap()),
         "{typed:?}"
@@ -2087,7 +2090,10 @@ fn a_turn_past_compact_at_that_asks_is_compacted_before_the_task_sleeps() {
         rows.first().is_some_and(|row| row[4] == "asleep")
     });
     let typed = setup.typed();
-    assert_eq!(typed[1], "/compact\n", "{typed:?}");
+    assert!(
+        typed[1].starts_with("/compact Keep what task "),
+        "{typed:?}"
+    );
     assert!(
         typed[2].starts_with(
             "Priory compacted this conversation, as you asked. You are on task 1, at step plan."
@@ -2190,11 +2196,18 @@ fn a_codex_session_past_compact_at_gets_one_compaction_once_idle_then_the_contin
 }
 
 #[test]
-fn a_session_is_compacted_again_only_after_its_context_reads_below_compact_at() {
-    // Turns: the intro, the continuation after the compaction, its nudge.
+fn a_session_is_compacted_again_only_after_its_context_reads_below_compact_at_and_ten_minutes_pass()
+{
+    // Turns: the intro, the continuation after the compaction, its nudge. A crossing within 10
+    // minutes of the compaction waits for a turn after them.
     for (name, contexts, prompts, compactions) in [
         ("auto-compact-stays-over", [6000, 7000, 7000], 4, 1),
-        ("auto-compact-crosses-again", [6000, 1000, 6000], 7, 2),
+        (
+            "auto-compact-crosses-again-too-soon",
+            [6000, 1000, 6000],
+            4,
+            1,
+        ),
     ] {
         let mut setup = Setup::new(name);
         setup.compact_at(5000, &contexts);
@@ -2211,6 +2224,157 @@ fn a_session_is_compacted_again_only_after_its_context_reads_below_compact_at() 
             setup.typed()
         );
     }
+}
+
+impl Setup {
+    /// Gives the implementer a 10,000 token window, so its gauge warns and compacts from 8,500
+    /// tokens, and sets the context size the fake reports on each turn.
+    fn gauged(&self, contexts: &[u64]) {
+        let agent = AGENT.replace(
+            "effort = \"low\"\n",
+            "effort = \"low\"\ncontextWindow = 10000\n",
+        );
+        fs::write(self.dir.join("factory/agents/implementer/agent.md"), agent).unwrap();
+        self.contexts(contexts);
+    }
+}
+
+fn read_notes() -> serde_json::Value {
+    json!({ "name": "Read", "arguments": { "file_path": "notes.md" } })
+}
+
+#[test]
+fn a_tool_call_past_the_context_gauge_hears_the_usage_once_per_five_points() {
+    let mut setup = Setup::new("gauge");
+    setup.gauged(&[8600]);
+    setup.calls(&[json!([read_notes(), read_notes()])]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while fake_log(&setup, "tools.log").len() < 2 {
+        assert!(
+            Instant::now() < deadline,
+            "{:?}",
+            fake_log(&setup, "tools.log")
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let log = fake_log(&setup, "tools.log").join("\n");
+    assert_eq!(
+        log.matches("Context at 86%. Finish the current step, then record what the next step needs in the journal or your handoff.").count(),
+        1,
+        "{log}"
+    );
+    let task = setup.priory(&["task", "1", "--json"]);
+    let task: serde_json::Value = serde_json::from_slice(&task.stdout).unwrap();
+    assert_eq!(task["context"][0]["kind"], "warned", "{task}");
+    assert_eq!(task["context"][0]["percent"], 86, "{task}");
+}
+
+#[test]
+fn a_tool_call_below_the_context_gauge_hears_nothing() {
+    let mut setup = Setup::new("gauge-below");
+    setup.gauged(&[8400]);
+    setup.calls(&[read_notes()]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.written("fake/tools.log");
+    let log = fake_log(&setup, "tools.log").join("\n");
+    assert!(!log.contains("Context at"), "{log}");
+}
+
+#[test]
+fn a_turn_past_the_gauge_types_compact_with_its_focus_before_a_say_then_delivers_the_say() {
+    let mut setup = Setup::with_workflow("gauge-compact", STEPS);
+    setup.gauged(&[9000, 2000]);
+    setup.calls(&[ask()]);
+    setup.hold("hold-stop");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.written("fake/tools.log");
+
+    let said = setup.priory(&["say", "1", "read the review"]);
+    assert!(said.status.success(), "{said:?}");
+    setup.release("hold-stop");
+
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
+    let typed = setup.typed();
+    let transcript = setup.dir.join("fake/transcript.jsonl");
+    assert!(
+        typed[1].starts_with("/compact Keep what task 1 needs next."),
+        "{typed:?}"
+    );
+    assert!(
+        typed[1].contains(&format!(
+            "The full transcript stays at {}",
+            transcript.display()
+        )),
+        "{typed:?}"
+    );
+    assert!(
+        typed[2].starts_with("Priory compacted this conversation, as you asked."),
+        "{typed:?}"
+    );
+    assert!(
+        typed[2].contains("A person says: read the review"),
+        "{typed:?}"
+    );
+    // The turn after the compaction reads the context after it.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let compacted = loop {
+        let task = setup.priory(&["task", "1", "--json"]);
+        let task: serde_json::Value = serde_json::from_slice(&task.stdout).unwrap();
+        let found = task["context"]
+            .as_array()
+            .and_then(|rows| rows.iter().find(|row| row["kind"] == "compacted").cloned());
+        if let Some(found) = found {
+            break found;
+        }
+        assert!(Instant::now() < deadline, "{task}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert_eq!(compacted["before"], 9000, "{compacted}");
+    assert_eq!(compacted["after"], 2000, "{compacted}");
+}
+
+#[test]
+fn a_codex_run_past_any_window_is_never_compacted_by_the_gauge() {
+    let mut setup = Setup::new("gauge-codex");
+    fs::write(setup.dir.join("factory/agents/implementer/agent.md"), CODEX).unwrap();
+    setup.contexts(&[990_000, 990_000]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(setup.compactions(), 0, "{:?}", setup.typed());
+}
+
+#[test]
+fn a_turn_past_the_gauge_that_ends_inside_a_tool_call_is_not_compacted() {
+    let mut setup = Setup::new("gauge-in-call");
+    setup.gauged(&[9000]);
+    setup.hold("hold-stop");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.written("fake/submitted");
+
+    let open = r#"{"type":"assistant","message":{"id":"m_open","content":[{"type":"tool_use","id":"t_open"}]}}"#;
+    let mut transcript = fs::OpenOptions::new()
+        .append(true)
+        .open(setup.dir.join("fake/transcript.jsonl"))
+        .unwrap();
+    std::io::Write::write_all(&mut transcript, format!("{open}\n").as_bytes()).unwrap();
+    setup.release("hold-stop");
+
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(setup.compactions(), 0, "{:?}", setup.typed());
 }
 
 #[test]
@@ -13854,7 +14018,10 @@ fn a_shared_session_whose_tasks_each_end_in_one_result_is_compacted_when_resumed
     });
     let typed = setup.typed();
     assert_eq!(setup.compactions(), 1, "{typed:?}");
-    assert_eq!(typed[2], "/compact\n", "{typed:?}");
+    assert!(
+        typed[2].starts_with("/compact Keep what task "),
+        "{typed:?}"
+    );
     assert!(
         typed[3].starts_with(
             "Priory compacted this conversation, as you asked. You are on task 2, at step implement."

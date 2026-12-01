@@ -647,6 +647,7 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
         lines.people(&mut db, &trace)?;
         ticks::phase("background work");
         compact_idle(&db, &trace, &home, &scope, fetched)?;
+        crate::gauge::time_out(&mut db, &trace)?;
         handle_stalls(&mut db, &trace, &home, &mut stalls)?;
         let counter = counting.get(&home);
         summarize(&mut db, &trace, &summaries, &mut summarizing, counter)?;
@@ -1306,6 +1307,7 @@ enum Input {
     Connector(crate::todo::ConnectorLine),
     Scoped(crate::scoped::Line),
     News(crate::news::Line),
+    Gauge(crate::gauge::Line),
     Todo(crate::todo::Line),
     Subscribe(subscribe::Line),
     Unsubscribe(subscribe::EndLine),
@@ -1581,6 +1583,9 @@ fn take(
         }
         Ok(Input::Scoped(line)) => Ok((replied(crate::scoped::sent(db, &line.scoped)?), None)),
         Ok(Input::News(line)) => Ok((replied(crate::news::asked(db, &line.news)?), None)),
+        Ok(Input::Gauge(line)) => {
+            Ok((replied(crate::gauge::warned(db, &line.gauge, trace)?), None))
+        }
         Ok(Input::Todo(line)) => Ok((
             replied(crate::todo::change(db, &line, trace.factory)?),
             None,
@@ -3357,6 +3362,7 @@ fn start(
         .into_iter()
         .chain(guard_env(factory))
         .chain(crate::todo::connectors_env(db)?)
+        .chain(crate::gauge::env(&agent.value))
         .chain(servers_env(&agent.value, &servers))
         .collect();
     let mut trust = false;
