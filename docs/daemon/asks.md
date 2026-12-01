@@ -123,3 +123,39 @@ Known limits:
 - A plan written within a second of its run's start shows as the result's summary. Its content is
   still compared.
 - Priory compares no content of a document it refuses to read, only that one is there.
+
+## Comments on a plan
+
+A person can comment on lines of the plan an open ask shows, on the runner that holds the ask. In
+the web view, the Plan section of such an ask draws each part as numbered lines. A tap on a line
+number selects it, a tap on another line extends the selection to a range, and "Comment" stores the
+comment under its last line. [`POST /api/asks/{id}/comments`](../reference/serve.md#writes) does the
+same.
+
+A comment holds the ask's revision, the part, the line range and the text of those lines. The daemon
+refuses it when the revision is not the ask's current one, the ask is closed, or the lines no longer
+match the quote. One revision takes at most 20 comments. The plan Priory stores keeps only the ask's
+latest revision, so the quote keeps the lines a comment was written on.
+
+Comments reach the agent with the answer, in one prompt. When a person answers a step's ask, the
+daemon adds one block with every comment of that revision, its file, its lines quoted and its text:
+
+- After an option, the block is the answer's note, as in `approved: NOTE`. A note the person wrote
+  comes first. So `approved` carries the comments to the next model step, and `rejected` to the
+  dropped task's reason.
+- After a written answer, the block follows the text, and goes back to the plan step with it.
+
+An option whose next step reads no note refuses the answer with its comments, as it refuses any
+note. Delete the comments, or write an answer instead.
+
+A new revision of the ask keeps the comments of earlier ones. The web view shows each under the
+lines its quote now matches, as from its revision, or under "Resolved" when the quote is gone. Only
+the comments of the revision answered go with the answer.
+
+Known limits:
+
+- Another runner's ask takes no comments here, and the hub's view shows none.
+- The Herdr Asks panel, the GitHub extension and `priory answer` neither show nor take comments. An
+  answer from them still carries the comments of its revision.
+- The agent answers the comments in its next plan, not under each one.
+

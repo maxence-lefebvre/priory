@@ -18,7 +18,7 @@ that part's stored text:
 | `first`, `last` | The 1-based line range in the part's stored text                     |
 | `quote` | The exact text of those lines                                                |
 | `body`  | What the person wrote, at most 4 KB                                          |
-| `by`, `at` | Who wrote it, as `answered_by` names an answerer, and when                |
+| `at`    | When it was written                                                          |
 
 The quote is the real anchor. The stored plan keeps only the ask's latest revision (`ask_plans`
 holds one row per ask), so a comment on an earlier revision carries its own lines. The view also
@@ -80,8 +80,9 @@ person reads the new revision and answers again, and may carry a comment forward
 
 The web view's ask detail draws the Plan section as numbered lines. A tap or click on a line number
 starts a selection, and a second one on another line extends it. "Comment on lines 14-15" opens a
-composer under the last line. Posted comments sit under their lines. The answer row names the count:
-"Approve with 2 comments", and "Send back" for a written answer.
+composer under the last line. Posted comments sit under their lines. A note beside the options counts them: "2 comments go with
+your answer, whichever option you pick." The options keep the agent's labels, so a comment never
+renames what a tap sends.
 
 The diocese hub's view shows another runner's plan through the task that sends plans to the hub. It
 relays a comment to the runner that holds the ask, through the same path it relays answers. Until
@@ -89,9 +90,11 @@ then, a hub view shows comments and takes none.
 
 ## The first slice
 
+Built. See [asks.md](../daemon/asks.md#comments-on-a-plan).
+
 1. A table `ask_comments` and one schema bump.
-2. `POST /api/asks/{id}/comments` and `DELETE /api/asks/{id}/comments/{comment}`, each with the
-   revision the page drew. `plan_file` gains `comments`: every comment of the ask, with its revision.
+2. `POST /api/asks/{id}/comments` and `POST /api/asks/{id}/comments/{comment}/delete`, each with
+   the revision the page drew. `plan_file` gains `comments`: every comment of the ask, with its revision.
 3. The block, appended to the answer of the revision the comments are on.
 4. The web view's line selection, composer, comment list and answer labels, on the runner's own view.
 
@@ -102,6 +105,7 @@ then, a hub view shows comments and takes none.
 3. The GitHub extension shows comments on a plan ask.
 4. The agent replies under each comment with a `reply` field on its next plan result.
 5. A person carries a comment forward to the next revision with one tap.
+6. Who wrote each comment, once a view has more than one person.
 
 ## Open questions
 

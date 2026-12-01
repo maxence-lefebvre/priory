@@ -1321,6 +1321,8 @@ enum Input {
     Snooze(Snooze),
     Choice(sections::Choice),
     Comment(sections::Comment),
+    PlanComment(crate::plan::CommentLine),
+    PlanUncomment(crate::plan::UncommentLine),
     Progress(progress::Put),
     Gate(Gate),
     Proof(crate::proof::Line),
@@ -1732,6 +1734,8 @@ fn take(
             replied(sections::comment(db, &comment, trace.factory)?),
             None,
         )),
+        Ok(Input::PlanComment(line)) => Ok((replied(crate::plan::comment(db, &line)?), None)),
+        Ok(Input::PlanUncomment(line)) => Ok((replied(crate::plan::uncomment(db, &line)?), None)),
         Ok(Input::Progress(put)) => Ok((replied(progress::put(db, &put, trace)?), None)),
         Ok(Input::Push(line)) => Ok((replied(push::change(db, &line)?), None)),
         Ok(Input::Read(line)) => Ok((

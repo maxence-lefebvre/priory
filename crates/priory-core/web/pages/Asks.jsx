@@ -4,7 +4,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ARM_MS, ASK_VIEWS, answeredBy, askBody, askGroups, askHeading, dismissable, optionKey, planCut, planUnread, planWait, press, routedMark, routedNote, runnerOf, runsCommand, seenAgo, sentNote, shownGroups, shrunkHead, snoozeShortcut, snoozed, submitted, writeNote, writeShown } from "../asks.js";
+import { ARM_MS, ASK_VIEWS, answerComments, answeredBy, commentsNote, askBody, askGroups, askHeading, dismissable, optionKey, planCut, planUnread, planWait, press, routedMark, routedNote, runnerOf, runsCommand, seenAgo, sentNote, shownGroups, shrunkHead, snoozeShortcut, snoozed, submitted, writeNote, writeShown } from "../asks.js";
 import { acceptAsk, asked, cache, loadOlder, refresh } from "../data.js";
 import { deskModel, plural, sectionInView } from "../desk.js";
 import { searchOf, where } from "../frame.js";
@@ -665,6 +665,8 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
       <Nav to={listed[at - 1]} label="Previous ask" name="chevron-up" /><Nav to={listed[at + 1]} label="Next ask" name="chevron-down" />
       {wide ? <a className="iconbtn" href={back[0]} aria-label="Close"><Icon name="x" size="s20" /></a> : null}</div>
   );
+  const commentsLine = commentsNote(answerComments(ask, task));
+  const commented = commentsLine ? <p className="note" role="status"><Icon name="corner-down-right" size="s15" /><span>{commentsLine}</span></p> : null;
   const shown = writeShown(writing.has(ask.id), locked, Boolean(pending));
   const busy = pending ? "true" : "false";
   const submit = (event) => {
@@ -692,7 +694,7 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
     ? <>{noticeLine}{sentShown}<div className="rec">{ask.state === "answered" ? <span><b>{`Answered: ${ask.answer}.`}</b>{` ${ask.answered_at ? ago(ask.answered_at) : ""}${byLine(ask) ? ` By ${answeredBy(ask.answered_by)}.` : ""}`}</span> : <span><b>{`Withdrawn${ask.withdrawn_why ? `: ${ask.withdrawn_why}` : ""}.`}</b></span>}</div><Ran ran={ask.ran} /></>
     : <>{noticeLine}{sentShown}{routedNote(ask) ? <p className="routednote"><Icon name="corner-down-right" size="s15" />{routedNote(ask)}</p> : null}{ask.recommendation ? <div className="rec"><span><b>{`Recommended: ${ask.recommendation}.`}</b></span>
         {ask.next_action ? <span className="then"><Icon name="corner-down-right" size="s15" /><span>{ask.next_action}</span></span> : null}</div> : null}
-      <div className="opts" role="group" aria-label="Options"><OptionList ask={ask} wide={wide} locked={locked} bound={bound} /></div><LockedNote ask={ask} task={task} locked={locked} error={planError} id="answer-locked" />{more}
+      <div className="opts" role="group" aria-label="Options"><OptionList ask={ask} wide={wide} locked={locked} bound={bound} /></div><LockedNote ask={ask} task={task} locked={locked} error={planError} id="answer-locked" />{commented}{more}
       {owner ? <p className="note"><Icon name="corner-down-right" size="s15" /><span>{`This ask belongs to ${owner}. Your answer goes there through the log, and ${owner} applies it when it reads it. Snooze stays on ${owner}.`}</span></p> : null}</>;
   const top = (
     <div className="ask">
@@ -712,7 +714,7 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
   const unread = task && taskError && !offline() ? <p className="note" role="status">{`Could not read task ${ask.task} again: ${taskError.message}. This is its last read.`}</p> : null;
   const sections = (
     <>
-      {jump}<Why ask={ask} />{plan}{unread}{lead.length ? <TaskSections task={task} tasks={tasks} only={["plan"]} /> : null}
+      {jump}<Why ask={ask} />{plan}{unread}{lead.length ? <TaskSections task={task} tasks={tasks} only={["plan"]} ask={ask} /> : null}
       {task ? <TaskSections task={task} tasks={tasks} only={read.map(([key]) => key)} /> : null}<AskHistory ask={ask} /><Command ask={ask} owner={owner} />
     </>
   );

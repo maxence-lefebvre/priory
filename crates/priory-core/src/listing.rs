@@ -2001,6 +2001,13 @@ fn plan_file(db: &Connection, task: i64) -> rusqlite::Result<Value> {
     };
     let files = plan["files"].as_str().unwrap_or_default();
     plan["files"] = serde_json::from_str(files).unwrap_or(Value::Null);
+    let ask = plan["ask"].as_i64();
+    plan["comments"] = rows(
+        db,
+        "SELECT id, revision, file, first, last, quote, body, at FROM ask_comments
+         WHERE ask = ?1 ORDER BY revision, file IS NULL, file, first, id",
+        [ask],
+    )?;
     Ok(plan)
 }
 

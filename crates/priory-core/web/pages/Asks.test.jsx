@@ -80,3 +80,15 @@ test("a drawer with no ask says what to select, and an unknown ask says where to
   assert.equal(draw(t, AskDrawer, { props: { id: null, panels: ["asks"] } }), '<aside class="drawer" aria-label="Ask"><p class="empty">Select an ask to read it here.</p></aside>');
   assert.match(draw(t, AskDrawer, { ask: "99", props: { id: "99", panels: ["asks"] } }), /No ask 99 here\. It may belong to another factory\. Check <code>priory asks --all<\/code>\./);
 });
+
+test("an open plan ask draws its plan as numbered lines with their comments, and says the comments go with the answer", (t) => {
+  ASKS[0].approves_plan = true;
+  t.after(() => delete ASKS[0].approves_plan);
+  const path = "/w/3/.priory/plan.md";
+  const comment = { id: 1, revision: 2, file: path, first: 2, last: 2, quote: "- a table", body: "Why a <b>table</b>?", at: "2026-11-25T10:00:00Z" };
+  const plan_file = { ask: 3, revision: 2, step: "plan", run: 8, files: [{ path, text: "# Plan\n- a table", truncated: false }], comments: [comment] };
+  const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, task: { ...TASK, plan_file } });
+  assert.match(html, /<ol class="plines" aria-label="Lines of .priory\/plan.md"><li class=""><button type="button" class="ln" aria-pressed="false" aria-label="Line 1">1<\/button><span class="lt h"># Plan<\/span><\/li>/);
+  assert.match(html, /aria-label="Line 2">2<\/button><span class="lt">- a table<\/span><div class="remark">.*<span>Why a &lt;b&gt;table&lt;\/b&gt;\?<\/span><\/div><\/li><\/ol>/, "a comment sits under its line, escaped");
+  assert.match(html, /<span>1 comment goes with your answer, whichever option you pick.<\/span>/);
+});

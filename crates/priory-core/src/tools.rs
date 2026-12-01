@@ -4354,6 +4354,26 @@ pub(crate) fn answer_in(
     if let Some(refused) = unfit(&label, &answer.text) {
         return Ok(Err(refused));
     }
+    // A step's answer carries the comments on its plan's lines as its note, or after its text.
+    let commented;
+    let answer = match crate::plan::comments_block(tx, answer.ask, answer.revision)? {
+        Some(block) if kind == "step" => {
+            let joint = if options.contains(&answer.text) {
+                ": "
+            } else {
+                "\n\n"
+            };
+            commented = Answer {
+                ask: answer.ask,
+                text: format!("{}{joint}{block}", answer.text),
+                revision: answer.revision,
+                run: answer.run,
+                by: answer.by.clone(),
+            };
+            &commented
+        }
+        _ => answer,
+    };
     if let Some(applied) = crate::gates::answered(tx, answer.ask, &answer.text, &answer.by)? {
         return Ok(applied);
     }

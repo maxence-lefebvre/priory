@@ -717,6 +717,18 @@ fails. The answer bar shows the same note. When a file is cut, a `.note.warn` un
 answer bar and in the answer sheet says "The plan is cut at 64 KB. Read the rest at ... before you
 answer.".
 
+While such an ask is open and its plan is read, the Plan section draws each part as **numbered
+lines** that take comments. Each line number is a button, `--type-mono` in `--text-3`, at least
+`--control` tall on a coarse pointer. A first tap selects its line, a tap on another line extends the
+selection, and a tap on a selected line clears it. Selected numbers turn `--emph` and their lines
+`--raised`. Under the last selected line, a composer on `--surface` with a `--control-line` edge and
+`--radius-card` holds "Comment on lines 14-15", a 16 px text field, a ghost Cancel and a primary
+Comment. A comment sits under its line between two hairlines: its age and a ghost Delete, then its
+text. A comment of an earlier revision reads "From revision 2, line 21." in `--text-2`, and one whose
+lines are gone shows under "Resolved", with its quote struck through. While comments wait, a
+`corner-down-right` note beside the options says "2 comments go with your answer, whichever option
+you pick." The options keep their labels.
+
 A **go ask**, the human step of a batch's planning task, reads the batch first. Its chips start with
 Plan, Closes and Splits, then Why and the task's other sections. Plan is the [lane graph](#batch-page-and-lane-graph) with
 numbered circles and each entry's files, under "Plan, 8 tasks in start order" and the plan revision.

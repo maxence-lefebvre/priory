@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ASK_VIEWS, answeredBy, askGroups, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planParts, planName, planUnread, planWait, plansFirst, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX } from "./asks.js";
+import { ASK_VIEWS, answerComments, answeredBy, askGroups, commentsNote, lineAnchor, partComments, pickLine, writeComment, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planParts, planName, planUnread, planWait, plansFirst, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX } from "./asks.js";
 
 const now = Date.parse("2026-11-20T12:00:00Z");
 const ask = (id, fields) => ({ id, state: "open", snoozed_until: null, ...fields });
@@ -356,4 +356,45 @@ test("Write waits for the plan as the options do, and a form opened before a new
   assert.equal(writeShown(false, lock(read(2)), false), "button");
   assert.equal(writeShown(true, lock(read(2)), false), "form");
   assert.equal(writeShown(false, null, true), "disabled", "an answer is on its way");
+});
+
+const PART = { path: "/w/7/.priory/plan.md", text: "# Plan\n- a table\n- a bump\nRun tests locally." };
+
+test("selecting plan lines starts, extends and clears a range, and anchors it with its quote", () => {
+  let selected = pickLine(null, 3);
+  assert.deepEqual(selected, { from: 3, to: 3 });
+  selected = pickLine(selected, 2);
+  assert.deepEqual(lineAnchor(PART, selected.from, selected.to), { file: "/w/7/.priory/plan.md", first: 2, last: 3, quote: "- a table\n- a bump" });
+  assert.equal(pickLine(selected, 2), null, "a tap on a selected line clears it");
+  assert.deepEqual(lineAnchor({ path: null, text: "only" }, 1, 1), { file: null, first: 1, last: 1, quote: "only" });
+});
+
+test("posting a comment sends the anchor on the ask's revision, and a 409 names the new revision", async () => {
+  const sent = [];
+  const ask = { id: 4, revision: 2, state: "open" };
+  const anchor = lineAnchor(PART, 2, 3);
+  const ok = async (path, body) => (sent.push([path, body]), { status: 200, body: { ok: "comment 1" } });
+  assert.equal(await writeComment(ok, ask, { anchor, body: "Why a table?" }, String), null);
+  assert.equal(await writeComment(ok, ask, { remove: 1 }, String), null);
+  assert.deepEqual(sent, [
+    ["/api/asks/4/comments", { revision: 2, file: "/w/7/.priory/plan.md", first: 2, last: 3, quote: "- a table\n- a bump", body: "Why a table?" }],
+    ["/api/asks/4/comments/1/delete", { revision: 2 }],
+  ]);
+  const moved = async () => ({ status: 409, body: { error: "ask 4 is at revision 3, not 2", ask: { ...ask, revision: 3 } } });
+  assert.equal(await writeComment(moved, ask, { anchor, body: "x" }, String), "The plan changed. Read revision 3; your comment was not sent.");
+  const answered = async () => ({ status: 409, body: { ask: { ...ask, state: "answered", answer: "approved", answered_at: "t" } } });
+  assert.equal(await writeComment(answered, ask, { anchor, body: "x" }, () => "2 min"), "Already answered 2 min ago: approved.");
+});
+
+test("comments of the ask's revision sit under their lines, earlier ones carry or resolve by their quote", () => {
+  const comment = (id, revision, first, last, quote) => ({ id, revision, file: PART.path, first, last, quote, body: `c${id}` });
+  const plan = { ask: 4, comments: [comment(1, 2, 2, 3, "- a table\n- a bump"), comment(2, 1, 1, 1, "- a bump"), comment(3, 1, 5, 5, "gone"), comment(4, 3, 1, 1, "later")] };
+  const { under, resolved } = partComments(plan, PART, 2);
+  assert.deepEqual([...under].map(([line, all]) => [line, all.map((each) => [each.id, each.carried])]), [[3, [[1, false], [2, true]]]]);
+  assert.deepEqual(resolved.map((each) => each.id), [3]);
+  const task = { plan_file: plan };
+  assert.equal(answerComments({ id: 4, revision: 2 }, task), 1);
+  assert.equal(answerComments({ id: 5, revision: 2 }, task), 0, "another ask's plan");
+  assert.equal(commentsNote(2), "2 comments go with your answer, whichever option you pick.");
+  assert.equal(commentsNote(0), null);
 });

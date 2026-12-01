@@ -873,6 +873,9 @@ enum Write<'a> {
     // The ask's id, percent-decoded: a web view encodes the `:` of `<runner>:<ask>`.
     Answer(String),
     Dismiss(String),
+    /// A comment on the plan an ask shows, and the removal of one, by its id.
+    PlanComment(String),
+    PlanUncomment(String, &'a str),
     Snooze,
     Add,
     Comment(sections::Remark),
@@ -964,7 +967,11 @@ impl<'a> Write<'a> {
         match path.strip_prefix("/api/asks/")?.split_once('/')? {
             (ask, "answer") => Some(Write::Answer(decode(ask)?)),
             (ask, "dismiss") => Some(Write::Dismiss(decode(ask)?)),
-            _ => None,
+            (ask, "comments") => Some(Write::PlanComment(decode(ask)?)),
+            (ask, rest) => {
+                let comment = rest.strip_prefix("comments/")?.strip_suffix("/delete")?;
+                Some(Write::PlanUncomment(decode(ask)?, comment))
+            }
         }
     }
 }
@@ -979,6 +986,18 @@ struct AnswerBody {
     run: bool,
     /// The same for each send of one press, so a resend applies once.
     call: Option<uuid::Uuid>,
+}
+
+/// A comment on lines of the plan an ask shows, on the revision the page drew.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlanCommentBody {
+    revision: i64,
+    file: Option<String>,
+    first: usize,
+    last: usize,
+    quote: String,
+    body: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -1588,6 +1607,33 @@ fn write_line(
                 call: body.call,
             };
             Ok((line(&dismiss), Sent::Ask(ask, body.revision)))
+        }
+        Write::PlanComment(ask) => {
+            let body: PlanCommentBody = serde_json::from_slice(body).map_err(bad)?;
+            let ask = ask_id(db, ask)?;
+            let comment = crate::plan::CommentLine {
+                plan_comment: ask,
+                revision: body.revision,
+                file: body.file,
+                first: body.first,
+                last: body.last,
+                quote: body.quote,
+                body: body.body,
+            };
+            Ok((line(&comment), Sent::Ask(ask, comment.revision)))
+        }
+        Write::PlanUncomment(ask, comment) => {
+            let body: DismissBody = serde_json::from_slice(body).map_err(bad)?;
+            let ask = ask_id(db, ask)?;
+            let comment = comment
+                .parse()
+                .map_err(|_| Reply::error(404, &format!("there is no comment {comment}")))?;
+            let removal = crate::plan::UncommentLine {
+                plan_uncomment: comment,
+                ask,
+                revision: body.revision,
+            };
+            Ok((line(&removal), Sent::Ask(ask, body.revision)))
         }
         Write::Snooze => {
             let body: SnoozeBody = serde_json::from_slice(body).map_err(bad)?;

@@ -9,6 +9,7 @@ import { checkState, prStack, stateWords } from "../stack.js";
 import { taskLabel, triageWords } from "../tasks.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { Icon, Tile } from "./Icon.jsx";
+import { CommentedPart } from "./PlanComments.jsx";
 import { Linked, Markdown, Time } from "./Text.jsx";
 
 export const Section = memo(function Section({ id, icon, title, meta, children }) {
@@ -60,14 +61,17 @@ const PlanBody = memo(function PlanBody({ part, repo }) {
   );
 });
 
-const Plan = memo(function Plan({ task }) {
+const Plan = memo(function Plan({ task, ask }) {
   if (task.plan_file) {
     const [first, ...others] = planParts(task.plan_file);
+    // Only an open ask that approves the plan of this revision takes comments on its lines.
+    const commented = ask?.state === "open" && task.plan_file.ask === ask.id && task.plan_file.revision === ask.revision;
+    const body = (part) => (commented ? <CommentedPart part={part} plan={task.plan_file} ask={ask} /> : <PlanBody part={part} repo={task.repo} />);
     return (
       <Section id="plan" icon="check" title="Plan" meta={<PlanMeta part={first} />}>
-        <PlanBody part={first} repo={task.repo} />
+        {body(first)}
         {others.map((part) => (
-          <PlanPart key={part.path || part.from} part={part} repo={task.repo} />
+          <PlanPart key={part.path || part.from} part={part} body={body} />
         ))}
       </Section>
     );
@@ -76,8 +80,8 @@ const Plan = memo(function Plan({ task }) {
   return <Section id="plan" icon="check" title="Plan" meta={`${task.plan.step}, run ${task.plan.run}`}><Markdown text={task.plan.summary} repo={task.repo} /></Section>;
 });
 
-const PlanPart = memo(function PlanPart({ part, repo }) {
-  return <><div className="sh"><Icon name="check" size="s15" />Plan<span className="meta"><PlanMeta part={part} /></span></div><PlanBody part={part} repo={repo} /></>;
+const PlanPart = memo(function PlanPart({ part, body }) {
+  return <><div className="sh"><Icon name="check" size="s15" />Plan<span className="meta"><PlanMeta part={part} /></span></div>{body(part)}</>;
 });
 
 const PULL_TILES = { merged: "done", closed: "dropped" };
@@ -192,8 +196,9 @@ export function sectionsOf(task, tasks) {
 }
 
 /** `tasks` is the tasks listing, which names the other tasks and holds a stack the detail lacks. `only` keeps those keys. */
-export const TaskSections = memo(function TaskSections({ task, tasks, only }) {
+/** `ask`, on an ask's page, is the ask whose plan takes comments. */
+export const TaskSections = memo(function TaskSections({ task, tasks, only, ask }) {
   const stack = stackOf(task, tasks);
   const shows = (key) => !only || only.includes(key);
-  return <>{shows("brief") ? <Brief task={task} /> : null}{shows("progress") ? <Progress task={task} /> : null}{shows("plan") ? <Plan task={task} /> : null}{shows("pr") ? <PullRequest task={task} stack={stack} /> : null}{shows("inbox") ? <Inbox task={task} tasks={tasks} /> : null}{shows("trace") ? <Trace task={task} /> : null}</>;
+  return <>{shows("brief") ? <Brief task={task} /> : null}{shows("progress") ? <Progress task={task} /> : null}{shows("plan") ? <Plan task={task} ask={ask} /> : null}{shows("pr") ? <PullRequest task={task} stack={stack} /> : null}{shows("inbox") ? <Inbox task={task} tasks={tasks} /> : null}{shows("trace") ? <Trace task={task} /> : null}</>;
 });

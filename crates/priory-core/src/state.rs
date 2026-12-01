@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-const VERSION: i64 = 136;
+const VERSION: i64 = 137;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2433,6 +2433,27 @@ CREATE TABLE IF NOT EXISTS run_checkouts (
 PRAGMA user_version = 136;
 ";
 
+// A person's comments on lines of the plan an approval ask shows, each on the revision it was
+// written on. The quote keeps the lines, since `ask_plans` holds only the latest revision.
+const SCHEMA_137: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS ask_comments (
+  id       INTEGER PRIMARY KEY,
+  ask      INTEGER NOT NULL,
+  revision INTEGER NOT NULL,
+  file     TEXT,
+  first    INTEGER NOT NULL,
+  last     INTEGER NOT NULL,
+  quote    TEXT NOT NULL,
+  body     TEXT NOT NULL,
+  at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS ask_comments_of_ask ON ask_comments (ask, revision);
+",
+    bumps!("ask_comments"),
+    "PRAGMA user_version = 137;
+"
+);
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2451,7 +2472,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_106, SCHEMA_107, SCHEMA_108, SCHEMA_109, SCHEMA_110, SCHEMA_111, SCHEMA_112, SCHEMA_113,
     SCHEMA_114, SCHEMA_115, SCHEMA_116, SCHEMA_117, SCHEMA_118, SCHEMA_119, SCHEMA_120, SCHEMA_121,
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
-    SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136,
+    SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
 ];
 
 /// A task's band rank, null for a band the factory no longer has.
