@@ -180,8 +180,8 @@ With it false, the default, everything else on this page holds as written.
   file goes once the CLI exits, and a daemon that starts removes any such file a killed start left.
   The token is in no prompt, argument, log line or trace. A real `claude --cloud` does not pass
   `--mcp-config` on to the session, so the session has no `priory` server and cannot call the
-  gateway. It still ends its step by its push. The cloud environment's proxy also refuses the
-  gateway's host unless it is in the environment's allowed hosts. Checked on 2026-12-01 with Claude
+  gateway. It still ends its step by its push. The session reaches the gateway only on port 443,
+  with its host in the cloud environment's allowed hosts. Checked on 2026-12-01 with Claude
   Code 2.1.333: [what a cloud session loads](../design/diocese.md#what-a-cli-started-cloud-session-loads).
 - **The rules.** The prompt still tells the session to push its branch, then to call `result`, and
   to call `ask` or `wait` and end its turn when it needs a person or an event.

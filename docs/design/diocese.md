@@ -516,9 +516,12 @@ loads the repository's `.mcp.json` and no server of `~/.claude.json`. Only the c
 edit an environment, and anyone who uses the environment can read its variables.
 
 The three servers that loaded did not connect. The environment's proxy refused the host with `403`,
-since the environment's network access is `limited`. The second session found that the gateway's
-host is refused the same way: the connection is reset before any HTTP reply. So every way below
-needs the gateway's host in the cloud environment's allowed hosts first.
+since the environment's network access is `limited`. A second session could not reach the gateway either: its
+connection was reset before any HTTP reply. The gateway then listened on a port other than 443, and
+the environment had no allowed host of its own. A third session ran after the gateway moved to port
+443 and its host joined the environment's allowed hosts. The proxy opened the tunnel, and the
+gateway answered its unauthenticated request with `401`. So every way below needs the gateway on
+port 443, with its host in the cloud environment's allowed hosts.
 
 The cloud environment also has network secrets. The environment's proxy adds a saved header to
 every request to one host, from every session of that environment. The value never enters the
