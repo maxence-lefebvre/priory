@@ -5235,6 +5235,15 @@ fn guard(input: &Value) -> (Option<String>, bool) {
         return deny(&reason);
     }
     let command = shell_command(input);
+    if std::env::var("PRIORY_CHECKOUT").as_deref() == Ok("detached")
+        && let Some(publish) =
+            priory_factory::publish::calls(tool, command.as_deref(), &input["tool_input"]).first()
+    {
+        return deny(&format!(
+            "Priory denied `{}`: this run checks the change in a detached checkout, and nothing it does reaches the task's branch or GitHub. Report what you found in your result instead.",
+            publish.call
+        ));
+    }
     let cwd = input["cwd"].as_str().map(PathBuf::from);
     let git = |dir: Option<&str>, args: &[&str]| {
         let mut git = Command::new("git");

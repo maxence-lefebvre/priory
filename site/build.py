@@ -31,6 +31,7 @@ GROUPS = [
         "docs/adding-a-second-machine.md",
         "docs/sharing-build-caches.md",
         "docs/jailing-a-workflow.md",
+        "docs/checking-a-change-in-a-detached-checkout.md",
         "docs/running-a-step-in-the-cloud.md",
         "docs/sending-traces-to-opentelemetry.md",
         "docs/sending-metrics.md",

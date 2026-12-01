@@ -2554,6 +2554,31 @@ fn attach_runs_on_model_steps_only_and_needs_an_executable_runs_attach_command()
     assert_eq!((runnable.code, runnable.stderr.as_str()), (0, ""));
 }
 
+#[test]
+fn a_detached_checkout_is_for_model_steps_only() {
+    let workflow = WORKFLOW
+        .replace(
+            "prompt = \"Implement the issue.\"\n",
+            "prompt = \"Implement the issue.\"\ncheckout = \"detached\"\n",
+        )
+        .replace(
+            "approves = [\"open-pr\"]\n",
+            "approves = [\"open-pr\"]\ncheckout = \"detached\"\n",
+        );
+    let mut files = valid();
+    files[3] = ("workflows/implement.toml", &workflow);
+
+    let outcome = check(&factory("checkout-detached", &files));
+
+    assert_eq!(
+        (outcome.code, outcome.stderr.as_str()),
+        (
+            1,
+            "workflows/implement.toml:13: step `approve-pr`: only a model step has `checkout = \"detached\"`\n"
+        )
+    );
+}
+
 fn with_writing(name: &str, guide: Option<&str>) -> PathBuf {
     let mut files = valid();
     files[0] = ("factory.toml", "name = \"demo\"\nwriting = \"WRITING.md\"");

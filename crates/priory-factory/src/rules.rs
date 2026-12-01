@@ -1,8 +1,8 @@
 use crate::factory::{
-    ASK_SHAPE, Agent, Backend, Benchmark, CODEX_PROMPT_LIMIT, Confidence, Debate, Decider, Effect,
-    Factory, FilterValue, HELD_SIGNALS, Harness, INSTRUCTIONS, Intervention, Loaded, Moment,
-    OPEN_MEMORIES_PR, OnChange, PermissionMode, Problem, Proof, Recipe, ScoreKind, ScoreOn, Scorer,
-    Session, Step, Trigger, Until, Workflow, join_instructions,
+    ASK_SHAPE, Agent, Backend, Benchmark, CODEX_PROMPT_LIMIT, Checkout, Confidence, Debate,
+    Decider, Effect, Factory, FilterValue, HELD_SIGNALS, Harness, INSTRUCTIONS, Intervention,
+    Loaded, Moment, OPEN_MEMORIES_PR, OnChange, PermissionMode, Problem, Proof, Recipe, ScoreKind,
+    ScoreOn, Scorer, Session, Step, Trigger, Until, Workflow, join_instructions,
 };
 use crate::guard::{NEED_APPROVAL, PERSON, SIGN_IN, UNREADABLE};
 use crate::labels;
@@ -1738,6 +1738,10 @@ fn cloud_step_problems(factory: &Factory, step: &Step, sandboxed: bool) -> Vec<S
         (!step.gate.is_empty(), "a `gate`"),
         (step.budget.is_some(), "a `budget`"),
         (step.attach, "`attach`"),
+        (
+            step.checkout == Checkout::Detached,
+            "`checkout = \"detached\"`",
+        ),
     ];
     for (_, field) in fields.iter().filter(|(set, _)| *set) {
         problems.push(format!(
@@ -2752,6 +2756,11 @@ fn check_workflow(factory: &Factory, workflow: &Loaded<Workflow>, problems: &mut
             (step.budget.is_some(), Decider::Model, "a `budget`"),
             (step.record.is_some(), Decider::Model, "a `record` command"),
             (step.attach, Decider::Model, "`attach = true`"),
+            (
+                step.checkout == Checkout::Detached,
+                Decider::Model,
+                "`checkout = \"detached\"`",
+            ),
             (step.action.is_some(), Decider::Code, "an `action`"),
             (step.run.is_some(), Decider::Code, "a `run` command"),
         ];
@@ -2763,6 +2772,9 @@ fn check_workflow(factory: &Factory, workflow: &Loaded<Workflow>, problems: &mut
         }
         if step.debate.is_some() && step.decides != Decider::Model {
             report("only a model step has a `debate`".into());
+        }
+        if step.debate.is_some() && step.checkout == Checkout::Detached {
+            report("a debate step cannot have `checkout = \"detached\"`: its turns share the task's worktree".into());
         }
         for message in cloud_step_problems(factory, step, workflow.value.sandbox.is_some()) {
             report(message);
