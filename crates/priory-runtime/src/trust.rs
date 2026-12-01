@@ -442,8 +442,14 @@ pub fn forget(root: &Path, live: &dyn Fn(&str) -> bool) {
         );
     }
     for entry in fs::read_dir(root).into_iter().flatten().flatten() {
+        let path = entry.path();
+        // A run can leave a folder it made read-only, as a test fixture does.
+        let removed = || fs::remove_dir_all(&path);
         if !entry.file_name().to_str().is_some_and(live)
-            && let Err(error) = fs::remove_dir_all(entry.path())
+            && let Err(error) = removed().or_else(|_| {
+                crate::runtime::unseal(&path);
+                removed()
+            })
         {
             kept(entry.path(), &error);
         }
@@ -491,8 +497,9 @@ fn own(home: &Path, repo: &str, worktree: &Path) -> Result<(PathBuf, PathBuf), S
     if real(&clone)? != clone {
         return Err(format!("{} leads out of Priory home", clone.display()));
     }
+    // A detached checkout is a repository of its own, so it is its own root.
     if worktree.parent() == Some(crate::runtime::checkouts(&home).as_path()) {
-        return Ok((worktree, clone));
+        return Ok((worktree.clone(), worktree));
     }
     if worktree.parent() != Some(worktrees.as_path()) {
         return Err(format!(
@@ -1413,5 +1420,33 @@ printf %s "$EDITED" > "$1/.envrc"; direnv exec "$1" sh -c 'echo $V $D'"#,
         let grants = codex(dir.path(), clone);
         assert_eq!(grants[0].outcome, Outcome::Refused);
         assert!(grants[0].why.as_deref().unwrap().contains("profile work"));
+    }
+
+    #[test]
+    fn forget_removes_an_ended_runs_folder_that_holds_a_read_only_folder_and_keeps_a_live_one() {
+        let root = temp();
+        let sealed = root.path().join("ended/fixture");
+        fs::create_dir_all(&sealed).unwrap();
+        fs::write(sealed.join("file"), "x").unwrap();
+        fs::set_permissions(&sealed, fs::Permissions::from_mode(0o555)).unwrap();
+        fs::create_dir_all(root.path().join("live")).unwrap();
+
+        forget(root.path(), &|session| session == "live");
+
+        assert!(!root.path().join("ended").exists());
+        assert!(root.path().join("live").exists());
+    }
+
+    #[test]
+    fn a_detached_checkout_is_its_own_root_for_trust() {
+        let home = temp();
+        fs::create_dir_all(home.path().join("repos/owner/repo")).unwrap();
+        let checkout = home.path().join("checkouts/session");
+        fs::create_dir_all(&checkout).unwrap();
+
+        let (worktree, root) = own(home.path(), "owner/repo", &checkout).unwrap();
+
+        let checkout = fs::canonicalize(&checkout).unwrap();
+        assert_eq!((worktree, root), (checkout.clone(), checkout));
     }
 }
