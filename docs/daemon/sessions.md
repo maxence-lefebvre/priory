@@ -210,6 +210,28 @@ what it typed: a printed command can run later or never, and tmux does not repor
 Without a daemon it says `priory attach: not recorded: no priory daemon listens; attaching anyway`
 on stderr and attaches.
 
+### Waking an asleep task
+
+`priory attach TASK` on an asleep task with no live run wakes it, then attaches. It asks the daemon
+to wake the task, prints `priory attach: waking task 1` on stderr, and waits up to 120 seconds for
+the new run's pane. The new run resumes the agent's session in the same worktree, as an answer does.
+Its first prompt is `A person attached to your session to talk with you. Wait for what they type.`
+
+- The task's open asks, waits and consults stay open. The woken run takes them over, so an answer
+  or a report still reaches the agent, as a prompt in that run.
+- The woken run stays live at its turn ends while you talk to the agent. It sleeps again on its
+  open ask, wait or consult once it has sat idle for a minute and no client that can type has been
+  attached for a minute, so you can detach and come back within that minute.
+- A hold stops the woken run as it stops any run. If its agent exits, the run sleeps on its open
+  ask, wait or consult.
+- `--read-only` wakes nothing. It exits with 1 and says
+  `task 1 is asleep, with no live run; run priory attach 1 to wake it`.
+- A retired task is not woken, since its worktree is gone: attach refuses it as below. So is a task
+  whose wake starts no run, such as one at a step no agent runs, or one whose result a gate holds on
+  a person's answer.
+- A run that does not start in 120 seconds, as when it waits for room, exits with 1 and names the
+  task's state. The run still starts later, and a later attach finds it.
+
 A task with no live run, a run that ended, or an unknown id exits with 1 and names the state, such
 as `priory attach: task 1 is dropped, with no live run` or `run 3 ended as cancelled`. A session
 missing from your tmux server, or one whose panes carry no live tag of the run, exits with 1 and

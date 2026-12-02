@@ -144,8 +144,10 @@ unreadable line, and the client then sends the plain line once, unless an earlie
 
 `signals.spool` holds the signals sent while no daemon listened or no reply came, each with its
 call id. The next daemon applies them first, and each once. A hook can spool a signal that the
-running daemon applies later, so the daemon keeps each id until its second start after the call:
-by then every start has replayed the spools that could hold it.
+running daemon already applied, and a spool can wait days for the next start. So a start forgets
+an id only after it replayed the spools, and only when the id is over an hour older than that
+start. A client stops sending a line again after 30 seconds, and a hook writes its spool within a
+minute, so no line can carry the id any more.
 
 `daemon.lock` allows one daemon per home. A second daemon waits up to 5 seconds for the lock, then
 refuses to start.
