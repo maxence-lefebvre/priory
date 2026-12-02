@@ -3151,7 +3151,10 @@ fn start(
                 "a cloud run pushes {branch} to GitHub before a person approves it, so it needs [repos.\"{repo}\"] cloud = true in factory.toml"
             )));
         }
-        if let Some(reason) = crate::cloud::spent(db, factory, admission.task)? {
+        let reused = crate::cloud::reused(db, admission.task, &step.id, name)?;
+        if reused.is_none()
+            && let Some(reason) = crate::cloud::spent(db, factory, admission.task)?
+        {
             return Ok(Err(reason));
         }
         if let Some((sandbox, _)) = sandbox {
@@ -3239,7 +3242,14 @@ fn start(
         let mcp = {
             let tx = db.transaction()?;
             let seconds = crate::cloud::lifetime(step).as_secs();
-            let mcp = crate::grant::make(&tx, trace, run, admission.task, seconds)?;
+            let mcp = match &reused {
+                Some((_, Some(hash))) => {
+                    crate::grant::renew(&tx, trace, run, admission.task, seconds, hash)?;
+                    None
+                }
+                Some((_, None)) => None,
+                None => crate::grant::make(&tx, trace, run, admission.task, seconds)?,
+            };
             tx.commit()?;
             mcp
         };
@@ -3252,6 +3262,7 @@ fn start(
             head,
             prompt: factory.prompt(&agent.value),
             mcp,
+            session: reused.map(|(session, _)| session),
         };
         crate::cloud::dispatch(db, step, run, admission.task, &session, start, screen)?;
         return Ok(Ok(()));

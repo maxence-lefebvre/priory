@@ -288,7 +288,8 @@ kept the event for the task's next run.
 A comment that wakes the second task from its checks gate shows no `wait`, since that delivery
 records the prompt but not the wait.
 
-`priory task ID` prints the task's key, workflow, step and state, then an Inbox section with one
+`priory task ID` prints the task's key, workflow, step and state, one `kept on origin` line per
+cloud branch a [branch cleanup](cloud.md#branch-cleanup) kept, then an Inbox section with one
 line per event: its sequence number, time, type, subject and what it did, such as
 `kept, still queued`, `woke, delivered as prompt` or `kept, for its next run (routed to task 2)`.
 

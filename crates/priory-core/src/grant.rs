@@ -24,8 +24,24 @@ pub(crate) fn make(
         return Ok(None);
     };
     let token = crate::serve::new_secret()?;
+    renew(tx, trace, run, task, seconds, &crate::diocese::hash(&token))?;
+    let servers = json!({ "mcpServers": { "priory": { "type": "http", "url": url,
+        "headers": { "Authorization": format!("Bearer {token}") } } } });
+    Ok(Some(servers.to_string()))
+}
+
+/// Makes run `run`'s grant for `seconds` on the token whose hash is `hash`, and queues it for the
+/// log. A feedback run's session holds the token of its first run's grant, which the gateway then
+/// hands to this one.
+pub(crate) fn renew(
+    tx: &Transaction,
+    trace: &Trace,
+    run: i64,
+    task: i64,
+    seconds: u64,
+    hash: &str,
+) -> Result<(), Error> {
     let id = uuid::Uuid::now_v7().to_string();
-    let hash = crate::diocese::hash(&token);
     let key: Option<String> =
         tx.query_row("SELECT key FROM tasks WHERE id = ?1", [task], |row| {
             row.get(0)
@@ -40,9 +56,7 @@ pub(crate) fn make(
         .subject(&id)
         .time(intake::now()?);
     crate::runners::send(tx, &message)?;
-    let servers = json!({ "mcpServers": { "priory": { "type": "http", "url": url,
-        "headers": { "Authorization": format!("Bearer {token}") } } } });
-    Ok(Some(servers.to_string()))
+    Ok(())
 }
 
 /// Revokes each grant whose run ended: by its result, a failure, a cancel, a move or a give.
@@ -90,6 +104,12 @@ pub(crate) fn called(tx: &Transaction, message: &Message) -> Result<bool, Error>
         return Ok(true);
     };
     crate::state::record(tx, message, None, "called", None)?;
+    tx.execute(
+        "INSERT INTO cloud_nudges (run, active)
+         SELECT run, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM run_grants WHERE grant_id = ?1
+         ON CONFLICT (run) DO UPDATE SET active = excluded.active",
+        [grant],
+    )?;
     let added = tx.execute(
         "INSERT OR IGNORE INTO run_calls (call, grant_id, tool, arguments) VALUES (?1, ?2, ?3, ?4)",
         params![
@@ -296,20 +316,8 @@ pub(crate) fn wake(db: &mut Connection) -> Result<(), Error> {
         if said.is_empty() {
             continue;
         }
-        // shortcut: a failed wake is only logged, and the desk still shows the answer; retry it
-        // if sessions miss wakes.
-        db.execute(
-            "UPDATE outbox SET state = 'confirmed', confirmed = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-             WHERE run = ?1 AND state = 'attempted'",
-            [run],
-        )?;
         db.execute("UPDATE run_grants SET wake = 0 WHERE run = ?1", [run])?;
-        let text = said.join("\n\n");
-        std::thread::spawn(move || {
-            if let Err(error) = priory_runtime::cloud::wake(&session, &text) {
-                eprintln!("priory daemon: wake cloud session {session}: {error}");
-            }
-        });
+        crate::cloud::send(db, run, session, said.join("\n\n"))?;
     }
     Ok(())
 }

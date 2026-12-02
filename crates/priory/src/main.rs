@@ -4369,6 +4369,14 @@ fn task_text(task: &str) -> ExitCode {
             text(&task["step"]),
             text(&task["state"])
         );
+        let kept = task["cloud_branches"].as_array().into_iter().flatten();
+        for branch in kept {
+            println!(
+                "kept on origin: {}: {}",
+                text(&branch["branch"]),
+                text(&branch["why"])
+            );
+        }
         println!("\nInbox");
         for event in task["inbox"].as_array().into_iter().flatten() {
             println!(

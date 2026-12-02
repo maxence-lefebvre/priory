@@ -689,20 +689,31 @@ fn record(db: &Connection, delivery: &priory_intake::log::Delivery) -> Result<()
                 .ok_or("its seconds are no positive integer")?;
             // The log's clock when it has one, so a runner's clock decides no deadline.
             let from = delivery.logged.unwrap_or(delivery.message.time);
-            db.execute(
-                // A grant is made once: a later message with its id changes nothing, and one revoked
-                // before its grant was read stays revoked.
-                "INSERT INTO grants (id, hash, deadline, task, run, runner)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (id) DO NOTHING",
-                params![
-                    id,
-                    hash,
-                    from.as_second().saturating_add(seconds),
-                    data["task"].as_str(),
-                    data["run"].as_i64(),
-                    data["runner"].as_str(),
-                ],
-            )
+            let deadline = from.as_second().saturating_add(seconds);
+            let (task, run, runner) = (
+                data["task"].as_str(),
+                data["run"].as_i64(),
+                data["runner"].as_str(),
+            );
+            // A feedback run in a session keeps the session's token, so its grant takes over that
+            // token's grant, from the same runner and task only. A lone runner names none.
+            let taken = db
+                .execute(
+                    "UPDATE grants SET id = ?1, deadline = ?3, run = ?5, revoked = 0
+                     WHERE hash = ?2 AND id IS NOT ?1 AND task = ?4 AND runner IS ?6",
+                    params![id, hash, deadline, task, run, runner],
+                )
+                .map_err(|error| error.to_string())?;
+            match taken {
+                1 => Ok(1),
+                // A grant is made once: a later message with its id changes nothing, and one
+                // revoked before its grant was read stays revoked.
+                _ => db.execute(
+                    "INSERT INTO grants (id, hash, deadline, task, run, runner)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (id) DO NOTHING",
+                    params![id, hash, deadline, task, run, runner],
+                ),
+            }
         }
         _ => db.execute(
             "INSERT INTO grants (id, revoked) VALUES (?1, 1)
@@ -859,6 +870,44 @@ mod tests {
         fn backlog(&self, _: &str) -> LogResult<Vec<(String, u64)>> {
             Ok(Vec::new())
         }
+    }
+
+    fn delivered(kind: &str, data: serde_json::Value) -> Delivery {
+        Delivery {
+            output: OUTPUT.to_owned(),
+            seq: Seq(1),
+            message: Message::new(kind, data),
+            logged: None,
+        }
+    }
+
+    fn granted(id: &str, run: i64, runner: &str) -> Delivery {
+        delivered(
+            GRANTED,
+            json!({ "grant": id, "hash": hash("token"), "seconds": 60, "task": "cli:a",
+                "run": run, "runner": runner }),
+        )
+    }
+
+    #[test]
+    fn a_grant_of_a_known_token_takes_it_over_from_the_same_runner_and_task_only() {
+        let db = open(Path::new(":memory:")).unwrap();
+        let holder = |db: &Connection| -> (String, i64, bool) {
+            db.query_row(
+                "SELECT id, run, revoked FROM grants WHERE hash = ?1",
+                [hash("token")],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap()
+        };
+        record(&db, &granted("g1", 1, "desk")).unwrap();
+        record(&db, &delivered(REVOKED, json!({ "grant": "g1" }))).unwrap();
+
+        record(&db, &granted("g2", 2, "desk")).unwrap();
+        assert_eq!(holder(&db), ("g2".to_owned(), 2, false));
+
+        assert!(record(&db, &granted("g3", 3, "other")).is_err());
+        assert_eq!(holder(&db), ("g2".to_owned(), 2, false));
     }
 
     #[test]

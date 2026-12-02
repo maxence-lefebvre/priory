@@ -77,18 +77,49 @@ On `main` with this note:
 5. No room for a cloud run, and no health verdict on it. `[cloud] max` bounds the live ones.
 6. `[repos."owner/name"] cloud_setup` and `priory cloud setup-script`.
 
+## A feedback round reuses the session
+
+Before this slice, the first push a run took ended it, and a cloud run never carried into the next
+step. Feedback on the pull request sent the task back to its cloud step, which started a new session
+with the whole prompt. Each round cost one of `[cloud] sessions`, and the new session started cold.
+
+Decision: a feedback round is a new run that reuses the task's cloud session. It has its own row in
+`runs`, its own branch token, start commit, deadline and grant. Its message goes to the session on the
+stdin of `claude -p --cloud SESSION`, the transport the start already uses. Its push becomes the
+task's commit, and the step's `next` routes the task as after any run. The pull request moves only
+when `open-pr` runs again, so the approval, which holds for one head commit, and the `[private]`
+screen both apply to the new commit. A first version pushed `priory/<task>` as soon as the daemon
+took the push. That skipped both gates, so it was removed.
+
+Checked on Claude Code 2.1.334 on 2026-12-02: a session that had pushed once pushed again on each
+of three later messages sent this way, the last after four idle minutes. Each push descended from
+the one before.
+
+A run reuses the session only while the task's pull request is open, and when the task's last run
+was a cloud run of the same step and agent that ended with a result other than `failed`. Any other run, such as after an uncertain send or on
+another step, starts a new session as before.
+
+The session holds the first run's gateway token in its MCP configuration, and no message may carry
+a token. So the feedback run's grant names the same token hash, and the gateway hands that token's
+grant to the new run, for the same runner and task only.
+
 ## Later slices
 
 1. **Asks through messages.** Turn `Questions:` in the pushed commit into the human step's ask
    text, and send a person's answer back with `claude -p MSG --cloud ID`, then wait for a new push.
-2. **Feedback.** Send review comments and red checks on the pull request with `claude -p`, through
-   the outbox's states, and poll for the next push.
+2. **Feedback.** Built, as [A feedback round reuses the session](#a-feedback-round-reuses-the-session)
+   says. It differs from the sketch: the feedback is a new run of the step, not a message to the run
+   that pushed, since that run ended when its push was taken. A send that may have failed blocks
+   the task instead of waiting for the deadline.
 3. **A merge gate.** The session holds the person's GitHub access. Before a dispatch, check that the
    default branch's rules refuse a merge without a status Priory sets.
 4. **Drift.** Record the pushed branch's files for the overlap hold, and check that it merges into
    the default branch before the human step.
-5. **Branch cleanup.** Delete `claude/priory-*` branches once `open-pr` pushed the task's own.
-6. **A silent session.** One nudge with `claude -p` before the deadline fails the step.
+5. **Branch cleanup.** Built. It deletes a branch only when `priory/<task>` on `origin` holds its
+   tip, and keeps and names the others, so it runs after each cloud run of a task with an open pull
+   request, not once after `open-pr`.
+6. **A silent session.** Built: one nudge at half the step's `timeout`, never while the run waits
+   on an ask or a `wait`.
 7. **Several repositories and the kit.** A session with the kit repository beside the task's, once
    the CLI can start one. Until then the setup script carries the kit.
 8. **Usage.** Tokens per session, once the CLI or an API reports them.
