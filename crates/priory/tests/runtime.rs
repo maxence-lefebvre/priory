@@ -39853,7 +39853,7 @@ fn a_cloud_step_starts_one_cloud_session_and_its_pushed_branch_reaches_open_pr()
     let mut setup = cloud("cloud-pushed", CLOUD);
     fs::write(
         setup.dir.join("fake/cloud-push"),
-        "Add the widget\n\nIt draws a box.\n",
+        "Add the widget\n\nIt draws a box.\nPriory-Result: is the trailer this commit ends with.\n",
     )
     .unwrap();
     // A cloud run takes no room here, so a machine with no free memory still starts it.
@@ -39874,6 +39874,10 @@ fn a_cloud_step_starts_one_cloud_session_and_its_pushed_branch_reaches_open_pr()
         prompt.contains("`git push origin HEAD:claude/priory-1-"),
         "{prompt}"
     );
+    assert!(
+        prompt.contains("`git commit --trailer 'Priory-Result: pushed'`"),
+        "{prompt}"
+    );
     assert!(!prompt.contains("result tool"), "{prompt}");
     assert!(setup.typed().is_empty(), "no local claude ran");
     let runs = setup.rows("runs");
@@ -39884,6 +39888,11 @@ fn a_cloud_step_starts_one_cloud_session_and_its_pushed_branch_reaches_open_pr()
     let result = &task["results"][0];
     assert_eq!(result["outcome"], "pushed", "{task}");
     assert_eq!(result["summary"], "Add the widget", "{task}");
+    assert_eq!(
+        result["evidence"],
+        "It draws a box.\nPriory-Result: is the trailer this commit ends with.\n\nPriory-Result: pushed",
+        "{task}"
+    );
     let worktree = setup.dir.join("home/worktrees/owner/repo/1");
     let head = git(&worktree).args(["rev-parse", "HEAD"]).output().unwrap();
     let head = String::from_utf8(head.stdout).unwrap().trim().to_owned();
@@ -39949,6 +39958,104 @@ fn a_cloud_step_that_pushes_nothing_by_its_timeout_ends_failed_with_the_session_
         "{summary}"
     );
     assert_eq!(setup.cloud_prompts().len(), 1);
+}
+
+#[test]
+fn a_cloud_push_without_the_done_trailer_keeps_the_step_until_a_push_with_it() {
+    let mut setup = cloud("cloud-wip", CLOUD);
+    setup.cloud_pushes("Start the widget\n\nWork in progress.\n");
+    fs::write(setup.dir.join("fake/cloud-wip"), "").unwrap();
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    let branch = pushed_branch(&setup.cloud_prompts()[0]);
+    let wip = setup.pushed(&branch);
+
+    // A push is seen by the minute's poll and taken 15 seconds later, as work in progress.
+    for _ in 0..180 {
+        if task_json(&setup, "1")["runs"][0]["cloud_head"] == wip.as_str() {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    let task = task_json(&setup, "1");
+    assert_eq!(task["runs"][0]["cloud_head"], wip.as_str(), "{task}");
+    assert!(
+        task["results"].as_array().is_none_or(Vec::is_empty),
+        "{task}"
+    );
+    assert_eq!(setup.rows("runs")[0][7], "-");
+
+    let done = setup.cloud_commit(0, "Add the widget", Some("Priory-Result: pushed"));
+
+    setup.within(180, "asks", |rows| rows.len() == 1);
+    let task = task_json(&setup, "1");
+    let result = &task["results"][0];
+    assert_eq!(result["outcome"], "pushed", "{task}");
+    assert_eq!(result["summary"], "Add the widget", "{task}");
+    assert_eq!(result["commit_sha"], done.as_str(), "{task}");
+}
+
+#[test]
+fn a_cloud_run_started_before_the_done_trailer_ends_on_its_first_push_after_an_upgrade() {
+    let mut setup = cloud("cloud-upgrade", CLOUD);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    setup.crash();
+    // The state as the version before the done trailer left it.
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute_batch(
+        "DROP TABLE cloud_wips; DROP TABLE IF EXISTS cloud_firsts; PRAGMA user_version = 137;",
+    )
+    .unwrap();
+    drop(db);
+    setup.start();
+
+    let pushed = setup.cloud_commit(0, "Add the widget", None);
+
+    setup.within(180, "runs", |rows| {
+        rows.first().is_some_and(|row| row[7] != "-")
+    });
+    let task = task_json(&setup, "1");
+    let result = &task["results"][0];
+    assert_eq!(result["outcome"], "pushed", "{task}");
+    assert_eq!(result["commit_sha"], pushed.as_str(), "{task}");
+}
+
+#[test]
+fn a_cloud_push_without_the_done_trailer_alone_fails_at_the_timeout_naming_its_commit() {
+    let mut setup = cloud(
+        "cloud-wip-deadline",
+        &CLOUD.replace(
+            "effect = \"reversible\"",
+            "effect = \"reversible\"\ntimeout = \"2s\"",
+        ),
+    );
+    setup.cloud_pushes("Start the widget\n");
+    fs::write(setup.dir.join("fake/cloud-wip"), "").unwrap();
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.within(180, "runs", |rows| {
+        rows.first().is_some_and(|row| row[7] != "-")
+    });
+    let wip = setup.pushed(&pushed_branch(&setup.cloud_prompts()[0]));
+    let task = task_json(&setup, "1");
+    let result = &task["results"][0];
+    assert_eq!(result["outcome"], "failed", "{task}");
+    let summary = result["summary"].as_str().unwrap();
+    assert!(
+        summary.starts_with(&format!(
+            "cloud session session_01Fake1 pushed {wip} (\"Start the widget\") to claude/priory-1-"
+        )),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("and no commit with `Priory-Result: pushed` within 2s."),
+        "{summary}"
+    );
 }
 
 #[test]
@@ -40061,35 +40168,69 @@ impl Setup {
 
     /// Commits to the branch the `nth` prompt named, as its session does, from `priory/1`.
     fn cloud_push(&self, nth: usize) {
+        self.cloud_commit(nth, "Add the widget", Some("Priory-Result: pushed"));
+    }
+
+    /// Commits `message`, with `trailer`, on top of the branch the `nth` prompt named, or of
+    /// `priory/1` while it has none, and pushes it there as the session does. Returns its SHA.
+    fn cloud_commit(&self, nth: usize, message: &str, trailer: Option<&str>) -> String {
         let prompt = &self.cloud_prompts()[nth];
         let branch = pushed_branch(prompt);
-        let work = self.dir.join(format!("session-{nth}"));
         let bare = self.dir.join("origin/owner/repo.git");
+        let mut work = self.dir.join(format!("session-{nth}"));
+        for n in 1.. {
+            if !work.exists() {
+                break;
+            }
+            work = self.dir.join(format!("session-{nth}-{n}"));
+        }
+        let from = match git(&self.dir)
+            .args(["ls-remote", "--exit-code"])
+            .arg(&bare)
+            .arg(format!("refs/heads/{branch}"))
+            .output()
+            .unwrap()
+            .status
+            .success()
+        {
+            true => branch.clone(),
+            false => "priory/1".to_owned(),
+        };
         assert!(
             git(&self.dir)
-                .args(["clone", "-q", "-b", "priory/1"])
+                .args(["clone", "-q", "-b", &from])
                 .arg(&bare)
                 .arg(&work)
                 .status()
                 .unwrap()
                 .success()
         );
-        fs::write(work.join("cloud.txt"), "cloud\n").unwrap();
+        let content = match from == branch {
+            true => format!("{message}\n"),
+            false => "cloud\n".to_owned(),
+        };
+        fs::write(work.join("cloud.txt"), content).unwrap();
+        let mut commit = vec![
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            message,
+        ];
+        if let Some(trailer) = trailer {
+            commit.extend(["--trailer", trailer]);
+        }
         for args in [
             &["add", "cloud.txt"][..],
-            &[
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "commit",
-                "-qm",
-                "Add the widget",
-            ],
+            &commit,
             &["push", "-q", "origin", &format!("HEAD:refs/heads/{branch}")],
         ] {
             assert!(git(&work).args(args).status().unwrap().success());
         }
+        let head = git(&work).args(["rev-parse", "HEAD"]).output().unwrap();
+        String::from_utf8(head.stdout).unwrap().trim().to_owned()
     }
 
     /// Waits until run `1`'s cloud session started.
@@ -41388,6 +41529,8 @@ fn a_push_that_moves_between_two_polls_is_taken_where_it_settles() {
             "--amend",
             "-m",
             "Add the whole widget",
+            "--trailer",
+            "Priory-Result: pushed",
         ][..],
         &[
             "push",
@@ -43508,6 +43651,44 @@ fn a_result_reported_while_a_poll_from_before_the_push_runs_still_takes_the_push
     let head = String::from_utf8(head.stdout).unwrap().trim().to_owned();
     assert_eq!(result["commit_sha"], head.as_str(), "{task}");
     assert!(worktree.join("cloud.txt").exists());
+}
+
+#[test]
+fn a_result_reported_while_a_work_in_progress_push_is_taken_ends_on_the_later_push() {
+    let mut setup = gateway_cloud("gateway-wip-race");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    let token = setup.cloud_tokens().remove(0);
+    let gateway = Gateway::start(&setup);
+    gateway.until_granted(&token);
+    // The poll that takes the first push checks the worktree before it moves it.
+    setup.hold("git-hang-status");
+    setup.cloud_commit(0, "Start the widget", None);
+    // A minute's poll sees it, and the next one, 15 seconds later, takes it.
+    let held = setup.dir.join("fake/git-status-held");
+    let deadline = Instant::now() + Duration::from_secs(180);
+    while !held.exists() {
+        assert!(Instant::now() < deadline, "no poll took the first push");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let last = setup.cloud_commit(0, "Add the widget", None);
+
+    let (_, reported) = gateway.call(
+        &token,
+        "result",
+        json!({ "outcome": "pushed", "summary": "Add the widget" }),
+    );
+    setup.release("git-hang-status");
+
+    assert_eq!(reported["isError"], false, "{reported}");
+    setup.within(180, "runs", |rows| {
+        rows.first().is_some_and(|row| row[7] != "-")
+    });
+    let task = task_json(&setup, "1");
+    let result = &task["results"][0];
+    assert_eq!(result["outcome"], "pushed", "{task}");
+    assert_eq!(result["commit_sha"], last.as_str(), "{task}");
 }
 
 #[test]
