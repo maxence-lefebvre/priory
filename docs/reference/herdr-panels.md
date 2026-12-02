@@ -310,12 +310,26 @@ its visual rules; this section says how it works.
 - **Views.** All sections, and Picks, which keeps only the rows with a pick to agree. From 1024 px
   the views and the sections sit in a 200 px list on the left; below, they are chips under the
   toolbar. A section in that list scrolls to it.
-- **Picking.** An open pick is a segmented control of its options, with a `check` on the
-  recommended one and "Recommends Take" beside it. A press waits out a 4 s Undo, since the pick wakes the
+- **Picking.** An open pick is a segmented control of its options beside the row's text, with
+  the recommended option underlined and "recommended" in its label. A press waits out a 4 s Undo, since the pick wakes the
   report's agent, then runs `priory report pick PICK OPTION --expected REVISION` with the report's
-  revision the person read. While one pick is in flight, the panel starts no other. When the report
-  stops offering the pick during the Undo, because another task wrote a report or someone picked
-  first, the panel cancels the pick and says so.
+  revision the person read. Each row's pick has its own Undo, so a person picks several rows in a
+  row without waiting, and a pick never cancels or blocks another row's. The row being picked
+  shows `Picking Take` with Undo, then `Sending Take…`. The daemon wakes the agent once for picks
+  made in a row ([reports](../daemon/reports.md#pick-an-option)). When the report stops offering a
+  pick during its Undo, because another task wrote a report or someone picked first, the panel
+  cancels that pick and says so.
+- **Section chips.** A section with a pick has chips under its title: All, Open and Picked, each
+  with its count, then one Recommends chip per option its picks recommend, and None for picks with
+  no recommendation. A state chip keeps the section's rows in that state. Recommends chips keep the
+  rows that recommend any pressed option, and count the rows the state chip keeps. A pressed chip
+  the section no longer shows, such as after a new report, keeps no rows out.
+- **Pick all recommended.** A section's Pick all recommended, or `A` on one of its rows, picks the
+  recommended option on every open row the section shows that has one, after one 4 s Undo for the
+  whole batch. Rows without a recommendation stay open, and rows the chips or a search hide are
+  left out. A strip under the chips says `Picking the recommended option on 9 rows in Sentry` with
+  "Undo all 9", and each row in it says "With the batch". The panel then sends each pick as a
+  single pick does, and the daemon wakes the agent once. A refused row says why under itself.
 - **Refused picks.** When `report pick` fails, the panel reads the report again and says why on the
   row: someone already picked, the report changed to another revision, the report no longer holds
   the pick, or the CLI's error. When the row has left the view, the reason shows in a strip under
@@ -326,15 +340,17 @@ its visual rules; this section says how it works.
   reopens the segmented control with the choice solid, and Keep folds it again. Another option goes
   through the same Undo and `priory report pick`, which records the change until the workflow
   applies the choice.
-- **Threads.** A row's threads sit under it. An open thread shows each comment's author, time and
+- **Threads.** A row's threads sit under it; a pick row shows them only while it is selected, and
+  until then a button with their count, such as "2 comments", selects it, on any report. An open thread shows each comment's author, time and
   text, with Reply and Resolve; a resolved one folds to one line with Reopen. The selected row, when
-  it has an id, ends with a comment field; a pick card offers Comment to select it. Comment runs
+  it has an id, ends with a comment field; a pick card's Comment button selects it. Comment runs
   `priory report comment ROW --expected REVISION TEXT` with the report's revision the person read,
   and Reply runs `priory report reply`. Priory gives a row id's new thread to the newest report that
   holds the row, so an older report offers Reply, Resolve and Reopen but no new thread. A refused comment says why under the row and keeps the text
   in the field. Rows that share an id share their threads.
 - **Keys.** `J` and `K` move between rows, `N` goes to the next pick, `1` to `9` press an option of
-  the selected pick, and `Esc` undoes a pick still waiting out its Undo.
+  the selected pick, `A` picks all recommended in the selected row's section, and `Esc` undoes the
+  selected row's pick, or its whole batch, while it waits out its Undo.
 - **Agent text.** Every row's meta, owner and the greeting draw as plain text. Its text draws with
   its [links](#links). A press on linked text stays there, so a link opens without selecting the
   row; the rest of the row still selects it.
