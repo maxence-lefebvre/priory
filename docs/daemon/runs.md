@@ -267,7 +267,9 @@ in that band, then with the other tasks by age. Unlike aging, the raise changes 
 in `preempt` lets the woken task stop a run.
 
 The task returns to its own band and its place in it when it next sleeps or ends. A `priory move`
-while it is raised ends the raise: the task stays where the person put it. The daemon records each
+while it is raised ends the raise: the task stays where the person put it. A `priory move` of
+another task in its own band renumbers its saved place with the rest, so it returns behind a task
+the person moved above it. The daemon records each
 workflow's `wake_band` in the state file when it loads the factory, as it records the bands.
 
 ### Turns between lanes

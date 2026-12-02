@@ -5830,6 +5830,25 @@ fn moved(
                 .collect()
         })
         .map_err(error)?;
+    // A task a wake raised out of this band returns to its saved place when it next sleeps: keep
+    // that place in the order, so the renumbering moves it with the rest.
+    let woken: Vec<(i64, i64)> = tx
+        .prepare(
+            "SELECT woken.task, woken.position FROM woken JOIN tasks ON tasks.id = woken.task
+             WHERE coalesce(woken.band, '') = ?1 AND woken.position IS NOT NULL AND woken.task != ?2
+             AND tasks.state NOT IN ('done', 'failed', 'dropped')
+             ORDER BY woken.position, woken.task",
+        )
+        .and_then(|mut statement| {
+            statement
+                .query_map(params![target, task], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect()
+        })
+        .map_err(error)?;
+    for (id, position) in &woken {
+        let at = usize::try_from(position - 1).unwrap_or(0).min(order.len());
+        order.insert(at, *id);
+    }
     let at = match place {
         Place::Top => 0,
         Place::Before(other) | Place::After(other) => {
@@ -5847,11 +5866,13 @@ fn moved(
     )
     .map_err(error)?;
     for (position, id) in order.iter().enumerate() {
-        tx.execute(
-            "UPDATE tasks SET position = ?2 WHERE id = ?1",
-            params![id, position as i64 + 1],
-        )
-        .map_err(error)?;
+        let table = if woken.iter().any(|(raised, _)| raised == id) {
+            "UPDATE woken SET position = ?2 WHERE task = ?1"
+        } else {
+            "UPDATE tasks SET position = ?2 WHERE id = ?1"
+        };
+        tx.execute(table, params![id, position as i64 + 1])
+            .map_err(error)?;
     }
     Ok(())
 }

@@ -242,3 +242,21 @@ fn a_person_who_moves_a_woken_task_keeps_it_where_they_put_it() {
     assert_eq!(setup.band(1), "today");
     assert_eq!(setup.band(2), "now");
 }
+
+#[test]
+fn a_move_keeps_a_woken_tasks_saved_place_behind_it() {
+    let setup = Setup::new("saved", &[("review", "later"), ("plain", "later")]);
+    // The person orders both tasks in `later`: task 1 at 1, task 2 at 2.
+    setup.ok(&["move", "1", "--top"]);
+    setup.asleep(1);
+    setup.ok(&["say", "1", "The review asks for a change."]);
+    assert_eq!(setup.band(1), "now");
+
+    setup.ok(&["move", "2", "--top"]);
+    setup.asleep(1);
+    // An answer at a human step returns the task to the queue for its next model step, with no
+    // wake to raise it.
+    setup.sql("UPDATE tasks SET state = 'ready' WHERE id = ?1", 1);
+
+    assert_eq!(setup.waiting(), [(2, "later".into()), (1, "later".into())]);
+}
