@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 137;
+pub(crate) const VERSION: i64 = 139;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2448,6 +2448,35 @@ CREATE TABLE IF NOT EXISTS pick_windows (
 PRAGMA user_version = 137;
 ";
 
+// The subject of the commit a cloud run's session pushed without saying it is done, which its
+// `cloud_heads` head moved to. A table of its own for the same reason as `cloud_heads`.
+// `cloud_firsts` holds the cloud runs live at this upgrade, whose prompt has no done trailer.
+const SCHEMA_138: &str = "
+CREATE TABLE IF NOT EXISTS cloud_wips (
+  run     INTEGER PRIMARY KEY,
+  subject TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cloud_firsts (
+  run INTEGER PRIMARY KEY
+);
+INSERT OR IGNORE INTO cloud_firsts (run)
+  SELECT id FROM runs WHERE ended IS NULL AND harness = 'claude-cloud';
+PRAGMA user_version = 138;
+";
+
+// The prompts `priory attach` woke a task with, and when a client that can type last watched a run
+// it woke. Tables of their own for the same reason as `cloud_heads`.
+const SCHEMA_139: &str = "
+CREATE TABLE IF NOT EXISTS attach_prompts (
+  outbox INTEGER PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS run_watches (
+  run     INTEGER PRIMARY KEY,
+  watched TEXT NOT NULL
+);
+PRAGMA user_version = 139;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2467,6 +2496,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_114, SCHEMA_115, SCHEMA_116, SCHEMA_117, SCHEMA_118, SCHEMA_119, SCHEMA_120, SCHEMA_121,
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
+    SCHEMA_138, SCHEMA_139,
 ];
 
 /// What a migration does to the releases before it.
@@ -2503,6 +2533,10 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Rebuild,
     Kind::Additive,
     // 137 fills `report_writes` from `reports` once: a release before it would not keep it current.
+    Kind::Rebuild,
+    // 138 fills `cloud_firsts` from `runs` once, so a cloud run a release before it starts is missing.
+    Kind::Rebuild,
+    // 139 keys `attach_prompts` by outbox id, which a release before it merges and deletes alone.
     Kind::Rebuild,
 ];
 
@@ -4020,6 +4054,16 @@ pub fn live_run(db: &Connection, target: &Attach) -> Result<Attached, String> {
             .ok_or_else(|| format!("task {task} is {state}, with no live run"))
         }
     }
+}
+
+/// Whether `task` is asleep and not retired, so `priory attach` can wake it.
+pub fn wakeable(db: &Connection, task: i64) -> Result<bool, String> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND state = 'asleep' AND retired IS NULL)",
+        [task],
+        |row| row.get(0),
+    )
+    .map_err(|error| error.to_string())
 }
 
 /// Why the live run `run` shows no pane to the tmux server this process reaches.

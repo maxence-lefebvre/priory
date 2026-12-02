@@ -2028,6 +2028,9 @@ fn tend(
             runtime::kill(&tmux);
         }
     }
+    for tmux in tools::unwatched(db, &watched)? {
+        runtime::kill(&tmux);
+    }
     for session in crate::preempt::idle(db)? {
         if let Some(tmux) = tools::preempt_idle(db, trace, &session, &watched)? {
             runtime::kill(&tmux);
