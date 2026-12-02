@@ -136,14 +136,16 @@ either. It answers each one that the daemon stopped before applying it. The comm
 the next daemon, and a hook spools it.
 
 Each client sends its line as `{"call": ID, "line": LINE}`, with a new UUID for each call. The
-daemon notes the id before it applies the line, and stores the reply for an hour. A client whose
+daemon notes the id before it applies the line, and stores the reply. A client whose
 reply was lost, by a reset or a stop, sends the line again with the same id within its 30 seconds,
 and gets the stored reply instead of a second apply. When the daemon stopped between the two, it
 answers that it may have applied the call. A daemon of 1.3.8 or before refuses the envelope as an
 unreadable line, and the client then sends the plain line once, unless an earlier send was lost.
 
 `signals.spool` holds the signals sent while no daemon listened or no reply came, each with its
-call id. The next daemon applies them first, and each once.
+call id. The next daemon applies them first, and each once. A hook can spool a signal that the
+running daemon applies later, so the daemon keeps each id until its second start after the call:
+by then every start has replayed the spools that could hold it.
 
 `daemon.lock` allows one daemon per home. A second daemon waits up to 5 seconds for the lock, then
 refuses to start.

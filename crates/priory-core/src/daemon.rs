@@ -361,6 +361,7 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
         kill.inspect(|tmux| runtime::kill(tmux));
         Ok(())
     })?;
+    calls::replayed(&db)?;
     // A reboot or a killed tmux server takes the agents with it; that is the host's doing, not theirs.
     for run in state::live(&db)? {
         if run.harness.as_deref() == Some(crate::cloud::HARNESS)
@@ -1282,12 +1283,18 @@ impl Lines<'_> {
     /// Applies the answers, dismisses and desk actions that arrived, in order.
     fn people(&mut self, db: &mut Connection, trace: &Trace) -> Result<(), Error> {
         while let Ok(line) = self.socket.try_recv() {
-            let Some(person) = Person::of(&line.text) else {
+            let (call, text) = calls::parts(&line.text);
+            let Some(person) = Person::of(&text) else {
                 self.waiting.push_back(line);
                 continue;
             };
-            let (reply, kill) = person.apply(db, trace)?;
-            let reply = serde_json::to_string(&reply).expect("a result serializes");
+            let (reply, kill) = once(db, call.as_deref(), |db| {
+                let (reply, kill) = person.apply(db, trace)?;
+                Ok((
+                    serde_json::to_string(&reply).expect("a result serializes"),
+                    kill,
+                ))
+            })?;
             let _ = line.applied.send(reply);
             kill.inspect(|tmux| runtime::kill(tmux));
         }
@@ -1553,16 +1560,28 @@ fn take(
     counter: Option<&embed::Counter>,
     kit: crate::kit::Current<'_>,
 ) -> Result<(String, Option<String>), Error> {
-    let Ok(envelope) = serde_json::from_str::<calls::Envelope>(line) else {
-        return take_line(db, line, trace, counter, kit);
+    let (call, line) = calls::parts(line);
+    once(db, call.as_deref(), |db| {
+        take_line(db, &line, trace, counter, kit)
+    })
+}
+
+/// Runs `apply` once for the call id `call`: a call taken before gets the reply it had, and no kill.
+fn once(
+    db: &mut Connection,
+    call: Option<&str>,
+    apply: impl FnOnce(&mut Connection) -> Result<(String, Option<String>), Error>,
+) -> Result<(String, Option<String>), Error> {
+    let Some(call) = call else {
+        return apply(db);
     };
-    if let Some(reply) = calls::stored(db, &envelope.call)? {
+    if let Some(reply) = calls::stored(db, call)? {
         let unanswered = || serde_json::to_string(&Err::<String, _>(calls::UNANSWERED));
         return Ok((reply.map_or_else(unanswered, Ok)?, None));
     }
-    calls::take(db, &envelope.call)?;
-    let (reply, kill) = take_line(db, &envelope.line, trace, counter, kit)?;
-    calls::answered(db, &envelope.call, &reply)?;
+    calls::take(db, call)?;
+    let (reply, kill) = apply(db)?;
+    calls::answered(db, call, &reply)?;
     Ok((reply, kill))
 }
 
@@ -4180,6 +4199,59 @@ mod tests {
         assert_eq!(passes, 3);
         let waiting: Vec<_> = lines.waiting.iter().map(|line| &line.text).collect();
         assert_eq!(waiting, [r#"{"version":true}"#, r#"{"read":9}"#]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_persons_write_with_a_call_id_applies_between_two_steps_once() {
+        let dir = std::env::temp_dir().join(format!("priory-enveloped-{}", std::process::id()));
+        fs::create_dir_all(dir.join("workflows")).unwrap();
+        fs::write(dir.join("factory.toml"), "name = \"t\"\n").unwrap();
+        fs::write(dir.join("workflows/w.toml"), workflow(&["a"])).unwrap();
+        let factory = priory_factory::rules::validated(&dir).unwrap();
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        let mut db = state::memory();
+        db.execute_batch(
+            "INSERT INTO asks (id, kind, name, question, options)
+             VALUES (1, 'outside', 'o', 'q', '[\"yes\"]')",
+        )
+        .unwrap();
+        let (sender, socket) = std::sync::mpsc::channel();
+        let (applied, reply) = std::sync::mpsc::channel();
+        let send = |call: &str, line: &str| {
+            let text = serde_json::json!({ "call": call, "line": line }).to_string();
+            let applied = applied.clone();
+            sender.send(Line { text, applied }).unwrap();
+        };
+        let mut lines = Lines {
+            socket: &socket,
+            waiting: VecDeque::new(),
+        };
+        let answer = r#"{"ask":1,"text":"yes","revision":1,"by":"serve"}"#;
+        send("c1", r#"{"act":"cancel","task":7}"#);
+        send("a1", answer);
+        send("a1", answer);
+
+        lines.people(&mut db, &trace).unwrap();
+
+        assert!(lines.waiting.is_empty(), "a person's write waited");
+        let cancelled = reply.try_recv().unwrap();
+        assert!(
+            cancelled.contains("Err") && cancelled.contains('7'),
+            "{cancelled}"
+        );
+        assert_eq!(reply.try_recv().unwrap(), r#"{"Ok":"ask o answered"}"#);
+        assert_eq!(reply.try_recv().unwrap(), r#"{"Ok":"ask o answered"}"#);
+        let answers: i64 = db
+            .query_row("SELECT count(*) FROM replies", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(answers, 2);
         let _ = fs::remove_dir_all(&dir);
     }
 

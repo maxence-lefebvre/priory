@@ -114,8 +114,9 @@ A tool call must also outlive the gap:
   2 seconds after it started.
 - When the connection resets after the line was sent, the line may or may not have been applied.
   Each line carries a call id, a UUID, so ids from different clients never collide. The daemon stores the reply in the transaction that applies the line,
-  and keeps it for an hour. The server sends the line again with the same id within that hour, and
-  gets the stored reply instead of a second apply.
+  and keeps it until its second start after the call, when no spool can still hold the line. The
+  server sends the line again with the same id within its 30 seconds, and gets the stored reply
+  instead of a second apply.
 
 ### The daemon hands over without ending runs
 
