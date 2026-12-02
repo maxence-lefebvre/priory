@@ -37,8 +37,12 @@ async function boot(view, daemon, cached) {
   await put("config", { origin: "http://127.0.0.1:7340", token: "t" });
   if (cached) await put(`last:${PR}`, cached);
   const calls = [];
+  // The page's own events, such as pagehide, on a target each boot makes afresh.
+  const page = new EventTarget();
   Object.assign(globalThis, {
     window: globalThis,
+    addEventListener: page.addEventListener.bind(page),
+    dispatchEvent: page.dispatchEvent.bind(page),
     Node,
     DOMParser,
     BroadcastChannel: Channel,
@@ -183,5 +187,51 @@ test("an answer pressed twice sends on the pressed option, and the other options
   assert.equal(body.option, "Merge");
   assert.equal(body.revision, 3);
   stored({ status: 200, json: async () => ({}) });
+  t.mock.timers.reset();
+});
+
+const ASK = { id: "a1", task: 7, step: "implement", state: "open", revision: 3, since: "2026-11-26T08:00:00Z", question: "Ship it?", options: ["Merge", "Wait"], recommendation: "Merge" };
+const asking = (url, init) => (url.includes("/api/tasks/7") ? reply(200, { ...TASK, asks: [ASK] }) : ok([HOLDER])(url, init));
+
+test("the strip forgets an answer sending after 20 seconds when the panel never says it ended", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  await boot("strip", asking);
+  await settle(() => /1 ask waits on you/.test(text()), "the waiting pill");
+  const panel = new Channel("priory-events");
+  panel.postMessage({ sending: { pr: PR, text: "Merge" } });
+  await settle(() => /Sending "Merge"/.test(text()), "the sending answer");
+  assert.doesNotMatch(text(), /ask waits on you/);
+  t.mock.timers.tick(19999);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(text(), /Sending "Merge"/);
+  t.mock.timers.tick(1);
+  await settle(() => /1 ask waits on you/.test(text()), "the waiting pill again");
+  assert.doesNotMatch(text(), /Sending/);
+  panel.close();
+  t.mock.timers.reset();
+});
+
+test("a panel closed while an answer sends tells the strip the answer stopped sending", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const heard = [];
+  const strip = new Channel("priory-events");
+  strip.addEventListener("message", (event) => "sending" in event.data && heard.push(event.data.sending));
+  let stored;
+  await boot("panel", (url, init) => (init.method === "POST" ? new Promise((resolve) => (stored = resolve)) : asking(url, init)));
+  await settle(() => /task 7/.test(text()), "the task");
+  [...document.body.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent.startsWith("Ask")).click();
+  await settle(() => /Ship it\?/.test(text()), "the ask");
+  const merge = () => [...document.body.querySelectorAll(".opt")].find((button) => button.textContent.startsWith("Merge"));
+  merge().click();
+  await settle(() => /Press again to send/.test(text()), "the armed option");
+  t.mock.timers.tick(300);
+  merge().click();
+  await settle(() => stored && heard.length === 1, "the answer sending");
+  assert.deepEqual(heard, [{ pr: PR, text: "Merge" }]);
+  dispatchEvent(new Event("pagehide"));
+  await settle(() => heard.length === 2, "the end of sending");
+  assert.equal(heard[1], null);
+  stored({ status: 200, json: async () => ({}) });
+  strip.close();
   t.mock.timers.reset();
 });

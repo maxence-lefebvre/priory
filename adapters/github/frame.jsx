@@ -188,6 +188,16 @@ function pick(ask, answer) {
 
 // The strip, a frame of its own, shows the answer sending too.
 const sharing = (text) => S.pr && channel.postMessage({ sending: text === null ? null : { pr: S.pr.resource, text } });
+globalThis.addEventListener?.("pagehide", () => S.draft?.phase === "posting" && sharing(null));
+// A panel closed mid-send may not say it ended, so the strip also forgets it after the call's timeout.
+const SENDING_MS = 20000;
+let sendingTimer = 0;
+function heardSending(sending) {
+  clearTimeout(sendingTimer);
+  S.sending = sending?.pr === S.pr.resource ? sending.text : null;
+  if (S.sending) sendingTimer = setTimeout(() => heardSending(null), SENDING_MS);
+  render();
+}
 
 async function post() {
   clearTimeout(armTimer);
@@ -624,7 +634,7 @@ async function boot() {
     if (message.signedIn) get("config").then((config) => { S.config = config ?? null; read(); });
     else if (message.signedOut) signedOut(false);
     else if (message.unreachable) { S.unreachable = true; render(); }
-    else if ("sending" in message) { S.sending = message.sending?.pr === S.pr.resource ? message.sending.text : null; render(); }
+    else if ("sending" in message) heardSending(message.sending);
     else read(true);
   });
   if (VIEW === "panel") {
