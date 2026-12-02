@@ -85,8 +85,8 @@ the factory: when the person's own sessions use 10 points, the factory gets 10 f
 - **Already past the ceiling.** When the first reading is at or above the ceiling, no new run
   starts. The desk says so. It is not an error.
 - **After the deadline.** Pacing ends and the plain ceiling holds until the next deadline's line
-  starts. A one-off target set by a command (slice 7) ends at its deadline, and the factory goes back
-  to the ceiling of its files, or no usage cap.
+  starts. A one-off target set by a command (slice 7) ends at its deadline, or earlier when the same
+  command clears it, and the factory goes back to the ceiling of its files, or no usage cap.
 - **A reset before the deadline.** The window's `resets_at` can fall before the deadline. At that
   moment the reading is unknown. The daemon starts no run on the old reading and waits for a new
   one (see [Stale or missing](#stale-or-missing)). The ceiling then applies to the new window: 40%
@@ -109,8 +109,8 @@ factory start work at once instead of waiting for the line to rise. It defaults 
 `pace = "none"` the line is not drawn, and the factory may reach the ceiling as soon as it can.
 
 At 12% now, a ceiling of 40% and a deadline 16 hours away, the line rises by 1.75 points an hour. A
-reading of 20% after two hours is above the line's 15.5% plus a burst of 5%, so new runs wait for
-the line to catch up.
+reading of 21% after two hours is above the line's 15.5% plus a burst of 5%, 20.5%, so new runs wait
+for the line to catch up.
 
 ### Past the cap
 
@@ -190,15 +190,18 @@ reading can pass the ceiling by:
 | The person's interactive sessions | No bound. The cap only sees them in the next reading |
 
 **Spacing.** After a runner starts a run under a usage cap, it starts no other run under that cap
-until it has a reading taken after that start. This needs no shared state and bounds the
-simultaneous starts to one per runner.
+until it has a reading taken after that start. This needs no shared state. It bounds the
+admissions between two readings to one per runner of each factory. It does not bound what those
+runs use: a run started at 39% keeps running after a later reading of 39.5% admits the next one,
+and both may use much more. Factories on one machine do not coordinate, so each admits its own.
 
 **Shared reservations** would give a tighter bound: each start publishes the points it expects to
 use, and others count them before the reading moves. The runners of one factory share a log, so
 they could publish reservations as they publish claims ([runners.md](../daemon/runners.md)).
 Factories on one account share no log, so reservations across them would need a new shared service.
 The points a run uses are also unknown before it runs. Recommendation: no reservations. Spacing
-bounds the overshoot to one run per runner, which a lower ceiling absorbs.
+bounds the admissions, not the overshoot: the overshoot is what every running run still uses,
+which no ceiling can promise to absorb. A lower ceiling leaves more room for it.
 
 ### Splitting the headroom
 
@@ -275,9 +278,10 @@ no Claude Code agent. The `prices.toml` rule of `[caps]` applies only to its dol
 
 ## Later slices
 
-Each slice ships alone and is useful alone. Rolling one back is a revert of its pull request, and
-removing the cap's keys from `factory.toml` turns it off, since no slice writes state another slice
-needs.
+Each slice ships alone and is useful alone. Rolling one back is a revert of its pull request.
+Removing the cap's keys from `factory.toml` turns off slices 1 to 6, which hold no state outside the
+files. Slice 7 records a target on the log, which outlives the keys until its deadline, so it is
+turned off by clearing the target with slice 7's command, or by a revert of slice 7.
 
 1. **A fixed ceiling from the snapshot.** Read `~/.cache/over9k/usage/claude.json`, accept
    `[caps.usage.<window>] ceiling` and `max_age`, make new runs wait past the ceiling or on a stale
@@ -296,5 +300,6 @@ needs.
    runner starts one run per reading.
 6. **Codex.** Read `rate_limits` from Codex session files and accept `codex.primary`. Tests: a
    Codex session file fixture.
-7. **A one-off target.** A command that records a ceiling and a deadline on the log, and its desk
-   line. Tests: CLI tests for setting, replacing and expiry.
+7. **A one-off target.** A command that records a ceiling and a deadline on the log, its desk
+   line. The same command clears a target: it records the target's end on the log. Tests: CLI tests for setting,
+   replacing, clearing and expiry, and a cleared target that no runner reads after its next tick.

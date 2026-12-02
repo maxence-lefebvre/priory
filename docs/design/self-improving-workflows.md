@@ -243,8 +243,8 @@ not a model:
 
 | Action | What it runs | Bound to |
 | ------ | ------------ | -------- |
-| `capture-pattern` | `priory patterns capture` into `benchmarks/patterns/<id>/` on the task's branch | the pattern id that the `evidence` step chose, stored on the task |
-| `bench-pattern` | `priory bench` on the pattern's corpus, `--base` the merge base, `--head` the pull request's head, `--post` | the task's pull request and its head commit, and the budget in the workflow file |
+| `capture-pattern` | `priory patterns capture` into the daemon's state folder, outside every branch, and stores the corpus's digest on the task | the pattern id that the `evidence` step chose, stored on the task |
+| `bench-pattern` | `priory bench` on the pattern's corpus, `--base` the target branch's tip, `--head` the pull request's head once it contains that tip, `--post` | the task's pull request, its head commit, the base commit, the corpus digest, and the budget in the workflow file |
 | `close-pattern`, inside `improver-watch` | `priory patterns close` | the pattern the merged edit targeted, after the revert window |
 
 `priory check` accepts these actions only in a workflow that `[improver]` in `factory.toml` names.
@@ -258,6 +258,7 @@ which improver task closed which pattern.
 workflow = "improve"
 repo = "owner/factory"        # the only repository merge-pr may merge in
 merges_per_day = 2
+comparisons_per_day = 2
 revert_window = "7d"
 min_cases = 6
 budget = 20                   # dollars per comparison
@@ -341,8 +342,9 @@ names:
 - every `autonomous`, `approves` and `guard` key, in any workflow;
 - every human step that approves an irreversible step: the edit may add one, never remove or
   reroute around one;
-- `scorers/` and `benchmarks/`, including the corpus `capture-pattern` wrote, which the improver is
-  judged by;
+- `scorers/` and `benchmarks/`, which the improver is judged by. The corpus `capture-pattern`
+  wrote is in no branch: both sides of the comparison read it from the state folder, by its
+  digest, so the candidate's diff never carries it;
 - `prices.toml` and `runners/`.
 
 The scorer compares the head's parsed factory with the base's, not the text, so a reformatted file
@@ -368,10 +370,14 @@ The verdict is bound to the exact commit merged.
   the merge.
 - **Secondary scorers.** None may lose more cases than it wins. They get no test, so this is a
   floor, not a verdict.
-- **Binding.** `bench-pattern` sets the status `priory/improver` on the head commit with the table's
-  digest. `merge-pr` merges only when that status is `success` on the pull request's current head,
-  and passes the head to `gh pr merge --match-head-commit`, so a push after the comparison makes the
-  merge fail.
+- **Binding.** The comparison covers the tree that merges. `bench-pattern` runs only when the
+  head contains the target branch's tip, so the squash merge's tree is the head's tree. It sets the
+  status `priory/improver` on the head commit with the table's digest, the base commit and the
+  corpus digest. `merge-pr` merges only when that status is `success` on the pull request's current
+  head and the target branch's tip is still that base commit. It passes the head to
+  `gh pr merge --match-head-commit`, so a push after the comparison makes the merge fail. A move of
+  the target branch voids the verdict: the task brings the branch up to date and compares again,
+  within its budget.
 
 ### The merge
 
@@ -379,8 +385,8 @@ The verdict is bound to the exact commit merged.
 
 1. It reads the task's pull request, which must be on `[improver] repo`, opened by this task, and
    labeled `improver`.
-2. It checks `priory/improver` is `success` on the head, and that the base's required checks
-   passed.
+2. It checks `priory/improver` is `success` on the head, that the target branch's tip is the
+   status's base commit, and that the base's required checks passed.
 3. It checks the daily cap.
 4. It squash-merges with `--match-head-commit`, and appends a `factory.pr.merged` trace record with
    the task, the pattern, the edit's kind, the head, the merge commit and the table's digest.
@@ -400,14 +406,20 @@ and merges a revert pull request when:
   over its tasks since the merge is higher than over the 30 days before, by more than the
   [sign test](scorers-and-benchmarks.md#how-outcomes-are-compared) can call with its trials.
 
-A revert merges through `merge-pr` too, with no bench: it restores a commit that passed before. It
-does not count against the cap. With neither by the end of the window, it closes the pattern as
-`close-pattern` does.
+`improver-watch` merges a revert itself, never through `merge-pr`, so a revert needs no bench
+status. It reads the `factory.pr.merged` record of this task, opens a pull request whose only
+commit is `git revert` of that merge commit, and merges it only when its diff is the exact inverse
+of the recorded merge and the base's required checks passed. A conflict leaves the pull request
+open for a person. A revert does not count against the cap. When other changes merged after this
+one, the reverted factory is not a configuration any comparison tested: the revert undoes this edit
+only. With neither by the end of the window, it closes the pattern as `close-pattern` does.
 
 ### Rate limit
 
-`merges_per_day`, 2 by default, caps the improver's merges per factory per UTC day. At most one
-improver task is open per step: the `evidence` step skips a step with an open improver pull request.
+`merges_per_day`, 2 by default, caps the improver's merges per factory per UTC day.
+`comparisons_per_day`, 2 by default, caps its comparisons, which spend whether or not they merge.
+At most one improver task is active per step: the `evidence` step skips a step that an improver task targets
+until that task ends, which is after its watch window, not when its pull request merges.
 
 ### Audit trail
 
@@ -430,6 +442,8 @@ step's past improver endings in `evidence.json`, so the next proposal sees that,
 prompt edits on `implement` were reverted and a gate held.
 
 ## Graph engineering slices
+
+These slices are a separate proposal. No improver slice depends on them, and each ships on its own.
 
 1. **Edge rates on `priory draw`.** `priory draw --since 30d` labels each edge with how many tasks
    took it and the share of them later labeled wrong, from `factory.step.ended` and
@@ -460,8 +474,9 @@ prompt edits on `implement` were reverted and a gate held.
   is on, and a split keeps the old step's id on its first half.
 - **The improver's cost.** The `evidence` and `capture` steps cost no model. The `propose` step is
   one run, with a spend cap in `[caps]`. A comparison costs at most `[improver] budget`, and runs only
-  when the gates passed. At 2 merges a day and a $20 budget, it spends at most $40 a day on
-  comparisons, plus the proposals that ended `none` or failed a gate.
+  when the gates passed. A comparison that fails spends without merging, so `merges_per_day` does
+  not bound it. `[improver] comparisons_per_day`, 2 by default, does: at a $20 budget, at most $40
+  a day on comparisons, plus the proposals that ended `none` or failed a gate.
 
 ## Open questions
 
@@ -507,7 +522,6 @@ Smallest first. Each is useful alone.
    `autonomous`. Tests: a refused merge for each failed check, a push after the comparison, the cap.
    Rollback: set `merges_per_day = 0`, or replace `autonomous` with a human step.
 7. **Revert and measure.** Code: the watch window, the revert, `close-pattern`,
-   `factory.improver.judged`. Tests: a reopened pattern reverts, a worse rate reverts, a clean
-   window closes. Rollback: revert; open pull requests stay for a person.
-8. **`decides = "workflow"`.** Code. Tests: the child's end as the outcome, a refused cycle.
-   Rollback: revert; `priory check` then refuses the key.
+   `factory.improver.judged`. Tests: a reopened pattern reverts, a worse rate reverts, a revert
+   whose diff is not the exact inverse is refused, a clean window closes. Rollback: revert; open
+   pull requests stay for a person.
