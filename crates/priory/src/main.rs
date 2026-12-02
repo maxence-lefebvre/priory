@@ -506,7 +506,8 @@ fn metrics(factory: &factory::Factory, service: &str, once: bool) -> Result<(), 
 }
 
 /// Attaches this terminal to the tmux session of a task's live run, or of one run, or prints the
-/// command that would. tmux keeps owning the session.
+/// command that would. tmux keeps owning the session. It first wakes an asleep task, unless
+/// `--read-only`.
 fn attach(args: Vec<String>) -> ExitCode {
     let (mut target, mut print, mut read_only) = (None, false, false);
     let mut args = args.into_iter();
@@ -529,7 +530,17 @@ fn attach(args: Vec<String>) -> ExitCode {
         return usage();
     };
     let (run, command) = match state::open()
-        .and_then(|db| state::live_run(&db, &target))
+        .and_then(|db| match (state::live_run(&db, &target), &target) {
+            (Err(error), state::Attach::Task(task)) if state::attach_wakes(&db, *task)? => {
+                match read_only {
+                    true => Err(format!(
+                        "{error}: `priory attach {task}` without --read-only wakes it"
+                    )),
+                    false => wake(*task),
+                }
+            }
+            (found, _) => found,
+        })
         .and_then(|run| {
             runtime::attach(&run.tmux, &run.session, read_only)
                 .map(|command| (run.id, command))
@@ -568,6 +579,46 @@ fn attach(args: Vec<String>) -> ExitCode {
     use std::os::unix::process::CommandExt;
     let error = Command::new(&command[0]).args(&command[1..]).exec();
     exit("attach", Err(format!("{}: {error}", command[0])))
+}
+
+/// How long `priory attach` waits for the run of the task it woke to show its pane.
+const WAKE_WAIT: Duration = Duration::from_secs(60);
+
+/// Asks the daemon to wake the asleep `task`, then waits for its new run's pane.
+fn wake(task: i64) -> Result<state::Attached, String> {
+    let line = serde_json::to_string(&tools::Act {
+        act: "wake".to_owned(),
+        task,
+        step: None,
+        hold: None,
+        text: None,
+        pull_request: None,
+        expected: None,
+        now: false,
+    })
+    .expect("an action serializes");
+    runtime::call_through_restart(&runtime::home(), &line, runtime::REPLY).and_then(|reply| {
+        serde_json::from_str::<Result<String, String>>(&reply)
+            .map_err(|error| format!("unreadable reply {reply:?}: {error}"))?
+    })?;
+    eprintln!("priory attach: task {task} wakes; waiting for its run");
+    let deadline = Instant::now() + WAKE_WAIT;
+    let db = state::open()?;
+    loop {
+        if let Ok(run) = state::live_run(&db, &state::Attach::Task(task))
+            && runtime::attach(&run.tmux, &run.session, false).is_some()
+        {
+            return Ok(run);
+        }
+        if Instant::now() >= deadline {
+            return Err(format!(
+                "task {task} woke, but no run of it started within {} seconds; \
+                 `priory tasks` shows why it waits",
+                WAKE_WAIT.as_secs()
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }
 
 /// Prints the screen of a task's live run, or of one run, after up to `--history` rows of its

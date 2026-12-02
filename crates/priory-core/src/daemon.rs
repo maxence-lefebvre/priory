@@ -1643,7 +1643,7 @@ fn take(
         }
         Ok(Input::Signal(signal)) => Ok((
             "ok".to_owned(),
-            state::signal(db, &signal, trace, &watched)?,
+            state::signal(db, &signal, trace, &watched, &typing)?,
         )),
         Ok(Input::Call(call))
             if let Some(refused) =
@@ -2052,6 +2052,12 @@ fn tend(
 /// or tmux cannot tell. A read-only view, as Herdr opens by itself, protects nothing.
 fn watched(name: &str) -> bool {
     runtime::clients(name).is_none_or(|clients| clients > 0)
+}
+
+/// Whether a client that can type is attached to the tmux session `name`. Unlike `watched`, a tmux
+/// that cannot tell protects nothing.
+fn typing(name: &str) -> bool {
+    runtime::clients(name).is_some_and(|clients| clients > 0)
 }
 
 /// What a `Short` says is missing, such as `10.0 GB of disk free, keeps 20.0 GB free`.

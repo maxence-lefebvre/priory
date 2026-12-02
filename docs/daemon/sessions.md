@@ -210,6 +210,28 @@ what it typed: a printed command can run later or never, and tmux does not repor
 Without a daemon it says `priory attach: not recorded: no priory daemon listens; attaching anyway`
 on stderr and attaches.
 
+Without `--read-only`, `priory attach TASK` on an asleep task wakes it first, as `priory say` would. It sends the daemon a
+`wake` action, which queues `A person says: I attached to your terminal to talk with you. Wait for
+my next message.` and makes the task `ready`. Its next run resumes the last run's harness session in
+the task's worktree, as any wake does. Attach prints `priory attach: task <id> wakes; waiting for its
+run` on stderr, waits up to 60 seconds for the run's pane, then attaches or prints the command.
+
+Attaching leaves the task's open asks and waits open, so a person can still answer them. While a
+client that can type is attached, a turn that ends with the ask still open keeps its run live and
+idle instead of putting it to sleep, so the agent stays there to talk. The answer then reaches that
+run, as an answer that beats the `Stop` does. With no such client, as after `--print` or after you
+detach, the next turn end sleeps the run on the ask again.
+
+The daemon refuses to wake a task that would stay asleep, such as one at a human step or one whose
+gate waits on a person's ask, and queues nothing. Attach then exits with 1 and says
+`task <id> stays asleep:` with the reason.
+
+`--read-only` never wakes a task. On an asleep task it exits with 1 and names the command that
+wakes it: `priory attach: task 1 is asleep, with no live run: `priory attach 1` without --read-only
+wakes it`.
+
+A retired task, whose worktree the sweep removed, keeps the refusal below, as do ended tasks.
+
 A task with no live run, a run that ended, or an unknown id exits with 1 and names the state, such
 as `priory attach: task 1 is dropped, with no live run` or `run 3 ended as cancelled`. A session
 missing from your tmux server, or one whose panes carry no live tag of the run, exits with 1 and
@@ -228,6 +250,10 @@ It refuses the same runs, with the same sentences as attach.
 Known limits:
 
 - tmux refuses to attach from inside another tmux client unless you unset `TMUX` first.
+- A woken run whose first turn ends before your client attaches sleeps on its ask again. Attach
+  polls for the pane every 200 ms, so this needs a very short turn.
+- After you detach, a woken run that stayed live on its open ask stays idle until its answer or
+  another prompt reaches it, or an [urgent wake](room.md#urgent-wakes) stops it for room.
 - An attach without `--read-only` resizes the agent's window to your terminal.
 
 ## Opening a run when it starts

@@ -3957,6 +3957,20 @@ pub fn live_run(db: &Connection, target: &Attach) -> Result<Attached, String> {
     }
 }
 
+/// Whether `priory attach` may wake `task`: it is asleep, not retired, and has no live run.
+pub fn attach_wakes(db: &Connection, task: i64) -> Result<bool, String> {
+    db.query_row(
+        "SELECT state = 'asleep' AND retired IS NULL
+           AND NOT EXISTS (SELECT 1 FROM runs WHERE task = ?1 AND ended IS NULL)
+         FROM tasks WHERE id = ?1",
+        [task],
+        |row| row.get(0),
+    )
+    .optional()
+    .map(|wakes| wakes.unwrap_or(false))
+    .map_err(|error| error.to_string())
+}
+
 /// Why the live run `run` shows no pane to the tmux server this process reaches.
 pub fn no_pane(run: &Attached) -> String {
     format!(
@@ -5307,12 +5321,14 @@ pub struct Signal {
 
 /// Applies a hook signal: the run is idle after `SessionStart` or `Stop`, and busy after
 /// `UserPromptSubmit`, which also confirms its attempted prompt when the submitted text matches.
-/// After `Stop`, the task moves on by the run's result or ask. Returns a tmux session to kill.
+/// After `Stop`, the task moves on by the run's result or ask, but a run that `typing` says a person
+/// may type into stays live on its open ask. Returns a tmux session to kill.
 pub(crate) fn signal(
     db: &mut Connection,
     signal: &Signal,
     trace: &Trace,
     watched: &dyn Fn(&str) -> bool,
+    typing: &dyn Fn(&str) -> bool,
 ) -> rusqlite::Result<Option<String>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let Some(run) = tx
@@ -5374,7 +5390,7 @@ pub(crate) fn signal(
             } else if crate::gates::grading(&tx, run)?.is_some() {
                 kill = crate::tools::held_stop(&tx, &signal.session, trace)?;
             } else if !crate::tools::overflow(&tx, &signal.session, context, trace.factory)? {
-                kill = crate::tools::stop(&tx, &signal.session, trace)?;
+                kill = crate::tools::stop(&tx, &signal.session, trace, typing)?;
                 crate::tools::overflow(&tx, &signal.session, context, trace.factory)?;
             }
             tx.execute("UPDATE runs SET nudgeable = 0 WHERE id = ?1", [run])?;

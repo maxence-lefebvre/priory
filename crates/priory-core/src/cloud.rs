@@ -920,7 +920,7 @@ fn end(
         "UPDATE runs SET idle = 1, turn = NULL WHERE session = ?1 AND ended IS NULL",
         [session],
     )?;
-    crate::tools::stop(&tx, session, trace)?;
+    crate::tools::stop(&tx, session, trace, &|_| false)?;
     if !skipped.is_empty() {
         let line = format!(
             "A cloud session cannot fix what a gate refuses, so no pre-review or gate read this push: {}.",

@@ -2691,6 +2691,7 @@ pub(crate) fn stop(
     tx: &Transaction,
     session: &str,
     trace: &Trace,
+    watched: &dyn Fn(&str) -> bool,
 ) -> rusqlite::Result<Option<String>> {
     let Some(run) = run(tx, session)? else {
         return Ok(None);
@@ -2700,7 +2701,7 @@ pub(crate) fn stop(
     }
     let settled = match run.debate {
         Some(debate) => crate::debate::settle(tx, &run, debate, trace)?,
-        None => settle(tx, &run, trace)?,
+        None => settle_watched(tx, &run, trace, watched)?,
     };
     if let Some(kill) = settled {
         return Ok(kill);
@@ -3338,6 +3339,17 @@ pub(crate) fn settle(
     run: &Run,
     trace: &Trace,
 ) -> rusqlite::Result<Option<Option<String>>> {
+    settle_watched(tx, run, trace, &|_| false)
+}
+
+/// As `settle`, but a run that would sleep on its open ask or wait stays live and idle while
+/// `watched` says a person may be typing in its tmux session, as after `priory attach`.
+fn settle_watched(
+    tx: &Transaction,
+    run: &Run,
+    trace: &Trace,
+    watched: &dyn Fn(&str) -> bool,
+) -> rusqlite::Result<Option<Option<String>>> {
     let workflows = &trace.factory.workflows;
     let outcome = tx
         .query_row(
@@ -3448,6 +3460,10 @@ pub(crate) fn settle(
     }
     // A person's `say` that beat the Stop is the run's next prompt, as an answer would be.
     if said(tx, run.task)? {
+        return Ok(None);
+    }
+    // Read last, since it runs tmux. The open ask stays open and answerable in this run.
+    if watched(&run.tmux) {
         return Ok(None);
     }
     end(tx, run.id, "asleep")?;
@@ -5090,6 +5106,10 @@ pub(crate) fn act_in_tx(
             };
             Ok((said, None))
         }
+        "wake" => Ok((
+            wake_to_attach(tx, act.task, &state, &factory.workflows)?,
+            None,
+        )),
         "cancel" if ["done", "failed", "dropped"].contains(&state.as_str()) => {
             Ok((Err(format!("task {} is already {state}", act.task)), None))
         }
@@ -5102,6 +5122,41 @@ pub(crate) fn act_in_tx(
         "revive" => Ok((revive(tx, act, factory)?, None)),
         other => Ok((Err(format!("unknown action {other}")), None)),
     }
+}
+
+/// What `priory attach` tells the agent of the asleep task it wakes.
+pub(crate) const ATTACHED: &str =
+    "I attached to your terminal to talk with you. Wait for my next message.";
+
+/// Wakes the asleep `task` for `priory attach`, as `say` would with `ATTACHED`, so its next run
+/// resumes its agent's session. Refuses a task that would stay asleep, such as one that waits on a
+/// step's ask, and a retired one, whose worktree is gone. Its open asks and waits stay open.
+fn wake_to_attach(
+    tx: &Transaction,
+    task: i64,
+    state: &str,
+    workflows: &Workflows,
+) -> rusqlite::Result<Result<String, String>> {
+    let retired: bool = tx.query_row(
+        "SELECT retired IS NOT NULL FROM tasks WHERE id = ?1",
+        [task],
+        |row| row.get(0),
+    )?;
+    if state != "asleep" || retired {
+        let state = if retired { "retired" } else { state };
+        return Ok(Err(format!("task {task} is {state}, with no live run")));
+    }
+    let said = say_or_hold(tx, task, &format!("{SAYS}{ATTACHED}"), state, workflows)?;
+    let woke: bool = tx.query_row(
+        "SELECT state = 'ready' FROM tasks WHERE id = ?1",
+        [task],
+        |row| row.get(0),
+    )?;
+    // The caller drops the queued text of a refusal with the transaction.
+    Ok(match said {
+        Ok(_) if woke => Ok(format!("task {task} wakes")),
+        Ok(stays) | Err(stays) => Err(format!("task {task} stays asleep: {stays}")),
+    })
 }
 
 /// Drops an active task with `reason`, ends its live run and its holds, and returns the run's tmux
