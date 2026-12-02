@@ -286,9 +286,15 @@ async function send(ask, text, written, run) {
   set(sent ? { pending: null, sheet: false } : { pending: null });
   if (!sent) return;
   calls.delete(key);
-  // The reply holds the stored ask, so the next ask opens without reading the lists again.
-  if (sent.ask) await acceptAsk(sent.ask);
-  next(ask);
+  await answered(ask, sent.ask);
+}
+
+/** After a stored answer: the reply's ask patches the lists, so the next ask opens without reading them again. */
+export async function answered(ask, stored) {
+  // The order holds the answered ask only until its reply patches the lists.
+  const order = listedIds();
+  if (stored) await acceptAsk(stored);
+  next(ask, order);
 }
 
 // The reply's body once the daemon applied the write, else false: the reason shows on the ask and the draft stays.
@@ -331,10 +337,11 @@ async function write(ask, path, body, draft) {
   return false;
 }
 
-// After an answer, the next open ask opens at once, or the list once none is left; the lists read
-// again behind it.
-function next(ask) {
-  const before = listedNow().map((candidate) => candidate.id);
+const listedIds = () => listedNow().map((candidate) => candidate.id);
+
+// After an answer, the ask after it in the order the page showed opens at once, or the list once
+// none is left; the lists read again behind it.
+function next(ask, before = listedIds()) {
   const { listUrl } = onScreen;
   // A failed read says so in the strip; nothing waits on it here.
   refresh().catch(() => {});

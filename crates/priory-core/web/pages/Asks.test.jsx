@@ -13,7 +13,7 @@ Object.assign(globalThis, {
   matchMedia: () => ({ matches: false, addEventListener() {} }),
 });
 const { client, keyOf } = await import("../queries.js");
-const { AskDrawer, AskPage, AsksList, answers, listedOpen } = await import("./Asks.jsx");
+const { AskDrawer, AskPage, AsksList, answered, answers, listedOpen } = await import("./Asks.jsx");
 const { Place } = await import("./place.js");
 
 const LINKS = [{ pattern: String.raw`\b([A-Z]{2,5}-\d+)\b`, url: "https://linear.app/acme/issue/$1" }];
@@ -102,4 +102,30 @@ test("an ask answered before the desk reads again leaves the list, so the next a
   assert.deepEqual(listedOpen(desk, [answered(3), ask(5)], new Map()).map((each) => each.id), [5]);
   assert.deepEqual(listedOpen(desk, [answered(3), answered(5)], new Map()), []);
   assert.deepEqual(listedOpen({ ...desk, items: [{ kind: "ask", id: 9, what: "ENG-9" }] }, [], new Map()).map((each) => each.id), [9], "an ask the listing has not read yet stays");
+});
+
+test("answering a middle ask opens the one after it, the last opens the first left, and the only one opens the list", async (t) => {
+  const { cache: live, asked } = await import("../data.js");
+  const { go, history, hrefOf } = await import("../router.js");
+  const done = (id) => ask(id, { state: "answered", answer: "skip", answered_at: "2026-11-25T12:00:00Z" });
+  const seed = (open) => {
+    live.setQueryData(keyOf("desk"), { revision: 4, items: open.map((id) => ({ kind: "ask", id, what: `ENG-${id}` })), counts: {} });
+    live.setQueryData(keyOf("asks", asked.get()), { asks: open.map((id) => ask(id)), bands: [], older: { answered: 0, withdrawn: 0 } });
+  };
+  t.after(() => live.clear());
+
+  seed([3, 5, 9]);
+  go("/asks/5");
+  await answered(ask(5), done(5));
+  assert.equal(hrefOf(history.location), "/asks/9");
+
+  seed([3, 5, 9]);
+  go("/asks/9");
+  await answered(ask(9), done(9));
+  assert.equal(hrefOf(history.location), "/asks/3");
+
+  seed([5]);
+  go("/asks/5");
+  await answered(ask(5), done(5));
+  assert.equal(hrefOf(history.location), "/");
 });
