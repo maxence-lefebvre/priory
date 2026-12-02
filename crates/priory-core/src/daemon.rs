@@ -355,13 +355,11 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
     {
         runtime::kill(&tmux);
     }
-    runtime::replay(&home, |line| {
-        let (_, kill) = take(&mut db, line, &trace, counting.get(&home), kit.current())
-            .map_err(|error| error.to_string())?;
+    replay_spools(&mut db, &home, |db, line| {
+        let (_, kill) = take(db, line, &trace, counting.get(&home), kit.current())?;
         kill.inspect(|tmux| runtime::kill(tmux));
         Ok(())
     })?;
-    calls::replayed(&db)?;
     // A reboot or a killed tmux server takes the agents with it; that is the host's doing, not theirs.
     for run in state::live(&db)? {
         if run.harness.as_deref() == Some(crate::cloud::HARNESS)
@@ -1548,6 +1546,20 @@ fn current_state(kind: &str, resource: &str) -> Option<Read> {
             Some(runtime::pull_request_state(repo, number.parse().ok()?))
         }
     }
+}
+
+/// Applies each line the spools of `home` hold, then forgets the call ids no line can still carry.
+fn replay_spools(
+    db: &mut Connection,
+    home: &Path,
+    mut apply: impl FnMut(&mut Connection, &str) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let started = calls::now(db)?;
+    runtime::replay(home, |line| {
+        apply(db, line).map_err(|error| error.to_string())
+    })?;
+    calls::forget(db, &started)?;
+    Ok(())
 }
 
 /// Applies one line and returns its reply, with a tmux session to kill. A signal's reply is `ok`;
@@ -4273,6 +4285,37 @@ mod tests {
                 Ok(())
             })
             .unwrap();
+    }
+
+    #[test]
+    fn a_hook_line_sent_again_after_two_quick_restarts_applies_once() {
+        let home =
+            std::env::temp_dir().join(format!("priory-quick-restarts-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        fs::create_dir_all(&home).unwrap();
+        let mut db = state::memory();
+        let applied = std::cell::Cell::new(0);
+        let apply = |db: &mut Connection, text: &str| {
+            let (call, _) = calls::parts(text);
+            once(db, call.as_deref(), |_| {
+                applied.set(applied.get() + 1);
+                Ok(("ok".to_owned(), None))
+            })
+            .map(|_| ())
+        };
+        let sent = r#"{"call":"hook-1","line":"{\"signal\":\"Stop\"}"}"#;
+        // The daemon applies the hook's line, and the hook's reply is lost.
+        apply(&mut db, sent).unwrap();
+
+        replay_spools(&mut db, &home, apply).unwrap();
+        replay_spools(&mut db, &home, apply).unwrap();
+        // The client sends it again within its 30 seconds, and a slow hook spools it only now.
+        apply(&mut db, sent).unwrap();
+        fs::write(home.join("signals.spool"), format!("{sent}\n")).unwrap();
+        replay_spools(&mut db, &home, apply).unwrap();
+
+        assert_eq!(applied.get(), 1);
+        let _ = fs::remove_dir_all(&home);
     }
 
     #[test]

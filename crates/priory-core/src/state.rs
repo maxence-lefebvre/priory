@@ -2479,13 +2479,12 @@ PRAGMA user_version = 139;
 
 // The reply to each line that came with a call id, so a line sent again after a lost reply, or
 // replayed from a spool, gets it instead of a second apply. A reply that is null marks a line taken
-// but not answered. `replayed` is 1 once a daemon start replayed the spools after it was taken.
+// but not answered.
 const SCHEMA_140: &str = "
 CREATE TABLE IF NOT EXISTS replies (
-  call     TEXT PRIMARY KEY,
-  reply    TEXT,
-  taken    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-  replayed INTEGER NOT NULL DEFAULT 0
+  call  TEXT PRIMARY KEY,
+  reply TEXT,
+  taken TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 PRAGMA user_version = 140;
 ";

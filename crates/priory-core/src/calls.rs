@@ -41,14 +41,25 @@ pub(crate) fn take(db: &Connection, call: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Forgets the calls a start before this one already replayed the spools for, and marks the rest.
-/// A hook spools its line once its reply is lost, so its call may outlive the daemon that took it,
-/// but never the start after that daemon's next one.
-pub(crate) fn replayed(db: &Connection) -> rusqlite::Result<()> {
-    db.execute_batch(
-        "DELETE FROM replies WHERE replayed = 1;
-         UPDATE replies SET replayed = 1;",
-    )
+/// How long after its take a call id may still arrive: far past a client's 30 seconds of retries
+/// and a hook's write to its spool, which ends within a minute.
+const KEEP: &str = "-3600 seconds";
+
+/// The time a daemon start notes before it replays the spools.
+pub(crate) fn now(db: &Connection) -> rusqlite::Result<String> {
+    db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now')", [], |row| {
+        row.get(0)
+    })
+}
+
+/// Forgets the calls taken `KEEP` before `started`, once a replay that began at `started` ended.
+/// No client sends them again by then, and the replay applied every spooled line that carried one.
+pub(crate) fn forget(db: &Connection, started: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "DELETE FROM replies WHERE taken < strftime('%Y-%m-%dT%H:%M:%SZ', ?1, ?2)",
+        params![started, KEEP],
+    )?;
+    Ok(())
 }
 
 pub(crate) fn answered(db: &Connection, call: &str, reply: &str) -> rusqlite::Result<()> {
@@ -63,22 +74,36 @@ pub(crate) fn answered(db: &Connection, call: &str, reply: &str) -> rusqlite::Re
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_call_older_than_an_hour_is_still_known_to_the_spool_it_waits_in() {
-        let db = crate::state::memory();
-        take(&db, "spooled").unwrap();
-        answered(&db, "spooled", "ok").unwrap();
+    fn taken_ago(db: &Connection, call: &str, ago: &str) {
+        take(db, call).unwrap();
         db.execute(
-            "UPDATE replies SET taken = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day')",
-            [],
+            "UPDATE replies SET taken = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?2) WHERE call = ?1",
+            params![call, ago],
         )
         .unwrap();
+    }
 
-        take(&db, "later").unwrap();
-        replayed(&db).unwrap();
+    #[test]
+    fn starts_within_the_hour_after_a_call_keep_it_however_many() {
+        let db = crate::state::memory();
+        taken_ago(&db, "recent", "-59 minutes");
 
-        assert!(stored(&db, "spooled").unwrap().is_some());
-        replayed(&db).unwrap();
-        assert_eq!(stored(&db, "spooled").unwrap(), None);
+        for _ in 0..3 {
+            forget(&db, &now(&db).unwrap()).unwrap();
+        }
+
+        assert_eq!(stored(&db, "recent").unwrap(), Some(None));
+    }
+
+    #[test]
+    fn a_start_over_an_hour_after_a_call_forgets_it_after_its_replay() {
+        let db = crate::state::memory();
+        taken_ago(&db, "old", "-61 minutes");
+        taken_ago(&db, "recent", "-1 minute");
+
+        forget(&db, &now(&db).unwrap()).unwrap();
+
+        assert_eq!(stored(&db, "old").unwrap(), None);
+        assert_eq!(stored(&db, "recent").unwrap(), Some(None));
     }
 }
