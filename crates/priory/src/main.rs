@@ -75,11 +75,7 @@ fn main() -> ExitCode {
                 return exit("intake", Err(error));
             }
             let run = if verb == "intake" {
-                |factory: &factory::Factory, once| {
-                    intake::run(
-                        factory, once, watched, merged, red, recovered, health, ended, pre_ran,
-                    )
-                }
+                intake_run
             } else {
                 daemon::run
             };
@@ -389,6 +385,46 @@ fn health(
             .map_err(|error| format!("record the {source} poll: {error}"))?;
     }
     Ok(())
+}
+
+/// Runs the intake until stopped, or once. A validated edit of the factory starts this binary again
+/// with the same arguments, and the new intake resumes from its cursors on the log. An edit that
+/// fails `priory check` prints each problem once and keeps the last good factory.
+fn intake_run(factory: &factory::Factory, once: bool) -> Result<(), String> {
+    let mut watch = reload::Watch::new(factory);
+    let mut reloaded = false;
+    let mut edited = || match watch.poll() {
+        reload::Polled::Same | reload::Polled::Current => false,
+        reload::Polled::Refused(problems) => {
+            reload::report("intake", Err(&problems));
+            false
+        }
+        reload::Polled::Loaded(..) => {
+            reloaded = true;
+            true
+        }
+    };
+    intake::run(
+        factory,
+        once,
+        watched,
+        merged,
+        red,
+        recovered,
+        health,
+        ended,
+        pre_ran,
+        &mut edited,
+    )?;
+    if !reloaded {
+        return Ok(());
+    }
+    reload::report("intake", Ok(&[]));
+    let program = std::env::current_exe().map_err(|error| format!("find priory: {error}"))?;
+    let error = std::os::unix::process::CommandExt::exec(
+        Command::new(program).args(std::env::args_os().skip(1)),
+    );
+    Err(format!("start again on the edited factory: {error}"))
 }
 
 /// Records a `pre` script's run on the desk, when the intake has a state file.
