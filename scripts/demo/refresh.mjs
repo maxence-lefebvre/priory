@@ -82,8 +82,9 @@ await page("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, dev
 await page("Page.addScriptToEvaluateOnNewDocument", { source: `
   localStorage.setItem("priory.token", "demo-token");
   globalThis.reads = []; globalThis.hidden = false; globalThis.landed = 0;
-  // What a check does to the requests: a view's layout, paths that fail, that answer late or at another revision, and the answer of a POST.
-  globalThis.hook = { fails: [], slow: {}, revision: {}, ...JSON.parse(sessionStorage.getItem("hook") || "{}") };
+  // What a check does to the requests: a view's layout, paths that fail, that answer late, at another revision or with a body
+  // of its own (\`answers\`, keyed by the path without its query), and the answer of a POST.
+  globalThis.hook = { fails: [], slow: {}, revision: {}, answers: {}, ...JSON.parse(sessionStorage.getItem("hook") || "{}") };
   if (hook.cold) for (const key of Object.keys(localStorage)) if (key.startsWith("priory.snapshot")) localStorage.removeItem(key);
   globalThis.posts = []; globalThis.polls = 0; globalThis.errors = []; globalThis.kept = 0; globalThis.clocks = new Set();
   addEventListener("error", (event) => errors.push(event.message));
@@ -105,6 +106,8 @@ await page("Page.addScriptToEvaluateOnNewDocument", { source: `
     if (String(path).startsWith("/api/events")) polls++;
     if (hook.slow[path]) await new Promise((done) => setTimeout(done, hook.slow[path]));
     if (hook.fails.includes(path)) return new Response("{}", { status: 500 });
+    const answer = hook.answers[String(path).split("?")[0]];
+    if (answer) return new Response(JSON.stringify(answer));
     const named = hook.revision[path];
     if (named) return read(path, options).then(async (reply) => new Response(JSON.stringify({ ...(await reply.json()), revision: named }))).finally(() => { landed++; });
     const late = hook.late === path && await read(path, options);

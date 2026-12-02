@@ -8,34 +8,19 @@ use herdr_bus::{Message, Output, Seq, Stored, Timestamp};
 use postgres::{Client, Config, Row};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
-use super::{Delivery, Log, NO_ANSWER, Result, Unreachable};
+use super::compact::JOURNAL_TYPES;
+use super::sql::SCHEMA;
+use super::{Compact, Delivery, Log, NO_ANSWER, Result, Unreachable};
 
 /// The Postgres client, for the tests that set up the database a log lives in.
 pub use postgres as client;
-
-/// Creates the tables once per database, whichever process connects first.
-const SCHEMA: &str = "
-    SELECT pg_advisory_xact_lock(hashtext('priory_log_schema'));
-    CREATE TABLE IF NOT EXISTS priory_log_messages (
-        seq BIGSERIAL PRIMARY KEY,
-        output TEXT NOT NULL,
-        id TEXT NOT NULL,
-        published TIMESTAMPTZ NOT NULL,
-        message TEXT NOT NULL,
-        UNIQUE (output, id)
-    );
-    CREATE TABLE IF NOT EXISTS priory_log_cursors (
-        consumer TEXT NOT NULL,
-        output TEXT NOT NULL,
-        seq BIGINT NOT NULL,
-        PRIMARY KEY (consumer, output)
-    );
-";
 
 /// A connection to the database that holds the log, made again when the server drops it.
 pub struct Postgres {
     config: Config,
     timeout: Duration,
+    /// Connected as a role that may not create tables, so it skips creating them.
+    restricted: bool,
     client: Mutex<Option<Client>>,
     /// Set while a call runs, and left set by one that outlived its timeout until it ends.
     busy: Arc<AtomicBool>,
@@ -46,9 +31,10 @@ type Failure = Box<dyn std::error::Error + Send + Sync>;
 
 impl Postgres {
     /// Connects to `url`, a libpq connection string or URL, over TLS when the server offers it,
-    /// and creates the log's tables when they are missing. Each call waits on the database at most
-    /// `timeout`. A database it cannot reach yet is no error: a later call connects.
-    pub fn connect(url: &str, timeout: Duration) -> Result<Self> {
+    /// and creates the log's tables when they are missing, unless `restricted`. Each call waits on
+    /// the database at most `timeout`. A database it cannot reach yet is no error: a later call
+    /// connects.
+    pub fn connect(url: &str, timeout: Duration, restricted: bool) -> Result<Self> {
         let mut config: Config = url.parse()?;
         let options = format!(
             "{} -c statement_timeout={}",
@@ -66,6 +52,7 @@ impl Postgres {
         let log = Postgres {
             config,
             timeout,
+            restricted,
             client: Mutex::new(None),
             busy: Arc::new(AtomicBool::new(false)),
         };
@@ -97,9 +84,10 @@ impl Postgres {
             ))));
         }
         let (client, config, busy) = (slot.take(), self.config.clone(), Arc::clone(&self.busy));
+        let restricted = self.restricted;
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let outcome = call(client, &config, &operation);
+            let outcome = call(client, &config, restricted, &operation);
             busy.store(false, Ordering::SeqCst);
             let _ = sender.send(outcome);
         });
@@ -122,11 +110,12 @@ const KEEPALIVE: Duration = Duration::from_secs(10);
 fn call<T>(
     client: Option<Client>,
     config: &Config,
+    restricted: bool,
     operation: &impl Fn(&mut Client) -> Result<T, Failure>,
 ) -> (Option<Client>, Result<T, Failure>) {
     let open = |client: Option<Client>| match client.filter(|client| !client.is_closed()) {
         Some(client) => Ok(client),
-        None => connected(config),
+        None => connected(config, restricted),
     };
     let mut client = match open(client) {
         Ok(client) => client,
@@ -156,9 +145,11 @@ fn lost(error: Failure) -> Failure {
     };
     let gone = match postgres.code().map(postgres::error::SqlState::code) {
         Some(code) => {
+            // Too many connections for the role is no outage: its caller opens again later.
             ["08", "53", "57P"]
                 .iter()
                 .any(|class| code.starts_with(class))
+                && code != "53300"
                 || code == "57014"
         }
         None => {
@@ -178,7 +169,7 @@ fn lost(error: Failure) -> Failure {
     Box::new(Unreachable(detail))
 }
 
-fn connected(config: &Config) -> Result<Client, Failure> {
+fn connected(config: &Config, restricted: bool) -> Result<Client, Failure> {
     // No native roots, such as in a bare container: plain connections still work.
     let tls = MakeRustlsConnect::with_native_certs().map_or_else(
         |_| {
@@ -191,6 +182,9 @@ fn connected(config: &Config) -> Result<Client, Failure> {
         |(tls, _)| tls,
     );
     let mut client = config.connect(tls)?;
+    if restricted {
+        return Ok(client);
+    }
     let mut tx = client.transaction()?;
     tx.batch_execute(SCHEMA)?;
     tx.commit()?;
@@ -260,45 +254,57 @@ impl Log for Postgres {
                 &[&output, &before.map(|seq| seq.0), &limit],
             )?)
         })?;
-        rows.iter().map(stored).collect()
+        // `read` reports a row that does not parse; a listing only leaves it out.
+        Ok(rows.iter().filter_map(|row| stored(row).ok()).collect())
     }
 
+    /// Skips a row that does not parse as a message, such as one a restricted role wrote with a
+    /// duplicate `type`: it reports the row once and moves `consumer`'s cursor past it, so one bad
+    /// row never stops a reader.
     fn read(&self, consumer: &str, output: &str, limit: usize) -> Result<Vec<Delivery>> {
-        let (consumer, output) = (consumer.to_owned(), output.to_owned());
-        let limit = i64::try_from(limit)?;
-        let rows = self.run(move |client| {
-            Ok(client.query(
-                "SELECT * FROM priory_log_messages WHERE output = $1 AND seq > COALESCE(
-                    (SELECT seq FROM priory_log_cursors WHERE consumer = $2 AND output = $1), 0)
-                 ORDER BY seq LIMIT $3",
-                &[&output, &consumer, &limit],
-            )?)
-        })?;
-        rows.iter()
-            .map(|row| {
-                let stored = stored(row)?;
-                Ok(Delivery {
-                    output: stored.output,
-                    seq: stored.seq,
-                    message: stored.message,
-                    logged: Some(stored.published),
-                })
-            })
-            .collect()
+        loop {
+            let (owned_consumer, owned_output) = (consumer.to_owned(), output.to_owned());
+            let query_limit = i64::try_from(limit)?;
+            let rows = self.run(move |client| {
+                Ok(client.query(
+                    "SELECT * FROM priory_log_messages WHERE output = $1 AND seq > COALESCE(
+                        (SELECT seq FROM priory_log_cursors WHERE consumer = $2 AND output = $1), 0)
+                     ORDER BY seq LIMIT $3",
+                    &[&owned_output, &owned_consumer, &query_limit],
+                )?)
+            })?;
+            let mut deliveries = Vec::new();
+            let mut skipped = None;
+            for row in &rows {
+                match stored(row) {
+                    Ok(stored) => deliveries.push(Delivery {
+                        output: stored.output,
+                        seq: stored.seq,
+                        message: stored.message,
+                        logged: Some(stored.published),
+                    }),
+                    // The next read meets it first, and skips it then.
+                    Err(_) if !deliveries.is_empty() => break,
+                    Err(error) => {
+                        let seq: i64 = row.get("seq");
+                        eprintln!("the log skips message {seq} of {output}: {error}");
+                        priory_runtime::ticks::count(super::SKIPPED, &[]);
+                        skipped = Some(seq);
+                    }
+                }
+            }
+            let Some(seq) = skipped else {
+                return Ok(deliveries);
+            };
+            self.advance(consumer, output, seq)?;
+            if !deliveries.is_empty() || rows.len() < limit {
+                return Ok(deliveries);
+            }
+        }
     }
 
     fn ack(&self, consumer: &str, delivery: &Delivery) -> Result<()> {
-        let (consumer, output, seq) =
-            (consumer.to_owned(), delivery.output.clone(), delivery.seq.0);
-        self.run(move |client| {
-            client.execute(
-                "INSERT INTO priory_log_cursors (consumer, output, seq) VALUES ($1, $2, $3)
-                 ON CONFLICT (consumer, output)
-                 DO UPDATE SET seq = GREATEST(priory_log_cursors.seq, EXCLUDED.seq)",
-                &[&consumer, &output, &seq],
-            )?;
-            Ok(())
-        })
+        self.advance(consumer, &delivery.output, delivery.seq.0)
     }
 
     fn backlog(&self, output: &str) -> Result<Vec<(String, u64)>> {
@@ -318,5 +324,144 @@ impl Log for Postgres {
                 (row.get("consumer"), u64::try_from(past).unwrap_or_default())
             })
             .collect())
+    }
+}
+
+impl Compact for Postgres {
+    fn cursors(&self, output: &str) -> Result<Vec<(String, Seq)>> {
+        let output = output.to_owned();
+        let rows = self.run(move |client| {
+            Ok(client.query(
+                "SELECT consumer, seq FROM priory_log_cursors WHERE output = $1 ORDER BY consumer",
+                &[&output],
+            )?)
+        })?;
+        Ok(rows
+            .iter()
+            .map(|row| (row.get("consumer"), Seq(row.get("seq"))))
+            .collect())
+    }
+
+    fn delete_journal(&self, output: &str, seqs: &[Seq]) -> Result<usize> {
+        let output = output.to_owned();
+        let seqs: Vec<i64> = seqs.iter().map(|seq| seq.0).collect();
+        let types: Vec<String> = JOURNAL_TYPES
+            .iter()
+            .map(|kind| (*kind).to_owned())
+            .collect();
+        let deleted = self.run(move |client| {
+            Ok(client.execute(
+                "DELETE FROM priory_log_messages WHERE output = $1 AND seq = ANY($2)
+                   AND (message::jsonb ->> 'type') = ANY($3)
+                   AND seq <= (SELECT min(seq) FROM priory_log_cursors WHERE output = $1)",
+                &[&output, &seqs, &types],
+            )?)
+        })?;
+        Ok(usize::try_from(deleted)?)
+    }
+}
+
+const HELD: &str = "SELECT EXISTS (SELECT 1 FROM priory_log_messages)
+    OR EXISTS (SELECT 1 FROM priory_log_cursors)";
+
+const REFUSED: &str =
+    "the Postgres log already holds messages or cursors: priory log copy only fills an empty log";
+
+/// One consumer's cursor on one output, as `copy_in` writes it.
+pub struct Cursor {
+    pub consumer: String,
+    pub output: String,
+    pub seq: i64,
+}
+
+impl Postgres {
+    /// Refuses a log that holds any message or cursor, before a copy reads its source.
+    pub fn refuse_held(&self) -> Result<()> {
+        if self.run(|client| Ok(client.query_one(HELD, &[])?.get::<_, bool>(0)))? {
+            return Err(REFUSED.into());
+        }
+        Ok(())
+    }
+
+    /// Writes `messages`, oldest first, with their seqs, and `cursors` into this log in one
+    /// transaction, and refuses a log that holds any message or cursor already, so a copy never
+    /// mixes two histories. Later publishes get seqs past the last copied. `dry_run` rolls back.
+    pub fn copy_in(&self, messages: &[Stored], cursors: &[Cursor], dry_run: bool) -> Result<()> {
+        // A cursor past the last message means a reader acked during the copy: Postgres would
+        // hand its next seqs to new messages, and that reader would skip them.
+        let last = messages
+            .iter()
+            .map(|stored| stored.seq.0)
+            .max()
+            .unwrap_or(0);
+        if let Some(cursor) = cursors.iter().find(|cursor| cursor.seq > last) {
+            return Err(format!(
+                "{} on {} read up to {}, past the last copied message {last}: \
+                 stop the daemon and the intake, then copy again",
+                cursor.consumer, cursor.output, cursor.seq
+            )
+            .into());
+        }
+        let mut rows = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for stored in messages {
+            rows.0.push(stored.seq.0);
+            rows.1.push(stored.output.clone());
+            rows.2.push(stored.message.id.to_string());
+            rows.3.push(stored.published);
+            rows.4.push(serde_json::to_string(&stored.message)?);
+        }
+        let cursors: (Vec<_>, Vec<_>, Vec<_>) = (
+            cursors
+                .iter()
+                .map(|cursor| cursor.consumer.clone())
+                .collect(),
+            cursors.iter().map(|cursor| cursor.output.clone()).collect(),
+            cursors.iter().map(|cursor| cursor.seq).collect(),
+        );
+        self.run(move |client| {
+            let mut tx = client.transaction()?;
+            tx.execute(
+                "SELECT pg_advisory_xact_lock(hashtext('priory_log_publish'))",
+                &[],
+            )?;
+            if tx.query_one(HELD, &[])?.get(0) {
+                return Err(REFUSED.into());
+            }
+            tx.execute(
+                "INSERT INTO priory_log_messages (seq, output, id, published, message)
+                 SELECT * FROM unnest($1::BIGINT[], $2::TEXT[], $3::TEXT[], $4::TIMESTAMPTZ[], $5::TEXT[])",
+                &[&rows.0, &rows.1, &rows.2, &rows.3, &rows.4],
+            )?;
+            tx.execute(
+                "SELECT setval(pg_get_serial_sequence('priory_log_messages', 'seq'),
+                     GREATEST(max(seq), 1), max(seq) IS NOT NULL) FROM priory_log_messages",
+                &[],
+            )?;
+            tx.execute(
+                "INSERT INTO priory_log_cursors (consumer, output, seq)
+                 SELECT * FROM unnest($1::TEXT[], $2::TEXT[], $3::BIGINT[])",
+                &[&cursors.0, &cursors.1, &cursors.2],
+            )?;
+            if dry_run {
+                tx.rollback()?;
+            } else {
+                tx.commit()?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Moves `consumer`'s cursor on `output` to `seq`, unless it is past it already.
+    fn advance(&self, consumer: &str, output: &str, seq: i64) -> Result<()> {
+        let (consumer, output) = (consumer.to_owned(), output.to_owned());
+        self.run(move |client| {
+            client.execute(
+                "INSERT INTO priory_log_cursors (consumer, output, seq) VALUES ($1, $2, $3)
+                 ON CONFLICT (consumer, output)
+                 DO UPDATE SET seq = GREATEST(priory_log_cursors.seq, EXCLUDED.seq)",
+                &[&consumer, &output, &seq],
+            )?;
+            Ok(())
+        })
     }
 }

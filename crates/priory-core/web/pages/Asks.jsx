@@ -4,7 +4,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ARM_MS, ASK_VIEWS, answeredBy, askBody, askGroups, askHeading, dismissable, optionKey, planCut, planUnread, planWait, plansFirst, press, routedMark, routedNote, runnerOf, runsCommand, seenAgo, sentNote, shownGroups, shrunkHead, snoozeShortcut, snoozed, submitted, writeNote, writeShown } from "../asks.js";
+import { ARM_MS, ASK_VIEWS, answeredBy, askBody, askGroups, askHeading, dismissable, optionKey, planCut, planUnread, planWait, press, routedMark, routedNote, runnerOf, runsCommand, seenAgo, sentNote, shownGroups, shrunkHead, snoozeShortcut, snoozed, submitted, writeNote, writeShown } from "../asks.js";
 import { acceptAsk, asked, cache, loadOlder, refresh } from "../data.js";
 import { deskModel, plural, sectionInView } from "../desk.js";
 import { searchOf, where } from "../frame.js";
@@ -237,8 +237,15 @@ const listedNow = () => {
   const desk = cache.getQueryData(keyOf("desk"));
   const list = cache.getQueryData(keyOf("asks", asked.get()));
   if (!desk || !list) return [];
-  return faceted(deskModel({ desk, asks: list.asks, queue: {}, tasks: [] }, ago).open, onScreen.picks);
+  return listedOpen(desk, list.asks, onScreen.picks);
 };
+
+/**
+ * The open asks the desk names, in the list's facets. An answer's reply stores its ask before the
+ * desk reads again, so an ask the listing shows answered or withdrawn leaves at once.
+ */
+export const listedOpen = (desk, asks, picks) =>
+  faceted(deskModel({ desk, asks, queue: {}, tasks: [] }, ago).open.filter((ask) => !ask.state || ask.state === "open"), picks);
 const shownId = () => where(hrefOf(history.location)).ask;
 
 // An answer leaves at once: a tapped option was already confirmed by its second tap, and Send is a
@@ -248,6 +255,7 @@ function answer(ask, text, written, run = false) {
   if (answers.get().pending) return;
   const notices = new Map(answers.get().notices);
   notices.delete(ask.id);
+  // An open answer sheet stays while the answer sends, and after a refusal, so both show where the person pressed.
   set({ pending: { id: ask.id, text }, notices });
   send(ask, text, written, run);
 }
@@ -275,12 +283,19 @@ async function send(ask, text, written, run) {
   const body = { [written ? "text" : "option"]: text, revision: ask.revision, call: calls.get(key) };
   if (run) body.run = true;
   const sent = await write(ask, `/api/asks/${encodeURIComponent(ask.id)}/answer`, body, text);
-  set({ pending: null, sheet: false });
+  // A refused or lost answer keeps an open answer sheet, which shows its note.
+  set(sent ? { pending: null, sheet: false } : { pending: null });
   if (!sent) return;
   calls.delete(key);
-  // The reply holds the stored ask, so the next ask opens without reading the lists again.
-  if (sent.ask) await acceptAsk(sent.ask);
-  next(ask);
+  await answered(ask, sent.ask);
+}
+
+/** After a stored answer: the reply's ask patches the lists, so the next ask opens without reading them again. */
+export async function answered(ask, stored) {
+  // The order holds the answered ask only until its reply patches the lists.
+  const order = listedIds();
+  if (stored) await acceptAsk(stored);
+  next(ask, order);
 }
 
 // The reply's body once the daemon applied the write, else false: the reason shows on the ask and the draft stays.
@@ -323,12 +338,14 @@ async function write(ask, path, body, draft) {
   return false;
 }
 
-// After an answer, the next open ask opens at once, or the list once none is left; the lists read
-// again behind it.
-function next(ask) {
-  const before = listedNow().map((candidate) => candidate.id);
+const listedIds = () => listedNow().map((candidate) => candidate.id);
+
+// After an answer, the ask after it in the order the page showed opens at once, or the list once
+// none is left; the lists read again behind it.
+function next(ask, before = listedIds()) {
   const { listUrl } = onScreen;
-  refresh();
+  // A failed read says so in the strip; nothing waits on it here.
+  refresh().catch(() => {});
   if (shownId() !== String(ask.id)) return;
   const left = listedNow().filter((candidate) => candidate.id !== ask.id);
   const following = left.find((candidate) => before.indexOf(candidate.id) > before.indexOf(ask.id)) || left[0];
@@ -488,7 +505,7 @@ const Why = memo(function Why({ ask }) {
   const body = askBody(ask);
   return (
     <section className="sect" id="why"><div className="sh"><Icon name="message-text" size="s15" />What the agent asks<span className="meta">{ask.run ? <>run <span className="mono">{ask.run}</span></> : null}</span></div>
-      {body ? <p className="asked"><Linked text={body} repo={ask.repo} /></p> : null}
+      {body ? <Markdown text={body} repo={ask.repo} /> : null}
       {ask.text || !body ? <Markdown text={ask.text || ask.question} repo={ask.repo} /> : null}
       {ask.tradeoff ? <p className="fact"><Icon name="scale" size="s15" /><span><b>Trade-off.</b>{` ${ask.tradeoff}`}</span></p> : null}
       {ask.what_waits ? <p className="fact"><Icon name="hourglass" size="s15" /><span><b>What waits.</b>{` ${ask.what_waits}`}</span></p> : null}</section>
@@ -567,9 +584,10 @@ const Nav = ({ to, label, name }) => (to
 const sheet = () => document.getElementById("answer");
 const AnswerSheet = memo(function AnswerSheet({ ask, task, locked, bound }) {
   const { sheet: open, pending, notices } = useStore(answers);
-  // The sheet stays while its answer is sending, so the pressed option shows it.
+  // The sheet stays while its answer is sending, so the pressed option shows it, and after a
+  // refusal, so its note shows where the person pressed.
   const shown = open && ask.state === "open" && (!pending || pending.id === ask.id);
-  const sent = useRef(false);
+  const notice = notices.get(ask.id);
   useEffect(() => {
     const dialog = sheet();
     const closed = () => set({ sheet: false });
@@ -579,6 +597,8 @@ const AnswerSheet = memo(function AnswerSheet({ ask, task, locked, bound }) {
     return () => {
       dialog.removeEventListener("close", closed);
       dialog.removeEventListener("click", outside);
+      // The close listener is gone, so clear the store here, or the next ask opens the sheet unasked.
+      set({ sheet: false });
       if (dialog.open) dialog.close();
     };
   }, []);
@@ -586,21 +606,13 @@ const AnswerSheet = memo(function AnswerSheet({ ask, task, locked, bound }) {
   useLayoutEffect(() => {
     const dialog = sheet();
     if (shown && !dialog.open) dialog.showModal();
-    if (!shown && dialog.open) {
-      sent.current = Boolean(pending);
-      dialog.close();
-    }
-    // A refused answer leaves the ask open, and focus goes back to the bar's options button, which
-    // the bar draws again after this effect.
-    if (!pending && sent.current) {
-      sent.current = false;
-      if (notices.has(ask.id)) setTimeout(() => document.querySelector(".abar .btn.secondary")?.focus());
-    }
-  }, [shown, pending, notices, ask.id]);
+    if (!shown && dialog.open) dialog.close();
+  }, [shown]);
   if (!shown) return null;
   return createPortal(
     <>
       <div className="shead"><h2 id="answer-title">{`Answer ask #${ask.id}`}<small>{`revision ${ask.revision}`}</small></h2><button type="button" className="iconbtn" aria-label="Close" onClick={() => sheet().close()}><Icon name="x" size="s20" /></button></div>
+      {notice ? <p className="warnline" role="status">{notice}</p> : null}
       <div className="opts" role="group" aria-label="Options"><OptionList ask={ask} wide={false} locked={locked} bound={bound} /></div><CutNote ask={ask} task={task} />
     </>,
     sheet(),
@@ -655,10 +667,11 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
     if (now && (now.id !== ask.id || now.revision !== ask.revision)) disarm();
   }, [ask.id, ask.revision]);
   const sectionsRead = (task ? sectionsOf(task, tasks) : []).filter(([key]) => key !== "plan" || (!batch && !planUnread(ask, task)));
-  const lead = batch || !plansFirst(ask) ? [] : sectionsRead.filter(([key]) => key === "plan");
+  // Why leads, then the plan, then what the task's page reads.
+  const lead = sectionsRead.filter(([key]) => key === "plan");
   const read = sectionsRead.filter((section) => !lead.includes(section));
   const planned = batch ? [["batchplan", "Plan"], ...(batch.closes?.length ? [["closes", "Closes"]] : []), ...(splitsOf(batch).length ? [["splits", "Splits"]] : [])] : [];
-  const chips = [...planned, ...lead, ["why", "Why"], ...read, ["history", "History"], ...(ask.command ? [["command", "Command"]] : [])];
+  const chips = [["why", "Why"], ...planned, ...lead, ...read, ["history", "History"], ...(ask.command ? [["command", "Command"]] : [])];
   const lit = useLit(scroll, chips.length);
   // A resize moves the options in or out of the scroll.
   useBar(part, scroll, `${wide} ${options.length}`);
@@ -718,7 +731,7 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
   const unread = task && taskError && !offline() ? <p className="note" role="status">{`Could not read task ${ask.task} again: ${taskError.message}. This is its last read.`}</p> : null;
   const sections = (
     <>
-      {jump}{plan}{lead.length ? <TaskSections task={task} tasks={tasks} only={["plan"]} /> : null}<Why ask={ask} />{unread}
+      {jump}<Why ask={ask} />{plan}{unread}{lead.length ? <TaskSections task={task} tasks={tasks} only={["plan"]} /> : null}
       {task ? <TaskSections task={task} tasks={tasks} only={read.map(([key]) => key)} /> : null}<AskHistory ask={ask} /><Command ask={ask} owner={owner} />
     </>
   );
@@ -727,8 +740,9 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
   const barArmed = armed !== null && armed.text === recommended;
   const runs = runsCommand(ask, recommended);
   const barSending = pending?.text === recommended;
+  // A refused or lost answer's note shows in the bar too, since the ask's own copy has scrolled away.
   const bar = (!pending || barSending) && ask.state === "open" && options.length ? (
-    <div className="abar" hidden>{barArmed && runs ? <CommandBlock ask={ask} note={bound} /> : null}<button type="button" className="btn secondary" aria-disabled={pending ? "true" : undefined} onClick={acting(Boolean(pending), () => set({ sheet: true }))}><Icon name="chevron-up" size="s15" />{plural(options.length, "option")}</button>
+    <div className="abar" hidden>{notice ? <p className="warnline" role="status">{notice}</p> : null}{barArmed && runs ? <CommandBlock ask={ask} note={bound} /> : null}<button type="button" className="btn secondary" aria-disabled={pending ? "true" : undefined} onClick={acting(Boolean(pending), () => set({ sheet: true }))}><Icon name="chevron-up" size="s15" />{plural(options.length, "option")}</button>
       <button type="button" id="bar-answer" className={`btn primary ${barArmed ? "armed" : ""}`} data-answer={options.indexOf(recommended)} aria-disabled={locked || pending ? "true" : "false"} aria-busy={barSending ? "true" : undefined} onClick={() => pressOption(ask, options.indexOf(recommended), Boolean(locked))}>{barSending
         ? <><Busy /><span>{recommended}</span><small>Sending…</small></>
         : barArmed
@@ -749,7 +763,7 @@ function useListed(picks) {
   const desk = useDesk().data;
   const list = useAsksList().data;
   if (!desk || !list) return NONE;
-  return faceted(deskModel({ desk, asks: list.asks, queue: {}, tasks: [] }, ago).open, picks);
+  return listedOpen(desk, list.asks, picks);
 }
 
 /** One ask, in the drawer or alone on a phone. `part` holds the element it draws in. */

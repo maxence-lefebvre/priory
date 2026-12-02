@@ -1061,6 +1061,73 @@ pub struct TaskHeld {
     pub generation: Option<i64>,
 }
 
+/// A runner made a run grant: a token that signs a cloud run in at the diocese's gateway. The token
+/// itself never reaches the log. Published by a runner as a cloud run starts, or by
+/// `priory gateway grant`.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunGranted {
+    /// The grant's id.
+    #[schemars(extend("format" = "uuid"))]
+    pub grant: String,
+    /// The token's SHA-256, in lowercase hex.
+    pub hash: String,
+    /// How long the grant lasts, in seconds from when the log took this message.
+    pub seconds: u64,
+    /// The key of the task whose cloud run the grant signs in; none on a grant made by hand.
+    pub task: Option<String>,
+    /// The cloud run's id on its runner; none on a grant made by hand.
+    pub run: Option<i64>,
+    /// The runner that made the grant and applies its calls; none on a grant made by hand, and on
+    /// a factory with no runner files.
+    pub runner: Option<String>,
+}
+
+/// The diocese's gateway hands a cloud session's tool call to the runner that made its grant.
+/// Published by `priory gateway`.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunCalled {
+    /// The call's id. A session that calls again with the same arguments before it got a reply
+    /// makes the same call, so the runner applies it once.
+    #[schemars(extend("format" = "uuid"))]
+    pub call: String,
+    /// The grant the session signed in with.
+    pub grant: String,
+    /// The cloud run the grant names.
+    pub run: i64,
+    /// The runner the grant names; none on a factory with no runner files.
+    pub runner: Option<String>,
+    /// `ask`, `wait` or `result`.
+    pub tool: String,
+    /// The tool's arguments, as the session sent them.
+    pub arguments: serde_json::Value,
+}
+
+/// A runner applied a call the gateway handed over, once, and replies with the tool's text.
+/// Published by the runner's daemon.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunReplied {
+    /// The call's id.
+    pub call: String,
+    /// The grant the call came with.
+    pub grant: String,
+    /// What the tool said.
+    pub text: String,
+    /// Whether the tool refused the call.
+    pub error: bool,
+}
+
+/// A run grant stops working: the gateway refuses its token from its next read of the log on.
+/// Published by `priory gateway revoke`.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunRevoked {
+    /// The grant's id.
+    pub grant: String,
+}
+
 /// A runner renews its lease, once a minute while its daemon runs. Its lease ends 30 minutes after
 /// this message's `time`.
 #[derive(JsonSchema)]
@@ -1068,6 +1135,45 @@ pub struct TaskHeld {
 pub struct RunnerAlive {
     /// The runner, named by its hostname.
     pub runner: String,
+}
+
+/// A runner lists what its intake would watch: its open waits, holds, subscriptions and task
+/// branches. Its daemon posts the list on start, when it changes and once a day. An intake keeps
+/// each runner's newest list, for 7 days after its `time`.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WatchPosted {
+    /// The runner, named by its runner file, or by its hostname in a factory of one runner.
+    pub runner: String,
+    /// Every resource it watches. An empty list stops every watch of the runner.
+    pub watches: Vec<Watched>,
+}
+
+/// One resource a runner watches.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Watched {
+    /// `github:<owner/name>#<number>`, `github:<owner/name>@<branch>`, `linear:<issue>` or
+    /// `slack:<channel>:<thread ts>`.
+    pub resource: String,
+    /// The time the intake reads it from, RFC 3339.
+    pub since: String,
+    /// Which the intake reads first when a source limits its reads: 0 for an open wait or hold, 1
+    /// for an active task, 2 for a task that ended.
+    pub rank: u8,
+}
+
+/// The diocese's view daemon says the log is up, once a minute. A runner's lease does not run
+/// across a gap of more than 3 minutes between two of these, which means the log was down.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DioceseAlive {
+    /// The diocese's machine, named by its hostname.
+    pub diocese: String,
+    /// The diocese serves the web view, a browser subscribes there, and it sends ask
+    /// notifications, so runners send none for asks while it is heard. Absent means false.
+    #[serde(default)]
+    pub pushes: bool,
 }
 
 /// A person answers an ask of another runner, with `priory answer RUNNER:ASK`. Only that runner
@@ -1255,6 +1361,87 @@ pub struct MemoryDropped {
     /// applies only to a candidate no one decided yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub retire: Option<bool>,
+}
+
+/// A run appends an entry to its trigger's journal with `journal_append` or
+/// `priory journal append`. Each message is one entry, known by its `id`. Every runner keeps it for
+/// the trigger's later runs, unless the entry is over 16 KB, would take the journal past 8 MB, or
+/// its `task` came from another trigger. `priory journal import` publishes it with a `person` and
+/// no `task`.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JournalAppended {
+    /// The trigger whose journal holds the entry.
+    pub trigger: String,
+    /// What the entry is, such as `run`, `note` or `handover`.
+    pub kind: String,
+    /// The entry: a JSON value, or a string of Markdown.
+    pub body: serde_json::Value,
+    /// The key of the task whose run wrote it. A person's import has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    /// The person who wrote it with `priory journal import`, when no task did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub person: Option<String>,
+    /// The runner that wrote it, or null in a factory of one runner or a person's import.
+    pub runner: Option<String>,
+    /// The trigger's `keep` in its writer's factory, which every runner then prunes the journal by.
+    /// Absent from a message older than retention.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep: Option<JournalKeep>,
+}
+
+/// A run replaces a document of its trigger's journal with `journal_put` or `priory journal put`.
+/// Between two puts of one name, the later in log order wins. A body over 256 KB, or one that would
+/// take the journal past 8 MB, is refused.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JournalPut {
+    /// The trigger whose journal holds the document.
+    pub trigger: String,
+    /// The document's name.
+    pub name: String,
+    /// The document: a JSON value, or a string of Markdown.
+    pub body: serde_json::Value,
+    /// The key of the task whose run wrote it. A person's import has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    /// The person who wrote it with `priory journal import`, when no task did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub person: Option<String>,
+    /// The runner that wrote it, or null in a factory of one runner or a person's import.
+    pub runner: Option<String>,
+    /// The trigger's `keep` in its writer's factory, which every runner then prunes the journal by.
+    /// Absent from a message older than retention.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep: Option<JournalKeep>,
+}
+
+/// A person applies a trigger's `keep` at once with `priory journal prune`. Every runner applies it
+/// in log order, unless it names no person.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JournalPruned {
+    /// The trigger whose journal it prunes.
+    pub trigger: String,
+    /// Entries written before this time go. Absent when `keep` is a count.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("format" = "date-time"))]
+    pub before: Option<String>,
+    /// The person who ran `priory journal prune`.
+    pub person: String,
+    /// The trigger's `keep` in the person's factory, which every runner then prunes the journal by.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep: Option<JournalKeep>,
+}
+
+/// A trigger's `keep`: how many entries its journal keeps, or for how long, such as `90d`.
+#[derive(JsonSchema)]
+#[serde(untagged)]
+#[allow(dead_code)]
+pub enum JournalKeep {
+    Count(#[schemars(range(min = 1))] u32),
+    For(#[schemars(regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))] String),
 }
 
 /// A person turns autopilot on or off with `priory autopilot`. Every runner applies it in log order.

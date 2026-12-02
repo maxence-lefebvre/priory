@@ -224,7 +224,7 @@ and the rubric red `--count`.
   saved view of the desk on wide screens, and the Desk's Up next strip links to its panel.
   A view file that names the `terminal` panel adds Terminal, which lists the running tasks, each a
   link to its task page's terminal. The default view leaves it out.
-- More lists those panels, then Appearance and Notifications, as rows with a chevron. "Sign out of
+- More lists those panels, then Journals, Appearance and Notifications, as rows with a chevron. "Sign out of
   this device" is a `.btn secondary` in its own group under them, with no chevron: it acts at
   once, and it opens no page.
 - "Asks" names the list of every ask. The PRD's inbox stays the log of events (R3).
@@ -250,8 +250,8 @@ and the rubric red `--count`.
 
 - **Top bar**: the factory name and connection state, and the [Add](#add) button on the right.
 - **Rail**, `--rail` (72 px) on `--bar`: the default view's panels (Desk, Asks, Tasks, Runs,
-  Inbox, Queue, Reports, Flows and Costs), each an icon over a label, then Settings at the
-  bottom. The active item sits on `--raised` in `--text`. The Desk item carries the open-ask
+  Inbox, Queue, Reports, Flows and Costs), each an icon over a label, then Journals and Settings
+  at the bottom. The active item sits on `--raised` in `--text`. The Desk item carries the open-ask
   count as on the tab bar.
 - **List**: the selected view as an explorer list (below), at least 600 px wide at 1440 px. It
   holds no facet column and no histogram: facets are chips, and the histogram lives in Runs.
@@ -1217,17 +1217,29 @@ sits under More.
   under the chip bar, or the last section once the list is scrolled to its end. On a phone the
   chip strip scrolls sideways to keep the lit chip in view.
 - **Row**: its tile, its key in mono, its text, then a caption line with its meta, owner and time.
-  The key and the text take the factory's autolinks.
+  The text draws as [Markdown](#markdown), so a link shows its label with its host after it, and
+  the key takes the factory's autolinks. The meta stops at 2 lines within `--measure`, with its
+  full text in its `title`. With 720 px of panel width, a pick's control sits right of the text
+  and meta, its Picking line under it; narrower, it follows the meta.
 - **Pick**: a segmented control on `--raised`. A `check` means chosen, so no option shows one
-  before a choice. The recommendation is in words: the pick's note follows in a caption,
-  "Recommends Take". A tap turns the option solid `--emph`
-  with a `check` and dims the other picks; a bar at the bottom says `Picking "Take"` with Undo for
-  4 s. Nothing is sent before the 4 s end. An agreed pick folds to one line:
+  before a choice. The recommended option has a dotted underline, and its label adds
+  "recommended" for a screen reader; an open pick has no note. A tap turns the option solid `--emph`
+  with a `check`, and the caption under the control says `Picking "Take"` with a ghost Undo for
+  4 s. Nothing is sent before the 4 s end. Each row's pick has its own caption and Undo, so the
+  other rows stay open to pick meanwhile. An agreed pick folds to one line:
   a `check` in `--ok-text`, "Picked Take." and what the workflow did with it. Until the workflow
   applies it, a ghost Change button ends the line: it reopens the control with the choice solid,
   "Pick another option to change it." and Keep Take, and a new option goes through the same Undo.
-- **Threads** follow the Bonjour rules, with Reply and Resolve as ghost buttons in the card. A row
-  with an id ends with a Comment ghost button, on the newest report only: an older one takes replies. It opens the comment field under the row, with
+- **Section chips**: a section with a pick has a row of chips under its title, styled as saved
+  views: All, Open and Picked with their counts, then "Recommends" in `--text-3` and one chip per
+  recommended option, None last. A pressed chip is solid `--emph`. The row ends with a primary
+  "Pick all recommended" button and its count, disabled at 0 or while the section's batch waits.
+  While it waits, a `--raised` strip under the chips says `Picking the recommended option on 9 rows
+  in Sentry` with a secondary "Undo all 9"; each row in it says "With the batch" under its control.
+- **Threads** follow the Bonjour rules, with Reply and Resolve as ghost buttons in the card. A
+  row's threads fold behind a disclosure, `message-text` and "2 comments", which opens them with
+  the row's Comment button after them; an open comment field keeps it open. A row with an id and
+  no thread ends with a Comment ghost button, on the newest report only: an older one takes replies. It opens the comment field under the row, with
   Cancel and Comment. Reply opens the same field, with "Replying in thread 3" above it.
 
 | State | What shows |
@@ -1235,7 +1247,7 @@ sits under More.
 | empty | "No report yet. A workflow writes one with the `report` tool or `priory report put`." |
 | loading | The frame's: the report loads with the desk's listings, so it shows once they do |
 | offline | The stale strip. Picks and comment buttons are disabled, and each open pick says "Reconnect to pick." |
-| picking | The chosen option solid, the Undo bar for 4 s, then the bar without Undo while it sends |
+| picking | The chosen option solid, `Picking "Take"` with Undo under it for 4 s, then `Sending "Take"…` while it sends. Other rows stay pickable |
 | refused pick | The report redraws, and the row says why in `--warn-text`, naming the option: "Take: Already picked Later." or "Take: The report changed to revision 5. Read it and pick again." |
 | refused comment | The row says why in `--warn-text`, and the field keeps its text |
 
@@ -1341,6 +1353,46 @@ left, with a hairline between them.
 Opening the panel reads both reports again when the last read is over a minute old. While a
 read over a minute old shows, "Costs as read" says when it was read. A comparison
 with no change shows its line without an icon.
+
+### Journals panel
+
+The Journals panel shows what each trigger's runs keep between them: its
+[journal](docs/design/journals.md). It only reads. Runs write a journal and people read it.
+It lives under More on a phone and above Settings on the rail. Its pages are at most 960 px wide,
+like the task page.
+
+- **List** (`/journals`): one row per trigger with a journal, newest write first. A row holds the
+  trigger's name in mono, the time of its last write, the newest entry's summary on one line, then
+  its counts and a 64 px usage bar with the size beside it, such as "1.1 MB of 8 MB".
+- **Trigger page** (`/journals/NAME`): the back link to Journals, the name in mono, a full-width
+  usage bar, and a caption line with the trigger's `keep` and the journals it reads, each a link.
+  Under them, an Entries and Documents segmented control, each with its count.
+- **Entries**: kind chips, with All kinds first, when the journal has two kinds or more. Each entry
+  shows its kind as a mono tag, who wrote it (its task, as a link when this runner has it, or
+  "imported by a person"), its time, and a one-line summary. Under them, the body sits as plain
+  text in a `pre` block on `--raised`, clipped to 64 px when it runs past four lines.
+  "Show the whole entry" opens it. "Show older entries" reads the next 50.
+- **Documents** (`/journals/NAME/documents`): one row per document, its name, who put it, when
+  and its size. A row opens to its body in a `pre` block, with Copy and "Open its run".
+- **Summary**: the body's `summary` string when it has one, else its first line.
+- **Agent text**: bodies and summaries are text children, never HTML or [Markdown](#markdown).
+- **Usage bar**: `--tile-live` on `--raised`. Over 80 % of 8 MB, the bar is `--tile-warn` and its
+  size `--warn-text`. Nothing else changes color.
+- **New entries**: an entry that arrives while the page is open fades in from `--action-soft`, as
+  in [Motion](#motion). When the person has scrolled, the list keeps their place and a "1 new"
+  pill at the top scrolls back up.
+
+| State | What it shows |
+| ----- | ------------- |
+| Empty list | "No journals yet. An automation writes one with `journal_append` or `journal_put`, or you move its files in with `priory journal import`." |
+| Empty journal | "No entries in NAME. Its runs add one each time they call `journal_append`." Documents say the same of `journal_put`. |
+| Loading | "Loading the journal of NAME…". A list that has rows keeps them while it reads again. |
+| Offline | The strip under the header: "Reconnecting. Last update 2 min ago." Every row stays. |
+| Error | "Could not load the journal of NAME: WHY. Check that the daemon runs on its runner, then retry." with a Retry button. |
+| Near the limit | The ochre bar and "7.1 MB of 8 MB. Writes past 8 MB fail. Lower the trigger's keep, or prune with `priory journal prune`." |
+
+![The Journals list on a phone.](docs/images/web-view-journals-390-light.png)
+![A trigger's entries on a phone in dark mode.](docs/images/web-view-journal-390-dark.png)
 
 ### Buttons and inputs
 
@@ -1601,8 +1653,14 @@ The morning dossier.
 - In Herdr a section draws its first 15 rows, then a secondary "Show 140 more rows" button that
   draws the rest. Past the 15, the selected row, a row being picked, a row with a notice and a row
   with threads still show. A search with text and the Picks view draw every row.
-- A pick is a segmented control of its options. A `check` marks the chosen option only; the
-  note says "Recommends Take". An agreed pick folds to one line with Change.
+- A pick row is one block on the panel's background, `--action-soft` when selected: its tile, key
+  and text on one line, its meta on one truncated line, full when selected, and its control on the
+  right, wrapping under the text in a narrow pane. A `check` marks the chosen option only; the
+  recommended option is underlined, as GPUI draws no dotted line. An agreed pick folds to one line
+  with Change. A pick row's threads show only while it is selected; until then its Comment button
+  reads "2 comments" and selects it.
+- A section with a pick draws the web's section chips and Pick all recommended as `--type-caption`
+  chips, and its batch strip on `--raised` with Undo all.
 - From 1024 px a 200 px list of the sections, with counts and "Picks", sits on the left. Below,
   the same list becomes section chips under the toolbar.
 - **Threads** sit under their row, indented to the row's text, oldest first. An open thread is a

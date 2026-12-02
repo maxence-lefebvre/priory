@@ -20,6 +20,7 @@ $PRIORY_HOME/
   repos/owner/name/            Priory's clone of owner/name, with no checkout
   partial/owner/name/          a clone in progress, renamed into repos/ once complete
   worktrees/owner/name/3/      the worktree of task 3, on branch priory/3
+  checkouts/<session>/         a detached checkout of a live run, removed once the run ends
   prompts/                     Codex first prompts (see codex.md)
   handlers/                    where stall handler calls run (see health.md)
   summaries/                   where summarizer calls run (see search.md)
@@ -141,7 +142,7 @@ refuses to start.
 
 ### Push keys
 
-The daemon makes `push/`, readable by its owner only, with the VAPID key pair that signs Web Push
+The daemon, and a view-only daemon too, makes `push/`, readable by its owner only, with the VAPID key pair that signs Web Push
 notifications. `vapid.key` holds the private key, mode `0600`, written once and whole; `vapid.pub`
 holds the public key that `GET /api/push/key` serves, written again from it on every start. Delete both files
 to make a new pair: every browser then has to turn notifications on again. The private key never

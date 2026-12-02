@@ -1,8 +1,8 @@
 use crate::factory::{
-    ASK_SHAPE, Agent, Backend, Benchmark, CODEX_PROMPT_LIMIT, Confidence, Debate, Decider, Effect,
-    Factory, FilterValue, HELD_SIGNALS, Harness, INSTRUCTIONS, Intervention, Loaded, Moment,
-    OPEN_MEMORIES_PR, OnChange, PermissionMode, Problem, Proof, Recipe, ScoreKind, ScoreOn, Scorer,
-    Session, Step, Trigger, Until, Workflow, join_instructions,
+    ASK_SHAPE, Agent, Backend, Benchmark, CODEX_PROMPT_LIMIT, Checkout, Confidence, Debate,
+    Decider, Effect, Factory, FilterValue, HELD_SIGNALS, Harness, INSTRUCTIONS, Intervention,
+    Loaded, Moment, OPEN_MEMORIES_PR, OnChange, PermissionMode, Problem, Proof, Recipe, ScoreKind,
+    ScoreOn, Scorer, Session, Step, Trigger, Until, Workflow, join_instructions,
 };
 use crate::guard::{NEED_APPROVAL, PERSON, SIGN_IN, UNREADABLE};
 use crate::labels;
@@ -264,6 +264,14 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
                 ));
             }
         }
+        let cloud = &settings.value.cloud;
+        if cloud.gateway && !cloud.gateway_url.as_deref().is_some_and(secure) {
+            problems.push(problem(
+                settings,
+                settings.lines.field("cloud"),
+                "`[cloud] gateway = true` needs `gateway_url`, the gateway's https MCP endpoint, which each cloud session connects to with its token; http is only for a loopback host".to_owned(),
+            ));
+        }
         if !cfg!(feature = "postgres") && settings.value.log.backend == Backend::Postgres {
             problems.push(problem(
                 settings,
@@ -499,6 +507,14 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
                 problems.push(problem(settings, at, message));
                 continue;
             }
+            if let Some(setup) = &recipes.cloud_setup {
+                let table = format!("repos.\"{repo}\"");
+                for message in
+                    path_problems(&table, "a cloud setup script", &[("cloud_setup", setup)])
+                {
+                    problems.push(problem(settings, at, message));
+                }
+            }
             for moment in Moment::ALL {
                 if let Some(recipe) = recipes.recipe(moment) {
                     let name = format!("`[repos.\"{repo}\"] {}`", moment.name());
@@ -543,6 +559,21 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
         }
     }
     check_caps(factory, &mut problems);
+    for (name, trigger) in &factory.triggers {
+        for read in trigger.value.reads() {
+            let message = if read == name {
+                format!(
+                    "`[journal] reads` lists `{name}` itself: its runs read their own journal already"
+                )
+            } else if !factory.triggers.contains_key(read) {
+                format!("`[journal] reads` lists `{read}`, which is no trigger of the factory")
+            } else {
+                continue;
+            };
+            problems.push(problem(trigger, trigger.lines.field("journal"), message));
+        }
+    }
+    check_github_tokens(factory, &mut problems);
     for trigger in factory.triggers.values() {
         check_band(
             trigger,
@@ -573,21 +604,6 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
         check_auto_answer(trigger, &mut problems);
         check_pre(factory, trigger, &mut problems);
         check_intent(trigger, &mut problems);
-        // A runner's claim of a key cannot see the pull requests another runner's tasks own.
-        if trigger.value.source == "github"
-            && FEEDBACK.contains(&trigger.value.on.as_str())
-            && factory.runners.len() > 1
-        {
-            problems.push(problem(
-                trigger,
-                trigger.lines.field("on"),
-                format!(
-                    "a `{}` trigger needs one runner; this factory has {}",
-                    trigger.value.on,
-                    factory.runners.len()
-                ),
-            ));
-        }
         match trigger.value.source.as_str() {
             "github" => check_github(trigger, &mut problems),
             "linear" | "linear.view" | "linear.project" => check_linear(trigger, &mut problems),
@@ -726,6 +742,7 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
     for agent in factory.agents.values() {
         check_codex(factory, agent, &mut problems);
         check_shared(agent, &mut problems);
+        check_cloud(agent, &mut problems);
         check_skills(factory, agent, &mut problems);
         check_connectors(agent, &mut problems);
     }
@@ -1188,7 +1205,80 @@ pub fn warnings(factory: &Factory) -> Vec<Problem> {
         }
     }
     warnings.extend(caps_warnings(factory));
+    warnings.extend(cloud_warnings(factory));
+    if let Some(settings) = &factory.settings {
+        for (owner, variable) in &settings.value.intake.github_tokens {
+            if variable_name(variable)
+                && std::env::var_os(variable).is_none_or(|value| value.is_empty())
+            {
+                warnings.push(problem(
+                    settings,
+                    settings.lines.field("intake"),
+                    format!("`[intake] github_tokens.{owner}` names `{variable}`, which is unset or empty here: the intake fails the polls of `{owner}`'s repositories without it"),
+                ));
+            }
+        }
+    }
     warnings
+}
+
+/// A cloud step starts with a push of the task's branch, which publishes what local steps committed
+/// with no person's look, and only a repository that opts in starts one.
+fn cloud_warnings(factory: &Factory) -> Vec<Problem> {
+    let mut warnings = Vec::new();
+    let is_cloud = |step: &Step| step.agent.as_ref().is_some_and(|name| cloud(factory, name));
+    for workflow in factory.workflows.values() {
+        let steps = &workflow.value.steps;
+        let mut any = false;
+        for (index, step) in steps.iter().enumerate() {
+            any |= is_cloud(step);
+            let commits = (step.decides == Decider::Model || step.action.as_deref() == Some("run"))
+                && !matches!(step.effect, Effect::None | Effect::Read)
+                && !is_cloud(step);
+            if !commits {
+                continue;
+            }
+            let mut seen = BTreeSet::new();
+            let mut ahead: Vec<&str> = step.next.values().map(String::as_str).collect();
+            while let Some(id) = ahead.pop() {
+                let Some(target) = steps.iter().find(|target| target.id == id) else {
+                    continue;
+                };
+                if target.decides == Decider::Human || !seen.insert(id) {
+                    continue;
+                }
+                if is_cloud(target) {
+                    let message = format!(
+                        "step `{}` may commit and leads to cloud step `{id}` with no human step between: the cloud step pushes its commits to GitHub before a person sees them",
+                        step.id
+                    );
+                    let line = workflow.lines.step(index);
+                    warnings.push(problem(workflow, line, message));
+                }
+                ahead.extend(target.next.values().map(String::as_str));
+            }
+        }
+        let opted = factory
+            .settings
+            .as_ref()
+            .is_some_and(|settings| settings.value.repos.values().any(|repo| repo.cloud));
+        if any && !opted {
+            warnings.push(problem(
+                workflow,
+                None,
+                "has a cloud step, and no repository sets `cloud = true` in `[repos]`: its tasks block before their first session".into(),
+            ));
+        }
+    }
+    warnings
+}
+
+/// Whether agent `name` runs in the cloud.
+fn cloud(factory: &Factory, name: &str) -> bool {
+    factory
+        .agents
+        .get(name)
+        .is_some_and(|agent| matches!(agent.value.harness, Harness::ClaudeCloud))
 }
 
 /// Claude Code's model aliases: a transcript names the full model, which no price key can predict.
@@ -1497,6 +1587,151 @@ fn check_codex(factory: &Factory, agent: &Loaded<Agent>, problems: &mut Vec<Prob
             ));
         }
     }
+}
+
+/// Whether `url` keeps a bearer token off the network in plain text: https, or http to loopback.
+fn secure(url: &str) -> bool {
+    if url.starts_with("https://") {
+        return true;
+    }
+    let Some(rest) = url.strip_prefix("http://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = match authority.strip_prefix('[') {
+        Some(bracketed) => bracketed.split(']').next().unwrap_or_default(),
+        None => authority
+            .rsplit_once(':')
+            .map_or(authority, |(host, _)| host),
+    };
+    host == "localhost"
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
+/// The outcomes a cloud step may route: the daemon stores the result, and has only these two.
+pub const CLOUD_OUTCOMES: [&str; 2] = ["pushed", "failed"];
+
+/// Refuses what a cloud session cannot take: it runs on Anthropic's machines, with no hook, MCP
+/// server or local process.
+fn check_cloud(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
+    let value = &agent.value;
+    if !matches!(value.harness, Harness::ClaudeCloud) {
+        return;
+    }
+    let refused = [
+        (
+            "model",
+            value.model.is_some(),
+            "the cloud environment picks it",
+        ),
+        (
+            "effort",
+            value.effort.is_some(),
+            "the cloud environment picks it",
+        ),
+        (
+            "session",
+            matches!(value.session, Session::Shared),
+            "a cloud session serves one task",
+        ),
+        (
+            "mcpServers",
+            !value.mcp_servers.is_empty(),
+            "a cloud session cannot reach this machine",
+        ),
+        (
+            "connectors",
+            !value.connectors.is_empty(),
+            "Priory cannot check a cloud session's connectors",
+        ),
+        (
+            "permissions",
+            value.permissions.default_mode.is_some()
+                || !value.permissions.allow.is_empty()
+                || !value.permissions.deny.is_empty(),
+            "the cloud environment sets its own",
+        ),
+        (
+            "memory",
+            value.memory.is_some(),
+            "a cloud run takes no room on this machine",
+        ),
+        (
+            "disk",
+            value.disk.is_some(),
+            "a cloud run takes no room on this machine",
+        ),
+        (
+            "compactAt",
+            value.compact_at.is_some(),
+            "Priory cannot read a cloud session's context",
+        ),
+    ];
+    for (field, _, why) in refused.iter().filter(|(_, set, _)| *set) {
+        problems.push(problem(
+            agent,
+            agent.lines.field(field),
+            format!("harness = \"claude-cloud\" cannot take `{field}`: {why}"),
+        ));
+    }
+}
+
+/// What a step whose agent runs in the cloud cannot have: the daemon stores its result from the
+/// branch the session pushes, so nothing checks a proof, a guard or a plan field.
+fn cloud_step_problems(factory: &Factory, step: &Step, sandboxed: bool) -> Vec<String> {
+    let cloud = |name: &String| cloud(factory, name);
+    let mut problems = Vec::new();
+    if let Some(debate) = &step.debate
+        && debate.agents.iter().any(cloud)
+    {
+        problems.push(
+            "a debate cannot name a claude-cloud agent: a cloud session has no turns Priory sees"
+                .into(),
+        );
+    }
+    let Some(agent) = step.agent.as_ref().filter(|name| cloud(name)) else {
+        return problems;
+    };
+    let fields = [
+        (!step.proof.is_empty(), "a `proof`"),
+        (!step.guard.allow.is_empty(), "a `guard`"),
+        (!step.plan_requires.is_empty(), "`plan_requires`"),
+        (!step.gate.is_empty(), "a `gate`"),
+        (step.budget.is_some(), "a `budget`"),
+        (step.attach, "`attach`"),
+        (
+            step.checkout == Checkout::Detached,
+            "`checkout = \"detached\"`",
+        ),
+    ];
+    for (_, field) in fields.iter().filter(|(set, _)| *set) {
+        problems.push(format!(
+            "agent `{agent}` runs in the cloud, so the step cannot have {field}: Priory never sees the session's work"
+        ));
+    }
+    if matches!(step.effect, Effect::None | Effect::Read) {
+        problems.push(format!(
+            "agent `{agent}` runs in the cloud, so the step's `effect` cannot be `{}`: Priory pushes the task's branch before the session starts",
+            step.effect.name()
+        ));
+    }
+    if sandboxed {
+        problems.push(format!(
+            "agent `{agent}` runs in the cloud, so the workflow cannot have `sandbox`: Priory cannot jail a cloud session"
+        ));
+    }
+    // Through the gateway, a cloud session calls `result` with any outcome of its step.
+    let routed = |key: &&String| {
+        factory.cloud_gateway().is_none() && !CLOUD_OUTCOMES.contains(&key.as_str())
+    };
+    for outcome in step.next.keys().filter(routed) {
+        problems.push(format!(
+            "agent `{agent}` runs in the cloud, so `next` cannot name outcome `{outcome}`: a cloud step ends `pushed` or `failed`"
+        ));
+    }
+    problems
 }
 
 /// Why autopilot approves no plan of workflow `name`, when none of its steps has one it may.
@@ -1895,6 +2130,43 @@ fn recipe_problem(guards: &crate::guard::Guards, name: &str, recipe: &Recipe) ->
         "{name} runs `{}`, which the guard `{}` holds irreversible: a recipe runs with no person's approval",
         hit.call, hit.guard
     ))
+}
+
+/// `[intake] github_tokens`: each key a GitHub owner, each value an environment variable name.
+fn check_github_tokens(factory: &Factory, problems: &mut Vec<Problem>) {
+    let Some(settings) = &factory.settings else {
+        return;
+    };
+    for (owner, variable) in &settings.value.intake.github_tokens {
+        let message = if !owner_name(&format!("{owner}/x")) {
+            format!("`[intake] github_tokens` names `{owner}`: a GitHub owner, such as `acme`")
+        } else if !variable_name(variable) {
+            format!(
+                "`[intake] github_tokens.{owner}` is `{variable}`: an environment variable name, such as `GH_TOKEN_ACME`"
+            )
+        } else {
+            continue;
+        };
+        problems.push(problem(settings, settings.lines.field("intake"), message));
+    }
+    if let Some(login) = &settings.value.intake.github_login
+        && !owner_name(&format!("{login}/x"))
+    {
+        problems.push(problem(
+            settings,
+            settings.lines.field("intake"),
+            format!("`[intake] github_login` is `{login}`: a GitHub login, such as `octocat`"),
+        ));
+    }
+}
+
+/// Whether `name` is an environment variable name: a letter or `_`, then letters, digits or `_`.
+fn variable_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|next| next.is_ascii_alphanumeric() || next == '_')
 }
 
 fn owner_name(repo: &str) -> bool {
@@ -2447,6 +2719,11 @@ fn check_workflow(factory: &Factory, workflow: &Loaded<Workflow>, problems: &mut
             (step.budget.is_some(), Decider::Model, "a `budget`"),
             (step.record.is_some(), Decider::Model, "a `record` command"),
             (step.attach, Decider::Model, "`attach = true`"),
+            (
+                step.checkout == Checkout::Detached,
+                Decider::Model,
+                "`checkout = \"detached\"`",
+            ),
             (step.action.is_some(), Decider::Code, "an `action`"),
             (step.run.is_some(), Decider::Code, "a `run` command"),
         ];
@@ -2458,6 +2735,12 @@ fn check_workflow(factory: &Factory, workflow: &Loaded<Workflow>, problems: &mut
         }
         if step.debate.is_some() && step.decides != Decider::Model {
             report("only a model step has a `debate`".into());
+        }
+        if step.debate.is_some() && step.checkout == Checkout::Detached {
+            report("a debate step cannot have `checkout = \"detached\"`: its turns share the task's worktree".into());
+        }
+        for message in cloud_step_problems(factory, step, workflow.value.sandbox.is_some()) {
+            report(message);
         }
         match step.decides {
             Decider::Model => {

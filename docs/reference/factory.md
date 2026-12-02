@@ -38,6 +38,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `request` | table | no | `priory add` needs `--workflow` | The defaults of `priory add` and `POST /api/request`. See [`[request]`](#request) | |
 | `batch` | table | no | `priory batch add` is refused | How `priory batch add` plans batches. See [`[batch]`](#batch) | |
 | `caps` | table | no | no cap | Spend caps in dollars for every task and each lane. See [`[caps]`](#caps) | |
+| `cloud` | table | no | 4 cloud runs at once, 10 sessions per task | The bounds of cloud runs. See [`[cloud]`](#cloud) | |
 | `decisions` | table | no | no decision model | A decision model for each decision point. See [`[decisions.triage]`](#decisionstriage) | |
 | `consult` | table | no | no agent consults | Who may consult which investigator, and the bounds of one consult. See [`[consult]`](#consult) | |
 | `mcp` | table of tables | no | | A person's statement about each MCP server or connector an investigator names. See [`[mcp.<name>]`](#mcpname) | |
@@ -46,7 +47,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `sandboxes` | table of tables | no | no sandbox | The jails a workflow can start its agents in, by name. See [`[sandboxes.<name>]`](#sandboxesname) | |
 | `trust_worktrees` | bool | no | `false`: a person trusts each folder by hand | The daemon records Claude Code's, Codex's and direnv's folder trust for each run's worktree and clone, for the repositories the factory names. When the worktree has an `.envrc` that passes the check against the commit the task started from or the default branch, and `direnv` is installed, the run starts in its environment. See [sessions.md](../daemon/sessions.md#trusting-the-worktrees-and-the-clone) | `true` |
 | `upgrade` | table | no | nothing is looked up or installed | Which releases the daemon installs by itself. See [`[upgrade]`](#upgrade) | |
-| `repos` | table of tables | no | no recipe runs | The setup, resume and teardown recipes of each repository. See [`[repos]`](#repos) | |
+| `repos` | table of tables | no | no recipe runs | The setup, resume and teardown recipes, the cloud opt-in and the cloud setup script of each repository. See [`[repos]`](#repos) | |
 
 A duration is a whole number followed by `s`, `m`, `h` or `d`, such as `"90s"`, `"15m"`, `"2h"` or `"7d"`.
 
@@ -61,11 +62,22 @@ running tasks, and the hours it holds in, live in [`lanes.toml`](lanes.md#lane-k
 
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |
-| `overlap` | boolean | no | `true` | Whether a task waits for an earlier active task whose branch changes the same files | `false` |
+| `overlap` | boolean | no | `true` | Whether a task waits for an earlier active task whose branch changes the same files. A workflow's own [`overlap`](workflows.md) key turns the check off for that workflow's tasks only | `false` |
 | `preempt` | list of bands | no | `[]` | The bands whose task at the head of the queue, waiting for memory or disk, may stop runs of a lower band at the end of their turn | `["blocker"]` |
 | `age` | duration | no | none: no task moves | How long a task waits in the queue for each band it moves up in start order, up to the highest band not in `preempt` | `"24h"` |
 | `review_limit` | integer, at least 1 | no | no limit | How many pull requests of a lane, or of a batch, may wait for a person before its new tasks wait to start. A task of the first band never waits | `5` |
 | `fair` | `lane` | no | oldest first | What the queue takes turns between inside a band, among the tasks no person ordered | `"lane"` |
+
+## `[cloud]`
+
+See [cloud.md](../daemon/cloud.md) for what a cloud run is.
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `max` | integer, at least 1 | no | `4` | How many cloud runs a runner has at once. Past it, a task waits to start one | `2` |
+| `sessions` | integer, at least 1 | no | `10` | How many cloud sessions one task may start. Past it, the task blocks | `3` |
+| `gateway` | boolean | no | `false` | Whether each cloud run gets a run grant and calls `ask`, `wait` and `result` through the diocese's gateway, and a cloud step may route any outcome. When false, a cloud run reports by its branch push only. See [cloud.md](../daemon/cloud.md#through-the-gateway) | `true` |
+| `gateway_url` | string | with `gateway = true` | none | The gateway's MCP endpoint, which each cloud session connects to with its token: `https://`, or `http://` to a loopback host only | `"https://diocese.example/mcp"` |
 
 ## `[intake]`
 
@@ -74,6 +86,8 @@ See [desk.md](../daemon/desk.md#intake-banner) for the report and the banner a f
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `alarm_after` | duration | no | `"15m"` | How long a source's polls fail before the intake posts its `intake` report, which the desk ranks as an alarm and Web Push sends. Until then, the desk shows only the banner `the intake retries <source> ...`. A source that cannot start reports at once | `"5m"` |
+| `github_tokens` | table of strings | no | every call uses `GH_TOKEN` | The environment variable that holds the GitHub token of each repository owner. Every `gh` call the intake makes for a repository of a listed owner runs with `GH_TOKEN` set from that variable, and no other token. A variable whose value starts with `@` names a file that holds the token. The intake reads the variable or file at each call. An owner not listed uses `GH_TOKEN`. `priory check` refuses a key that is not a GitHub owner and a value that is not a variable name, and warns when the variable is unset. See [github-polling.md](../intake/github-polling.md#tokens) | `{ acme = "GH_TOKEN_ACME" }` |
+| `github_login` | string | no | the login of the intake's own `gh`, from `gh api user` | The GitHub login the runners' `gh` posts as. A comment or review by it is `own`, and one that also holds the agent marker starts no feedback task. When set, the intake never asks `gh` for its login. Set it when the intake reads GitHub as a GitHub App, whose login is its bot. `priory check` refuses a value that is not a GitHub login | `"octocat"` |
 
 ## `[memory]`
 
@@ -117,6 +131,8 @@ optional. See [Recipes](../daemon/runs.md#recipes) for when each runs and what a
 | `resume` | recipe | no | none | Runs after the daemon adds back a worktree that a retirement removed, before the agent starts | `{ argv = ["npm", "ci", "--prefer-offline"] }` |
 | `teardown` | recipe | no | none | Runs before the sweep or a retirement removes the worktree | `{ shell = "docker compose down" }` |
 | `build` | array of strings | no | `["target"]` when the worktree has a `Cargo.toml`, else none | The folders, relative to the worktree, that a build regenerates. The sweep deletes them in idle worktrees when disk runs low, except a folder that holds a tracked file, a mount or a git repository. `[]` opts the repository out. `priory check` refuses an absolute path or one with `..`. See [sweep.md](../daemon/sweep.md#reclaiming-build-output) | `["target", "out"]` |
+| `cloud` | boolean | no | `false` | Whether a task of the repository may start Claude cloud sessions, which push its branch before a person approves `open-pr`. Without it, the task blocks. See [cloud.md](../daemon/cloud.md#secrets) | `true` |
+| `cloud_setup` | path | no | none | A script in the repository that installs what its checks need in a Claude cloud session. `priory cloud setup-script` copies it, from the default branch of Priory's clone, into the cloud environment's setup script. It holds no secret. See [cloud.md](../daemon/cloud.md#instructions-and-skills) | `"scripts/cloud-setup.sh"` |
 
 Each recipe is a table with exactly one of `argv` and `shell`:
 
@@ -198,6 +214,26 @@ Where the intake publishes its events and the daemon reads them. See
 Priory creates the tables `priory_log_messages` and `priory_log_cursors` on first connect. It uses
 TLS when the server offers it and the machine's root certificates trust it; add `sslmode=require`
 to the URL to refuse a plain connection.
+
+A client whose environment sets `PRIORY_LOG_RESTRICTED=1` skips creating the tables, since a
+restricted role may not create them. Set it for a process that connects as the intake's role.
+
+### The intake's role
+
+`priory log intake-role ROLE` prints the SQL that gives the intake a role of its own, such as on
+the diocese, where the intake runs apart from the runners.
+
+| The role may | What it allows |
+| ------------ | -------------- |
+| Read | every message and cursor |
+| Publish | the source events, `factory.*` messages and `priory.task.requested.cli`. Never an answer, claim, give, hold, alive message or other `priory.*` message |
+| Move the cursor of | `priory.intake` only |
+| Insert into | the `output`, `id`, `published` and `message` columns, never `seq` |
+| Hold | at most 3 connections at once: the intake's one, and two spare for a restart |
+
+The SQL turns on row security on both tables, adds a policy that leaves every other role's access
+as it was, and adds restrictive policies for `ROLE`. The tables' owner skips row security. Running it again
+on a role an older version made takes away its table-wide `INSERT`.
 
 On Postgres, `timeout` bounds the connect, sets the server's `statement_timeout`, and sets
 `tcp_user_timeout` on the socket. TCP keepalives probe a quiet connection after 10 seconds, every
@@ -732,6 +768,7 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `[private]` takes `repos`, an array of strings, and `terms`, ... `` | A key or a value of `[private]` that the tables above do not list. The error repeats neither |
 | `` unknown field `<key>`, expected one of ... `` | A key the tables above do not list, or a top-level key such as `gate` written below a table such as `[serve]`, which makes it that table's key |
 | `"<text>" is not a duration such as 90s, 15m or 2h` | A duration that is not a whole number and `s`, `m`, `h` or `d` |
+| `` `[repos."<repo>"]` `cloud_setup` is `<path>`: a cloud setup script is relative and stays inside the repository `` | `cloud_setup` is empty, absolute, or holds `.` or `..` |
 | `` `factory` is also defined in factory.toml `` | Both `factory.toml` and `factory.yaml` exist |
 | `` `bands` needs at least one band, each named once `` | `bands` is empty or names a band twice |
 | `` sandbox `<name>` has `read` path `<path>`, which is not absolute or under `~/` `` | A `read` or `write` path such as `cache` or `$HOME/x` |

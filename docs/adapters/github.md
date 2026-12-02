@@ -65,10 +65,11 @@ answers. A `401` from the daemon signs you out too.
   Write an answer; a step's ask and a hold's ask need an answer, so they show no Dismiss. Which asks
   accept a written answer is in [waits.md](../daemon/waits.md#asks-and-answers). The first press on an option
   arms it, "Press again to send"; a second press on it within 4 s sends it with the revision you
-  saw, as the web view does. The option then shows the answer sending on itself, the other
+  saw, as the web view does. A second press within 250 ms of the first does nothing, so a double
+  click cannot send. The option then shows the answer sending on itself, the other
   options take no press, and the strip says it is sending. A written answer goes at once with
   Send. A refusal or a lost connection gives the choice back and says why; sending the same answer
-  again stores it once. A changed question keeps your draft and says so. Keys 1 to 9 pick an
+  again stores it once. A lost Say carries no call id, so check the task before you send it again. A changed question keeps your draft and says so. Keys 1 to 9 pick an
   option while the panel has focus.
 - **A command ask**: a tap on an option that runs a command opens the browser's side panel with the
   command, its folder and its revision. Run it there, within 2 min of the tap. No page can cover

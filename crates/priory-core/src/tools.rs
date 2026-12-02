@@ -3,8 +3,8 @@ use crate::route;
 use crate::trace::{self, Trace};
 use priory_factory::explain;
 use priory_factory::factory::{
-    Confidence, Decider, Effect, Factory, Harness, Intervention, Loaded, Step, StepAfter, Workflow,
-    lead_workflow,
+    Checkout, Confidence, Decider, Effect, Factory, Harness, Intervention, Loaded, Step, StepAfter,
+    Workflow, lead_workflow,
 };
 use priory_intake::intake::{
     CHECK_RUNS, CHECKED, COMMENTED, ISSUE_CLOSED, ISSUE_COMMENTED, PASSING, PR_CLOSED as CLOSED,
@@ -245,10 +245,17 @@ pub(crate) fn call(
         ));
     }
     // An ask and a wait may sit side by side: the first answer or event wins.
+    // A woken run takes the task's open asks over only at Stop: until then a result, compact or
+    // hand-over would withdraw an ask an earlier run still waits on. An ask replaces it instead.
     let open_ask = tx
         .query_row(
-            "SELECT id FROM asks WHERE run = ?1 AND answer IS NULL AND withdrawn IS NULL",
-            [run.id],
+            "SELECT id FROM asks WHERE answer IS NULL AND withdrawn IS NULL
+             AND (run = ?1 OR (?3 AND task = ?2 AND run IS NOT NULL)) ORDER BY id LIMIT 1",
+            params![
+                run.id,
+                run.task,
+                matches!(call.tool.as_str(), "result" | "compact" | "hand_over")
+            ],
             |row| row.get::<_, i64>(0),
         )
         .optional()?;
@@ -268,11 +275,15 @@ pub(crate) fn call(
             None,
         ));
     }
-    // News refuses the call once and is then read, so this refusal commits.
-    if matches!(
-        call.tool.as_str(),
-        "result" | "ask" | "wait" | "consult" | "hand_over"
-    ) && run.debate.is_none()
+    let cloud = crate::cloud::is_cloud_run(&tx, run.id)?;
+    // News refuses the call once and is then read, so this refusal commits. No cloud session reads
+    // it, so the ask its step leads to shows it.
+    if !cloud
+        && matches!(
+            call.tool.as_str(),
+            "result" | "ask" | "wait" | "consult" | "hand_over"
+        )
+        && run.debate.is_none()
         && let Some(held) = crate::news::refusal(&tx, &run.session)?
     {
         tx.commit()?;
@@ -293,7 +304,10 @@ pub(crate) fn call(
             Some("an answer or event for this run is queued: end your turn to read it".to_owned())
         }
         // A result, ask or wait would end or sleep the task over feedback it has not read yet.
-        ("result" | "ask" | "wait" | "consult" | "hand_over", ..) if kept(&tx, run.task)? => {
+        // A cloud run reads nothing after its start: its next step does.
+        ("result" | "ask" | "wait" | "consult" | "hand_over", ..)
+            if !cloud && kept(&tx, run.task)? =>
+        {
             Some("feedback for this run is queued: end your turn to read it".to_owned())
         }
         // A hand-over drops the task, and what a person said to it.
@@ -311,7 +325,10 @@ pub(crate) fn call(
         return Ok((Err(refused), None));
     }
     // A result moves the task, maybe to another agent's conversation, before the compact is typed.
-    if matches!(call.tool.as_str(), "result" | "hand_over") && compact_queued(&tx, run.task)? {
+    if !cloud
+        && matches!(call.tool.as_str(), "result" | "hand_over")
+        && compact_queued(&tx, run.task)?
+    {
         return Ok((
             Err(format!(
                 "a compact is queued for this run; end your turn and call {} after the compaction",
@@ -328,11 +345,16 @@ pub(crate) fn call(
         return Ok((Err(refused), None));
     }
     // The run moves on from the asks and waits of earlier runs. A refused call rolls this back.
-    tx.execute(
+    // A wait does not move the task on: this run takes over the asks of earlier runs, before the
+    // wait can fire, so an answer withdraws its wait and its firing withdraws them.
+    let asks = if call.tool == "wait" {
+        "UPDATE asks SET run = ?2 WHERE task = ?1
+         AND run IS NOT NULL AND run != ?2 AND answer IS NULL AND withdrawn IS NULL"
+    } else {
         "UPDATE asks SET withdrawn = 1, withdrawn_reason = 'moved-on' WHERE task = ?1
-         AND run IS NOT NULL AND run != ?2 AND answer IS NULL AND withdrawn IS NULL",
-        params![run.task, run.id],
-    )?;
+         AND run IS NOT NULL AND run != ?2 AND answer IS NULL AND withdrawn IS NULL"
+    };
+    tx.execute(asks, params![run.task, run.id])?;
     tx.execute(
         "UPDATE waits SET withdrawn = 1, withdrawn_reason = 'moved-on' WHERE task = ?1 AND run != ?2
          AND fired IS NULL AND withdrawn IS NULL AND NOT daemon",
@@ -384,6 +406,32 @@ pub(crate) fn call(
     Ok((stored, None))
 }
 
+/// The scorers that would read `outcome` of the live run of `session` before it is stored, were it
+/// local: those of its gate, and the pre-review.
+pub(crate) fn graders(
+    tx: &Transaction,
+    session: &str,
+    outcome: &str,
+    factory: &Factory,
+    kit: crate::kit::Current<'_>,
+) -> rusqlite::Result<Vec<String>> {
+    let Some(run) = run(tx, session)? else {
+        return Ok(Vec::new());
+    };
+    let Some(step) = step(&factory.workflows, &run.workflow, &run.step) else {
+        return Ok(Vec::new());
+    };
+    let (id, task, workflow) = (run.id, run.task, run.workflow.as_str());
+    let mut names = crate::gates::scorers(tx, task, workflow, step, outcome, factory)?;
+    let reviews = crate::gates::pre_review(tx, id, task, workflow, step, outcome, factory, kit)?;
+    names.extend(
+        reviews
+            .map(|(name, _)| name)
+            .filter(|name| !names.contains(name)),
+    );
+    Ok(names)
+}
+
 /// Stores the result `arguments` of `run`, or, when `hold` names the kit runs get and a gate grades
 /// its outcome, holds it for the gate and stores nothing.
 fn result(
@@ -429,7 +477,9 @@ fn result(
         Ok(merge_risk) => merge_risk,
         Err(error) => return Ok(Err(error)),
     };
-    let triage = match crate::triage::sorted(tx, run.task, &arguments["feedback"])? {
+    // A cloud session has no `result` tool to class its feedback with.
+    let cloud = crate::cloud::is_cloud_run(tx, run.id)?;
+    let triage = match crate::triage::sorted(tx, run.task, &arguments["feedback"], !cloud)? {
         Ok(triage) => triage,
         Err(error) => return Ok(Err(error)),
     };
@@ -470,7 +520,8 @@ fn result(
     {
         return Ok(Err(refused));
     }
-    if let Some(kit) = hold {
+    // A gate's refusal needs a turn to fix it, which a cloud session has not: its ask says so.
+    if let Some(kit) = hold.filter(|_| !cloud) {
         let mut scorers =
             crate::gates::scorers(tx, run.task, &run.workflow, step, &outcome, factory)?;
         let lessons = crate::gates::pre_review(
@@ -603,6 +654,10 @@ fn merge_risk(outcome: &str, risk: &Value) -> Result<Option<String>, String> {
     Ok(Some(Value::Object(stored).to_string()))
 }
 
+/// The longest line, in characters, that a human step's question keeps of a summary its task's
+/// Brief or Plan section already shows.
+const SUMMARY_LINE: usize = 160;
+
 /// The task's plan brief and verification, then its latest merge risk, as an ask's Markdown body.
 fn ask_text(tx: &Transaction, task: i64) -> rusqlite::Result<Option<String>> {
     let parts = [plan_text(tx, task)?, risk_text(tx, task)?];
@@ -620,7 +675,7 @@ const PLAN_FIELDS: [(&str, &str); 4] = [
 ];
 
 /// The plan fields a plan result proposed, as Markdown, if it sent any.
-fn plan_text(tx: &Transaction, task: i64) -> rusqlite::Result<Option<String>> {
+pub(crate) fn plan_text(tx: &Transaction, task: i64) -> rusqlite::Result<Option<String>> {
     let columns: Vec<_> = PLAN_FIELDS.iter().map(|(_, column)| *column).collect();
     let stored: Vec<Option<String>> = tx.query_row(
         &format!("SELECT {} FROM tasks WHERE id = ?1", columns.join(", ")),
@@ -639,7 +694,7 @@ fn plan_text(tx: &Transaction, task: i64) -> rusqlite::Result<Option<String>> {
 }
 
 /// The prompt that entering `step` queues: the step's own, then the verification the plan promised.
-fn entry_prompt(tx: &Transaction, task: i64, step: &Step) -> rusqlite::Result<String> {
+pub(crate) fn entry_prompt(tx: &Transaction, task: i64, step: &Step) -> rusqlite::Result<String> {
     let verification: Option<String> = tx.query_row(
         "SELECT verification FROM tasks WHERE id = ?1",
         [task],
@@ -3986,13 +4041,23 @@ fn step_in(
         Decider::Model => {
             queue_first(tx, task, &entry_prompt(tx, task, step)?)?;
             // An irreversible step starts a new run, whose start checks its approval. A debater's
-            // process never carries into the next step.
+            // process never carries into the next step, nor a process into or out of a detached
+            // checkout, which runs elsewhere.
+            let task_checkout =
+                |step: Option<&Step>| step.is_none_or(|step| step.checkout == Checkout::Task);
             let carry = |run: &&Run| {
                 run.agent == step.agent
                     && step.effect != Effect::Irreversible
                     && run.debate.is_none()
+                    && task_checkout(Some(step))
+                    && task_checkout(self::step(workflows, workflow, &run.step))
             };
-            let Some(run) = from.filter(carry) else {
+            // A cloud run has no process to carry on: each step starts its own session.
+            let cloud = match from {
+                Some(run) => crate::cloud::is_cloud_run(tx, run.id)?,
+                None => false,
+            };
+            let Some(run) = from.filter(carry).filter(|_| !cloud) else {
                 set(tx, task, "ready", Some(target), None)?;
                 return finish("moved");
             };
@@ -4033,6 +4098,16 @@ fn step_in(
                 .as_deref()
                 .map(|question| one_line(&command::filled(question, &values)));
             let go = crate::batch::go_ask(tx, task)?;
+            // The Brief or Plan section shows a brief or plan step's summary whole: the question
+            // keeps its first line, so Why does not repeat it.
+            let shown = from
+                .and_then(|run| self::step(workflows, workflow, &run.step))
+                .is_some_and(crate::plan::writes);
+            let context = if shown {
+                crate::judge::cut(&one_line(context), SUMMARY_LINE)
+            } else {
+                context.to_owned()
+            };
             // A result's summary is no news on a go; a failed start's error is.
             let question = match (&go, context.is_empty(), asked) {
                 (Some((asked, _)), _, _) if context.is_empty() || from.is_some() => asked.clone(),
@@ -5026,8 +5101,10 @@ pub(crate) fn act_in_tx(
             Ok((Err(format!("task {} is already {state}", act.task)), None))
         }
         "cancel" => {
+            let still = crate::cloud::left(tx, act.task)?;
             let tmux = cancel(tx, act.task, "cancelled from the desk")?;
-            Ok((Ok(format!("task {} dropped", act.task)), tmux))
+            let still = still.map_or_else(String::new, |still| format!("; {still}"));
+            Ok((Ok(format!("task {} dropped{still}", act.task)), tmux))
         }
         "revive" => Ok((revive(tx, act, factory)?, None)),
         other => Ok((Err(format!("unknown action {other}")), None)),
@@ -5041,6 +5118,7 @@ pub(crate) fn cancel(
     task: i64,
     reason: &str,
 ) -> rusqlite::Result<Option<String>> {
+    let left = crate::cloud::left(tx, task)?;
     let tmux = tx
         .query_row(
             "SELECT tmux FROM runs WHERE task = ?1 AND ended IS NULL",
@@ -5061,7 +5139,11 @@ pub(crate) fn cancel(
         ),
         [task],
     )?;
-    set(tx, task, "dropped", None, Some(reason))?;
+    let reason = match left {
+        Some(left) => format!("{reason}; {left}"),
+        None => reason.to_owned(),
+    };
+    set(tx, task, "dropped", None, Some(&reason))?;
     Ok(tmux)
 }
 

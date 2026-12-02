@@ -1,8 +1,8 @@
 use priory_core::memory::{GAVE_UP, Gate};
 use priory_core::{
-    autopilot, daemon, deliver, embed, evidence, grades, label, listing, post, progress, proof,
-    relate, reload, report, risk, runners, search, sections, serve, snooze, state, subscribe, todo,
-    tools,
+    autopilot, daemon, deliver, diocese, embed, evidence, grades, label, listing, post, progress,
+    proof, relate, reload, report, risk, runners, search, sections, serve, snooze, state,
+    subscribe, todo, tools,
 };
 use priory_factory::{explain, factory, plural, readiness, rules};
 use priory_intake::{intake, request};
@@ -42,13 +42,21 @@ fn main() -> ExitCode {
             }
         }
         Some("daemon") if std::env::args_os().any(|arg| arg == "--view-only") => {
-            let dirs: Vec<_> = args.filter(|arg| *arg != "--view-only").collect();
+            let diocese = std::env::args_os().any(|arg| arg == "--diocese");
+            let dirs: Vec<_> = args
+                .filter(|arg| *arg != "--view-only" && *arg != "--diocese")
+                .collect();
             let dir = match dirs.as_slice() {
                 [] => factory::folder(None),
                 [dir] if *dir != "--once" => PathBuf::from(dir),
                 _ => return usage(),
             };
-            serve("daemon", &dir, |factory, _| daemon::view_only(factory), false)
+            serve(
+                "daemon",
+                &dir,
+                |factory, _| daemon::view_only(factory, diocese),
+                false,
+            )
         }
         Some("intake") if std::env::args_os().nth(2).is_some_and(|arg| arg == "pre") => {
             intake_pre(args.skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect())
@@ -112,6 +120,7 @@ fn main() -> ExitCode {
         Some("todo") => todo(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("deliver") => deliver(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("snooze") => snooze(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
+        Some("gateway") => gateway(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("serve") => serve_http(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("runs") => match (args.next(), args.next()) {
             (None, _) => list(
@@ -210,7 +219,10 @@ fn main() -> ExitCode {
         },
         Some("search") => search(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("memory") => memory(args.collect()),
+        Some("cloud") => cloud(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
+        Some("log") => log(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("memories") => memories(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
+        Some("journal") => journal(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("gate") if args.next().is_none() => project_gate(),
         Some("evidence") => evidence(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("answer") => answer(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
@@ -284,7 +296,7 @@ fn main() -> ExitCode {
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: priory --version\n       priory check [DIR] [--explain [--json]]\n       priory check [DIR] --repo PATH [--json]\n       priory draw [DIR] WORKFLOW\n       priory intake [DIR] [--once]\n       priory intake pre [DIR] TRIGGER < EVENT.json    runs the trigger's pre script on one event, publishes nothing\n       priory daemon [DIR] [--once]    --once routes pending events, starts no task and exits\n       priory daemon --view-only [DIR]    mirrors every runner's asks and tasks and serves them, runs nothing\n       priory batch add [DIR] ISSUE... [--repo <owner/name>] [--entries <workflow>] [--band <band>] [--lane <lane>]\n       priory batch show [BATCH] [--json]\n       priory batch edit BATCH --expected REVISION (--drop ENTRY [--with-successors] | --move ENTRY (--top | --before OTHER | --after OTHER) | --moment ENTRY OTHER MOMENT)\n       priory add [DIR] [--workflow <name>] [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... <text>\n       priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--hold <reason> [CONDITION]...] <text>\n       priory adopt [DIR] TRIGGER [PR...]\n       priory serve [DIR] [--listen ADDR]\n       priory inbox [--unrouted] [--since SEQ] [--json]\n       priory inbox read SEQ\n       priory post SOURCE LINE\n       priory tasks [--all] [--lane <lane>] [--grade red|yellow|green] [--json]\n       priory tasks --graph [TASK] [--mermaid]\n       priory queue [DIR] [--json]\n       priory schedules [DIR] [--json]\n       priory links [DIR] [--json]\n       priory flows [DIR] --json\n       priory views [DIR] --json\n       priory runs [--json]\n       priory outbox\n       priory asks [--all] [--band <band>[,<band>...]]... [--risk <risk>[,<risk>...]]... [--json]\n       priory waits\n       priory actions\n       priory attach (TASK | --run RUN) [--read-only] [--print]\n       priory screen [DIR] (TASK | --run RUN) [--history N] [--json]\n       priory desk [--all] [--json] [--person NAME]\n       priory seen [--person NAME] [--at TIME]\n       priory wait --since REV [--timeout D]\n       priory snooze (ask | blocked | failed | prompt) ID (--for DURATION | --until TIME | --clear)\n       priory todo add TEXT [--band B] [--due TIME]\n       priory todo done ID\n       priory todo list [--json]\n       priory trace\n       priory recap [--since <instant-or-duration>] [--max-bytes N]\n       priory report put TASK FILE|-\n       priory report show [TASK] [--json]\n       priory report list [--json]\n       priory report pick PICK OPTION --expected REVISION\n       priory report comment ROW --expected REVISION TEXT\n       priory report (reply COMMENT TEXT | resolve COMMENT | reopen COMMENT)\n       priory report [DIR] --workflow <name> [--since <instant-or-duration>] [--cost] [--by lane]\n       priory report risk [DIR] [--workflow <name>] [--since <instant-or-duration>] [--by lane] [--json]\n       priory report attention [--since <instant-or-duration>] [--by workflow|lane|kind] [--json]\n       priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane] [--json]\n       priory grades [--since <instant-or-duration>] [--by lane] [--json]\n       priory score [DIR] TASK [--scorer NAME] [--budget USD] [--json]\n       priory score [DIR] --calibrate SCORER --budget USD [--json]\n       priory calibrate triage [DIR] [--json]\n       priory bench capture [DIR] TASK --into FOLDER\n       priory bench replay [DIR] CASE --budget USD [--turn-timeout DURATION]\n       priory bench FILE --base REF --head REF --budget USD [--runs N] [--case NAME] [--turn-timeout DURATION] [--post OWNER/NAME#N]\n       priory move TASK [--band <band>] [--top | --before TASK | --after TASK] [--expected REVISION]\n       priory resume TASK\n       priory say TASK TEXT\n       priory pause [REASON]\n       priory unpause\n       priory autopilot on [DIR] [--until TIME | --for DURATION] [--level high|medium] [--lane LANE]...\n       priory autopilot off [DIR]\n       priory autopilot [status [--json]]\n       priory autopilot report [WINDOW] [--json]\n       priory cancel TASK [--expected REVISION]\n       priory revive TASK [--step STEP]\n       priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--now] [--expected REVISION]\n       priory release TASK [--expected REVISION]\n       priory (resume | cancel | release | revive [--step STEP]) [--generation N] [DIR] RUNNER:KEY\n       priory cancel [DIR] KEY\n       priory say [--generation N] [DIR] RUNNER:KEY TEXT\n       priory task TASK [--json]\n       priory label [DIR] TASK wrong (--evidence URL [--happened DATE] | --clear)\n       priory patterns [--all] [--json]\n       priory patterns find [DIR] [--since <instant-or-duration>]\n       priory patterns show ID [--json]\n       priory patterns (close | dismiss) [DIR] ID\n       priory patterns capture [DIR] ID --into FOLDER\n       priory relate TASK builds-on|fixes|takes-up|relates OTHER [--remove]\n       priory subscribe TASK RESOURCE [--expected REVISION]\n       priory unsubscribe TASK RESOURCE\n       priory tldr TASK TEXT\n       priory progress TASK JSON\n       priory search QUERY [--state STATE[,STATE...]] [--limit N]\n       priory gate\n       priory evidence add FILE --caption TEXT\n       priory evidence TASK [--json]\n       priory memory [(acquire | lease) [--gb N] [--timeout D] -- COMMAND...]\n       priory memories [DIR] [--all] [--json]\n       priory memories (accept | drop) [DIR] CANDIDATE\n       priory answer [--revision N | --expected N] [--run] [--] [DIR] [RUNNER:]ASK OPTION-OR-TEXT\n       priory give [DIR] KEY RUNNER [--force]\n       priory ask ID JSON\n       priory dismiss [--revision N | --expected N] [DIR] [RUNNER:]ASK\n       priory deliver ASK (--retry | --clear)\n       priory mcp --session ID [--debate] [--gives-up] [--consult | --investigator]\n       priory mcp --outside\n       priory mcp --eval LOG [--describe TOOL TEXT]\n       priory eval FILE --budget USD [--case NAME] [--runs N] [--model MODEL]\n       priory upgrade retry VERSION\n       priory upgrade resume\n       priory upgrade probe DIR\n       priory upgrade startable DIR [ADDR]\n       priory hook EVENT\n       priory hook PreToolUse --outside"
+        "usage: priory --version\n       priory check [DIR] [--explain [--json]]\n       priory check [DIR] --repo PATH [--json]\n       priory draw [DIR] WORKFLOW\n       priory intake [DIR] [--once]\n       priory intake pre [DIR] TRIGGER < EVENT.json    runs the trigger's pre script on one event, publishes nothing\n       priory daemon [DIR] [--once]    --once routes pending events, starts no task and exits\n       priory daemon --view-only [--diocese] [DIR]    mirrors every runner's asks and tasks and serves them, runs nothing; --diocese also publishes the heartbeat\n       priory batch add [DIR] ISSUE... [--repo <owner/name>] [--entries <workflow>] [--band <band>] [--lane <lane>]\n       priory batch show [BATCH] [--json]\n       priory batch edit BATCH --expected REVISION (--drop ENTRY [--with-successors] | --move ENTRY (--top | --before OTHER | --after OTHER) | --moment ENTRY OTHER MOMENT)\n       priory add [DIR] [--workflow <name>] [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... <text>\n       priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--hold <reason> [CONDITION]...] <text>\n       priory adopt [DIR] TRIGGER [PR...]\n       priory serve [DIR] [--listen ADDR]\n       priory inbox [--unrouted] [--since SEQ] [--json]\n       priory inbox read SEQ\n       priory post SOURCE LINE\n       priory tasks [--all] [--lane <lane>] [--grade red|yellow|green] [--json]\n       priory tasks --graph [TASK] [--mermaid]\n       priory queue [DIR] [--json]\n       priory schedules [DIR] [--json]\n       priory links [DIR] [--json]\n       priory flows [DIR] --json\n       priory views [DIR] --json\n       priory runs [--json]\n       priory outbox\n       priory asks [--all] [--band <band>[,<band>...]]... [--risk <risk>[,<risk>...]]... [--json]\n       priory waits\n       priory actions\n       priory attach (TASK | --run RUN) [--read-only] [--print]\n       priory screen [DIR] (TASK | --run RUN) [--history N] [--json]\n       priory desk [--all] [--json] [--person NAME]\n       priory seen [--person NAME] [--at TIME]\n       priory wait --since REV [--timeout D]\n       priory snooze (ask | blocked | failed | prompt) ID (--for DURATION | --until TIME | --clear)\n       priory todo add TEXT [--band B] [--due TIME]\n       priory todo done ID\n       priory todo list [--json]\n       priory trace\n       priory recap [--since <instant-or-duration>] [--max-bytes N]\n       priory report put TASK FILE|-\n       priory report show [TASK] [--json]\n       priory report list [--json]\n       priory report pick PICK OPTION --expected REVISION\n       priory report comment ROW --expected REVISION TEXT\n       priory report (reply COMMENT TEXT | resolve COMMENT | reopen COMMENT)\n       priory report [DIR] --workflow <name> [--since <instant-or-duration>] [--cost] [--by lane]\n       priory report risk [DIR] [--workflow <name>] [--since <instant-or-duration>] [--by lane] [--json]\n       priory report attention [--since <instant-or-duration>] [--by workflow|lane|kind] [--json]\n       priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane] [--json]\n       priory grades [--since <instant-or-duration>] [--by lane] [--json]\n       priory score [DIR] TASK [--scorer NAME] [--budget USD] [--json]\n       priory score [DIR] --calibrate SCORER --budget USD [--json]\n       priory calibrate triage [DIR] [--json]\n       priory bench capture [DIR] TASK --into FOLDER\n       priory bench replay [DIR] CASE --budget USD [--turn-timeout DURATION]\n       priory bench FILE --base REF --head REF --budget USD [--runs N] [--case NAME] [--turn-timeout DURATION] [--post OWNER/NAME#N]\n       priory move TASK [--band <band>] [--top | --before TASK | --after TASK] [--expected REVISION]\n       priory resume TASK\n       priory say TASK TEXT\n       priory pause [REASON]\n       priory unpause\n       priory autopilot on [DIR] [--until TIME | --for DURATION] [--level high|medium] [--lane LANE]...\n       priory autopilot off [DIR]\n       priory autopilot [status [--json]]\n       priory autopilot report [WINDOW] [--json]\n       priory cancel TASK [--expected REVISION]\n       priory revive TASK [--step STEP]\n       priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--now] [--expected REVISION]\n       priory release TASK [--expected REVISION]\n       priory (resume | cancel | release | revive [--step STEP]) [--generation N] [DIR] RUNNER:KEY\n       priory cancel [DIR] KEY\n       priory say [--generation N] [DIR] RUNNER:KEY TEXT\n       priory task TASK [--json]\n       priory label [DIR] TASK wrong (--evidence URL [--happened DATE] | --clear)\n       priory patterns [--all] [--json]\n       priory patterns find [DIR] [--since <instant-or-duration>]\n       priory patterns show ID [--json]\n       priory patterns (close | dismiss) [DIR] ID\n       priory patterns capture [DIR] ID --into FOLDER\n       priory relate TASK builds-on|fixes|takes-up|relates OTHER [--remove]\n       priory subscribe TASK RESOURCE [--expected REVISION]\n       priory unsubscribe TASK RESOURCE\n       priory tldr TASK TEXT\n       priory progress TASK JSON\n       priory search QUERY [--state STATE[,STATE...]] [--limit N]\n       priory gate\n       priory evidence add FILE --caption TEXT\n       priory evidence TASK [--json]\n       priory memory [(acquire | lease) [--gb N] [--timeout D] -- COMMAND...]\n       priory cloud setup-script [DIR] [--agent NAME]\n       priory log intake-role ROLE\n       priory log gateway-role ROLE\n       priory log copy [DIR] --from herdr-bus PATH [--dry-run]\n       priory log compact-role ROLE\n       priory log compact [DIR] [--dry-run]\n       priory gateway [DIR] [--listen ADDR]\n       priory gateway grant [DIR] --for DURATION\n       priory gateway revoke [DIR] GRANT\n       priory journal append --kind KIND [--trigger NAME] [BODY]\n       priory journal read [--last N] [--since TIME] [--kind KIND] [--json] [--trigger NAME | --from NAME]\n       priory journal put NAME [--trigger NAME] < BODY\n       priory journal get [NAME] [--json] [--trigger NAME | --from NAME]\n       priory journal prune [DIR] --trigger NAME\n       priory journal import [DIR] TRIGGER [--entries FILE [--kind KIND] [--skip N]] [--document NAME FILE]... [--again]\n       priory journal export TRIGGER --into FOLDER\n       priory memories [DIR] [--all] [--json]\n       priory memories (accept | drop) [DIR] CANDIDATE\n       priory answer [--revision N | --expected N] [--run] [--] [DIR] [RUNNER:]ASK OPTION-OR-TEXT\n       priory give [DIR] KEY RUNNER [--force]\n       priory ask ID JSON\n       priory dismiss [--revision N | --expected N] [DIR] [RUNNER:]ASK\n       priory deliver ASK (--retry | --clear)\n       priory mcp --session ID [--debate] [--gives-up] [--consult | --investigator]\n       priory mcp --outside\n       priory mcp --eval LOG [--describe TOOL TEXT]\n       priory eval FILE --budget USD [--case NAME] [--runs N] [--model MODEL]\n       priory upgrade retry VERSION\n       priory upgrade resume\n       priory upgrade probe DIR\n       priory upgrade startable DIR [ADDR]\n       priory hook EVENT\n       priory hook PreToolUse --outside"
     );
     ExitCode::from(2)
 }
@@ -301,15 +313,16 @@ fn load(dir: &Path) -> Option<factory::Factory> {
 }
 
 /// Runs `run` on the factory in `dir`, once it loads with no problems.
-/// The open waits the intake polls for, read from `PRIORY_DB`; none when the intake runs without
-/// a state file.
-fn watched() -> Result<Vec<intake::Watch>, String> {
+/// This runner's name and the open waits the intake polls for, read from `PRIORY_DB`; none when the
+/// intake runs without a state file.
+fn watched() -> Result<Option<intake::Local>, String> {
     if std::env::var_os("PRIORY_DB").is_none() {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     let db = state::open()?;
+    let runner = runners::me(&db).map_err(|error| format!("this runner: {error}"))?;
     let watched = state::watched(&db).map_err(|error| format!("open waits: {error}"))?;
-    watched
+    let watches = watched
         .into_iter()
         .map(|(resource, since, rank)| {
             let since = since
@@ -321,7 +334,8 @@ fn watched() -> Result<Vec<intake::Watch>, String> {
                 rank,
             })
         })
-        .collect()
+        .collect::<Result<_, String>>()?;
+    Ok(Some(intake::Local { runner, watches }))
 }
 
 /// The task pull requests merged since `since` whose merge commits the intake reads check runs at;
@@ -441,7 +455,7 @@ fn intake_pre(args: Vec<String>) -> ExitCode {
 fn serve(
     verb: &str,
     dir: &Path,
-    run: fn(&factory::Factory, bool) -> Result<(), String>,
+    run: impl Fn(&factory::Factory, bool) -> Result<(), String>,
     once: bool,
 ) -> ExitCode {
     let Some(factory) = load(dir) else {
@@ -2437,6 +2451,54 @@ fn post(source: &str, line: &str) -> ExitCode {
     exit("post", posted)
 }
 
+/// `priory gateway`: the diocese's MCP endpoint, and the grants it takes.
+fn gateway(args: Vec<String>) -> ExitCode {
+    let (mut rest, mut listen, mut span) = (Vec::new(), None, None);
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--listen" => match args.next().map(|addr| addr.parse()) {
+                Some(Ok(addr)) => listen = Some(addr),
+                _ => return usage(),
+            },
+            "--for" => match args.next() {
+                Some(value) => span = Some(value),
+                None => return usage(),
+            },
+            _ if arg.starts_with("--") => return usage(),
+            _ => rest.push(arg),
+        }
+    }
+    let (verb, rest) = match rest.first().map(String::as_str) {
+        Some(verb @ ("grant" | "revoke")) => (verb, &rest[1..]),
+        _ => ("serve", &rest[..]),
+    };
+    let (dir, argument) = match (verb, rest) {
+        ("revoke", [grant]) => (None, Some(grant)),
+        ("revoke", [dir, grant]) => (Some(dir.as_str()), Some(grant)),
+        ("grant" | "serve", []) => (None, None),
+        ("grant" | "serve", [dir]) => (Some(dir.as_str()), None),
+        _ => return usage(),
+    };
+    let Some(factory) = load(&factory::folder(dir)) else {
+        return ExitCode::FAILURE;
+    };
+    let default = std::net::SocketAddr::from(([127, 0, 0, 1], 7429));
+    match (verb, argument, span) {
+        ("grant", None, Some(span)) if listen.is_none() => {
+            reply("gateway grant", diocese::grant(&factory, &span))
+        }
+        ("revoke", Some(grant), None) if listen.is_none() => {
+            reply("gateway revoke", diocese::revoke(&factory, grant))
+        }
+        ("serve", None, None) => exit(
+            "gateway",
+            diocese::serve(&factory, listen.unwrap_or(default)),
+        ),
+        _ => usage(),
+    }
+}
+
 /// Serves the state over HTTP until killed: `priory serve [DIR] [--listen ADDR]`.
 fn serve_http(args: Vec<String>) -> ExitCode {
     let (mut dirs, mut listen) = (Vec::new(), None);
@@ -3549,6 +3611,410 @@ fn memories(args: Vec<String>) -> ExitCode {
         );
     }
     ExitCode::SUCCESS
+}
+
+/// `priory journal append|read|put|get`: a run's pane, where `PRIORY_SESSION` is set, reaches its
+/// task's trigger's journal through the daemon, as the `journal_*` tools do. A person reads any
+/// trigger's journal from the state file with `--trigger`, and writes it on the log.
+fn journal(args: Vec<String>) -> ExitCode {
+    let Some(verb) = args.first().map(String::as_str) else {
+        return usage();
+    };
+    if verb == "import" {
+        return journal_import(&args[1..]);
+    }
+    if verb == "prune" {
+        return journal_prune(&args[1..]);
+    }
+    if verb == "export" {
+        return journal_export(&args[1..]);
+    }
+    let (mut flags, mut positional, mut json) = (serde_json::Map::new(), Vec::new(), false);
+    let mut rest = args[1..].iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--json" => json = true,
+            flag @ ("--kind" | "--last" | "--since" | "--trigger" | "--from") => {
+                match rest.next() {
+                    Some(value) => {
+                        flags.insert(flag[2..].to_owned(), Value::String(value.clone()));
+                    }
+                    None => return usage(),
+                }
+            }
+            _ if !arg.starts_with("--") => positional.push(arg.clone()),
+            _ => return usage(),
+        }
+    }
+    let flag = |name: &str| flags.get(name).and_then(Value::as_str);
+    let last = match flag("last").map(str::parse::<i64>) {
+        Some(Ok(last)) => Some(last),
+        Some(Err(_)) => return exit("journal read", Err("--last takes a number".to_owned())),
+        None => None,
+    };
+    // A body that is not JSON is Markdown text.
+    let body = |text: String| serde_json::from_str(&text).unwrap_or(Value::String(text));
+    let stdin = || {
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut text).map(|_| text)
+    };
+    let arguments = match (verb, &positional[..]) {
+        ("append", [text]) if flag("kind").is_some() => {
+            json!({ "kind": flag("kind"), "body": body(text.clone()) })
+        }
+        ("append", []) if flag("kind").is_some() => match stdin() {
+            Ok(text) => json!({ "kind": flag("kind"), "body": body(text) }),
+            Err(error) => return exit("journal append", Err(error.to_string())),
+        },
+        ("put", [name]) => match stdin() {
+            Ok(text) => json!({ "name": name, "body": body(text) }),
+            Err(error) => return exit("journal put", Err(error.to_string())),
+        },
+        ("read", []) => json!({
+            "last": last, "since": flag("since"), "kind": flag("kind"), "trigger": flag("from"),
+        }),
+        ("get", []) => json!({ "trigger": flag("from") }),
+        ("get", [name]) => json!({ "name": name, "trigger": flag("from") }),
+        _ => return usage(),
+    };
+    // A run reads another trigger's journal through the daemon, which checks its `[journal] reads`.
+    if flag("from").is_some() && (flag("trigger").is_some() || !matches!(verb, "read" | "get")) {
+        return usage();
+    }
+    let verb_name = format!("journal {verb}");
+    // `main` refuses `--trigger` in a run's pane, since only a person reaches any trigger's journal.
+    let session = std::env::var("PRIORY_SESSION")
+        .ok()
+        .filter(|id| !id.is_empty());
+    let replied = match flag("trigger") {
+        Some(trigger) if matches!(verb, "read" | "get") => state::read_only().and_then(|db| {
+            let read = if verb == "read" {
+                priory_core::journals::entries(&db, trigger, last, flag("since"), flag("kind"))
+            } else {
+                priory_core::journals::documents(&db, trigger, arguments["name"].as_str())
+            };
+            read.map_err(|error| error.to_string())?
+                .map(|value| value.to_string())
+        }),
+        // A person writes as an import does: no task, their name, the trigger's keep and its checks.
+        Some(trigger) => (|| {
+            let factory = load(&factory::folder(None)).ok_or("the factory did not load")?;
+            let person = std::env::var("USER").unwrap_or_else(|_| "person".to_owned());
+            let db = state::read_only()?;
+            let write = vec![(
+                arguments[if verb == "append" { "kind" } else { "name" }]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+                arguments["body"].clone(),
+            )];
+            let (entries, puts) = if verb == "append" {
+                (write, Vec::new())
+            } else {
+                (Vec::new(), write)
+            };
+            priory_core::journals::import(&factory, &db, trigger, &person, &entries, &puts, true)?;
+            Ok(if verb == "append" {
+                format!("appended an entry to the journal of {trigger}")
+            } else {
+                format!("put document {} in the journal of {trigger}", puts[0].0)
+            })
+        })(),
+        None => {
+            let Some(session) = session else {
+                return exit(
+                    &verb_name,
+                    Err("PRIORY_SESSION is unset: run it from a run's pane, or read a journal with --trigger NAME".to_owned()),
+                );
+            };
+            let mut arguments = arguments.clone();
+            if let Some(map) = arguments.as_object_mut() {
+                map.retain(|_, value| !value.is_null());
+            }
+            let line = json!({ "tool": format!("journal_{verb}"), "session": session, "arguments": arguments });
+            runtime::call_for_run(&runtime::home(), &line.to_string(), runtime::REPLY).and_then(
+                |reply| {
+                    serde_json::from_str::<Result<String, String>>(&reply)
+                        .map_err(|error| format!("unreadable reply {reply:?}: {error}"))?
+                },
+            )
+        }
+    };
+    let text = match replied {
+        Ok(text) => text,
+        Err(error) => return exit(&verb_name, Err(error)),
+    };
+    if json || matches!(verb, "append" | "put") {
+        println!("{text}");
+        return ExitCode::SUCCESS;
+    }
+    let read: Value = serde_json::from_str(&text).unwrap_or_default();
+    let field = |value: &Value| match value {
+        Value::String(text) => text.clone(),
+        value => value.to_string(),
+    };
+    if let Some(entries) = read["entries"].as_array() {
+        for entry in entries {
+            println!(
+                "{}\t{}\t{}",
+                field(&entry["written"]),
+                field(&entry["kind"]),
+                entry["body"]
+            );
+        }
+    } else if let Some(documents) = read["documents"].as_array() {
+        for document in documents {
+            println!(
+                "{}\t{}\t{}",
+                field(&document["name"]),
+                document["bytes"],
+                field(&document["written"])
+            );
+        }
+    } else {
+        print!("{}", field(&read["body"]));
+    }
+    ExitCode::SUCCESS
+}
+
+/// `priory journal import [DIR] TRIGGER [--entries FILE [--kind KIND] [--skip N]]
+/// [--document NAME FILE]... [--again]`: a person moves an automation's local files onto its trigger's journal.
+fn journal_import(args: &[String]) -> ExitCode {
+    let (mut positional, mut entries, mut kind, mut documents, mut again, mut skip) =
+        (Vec::new(), None, None, Vec::new(), false, 0);
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--again" => again = true,
+            "--skip" => match rest.next().map(|n| n.parse::<usize>()) {
+                Some(Ok(n)) => skip = n,
+                _ => return usage(),
+            },
+            "--entries" => entries = rest.next(),
+            "--kind" => kind = rest.next(),
+            "--document" => match (rest.next(), rest.next()) {
+                (Some(name), Some(file)) => documents.push((name.clone(), file)),
+                _ => return usage(),
+            },
+            _ if !arg.starts_with("--") => positional.push(arg.as_str()),
+            _ => return usage(),
+        }
+    }
+    let (dir, trigger) = match positional[..] {
+        [trigger] => (None, trigger),
+        [dir, trigger] => (Some(dir), trigger),
+        _ => return usage(),
+    };
+    if (kind.is_some() && entries.is_none()) || (entries.is_none() && documents.is_empty()) {
+        return usage();
+    }
+    let read = |file: &String| {
+        std::fs::read_to_string(file).map_err(|error| format!("read {file}: {error}"))
+    };
+    let imported = (|| {
+        let mut lines = Vec::new();
+        if let Some(file) = entries {
+            for (n, line) in read(file)?.lines().enumerate() {
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let line = serde_json::from_str::<Value>(line);
+                match (kind, line) {
+                    (Some(kind), Ok(object @ Value::Object(_))) => {
+                        lines.push((kind.clone(), object))
+                    }
+                    (None, Ok(Value::Object(mut line))) => {
+                        match (line.remove("kind"), line.remove("body")) {
+                            (Some(Value::String(kind)), Some(body))
+                                if !body.is_null() && line.is_empty() =>
+                            {
+                                lines.push((kind, body));
+                            }
+                            _ => {
+                                return Err(format!(
+                                    "{file}:{}: without --kind, a line holds {{\"kind\": KIND, \"body\": BODY}}, as `priory journal export` writes it",
+                                    n + 1
+                                ));
+                            }
+                        }
+                    }
+                    _ => return Err(format!("{file}:{}: a line holds one JSON object", n + 1)),
+                }
+            }
+            // After an import the log cut short, the entries that reached it.
+            lines.drain(..skip.min(lines.len()));
+        }
+        let mut bodies = Vec::new();
+        for (name, file) in &documents {
+            // A body that is not JSON is Markdown text, as `put` reads it.
+            let text = read(file)?;
+            bodies.push((
+                name.clone(),
+                serde_json::from_str(&text).unwrap_or(Value::String(text)),
+            ));
+        }
+        let factory = load(&factory::folder(dir)).ok_or("the factory did not load")?;
+        let person = std::env::var("USER").unwrap_or_else(|_| "person".to_owned());
+        let db = state::read_only()?;
+        priory_core::journals::import(&factory, &db, trigger, &person, &lines, &bodies, again)
+    })();
+    reply("journal import", imported)
+}
+
+/// `priory journal export TRIGGER --into FOLDER`: a person writes trigger `TRIGGER`'s entries to
+/// `FOLDER/entries.jsonl` and each document to a file of `FOLDER/documents`, and prints the
+/// `priory journal import` that reads them back.
+fn journal_export(args: &[String]) -> ExitCode {
+    let (trigger, into) = match args {
+        [trigger, flag, into] if flag == "--into" && !trigger.starts_with("--") => {
+            (trigger, Path::new(into))
+        }
+        _ => return usage(),
+    };
+    let exported = (|| {
+        let db = state::read_only()?;
+        let (entries, documents) =
+            priory_core::journals::export(&db, trigger).map_err(|error| error.to_string())?;
+        if entries.is_empty() && documents.is_empty() {
+            return Err(format!(
+                "the journal of {trigger} holds no entry and no document"
+            ));
+        }
+        let write = |path: &Path, text: &str| {
+            use std::io::Write as _;
+            std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))
+                .and_then(|()| std::fs::File::create_new(path))
+                .and_then(|mut file| file.write_all(text.as_bytes()))
+                .map_err(|error| format!("write {}: {error}", path.display()))
+        };
+        let quoted = |text: &str| format!("'{}'", text.replace('\'', "'\\''"));
+        let mut import = format!("priory journal import {}", quoted(trigger));
+        if !entries.is_empty() {
+            let lines: String = entries
+                .iter()
+                .map(|(kind, body)| format!("{}\n", json!({ "kind": kind, "body": body })))
+                .collect();
+            let file = into.join("entries.jsonl");
+            write(&file, &lines)?;
+            import += &format!(" --entries {}", quoted(&file.to_string_lossy()));
+        }
+        // A document's name is agent text, so its file takes a number, never the name.
+        for (n, (name, body)) in documents.iter().enumerate() {
+            let file = into.join("documents").join((n + 1).to_string());
+            // Markdown text goes as written, unless it would read back as other JSON.
+            let text = match body {
+                Value::String(text) if serde_json::from_str::<Value>(text).is_err() => text.clone(),
+                body => body.to_string(),
+            };
+            write(&file, &text)?;
+            import += &format!(
+                " --document {} {}",
+                quoted(name),
+                quoted(&file.to_string_lossy())
+            );
+        }
+        Ok(format!(
+            "exported {} entries and {} documents of {trigger}. To import them into an empty journal:\n{import}",
+            entries.len(),
+            documents.len()
+        ))
+    })();
+    reply("journal export", exported)
+}
+
+/// `priory journal prune [DIR] --trigger NAME`: a person applies trigger `NAME`'s `keep` on every
+/// runner at once.
+fn journal_prune(args: &[String]) -> ExitCode {
+    let (dir, trigger) = match args {
+        [flag, trigger] if flag == "--trigger" => (None, trigger),
+        [dir, flag, trigger] if flag == "--trigger" => (Some(dir.as_str()), trigger),
+        _ => return usage(),
+    };
+    let pruned = (|| {
+        let factory = load(&factory::folder(dir)).ok_or("the factory did not load")?;
+        let person = std::env::var("USER").unwrap_or_else(|_| "person".to_owned());
+        let now = intake::now().map_err(|error| error.to_string())?;
+        priory_core::journals::prune_now(&factory, trigger, &person, now)
+    })();
+    reply("journal prune", pruned)
+}
+
+/// `priory cloud setup-script [DIR] [--agent NAME]`: prints the setup script a person pastes into a
+/// cloud environment, so a cloud run gets the instructions and skills a local run gets.
+fn cloud(args: Vec<String>) -> ExitCode {
+    let (dir, agent) = match &args[..] {
+        [verb] if verb == "setup-script" => (None, None),
+        [verb, dir] if verb == "setup-script" => (Some(dir.as_str()), None),
+        [verb, flag, name] if verb == "setup-script" && flag == "--agent" => (None, Some(name)),
+        [verb, dir, flag, name] if verb == "setup-script" && flag == "--agent" => {
+            (Some(dir.as_str()), Some(name))
+        }
+        _ => return usage(),
+    };
+    let Some(factory) = load(&factory::folder(dir)) else {
+        return ExitCode::FAILURE;
+    };
+    let script = state::open().and_then(|db| {
+        priory_core::cloud::setup_script(&db, &factory, &runtime::home(), agent.map(String::as_str))
+    });
+    match script {
+        Ok(script) => {
+            print!("{script}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => exit("cloud setup-script", Err(error)),
+    }
+}
+
+fn log(args: Vec<String>) -> ExitCode {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match &args[..] {
+        ["intake-role", role] => reply(
+            "log intake-role",
+            priory_intake::log::sql::intake_role(role),
+        ),
+        ["gateway-role", role] => reply(
+            "log gateway-role",
+            priory_intake::log::sql::gateway_role(role),
+        ),
+        ["compact-role", role] => reply(
+            "log compact-role",
+            priory_intake::log::sql::compact_role(role),
+        ),
+        ["compact", rest @ ..] => {
+            let dry_run = rest.last() == Some(&"--dry-run");
+            let dir = match &rest[..rest.len() - usize::from(dry_run)] {
+                [] => None,
+                [dir] if !dir.starts_with('-') => Some(*dir),
+                _ => return usage(),
+            };
+            let Some(factory) = load(&factory::folder(dir)) else {
+                return ExitCode::FAILURE;
+            };
+            reply(
+                "log compact",
+                priory_core::compact::compact(&factory, dry_run),
+            )
+        }
+        ["copy", rest @ ..] => {
+            let dry_run = rest.last() == Some(&"--dry-run");
+            let rest = &rest[..rest.len() - usize::from(dry_run)];
+            let (dir, from) = match rest {
+                ["--from", "herdr-bus", from] => (None, from),
+                [dir, "--from", "herdr-bus", from] => (Some(*dir), from),
+                _ => return usage(),
+            };
+            let Some(factory) = load(&factory::folder(dir)) else {
+                return ExitCode::FAILURE;
+            };
+            reply(
+                "log copy",
+                priory_intake::log::copy(factory.log(), Path::new(from), dry_run)
+                    .map_err(|error| error.to_string()),
+            )
+        }
+        _ => usage(),
+    }
 }
 
 fn reply(verb: &str, done: Result<String, String>) -> ExitCode {
@@ -4769,6 +5235,15 @@ fn guard(input: &Value) -> (Option<String>, bool) {
         return deny(&reason);
     }
     let command = shell_command(input);
+    if std::env::var("PRIORY_CHECKOUT").as_deref() == Ok("detached")
+        && let Some(publish) =
+            priory_factory::publish::calls(tool, command.as_deref(), &input["tool_input"]).first()
+    {
+        return deny(&format!(
+            "Priory denied `{}`: this run checks the change in a detached checkout, and nothing it does reaches the task's branch or GitHub. Report what you found in your result instead.",
+            publish.call
+        ));
+    }
     let cwd = input["cwd"].as_str().map(PathBuf::from);
     let git = |dir: Option<&str>, args: &[&str]| {
         let mut git = Command::new("git");

@@ -13,7 +13,7 @@ Object.assign(globalThis, {
   matchMedia: () => ({ matches: false, addEventListener() {} }),
 });
 const { client, keyOf } = await import("../queries.js");
-const { AskDrawer, AskPage, AsksList, answers } = await import("./Asks.jsx");
+const { AskDrawer, AskPage, AsksList, answered, answers, listedOpen } = await import("./Asks.jsx");
 const { Place } = await import("./place.js");
 
 const LINKS = [{ pattern: String.raw`\b([A-Z]{2,5}-\d+)\b`, url: "https://linear.app/acme/issue/$1" }];
@@ -24,13 +24,13 @@ const ask = (id, more = {}) => ({
 const ASKS = [ask(3, { tradeoff: "<b>older</b> index" }), ask(5, { since: "2026-11-25T11:00:00Z" }), ask(7, { state: "answered", answer: "skip", answered_at: "2026-11-25T09:00:00Z", answered_by: "serve" })];
 const TASK = { id: 3, key: "ENG-3", repo: "acme/shop", brief: { request: "Run the search tests." }, runs: [{ id: 9, step: "implement", started: "2026-11-25T09:00:00Z" }] };
 
-function draw(t, Part, { size = "wide", ask: at = null, list = "asks", props = {} } = {}) {
+function draw(t, Part, { size = "wide", ask: at = null, list = "asks", props = {}, task = TASK } = {}) {
   const cache = client({ api: async () => ({}) });
   cache.setQueryData(keyOf("links"), LINKS);
   cache.setQueryData(keyOf("desk"), { revision: 4, items: ASKS.filter((each) => each.state === "open").map((each) => ({ kind: "ask", id: each.id, what: each.question })), counts: {} });
   cache.setQueryData(keyOf("asks"), { asks: ASKS, bands: [], older: { answered: 0, withdrawn: 0 } });
   cache.setQueryData(keyOf("tasks"), { tasks: [], older: 0 });
-  cache.setQueryData(["task", 3], TASK);
+  cache.setQueryData(["task", 3], task);
   t.after(() => cache.clear());
   const place = { size, href: at ? `/asks/${at}` : "/asks", at: { here: "asks", ask: at }, trail: { list, listUrl: "/asks" }, entry: {} };
   return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={place}><Part {...props} /></Place.Provider></QueryClientProvider>);
@@ -56,6 +56,14 @@ test("an ask reads top to bottom: title, recommendation, options, the action row
   assert.match(html, /<a href="#why" aria-current="true">Why<\/a><a href="#brief" aria-current="false">Brief<\/a><a href="#trace" aria-current="false">Trace<\/a><a href="#history" aria-current="false">History<\/a>/);
   assert.match(html, /<div class="abar" hidden="">/, "the bar waits for the options to scroll away");
   assert.match(html, /<button type="button" id="bar-answer" class="btn primary " data-answer="0" aria-disabled="false"><span>staging-b<\/span><small>Recommended<\/small><\/button>/);
+});
+
+test("Why leads, then the plan, then the brief, and the plan reads as Markdown paragraphs", (t) => {
+  const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, task: { ...TASK, plan: { step: "plan", run: 8, summary: "Adds one file.\n\n- infra/readonly.tf" } } });
+  assert.match(html, /<a href="#why" aria-current="true">Why<\/a><a href="#plan" aria-current="false">Plan<\/a><a href="#brief" aria-current="false">Brief<\/a>/);
+  const at = (part) => html.indexOf(part);
+  assert.ok(at('<section class="sect" id="why">') < at('id="plan"') && at('id="plan"') < at('<section class="sect" id="brief">'));
+  assert.match(html, /<p>Adds one file\.<\/p><ul><li>infra\/readonly\.tf<\/li><\/ul>/);
 });
 
 test("an armed option says what its second press does, and only for the revision it armed", (t) => {
@@ -85,4 +93,39 @@ test("a pressed option shows its answer sending on itself, keeps its label, and 
 test("a drawer with no ask says what to select, and an unknown ask says where to look", (t) => {
   assert.equal(draw(t, AskDrawer, { props: { id: null, panels: ["asks"] } }), '<aside class="drawer" aria-label="Ask"><p class="empty">Select an ask to read it here.</p></aside>');
   assert.match(draw(t, AskDrawer, { ask: "99", props: { id: "99", panels: ["asks"] } }), /No ask 99 here\. It may belong to another factory\. Check <code>priory asks --all<\/code>\./);
+});
+
+test("an ask answered before the desk reads again leaves the list, so the next answer never reopens it", () => {
+  const desk = { revision: 4, items: [3, 5].map((id) => ({ kind: "ask", id, what: `ENG-${id}` })), counts: {} };
+  const answered = (id) => ask(id, { state: "answered", answer: "skip", answered_at: "2026-11-25T12:00:00Z" });
+
+  assert.deepEqual(listedOpen(desk, [answered(3), ask(5)], new Map()).map((each) => each.id), [5]);
+  assert.deepEqual(listedOpen(desk, [answered(3), answered(5)], new Map()), []);
+  assert.deepEqual(listedOpen({ ...desk, items: [{ kind: "ask", id: 9, what: "ENG-9" }] }, [], new Map()).map((each) => each.id), [9], "an ask the listing has not read yet stays");
+});
+
+test("answering a middle ask opens the one after it, the last opens the first left, and the only one opens the list", async (t) => {
+  const { cache: live, asked } = await import("../data.js");
+  const { go, history, hrefOf } = await import("../router.js");
+  const done = (id) => ask(id, { state: "answered", answer: "skip", answered_at: "2026-11-25T12:00:00Z" });
+  const seed = (open) => {
+    live.setQueryData(keyOf("desk"), { revision: 4, items: open.map((id) => ({ kind: "ask", id, what: `ENG-${id}` })), counts: {} });
+    live.setQueryData(keyOf("asks", asked.get()), { asks: open.map((id) => ask(id)), bands: [], older: { answered: 0, withdrawn: 0 } });
+  };
+  t.after(() => live.clear());
+
+  seed([3, 5, 9]);
+  go("/asks/5");
+  await answered(ask(5), done(5));
+  assert.equal(hrefOf(history.location), "/asks/9");
+
+  seed([3, 5, 9]);
+  go("/asks/9");
+  await answered(ask(9), done(9));
+  assert.equal(hrefOf(history.location), "/asks/3");
+
+  seed([5]);
+  go("/asks/5");
+  await answered(ask(5), done(5));
+  assert.equal(hrefOf(history.location), "/");
 });

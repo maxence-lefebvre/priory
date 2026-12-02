@@ -292,7 +292,7 @@ and icons, all built into the binary. They carry no state, so they need no token
 for the token once, keeps it in the browser's local storage, and sends it on every `/api` request;
 a `401` brings the sign-in back. A strict Content-Security-Policy lets the page load only its own
 files, and the page shows agent text as text. The view's layout comes from the factory's
-[views](../reference/views.md). Its Add control reads the defaults from `GET /api/request` and queues the task through `POST /api/request`, as `priory add` does. Its Reports panel reads `GET /api/reports/latest`, or the report its older and newer arrows reached through `GET /api/reports` and `GET /api/reports/{task}`, and picks and comments through the [report writes](../reference/serve.md#writes), as the `priory report` verbs do. Its Flows panel reads `GET /api/flows` and draws each workflow top to bottom, with each edge styled by who decides it and the paths `priory check --explain` lists marked. Its Costs panel reads `GET /api/costs` and `GET /api/attention` each time the state changes while it is open. A task's page shows the terminal of its live run under its runs: it reads [`GET /api/runs/{id}/screen`](#a-runs-screen) every second while the pane is on screen and the page is shown, every 3 seconds after 10 unchanged screens, and at once when the state changes. It keeps one read in flight, stops when the page hides, and keeps the screen in memory only. The pane draws the screen's cursor, and a new screen rewrites only the rows that changed, so a person's selection in the others stays. Its Load earlier reads 500 more rows of scrollback a tap, up to 2,000, and its Type opens a line that says to the agent through [`POST /api/tasks/{id}/say`](../reference/serve.md#writes), as `priory say` does: typed once the run is idle, never as a slash command. Under `[serve] terminal = "type"`, the pane's menu offers "Take the keyboard", which confirms in a sheet, then shows a bar that pastes text without Enter and sends one key a tap through the [keyboard endpoints](../reference/serve.md#keyboard), until the person gives it back or the grant ends. The page keeps the grant's secret in memory only. The Terminal panel lists the running tasks, each linking to its page. With `web = false`, every path outside `/api` gets `404`.
+[views](../reference/views.md). Its Add control reads the defaults from `GET /api/request` and queues the task through `POST /api/request`, as `priory add` does. Its Reports panel reads `GET /api/reports/latest`, or the report its older and newer arrows reached through `GET /api/reports` and `GET /api/reports/{task}`, and picks and comments through the [report writes](../reference/serve.md#writes), as the `priory report` verbs do. Its Flows panel reads `GET /api/flows` and draws each workflow top to bottom, with each edge styled by who decides it and the paths `priory check --explain` lists marked. Its Costs panel reads `GET /api/costs` and `GET /api/attention` each time the state changes while it is open. A task's page shows the terminal of its live run under its runs: it reads [`GET /api/runs/{id}/screen`](#a-runs-screen) every second while the pane is on screen and the page is shown, every 3 seconds after 10 unchanged screens, and at once when the state changes. It keeps one read in flight, stops when the page hides, and keeps the screen in memory only. The pane draws the screen's cursor. A new screen keeps the element of each row whose text and colours did not change, so a person's selection in those rows stays. Its Load earlier reads 500 more rows of scrollback a tap, up to 2,000, and its Type opens a line that says to the agent through [`POST /api/tasks/{id}/say`](../reference/serve.md#writes), as `priory say` does: typed once the run is idle, never as a slash command. Under `[serve] terminal = "type"`, the pane's menu offers "Take the keyboard", which confirms in a sheet, then shows a bar that pastes text without Enter and sends one key a tap through the [keyboard endpoints](../reference/serve.md#keyboard), until the person gives it back or the grant ends. The page keeps the grant's secret in memory only. The Terminal panel lists the running tasks, each linking to its page. With `web = false`, every path outside `/api` gets `404`.
 
 The view is installable as an app. `manifest.webmanifest` names it and its icons, and the service
 worker `/sw.js` keeps a copy of the page's own files, so the view starts with no connection. The
@@ -341,6 +341,28 @@ again, and sends nothing when the ask closed, the task left that state, a cap is
 reached, a stall ended, or a person snoozed it.
 A notification leaves the queue once every browser got it or the daemon gave up on that browser,
 so a queue left by a stopped daemon goes out when the next one starts.
+
+### Several runners
+
+A view-only daemon, such as the diocese's, stores subscriptions too, and notifies them for each ask
+another runner posts: once when the ask first reaches it open, and once for each new revision. A
+post that keeps the revision, such as for a refused answer, sends nothing. Before it sends, it reads
+the runner's last post again, and sends nothing when the ask closed, was asked again, or its runner
+snoozed it. The notification opens `/asks/<runner>:<ask>` on the view-only daemon's own web view. It
+cannot notify for another runner's alarms, such as a task that turns `blocked`, since it does not
+read their states.
+
+A runner mirrors other runners' asks too, and notifies for none of them: each runner notifies only
+the browsers subscribed to it, for its own asks.
+
+Subscribe on the diocese only. While the diocese serves the web view and a browser subscribes there,
+its heartbeat says it sends ask notifications. Each runner that heard that heartbeat in the last 3
+minutes sends none for its own asks, and logs each one it leaves to the diocese, so a browser
+subscribed on both gets each ask once. A runner still sends its alarms to the browsers subscribed to
+it. A runner decides when it sends, so an ask queued as the diocese stops or comes back within those
+3 minutes can reach a browser twice, or not at all.
+
+### Each notification
 
 Each notification carries an id and the ask's title, or the task's key and step or state, and the path that
 opens it, `/asks/<id>` or `/tasks/<id>`, with the same `id` the web view's lists link: an outside

@@ -328,6 +328,11 @@ fn git_folders(binds: &mut Binds, dir: &Path) -> Result<(), String> {
     for name in ["config", "hooks", "commondir", "config.worktree"] {
         binds.add(&common.join(name), Mode::Read, true);
     }
+    // A detached checkout borrows the objects of Priory's clone, which it must not write.
+    let alternates = std::fs::read_to_string(common.join("objects/info/alternates"));
+    for objects in alternates.iter().flat_map(|text| text.lines()) {
+        binds.add(Path::new(objects), Mode::Read, true);
+    }
     if own != common {
         pin(&own.join("config.worktree"), "")?;
         binds.add(&common.join("worktrees"), Mode::Read, true);

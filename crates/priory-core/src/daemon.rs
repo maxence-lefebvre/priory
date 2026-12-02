@@ -17,7 +17,7 @@ use crate::{
     deliver, embed, handler, hold, notify, overlap, progress, push, search, sections, stall,
     subscribe, summary, sweep,
 };
-use priory_factory::factory::{self, Factory, Harness, OnChange, PermissionMode, Session};
+use priory_factory::factory::{self, Backend, Factory, Harness, OnChange, PermissionMode, Session};
 use priory_intake::intake::{self, OUTPUT};
 use priory_intake::log::{self, Log};
 use priory_runtime::runtime::{self, Launch, Line};
@@ -98,12 +98,13 @@ pub const VIEW_ONLY: &str = "this machine is view-only: it runs no task and chan
 
 /// Reads the whole log into mirrors of every runner's asks and tasks, and serves them when the
 /// factory has `[serve]`. It claims, runs and publishes nothing: a person's answer, dismiss or task
-/// action goes to its runner through the log, from the server or the command line.
-pub fn view_only(factory: &Factory) -> Result<(), String> {
-    view(factory).map_err(|error| error.to_string())
+/// action goes to its runner through the log, from the server or the command line. As the
+/// `diocese`, it also publishes the heartbeat that keeps leases from running across a log outage.
+pub fn view_only(factory: &Factory, diocese: bool) -> Result<(), String> {
+    view(factory, diocese).map_err(|error| error.to_string())
 }
 
-fn view(factory: &Factory) -> Result<(), Error> {
+fn view(factory: &Factory, diocese: bool) -> Result<(), Error> {
     let watch = reload::Watch::new(factory);
     let machine = room::hostname();
     let viewer = runners::viewer(factory, machine.as_deref())?;
@@ -119,15 +120,24 @@ fn view(factory: &Factory) -> Result<(), Error> {
         usage: transcript::usage,
     };
     // The listings add every runner's asks and tasks once this state file names its machine.
-    runners::name(&db, Some(&viewer))?;
+    runners::name(&db, Some(&viewer), true)?;
     let consumer = runners::view_consumer(&viewer);
     let listening = runtime::listen(&runtime::home(), lock)?;
+    // The key exists before the view serves, so its first `/api/push/key` finds it.
+    let home = runtime::home();
+    let keys = push::keys(&home);
+    if let Err(error) = &keys {
+        eprintln!("priory daemon: notifications are off: {error}");
+    }
     let server = match factory.serve() {
         Some(config) => Some(crate::serve::start(factory, config.listen)?),
         None => None,
     };
+    let serving = server.is_some();
+    let mut pushing = push::Sending::default();
     let mut live = Live::new(factory, watch, trace.revision.clone(), server);
     let mut link = Link::default();
+    let mut beat = None;
     loop {
         if runtime::stopping() {
             return listening.stop(|line| seen(&mut db, factory, line));
@@ -136,11 +146,16 @@ fn view(factory: &Factory) -> Result<(), Error> {
         let trace = live.trace(&trace);
         let mut behind = false;
         if link.due() {
+            if diocese {
+                let pushes = push::announced(&db, &keys, serving)?;
+                runners::heartbeat(&*bus, &viewer, intake::now()?, pushes, &mut beat);
+            }
             let drained = view_drain(&*bus, &consumer, &mut db, &viewer, &trace);
             metered(&*bus, drained.as_ref().map(|_| ()));
             behind = matches!(drained, Ok(false));
             link.tried(&db, drained.map(drop))?;
         }
+        push::tick(&db, &home, &mut pushing)?;
         let wait = if behind { Duration::ZERO } else { EVERY };
         match listening.lines.recv_timeout(wait) {
             Ok(line) => seen(&mut db, factory, line)?,
@@ -158,6 +173,7 @@ fn seen(db: &mut Connection, factory: &Factory, line: Line) -> Result<(), Error>
             state::seen(db, &line.seen.person, line.seen.at).map_err(|error| error.to_string())
         }
         Ok(Input::AutopilotOff(_)) => autopilot_off(db, factory, room::hostname().as_deref()),
+        Ok(Input::Push(line)) => push::change(db, &line)?,
         _ => Err(VIEW_ONLY.to_owned()),
     };
     let reply = serde_json::to_string(&reply).expect("a result serializes");
@@ -229,7 +245,16 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
         usage: transcript::usage,
     };
     let consumer = runners::consumer(trace.runner.as_deref());
-    runners::name(&db, trace.runner.as_deref())?;
+    // Only a log another machine reads carries the watches: an intake beside a SQLite log has the
+    // state file. A factory of one runner has no runner name, so it posts by its hostname.
+    let poster = (trace.runner.is_some() || factory.log().backend == Backend::Postgres)
+        .then(|| trace.runner.clone().or_else(|| trace.machine.clone()))
+        .map(|name| name.unwrap_or_else(|| "priory".to_owned()));
+    if poster.is_some() {
+        bus.declare(&intake::output())?;
+    }
+    let mut posted = crate::watches::Posted::default();
+    runners::name(&db, trace.runner.as_deref(), false)?;
     // What came before writes the state alone, which a rollback puts back. A dispatch reaches further.
     let held = match lock {
         Some(lock) if !once && upgrade::held(&home) => Held::Listening(hold(factory, &home, lock)?),
@@ -245,6 +270,9 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
     }
     if once {
         drain(&*bus, &consumer, &mut db, &trace, counting.get(&home))?;
+        if let Some(poster) = &poster {
+            crate::watches::post(&mut db, poster, intake::now()?, &mut posted)?;
+        }
         runners::flush(&db, &*bus)?;
         crate::held::tick(&mut db, &trace, intake::now()?)?;
         match state::waiting(&db)? {
@@ -309,6 +337,7 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
     let mut probed = factory.sandboxed();
     let mut jailing = if probed { probe() } else { Ok(()) };
     state::uncertain(&db)?;
+    priory_runtime::cloud::sweep_servers(&home);
     crate::keyboard::adopt(&mut db, &trace)?;
     // No one watches a compaction a stopped daemon started, so it never types its `/compact`.
     for tmux in idle::tmux_sessions(&db)? {
@@ -333,7 +362,9 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
     })?;
     // A reboot or a killed tmux server takes the agents with it; that is the host's doing, not theirs.
     for run in state::live(&db)? {
-        if runtime::pane(&run.tmux, &run.session).is_some() {
+        if run.harness.as_deref() == Some(crate::cloud::HARNESS)
+            || runtime::pane(&run.tmux, &run.session).is_some()
+        {
             continue;
         }
         runtime::kill(&run.tmux);
@@ -504,11 +535,15 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
         });
         // What a runner says follows from the whole log, so it says nothing before it read it.
         let behind = matches!(drained, Some(Ok(false)));
+        crate::journals::prune(&db)?;
         holds_lines = behind && trace.runner.is_some();
         if let Some(me) = &trace.runner
             && !behind
         {
             runners::tick(&mut db, me, factory, intake::now()?, &mut alive)?;
+        }
+        if let Some(poster) = poster.as_deref().filter(|_| !behind) {
+            crate::watches::post(&mut db, poster, intake::now()?, &mut posted)?;
         }
         if let Some(drained) = drained {
             let tried = drained.and_then(|caught_up| match caught_up {
@@ -528,6 +563,7 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
                 redispatch = (!failed.is_empty()).then(|| Instant::now() + REDISPATCH);
             }
         }
+        crate::cloud::hold(behind && (trace.runner.is_some() || catching_up));
         // A task that moved may still be in the rest of the log: a runner acts on none before that,
         // not even on an answer to it.
         if behind && trace.runner.is_some() {
@@ -689,7 +725,8 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
             && scripts.is_empty()
             && summarizing.is_empty()
             && stalls.calls.is_empty()
-            && deliveries.is_empty());
+            && deliveries.is_empty()
+            && !crate::cloud::polling());
         upgrader.tick(&mut db, &trace, &home, working);
         ticks::record(tick.elapsed());
         crate::watchdog::ended(&home);
@@ -1642,6 +1679,15 @@ fn take(
             replied(crate::memories::write(db, &call, trace, kit)?),
             None,
         )),
+        Ok(Input::Call(call)) if matches!(call.tool.as_str(), "journal_append" | "journal_put") => {
+            Ok((replied(crate::journals::write(db, &call, trace)?), None))
+        }
+        Ok(Input::Call(call)) if matches!(call.tool.as_str(), "journal_read" | "journal_get") => {
+            Ok((
+                replied(crate::journals::read(db, &call, trace.factory)?),
+                None,
+            ))
+        }
         Ok(Input::Call(call)) if call.tool == "memory" => Ok((
             replied(crate::memories::recall(db, &call, trace.factory, kit)?),
             None,
@@ -1741,7 +1787,7 @@ fn tend(
     let factory = trace.factory;
     let live = state::live(db)?;
     sweeping.forget_repairs(|id| live.iter().any(|run| run.id == id));
-    for folder in ["direnv", "news"] {
+    for folder in ["direnv", "news", "checkouts"] {
         priory_runtime::trust::forget(&home.join(folder), &|session| {
             live.iter().any(|run| run.session == session)
         });
@@ -1751,6 +1797,10 @@ fn tend(
         // Each run can cost a tmux call, so a stop does not wait for them all.
         if runtime::stopping() {
             return Ok(());
+        }
+        // A cloud run has no local process: its branch or its deadline ends it.
+        if run.harness.as_deref() == Some(crate::cloud::HARNESS) {
+            continue;
         }
         if !run.ready && !scope.is_empty() {
             starting
@@ -1882,6 +1932,7 @@ fn tend(
     if runtime::stopping() {
         return Ok(());
     }
+    crate::cloud::tick(db, trace, kit)?;
     state::due(db, factory, &|worktree, branch| {
         runtime::kept_head(home, Path::new(worktree), branch)
     })?;
@@ -2379,6 +2430,22 @@ fn base_branch(db: &Connection, task: i64) -> rusqlite::Result<Option<String>> {
     .optional()
 }
 
+/// The branch of the task that `task` stacks on, whatever its pull request's state, and the commits
+/// `task` started from: its worktree's first one, and the parent's one it last followed.
+fn parent_branch(db: &Connection, task: i64) -> rusqlite::Result<Option<(String, Vec<String>)>> {
+    db.query_row(
+        "SELECT base.branch, tasks.base_sha, tasks.parent_head
+         FROM tasks JOIN tasks AS base ON base.id = tasks.base_task
+         WHERE tasks.id = ?1 AND base.branch IS NOT NULL",
+        [task],
+        |row| {
+            let commits: [Option<String>; 2] = [row.get(1)?, row.get(2)?];
+            Ok((row.get(0)?, commits.into_iter().flatten().collect()))
+        },
+    )
+    .optional()
+}
+
 /// Whether the branch of the task that `task` stacks on moved since the `waiting` moment recorded
 /// it, before `task`'s first run: then `task` is held until a person answers its ask.
 fn parent_moved(db: &mut Connection, home: &Path, task: i64) -> rusqlite::Result<bool> {
@@ -2473,7 +2540,14 @@ fn restore_worktree(
         set_reason(db, task, &reason)?;
         return Ok(Restored::Waits);
     }
-    match runtime::worktree(home, repo, &name, None, factory.trust_worktrees()) {
+    match runtime::worktree(
+        home,
+        repo,
+        &name,
+        None,
+        factory.trust_worktrees(),
+        factory.cloud_repo(repo),
+    ) {
         Ok((worktree, _, added)) => {
             state::set_base(db, task, added.base(), factory.trust_worktrees())?;
             db.execute(
@@ -3016,6 +3090,7 @@ fn start(
         &folder,
         base.as_deref(),
         factory.trust_worktrees(),
+        factory.cloud_repo(repo),
     ) {
         Ok((worktree, branch, added)) => {
             if let runtime::Added::Kept(Some(recovery)) = &added {
@@ -3055,6 +3130,129 @@ fn start(
             step.id
         )));
     }
+    if crate::cloud::is_cloud(&agent.value) {
+        if state::replaying(db)? {
+            return Ok(Err(format!(
+                "a replay starts no cloud session, and step {} needs one",
+                step.id
+            )));
+        }
+        if factory.staged(&admission.trigger) {
+            return Ok(Err(format!(
+                "staged: step {} pushes the task's branch to GitHub, so its cloud run did not start",
+                step.id
+            )));
+        }
+        if !factory.cloud_repo(repo) {
+            return Ok(Err(format!(
+                "a cloud run pushes {branch} to GitHub before a person approves it, so it needs [repos.\"{repo}\"] cloud = true in factory.toml"
+            )));
+        }
+        if let Some(reason) = crate::cloud::spent(db, factory, admission.task)? {
+            return Ok(Err(reason));
+        }
+        if let Some((sandbox, _)) = sandbox {
+            return Ok(Err(format!(
+                "workflow {jailed_by} needs sandbox {sandbox}, and a cloud run cannot be jailed"
+            )));
+        }
+        let head = match priory_runtime::cloud::clean_head(&worktree, &branch) {
+            Ok(head) => head,
+            Err(reason) if runtime::timed_out(&reason) => {
+                return Ok(crate::cloud::slow(admission.task, &reason));
+            }
+            Err(reason) => return Ok(Err(reason)),
+        };
+        if let Some((parent, started)) = parent_branch(db, admission.task)? {
+            match priory_runtime::cloud::holds_unpushed(&worktree, &head, &parent, &started) {
+                Ok(false) => {}
+                Ok(true) => {
+                    return Ok(Err(format!(
+                        "{branch} holds commits of {parent} that are not on origin, and a cloud run would push them. Push them to {parent}, or rebase {branch} onto a branch that is on origin, then resume the task"
+                    )));
+                }
+                Err(reason) if runtime::timed_out(&reason) => {
+                    return Ok(crate::cloud::slow(admission.task, &reason));
+                }
+                Err(reason) => return Ok(Err(reason)),
+            }
+        }
+        crate::cloud::checked(admission.task);
+        // Preparing the worktree takes time, in which a filter's window can open.
+        if state::filtered(db, factory, runner, admission.task)?.is_some() {
+            return Ok(Ok(()));
+        }
+        let session = uuid::Uuid::new_v4().to_string();
+        let definition = definition(factory, &agent.value, &sources).to_string();
+        let run = state::start(
+            db,
+            &NewRun {
+                task: admission.task,
+                step: &step.id,
+                agent: name,
+                tmux: &crate::cloud::tmux(admission.task),
+                session: &session,
+                repo,
+                branch: &branch,
+                worktree: &worktree.to_string_lossy(),
+                prompt: None,
+                ending: &tools::ending(step),
+                shared: false,
+                definition: &definition,
+                changed: None,
+                lanes: factory.lanes(),
+                kit_hash: sources.hash().as_deref(),
+                kit_commit: sources.commit,
+                debate: None,
+                memories_commit: sources.memories_commit,
+                harness: agent.value.harness.name(),
+                resumes: false,
+                sandbox: None,
+                checkout: None,
+                instructions: None,
+                review: None,
+            },
+        )?;
+        // `claude --cloud` shows Claude's trust dialog in a folder it does not trust.
+        if factory.trust_worktrees() && factory.names_repo(repo) {
+            let grants = priory_runtime::trust::grant_cloud(home, repo);
+            let tx = db.transaction()?;
+            for grant in &grants {
+                crate::trace::trusted(&tx, trace, run, crate::cloud::HARNESS, grant, None)?;
+            }
+            tx.commit()?;
+        }
+        let private = factory.private().cloned();
+        let screen = {
+            let (worktree, repo) = (worktree.clone(), repo.to_owned());
+            let head = head.clone();
+            move || match private {
+                Some(private) => {
+                    crate::private::screen_push(&private, &worktree, &repo, &head, base.as_deref())
+                }
+                None => Ok(()),
+            }
+        };
+        let mcp = {
+            let tx = db.transaction()?;
+            let seconds = crate::cloud::lifetime(step).as_secs();
+            let mcp = crate::grant::make(&tx, trace, run, admission.task, seconds)?;
+            tx.commit()?;
+            mcp
+        };
+        let start = priory_runtime::cloud::Start {
+            tmux: crate::cloud::tmux(admission.task),
+            home: home.to_path_buf(),
+            repo: repo.to_owned(),
+            worktree,
+            branch,
+            head,
+            prompt: factory.prompt(&agent.value),
+            mcp,
+        };
+        crate::cloud::dispatch(db, step, run, admission.task, &session, start, screen)?;
+        return Ok(Ok(()));
+    }
     let turn = match &step.debate {
         Some(debate) => Some(crate::debate::turn(
             db,
@@ -3087,9 +3285,12 @@ fn start(
     if state::filtered(db, factory, runner, admission.task)?.is_some() {
         return Ok(Ok(()));
     }
-    let shared = matches!(agent.value.session, Session::Shared);
+    let detached = step.checkout == factory::Checkout::Detached;
+    // A run in a detached checkout reads the change afresh, never another run's conversation.
+    let shared = matches!(agent.value.session, Session::Shared) && !detached;
     let resumed = match &turn {
         Some(turn) => turn.resume.clone(),
+        None if detached => None,
         None if shared => state::shared(db, name)?,
         None => state::resumable(db, admission.task, name)?,
     };
@@ -3104,7 +3305,7 @@ fn start(
     let resumed = resumed.filter(|_| !fresh);
     let resume = match (&resumed, &agent.value.harness) {
         (Some(session), Harness::Codex) => state::thread(db, session)?,
-        (Some(session), Harness::ClaudeCode) => {
+        (Some(session), Harness::ClaudeCode | Harness::ClaudeCloud) => {
             (state::thread(db, session)?.is_none()).then(|| session.clone())
         }
         (None, _) => None,
@@ -3114,9 +3315,38 @@ fn start(
         .filter(|_| resume.is_some())
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let tmux = format!("priory-{}", admission.task);
+    let review = match (detached, head.as_deref()) {
+        (false, _) => None,
+        (true, None) => {
+            return Ok(Err(format!(
+                "step {} checks out the head of {branch}, which Priory cannot read",
+                step.id
+            )));
+        }
+        (true, Some(head)) => Some(review(db, admission.task, &worktree, head)?),
+    };
     let prompt = match &turn {
         Some(turn) => turn.prompt.clone(),
         None => tools::step_prompt(step),
+    };
+    let instructions = match detached {
+        true => {
+            let tx = db.transaction()?;
+            Some(tools::entry_prompt(&tx, admission.task, step)?)
+        }
+        false => None,
+    };
+    let checkout = match head.as_deref().filter(|_| detached) {
+        Some(head) => match runtime::checkout(home, repo, &session, head) {
+            Ok(path) => Some(path),
+            Err(reason) => {
+                return Ok(Err(format!(
+                    "step {} cannot check out {head}: {reason}",
+                    step.id
+                )));
+            }
+        },
+        None => None,
     };
     let run = state::start(
         db,
@@ -3142,13 +3372,17 @@ fn start(
             harness: agent.value.harness.name(),
             resumes: resume.is_some(),
             sandbox: sandbox.map(|(name, _)| name),
+            checkout: checkout.as_deref().and_then(Path::to_str),
+            instructions: instructions.as_deref(),
+            review: review.as_deref(),
         },
     )?;
+    let dir = checkout.as_deref().unwrap_or(&worktree);
     // The new run is the task's only live one, so a session of this name is an ended run's agent.
     runtime::kill(&tmux);
     let first = match agent.value.harness {
         Harness::Codex => state::claim(db, run)?.map(|text| runtime::typable(&text)),
-        Harness::ClaudeCode => None,
+        Harness::ClaudeCode | Harness::ClaudeCloud => None,
     };
     let env: Vec<String> = factory
         .otlp()
@@ -3163,12 +3397,17 @@ fn start(
         .chain(guard_env(factory))
         .chain(crate::todo::connectors_env(db)?)
         .chain(servers_env(&agent.value, &servers))
+        .chain(
+            checkout
+                .is_some()
+                .then(|| "PRIORY_CHECKOUT=detached".to_owned()),
+        )
         .collect();
     let mut trust = false;
     let mut direnv = None;
     if factory.trust_worktrees() {
         let grants = if factory.names_repo(repo) {
-            priory_runtime::trust::grant(harness(&agent.value.harness), home, repo, &worktree)
+            priory_runtime::trust::grant(harness(&agent.value.harness), home, repo, dir)
         } else {
             vec![priory_runtime::trust::Grant {
                 path: worktree.clone(),
@@ -3186,7 +3425,8 @@ fn start(
             use priory_runtime::trust::Outcome;
             matches!(grant.outcome, Outcome::Granted | Outcome::Present)
         });
-        if factory.names_repo(repo) {
+        // direnv's grant names the task's worktree, so a detached checkout loads no `.envrc`.
+        if factory.names_repo(repo) && checkout.is_none() {
             let folder = priory_runtime::trust::direnv_folder(home, &session);
             let base = state::root_base(db, admission.task)?;
             let grants =
@@ -3211,7 +3451,7 @@ fn start(
     let started = Started {
         name,
         tmux: &tmux,
-        dir: &worktree,
+        dir,
         session: &session,
         resume: resume.as_deref(),
         prompt: first.as_deref(),
@@ -3227,6 +3467,34 @@ fn start(
         crate::attach::start(db, trace, home, admission.task, run, &tmux, attaching)?;
     }
     Ok(launched)
+}
+
+/// The most of the diff a detached run's first prompt carries.
+const REVIEW_DIFF: usize = 200_000;
+
+/// What a run in a detached checkout of `head` reads after its step's prompt: what it may do there,
+/// how to report its checks, the task's brief and the diff against the task's base.
+fn review(db: &mut Connection, task: i64, worktree: &Path, head: &str) -> rusqlite::Result<String> {
+    let base: Option<String> =
+        db.query_row("SELECT base_sha FROM tasks WHERE id = ?1", [task], |row| {
+            row.get(0)
+        })?;
+    let range = format!("{}...{head}", base.as_deref().unwrap_or("origin/HEAD"));
+    let mut diff = runtime::run(runtime::git(worktree).args(["diff", &range]))
+        .unwrap_or_else(|error| format!("Priory could not read the diff: {error}"));
+    if diff.len() > REVIEW_DIFF {
+        diff.truncate(diff.floor_char_boundary(REVIEW_DIFF));
+        diff.push_str(&format!(
+            "\n[The diff is cut at {REVIEW_DIFF} bytes. Run `git diff {range}` for the rest.]"
+        ));
+    }
+    let brief = state::brief(db, task)?.unwrap_or_else(|| "(none)".to_owned());
+    Ok(format!(
+        "You run in your own checkout of commit {head}, detached. Build, run the tests and run your own scripts there. Nothing you change there reaches the task's branch, and Priory denies every push from it.\n\
+         Report each check you run in your result's `evidence`: the command, its exit code and the output lines that matter.\n\
+         The task's brief:\n{brief}\n\
+         The change, as `git diff {range}`:\n{diff}"
+    ))
 }
 
 /// What a shared session starts with: digests of its agent's prompt, tools, model and flags.
@@ -3313,7 +3581,7 @@ fn servers(
     dir: &Path,
 ) -> Result<priory_runtime::servers::Servers, String> {
     match agent.harness {
-        Harness::ClaudeCode => {
+        Harness::ClaudeCode | Harness::ClaudeCloud => {
             priory_runtime::servers::claude(&agent.mcp_servers, &agent.connectors, dir)
         }
         Harness::Codex => priory_runtime::servers::codex(&agent.mcp_servers, dir),
@@ -3560,7 +3828,7 @@ fn harness_of(factory: &Factory, agent: &str) -> &'static dyn runtime::Harness {
 
 fn harness(harness: &Harness) -> &'static dyn runtime::Harness {
     match harness {
-        Harness::ClaudeCode => &runtime::ClaudeCode,
+        Harness::ClaudeCode | Harness::ClaudeCloud => &runtime::ClaudeCode,
         Harness::Codex => &runtime::Codex,
     }
 }
@@ -3695,6 +3963,7 @@ mod tests {
             worktree: Some("/w/1".into()),
             ready: false,
             waited: Some(600),
+            harness: None,
             direnv: 1,
             resumes: false,
             turn: None,

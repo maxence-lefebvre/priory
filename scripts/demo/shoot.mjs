@@ -26,6 +26,10 @@ const shots = [
   ["web-view-costs-390-dark", "/costs", 390, 844, "dark", 0],
   ["web-view-plan-ask-1440-light", "/asks/91", 1440, 900, "light", 0],
   ["web-view-plan-ask-390-light", "/asks/91", 390, 844, "light", 0],
+  ["web-view-journals-390-light", "/journals", 390, 844, "light", 0],
+  ["web-view-journal-390-dark", "/journals/daily-report", 390, 844, "dark", 0],
+  ["web-view-journal-documents-390-light", "/journals/daily-report/documents", 390, 844, "light", 0],
+  ["web-view-journal-1440-light", "/journals/weekly-retro", 1440, 900, "light", 0],
 ];
 
 const browser = await chromium.launch();
