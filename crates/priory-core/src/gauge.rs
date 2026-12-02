@@ -382,7 +382,7 @@ mod tests {
         .unwrap();
         if gauged {
             db.execute(
-                "INSERT INTO gauge_compactions (outbox, before, first) VALUES (1, 9000, 1)",
+                "INSERT INTO gauge_compactions (outbox, before) VALUES (1, 9000)",
                 [],
             )
             .unwrap();
@@ -466,7 +466,7 @@ mod tests {
              INSERT INTO outbox (task, run, text, compact, state, attempted)
              VALUES (1, 1, '/compact Keep it.', 1, 'attempted',
                strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-6 minutes'));
-             INSERT INTO gauge_compactions (outbox, before, first) VALUES (1, 9000, 1);
+             INSERT INTO gauge_compactions (outbox, before) VALUES (1, 9000);
              INSERT INTO outbox (task, text) VALUES (1, 'A person says: read the review');
              UPDATE runs SET idle = 0;",
         )
@@ -520,5 +520,77 @@ mod tests {
         )
         .unwrap();
         assert!(!held(&tx, "s").unwrap());
+    }
+
+    /// A trace whose every transcript reads at 9,000 tokens, over the implementer's 8,500.
+    fn full(factory: &Factory) -> Trace<'_> {
+        Trace {
+            usage: |_, _| {
+                Some(priory_runtime::transcript::Usage {
+                    messages: 1,
+                    input: 0,
+                    output: 0,
+                    cache_read: 0,
+                    cache_write: 0,
+                    model: None,
+                    context: Some(9000),
+                    end: 10,
+                })
+            },
+            ..trace(factory)
+        }
+    }
+
+    fn hook(db: &mut Connection, trace: &Trace, event: &str, source: Option<&str>) {
+        let signal = crate::state::Signal {
+            event: event.into(),
+            session: "s".into(),
+            prompt: None,
+            message: None,
+            transcript: Some("/t/s.jsonl".into()),
+            thread: None,
+            source: source.map(Into::into),
+        };
+        crate::state::signal(db, &signal, trace, &|_| false).unwrap();
+    }
+
+    /// Types the next prompt the outbox picks, as the daemon would, and returns its text.
+    fn type_next(db: &mut Connection) -> String {
+        db.execute(
+            "UPDATE runs SET session_started = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-5 seconds')",
+            [],
+        )
+        .unwrap();
+        let typed = crate::state::attempt(db).unwrap().unwrap();
+        db.execute(
+            "UPDATE outbox SET state = 'confirmed' WHERE id = ?1",
+            [typed.outbox],
+        )
+        .unwrap();
+        typed.text
+    }
+
+    #[test]
+    fn a_resumed_sessions_compaction_goes_before_a_say_sent_during_its_first_turn() {
+        let factory = factory();
+        let trace = full(&factory);
+        let mut db = running();
+        db.execute_batch(
+            "UPDATE runs SET idle = 0; INSERT INTO outbox (task, text) VALUES (1, 'Do it.');",
+        )
+        .unwrap();
+        hook(&mut db, &trace, "SessionStart", Some("resume"));
+        assert_eq!(
+            type_next(&mut db),
+            "Do it.",
+            "a first prompt is never the /compact"
+        );
+        let tx = db.transaction().unwrap();
+        crate::tools::wake(&tx, 1, "A person says: also add b.txt").unwrap();
+        tx.commit().unwrap();
+
+        hook(&mut db, &trace, "Stop", None);
+
+        assert!(type_next(&mut db).starts_with("/compact "));
     }
 }

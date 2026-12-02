@@ -784,8 +784,9 @@ fn compact(
 /// run of the session shares the crossing. A run with a result is skipped, since the result may
 /// move the task to another conversation, and so is a task whose answer's command runs. A Claude
 /// Code run's `/compact` is a gauge compaction: it names what the task must keep, waits 10 minutes
-/// after the session's last one and while the agent is inside a tool call, and, at a `Stop`, goes
-/// `first`, ahead of the prompts already queued, which it holds until the compaction ends. Says
+/// after the session's last one and while the agent is inside a tool call, and goes ahead of the
+/// prompts already queued once the process took its first prompt, holding them until the
+/// compaction ends. Says
 /// whether the compact it queued for the crossing is still queued, so the run must not sleep yet.
 /// A reading below the limit withdraws that compact if it was never typed.
 pub(crate) fn overflow(
@@ -793,7 +794,6 @@ pub(crate) fn overflow(
     session: &str,
     context: &trace::Context,
     trace: &Trace,
-    first: bool,
 ) -> rusqlite::Result<bool> {
     let (context, model) = (context.0, context.1.as_deref());
     let Some(run) = run(tx, session)? else {
@@ -863,8 +863,8 @@ pub(crate) fn overflow(
     let outbox = tx.last_insert_rowid();
     if gauged {
         tx.execute(
-            "INSERT INTO gauge_compactions (outbox, before, first) VALUES (?1, ?2, ?3)",
-            params![outbox, context as i64, first],
+            "INSERT INTO gauge_compactions (outbox, before) VALUES (?1, ?2)",
+            params![outbox, context as i64],
         )?;
     }
     tx.execute(

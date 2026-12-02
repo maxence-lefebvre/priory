@@ -2478,9 +2478,9 @@ PRAGMA user_version = 139;
 ";
 
 // The context gauge: per session, the step its runs last heard and when a compaction of it last
-// ended; per `/compact` the daemon queued, the tokens before it, whether it goes first, whether a
-// turn started while it was typed, and whether its record is written. Tables of their own, for the
-// reason `cloud_heads` gives.
+// ended; per `/compact` the daemon queued, the tokens before it, whether a turn started while it
+// was typed, and whether its record is written. Tables of their own, for the reason `cloud_heads`
+// gives.
 const SCHEMA_140: &str = "
 CREATE TABLE IF NOT EXISTS gauge_sessions (
   session   TEXT PRIMARY KEY,
@@ -2490,7 +2490,6 @@ CREATE TABLE IF NOT EXISTS gauge_sessions (
 CREATE TABLE IF NOT EXISTS gauge_compactions (
   outbox   INTEGER PRIMARY KEY,
   before   INTEGER NOT NULL,
-  first    INTEGER NOT NULL,
   recorded INTEGER NOT NULL DEFAULT 0,
   interrupted INTEGER NOT NULL DEFAULT 0
 );
@@ -5423,7 +5422,7 @@ pub(crate) fn signal(
             )?;
             let context = crate::trace::begin(&tx, trace, run, signal.transcript.as_deref())?;
             // A resumed session may already be past `compactAt`, as when every task ends in one result.
-            crate::tools::overflow(&tx, &signal.session, &context, trace, false)?;
+            crate::tools::overflow(&tx, &signal.session, &context, trace)?;
         }
         "Stop" => {
             tx.execute("UPDATE runs SET idle = 1, turn = NULL WHERE id = ?1", [run])?;
@@ -5449,9 +5448,9 @@ pub(crate) fn signal(
             // grades waits, idle, for the verdict, which settles it.
             } else if crate::gates::grading(&tx, run)?.is_some() {
                 kill = crate::tools::held_stop(&tx, &signal.session, trace)?;
-            } else if !crate::tools::overflow(&tx, &signal.session, &context, trace, true)? {
+            } else if !crate::tools::overflow(&tx, &signal.session, &context, trace)? {
                 kill = crate::tools::stop(&tx, &signal.session, trace)?;
-                crate::tools::overflow(&tx, &signal.session, &context, trace, true)?;
+                crate::tools::overflow(&tx, &signal.session, &context, trace)?;
             }
             tx.execute("UPDATE runs SET nudgeable = 0 WHERE id = ?1", [run])?;
         }
@@ -5536,7 +5535,7 @@ pub(crate) struct Attempt {
 const SETTLE: &str = "1 seconds";
 
 /// Marks the oldest queued prompt of an idle live run `attempted` and the run busy, in one
-/// transaction, before anything is typed. A `/compact` queued `first` goes ahead once the run's
+/// transaction, before anything is typed. A gauge `/compact` goes ahead once the run's
 /// process took a prompt: in this run, or in the run it carries on from, which has no
 /// `SessionStart` of its own. So a new process's first prompt is never one. A task with an attempted or uncertain prompt gets none
 /// while the process it went to may still hold its text: its run is live, as a run carried into the
@@ -5562,7 +5561,7 @@ pub(crate) fn attempt(db: &mut Connection) -> rusqlite::Result<Option<Attempt>> 
              AND NOT EXISTS (SELECT 1 FROM keyboard_grants AS held WHERE held.run = runs.id
                AND held.ended IS NULL AND julianday(held.ends) > julianday('now'))
              ORDER BY EXISTS (SELECT 1 FROM gauge_compactions AS gauge
-               WHERE gauge.outbox = outbox.id AND gauge.first) AND (runs.session_started IS NULL
+               WHERE gauge.outbox = outbox.id) AND (runs.session_started IS NULL
                OR EXISTS (SELECT 1 FROM outbox AS typed
                  WHERE typed.run = runs.id AND typed.state = 'confirmed')) DESC, outbox.id LIMIT 1"),
             [],
