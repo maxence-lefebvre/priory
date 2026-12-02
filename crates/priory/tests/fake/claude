@@ -51,7 +51,8 @@ fi
 # cloud.log. With cloud-wake-fail, every `-p --cloud` prints an error and exits 1. With cloud-push, that message then pushes a commit with that file's content as its
 # message to the branch the prompt names in `git push origin HEAD:<branch>`, from the folder's
 # branch on origin, as the cloud session would. cloud-orphan, which one push consumes, makes that
-# commit descend from nothing.
+# commit descend from nothing. The commit ends with the trailer `Priory-Result: pushed` unless
+# cloud-wip exists, which one push consumes.
 # `claude --mcp-config FILE --cloud DESCRIPTION` first copies FILE, ended by ---, to cloud-mcp.log.
 if [ "${1-}" = --mcp-config ] && [ "${3-}" = --cloud ]; then
   { cat "$2"; echo; echo '---'; } >> "$FAKE_DIR/cloud-mcp.log"
@@ -84,7 +85,12 @@ if [ "${1-}" = -p ] && [ "${2-}" = --cloud ]; then
       fi
       printf 'cloud %s\n' "$n" > "$work/repo/cloud.txt"
       git -C "$work/repo" add cloud.txt
-      git -C "$work/repo" -c user.name=t -c user.email=t@t commit -qF "$FAKE_DIR/cloud-push"
+      trailer=(--trailer 'Priory-Result: pushed')
+      if [ -e "$FAKE_DIR/cloud-wip" ]; then
+        rm "$FAKE_DIR/cloud-wip"
+        trailer=()
+      fi
+      git -C "$work/repo" -c user.name=t -c user.email=t@t commit -qF "$FAKE_DIR/cloud-push" "${trailer[@]}"
       git -C "$work/repo" push -q origin "HEAD:refs/heads/$branch"
       rm -rf "$work"
     fi

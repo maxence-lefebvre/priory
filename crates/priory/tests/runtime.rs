@@ -39612,6 +39612,10 @@ fn a_cloud_step_starts_one_cloud_session_and_its_pushed_branch_reaches_open_pr()
         prompt.contains("`git push origin HEAD:claude/priory-1-"),
         "{prompt}"
     );
+    assert!(
+        prompt.contains("end it with the trailer line `Priory-Result: pushed`"),
+        "{prompt}"
+    );
     assert!(!prompt.contains("result tool"), "{prompt}");
     assert!(setup.typed().is_empty(), "no local claude ran");
     let runs = setup.rows("runs");
@@ -39687,6 +39691,107 @@ fn a_cloud_step_that_pushes_nothing_by_its_timeout_ends_failed_with_the_session_
         "{summary}"
     );
     assert_eq!(setup.cloud_prompts().len(), 1);
+}
+
+#[test]
+fn a_cloud_push_without_the_done_trailer_keeps_the_step_until_a_push_with_it() {
+    let mut setup = cloud("cloud-wip", CLOUD);
+    setup.cloud_pushes("Start the widget\n\nWork in progress.\n");
+    fs::write(setup.dir.join("fake/cloud-wip"), "").unwrap();
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    let branch = pushed_branch(&setup.cloud_prompts()[0]);
+    let wip = setup.pushed(&branch);
+
+    // A push is seen by the minute's poll and taken 15 seconds later, as work in progress.
+    for _ in 0..180 {
+        if task_json(&setup, "1")["runs"][0]["cloud_head"] == wip.as_str() {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    let task = task_json(&setup, "1");
+    assert_eq!(task["runs"][0]["cloud_head"], wip.as_str(), "{task}");
+    assert!(
+        task["results"].as_array().is_none_or(Vec::is_empty),
+        "{task}"
+    );
+    assert_eq!(setup.rows("runs")[0][7], "-");
+
+    let work = setup.dir.join("session-final");
+    let bare = setup.dir.join("origin/owner/repo.git");
+    let cloned = git(&setup.dir)
+        .args(["clone", "-q", "-b", &branch])
+        .arg(&bare)
+        .arg(&work)
+        .status()
+        .unwrap();
+    assert!(cloned.success());
+    fs::write(work.join("cloud.txt"), "the whole widget\n").unwrap();
+    for args in [
+        &["add", "cloud.txt"][..],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            "Add the widget",
+            "--trailer",
+            "Priory-Result: pushed",
+        ],
+        &["push", "-q", "origin", &format!("HEAD:refs/heads/{branch}")],
+    ] {
+        assert!(git(&work).args(args).status().unwrap().success());
+    }
+
+    setup.within(180, "asks", |rows| rows.len() == 1);
+    let task = task_json(&setup, "1");
+    let result = &task["results"][0];
+    assert_eq!(result["outcome"], "pushed", "{task}");
+    assert_eq!(result["summary"], "Add the widget", "{task}");
+    assert_eq!(
+        result["commit_sha"],
+        setup.pushed(&branch).as_str(),
+        "{task}"
+    );
+}
+
+#[test]
+fn a_cloud_push_without_the_done_trailer_alone_fails_at_the_timeout_naming_its_commit() {
+    let mut setup = cloud(
+        "cloud-wip-deadline",
+        &CLOUD.replace(
+            "effect = \"reversible\"",
+            "effect = \"reversible\"\ntimeout = \"2s\"",
+        ),
+    );
+    setup.cloud_pushes("Start the widget\n");
+    fs::write(setup.dir.join("fake/cloud-wip"), "").unwrap();
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.within(180, "runs", |rows| {
+        rows.first().is_some_and(|row| row[7] != "-")
+    });
+    let wip = setup.pushed(&pushed_branch(&setup.cloud_prompts()[0]));
+    let task = task_json(&setup, "1");
+    let result = &task["results"][0];
+    assert_eq!(result["outcome"], "failed", "{task}");
+    let summary = result["summary"].as_str().unwrap();
+    assert!(
+        summary.starts_with(&format!(
+            "cloud session session_01Fake1 pushed {wip} (\"Start the widget\") to claude/priory-1-"
+        )),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("and no commit with `Priory-Result: pushed` within 2s."),
+        "{summary}"
+    );
 }
 
 #[test]
@@ -39823,6 +39928,8 @@ impl Setup {
                 "commit",
                 "-qm",
                 "Add the widget",
+                "--trailer",
+                "Priory-Result: pushed",
             ],
             &["push", "-q", "origin", &format!("HEAD:refs/heads/{branch}")],
         ] {
@@ -41126,6 +41233,8 @@ fn a_push_that_moves_between_two_polls_is_taken_where_it_settles() {
             "--amend",
             "-m",
             "Add the whole widget",
+            "--trailer",
+            "Priory-Result: pushed",
         ][..],
         &[
             "push",
