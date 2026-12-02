@@ -193,6 +193,57 @@ fn a_second_agent_that_changes_its_verdict_in_round_one_ends_the_step_with_the_s
     );
 }
 
+#[test]
+fn roles_add_one_line_naming_each_agents_own_role_to_every_one_of_its_turns() {
+    let workflow = debate_workflow(2, "$5.00", "15m").replace(
+        r#"cap = "$5.00" }"#,
+        r#"cap = "$5.00", roles = { architect = "propose", skeptic = "attack" } }"#,
+    );
+    let mut setup = debating("debate-roles", &workflow);
+    setup.calls(&[
+        position("process", "Isolate the crash."),
+        position("daemon", "No new service file."),
+        position("process", "A crash takes every task down."),
+        position("process", "The crash argument holds."),
+    ]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    until_state(&setup, "dropped");
+    let typed = setup.typed();
+    assert_eq!(typed.len(), 4, "{typed:?}");
+    for (turn, (own, other)) in typed.iter().zip([
+        ("propose", "attack"),
+        ("attack", "propose"),
+        ("propose", "attack"),
+        ("attack", "propose"),
+    ]) {
+        assert!(
+            turn.contains(&format!("\nYour role in this debate: {own}.\n")),
+            "{turn}"
+        );
+        assert!(!turn.contains(other), "{turn}");
+    }
+}
+
+#[test]
+fn a_debate_without_roles_names_no_role() {
+    let mut setup = debating("debate-no-roles", &debate_workflow(1, "$5.00", "15m"));
+    setup.calls(&[
+        position("process", "Isolate the crash."),
+        position("process", "Isolate it too."),
+    ]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    until_state(&setup, "dropped");
+    let typed = setup.typed();
+    assert_eq!(typed.len(), 2, "{typed:?}");
+    assert!(typed.iter().all(|turn| !turn.contains("role")), "{typed:?}");
+}
+
 /// A setup whose task 1 sleeps on the ask of a debate that never agreed.
 pub(super) fn split(name: &str) -> Setup {
     let mut setup = debating(name, &debate_workflow(2, "$5.00", "15m"));

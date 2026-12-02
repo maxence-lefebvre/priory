@@ -26,6 +26,9 @@ ends with it.
    killed. Then the task is `ready` for the next speaker's run. Both agents work in the task's
    worktree, and never at once.
 
+When the step's `debate` gives an agent a role, each of its turns' prompts carries one line naming
+that role, such as `Your role in this debate: attack.` A debater never sees the other's role.
+
 A debater resumes its own session from its earlier turn in the same debate. A new debate, and any
 later step, starts it fresh, so each debate's openings are independent and a later step does not
 read the losing argument.

@@ -3018,6 +3018,17 @@ fn debate_problems(factory: &Factory, step: &Step, debate: &Debate) -> Vec<Strin
     if step.timeout.is_none() {
         problems.push("a debate step needs a `timeout`: its cap cannot bound one turn".into());
     }
+    for (name, role) in &debate.roles {
+        if !debate.agents.contains(name) {
+            problems.push(format!(
+                "`roles` names `{name}`, which is not one of the debate's agents"
+            ));
+        } else if role.trim().is_empty() || role.contains('\n') {
+            problems.push(format!(
+                "agent `{name}`'s role must be one line of text, not {role:?}"
+            ));
+        }
+    }
     let mut named = BTreeSet::new();
     for name in &debate.agents {
         if !named.insert(name) {
