@@ -4202,6 +4202,76 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// Random text, and envelopes whole, with fields of every type, an extra field, or cut short.
+    fn sent_lines() -> impl proptest::strategy::Strategy<Value = String> {
+        use proptest::prelude::*;
+        use serde_json::{Value, json};
+        let value = prop_oneof![
+            "\\PC{0,20}".prop_map(Value::from),
+            any::<i64>().prop_map(Value::from),
+            Just(Value::Null),
+            Just(json!({ "a": 1 })),
+            Just(json!(["x"])),
+        ];
+        prop_oneof![
+            "\\PC{0,80}",
+            ("\\PC{1,12}", "\\PC{0,40}")
+                .prop_map(|(call, line)| json!({ "call": call, "line": line }).to_string()),
+            (value.clone(), value)
+                .prop_map(|(call, line)| json!({ "call": call, "line": line }).to_string()),
+            ("\\PC{1,12}", "\\PC{0,40}", "[a-z]{1,6}").prop_map(|(call, line, extra)| {
+                let mut envelope = json!({ "call": call, "line": line });
+                envelope[extra] = json!(1);
+                envelope.to_string()
+            }),
+            ("\\PC{1,12}", "\\PC{0,40}", any::<proptest::sample::Index>()).prop_map(
+                |(call, line, cut)| {
+                    let text = json!({ "call": call, "line": line }).to_string();
+                    let mut at = cut.index(text.len());
+                    while !text.is_char_boundary(at) {
+                        at -= 1;
+                    }
+                    text[..at].to_owned()
+                }
+            ),
+        ]
+    }
+
+    #[test]
+    fn a_line_sent_twice_applies_once_with_a_call_id_and_twice_without() {
+        use proptest::prop_assert_eq;
+        let db = std::cell::RefCell::new(state::memory());
+        let mut runner = proptest::test_runner::TestRunner::default();
+        runner
+            .run(&sent_lines(), |text| {
+                let mut db = db.borrow_mut();
+                db.execute("DELETE FROM replies", []).unwrap();
+                let (call, line) = calls::parts(&text);
+                let mut applied = 0;
+                let mut replies = Vec::new();
+                for _ in 0..2 {
+                    let (reply, _) = once(&mut db, call.as_deref(), |_| {
+                        applied += 1;
+                        Ok((format!("reply {applied}"), None))
+                    })
+                    .unwrap();
+                    replies.push(reply);
+                }
+                let Some(call) = call else {
+                    prop_assert_eq!(line, text);
+                    prop_assert_eq!(applied, 2);
+                    return Ok(());
+                };
+                let sent: serde_json::Value = serde_json::from_str(&text).unwrap();
+                prop_assert_eq!(&sent["call"], &serde_json::Value::from(call));
+                prop_assert_eq!(&sent["line"], &serde_json::Value::from(line));
+                prop_assert_eq!(applied, 1);
+                prop_assert_eq!(&replies[0], &replies[1]);
+                Ok(())
+            })
+            .unwrap();
+    }
+
     #[test]
     fn a_persons_write_with_a_call_id_applies_between_two_steps_once() {
         let dir = std::env::temp_dir().join(format!("priory-enveloped-{}", std::process::id()));
