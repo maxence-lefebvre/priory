@@ -18,7 +18,12 @@ Later slice 1, `[queue] age`, is built: [runs.md](../daemon/runs.md#aging) descr
 records `age` and the highest band a task can reach in the state file's `aging` table, so
 `priory queue` reads the aged band without the factory. A task's wait counts from when it last
 became `queued` or `ready`. In the band it reaches, an aged task starts after the tasks a person
-ordered there. The other later slices are not built.
+ordered there.
+
+Later slice 2, `wake_band`, is built: [runs.md](../daemon/runs.md#wake-band) describes it. Every
+wake that makes a sleeping task `ready` raises it, a consult's report and a gate's refusal included,
+not only the three this note names. A `priory move` ends the raise. A `wake_band` may name a
+`preempt` band. The other later slices are not built.
 
 ## What existed when this note was written
 
@@ -201,7 +206,7 @@ of the four cases below need no new code:
 | A Linear project as the week's focus | A `linear` trigger with `filter = { project = "Mobile" }` and `band = "now"`, or a `linear.view` trigger on a saved view of the project | Exists |
 | A CloudWatch alarm | A `cloudwatch` trigger with `filter = { state = "ALARM" }` and `band = "blocker"` | Exists |
 | A review someone asks of the person | A `pull_request.review_requested` trigger with its `band` | Exists |
-| A review or comment on the pull request of a sleeping task | No trigger starts this: the event wakes a task that already has a band. A workflow's `wake_band` gives the woken task a higher band until it next sleeps | Later slice 2 |
+| A review or comment on the pull request of a sleeping task | No trigger starts this: the event wakes a task that already has a band. A workflow's `wake_band` gives the woken task a higher band until it next sleeps | Exists |
 
 Changing the week's focus is a one-line pull request on the trigger. Tasks created before it keep
 their band, and a person moves them with `priory move --band`.
@@ -306,7 +311,7 @@ steers the room:
 ## Later slices
 
 1. `[queue] age`, as fairness rule 4 says, with the aged band in `priory queue`. Built.
-2. `wake_band` on a workflow, as [Which band a source gets](#which-band-a-source-gets) says.
+2. `wake_band` on a workflow, as [Which band a source gets](#which-band-a-source-gets) says. Built.
 3. A stop inside a turn, after the head has waited a set time. See open question 1.
 4. A count of stops on the web and Herdr Desks, from a design a person reviewed.
 5. A hand-over in a factory of several runners: give the head to a runner with room before

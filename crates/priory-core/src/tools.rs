@@ -2778,16 +2778,37 @@ pub(crate) const HELD: &str = "SELECT gates.ask FROM gates JOIN runs ON runs.id 
   WHERE gates.task = ?1 AND gates.state = 'grading' AND runs.ended IS NOT NULL";
 
 /// Wakes the asleep `task`, unless a gate holds its result on a person's answer: the prompt then
-/// waits for the verdict, as it does while a gate grades.
+/// waits for the verdict, as it does while a gate grades. A woken task takes its workflow's
+/// `wake_band` when that band is higher than its own, after the tasks a person ordered there.
 pub(crate) fn set_ready(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
-    tx.execute(
+    let woke = tx.execute(
         &format!(
             "UPDATE tasks SET state = 'ready', reason = NULL WHERE id = ?1 AND state = 'asleep'
              AND NOT EXISTS ({HELD})"
         ),
         [task],
-    )
-    .map(drop)
+    )?;
+    if woke == 0 {
+        return Ok(());
+    }
+    let raised = tx.execute(
+        "INSERT INTO woken (task, band, position)
+         SELECT tasks.id, tasks.band, tasks.position FROM tasks
+         JOIN wake_bands ON wake_bands.workflow = tasks.workflow
+         JOIN bands AS raised ON raised.name = wake_bands.band
+         WHERE tasks.id = ?1 AND NOT EXISTS (SELECT 1 FROM woken WHERE task = ?1)
+         AND raised.rank < coalesce((SELECT rank FROM bands WHERE name = tasks.band),
+           (SELECT count(*) FROM bands))",
+        [task],
+    )?;
+    if raised == 1 {
+        tx.execute(
+            "UPDATE tasks SET position = NULL,
+               band = (SELECT band FROM wake_bands WHERE workflow = tasks.workflow) WHERE id = ?1",
+            [task],
+        )?;
+    }
+    Ok(())
 }
 
 /// After a run's turn ends: moves its task by its result, or puts it to sleep on its open ask or wait.
