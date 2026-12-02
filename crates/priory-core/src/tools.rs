@@ -245,10 +245,17 @@ pub(crate) fn call(
         ));
     }
     // An ask and a wait may sit side by side: the first answer or event wins.
+    // A woken run takes the task's open asks over only at Stop: until then a result, compact or
+    // hand-over would withdraw an ask an earlier run still waits on. An ask replaces it instead.
     let open_ask = tx
         .query_row(
-            "SELECT id FROM asks WHERE run = ?1 AND answer IS NULL AND withdrawn IS NULL",
-            [run.id],
+            "SELECT id FROM asks WHERE answer IS NULL AND withdrawn IS NULL
+             AND (run = ?1 OR (?3 AND task = ?2 AND run IS NOT NULL)) ORDER BY id LIMIT 1",
+            params![
+                run.id,
+                run.task,
+                matches!(call.tool.as_str(), "result" | "compact" | "hand_over")
+            ],
             |row| row.get::<_, i64>(0),
         )
         .optional()?;
