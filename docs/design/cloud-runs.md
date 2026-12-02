@@ -49,7 +49,7 @@ belongs to the agent, as `claude-code` and `codex` do, so one workflow mixes loc
 | Start | the harness in tmux, in the worktree | `claude --cloud PROMPT` in tmux, in an isolated clone of the pushed task branch, for the seconds it takes |
 | Room | the agent's `memory` and `disk` | none |
 | Prompt | typed when idle, confirmed by a hook | passed on the command line, confirmed by the printed id |
-| Result | the `result` tool | the daemon stores `pushed` when the session's branch arrives |
+| Result | the `result` tool | the daemon stores `pushed` when the session pushes a commit with `Priory-Result: pushed` |
 | Question to a person | the `ask` tool | none: questions go in the commit message |
 | Tool guard and permissions | Priory's hooks and settings | the cloud environment's |
 | Skills and instructions | the plugin folder and system prompt | `~/.claude`, written by the environment's setup script |
@@ -69,7 +69,9 @@ On `main` with this note:
    clone, the whole prompt with the push rules, `claude --cloud` in tmux, and the session id in the
    run's `thread` column, which `priory runs` shows.
 3. The branch poll with `git ls-remote`, the result `pushed` with the head commit, and the turn end,
-   so `open-pr` behind a person's approval opens the pull request.
+   so `open-pr` behind a person's approval opens the pull request. A push ends the step only when
+   its commit has the trailer `Priory-Result: pushed`. Any other push is work in progress, which
+   moves the run's head and leaves the step running.
 4. The deadline, and a start that made no session, as outcome `failed`. A start that may have made
    one blocks the task, and the daemon never dispatches the run again.
 5. No room for a cloud run, and no health verdict on it. `[cloud] max` bounds the live ones.
@@ -103,5 +105,10 @@ On `main` with this note:
 3. **How does a missing GitHub connection show early?** The session starts and only its push fails,
    so the step waits for its deadline. Recommendation: a doctor check that pushes a branch by hand,
    as the how-to does, until the CLI reports access.
-4. **Which environment does a dispatch use?** The CLI's default. Recommendation: one environment
+4. **Which push ends the step?** Answered: the first whose last commit has the trailer
+   `Priory-Result: pushed`, which the prompt asks for. A real session pushed a work-in-progress
+   commit 11 minutes into a run and kept working, and the daemon took it as the result. A quiet
+   branch for a set time was rejected, since a session can run tests for longer than any fair
+   window. The gateway's `result` ends a step too, but needs `[cloud] gateway = true`.
+5. **Which environment does a dispatch use?** The CLI's default. Recommendation: one environment
    per person for now, and per-repository environments once the CLI takes an `env_` id.

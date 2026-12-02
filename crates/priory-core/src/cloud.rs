@@ -233,9 +233,12 @@ pub(crate) fn branch(task: i64, session: &str) -> String {
 /// The rules that replace the `result` tool's line. Without the gateway a cloud session cannot
 /// reach Priory, so its push is its whole report.
 fn rules(branch: &str, gateway: bool) -> String {
+    let done = cloud::DONE;
     let push = format!(
         "When you are done, commit your work and push it to the branch `{branch}`: `git push origin HEAD:{branch}`. \
-         Start the last commit message with one line that says what changed. \
+         Start the last commit message with one line that says what changed, and make that commit with \
+         `git commit --trailer '{done}: pushed'`: Priory ends this step on the first pushed commit that has this \
+         trailer. You may push work in progress before, without it. Add new commits on top of a pushed one: never amend or force-push it. \
          Do not open a pull request: Priory opens it after a person reviews the branch."
     );
     match gateway {
@@ -580,6 +583,10 @@ struct Live {
     age: i64,
     /// The hash of its grant's token, when it has one.
     hash: Option<String>,
+    /// The subject of the commit its session pushed without saying it is done, which `head` is.
+    wip: Option<String>,
+    /// Whether it started before the done trailer, so its first push ends it.
+    first: bool,
 }
 
 /// Ends each live cloud run whose branch is on `origin` as `pushed`, and each past its step's
@@ -603,7 +610,9 @@ pub(crate) fn tick(
             "SELECT runs.id, runs.task, runs.session, runs.thread, coalesce(tasks.worktree, ''),
              coalesce(tasks.branch, ''), coalesce((SELECT head FROM cloud_heads WHERE run = runs.id), ''), tasks.workflow, runs.step,
              unixepoch('now') - unixepoch(runs.started),
-             (SELECT hash FROM run_grants WHERE run = runs.id)
+             (SELECT hash FROM run_grants WHERE run = runs.id),
+             (SELECT subject FROM cloud_wips WHERE run = runs.id),
+             EXISTS (SELECT 1 FROM cloud_firsts WHERE run = runs.id)
              FROM runs JOIN tasks ON tasks.id = runs.task
              WHERE runs.ended IS NULL AND runs.harness = 'claude-cloud' ORDER BY runs.id",
         )?
@@ -620,6 +629,8 @@ pub(crate) fn tick(
                 step: row.get(8)?,
                 age: row.get(9)?,
                 hash: row.get(10)?,
+                wip: row.get(11)?,
+                first: row.get(12)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -680,7 +691,10 @@ fn follow(
         watch.trouble = None;
         match found {
             Ok(Found::Nothing) => {
-                if let Some(reported) = reported.clone().filter(|_| watch.reported) {
+                if let Some(mut reported) = reported.clone().filter(|_| watch.reported) {
+                    if run.wip.is_some() {
+                        reported["commit"] = json!(run.head);
+                    }
                     end(db, trace, kit, run.task, &run.session, reported)?;
                     return Ok(false);
                 }
@@ -689,6 +703,22 @@ fn follow(
             }
             // A push may be a first part of the work, or be replaced: the next poll confirms it.
             Ok(Found::Seen(commit)) => watch.seen = Some(commit),
+            // Work in progress: the worktree took it, and the step goes on from it.
+            // Only a poll begun after a reported result may end the step on an unmarked commit.
+            Ok(Found::Taken(pushed)) if !pushed.done && !watch.reported && !run.first => {
+                let tx = db.transaction()?;
+                tx.execute(
+                    "UPDATE cloud_heads SET head = ?2 WHERE run = ?1",
+                    params![run.id, pushed.commit],
+                )?;
+                tx.execute(
+                    "INSERT OR REPLACE INTO cloud_wips (run, subject) VALUES (?1, ?2)",
+                    params![run.id, pushed.subject],
+                )?;
+                tx.commit()?;
+                watch.seen = None;
+                return Ok(true);
+            }
             Ok(Found::Taken(pushed)) => {
                 let mut arguments = reported
                     .unwrap_or_else(|| arguments("pushed", &pushed.subject, Some(&pushed.body)));
@@ -725,9 +755,16 @@ fn follow(
     let graced = watch.late.is_some_and(|since| since.elapsed() < timeout);
     if late && (watch.absent || (watch.trouble.is_some() && watch.late.is_some() && !graced)) {
         let seconds = timeout.as_secs();
-        let mut summary = match &watch.trouble {
-            None => format!("cloud session {cloud} pushed no branch {pushes} within {seconds}s."),
-            Some(trouble) => format!(
+        let mut summary = match (&watch.trouble, &run.wip) {
+            (None, None) => {
+                format!("cloud session {cloud} pushed no branch {pushes} within {seconds}s.")
+            }
+            (None, Some(subject)) => format!(
+                "cloud session {cloud} pushed {} (\"{subject}\") to {pushes}, and no commit with `{}: pushed` within {seconds}s.",
+                run.head,
+                cloud::DONE
+            ),
+            (Some(trouble), _) => format!(
                 "Priory took no push of cloud session {cloud} to {pushes} within {seconds}s: {trouble}."
             ),
         };
