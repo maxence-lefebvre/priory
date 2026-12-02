@@ -95,3 +95,15 @@ test("older and newer go to the reports written before and after the one shown",
   // A report the list does not hold yet, such as one written after the list was read.
   assert.deepEqual(around(list, 12), { older: null, newer: null });
 });
+
+test("a filter a section no longer offers keeps every row, so no section empties without a chip to clear it", () => {
+  const section = (filters, id) => dossier(read, { now, filters }).sections.find((each) => each.id === id);
+  const shown = (filters, id) => section(filters, id).rows.map((row) => row.id);
+  // A filter kept from another report, on a section of rows without a pick, which shows no chips.
+  assert.deepEqual(shown({ blocked: { state: "open" } }, "blocked"), shown({}, "blocked"));
+  assert.equal(section({ blocked: { state: "open" } }, "blocked").chips, null);
+  // A recommends chip the section no longer lists.
+  assert.deepEqual(shown({ sentry: { recommends: ["Gone"] } }, "sentry"), shown({}, "sentry"));
+  // Take is recommended only on a picked row, so the open chip lists no Take chip to clear.
+  assert.deepEqual(shown({ sentry: { state: "open", recommends: ["Take"] } }, "sentry"), ['["sentry","fnd-2413"]']);
+});

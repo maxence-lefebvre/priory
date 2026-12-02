@@ -89,6 +89,18 @@ test("a section's chips keep its open or picked rows, and the rows that recommen
   assert.deepEqual(open.chips.recommends, [{ option: "Later", count: 1 }]);
 });
 
+test("a filter a section no longer offers keeps every row, so no section empties without a chip to clear it", () => {
+  const section = (filters, id) => dossier(read, { now, filters }).sections.find((each) => each.id === id);
+  const shown = (filters, id) => section(filters, id).rows.map((row) => row.id);
+  // A filter kept from another report, on a section of rows without a pick, which shows no chips.
+  assert.deepEqual(shown({ blocked: { state: "open" } }, "blocked"), shown({}, "blocked"));
+  assert.equal(section({ blocked: { state: "open" } }, "blocked").chips, null);
+  // A recommends chip the section no longer lists.
+  assert.deepEqual(shown({ sentry: { recommends: ["Gone"] } }, "sentry"), shown({}, "sentry"));
+  // Take is recommended only on a picked row, so the open chip lists no Take chip to clear.
+  assert.deepEqual(shown({ sentry: { state: "open", recommends: ["Take"] } }, "sentry"), ['["sentry","fnd-2413"]']);
+});
+
 test("pick all recommended takes the open rows a section shows that carry a recommendation", () => {
   const sections = Object.fromEntries(dossier(read, { now }).sections.map((section) => [section.id, section]));
   assert.deepEqual(sections.sentry.recommended, [{ row: '["sentry","fnd-2413"]', pick: "2026-11-20_sentry_fnd-2413", option: "Later" }]);
