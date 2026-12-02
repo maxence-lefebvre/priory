@@ -1,9 +1,11 @@
 #!/bin/sh
-# Builds the last release and this branch with one more, additive, migration, then runs the
-# live-run upgrade test between them: `scripts/live-upgrade.sh [TAG]`. CI runs it.
+# Builds the commit this branch forked from main, and this branch with one more, additive,
+# migration, then runs the live-run upgrade test between them and back:
+# `scripts/live-upgrade.sh [REVISION]`. CI's `live-upgrade` job runs it.
 set -eu
 root=$(git rev-parse --show-toplevel)
-tag=${1:-$(git -C "$root" describe --tags --abbrev=0 --match 'v*' origin/main 2>/dev/null || git -C "$root" describe --tags --abbrev=0 --match 'v*')}
+# Not the last release: a migration since it that is not additive would rightly refuse the rollback.
+tag=${1:-$(git -C "$root" merge-base HEAD origin/main)}
 work=$(mktemp -d)
 trap 'git -C "$root" worktree remove --force "$work/old" 2>/dev/null; rm -rf "$work"' EXIT
 

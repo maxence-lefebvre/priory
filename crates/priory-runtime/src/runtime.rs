@@ -3494,20 +3494,22 @@ fn call_at(
     crash: bool,
 ) -> Result<String, String> {
     let deadline = Instant::now() + retry;
-    let sent = envelope(line);
-    let (mut lost, mut said) = (false, false);
+    let mut sent = envelope(line);
+    let (mut plain, mut lost, mut said) = (false, false, false);
     loop {
         let failed = match exchange(path, &sent, wait) {
-            // A daemon from before call ids never applied it, so the plain line is safe once.
-            Ok(reply) if unread(&reply) && !lost => {
-                return exchange(path, line, wait)
-                    .map_err(|(Failed::Refused(error) | Failed::Lost(error))| error);
+            // A daemon from before call ids never applied it, so the plain line is safe, until a
+            // reply is lost: that daemon would apply it again.
+            Ok(reply) if !plain && unread(&reply) && !lost => {
+                (sent, plain) = (line.to_owned(), true);
+                continue;
             }
-            Ok(reply) if unread(&reply) => {
+            Ok(reply) if !plain && unread(&reply) => {
                 return Err("the daemon may have applied this call before it restarted: read the state before you retry".to_owned());
             }
             Ok(reply) if reply.contains(NOT_APPLIED) => Ok(reply),
             Ok(reply) => return Ok(reply),
+            Err(Failed::Lost(error)) if plain => return Err(error),
             Err(Failed::Lost(error)) => {
                 lost = true;
                 if Instant::now() >= deadline {
@@ -3536,14 +3538,24 @@ fn call_at(
 /// When no daemon takes it, or no reply comes, it goes to the spool with that id, which the next
 /// daemon applies unless it already did.
 pub fn send(home: &Path, line: &str) -> Result<(), String> {
+    // A jailed run sees only its own spool, which the daemon names.
+    let spool = std::env::var_os("PRIORY_SPOOL")
+        .filter(|spool| !spool.is_empty())
+        .map_or_else(|| spool(home), PathBuf::from);
+    send_to(&socket_path(home), &spool, line)
+}
+
+/// `send` to the daemon on `path`, spooling to `spool`.
+fn send_to(path: &Path, spool: &Path, line: &str) -> Result<(), String> {
     let wait = Duration::from_secs(10);
     let sent = envelope(line);
-    let path = socket_path(home);
-    let spooled = match exchange(&path, &sent, wait) {
+    let spooled = match exchange(path, &sent, wait) {
         Ok(reply) if reply == "ok" => return Ok(()),
         // A daemon from before call ids never applied it.
-        Ok(reply) if unread(&reply) => match exchange(&path, line, wait) {
+        Ok(reply) if unread(&reply) => match exchange(path, line, wait) {
             Ok(reply) if reply == "ok" => return Ok(()),
+            // Never applied: the daemon after it reads a plain line from the spool too.
+            Ok(reply) if reply.contains(NOT_APPLIED) => line.to_owned(),
             Err(Failed::Refused(_)) => line.to_owned(),
             _ => {
                 eprintln!("priory hook: the daemon took the signal but has not applied it yet");
@@ -3558,18 +3570,72 @@ pub fn send(home: &Path, line: &str) -> Result<(), String> {
         }
         Err(Failed::Refused(_) | Failed::Lost(_)) => sent,
     };
-    // A jailed run sees only its own spool, which the daemon names.
-    let spool = std::env::var_os("PRIORY_SPOOL")
-        .filter(|spool| !spool.is_empty())
-        .map_or_else(|| spool(home), PathBuf::from);
-    fs::create_dir_all(spool.parent().unwrap_or(home)).map_err(|error| error.to_string())?;
-    append(&spool, &format!("{spooled}\n")).map_err(|error| format!("{}: {error}", spool.display()))
+    if let Some(parent) = spool.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    append(spool, &format!("{spooled}\n")).map_err(|error| format!("{}: {error}", spool.display()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    fn listening(path: &Path) {
+        while !path.exists() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    const UNREAD: &str = r#"{"Err":"unreadable line: unknown field `call`"}"#;
+
+    #[test]
+    fn a_hook_an_old_daemon_stopped_before_applying_goes_to_the_spool_as_a_plain_line() {
+        let dir = std::env::temp_dir().join(format!("priory-old-stop-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("old.sock");
+        let not_applied: &'static str =
+            Box::leak(format!(r#"{{"Err":"{NOT_APPLIED}"}}"#).into_boxed_str());
+        let daemon = answering(
+            &path,
+            Duration::ZERO,
+            Box::leak(Box::new([UNREAD, not_applied])),
+        );
+        listening(&path);
+
+        send_to(&path, &dir.join("signals.spool"), r#"{"signal":"Stop"}"#).unwrap();
+
+        assert_eq!(daemon.join().unwrap()[1].trim_end(), r#"{"signal":"Stop"}"#);
+        assert_eq!(
+            fs::read_to_string(dir.join("signals.spool")).unwrap(),
+            "{\"signal\":\"Stop\"}\n"
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_plain_line_an_old_daemon_stopped_before_applying_goes_again_once_it_restarts() {
+        let dir = std::env::temp_dir().join(format!("priory-old-restart-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("old.sock");
+        fs::write(stopping_path(&path), "").unwrap();
+        let not_applied: &'static str =
+            Box::leak(format!(r#"{{"Err":"{NOT_APPLIED}"}}"#).into_boxed_str());
+        let daemon = answering(
+            &path,
+            Duration::ZERO,
+            Box::leak(Box::new([UNREAD, not_applied, r#"{"Ok":"done"}"#])),
+        );
+        listening(&path);
+
+        let reply = call_at(&path, r#"{"todo":1}"#, REPLY, RESTART, false);
+
+        assert_eq!(reply, Ok(r#"{"Ok":"done"}"#.to_owned()));
+        let got: Vec<_> = daemon.join().unwrap();
+        let got: Vec<_> = got.iter().map(|line| line.trim_end()).collect();
+        assert_eq!(got[1..], [r#"{"todo":1}"#, r#"{"todo":1}"#]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_daemon_before_call_ids_gets_the_plain_line_once() {

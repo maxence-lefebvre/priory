@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 137;
+pub(crate) const VERSION: i64 = 138;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2433,15 +2433,32 @@ CREATE TABLE IF NOT EXISTS run_checkouts (
 PRAGMA user_version = 136;
 ";
 
-// The reply to each line that came with a call id, kept an hour, so a line sent again after a lost
-// reply gets it instead of a second apply. A reply that is null marks a line taken but not answered.
+// The revision of each report its agent wrote last, so a pick refuses only a report rewritten since
+// the person read it, and when each task's last pick lands, so a burst of picks wakes its agent once.
 const SCHEMA_137: &str = "
-CREATE TABLE IF NOT EXISTS replies (
-  call    TEXT PRIMARY KEY,
-  reply   TEXT,
-  taken   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+CREATE TABLE IF NOT EXISTS report_writes (
+  task     INTEGER PRIMARY KEY,
+  revision INTEGER NOT NULL
+);
+INSERT OR REPLACE INTO report_writes (task, revision) SELECT task, revision FROM reports;
+CREATE TABLE IF NOT EXISTS pick_windows (
+  task  INTEGER PRIMARY KEY,
+  until TEXT NOT NULL
 );
 PRAGMA user_version = 137;
+";
+
+// The reply to each line that came with a call id, so a line sent again after a lost reply, or
+// replayed from a spool, gets it instead of a second apply. A reply that is null marks a line taken
+// but not answered. `replayed` is 1 once a daemon start replayed the spools after it was taken.
+const SCHEMA_138: &str = "
+CREATE TABLE IF NOT EXISTS replies (
+  call     TEXT PRIMARY KEY,
+  reply    TEXT,
+  taken    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  replayed INTEGER NOT NULL DEFAULT 0
+);
+PRAGMA user_version = 138;
 ";
 
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
@@ -2463,6 +2480,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_114, SCHEMA_115, SCHEMA_116, SCHEMA_117, SCHEMA_118, SCHEMA_119, SCHEMA_120, SCHEMA_121,
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
+    SCHEMA_138,
 ];
 
 /// What a migration does to the releases before it.
@@ -2498,6 +2516,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 135 adds triggers on `remote_asks`, which a release before it writes.
     Kind::Rebuild,
     Kind::Additive,
+    // 137 fills `report_writes` from `reports` once: a release before it would not keep it current.
+    Kind::Rebuild,
     Kind::Additive,
 ];
 
@@ -5517,7 +5537,8 @@ const SETTLE: &str = "1 seconds";
 /// transaction, before anything is typed. A task with an attempted or uncertain prompt gets none
 /// while the process it went to may still hold its text: its run is live, as a run carried into the
 /// next step takes over the prompts of the run it continues. A run whose keyboard a person holds
-/// gets none until the grant ends, and a run gets none within `SETTLE` of its `SessionStart`.
+/// gets none until the grant ends, a run gets none within `SETTLE` of its `SessionStart`, and a task
+/// gets none while a person's picks on its report may still come (`sections::PICKS`).
 pub(crate) fn attempt(db: &mut Connection) -> rusqlite::Result<Option<Attempt>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let next = tx
@@ -5528,6 +5549,8 @@ pub(crate) fn attempt(db: &mut Connection) -> rusqlite::Result<Option<Attempt>> 
              AND (runs.session_started IS NULL
                OR julianday(runs.session_started) <= julianday('now', '-{SETTLE}'))
              AND NOT EXISTS (SELECT 1 FROM gates WHERE gates.run = runs.id AND gates.state = 'grading')
+             AND NOT EXISTS (SELECT 1 FROM pick_windows WHERE pick_windows.task = runs.task
+               AND julianday(pick_windows.until) > julianday('now'))
              AND NOT EXISTS (
                SELECT 1 FROM outbox AS open JOIN runs AS typed ON typed.id = open.run
                WHERE open.task = runs.task AND open.state IN ('attempted', 'uncertain')
@@ -6323,6 +6346,29 @@ mod inbox_lookups {
     }
 
     #[test]
+    fn an_upgrade_from_136_takes_each_reports_revision_as_its_last_write() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(&MIGRATIONS[..136].concat()).unwrap();
+        db.execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+               VALUES (1, 'k', 'w', 's', 'running', 't', 'e');
+             INSERT INTO reports (task, revision, report, put) VALUES (1, 4, '{}', 'now');",
+        )
+        .unwrap();
+
+        apply(&mut db, false).unwrap();
+
+        let written: i64 = db
+            .query_row(
+                "SELECT revision FROM report_writes WHERE task = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(written, 4);
+    }
+
+    #[test]
     fn an_upgrade_from_122_adds_the_indexes_over_the_rows_it_keeps() {
         let mut db = Connection::open_in_memory().unwrap();
         db.execute_batch(&MIGRATIONS[..122].concat()).unwrap();
@@ -6532,23 +6578,14 @@ mod migrations {
             if !allowed || text.to_uppercase().contains(" AS SELECT ") {
                 return Some(format!("it runs {text}"));
             }
-            // An added column may not refer to a table: deleting the row it names would then fail.
-            if words[0] == "ALTER" && words.contains(&"REFERENCES") {
-                return Some(format!("it runs {text}"));
-            }
-            let target = |after: &str| {
-                let at = words.iter().position(|word| *word == after);
-                let name = at.and_then(|at| words.get(at + 1)).unwrap_or(&"");
-                let name = name.split('(').next().unwrap_or_default();
-                old.iter().any(|table| table.to_uppercase() == name)
-            };
-            let unique = words[1] == "UNIQUE" && target("ON");
-            if unique || (words[1] == "TRIGGER" && target("ON")) {
+            let before = writes(db, &old);
+            statement.raw_execute().unwrap();
+            let after = writes(db, &old);
+            if let Some(change) = after.iter().find(|fact| !before.contains(fact)) {
                 return Some(format!(
-                    "it runs {text}, which changes writes to an old table"
+                    "it runs {text}, which adds {change}: it changes writes to an old table"
                 ));
             }
-            statement.raw_execute().unwrap();
         }
         for table in names("table").iter().filter(|table| !old.contains(table)) {
             let refers: Vec<String> = db
@@ -6563,6 +6600,28 @@ mod migrations {
             }
         }
         None
+    }
+
+    /// What SQLite checks or runs on a write to one of the tables `old`: its unique indexes,
+    /// its triggers and the tables it refers to.
+    fn writes(db: &Connection, old: &[String]) -> Vec<String> {
+        let mut facts = Vec::new();
+        for table in old {
+            let mut statement = db
+                .prepare(
+                    "SELECT 'unique index ' || name FROM pragma_index_list(?1) WHERE \"unique\"
+                     UNION ALL SELECT 'trigger ' || name FROM sqlite_schema
+                       WHERE type = 'trigger' AND tbl_name = ?1
+                     UNION ALL SELECT 'a reference from ' || \"from\" || ' to ' || \"table\"
+                       FROM pragma_foreign_key_list(?1)",
+                )
+                .unwrap();
+            let rows = statement
+                .query_map([table], |row| row.get::<_, String>(0))
+                .unwrap();
+            facts.extend(rows.map(|fact| format!("{} on {table}", fact.unwrap())));
+        }
+        facts
     }
 
     fn at(version: usize) -> Connection {
@@ -6595,7 +6654,14 @@ mod migrations {
                 true,
             ),
             ("CREATE UNIQUE INDEX x ON tasks (key)", false),
+            ("CREATE UNIQUE INDEX x ON \"tasks\" (workflow)", false),
+            ("CREATE UNIQUE INDEX main.x ON [tasks](workflow)", false),
             ("CREATE TRIGGER x AFTER INSERT ON tasks BEGIN SELECT 1; END", false),
+            ("CREATE TRIGGER x AFTER INSERT ON `tasks` BEGIN SELECT 1; END", false),
+            (
+                "ALTER TABLE inbox ADD COLUMN x INTEGER CONSTRAINT y REFERENCES \"tasks\"",
+                false,
+            ),
             ("CREATE TABLE x (task INTEGER REFERENCES tasks (id))", false),
             ("ALTER TABLE inbox ADD COLUMN x INTEGER REFERENCES tasks (id)", false),
             ("ALTER TABLE inbox RENAME COLUMN read TO seen", false),
