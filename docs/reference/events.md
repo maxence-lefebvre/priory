@@ -1917,7 +1917,7 @@ Schema: [`priory.task.dropped.json`](../schemas/events/priory.task.dropped.json)
 
 ## Run grants
 
-A runner publishes a grant when a cloud run starts with `[cloud] gateway = true`, and revokes it
+A runner publishes a grant once a cloud run's session starts with `[cloud] gateway = true`, and revokes it
 once the run ends. `priory gateway grant` and `priory gateway revoke` publish them by hand. The
 diocese's gateway publishes `priory.run.called`, and the runner that made the grant answers with
 `priory.run.replied`. All go on `factory.intake`, and the gateway reads them as the consumer
@@ -1926,14 +1926,16 @@ diocese's gateway publishes `priory.run.called`, and the runner that made the gr
 
 ### `priory.run.granted`
 
-A runner made a run grant: a token that signs a cloud run in at the gateway. The token itself never
-reaches the log. Subject: the grant's id.
+A runner made a run grant. A cloud run's grant binds its session, which signs in at the gateway with
+the cloud key. A grant made by hand has a token, which never reaches the log. Subject: the grant's
+id.
 Schema: [`priory.run.granted.json`](../schemas/events/priory.run.granted.json).
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `grant` | UUID string | The grant's id |
-| `hash` | string | The token's SHA-256, in lowercase hex |
+| `hash` | string, absent on a cloud run's grant | The token's SHA-256, in lowercase hex, on a grant made by hand |
+| `session` | string, absent on a grant made by hand | The cloud session the grant binds, `session_<id>`. The session sends its id as `X-Priory-Session: cse_<id>` |
 | `seconds` | integer | How long the grant lasts, in seconds from when the log took this message |
 | `task` | string or null | The key of the task whose cloud run the grant signs in; null on a grant made by hand |
 | `run` | integer or null | The cloud run's id on its runner; null on a grant made by hand |
@@ -1948,7 +1950,7 @@ Schema: [`priory.run.granted.json`](../schemas/events/priory.run.granted.json).
   "time": "2026-11-21T10:00:00Z",
   "data": {
     "grant": "0196c0a2-7f3e-7b41-9a5d-2e6f8c1b4d6f",
-    "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "session": "session_01V4gkH9mqpEsjU8W2rLZcQm",
     "seconds": 7200,
     "task": "github:owner/repo#42",
     "run": 12,
@@ -1960,7 +1962,7 @@ Schema: [`priory.run.granted.json`](../schemas/events/priory.run.granted.json).
 
 ### `priory.run.revoked`
 
-A run grant stops working: the gateway refuses its token from its next read of the log on. Subject:
+A run grant stops working: the gateway refuses its session or token from its next read of the log on. Subject:
 the grant's id. Schema: [`priory.run.revoked.json`](../schemas/events/priory.run.revoked.json).
 
 | Field | Type | Meaning |

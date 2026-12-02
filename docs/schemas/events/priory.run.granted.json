@@ -23,7 +23,7 @@
     },
     "RunGranted": {
       "additionalProperties": false,
-      "description": "A runner made a run grant: a token that signs a cloud run in at the diocese's gateway. The token\nitself never reaches the log. Published by a runner as a cloud run starts, or by\n`priory gateway grant`.",
+      "description": "A runner made a run grant: it binds a cloud run's session at the diocese's gateway. Published by a\nrunner once a cloud run's session started, or by `priory gateway grant`, whose token never\nreaches the log.",
       "properties": {
         "grant": {
           "description": "The grant's id.",
@@ -31,8 +31,11 @@
           "type": "string"
         },
         "hash": {
-          "description": "The token's SHA-256, in lowercase hex.",
-          "type": "string"
+          "description": "The token's SHA-256, in lowercase hex, on a grant made by hand.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "run": {
           "description": "The cloud run's id on its runner; none on a grant made by hand.",
@@ -55,6 +58,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "session": {
+          "description": "The cloud session the grant binds, `session_<id>`, on a cloud run's grant. The session\nsigns in with the cloud key and `X-Priory-Session: cse_<id>`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "task": {
           "description": "The key of the task whose cloud run the grant signs in; none on a grant made by hand.",
           "type": [
@@ -65,7 +75,6 @@
       },
       "required": [
         "grant",
-        "hash",
         "seconds",
         "task",
         "run",
@@ -74,7 +83,7 @@
       "type": "object"
     }
   },
-  "description": "A runner made a run grant: a token that signs a cloud run in at the diocese's gateway. The token\nitself never reaches the log. Published by a runner as a cloud run starts, or by\n`priory gateway grant`.",
+  "description": "A runner made a run grant: it binds a cloud run's session at the diocese's gateway. Published by a\nrunner once a cloud run's session started, or by `priory gateway grant`, whose token never\nreaches the log.",
   "properties": {
     "data": {
       "$ref": "#/definitions/RunGranted"
