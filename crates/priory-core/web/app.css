@@ -319,7 +319,6 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .warnline { color: var(--warn-text); font: 600 var(--type-small) var(--font-ui); }
 .sending { flex: none; display: flex; align-items: center; gap: 12px; background: var(--bar); border-top: 1px solid var(--line); padding: 8px var(--gutter) calc(8px + env(safe-area-inset-bottom)); min-height: var(--answer-bar); font: 400 var(--type-small) var(--font-ui); }
 .sending .btn { margin-left: auto; }
-.pinned .sending { border: 0; padding: 8px 0; min-height: 0; }
 
 /* Wide frame */
 .wtop { height: var(--top-bar); flex: none; display: flex; align-items: center; gap: 14px; padding: 0 16px; border-bottom: 1px solid var(--line); }

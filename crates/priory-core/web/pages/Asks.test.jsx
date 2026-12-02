@@ -13,7 +13,7 @@ Object.assign(globalThis, {
   matchMedia: () => ({ matches: false, addEventListener() {} }),
 });
 const { client, keyOf } = await import("../queries.js");
-const { AskDrawer, AskPage, AsksList, answers } = await import("./Asks.jsx");
+const { AskDrawer, AskPage, AsksList, answers, listedOpen } = await import("./Asks.jsx");
 const { Place } = await import("./place.js");
 
 const LINKS = [{ pattern: String.raw`\b([A-Z]{2,5}-\d+)\b`, url: "https://linear.app/acme/issue/$1" }];
@@ -93,4 +93,13 @@ test("a pressed option shows its answer sending on itself, keeps its label, and 
 test("a drawer with no ask says what to select, and an unknown ask says where to look", (t) => {
   assert.equal(draw(t, AskDrawer, { props: { id: null, panels: ["asks"] } }), '<aside class="drawer" aria-label="Ask"><p class="empty">Select an ask to read it here.</p></aside>');
   assert.match(draw(t, AskDrawer, { ask: "99", props: { id: "99", panels: ["asks"] } }), /No ask 99 here\. It may belong to another factory\. Check <code>priory asks --all<\/code>\./);
+});
+
+test("an ask answered before the desk reads again leaves the list, so the next answer never reopens it", () => {
+  const desk = { revision: 4, items: [3, 5].map((id) => ({ kind: "ask", id, what: `ENG-${id}` })), counts: {} };
+  const answered = (id) => ask(id, { state: "answered", answer: "skip", answered_at: "2026-11-25T12:00:00Z" });
+
+  assert.deepEqual(listedOpen(desk, [answered(3), ask(5)], new Map()).map((each) => each.id), [5]);
+  assert.deepEqual(listedOpen(desk, [answered(3), answered(5)], new Map()), []);
+  assert.deepEqual(listedOpen({ ...desk, items: [{ kind: "ask", id: 9, what: "ENG-9" }] }, [], new Map()).map((each) => each.id), [9], "an ask the listing has not read yet stays");
 });

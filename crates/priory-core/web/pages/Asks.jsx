@@ -236,8 +236,15 @@ const listedNow = () => {
   const desk = cache.getQueryData(keyOf("desk"));
   const list = cache.getQueryData(keyOf("asks", asked.get()));
   if (!desk || !list) return [];
-  return faceted(deskModel({ desk, asks: list.asks, queue: {}, tasks: [] }, ago).open, onScreen.picks);
+  return listedOpen(desk, list.asks, onScreen.picks);
 };
+
+/**
+ * The open asks the desk names, in the list's facets. An answer's reply stores its ask before the
+ * desk reads again, so an ask the listing shows answered or withdrawn leaves at once.
+ */
+export const listedOpen = (desk, asks, picks) =>
+  faceted(deskModel({ desk, asks, queue: {}, tasks: [] }, ago).open.filter((ask) => !ask.state || ask.state === "open"), picks);
 const shownId = () => where(hrefOf(history.location)).ask;
 
 // An answer leaves at once: a tapped option was already confirmed by its second tap, and Send is a
@@ -754,7 +761,7 @@ function useListed(picks) {
   const desk = useDesk().data;
   const list = useAsksList().data;
   if (!desk || !list) return NONE;
-  return faceted(deskModel({ desk, asks: list.asks, queue: {}, tasks: [] }, ago).open, picks);
+  return listedOpen(desk, list.asks, picks);
 }
 
 /** One ask, in the drawer or alone on a phone. `part` holds the element it draws in. */

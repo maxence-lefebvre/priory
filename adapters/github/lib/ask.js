@@ -2,6 +2,8 @@
 // the revision guard, an armed command option.
 
 export const ARM_MS = 4000;
+// A second press this soon after the first is an accidental double click, and sends nothing.
+export const SETTLE_MS = 250;
 
 /** Whether a person may dismiss an ask: a step's or a hold's ask needs an answer. @param {any} ask */
 export const dismissable = (ask) => ask?.dismissable !== false;
@@ -23,12 +25,14 @@ export function age(iso, now) {
 
 /**
  * The draft after the person chooses an option or sends `text`. A first press on an option arms
- * it (`confirm`); a second press on it within ARM_MS sends it (`posting`). Written text, and a send
- * again after a lost write (`again`), send at once. A command option arms for its side panel.
+ * it (`confirm`); a second press on it within ARM_MS sends it (`posting`), unless it comes within
+ * SETTLE_MS of the first. Written text, and a send again after a lost write (`again`), send at
+ * once. A command option arms for its side panel.
  * Nothing changes while one posts, nor after a lost write unless the person sends again.
  */
 export function choose(draft, ask, { option, text, again = false }, now) {
   if (draft && (draft.phase === "posting" || (draft.phase === "unknown" && !again))) return draft;
+  if (draft?.phase === "confirm" && draft.id === ask.id && draft.option === option && option !== undefined && now - draft.at < SETTLE_MS) return draft;
   const answer = option === undefined ? { text } : { option };
   // A resend of the same choice keeps its call, so the daemon stores it once.
   const same = draft?.id === ask.id && draft.revision === ask.revision && draft.option === answer.option && draft.text === answer.text;
@@ -51,7 +55,8 @@ export const answerBody = (draft, run = false) => ({
 /** What a refused or lost write says, in the panel's words, and the phase it leaves. */
 export function refusal(result, now) {
   const { status, body } = result;
-  if (result.unknown) return ["unknown", "The connection dropped before Priory confirmed this. It may be stored: send it again, and it is stored once."];
+  // Only an answer carries a call id, which makes a resend safe: reply() says so for it.
+  if (result.unknown) return ["unknown", "The connection dropped before Priory confirmed this. It may be stored: check before you send it again."];
   if (status === 401) return ["signin", "The daemon refused this token. Paste the current one."];
   if (status === 403) return ["unsent", "Priory refused this extension's origin. Add it to [serve] extension_origins."];
   if (status === 503) return ["unsent", "The daemon is not running: nothing was sent."];
@@ -66,6 +71,7 @@ export function refusal(result, now) {
 export function reply(draft, result, now) {
   if (result.status === 200) return { ...draft, phase: "sent", notice: null };
   const [phase, notice] = refusal(result, now);
+  if (phase === "unknown" && draft.call) return { ...draft, phase, notice: "The connection dropped before Priory confirmed this. It may be stored: send it again, and it is stored once." };
   return { ...draft, phase, notice };
 }
 

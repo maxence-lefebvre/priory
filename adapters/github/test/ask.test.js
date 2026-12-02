@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ARM_MS, answerBody, answerPath, choose, observe, optionKey, reply, dismissable } from "../lib/ask.js";
+import { ARM_MS, SETTLE_MS, answerBody, answerPath, choose, observe, optionKey, refusal, reply, dismissable } from "../lib/ask.js";
 
 const ASK = { id: 88, revision: 1, state: "open", options: ["Rename it", "Keep the name"], command: null };
 const COMMAND = { ...ASK, id: 90, options: ["Run it", "Skip"], command: { argv: ["make", "deploy"], target: "staging", runs: ["Run it"] } };
 const NOW = Date.parse("2026-11-21T12:00:00Z");
-const posting = () => choose(choose(null, ASK, { option: "Rename it" }, NOW), ASK, { option: "Rename it" }, NOW + 1);
+const posting = () => choose(choose(null, ASK, { option: "Rename it" }, NOW), ASK, { option: "Rename it" }, NOW + SETTLE_MS);
 
 test("a first press arms an option, and a second on it within 4 s sends it with the revision the panel showed", () => {
   const armed = choose(null, ASK, { option: "Rename it" }, NOW);
@@ -15,6 +15,14 @@ test("a first press arms an option, and a second on it within 4 s sends it with 
   assert.equal(sent.phase, "posting");
   assert.equal(answerPath(sent.id), "/api/asks/88/answer");
   assert.deepEqual(answerBody(sent), { option: "Rename it", revision: 1, call: armed.call });
+});
+
+test("a second press within 250 ms of the first sends nothing, so an accidental double click cannot answer", () => {
+  const armed = choose(null, ASK, { option: "Rename it" }, NOW);
+
+  assert.equal(choose(armed, ASK, { option: "Rename it" }, NOW + 1), armed);
+  assert.equal(choose(armed, ASK, { option: "Rename it" }, NOW + SETTLE_MS - 1), armed);
+  assert.equal(choose(armed, ASK, { option: "Rename it" }, NOW + SETTLE_MS).phase, "posting");
 });
 
 test("a press on another option, or after 4 s, arms again and sends nothing", () => {
@@ -85,9 +93,17 @@ test("a lost write is outcome-unknown until a read shows the answer, or the pers
 
   assert.equal(unknown.phase, "unknown");
   assert.equal(unknown.notice, "The connection dropped before Priory confirmed this. It may be stored: send it again, and it is stored once.");
+  assert.equal(reply({ ...posting(), call: undefined }, { status: 0, body: {}, unknown: true }, NOW).notice, "The connection dropped before Priory confirmed this. It may be stored: check before you send it again.");
   assert.equal(choose(unknown, ASK, { option: "Keep the name" }, NOW), unknown);
   assert.equal(observe(unknown, ASK, NOW), unknown);
   assert.equal(observe(unknown, { ...ASK, state: "answered", answer: "Rename it" }, NOW).phase, "sent");
+});
+
+test("a lost write without a call id, such as a Say, promises no single store", () => {
+  const [phase, notice] = refusal({ status: 0, body: {}, unknown: true }, NOW);
+
+  assert.equal(phase, "unknown");
+  assert.equal(notice, "The connection dropped before Priory confirmed this. It may be stored: check before you send it again.");
 });
 
 test("a digit key picks its option only alone: a browser shortcut or a held key picks nothing", () => {
