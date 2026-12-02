@@ -5,8 +5,9 @@ number of rounds, keep the transcript as the step's evidence, take their joint v
 step's result, and ask a person when they do not converge. It holds the model, the first code
 slice with its tests, the slices after it, and the open questions with a recommendation for each.
 
-The first slice is built: see [debates.md](../daemon/debates.md). The later slices are not. Max
-approved every open question's recommendation on 2026-11-22, and the first slice follows them.
+The first slice is built: see [debates.md](../daemon/debates.md). Of the later slices, slice 3 is
+built. Max approved every open question's recommendation on 2026-11-22, and the first slice
+follows them.
 
 The two agents should differ, ideally by harness: a Claude Code agent and a Codex agent. Two
 models that fail in different ways catch more than one model asked twice.
@@ -261,8 +262,10 @@ Tests, through the CLI with the fake harness the daemon tests use, scripted to c
 2. `priory report debates`: per step, the debates run, the share that agreed at the opening, the
    share that converged later, the share that went to a person, and the cost, with counts beside
    every rate.
-3. Roles: `debate.roles = { architect = "propose", skeptic = "attack" }` adds one line to each
-   agent's prompt. See open question 3.
+3. Built. Roles: `debate.roles = { architect = "propose", skeptic = "attack" }` adds one line to
+   each agent's prompt. See open question 3. A role is free text, one line, and its line goes on
+   every turn of that agent, since a debater whose session cannot resume starts fresh. The
+   transcript and the trace do not record roles yet.
 4. A debate on an agent's ask: a trigger routes eligible asks to a debate in place of a lead,
    under the same limits as `hands-off`.
 5. The transcript on the web and Herdr task pages as a two-column exchange, from a reviewed
