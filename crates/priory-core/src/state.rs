@@ -2477,9 +2477,21 @@ CREATE TABLE IF NOT EXISTS run_watches (
 PRAGMA user_version = 139;
 ";
 
-// A cloud run's grant names its session, so no run grant holds a token's hash.
+// A cloud run's grant names its session, so no run grant holds a token's hash. A rebuild, unlike
+// DROP COLUMN, runs again on a table that already lost the column.
 const SCHEMA_140: &str = "
-ALTER TABLE run_grants DROP COLUMN hash;
+CREATE TABLE run_grants_140 (
+  run      INTEGER PRIMARY KEY,
+  grant_id TEXT NOT NULL UNIQUE,
+  revoked  INTEGER NOT NULL DEFAULT 0,
+  reported TEXT,
+  wake     INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO run_grants_140 SELECT run, grant_id, revoked, reported, wake FROM run_grants;
+DROP TABLE run_grants;
+PRAGMA legacy_alter_table = ON;
+ALTER TABLE run_grants_140 RENAME TO run_grants;
+PRAGMA legacy_alter_table = OFF;
 PRAGMA user_version = 140;
 ";
 
