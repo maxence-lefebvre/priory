@@ -9,7 +9,8 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 const WORKFLOW: &str = r#"
 start = "implement"
@@ -64,9 +65,11 @@ impl Setup {
         setup
     }
 
-    /// Makes the fake `gh` answer each `gh api <path>...` from `answers`, and `[]` otherwise.
+    /// Makes the fake `gh` answer each `gh api <path>...` from `answers`, and `[]` otherwise. Each
+    /// call writes the file `polled`.
     fn answer(&self, answers: &[(&str, serde_json::Value)]) {
-        let mut script = String::from("#!/bin/sh\ncase \"$*\" in\n");
+        let polled = self.dir.join("polled");
+        let mut script = format!("#!/bin/sh\n: > '{}'\ncase \"$*\" in\n", polled.display());
         for (path, answer) in answers {
             let file = self.dir.join(format!("answer-{}.json", script.len()));
             write(&file, &answer.to_string());
@@ -5194,4 +5197,125 @@ fn an_unset_token_variable_fails_the_poll_and_names_the_variable_in_the_health()
     );
     let banner = setup.desk()["intake"].as_str().unwrap().to_owned();
     assert!(banner.ends_with(&format!(": {error}")), "{banner}");
+}
+
+/// A `priory intake` that polls until the test drops it, with its stderr in the file `stderr`.
+struct Running(Child);
+
+impl Running {
+    fn start(setup: &Setup) -> Running {
+        let polled = setup.dir.join("polled");
+        let _ = fs::remove_file(&polled);
+        let command = setup.command();
+        let args: Vec<_> = command
+            .get_args()
+            .filter(|arg| *arg != "--once")
+            .map(ToOwned::to_owned)
+            .collect();
+        let mut intake = harness::priory();
+        intake.args(args);
+        for (key, value) in command.get_envs() {
+            if let Some(value) = value {
+                intake.env(key, value);
+            }
+        }
+        let child = intake
+            .stdout(Stdio::null())
+            .stderr(fs::File::create(setup.dir.join("stderr")).unwrap())
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        let running = Running(child);
+        within(20, "the first poll", || polled.exists());
+        running
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Polls `done` until it holds, for at most `seconds`.
+fn within(seconds: u64, what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(seconds);
+    while !done() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn stderr(setup: &Setup) -> String {
+    fs::read_to_string(setup.dir.join("stderr")).unwrap_or_default()
+}
+
+/// The triggers of each task request on `factory.intake`.
+fn requested(setup: &Setup) -> Vec<String> {
+    setup
+        .published()
+        .iter()
+        .filter(|stored| stored.message.kind == "factory.task.requested")
+        .map(|stored| stored.message.data["trigger"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_trigger_edit_is_followed_without_a_restart() {
+    let setup = Setup::baseline("trigger-edit");
+    let _intake = Running::start(&setup);
+    // The running intake polls GitHub again only after 60 seconds; the restarted one polls first.
+    setup.answer(&[(
+        EVENTS_PATH,
+        json!([labeled(101, 42, "go"), labeled(100, 41, "bug")]),
+    )]);
+
+    write(
+        &setup.dir.join("factory/triggers/agent-label.toml"),
+        &TRIGGER.replace("label = \"agent\"", "label = \"go\""),
+    );
+    within(20, "the reload", || {
+        stderr(&setup).contains("priory intake: reloaded the factory")
+    });
+
+    within(20, "the task request", || !requested(&setup).is_empty());
+    assert_eq!(requested(&setup), ["agent-label"]);
+}
+
+#[test]
+fn an_invalid_trigger_edit_keeps_the_old_trigger_and_reports_once() {
+    let setup = Setup::baseline("trigger-edit-invalid");
+    let _intake = Running::start(&setup);
+
+    write(
+        &setup.dir.join("factory/triggers/agent-label.toml"),
+        &TRIGGER.replace("workflow = \"implement\"", "workflow = \"missing\""),
+    );
+    within(20, "the refusal", || {
+        stderr(&setup).contains("priory intake: kept the last good factory")
+    });
+    setup.answer(&[(
+        EVENTS_PATH,
+        json!([labeled(101, 42, "agent"), labeled(100, 41, "bug")]),
+    )]);
+
+    // The intake polls GitHub every 60 seconds.
+    within(90, "the next poll's task request", || {
+        !requested(&setup).is_empty()
+    });
+    assert_eq!(requested(&setup), ["agent-label"]);
+    let stderr = stderr(&setup);
+    let problems: Vec<&str> = stderr
+        .lines()
+        .filter(|line| line.contains("agent-label.toml"))
+        .collect();
+    assert_eq!(problems.len(), 1, "{stderr}");
+    assert!(problems[0].contains("missing"), "{stderr}");
+    assert_eq!(
+        stderr.matches("kept the last good factory").count(),
+        1,
+        "{stderr}"
+    );
+    assert!(!stderr.contains("reloaded the factory"), "{stderr}");
 }
