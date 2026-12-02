@@ -13,9 +13,7 @@ const rows = (view) => view.sections.flatMap((section) => section.rows);
 
 test("the web view and the Bonjour panel share one report view model", () => {
   const source = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-  // Each imports autolink from its own copy of the links module.
-  const web = source("./reports.js").replace('from "./links.js"', 'from "./priory.js"');
-  assert.equal(web, source("../../../adapters/herdr/mods/priory-bonjour/view.js"));
+  assert.equal(source("./reports.js"), source("../../../adapters/herdr/mods/priory-bonjour/view.js"));
 });
 
 test("sections keep the report's own order", () => {
@@ -94,4 +92,16 @@ test("older and newer go to the reports written before and after the one shown",
   assert.deepEqual(around(list, 7), { older: null, newer: 4 });
   // A report the list does not hold yet, such as one written after the list was read.
   assert.deepEqual(around(list, 12), { older: null, newer: null });
+});
+
+test("a filter a section no longer offers keeps every row, so no section empties without a chip to clear it", () => {
+  const section = (filters, id) => dossier(read, { now, filters }).sections.find((each) => each.id === id);
+  const shown = (filters, id) => section(filters, id).rows.map((row) => row.id);
+  // A filter kept from another report, on a section of rows without a pick, which shows no chips.
+  assert.deepEqual(shown({ blocked: { state: "open" } }, "blocked"), shown({}, "blocked"));
+  assert.equal(section({ blocked: { state: "open" } }, "blocked").chips, null);
+  // A recommends chip the section no longer lists.
+  assert.deepEqual(shown({ sentry: { recommends: ["Gone"] } }, "sentry"), shown({}, "sentry"));
+  // Take is recommended only on a picked row, so the open chip lists no Take chip to clear.
+  assert.deepEqual(shown({ sentry: { state: "open", recommends: ["Take"] } }, "sentry"), ['["sentry","fnd-2413"]']);
 });
