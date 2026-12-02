@@ -14448,10 +14448,11 @@ fn a_woken_run_that_reports_progress_keeps_the_ask_it_took_over() {
     assert_eq!(withdrawn_reasons(&setup, "asks"), [serde_json::Value::Null]);
 }
 
-#[test]
-fn a_woken_run_that_results_is_refused_and_keeps_the_ask_of_an_earlier_run() {
-    let mut setup = support_day("tick-result-keeps");
-    setup.calls(&[ask(), result("passed")]);
+/// Wakes the support-day task asleep on ask 1, and checks the woken run's `call` is refused and
+/// leaves the ask open.
+fn a_woken_run_is_refused(name: &str, call: serde_json::Value) -> Setup {
+    let mut setup = support_day(name);
+    setup.calls(&[ask(), call]);
     setup.publish(&tick("2026-11-19T08:00:00Z"));
     setup.start();
     setup.until("tasks", |rows| {
@@ -14470,6 +14471,28 @@ fn a_woken_run_that_results_is_refused_and_keeps_the_ask_of_an_earlier_run() {
         "{replies:?}"
     );
     assert_eq!(withdrawn_reasons(&setup, "asks"), [serde_json::Value::Null]);
+    setup
+}
+
+#[test]
+fn a_woken_run_that_results_is_refused_and_keeps_the_ask_of_an_earlier_run() {
+    let setup = a_woken_run_is_refused("tick-result-keeps", result("passed"));
+
+    setup.calls(&[result("passed")]);
+    answer_the_ask(&setup);
+
+    setup.until("tasks", |rows| rows[0][4] == "done");
+}
+
+#[test]
+fn a_woken_run_that_compacts_is_refused_and_keeps_the_ask_of_an_earlier_run() {
+    a_woken_run_is_refused("tick-compact-keeps", compact("the queue"));
+}
+
+#[test]
+fn a_woken_run_that_hands_over_is_refused_and_keeps_the_ask_of_an_earlier_run() {
+    let hand_over = json!({ "name": "hand_over", "arguments": { "task": 2, "summary": "Left." } });
+    a_woken_run_is_refused("tick-hand-over-keeps", hand_over);
 }
 
 #[test]

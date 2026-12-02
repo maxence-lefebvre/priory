@@ -662,7 +662,7 @@ MIT.
 - Merging pull requests by default. A factory can allow it per workflow, with a reason.
 - Replacing CI.
 - A general chat assistant. A person talks to an abbot about its factory's work through `say` and
-  asks, and every irreversible step still waits on a person's answer.
+  asks. Every trigger it adds or changes still waits on a person's answer.
 
 ## Open questions
 
