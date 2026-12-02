@@ -27,7 +27,7 @@ test("draws the report's sections in its own order, each with its count or its n
 
 test("a row shows its tile, key, text, meta, owner and time, and agent text stays as written", () => {
   const sections = dossier(read, { now }).sections;
-  const rows = (id) => sections.find((section) => section.id === id).rows.map(({ pick, target, threads, textSpans, ...row }) => row);
+  const rows = (id) => sections.find((section) => section.id === id).rows.map(({ pick, target, threads, ...row }) => row);
   assert.deepEqual(rows("slack"), [{
     id: '["slack",0]', tile: null, key: null, owner: null, time: null, meta: null,
     text: "Yesterday: merged the MCP v2 plan review, answered 4 Priory asks.\nToday: agree the picks and land #212. <b>not html</b>",
@@ -173,15 +173,6 @@ test("a refused pick says why, from the report as Priory shows it after the refu
   assert.equal(refusal(sent, read, "priory report pick: no priory daemon listens on /run/priory.sock"),
     "Not sent: priory report pick: no priory daemon listens on /run/priory.sock.");
   assert.equal(refusal(sent, null, "priory report show: no task has a report"), "Not sent: priory report show: no task has a report.");
-});
-
-test("a report row's text turns the factory's keys into link spans", () => {
-  const { links } = fixture("links.json");
-  const rows = dossier(read, { now, links }).sections.flatMap((section) => section.rows);
-  assert.deepEqual(rows.find((row) => row.key === "PRI-69").textSpans, [{ text: "Held until #212 merges" }]);
-  const linked = { ...read, report: { ...read.report, sections: [{ id: "s", title: "S", count: null, rows: [{ text: "Triage ENG-7 today" }] }] } };
-  assert.deepEqual(dossier(linked, { now, links }).sections[0].rows[0].textSpans,
-    [{ text: "Triage " }, { text: "ENG-7", url: "https://linear.app/acme/issue/ENG-7" }, { text: " today" }]);
 });
 
 test("a row shows its comment threads, oldest first, with their replies and state", () => {
@@ -484,6 +475,24 @@ test("a selected row or a row a search found shows past the fold", async () => {
   press(view(), "report-search");
   panel.view = "picks";
   assert.ok(drawnRow(view(), last));
+});
+
+test("an older report's pick rows keep their threads one press away, though they take no new one", async () => {
+  const commented = structuredClone(older);
+  const [applied, open] = commented.report.sections.find((/** @type {any} */ section) => section.id === "sentry").rows;
+  applied.comments = [{ id: 8, author: "max", created: "2026-11-19T08:00:00Z", text: "Applied already?", resolved: false, replies: [] }];
+  open.comments = [{ id: 9, author: "max", created: "2026-11-19T08:00:00Z", text: "Why this one?", resolved: false, replies: [] }];
+  const { view, press, find, settle, text } = await mounted({ report: (/** @type {string[]} */ args) => (args[1] === "list" ? list : args[2] === "4" ? commented : read) });
+  press(view(), "report-older");
+  await settle();
+
+  assert.match(find(view(), 'comment-["sentry","fnd-2409"]') ? text(view()) : "", /1 comment/);
+  press(view(), 'comment-["sentry","fnd-2413"]');
+  assert.match(text(view()), /Why this one\?/);
+  assert.ok(find(view(), "reply-9"));
+  assert.ok(find(view(), "resolve-9"));
+  press(view(), 'comment-["sentry","fnd-2409"]');
+  assert.match(text(view()), /Applied already\?/);
 });
 
 test("a row with a comment thread shows past the fold, its thread folded to its count", async () => {

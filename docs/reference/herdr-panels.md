@@ -341,7 +341,7 @@ its visual rules; this section says how it works.
   through the same Undo and `priory report pick`, which records the change until the workflow
   applies the choice.
 - **Threads.** A row's threads sit under it; a pick row shows them only while it is selected, and
-  until then its Comment button reads "2 comments". An open thread shows each comment's author, time and
+  until then a button with their count, such as "2 comments", selects it, on any report. An open thread shows each comment's author, time and
   text, with Reply and Resolve; a resolved one folds to one line with Reopen. The selected row, when
   it has an id, ends with a comment field; a pick card's Comment button selects it. Comment runs
   `priory report comment ROW --expected REVISION TEXT` with the report's revision the person read,

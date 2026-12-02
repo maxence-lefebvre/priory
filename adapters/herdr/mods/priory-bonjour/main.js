@@ -218,7 +218,7 @@ export default class PrioryBonjour extends View {
     const key = [data, query, this.links, this.filters, Math.floor(now / 60_000)];
     const known = this.models.get(view);
     if (known?.key.every((part, at) => part === key[at])) return known.model;
-    const model = dossier(data, { now, view, links: this.links, query, filters: this.filters });
+    const model = dossier(data, { now, view, query, filters: this.filters });
     this.models.set(view, { key, model });
     return model;
   }
@@ -689,8 +689,9 @@ export default class PrioryBonjour extends View {
     const pick = /** @type {NonNullable<Row["pick"]>} */ (row.pick);
     const selected = row.id === this.selected;
     const notice = this.notices.get(row.id);
-    // A pick card selects nothing on a press, so a row with an id offers Comment to reach the field.
-    const commentable = !selected && this.threadable(row);
+    // A pick card selects nothing on a press, so its thread count, or Comment on the newest report, selects it.
+    const commentable = !selected && (row.threads.length > 0 || this.threadable(row));
+    const talk = row.threads.length ? plural(row.threads.length, "comment") : "Comment";
     const reopened = pick.state === "agreed" && this.changing === row.id;
     if (pick.state !== "open" && !reopened) {
       return v_flex().w_full().px(S["space-3"]).py(S["space-2"]).gap(S["space-1"]).rounded(S["radius-md"]).border(1).border_color(t.line).bg(selected ? t["action-soft"] : t.bg)
@@ -703,7 +704,7 @@ export default class PrioryBonjour extends View {
             this.changing = row.id;
             cx.notify();
           }, t)))
-          .when(commentable, (el) => el.child(this.secondary(`comment-${row.id}`, "Comment", (cx) => this.select(model, row.id, cx), t))))
+          .when(commentable, (el) => el.child(this.secondary(`comment-${row.id}`, talk, (cx) => this.select(model, row.id, cx), t))))
         .when(Boolean(notice), (el) => el.child(this.notice(String(row.id), notice, t)));
     }
     const pending = this.pending.get(row.id);
@@ -723,8 +724,6 @@ export default class PrioryBonjour extends View {
           .when(on, (el) => el.child(svg(ICON("check")).size(13)))
           .child(option.label);
       }));
-    // Threads fold until the row is selected; their count, or Comment, selects it.
-    const talk = row.threads.length ? plural(row.threads.length, "comment") : "Comment";
     return v_flex().w_full().px(S["space-2"]).py(S["space-2"]).gap(S["space-1"]).rounded(S["radius-md"]).bg(selected ? t["action-soft"] : t.bg)
       .child(h_flex().flex_wrap().items_start().gap(S["space-3"])
         .child(v_flex().flex_1().min_w(280).gap(S["space-1"])

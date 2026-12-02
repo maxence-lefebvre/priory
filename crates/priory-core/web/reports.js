@@ -1,9 +1,6 @@
 // The report view model of the Bonjour panel and of the web view's Reports panel: `priory report
 // show --json` in, sections, rows, picks and threads out. No drawing, no IO. It knows no section by
-// name. crates/priory-core/web/reports.js is a copy that imports the web view's links.js; a test
-// keeps the two the same.
-
-import { autolink } from "./links.js";
+// name. crates/priory-core/web/reports.js is a copy; a test keeps the two the same.
 
 const sameDay = (/** @type {number} */ at, /** @type {number} */ now) => new Date(at).toDateString() === new Date(now).toDateString();
 const clock = (/** @type {number} */ at) => new Date(at).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -54,17 +51,14 @@ function choice(pick) {
 
 /**
  * @param {any} section @param {any} row @param {number} index @param {number} now
- * @param {{ pattern: string, url: string }[]} links
  */
-function row(section, row, index, now, links) {
+function row(section, row, index, now) {
   return {
     // A row without an id goes by its place: a number, which no row id (a string) equals.
     id: JSON.stringify([section.id, row.id ?? index]),
     tile: row.state ?? null,
     key: row.key ?? null,
     text: row.text,
-    // A report names no repository, so only the factory's own links apply.
-    textSpans: autolink(row.text ?? "", links, null),
     meta: row.meta ?? null,
     owner: row.owner ?? null,
     time: when(row.time, now),
@@ -84,11 +78,11 @@ const comment = (entry, now) => ({ id: entry.id, author: entry.author, when: whe
 
 /**
  * @param {{ revision: number, report: any }} read
- * @param {{ now: number, view?: string, links?: { pattern: string, url: string }[], query?: string, filters?: Record<string, Filter> }} options
- *   `view` is "all", the default, or "picks"; `links` as `priory links` lists them; `query` keeps the rows that hold it;
+ * @param {{ now: number, view?: string, query?: string, filters?: Record<string, Filter> }} options
+ *   `view` is "all", the default, or "picks"; `query` keeps the rows that hold it;
  *   `filters` holds each section's chips by its id
  */
-export function dossier(read, { now, view = "all", links = [], query = "", filters = {} }) {
+export function dossier(read, { now, view = "all", query = "", filters = {} }) {
   const { report } = read;
   const needle = query.trim().toLowerCase();
   const picks = report.sections.flatMap((/** @type {any} */ section) => section.rows).map((/** @type {any} */ row) => row.pick).filter(Boolean);
@@ -99,7 +93,7 @@ export function dossier(read, { now, view = "all", links = [], query = "", filte
   const left = !picks.length ? "" : open ? ` ${open} ${open === 1 ? "pick" : "picks"} to agree.` : " Every pick is agreed.";
   /** @type {Section[]} */
   const sections = report.sections.map((/** @type {any} */ section) => {
-    const all = section.rows.map((/** @type {any} */ candidate, /** @type {number} */ index) => row(section, candidate, index, now, links))
+    const all = section.rows.map((/** @type {any} */ candidate, /** @type {number} */ index) => row(section, candidate, index, now))
       .filter((/** @type {Row} */ candidate) => view !== "picks" || candidate.pick?.state === "open");
     // A filter kept from another report applies only through the chips this section still shows.
     const state = filters[section.id]?.state ?? "all";
