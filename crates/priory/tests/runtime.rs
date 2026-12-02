@@ -21442,6 +21442,38 @@ fn a_run_attach_woke_stays_live_a_minute_after_its_last_watcher_leaves_then_slee
 }
 
 #[test]
+fn a_run_attach_woke_records_a_watcher_in_its_first_minute_and_stays_live_after_it_leaves() {
+    let (setup, _) = asleep_on_its_ask("attach-wake-watched-early");
+    woken(&setup);
+    let mut client = watcher(&setup);
+    let db = woken_turn_ended(&setup);
+    std::thread::sleep(Duration::from_millis(2000));
+
+    client.kill().unwrap();
+    client.wait().unwrap();
+    db.execute(
+        "UPDATE runs SET signaled = '2000-01-01T00:00:00Z' WHERE id = 2",
+        [],
+    )
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(3000));
+
+    let watches: i64 = db
+        .query_row(
+            "SELECT count(*) FROM run_watches WHERE run = 2",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(watches, 1, "the daemon recorded the early watcher");
+    assert_eq!(
+        setup.rows("runs")[1][7],
+        "-",
+        "a watcher that left a moment ago may come back"
+    );
+}
+
+#[test]
 fn a_run_attach_woke_whose_agent_dies_sleeps_on_its_ask() {
     let (setup, _) = asleep_on_its_ask("attach-wake-crash");
     woken(&setup);

@@ -1249,8 +1249,8 @@ fn attach_woke(tx: &Transaction, run: i64) -> rusqlite::Result<bool> {
 }
 
 /// Whether the turn of `run`, which `priory attach` woke, ends with the run kept live for the
-/// person: it sent no result, takes over the task's open ask or wait, which `unwatched` sleeps it
-/// on, and has no `say` or answer's command to wait for.
+/// person: it sent no result, takes over the task's open ask, wait or consult, which `unwatched`
+/// sleeps it on, and has no `say` or answer's command to wait for.
 fn kept_for_attach(tx: &Transaction, run: i64, task: i64) -> rusqlite::Result<bool> {
     if !attach_woke(tx, run)? || sent(tx, run)? || said(tx, task)? || commanding(tx, task)? {
         return Ok(false);
@@ -1261,7 +1261,7 @@ fn kept_for_attach(tx: &Transaction, run: i64, task: i64) -> rusqlite::Result<bo
         [run],
         |row| row.get(0),
     )?;
-    Ok(asked || open_wait(tx, run)?.is_some())
+    Ok(asked || open_wait(tx, run)?.is_some() || crate::consult::open(tx, task)?.is_some())
 }
 
 /// Moves the task's open asks, waits and consults to `run`, which sleeps on them at its end.
@@ -1281,35 +1281,38 @@ fn take_over(tx: &Transaction, run: i64, task: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Puts back to sleep each live run `priory attach` woke that sits idle on its open ask or wait,
-/// has no prompt to type, and that no client that can type watched for a minute. Returns the tmux
-/// sessions to kill.
+/// Records a watch of each live run `priory attach` woke that a client that can type watches, and
+/// puts back to sleep each one that sits idle on its open ask, wait or consult, has no prompt to
+/// type, and that no such client watched for a minute. Returns the tmux sessions to kill.
 pub(crate) fn unwatched(
     db: &mut Connection,
     watched: &dyn Fn(&str) -> bool,
 ) -> rusqlite::Result<Vec<String>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let idle: Vec<(i64, String, bool)> = tx
+    let woken: Vec<(i64, String, bool)> = tx
         .prepare(&format!(
-            "SELECT id, tmux, coalesce(julianday(watched) < julianday('now', '{WATCH_GRACE}'), 1)
-             FROM runs LEFT JOIN run_watches ON run_watches.run = runs.id
-             WHERE ended IS NULL AND idle = 1 AND ready = 1
+            "SELECT id, tmux, idle = 1 AND ready = 1
                AND julianday(signaled) < julianday('now', '{WATCH_GRACE}')
-               AND EXISTS (SELECT 1 FROM outbox JOIN attach_prompts ON attach_prompts.outbox = outbox.id
-                 WHERE outbox.run = runs.id)
+               AND coalesce(julianday(watched) < julianday('now', '{WATCH_GRACE}'), 1)
                AND (EXISTS (SELECT 1 FROM asks WHERE asks.run = runs.id
                       AND answer IS NULL AND withdrawn IS NULL)
                  OR EXISTS (SELECT 1 FROM waits WHERE waits.run = runs.id
-                      AND fired IS NULL AND withdrawn IS NULL AND NOT daemon))
+                      AND fired IS NULL AND withdrawn IS NULL AND NOT daemon)
+                 OR EXISTS (SELECT 1 FROM consults WHERE consults.task = runs.task
+                      AND outcome IS NULL))
                AND NOT EXISTS (SELECT 1 FROM outbox WHERE outbox.task = runs.task
                  AND outbox.state IN ('queued', 'attempted', 'uncertain'))
                AND NOT EXISTS (SELECT 1 FROM results WHERE results.run = runs.id)
+             FROM runs LEFT JOIN run_watches ON run_watches.run = runs.id
+             WHERE ended IS NULL
+               AND EXISTS (SELECT 1 FROM outbox JOIN attach_prompts ON attach_prompts.outbox = outbox.id
+                 WHERE outbox.run = runs.id)
              ORDER BY id"
         ))?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
         .collect::<rusqlite::Result<_>>()?;
     let mut kill = Vec::new();
-    for (run, tmux, left) in idle {
+    for (run, tmux, due) in woken {
         if watched(&tmux) {
             tx.execute(
                 &format!(
@@ -1318,7 +1321,7 @@ pub(crate) fn unwatched(
                 ),
                 [run],
             )?;
-        } else if left {
+        } else if due {
             kill.extend(sleep(&tx, run)?);
         }
     }

@@ -217,13 +217,13 @@ to wake the task, prints `priory attach: waking task 1` on stderr, and waits up 
 the new run's pane. The new run resumes the agent's session in the same worktree, as an answer does.
 Its first prompt is `A person attached to your session to talk with you. Wait for what they type.`
 
-- The task's open asks and waits stay open. The woken run takes them over, so an answer from the
-  desk still reaches the agent, as a prompt in that run.
+- The task's open asks, waits and consults stay open. The woken run takes them over, so an answer
+  or a report still reaches the agent, as a prompt in that run.
 - The woken run stays live at its turn ends while you talk to the agent. It sleeps again on its
-  open ask or wait once it has sat idle for a minute and no client that can type has been attached
-  for a minute, so you can detach and come back within that minute.
+  open ask, wait or consult once it has sat idle for a minute and no client that can type has been
+  attached for a minute, so you can detach and come back within that minute.
 - A hold stops the woken run as it stops any run. If its agent exits, the run sleeps on its open
-  ask or wait.
+  ask, wait or consult.
 - `--read-only` wakes nothing. It exits with 1 and says
   `task 1 is asleep, with no live run; run priory attach 1 to wake it`.
 - A retired task is not woken, since its worktree is gone: attach refuses it as below. So is a task
