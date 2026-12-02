@@ -21428,11 +21428,13 @@ fn a_run_attach_woke_stays_live_a_minute_after_its_last_watcher_leaves_then_slee
         "-",
         "a watcher that left a moment ago may come back"
     );
-    db.execute(
-        "UPDATE runs SET watched = '2000-01-01T00:00:00Z' WHERE id = 2",
-        [],
-    )
-    .unwrap();
+    let aged = db
+        .execute(
+            "UPDATE run_watches SET watched = '2000-01-01T00:00:00Z' WHERE run = 2",
+            [],
+        )
+        .unwrap();
+    assert_eq!(aged, 1, "the daemon recorded the watcher");
 
     setup.until("runs", |rows| rows[1][7] == "asleep");
     assert_eq!(setup.rows("tasks")[0][4], "asleep");

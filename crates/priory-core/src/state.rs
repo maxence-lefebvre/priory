@@ -2433,11 +2433,16 @@ CREATE TABLE IF NOT EXISTS run_checkouts (
 PRAGMA user_version = 136;
 ";
 
-// Which prompt `priory attach` woke a task with, and when a client that can type last watched the
-// run it woke.
+// The prompts `priory attach` woke a task with, and when a client that can type last watched a run
+// it woke. Tables of their own for the same reason as `cloud_heads`.
 const SCHEMA_137: &str = "
-ALTER TABLE outbox ADD COLUMN attach INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE runs ADD COLUMN watched TEXT;
+CREATE TABLE IF NOT EXISTS attach_prompts (
+  outbox INTEGER PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS run_watches (
+  run     INTEGER PRIMARY KEY,
+  watched TEXT NOT NULL
+);
 PRAGMA user_version = 137;
 ";
 

@@ -1241,7 +1241,8 @@ const WATCH_GRACE: &str = "-60 seconds";
 /// Whether `run` took the prompt `priory attach` woke its task with.
 fn attach_woke(tx: &Transaction, run: i64) -> rusqlite::Result<bool> {
     tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM outbox WHERE run = ?1 AND attach)",
+        "SELECT EXISTS (SELECT 1 FROM outbox JOIN attach_prompts ON attach_prompts.outbox = outbox.id
+           WHERE outbox.run = ?1)",
         [run],
         |row| row.get(0),
     )
@@ -1290,10 +1291,12 @@ pub(crate) fn unwatched(
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let idle: Vec<(i64, String, bool)> = tx
         .prepare(&format!(
-            "SELECT id, tmux, watched IS NULL OR julianday(watched) < julianday('now', '{WATCH_GRACE}')
-             FROM runs WHERE ended IS NULL AND idle = 1 AND ready = 1
+            "SELECT id, tmux, coalesce(julianday(watched) < julianday('now', '{WATCH_GRACE}'), 1)
+             FROM runs LEFT JOIN run_watches ON run_watches.run = runs.id
+             WHERE ended IS NULL AND idle = 1 AND ready = 1
                AND julianday(signaled) < julianday('now', '{WATCH_GRACE}')
-               AND EXISTS (SELECT 1 FROM outbox WHERE outbox.run = runs.id AND attach)
+               AND EXISTS (SELECT 1 FROM outbox JOIN attach_prompts ON attach_prompts.outbox = outbox.id
+                 WHERE outbox.run = runs.id)
                AND (EXISTS (SELECT 1 FROM asks WHERE asks.run = runs.id
                       AND answer IS NULL AND withdrawn IS NULL)
                  OR EXISTS (SELECT 1 FROM waits WHERE waits.run = runs.id
@@ -1309,7 +1312,10 @@ pub(crate) fn unwatched(
     for (run, tmux, left) in idle {
         if watched(&tmux) {
             tx.execute(
-                &format!("UPDATE runs SET watched = {NOW} WHERE id = ?1"),
+                &format!(
+                    "INSERT INTO run_watches (run, watched) VALUES (?1, {NOW})
+                     ON CONFLICT (run) DO UPDATE SET watched = excluded.watched"
+                ),
                 [run],
             )?;
         } else if left {
@@ -3852,8 +3858,8 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
         }
     }
     tx.execute(
-        "INSERT INTO outbox (task, text, wakes, attach) SELECT ?1, ?2, coalesce(max(wakes), 0),
-           coalesce(max(attach), 0) FROM outbox WHERE task = ?1 AND state = 'queued' AND compact = 0",
+        "INSERT INTO outbox (task, text, wakes) VALUES (?1, ?2, (SELECT coalesce(max(wakes), 0)
+           FROM outbox WHERE task = ?1 AND state = 'queued' AND compact = 0))",
         params![task, merged],
     )?;
     let id = tx.last_insert_rowid();
@@ -3865,6 +3871,11 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
             "UPDATE subscription_deliveries SET outbox = ?1 WHERE outbox = ?2",
             [id, old],
         )?;
+        tx.execute(
+            "UPDATE OR IGNORE attach_prompts SET outbox = ?1 WHERE outbox = ?2",
+            [id, old],
+        )?;
+        tx.execute("DELETE FROM attach_prompts WHERE outbox = ?1", [old])?;
         tx.execute("DELETE FROM outbox WHERE id = ?1", [old])?;
     }
     // A queued `/compact` must be typed alone, so it follows the new prompt instead of joining it.
@@ -5256,7 +5267,8 @@ fn wake_for_attach(
         return Ok(Err(refused));
     }
     tx.execute(
-        "UPDATE outbox SET attach = 1 WHERE task = ?1 AND state = 'queued' AND compact = 0 AND wakes",
+        "INSERT OR IGNORE INTO attach_prompts (outbox)
+         SELECT id FROM outbox WHERE task = ?1 AND state = 'queued' AND compact = 0 AND wakes",
         [task],
     )?;
     let woke: String = tx.query_row("SELECT state FROM tasks WHERE id = ?1", [task], |row| {
