@@ -8,7 +8,7 @@ const draw = (props) => renderToStaticMarkup(<AskOption option="Merge" index={0}
 test("an idle option names itself and says why it stands out", () => {
   const html = draw({ recommended: true, runs: true });
   assert.match(html, /class="opt rec-opt  "/);
-  assert.match(html, /aria-disabled="false"/);
+  assert.doesNotMatch(html, /aria-disabled/, "an option takes a press, so it carries no aria-disabled");
   assert.match(html, /<span>Merge<small>Recommended\. Runs a command<\/small><\/span>/);
   assert.doesNotMatch(html, /aria-busy|busy/);
 });

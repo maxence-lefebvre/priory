@@ -86,6 +86,41 @@ test("a 503, a timeout or a network failure reads as retrying, never as no task,
   }
 });
 
+test("a 4xx read says Priory refused it and is not tried again", async (t) => {
+  for (const [status, said] of [[403, /extension_origins/], [404, /The server answered 404/], [400, /bad pr/]]) {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const calls = await boot("panel", (url) => (url.includes("/api/tasks?pr=") ? reply(status, status === 400 ? { error: "bad pr" } : {}) : ok([HOLDER])(url)));
+    await settle(() => /Priory refused this read/.test(text()), `the ${status} refusal`);
+    assert.match(text(), said);
+    assert.doesNotMatch(text(), /Retrying/);
+    t.mock.timers.tick(60000);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls.filter(([url]) => url.includes("/api/tasks?pr=")).length, 1);
+    t.mock.timers.reset();
+  }
+});
+
+test("a newer read waits for an older one, so the older read's late failure never hides the newer success", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const answers = [() => reply(503, {})];
+  let older;
+  answers.push(() => new Promise((resolve) => (older = resolve)));
+  const calls = await boot("panel", (url) => (url.includes("/api/tasks?pr=") ? (answers.shift() ?? (() => reply(200, { tasks: [HOLDER] })))() : ok([HOLDER])(url)));
+  const reads = () => calls.filter(([url]) => url.includes("/api/tasks?pr=")).length;
+  await settle(() => /Retrying/.test(text()), "the first failure");
+  const retry = () => [...document.body.querySelectorAll("button")].find((button) => button.textContent === "Retry").click();
+  retry();
+  await settle(() => older, "the older read");
+  retry();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(reads(), 2, "the newer read starts only once the older one ends");
+  older({ status: 503, json: async () => ({}) });
+  await settle(() => reads() === 3 || (t.mock.timers.tick(0), false), "the newer read");
+  await settle(() => /task 7/.test(text()), "the newer read's task");
+  assert.doesNotMatch(text(), /Cannot reach Priory/);
+  t.mock.timers.reset();
+});
+
 test("an empty list the daemon confirms says no task holds the pull request, with Add a task", async () => {
   await boot("strip", ok([]));
   await settle(() => /No Priory task owns this pull request/.test(text()), "no task");
@@ -109,6 +144,12 @@ test("with a task and no review guide, the Guide tab offers Generate guide, whic
   assert.equal(body.pull_request, PR);
   assert.match(body.text, /review guide/);
   assert.match(body.text, /https:\/\/github\.com\/octo\/demo\/pull\/1/);
+  await settle(() => /Guide requested/.test(text()), "the requested state");
+  const requested = [...document.body.querySelectorAll("button")].find((button) => button.textContent.includes("Guide requested"));
+  assert.equal(requested.disabled, true);
+  requested.click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.filter(([, method]) => method === "POST").length, 1, "a second press sends no second say");
 });
 
 test("with no task, the Guide tab stays hidden when the description has no guide", async () => {
@@ -117,7 +158,8 @@ test("with no task, the Guide tab stays hidden when the description has no guide
   assert.equal([...document.body.querySelectorAll('[role="tab"]')].some((button) => button.textContent === "Guide"), false);
 });
 
-test("an answer pressed twice sends on the pressed option, and the other options take no press meanwhile", async () => {
+test("an answer pressed twice sends on the pressed option, and the other options take no press meanwhile", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const ask = { id: "a1", task: 7, step: "implement", state: "open", revision: 3, since: "2026-11-26T08:00:00Z", question: "Ship it?", options: ["Merge", "Wait"], recommendation: "Merge" };
   let stored;
   const calls = await boot("panel", (url, init) =>
@@ -128,6 +170,7 @@ test("an answer pressed twice sends on the pressed option, and the other options
   const option = (label) => [...document.body.querySelectorAll(".opt")].find((button) => button.textContent.startsWith(label));
   option("Merge").click();
   await settle(() => /Press again to send/.test(text()), "the armed option");
+  t.mock.timers.tick(300);
   option("Merge").click();
   await settle(() => stored, "the answer");
   assert.equal(option("Merge").getAttribute("aria-busy"), "true");
@@ -140,4 +183,5 @@ test("an answer pressed twice sends on the pressed option, and the other options
   assert.equal(body.option, "Merge");
   assert.equal(body.revision, 3);
   stored({ status: 200, json: async () => ({}) });
+  t.mock.timers.reset();
 });

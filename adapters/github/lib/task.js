@@ -45,5 +45,5 @@ export function fixText(kind, branch, base) {
 /** The fixed text Generate guide says: the review guide block the Guide tab reads, written into the description. */
 export const guideText = (pr) =>
   `Write a review guide for ${pr.url} into its description: the <!-- priory-guide --> block that ` +
-  "https://github.com/maxence-lefebvre/priory/blob/main/docs/adapters/github.md#the-review-guide-block describes, " +
+  "\"The review guide block\" in Priory's docs/adapters/github.md describes, " +
   "with head set to the pull request's head commit. Keep the rest of the description as it is.";

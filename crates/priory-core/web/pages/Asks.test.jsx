@@ -70,7 +70,7 @@ test("an armed option says what its second press does, and only for the revision
   t.after(() => answers.set({ ...answers.get(), armed: null }));
   answers.set({ ...answers.get(), armed: { id: 3, revision: 2, text: "staging-b", at: 0 } });
   const html = draw(t, AskDrawer, { ask: "3", props: { id: "3", panels: ["asks"] } });
-  assert.match(html, /<button type="button" class="opt rec-opt  armed" data-option="0" data-answer="0" aria-disabled="false"><span><small>Tap again to send<\/small>Confirm: staging-b<small>Cancels in 4 s<\/small><\/span><span class="drain"/);
+  assert.match(html, /<button type="button" class="opt rec-opt  armed" data-option="0" data-answer="0"><span><small>Tap again to send<\/small>Confirm: staging-b<small>Cancels in 4 s<\/small><\/span><span class="drain"/);
   assert.match(html, /<kbd>2<\/kbd>/, "a wide drawer names each option's key");
   answers.set({ ...answers.get(), armed: { id: 3, revision: 1, text: "staging-b", at: 0 } });
   assert.doesNotMatch(draw(t, AskDrawer, { ask: "3", props: { id: "3", panels: ["asks"] } }), /Confirm:/);

@@ -31,6 +31,7 @@ const S = {
   // Whether `holders` comes from a read of this frame, not from the cache of an earlier visit.
   confirmed: false,
   unreachable: false,
+  readError: null,
   tab: params.get("tab"),
   draft: null,
   index: 0,
@@ -39,6 +40,8 @@ const S = {
   say: "",
   sayNotice: null,
   sayBusy: false,
+  // Set by Generate guide until the guide block shows, so a second press sends no second say.
+  guideAsked: false,
   guide: { state: "loading" },
   quiz: { answers: {}, result: null, key: null },
   command: null,
@@ -69,13 +72,21 @@ const api = (path, body, timeout) => call(fetch, S.config.origin, S.config.token
 
 // Only an answer the daemon gave says no task holds the pull request: the cache or a failed read never does.
 const noTask = () => S.confirmed && !S.unreachable && S.holders?.length === 0;
-const lookup = () => (S.unreachable ? "Cannot reach Priory. Retrying…" : "Reading Priory…");
+// What a failed read says: a refusal is not retried, since reading again gets the same answer.
+const down = () => S.readError ?? "Cannot reach Priory. Retrying…";
+const lookup = () => (S.unreachable ? down() : "Reading Priory…");
 
 let retryTimer = 0;
 let retryMs = 2000;
-function failed() {
+function failed(result) {
   S.unreachable = true;
   clearTimeout(retryTimer);
+  // Only a timeout, a lost connection or a daemon that is starting is worth reading again.
+  if (!result.unreachable && result.status !== 503 && result.status !== 504) {
+    S.readError = `Priory refused this read. ${refusal(result, Date.now())[1]}`;
+    return render();
+  }
+  S.readError = null;
   retryTimer = setTimeout(read, retryMs);
   retryMs = Math.min(retryMs * 2, 30000);
   render();
@@ -118,19 +129,19 @@ async function readNow(quiet = false) {
   if (!S.config || !S.pr) return render();
   const found = await api(`/api/tasks?pr=${encodeURIComponent(S.pr.resource)}`);
   if (found.status === 401) return signedOut();
-  if (found.status !== 200) return failed();
+  if (found.status !== 200) return failed(found);
   const holders = found.body.tasks;
   const detail = holders[0] ? await api(`/api/tasks/${holders[0].id}`) : { status: 200, body: null };
   if (!S.flows) {
     const flows = await api("/api/flows");
     S.flows = flows.status === 200 ? flows.body : null;
   }
-  if (detail.status !== 200) return failed();
+  if (detail.status !== 200) return failed(detail);
   retryMs = 2000;
   const seen = JSON.stringify([holders, detail.body]);
   S.readAt = Date.now();
   if (seen === S.seen && !S.unreachable) return quiet ? undefined : render();
-  Object.assign(S, { seen, holders, task: detail.body, confirmed: true, unreachable: false });
+  Object.assign(S, { seen, holders, task: detail.body, confirmed: true, unreachable: false, readError: null });
   for (const ask of S.task?.asks ?? []) S.draft = observe(S.draft, ask, Date.now());
   if (S.draft?.phase === "sent" && !S.task?.asks?.some((ask) => ask.id === S.draft.id && ask.state === "open")) S.draft = null;
   put(`last:${S.pr.resource}`, { holders, task: S.task, flows: S.flows, readAt: S.readAt });
@@ -227,6 +238,7 @@ async function say(text, keep, task = S.task.id) {
   if (refused?.[0] === "unknown") S.sayUnknown = { task, text };
   if (!refused && keep) S.say = "";
   await read();
+  return !refused;
 }
 
 async function addTask() {
@@ -247,7 +259,7 @@ function Strip({ now }) {
       <button type="button" className="btn primary" onClick={() => send("open", { tab: "task" })}>Sign in</button><span className="sp" />{toggle("task")}</div>;
   }
   const stale = S.unreachable
-    ? <span className="warn"><Icon name="unplug" size="s14" />{S.readAt ? `Cannot reach Priory. Retrying… Last read ${age(new Date(S.readAt).toISOString(), now)} ago.` : "Cannot reach Priory. Retrying…"}</span>
+    ? <span className="warn"><Icon name="unplug" size="s14" />{S.readAt ? `${down()} Last read ${age(new Date(S.readAt).toISOString(), now)} ago.` : down()}</span>
     : null;
   if (!S.task && !noTask()) return <div className="strip">{brand}{stale ?? <span className="t3">Reading Priory…</span>}<span className="sp" />{toggle("task")}</div>;
   if (!S.task) {
@@ -288,7 +300,7 @@ function Panel({ now }) {
       <div className="tabs" role="tablist">{tabs.map(([id, label, count]) =>
         <button type="button" key={id} role="tab" aria-selected={String(S.tab === id)} onClick={() => open(id)}>{label}{count ? <span className="badge">{count}</span> : null}</button>)}</div>
       {S.config && S.unreachable
-        ? <div className="stale"><Icon name="unplug" size="s14" />{S.readAt ? `Cannot reach Priory. Retrying… Showing what it said ${age(new Date(S.readAt).toISOString(), now)} ago.` : "Cannot reach Priory. Retrying…"}
+        ? <div className="stale"><Icon name="unplug" size="s14" />{S.readAt ? `${down()} Showing what it said ${age(new Date(S.readAt).toISOString(), now)} ago.` : down()}
           <button type="button" className="btn secondary" onClick={() => read()}>Retry</button></div>
         : null}
       <div className="body">{S.tab === "guide" ? <GuideTab /> : !S.config ? <ConnectForm render={render} permissions={chrome.permissions} channel={channel} guide done={(config) => { S.config = config; read(); }} /> : S.tab === "ask" ? <AskTab asks={asks} now={now} /> : <TaskTab now={now} />}</div>
@@ -456,6 +468,7 @@ async function loadGuide() {
   }
   if (load !== guideLoads) return;
   Object.assign(S, { guide, quiz });
+  if (guide.state === "ok") S.guideAsked = false;
   render();
 }
 
@@ -488,10 +501,15 @@ function GuideTab() {
 // The agent writes the block into the description; the tab reads it again when opened.
 function GenerateGuide() {
   const route = sayRoute(S.task, S.flows);
-  const can = route.enabled && !S.sayBusy && !S.unreachable && !S.sayUnknown;
+  const can = route.enabled && !S.sayBusy && !S.unreachable && !S.sayUnknown && !S.guideAsked;
+  const generate = async () => {
+    S.guideAsked = true;
+    if (!(await say(guideText(S.pr)))) S.guideAsked = false;
+    render();
+  };
   return (
     <>
-      <div className="end"><button type="button" className="btn primary" disabled={!can} onClick={() => say(guideText(S.pr))}><Icon name="book-open" size="s14" />Generate guide</button></div>
+      <div className="end"><button type="button" className="btn primary" disabled={!can} onClick={generate}><Icon name="book-open" size="s14" />{S.guideAsked ? "Guide requested" : "Generate guide"}</button></div>
       <SayNote route={route} />
       <Notice text={S.sayNotice} />
     </>
