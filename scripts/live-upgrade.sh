@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the last release and this branch with one more, additive, migration, then runs the
-# live-run upgrade test between them: `scripts/live-upgrade.sh [TAG]`. CI runs it.
+# live-run upgrade test between them: `scripts/live-upgrade.sh [TAG]`. CI's `live-upgrade` job runs it.
 set -eu
 root=$(git rev-parse --show-toplevel)
 tag=${1:-$(git -C "$root" describe --tags --abbrev=0 --match 'v*' origin/main 2>/dev/null || git -C "$root" describe --tags --abbrev=0 --match 'v*')}

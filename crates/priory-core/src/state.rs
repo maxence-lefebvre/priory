@@ -6520,23 +6520,14 @@ mod migrations {
             if !allowed || text.to_uppercase().contains(" AS SELECT ") {
                 return Some(format!("it runs {text}"));
             }
-            // An added column may not refer to a table: deleting the row it names would then fail.
-            if words[0] == "ALTER" && words.contains(&"REFERENCES") {
-                return Some(format!("it runs {text}"));
-            }
-            let target = |after: &str| {
-                let at = words.iter().position(|word| *word == after);
-                let name = at.and_then(|at| words.get(at + 1)).unwrap_or(&"");
-                let name = name.split('(').next().unwrap_or_default();
-                old.iter().any(|table| table.to_uppercase() == name)
-            };
-            let unique = words[1] == "UNIQUE" && target("ON");
-            if unique || (words[1] == "TRIGGER" && target("ON")) {
+            let before = writes(db, &old);
+            statement.raw_execute().unwrap();
+            let after = writes(db, &old);
+            if let Some(change) = after.iter().find(|fact| !before.contains(fact)) {
                 return Some(format!(
-                    "it runs {text}, which changes writes to an old table"
+                    "it runs {text}, which adds {change}: it changes writes to an old table"
                 ));
             }
-            statement.raw_execute().unwrap();
         }
         for table in names("table").iter().filter(|table| !old.contains(table)) {
             let refers: Vec<String> = db
@@ -6551,6 +6542,28 @@ mod migrations {
             }
         }
         None
+    }
+
+    /// What SQLite checks or runs on a write to one of the tables `old`: its unique indexes,
+    /// its triggers and the tables it refers to.
+    fn writes(db: &Connection, old: &[String]) -> Vec<String> {
+        let mut facts = Vec::new();
+        for table in old {
+            let mut statement = db
+                .prepare(
+                    "SELECT 'unique index ' || name FROM pragma_index_list(?1) WHERE \"unique\"
+                     UNION ALL SELECT 'trigger ' || name FROM sqlite_schema
+                       WHERE type = 'trigger' AND tbl_name = ?1
+                     UNION ALL SELECT 'a reference from ' || \"from\" || ' to ' || \"table\"
+                       FROM pragma_foreign_key_list(?1)",
+                )
+                .unwrap();
+            let rows = statement
+                .query_map([table], |row| row.get::<_, String>(0))
+                .unwrap();
+            facts.extend(rows.map(|fact| format!("{} on {table}", fact.unwrap())));
+        }
+        facts
     }
 
     fn at(version: usize) -> Connection {
@@ -6583,7 +6596,14 @@ mod migrations {
                 true,
             ),
             ("CREATE UNIQUE INDEX x ON tasks (key)", false),
+            ("CREATE UNIQUE INDEX x ON \"tasks\" (workflow)", false),
+            ("CREATE UNIQUE INDEX main.x ON [tasks](workflow)", false),
             ("CREATE TRIGGER x AFTER INSERT ON tasks BEGIN SELECT 1; END", false),
+            ("CREATE TRIGGER x AFTER INSERT ON `tasks` BEGIN SELECT 1; END", false),
+            (
+                "ALTER TABLE inbox ADD COLUMN x INTEGER CONSTRAINT y REFERENCES \"tasks\"",
+                false,
+            ),
             ("CREATE TABLE x (task INTEGER REFERENCES tasks (id))", false),
             ("ALTER TABLE inbox ADD COLUMN x INTEGER REFERENCES tasks (id)", false),
             ("ALTER TABLE inbox RENAME COLUMN read TO seen", false),
