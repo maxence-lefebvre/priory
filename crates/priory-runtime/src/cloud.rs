@@ -557,8 +557,8 @@ pub fn poll(worktree: &Path, branch: &str) -> Result<Option<String>, String> {
 pub const DONE: &str = "Priory-Result";
 const DONE_VALUE: &str = "pushed";
 
-/// A commit a cloud session pushed: its full SHA, subject, body without the trailer, and whether
-/// it carries the trailer that says the session is done.
+/// A commit a cloud session pushed: its full SHA, subject, body, and whether it carries the
+/// trailer that says the session is done.
 pub struct Pushed {
     pub commit: String,
     pub subject: String,
@@ -612,15 +612,10 @@ pub fn adopt(
             .map_err(NotTaken::Later)
     };
     let done = field(&format!("%(trailers:key={DONE},valueonly)"))?;
-    let body = field("%b")?;
-    let body: Vec<_> = body
-        .lines()
-        .filter(|line| !line.starts_with(&format!("{DONE}:")))
-        .collect();
     Ok(Some(Pushed {
         commit: commit.to_owned(),
         subject: field("%s")?,
-        body: body.join("\n").trim().to_owned(),
+        body: field("%b")?,
         done: done.lines().any(|value| value.trim() == DONE_VALUE),
     }))
 }

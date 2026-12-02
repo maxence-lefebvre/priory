@@ -103,8 +103,9 @@ Print and paste the script again after the kit or the factory's skills change.
 
 - `priory runs` shows the cloud session's id in the `session` column. Its page is
   `https://claude.ai/code/<id>`.
-- When the session pushes a commit whose message ends with the trailer `Priory-Result: pushed`, the
-  task moves to `approve-pr`, and its result holds the commit. The prompt asks the session for it.
+- When the session pushes a commit with the trailer `Priory-Result: pushed`, the task moves to
+  `approve-pr`, and its result holds the commit. The prompt asks the session to commit with
+  `git commit --trailer 'Priory-Result: pushed'`.
 - A push without that trailer is work in progress. `priory task <id> --json` shows its commit as
   the run's `cloud_head`, and the step keeps running.
 - A session that never pushes the trailer ends `failed` at the step's `timeout`. The summary names

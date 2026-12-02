@@ -85,8 +85,8 @@ start waits `command_timeout` at most for both together, past which a read under
 only then fails.
 
 The rules tell the session to push its work to the branch `claude/priory-<task>-<token>`, where
-the token is the first 8 characters of the run's harness session id. They tell it to end its last
-commit message with the trailer line `Priory-Result: pushed`, to add commits on top of a pushed one
+the token is the first 8 characters of the run's harness session id. They tell it to commit its last
+commit with `git commit --trailer 'Priory-Result: pushed'`, to add commits on top of a pushed one
 rather than amend or force-push it, to open no pull request, and to write any open question in the
 last commit message under `Questions:`, since nobody answers during the session.
 
@@ -126,12 +126,16 @@ without it is work in progress: the daemon moves the worktree's branch forward t
 as the run's head, which `priory runs` shows as `cloud_head`, and the step goes on. The next push
 must descend from that commit. The trailer suits a session that cannot reach Priory: a quiet branch
 would end a session that runs a long test suite, and the gateway's `result` needs
-`[cloud] gateway = true`.
+`[cloud] gateway = true`. Git reads the trailer only from the message's last paragraph, so the
+prompt names `--trailer`, which writes it there.
+
+A cloud run that was live when the daemon upgraded to this signal got no trailer rule in its
+prompt. The upgrade records each such run, and it ends on its first push, as before.
 
 Once a commit has the trailer, off the tick and after it read once more that the run has not ended, it moves the branch forward with `git merge --ff-only --no-overwrite-ignore`, so a local file
 that git ignores is never replaced by one the push tracks, and stores the run's result as the run
-would with the `result` tool: outcome `pushed`, the commit's subject as the summary, its body
-without the trailer as the evidence, and its SHA as the commit. It ends the turn as a `Stop` hook does, so the task moves by
+would with the `result` tool: outcome `pushed`, the commit's subject as the summary, its body,
+trailer included, as the evidence, and its SHA as the commit. It ends the turn as a `Stop` hook does, so the task moves by
 the step's `next`, as after a local run.
 
 A branch still at the start commit counts as no push yet. A commit that does not descend from the
@@ -202,7 +206,9 @@ With it false, the default, everything else on this page holds as written.
   starts the session's next turn. A failed wake is logged, and the desk still shows the answer.
 - **The end.** `result` is an end signal too, as the trailer is. It stores nothing yet: the
   daemon keeps it, looks for the push within 15 seconds, and ends the step with that outcome,
-  summary and evidence. It takes the pushed commit as above, with or without the trailer, or, when
+  summary and evidence. Only a look that began after the result can end the step this way: a push
+  that an earlier look takes is work in progress, and the next look takes the session's later
+  push. It takes the pushed commit as above, with or without the trailer, or, when
   a look that began after the result finds no new commit, ends the step with the last commit it
   took as work in progress, or without one. A step's `next` may
   name any outcome, and a `result` naming one the step lacks is refused at once.

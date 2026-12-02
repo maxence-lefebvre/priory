@@ -2450,11 +2450,17 @@ PRAGMA user_version = 137;
 
 // The subject of the commit a cloud run's session pushed without saying it is done, which its
 // `cloud_heads` head moved to. A table of its own for the same reason as `cloud_heads`.
+// `cloud_firsts` holds the cloud runs live at this upgrade, whose prompt has no done trailer.
 const SCHEMA_138: &str = "
 CREATE TABLE IF NOT EXISTS cloud_wips (
   run     INTEGER PRIMARY KEY,
   subject TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS cloud_firsts (
+  run INTEGER PRIMARY KEY
+);
+INSERT OR IGNORE INTO cloud_firsts (run)
+  SELECT id FROM runs WHERE ended IS NULL AND harness = 'claude-cloud';
 PRAGMA user_version = 138;
 ";
 
