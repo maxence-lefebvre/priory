@@ -1,5 +1,6 @@
 //! An upgrade with a live run, from the binary `PRIORY_TEST_OLD` to `PRIORY_TEST_NEW`, which adds
-//! a migration, then back to this build. `scripts/live-upgrade.sh` builds both, and CI runs it.
+//! a migration, then back to `PRIORY_TEST_OLD`. `scripts/live-upgrade.sh` builds both, and CI's
+//! `live-upgrade` job runs it.
 
 use super::*;
 
@@ -234,9 +235,10 @@ fn processes_that_outlive_an_upgrade_and_its_rollback_keep_working() {
     intake.kill().unwrap();
     intake.wait().unwrap();
 
-    // Back to this build, which reads the newer state by its floor and keeps what came after.
+    // Back to the release it replaced, which reads the newer state by its floor and keeps what came
+    // after.
     stop(&mut setup);
-    let installed = install(&setup, env!("CARGO_BIN_EXE_priory"));
+    let installed = install(&setup, &old);
     start(&mut setup, &installed);
     assert!(
         !kept
@@ -245,15 +247,13 @@ fn processes_that_outlive_an_upgrade_and_its_rollback_keep_working() {
     );
     assert_eq!(schema(&setup), after);
     assert_eq!(get(&address(&setup), "/api/tasks"), 200);
-    let inbox = setup.priory(&["inbox"]);
+    let inbox = setup.command(&old).arg("inbox").output().unwrap();
     assert!(
         String::from_utf8_lossy(&inbox.stdout).contains("after"),
         "{inbox:?}"
     );
-    let runs = setup.rows("runs");
-    assert!(
-        runs.iter().all(|run| run[6] == "-"),
-        "the run stays live: {runs:?}"
-    );
+    until_on(&setup, &old, "runs", |runs| {
+        runs.iter().all(|run| run[6] == "-")
+    });
     setup.release("hold-stop");
 }
