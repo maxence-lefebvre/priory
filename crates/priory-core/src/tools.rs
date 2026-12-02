@@ -1231,7 +1231,7 @@ fn said(tx: &Transaction, task: i64) -> rusqlite::Result<bool> {
     )
 }
 
-/// The first words of the prompt that wakes an asleep task for `priory attach`.
+/// The prompt that wakes an asleep task for `priory attach`.
 pub(crate) const WOKEN: &str =
     "A person attached to your session to talk with you. Wait for what they type.";
 
@@ -1241,10 +1241,43 @@ const WATCH_GRACE: &str = "-60 seconds";
 /// Whether `run` took the prompt `priory attach` woke its task with.
 fn attach_woke(tx: &Transaction, run: i64) -> rusqlite::Result<bool> {
     tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM outbox WHERE run = ?1 AND substr(text, 1, length(?2)) = ?2)",
-        params![run, WOKEN],
+        "SELECT EXISTS (SELECT 1 FROM outbox WHERE run = ?1 AND attach)",
+        [run],
         |row| row.get(0),
     )
+}
+
+/// Whether the turn of `run`, which `priory attach` woke, ends with the run kept live for the
+/// person: it sent no result, takes over the task's open ask or wait, which `unwatched` sleeps it
+/// on, and has no `say` or answer's command to wait for.
+fn kept_for_attach(tx: &Transaction, run: i64, task: i64) -> rusqlite::Result<bool> {
+    if !attach_woke(tx, run)? || sent(tx, run)? || said(tx, task)? || commanding(tx, task)? {
+        return Ok(false);
+    }
+    take_over(tx, run, task)?;
+    let asked: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM asks WHERE run = ?1 AND answer IS NULL AND withdrawn IS NULL)",
+        [run],
+        |row| row.get(0),
+    )?;
+    Ok(asked || open_wait(tx, run)?.is_some())
+}
+
+/// Moves the task's open asks, waits and consults to `run`, which sleeps on them at its end.
+fn take_over(tx: &Transaction, run: i64, task: i64) -> rusqlite::Result<()> {
+    tx.execute(
+        "UPDATE asks SET run = ?2 WHERE task = ?1 AND run IS NOT NULL AND answer IS NULL AND withdrawn IS NULL",
+        params![task, run],
+    )?;
+    tx.execute(
+        "UPDATE waits SET run = ?2 WHERE task = ?1 AND fired IS NULL AND withdrawn IS NULL AND NOT daemon",
+        params![task, run],
+    )?;
+    tx.execute(
+        "UPDATE consults SET run = ?2 WHERE task = ?1 AND outcome IS NULL",
+        params![task, run],
+    )?;
+    Ok(())
 }
 
 /// Puts back to sleep each live run `priory attach` woke that sits idle on its open ask or wait,
@@ -1255,12 +1288,12 @@ pub(crate) fn unwatched(
     watched: &dyn Fn(&str) -> bool,
 ) -> rusqlite::Result<Vec<String>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let idle: Vec<(i64, String)> = tx
+    let idle: Vec<(i64, String, bool)> = tx
         .prepare(&format!(
-            "SELECT id, tmux FROM runs WHERE ended IS NULL AND idle = 1 AND ready = 1
+            "SELECT id, tmux, watched IS NULL OR julianday(watched) < julianday('now', '{WATCH_GRACE}')
+             FROM runs WHERE ended IS NULL AND idle = 1 AND ready = 1
                AND julianday(signaled) < julianday('now', '{WATCH_GRACE}')
-               AND EXISTS (SELECT 1 FROM outbox WHERE outbox.run = runs.id
-                 AND substr(outbox.text, 1, length(?1)) = ?1)
+               AND EXISTS (SELECT 1 FROM outbox WHERE outbox.run = runs.id AND attach)
                AND (EXISTS (SELECT 1 FROM asks WHERE asks.run = runs.id
                       AND answer IS NULL AND withdrawn IS NULL)
                  OR EXISTS (SELECT 1 FROM waits WHERE waits.run = runs.id
@@ -1270,11 +1303,16 @@ pub(crate) fn unwatched(
                AND NOT EXISTS (SELECT 1 FROM results WHERE results.run = runs.id)
              ORDER BY id"
         ))?
-        .query_map([WOKEN], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
         .collect::<rusqlite::Result<_>>()?;
     let mut kill = Vec::new();
-    for (run, tmux) in idle {
-        if !watched(&tmux) {
+    for (run, tmux, left) in idle {
+        if watched(&tmux) {
+            tx.execute(
+                &format!("UPDATE runs SET watched = {NOW} WHERE id = ?1"),
+                [run],
+            )?;
+        } else if left {
             kill.extend(sleep(&tx, run)?);
         }
     }
@@ -2756,6 +2794,10 @@ pub(crate) fn stop(
     if let Some(kill) = over_spent(tx, &run, trace)? {
         return Ok(kill);
     }
+    // A run `priory attach` woke stays live for the person; `unwatched` sleeps it once they leave.
+    if run.debate.is_none() && kept_for_attach(tx, run.id, run.task)? {
+        return Ok(None);
+    }
     let settled = match run.debate {
         Some(debate) => crate::debate::settle(tx, &run, debate, trace)?,
         None => settle(tx, &run, trace)?,
@@ -3472,18 +3514,7 @@ pub(crate) fn settle(
         return Ok(Some(tmux));
     }
     // A schedule's tick wakes a task with its ask or wait still open: this run sleeps on them again.
-    tx.execute(
-        "UPDATE asks SET run = ?2 WHERE task = ?1 AND run IS NOT NULL AND answer IS NULL AND withdrawn IS NULL",
-        params![run.task, run.id],
-    )?;
-    tx.execute(
-        "UPDATE waits SET run = ?2 WHERE task = ?1 AND fired IS NULL AND withdrawn IS NULL AND NOT daemon",
-        params![run.task, run.id],
-    )?;
-    tx.execute(
-        "UPDATE consults SET run = ?2 WHERE task = ?1 AND outcome IS NULL",
-        params![run.task, run.id],
-    )?;
+    take_over(tx, run.id, run.task)?;
     // An answer whose command still runs wakes the task with its outcome; until then the task stays
     // `running`, so the sweep leaves its worktree alone.
     if commanding(tx, run.task)? {
@@ -3507,10 +3538,6 @@ pub(crate) fn settle(
     // A person's `say` that beat the Stop is the run's next prompt, as an answer would be.
     if said(tx, run.task)? {
         return Ok(None);
-    }
-    // A run `priory attach` woke stays live for the person; `unwatched` sleeps it once they leave.
-    if attach_woke(tx, run.id)? {
-        return Ok(Some(None));
     }
     end(tx, run.id, "asleep")?;
     set(tx, run.task, "asleep", None, None)?;
@@ -3825,8 +3852,8 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
         }
     }
     tx.execute(
-        "INSERT INTO outbox (task, text, wakes) VALUES (?1, ?2, (SELECT coalesce(max(wakes), 0)
-           FROM outbox WHERE task = ?1 AND state = 'queued' AND compact = 0))",
+        "INSERT INTO outbox (task, text, wakes, attach) SELECT ?1, ?2, coalesce(max(wakes), 0),
+           coalesce(max(attach), 0) FROM outbox WHERE task = ?1 AND state = 'queued' AND compact = 0",
         params![task, merged],
     )?;
     let id = tx.last_insert_rowid();
@@ -5228,6 +5255,10 @@ fn wake_for_attach(
     if let Err(refused) = say(tx, task, WOKEN, state, workflows)? {
         return Ok(Err(refused));
     }
+    tx.execute(
+        "UPDATE outbox SET attach = 1 WHERE task = ?1 AND state = 'queued' AND compact = 0 AND wakes",
+        [task],
+    )?;
     let woke: String = tx.query_row("SELECT state FROM tasks WHERE id = ?1", [task], |row| {
         row.get(0)
     })?;

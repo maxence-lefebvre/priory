@@ -21274,15 +21274,7 @@ fn attach_refuses_an_ended_run_a_task_with_no_live_run_and_an_unknown_id() {
 
 /// Task 1 asleep on its agent's ask, and its run's session.
 fn asleep_on_its_ask(name: &str) -> (Setup, String) {
-    let mut setup = Setup::with_workflow(name, STEPS);
-    setup.calls(&[ask()]);
-    setup.publish(&requested(42));
-    setup.start();
-    setup.until("tasks", |rows| {
-        rows.first().is_some_and(|row| row[4] == "asleep")
-    });
-    let session = setup.rows("runs")[0][4].clone();
-    (setup, session)
+    asleep_on_its_ask_in(Setup::with_workflow(name, STEPS))
 }
 
 #[test]
@@ -21353,49 +21345,159 @@ fn attach_refuses_a_retired_asleep_task() {
     assert_eq!(setup.rows("runs").len(), 1);
 }
 
-#[test]
-fn a_run_attach_woke_stays_live_while_watched_and_sleeps_on_its_ask_once_nobody_watches() {
-    let (setup, _) = asleep_on_its_ask("attach-wake-watched");
+/// Task 1 asleep on its agent's ask, in the setup `setup`, and its run's session.
+fn asleep_on_its_ask_in(mut setup: Setup) -> (Setup, String) {
+    setup.calls(&[ask()]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "asleep")
+    });
+    let session = setup.rows("runs")[0][4].clone();
+    (setup, session)
+}
+
+/// Wakes task 1 with `priory attach`.
+fn woken(setup: &Setup) {
     assert!(setup.priory(&["attach", "1", "--print"]).status.success());
-    let mut client = setup
+}
+
+/// Waits until the run `priory attach` woke ended its turn on the ask, or ended.
+fn woken_turn_ended(setup: &Setup) -> rusqlite::Connection {
+    use rusqlite::OptionalExtension;
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !db
+        .query_row(
+            "SELECT ended IS NOT NULL OR (idle = 1 AND EXISTS (SELECT 1 FROM asks WHERE run = 2))
+             FROM runs WHERE id = 2",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+        .optional()
+        .unwrap()
+        .unwrap_or(false)
+    {
+        assert!(Instant::now() < deadline, "the woken turn never ended");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    db
+}
+
+/// A client that can type, attached to task 1's session.
+fn watcher(setup: &Setup) -> std::process::Child {
+    setup
         .command("tmux")
         .args(["-C", "attach-session", "-t", "=priory-1"])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
         .spawn()
-        .unwrap();
-    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
-    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(60);
-    // The woken turn ended: its Stop re-owned the ask, and past the grace only a watcher keeps it.
-    while db
-        .execute(
-            "UPDATE runs SET signaled = '2000-01-01T00:00:00Z' WHERE id = 2 AND idle = 1
-               AND EXISTS (SELECT 1 FROM asks WHERE run = 2)",
-            [],
-        )
         .unwrap()
-        == 0
-    {
-        assert!(Instant::now() < deadline, "the woken turn never ended");
-        std::thread::sleep(Duration::from_millis(100));
-    }
+}
 
+/// The open asks of task 1.
+fn open_asks_of_task_1(db: &rusqlite::Connection) -> i64 {
+    db.query_row(
+        "SELECT count(*) FROM asks WHERE task = 1 AND answer IS NULL AND withdrawn IS NULL",
+        [],
+        |row| row.get(0),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_run_attach_woke_stays_live_a_minute_after_its_last_watcher_leaves_then_sleeps_on_its_ask() {
+    let (setup, _) = asleep_on_its_ask("attach-wake-watched");
+    woken(&setup);
+    let mut client = watcher(&setup);
+    let db = woken_turn_ended(&setup);
+    db.execute(
+        "UPDATE runs SET signaled = '2000-01-01T00:00:00Z' WHERE id = 2",
+        [],
+    )
+    .unwrap();
     std::thread::sleep(Duration::from_millis(2000));
     assert_eq!(setup.rows("runs")[1][7], "-", "watched, the run stays live");
+
     client.kill().unwrap();
     client.wait().unwrap();
+    std::thread::sleep(Duration::from_millis(3000));
+    assert_eq!(
+        setup.rows("runs")[1][7],
+        "-",
+        "a watcher that left a moment ago may come back"
+    );
+    db.execute(
+        "UPDATE runs SET watched = '2000-01-01T00:00:00Z' WHERE id = 2",
+        [],
+    )
+    .unwrap();
 
     setup.until("runs", |rows| rows[1][7] == "asleep");
     assert_eq!(setup.rows("tasks")[0][4], "asleep");
-    let open: i64 = db
-        .query_row(
-            "SELECT count(*) FROM asks WHERE task = 1 AND answer IS NULL AND withdrawn IS NULL",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(open, 1);
+    assert_eq!(open_asks_of_task_1(&db), 1);
+}
+
+#[test]
+fn a_run_attach_woke_whose_agent_dies_sleeps_on_its_ask() {
+    let (setup, _) = asleep_on_its_ask("attach-wake-crash");
+    woken(&setup);
+    let db = woken_turn_ended(&setup);
+
+    assert!(
+        setup
+            .tmux(&["kill-session", "-t", "=priory-1"])
+            .status
+            .success()
+    );
+
+    setup.until("runs", |rows| rows[1][7] != "-");
+    assert_eq!(setup.rows("runs")[1][7], "asleep");
+    assert_eq!(setup.rows("tasks")[0][4], "asleep");
+    assert_eq!(open_asks_of_task_1(&db), 1);
+}
+
+#[test]
+fn a_hold_now_stops_a_run_attach_woke_while_a_person_watches_it() {
+    let (setup, _) = asleep_on_its_ask("attach-wake-hold");
+    woken(&setup);
+    let mut client = watcher(&setup);
+    woken_turn_ended(&setup);
+
+    let held = setup.priory(&["hold", "1", "--reason", "later", "--now"]);
+
+    assert!(held.status.success(), "{held:?}");
+    setup.until("runs", |rows| rows[1][7] != "-");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while setup
+        .tmux(&["has-session", "-t", "=priory-1"])
+        .status
+        .success()
+    {
+        assert!(Instant::now() < deadline, "the held run's session lives on");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    client.kill().unwrap();
+    client.wait().unwrap();
+}
+
+#[test]
+fn a_shared_session_run_attach_woke_stays_live_at_its_turn_end() {
+    let setup = Setup::with_workflow("attach-wake-shared", STEPS);
+    fs::write(setup.dir.join("factory/agents/implementer/agent.md"), LEAD).unwrap();
+    let (setup, _) = asleep_on_its_ask_in(setup);
+
+    woken(&setup);
+    woken_turn_ended(&setup);
+    std::thread::sleep(Duration::from_millis(2000));
+
+    assert!(
+        setup.typed()[1].starts_with("This is task 1 "),
+        "{:?}",
+        setup.typed()
+    );
+    assert_eq!(setup.rows("runs")[1][7], "-", "the woken run stays live");
 }
 
 #[test]
