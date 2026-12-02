@@ -1224,6 +1224,57 @@ fn said(tx: &Transaction, task: i64) -> rusqlite::Result<bool> {
     )
 }
 
+/// The first words of the prompt that wakes an asleep task for `priory attach`.
+pub(crate) const WOKEN: &str =
+    "A person attached to your session to talk with you. Wait for what they type.";
+
+/// How long a run `priory attach` woke stays live, idle and unwatched, before it sleeps again.
+const WATCH_GRACE: &str = "-60 seconds";
+
+/// Whether `run` took the prompt `priory attach` woke its task with.
+fn attach_woke(tx: &Transaction, run: i64) -> rusqlite::Result<bool> {
+    tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM outbox WHERE run = ?1 AND substr(text, 1, length(?2)) = ?2)",
+        params![run, WOKEN],
+        |row| row.get(0),
+    )
+}
+
+/// Puts back to sleep each live run `priory attach` woke that sits idle on its open ask or wait,
+/// has no prompt to type, and that no client that can type watched for a minute. Returns the tmux
+/// sessions to kill.
+pub(crate) fn unwatched(
+    db: &mut Connection,
+    watched: &dyn Fn(&str) -> bool,
+) -> rusqlite::Result<Vec<String>> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let idle: Vec<(i64, String)> = tx
+        .prepare(&format!(
+            "SELECT id, tmux FROM runs WHERE ended IS NULL AND idle = 1 AND ready = 1
+               AND julianday(signaled) < julianday('now', '{WATCH_GRACE}')
+               AND EXISTS (SELECT 1 FROM outbox WHERE outbox.run = runs.id
+                 AND substr(outbox.text, 1, length(?1)) = ?1)
+               AND (EXISTS (SELECT 1 FROM asks WHERE asks.run = runs.id
+                      AND answer IS NULL AND withdrawn IS NULL)
+                 OR EXISTS (SELECT 1 FROM waits WHERE waits.run = runs.id
+                      AND fired IS NULL AND withdrawn IS NULL AND NOT daemon))
+               AND NOT EXISTS (SELECT 1 FROM outbox WHERE outbox.task = runs.task
+                 AND outbox.state IN ('queued', 'attempted', 'uncertain'))
+               AND NOT EXISTS (SELECT 1 FROM results WHERE results.run = runs.id)
+             ORDER BY id"
+        ))?
+        .query_map([WOKEN], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut kill = Vec::new();
+    for (run, tmux) in idle {
+        if !watched(&tmux) {
+            kill.extend(sleep(&tx, run)?);
+        }
+    }
+    tx.commit()?;
+    Ok(kill)
+}
+
 fn commanding(tx: &Transaction, task: i64) -> rusqlite::Result<bool> {
     tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM actions WHERE task = ?1 AND action = 'answer' AND ended IS NULL)",
@@ -3450,6 +3501,10 @@ pub(crate) fn settle(
     if said(tx, run.task)? {
         return Ok(None);
     }
+    // A run `priory attach` woke stays live for the person; `unwatched` sleeps it once they leave.
+    if attach_woke(tx, run.id)? {
+        return Ok(Some(None));
+    }
     end(tx, run.id, "asleep")?;
     set(tx, run.task, "asleep", None, None)?;
     Ok(Some(Some(run.tmux.clone())))
@@ -5090,6 +5145,9 @@ pub(crate) fn act_in_tx(
             };
             Ok((said, None))
         }
+        "wake" => {
+            wake_for_attach(tx, act.task, &state, &factory.workflows).map(|woke| (woke, None))
+        }
         "cancel" if ["done", "failed", "dropped"].contains(&state.as_str()) => {
             Ok((Err(format!("task {} is already {state}", act.task)), None))
         }
@@ -5138,6 +5196,40 @@ pub(crate) fn cancel(
     };
     set(tx, task, "dropped", None, Some(&reason))?;
     Ok(tmux)
+}
+
+/// Wakes the asleep, unretired `task` so its next run resumes its agent's session for a person
+/// who attaches. Its open asks and waits stay open. A task already `ready` or `running` needs no
+/// wake. It refuses any other task, and a wake that would start no run, as `say` at a step no agent
+/// runs or with a result a gate holds.
+fn wake_for_attach(
+    tx: &Transaction,
+    task: i64,
+    state: &str,
+    workflows: &Workflows,
+) -> rusqlite::Result<Result<String, String>> {
+    let retired: bool = tx.query_row(
+        "SELECT retired IS NOT NULL FROM tasks WHERE id = ?1",
+        [task],
+        |row| row.get(0),
+    )?;
+    match state {
+        "ready" | "running" => return Ok(Ok(format!("task {task} is {state}"))),
+        "asleep" if !retired => {}
+        _ => return Ok(Err(format!("task {task} is {state}, with no live run"))),
+    }
+    if let Err(refused) = say(tx, task, WOKEN, state, workflows)? {
+        return Ok(Err(refused));
+    }
+    let woke: String = tx.query_row("SELECT state FROM tasks WHERE id = ?1", [task], |row| {
+        row.get(0)
+    })?;
+    Ok(match woke.as_str() {
+        "ready" => Ok(format!("task {task} is ready")),
+        _ => Err(format!(
+            "task {task} is asleep, and a wake starts no run of it now"
+        )),
+    })
 }
 
 /// The first words of a person's `say` text in the agent's prompt.

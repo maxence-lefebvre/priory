@@ -21248,6 +21248,132 @@ fn attach_refuses_an_ended_run_a_task_with_no_live_run_and_an_unknown_id() {
     }
 }
 
+/// Task 1 asleep on its agent's ask, and its run's session.
+fn asleep_on_its_ask(name: &str) -> (Setup, String) {
+    let mut setup = Setup::with_workflow(name, STEPS);
+    setup.calls(&[ask()]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "asleep")
+    });
+    let session = setup.rows("runs")[0][4].clone();
+    (setup, session)
+}
+
+#[test]
+fn attach_wakes_an_asleep_task_in_its_session_and_its_ask_stays_answerable() {
+    let (setup, session) = asleep_on_its_ask("attach-wake");
+
+    let printed = setup.priory(&["attach", "1", "--print"]);
+
+    assert!(printed.status.success(), "{printed:?}");
+    assert_eq!(
+        String::from_utf8(printed.stdout).unwrap(),
+        format!("tmux -S {} attach-session -t '=priory-1'\n", socket(&setup))
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&printed.stderr),
+        "priory attach: waking task 1\n"
+    );
+    assert_eq!(setup.rows("runs")[1][4], session);
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    assert!(
+        setup.typed()[1].starts_with(
+            "A person attached to your session to talk with you. Wait for what they type.\n"
+        ),
+        "{:?}",
+        setup.typed()
+    );
+    let answered = setup.priory(&["answer", "1", "sqlite", "--revision", "1"]);
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
+    assert_eq!(
+        setup.rows("runs").len(),
+        2,
+        "the answer reached the woken run"
+    );
+}
+
+#[test]
+fn attach_read_only_wakes_no_asleep_task_and_names_the_command_that_does() {
+    let (setup, _) = asleep_on_its_ask("attach-wake-read-only");
+
+    let refused = setup.priory(&["attach", "1", "--read-only", "--print"]);
+
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&refused.stderr),
+        "priory attach: task 1 is asleep, with no live run; run priory attach 1 to wake it\n"
+    );
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(setup.rows("runs").len(), 1);
+}
+
+#[test]
+fn attach_refuses_a_retired_asleep_task() {
+    let (setup, _) = asleep_on_its_ask("attach-wake-retired");
+    rusqlite::Connection::open(setup.dir.join("priory.db"))
+        .unwrap()
+        .execute("UPDATE tasks SET retired = 'now' WHERE id = 1", [])
+        .unwrap();
+
+    let refused = setup.priory(&["attach", "1", "--print"]);
+
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&refused.stderr),
+        "priory attach: task 1 is asleep, with no live run\n"
+    );
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(setup.rows("runs").len(), 1);
+}
+
+#[test]
+fn a_run_attach_woke_stays_live_while_watched_and_sleeps_on_its_ask_once_nobody_watches() {
+    let (setup, _) = asleep_on_its_ask("attach-wake-watched");
+    assert!(setup.priory(&["attach", "1", "--print"]).status.success());
+    let mut client = setup
+        .command("tmux")
+        .args(["-C", "attach-session", "-t", "=priory-1"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    // The woken turn ended: its Stop re-owned the ask, and past the grace only a watcher keeps it.
+    while db
+        .execute(
+            "UPDATE runs SET signaled = '2000-01-01T00:00:00Z' WHERE id = 2 AND idle = 1
+               AND EXISTS (SELECT 1 FROM asks WHERE run = 2)",
+            [],
+        )
+        .unwrap()
+        == 0
+    {
+        assert!(Instant::now() < deadline, "the woken turn never ended");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    std::thread::sleep(Duration::from_millis(2000));
+    assert_eq!(setup.rows("runs")[1][7], "-", "watched, the run stays live");
+    client.kill().unwrap();
+    client.wait().unwrap();
+
+    setup.until("runs", |rows| rows[1][7] == "asleep");
+    assert_eq!(setup.rows("tasks")[0][4], "asleep");
+    let open: i64 = db
+        .query_row(
+            "SELECT count(*) FROM asks WHERE task = 1 AND answer IS NULL AND withdrawn IS NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(open, 1);
+}
+
 #[test]
 fn attach_refuses_a_same_named_session_on_another_tmux_server_that_runs_no_priory_agent() {
     let mut setup = Setup::new("attach-other-server");

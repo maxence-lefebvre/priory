@@ -3957,6 +3957,16 @@ pub fn live_run(db: &Connection, target: &Attach) -> Result<Attached, String> {
     }
 }
 
+/// Whether `task` is asleep and not retired, so `priory attach` can wake it.
+pub fn wakeable(db: &Connection, task: i64) -> Result<bool, String> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND state = 'asleep' AND retired IS NULL)",
+        [task],
+        |row| row.get(0),
+    )
+    .map_err(|error| error.to_string())
+}
+
 /// Why the live run `run` shows no pane to the tmux server this process reaches.
 pub fn no_pane(run: &Attached) -> String {
     format!(
