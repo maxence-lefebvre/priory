@@ -103,8 +103,9 @@ nothing.
 ## The intake
 
 The intake binds each trigger to its source when it starts. It watches the same files as the
-daemon, each second, also while it waits the 60 seconds between two polls of GitHub. An edit
-settles and runs every rule of `priory check` the same way.
+daemon, each second, while it waits the 60 seconds between two polls of GitHub. It does not watch
+during a poll, so an edit made during a slow poll, such as a long API request or a `pre` script,
+waits for that poll to end. An edit settles and runs every rule of `priory check` the same way.
 
 - **The edit passes.** The intake prints `priory intake: reloaded the factory` and starts its own
   binary again, with the same arguments and process id. The new intake resumes each source from
