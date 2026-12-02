@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-const VERSION: i64 = 137;
+const VERSION: i64 = 138;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2433,9 +2433,24 @@ CREATE TABLE IF NOT EXISTS run_checkouts (
 PRAGMA user_version = 136;
 ";
 
+// The revision of each report its agent wrote last, so a pick refuses only a report rewritten since
+// the person read it, and when each task's last pick lands, so a burst of picks wakes its agent once.
+const SCHEMA_137: &str = "
+CREATE TABLE IF NOT EXISTS report_writes (
+  task     INTEGER PRIMARY KEY,
+  revision INTEGER NOT NULL
+);
+INSERT OR REPLACE INTO report_writes (task, revision) SELECT task, revision FROM reports;
+CREATE TABLE IF NOT EXISTS pick_windows (
+  task  INTEGER PRIMARY KEY,
+  until TEXT NOT NULL
+);
+PRAGMA user_version = 137;
+";
+
 // The prompts `priory attach` woke a task with, and when a client that can type last watched a run
 // it woke. Tables of their own for the same reason as `cloud_heads`.
-const SCHEMA_137: &str = "
+const SCHEMA_138: &str = "
 CREATE TABLE IF NOT EXISTS attach_prompts (
   outbox INTEGER PRIMARY KEY
 );
@@ -2443,7 +2458,7 @@ CREATE TABLE IF NOT EXISTS run_watches (
   run     INTEGER PRIMARY KEY,
   watched TEXT NOT NULL
 );
-PRAGMA user_version = 137;
+PRAGMA user_version = 138;
 ";
 
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
@@ -2465,6 +2480,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_114, SCHEMA_115, SCHEMA_116, SCHEMA_117, SCHEMA_118, SCHEMA_119, SCHEMA_120, SCHEMA_121,
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
+    SCHEMA_138,
 ];
 
 /// A task's band rank, null for a band the factory no longer has.
@@ -5480,7 +5496,8 @@ const SETTLE: &str = "1 seconds";
 /// transaction, before anything is typed. A task with an attempted or uncertain prompt gets none
 /// while the process it went to may still hold its text: its run is live, as a run carried into the
 /// next step takes over the prompts of the run it continues. A run whose keyboard a person holds
-/// gets none until the grant ends, and a run gets none within `SETTLE` of its `SessionStart`.
+/// gets none until the grant ends, a run gets none within `SETTLE` of its `SessionStart`, and a task
+/// gets none while a person's picks on its report may still come (`sections::PICKS`).
 pub(crate) fn attempt(db: &mut Connection) -> rusqlite::Result<Option<Attempt>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let next = tx
@@ -5491,6 +5508,8 @@ pub(crate) fn attempt(db: &mut Connection) -> rusqlite::Result<Option<Attempt>> 
              AND (runs.session_started IS NULL
                OR julianday(runs.session_started) <= julianday('now', '-{SETTLE}'))
              AND NOT EXISTS (SELECT 1 FROM gates WHERE gates.run = runs.id AND gates.state = 'grading')
+             AND NOT EXISTS (SELECT 1 FROM pick_windows WHERE pick_windows.task = runs.task
+               AND julianday(pick_windows.until) > julianday('now'))
              AND NOT EXISTS (
                SELECT 1 FROM outbox AS open JOIN runs AS typed ON typed.id = open.run
                WHERE open.task = runs.task AND open.state IN ('attempted', 'uncertain')
@@ -6283,6 +6302,29 @@ mod inbox_lookups {
         assert_eq!(found, (7, None, VERSION));
         db.prepare("SELECT 1 FROM inbox INDEXED BY inbox_by_task WHERE task = 1")
             .unwrap();
+    }
+
+    #[test]
+    fn an_upgrade_from_136_takes_each_reports_revision_as_its_last_write() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(&MIGRATIONS[..136].concat()).unwrap();
+        db.execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+               VALUES (1, 'k', 'w', 's', 'running', 't', 'e');
+             INSERT INTO reports (task, revision, report, put) VALUES (1, 4, '{}', 'now');",
+        )
+        .unwrap();
+
+        apply(&mut db, false).unwrap();
+
+        let written: i64 = db
+            .query_row(
+                "SELECT revision FROM report_writes WHERE task = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(written, 4);
     }
 
     #[test]

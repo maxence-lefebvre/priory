@@ -27,7 +27,7 @@ test("draws the report's sections in its own order, each with its count or its n
 
 test("a row shows its tile, key, text, meta, owner and time, and agent text stays as written", () => {
   const sections = dossier(read, { now }).sections;
-  const rows = (id) => sections.find((section) => section.id === id).rows.map(({ pick, target, threads, textSpans, ...row }) => row);
+  const rows = (id) => sections.find((section) => section.id === id).rows.map(({ pick, target, threads, ...row }) => row);
   assert.deepEqual(rows("slack"), [{
     id: '["slack",0]', tile: null, key: null, owner: null, time: null, meta: null,
     text: "Yesterday: merged the MCP v2 plan review, answered 4 Priory asks.\nToday: agree the picks and land #212. <b>not html</b>",
@@ -53,18 +53,61 @@ test("an open pick offers its options with the recommended one marked, and a cho
       { label: "Later", key: "2", recommended: true },
       { label: "Drop", key: "3", recommended: false },
     ],
-    note: "Recommends Later",
+    note: null,
     chosen: null,
+    recommended: "Later",
   });
   assert.equal(picks['["agree",1]'].note, null);
   assert.deepEqual(picks['["agree",0]'], {
     id: "2026-11-20_agree_priory-schedules", state: "agreed", options: picks['["sentry","fnd-2413"]'].options.map((option) => ({ ...option, recommended: option.label === "Take" })),
-    chosen: "Take", note: "Waiting for the workflow to apply it.",
+    chosen: "Take", note: "Waiting for the workflow to apply it.", recommended: "Take",
   });
   assert.deepEqual(picks['["sentry","fnd-2409"]'], {
-    id: "2026-11-20_sentry_fnd-2409", state: "applied", options: [], chosen: "Take", note: "requested task cli:FND-2409",
+    id: "2026-11-20_sentry_fnd-2409", state: "applied", options: [], chosen: "Take", note: "requested task cli:FND-2409", recommended: "Take",
   });
   assert.equal(Object.keys(picks).length, 4);
+});
+
+test("a section's chips count its picks by state and by recommended option, and a section without a pick has none", () => {
+  const sections = Object.fromEntries(dossier(read, { now }).sections.map((section) => [section.id, section]));
+  assert.deepEqual(sections.sentry.chips, {
+    state: [{ id: "all", count: 2 }, { id: "open", count: 1 }, { id: "picked", count: 1 }],
+    recommends: [{ option: "Take", count: 1 }, { option: "Later", count: 1 }],
+  });
+  assert.deepEqual(sections.agree.chips.recommends, [{ option: "Take", count: 1 }, { option: null, count: 1 }]);
+  assert.equal(sections.blocked.chips, null);
+});
+
+test("a section's chips keep its open or picked rows, and the rows that recommend an option", () => {
+  const ids = (filters, id) => dossier(read, { now, filters }).sections.find((section) => section.id === id).rows.map((row) => row.id);
+  assert.deepEqual(ids({ sentry: { state: "open" } }, "sentry"), ['["sentry","fnd-2413"]']);
+  assert.deepEqual(ids({ sentry: { state: "picked" } }, "sentry"), ['["sentry","fnd-2409"]']);
+  assert.deepEqual(ids({ agree: { recommends: [null] } }, "agree"), ['["agree",1]']);
+  assert.deepEqual(ids({ sentry: { recommends: ["Take"] } }, "sentry"), ['["sentry","fnd-2409"]']);
+  // The open chip counts recommendations among open rows only.
+  const open = dossier(read, { now, filters: { sentry: { state: "open" } } }).sections.find((section) => section.id === "sentry");
+  assert.deepEqual(open.chips.recommends, [{ option: "Later", count: 1 }]);
+});
+
+test("a filter a section no longer offers keeps every row, so no section empties without a chip to clear it", () => {
+  const section = (filters, id) => dossier(read, { now, filters }).sections.find((each) => each.id === id);
+  const shown = (filters, id) => section(filters, id).rows.map((row) => row.id);
+  // A filter kept from another report, on a section of rows without a pick, which shows no chips.
+  assert.deepEqual(shown({ blocked: { state: "open" } }, "blocked"), shown({}, "blocked"));
+  assert.equal(section({ blocked: { state: "open" } }, "blocked").chips, null);
+  // A recommends chip the section no longer lists.
+  assert.deepEqual(shown({ sentry: { recommends: ["Gone"] } }, "sentry"), shown({}, "sentry"));
+  // Take is recommended only on a picked row, so the open chip lists no Take chip to clear.
+  assert.deepEqual(shown({ sentry: { state: "open", recommends: ["Take"] } }, "sentry"), ['["sentry","fnd-2413"]']);
+});
+
+test("pick all recommended takes the open rows a section shows that carry a recommendation", () => {
+  const sections = Object.fromEntries(dossier(read, { now }).sections.map((section) => [section.id, section]));
+  assert.deepEqual(sections.sentry.recommended, [{ row: '["sentry","fnd-2413"]', pick: "2026-11-20_sentry_fnd-2413", option: "Later" }]);
+  // An agreed pick and an open pick without a recommendation stay out.
+  assert.deepEqual(sections.agree.recommended, []);
+  const hidden = dossier(read, { now, filters: { sentry: { state: "picked" } } }).sections.find((section) => section.id === "sentry");
+  assert.deepEqual(hidden.recommended, []);
 });
 
 test("the toolbar and greeting give the date, how many picks are agreed, and both revisions", () => {
@@ -130,15 +173,6 @@ test("a refused pick says why, from the report as Priory shows it after the refu
   assert.equal(refusal(sent, read, "priory report pick: no priory daemon listens on /run/priory.sock"),
     "Not sent: priory report pick: no priory daemon listens on /run/priory.sock.");
   assert.equal(refusal(sent, null, "priory report show: no task has a report"), "Not sent: priory report show: no task has a report.");
-});
-
-test("a report row's text turns the factory's keys into link spans", () => {
-  const { links } = fixture("links.json");
-  const rows = dossier(read, { now, links }).sections.flatMap((section) => section.rows);
-  assert.deepEqual(rows.find((row) => row.key === "PRI-69").textSpans, [{ text: "Held until #212 merges" }]);
-  const linked = { ...read, report: { ...read.report, sections: [{ id: "s", title: "S", count: null, rows: [{ text: "Triage ENG-7 today" }] }] } };
-  assert.deepEqual(dossier(linked, { now, links }).sections[0].rows[0].textSpans,
-    [{ text: "Triage " }, { text: "ENG-7", url: "https://linear.app/acme/issue/ENG-7" }, { text: " today" }]);
 });
 
 test("a row shows its comment threads, oldest first, with their replies and state", () => {
@@ -282,7 +316,7 @@ test("Change reopens an agreed pick, and a new option goes through the revision-
   // The chosen option shows solid; picking it again changes nothing.
   assert.equal(find(view(), `pick-${row}-1`).calls.selected?.[0], true);
   press(view(), `pick-${row}-1`);
-  assert.equal(panel.pending, null);
+  assert.equal(panel.pending.size, 0);
   press(view(), `pick-${row}-2`);
   herdr.timers.at(-1).fire();
   await settle();
@@ -290,12 +324,81 @@ test("Change reopens an agreed pick, and a new option goes through the revision-
   assert.deepEqual(herdr.argv.find((args) => args[1] === "pick"), ["report", "pick", "2026-11-20_agree_priory-schedules", "Later", "--expected", "3"]);
 });
 
-test("a check marks the chosen option only; the recommendation is the note's words", async () => {
-  const { view, press, find, all, text } = await mounted({ report: reports });
+// Two open picks and an agreed one that Change reopens: three rows picked in a row.
+const PICKED = [['["sentry","fnd-2413"]', "1"], ['["agree",1]', "1"], ['["agree",0]', "2"]];
+
+/** Picks on the three rows of PICKED without waiting, and returns the picks `priory` was sent. */
+async function pickThree({ view, press, settle, herdr }, before = () => {}) {
+  for (const [row, key] of PICKED) {
+    if (row === '["agree",0]') press(view(), `change-${row}`);
+    press(view(), `pick-${row}-${key}`);
+  }
+  before();
+  for (const timer of [...herdr.timers]) timer.fire();
+  await settle();
+  return herdr.argv.filter((args) => args[1] === "pick").map((args) => `${args[2]} ${args[3]}`);
+}
+
+test("three picks within the Undo window each wait on their own and are all sent", async () => {
+  const kit = await mounted({ report: reports });
+  assert.equal(kit.find(kit.view(), `undo-${PICKED[0][0]}`) !== null, false);
+
+  const sent = await pickThree(kit, () => {
+    for (const [row] of PICKED) assert.ok(kit.find(kit.view(), `undo-${row}`), row);
+  });
+
+  assert.deepEqual(sent, ["2026-11-20_sentry_fnd-2413 Take", "2026-11-20_agree_priory-compact Apply", "2026-11-20_agree_priory-schedules Later"]);
+});
+
+test("undo of the second of three picks leaves the first and the third to go", async () => {
+  const kit = await mounted({ report: reports });
+
+  const sent = await pickThree(kit, () => kit.press(kit.view(), `undo-${PICKED[1][0]}`));
+
+  assert.deepEqual(sent, ["2026-11-20_sentry_fnd-2413 Take", "2026-11-20_agree_priory-schedules Later"]);
+});
+
+test("Pick all recommended sends each open recommended row of the section after one Undo", async () => {
+  const { view, press, find, settle, herdr } = await mounted({ report: reports });
+
+  press(view(), "pick-all-sentry");
+  assert.ok(find(view(), "undo-batch-sentry"));
+  assert.equal(find(view(), 'undo-["sentry","fnd-2413"]'), null, "a batch row has no Undo of its own");
+  for (const timer of [...herdr.timers]) timer.fire();
+  await settle();
+
+  assert.deepEqual(herdr.argv.filter((args) => args[1] === "pick").map((args) => args.slice(2, 4)), [["2026-11-20_sentry_fnd-2413", "Later"]]);
+});
+
+test("Undo all takes back the whole batch", async () => {
+  const { view, press, settle, herdr } = await mounted({ report: reports });
+
+  press(view(), "pick-all-sentry");
+  press(view(), "undo-batch-sentry");
+  for (const timer of [...herdr.timers]) timer.fire();
+  await settle();
+
+  assert.equal(herdr.argv.filter((args) => args[1] === "pick").length, 0);
+});
+
+test("a section's Open chip keeps its open rows", async () => {
+  const { view, press, text } = await mounted({ report: reports });
+  assert.match(text(view()), /FND-2409/);
+
+  press(view(), "filter-sentry-open");
+
+  assert.doesNotMatch(text(view()), /FND-2409/);
+  assert.match(text(view()), /Private fonts/);
+});
+
+test("a check marks the chosen option only; the recommended option is underlined", async () => {
+  const { view, press, find, all } = await mounted({ report: reports });
   const row = '["sentry","fnd-2413"]';
   const checks = (key) => all(find(view(), `pick-${row}-${key}`), "svg").length;
   assert.equal(checks(2), 0, "the recommended option shows no check before a choice");
-  assert.match(text(view()), /Recommends Later/);
+  assert.ok(find(view(), `pick-${row}-2`).calls.underline);
+  assert.equal(find(view(), `pick-${row}-1`).calls.underline, undefined);
+  assert.match(find(view(), `pick-${row}-2`).calls.accessibility_label[0], /Later, recommended/);
 
   press(view(), `pick-${row}-1`);
 
@@ -374,11 +477,42 @@ test("a selected row or a row a search found shows past the fold", async () => {
   assert.ok(drawnRow(view(), last));
 });
 
-test("a row with a comment thread shows past the fold", async () => {
+test("an older report's pick rows keep their threads one press away, though they take no new one", async () => {
+  const commented = structuredClone(older);
+  const [applied, open] = commented.report.sections.find((/** @type {any} */ section) => section.id === "sentry").rows;
+  applied.comments = [{ id: 8, author: "max", created: "2026-11-19T08:00:00Z", text: "Applied already?", resolved: false, replies: [] }];
+  open.comments = [{ id: 9, author: "max", created: "2026-11-19T08:00:00Z", text: "Why this one?", resolved: false, replies: [] }];
+  const { view, press, find, settle, text } = await mounted({ report: (/** @type {string[]} */ args) => (args[1] === "list" ? list : args[2] === "4" ? commented : read) });
+  press(view(), "report-older");
+  await settle();
+
+  assert.match(find(view(), 'comment-["sentry","fnd-2409"]') ? text(view()) : "", /1 comment/);
+  press(view(), 'comment-["sentry","fnd-2413"]');
+  assert.match(text(view()), /Why this one\?/);
+  assert.ok(find(view(), "reply-9"));
+  assert.ok(find(view(), "resolve-9"));
+  press(view(), 'comment-["sentry","fnd-2409"]');
+  assert.match(text(view()), /Applied already\?/);
+});
+
+test("a row with a comment thread shows past the fold, its thread folded to its count", async () => {
   const commented = structuredClone(long);
   const rows = commented.report.sections.find((/** @type {any} */ section) => section.id === "sentry").rows;
   rows.at(-1).comments = [{ id: 9, author: "max", created: "2026-11-20T08:00:00Z", text: "Why this one?", resolved: false, replies: [] }];
   const { view, text } = await mounted({ ...longReplies, report: (/** @type {string[]} */ args) => (args[1] === "list" ? { revision: 6, reports: [] } : commented) });
   assert.ok(drawnRow(view(), sentry().at(-1)));
+  // A pick row's thread folds to its count until the row is selected.
+  assert.match(text(view()), /1 comment/);
+  assert.doesNotMatch(text(view()), /Why this one\?/);
+});
+
+test("a pick row's comment count selects the row and unfolds its thread", async () => {
+  const commented = structuredClone(long);
+  const rows = commented.report.sections.find((/** @type {any} */ section) => section.id === "sentry").rows;
+  rows[0].comments = [{ id: 9, author: "max", created: "2026-11-20T08:00:00Z", text: "Why this one?", resolved: false, replies: [] }];
+  const { view, text, press } = await mounted({ ...longReplies, report: (/** @type {string[]} */ args) => (args[1] === "list" ? { revision: 6, reports: [] } : commented) });
+
+  press(view(), `comment-${sentry()[0].id}`);
+
   assert.match(text(view()), /Why this one\?/);
 });
