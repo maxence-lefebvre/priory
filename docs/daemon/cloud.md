@@ -85,9 +85,10 @@ start waits `command_timeout` at most for both together, past which a read under
 only then fails.
 
 The rules tell the session to push its work to the branch `claude/priory-<task>-<token>`, where
-the token is the first 8 characters of the run's harness session id. They tell it to open no pull
-request, and to write any open question in the last commit message under `Questions:`, since
-nobody answers during the session.
+the token is the first 8 characters of the run's harness session id. They tell it to commit its last
+commit with `git commit --trailer 'Priory-Result: pushed'`, to add commits on top of a pushed one
+rather than amend or force-push it, to open no pull request, and to write any open question in the
+last commit message under `Questions:`, since nobody answers during the session.
 
 The `claude/priory-<task>-*` branches stay on `origin` after the daemon takes the push, and after
 `open-pr` opens the pull request from `priory/<task>`. A session can push more than one, such as a
@@ -120,10 +121,21 @@ Neither prompts. The daemon takes the commit only when all of these hold:
 - it descends from the commit the session started at;
 - the worktree is on the task's branch, at that same commit, with nothing uncommitted.
 
-Then, off the tick and after it read once more that the run has not ended, it moves the branch forward with `git merge --ff-only --no-overwrite-ignore`, so a local file
+The trailer `Priory-Result: pushed` in the commit's message is the session's end signal. A commit
+without it is work in progress: the daemon moves the worktree's branch forward to it and records it
+as the run's head, which `priory runs` shows as `cloud_head`, and the step goes on. The next push
+must descend from that commit. The trailer suits a session that cannot reach Priory: a quiet branch
+would end a session that runs a long test suite, and the gateway's `result` needs
+`[cloud] gateway = true`. Git reads the trailer only from the message's last paragraph, so the
+prompt names `--trailer`, which writes it there.
+
+A cloud run that was live when the daemon upgraded to this signal got no trailer rule in its
+prompt. The upgrade records each such run, and it ends on its first push, as before.
+
+Once a commit has the trailer, off the tick and after it read once more that the run has not ended, it moves the branch forward with `git merge --ff-only --no-overwrite-ignore`, so a local file
 that git ignores is never replaced by one the push tracks, and stores the run's result as the run
-would with the `result` tool: outcome `pushed`, the commit's subject as the summary, its body as the
-evidence, and its SHA as the commit. It ends the turn as a `Stop` hook does, so the task moves by
+would with the `result` tool: outcome `pushed`, the commit's subject as the summary, its body,
+trailer included, as the evidence, and its SHA as the commit. It ends the turn as a `Stop` hook does, so the task moves by
 the step's `next`, as after a local run.
 
 A branch still at the start commit counts as no push yet. A commit that does not descend from the
@@ -138,7 +150,9 @@ with a pull request like any other: its checks, review feedback and merge step a
 A run whose push has not been taken when the step's `timeout` passes, 2 hours when unset, ends
 `failed`, with the summary `cloud session <id> pushed no branch <branch> within <n>s. A cloud run
 cannot ask, so open the session to see why: https://claude.ai/code/<id>`, or with why it could not
-take the push. The step's `next.failed` routes the task. The deadline counts from the run's start,
+take the push. A run whose last push had no trailer names that commit instead: `cloud session <id>
+pushed <sha> ("<subject>") to <branch>, and no commit with `Priory-Result: pushed` within <n>s.`
+Its work stays on the task's branch. The step's `next.failed` routes the task. The deadline counts from the run's start,
 and the daemon looks once more after it, so a runner that slept while the session worked finds the
 branch. Only a look that finds no push ends the run at once. After an error, or a push the worktree
 cannot take, the daemon looks again every 15 seconds for as long as the `timeout`, counted from that
@@ -190,10 +204,13 @@ With it false, the default, everything else on this page holds as written.
 - **A wake.** Once an ask is answered, a wait fires or anything else is queued for the task after
   `ask` or `wait`, the daemon sends it on the stdin of `claude -p --cloud SESSION`, which
   starts the session's next turn. A failed wake is logged, and the desk still shows the answer.
-- **The end.** `result` stores nothing yet: the daemon keeps it, looks for the push within 15
-  seconds, and ends the step with that outcome, summary and evidence. It takes the pushed commit
-  as above, or ends the step without one when a look that began after the result finds no new
-  commit. A step's `next` may
+- **The end.** `result` is an end signal too, as the trailer is. It stores nothing yet: the
+  daemon keeps it, looks for the push within 15 seconds, and ends the step with that outcome,
+  summary and evidence. Only a look that began after the result can end the step this way: a push
+  that an earlier look takes is work in progress, and the next look takes the session's later
+  push. It takes the pushed commit as above, with or without the trailer, or, when
+  a look that began after the result finds no new commit, ends the step with the last commit it
+  took as work in progress, or without one. A step's `next` may
   name any outcome, and a `result` naming one the step lacks is refused at once.
 - **The token in a push.** Before it takes a push, the daemon hashes every run of 32 hex digits in
   the pushed commits' messages, authors, committers and changes, and fails the step when one is the
