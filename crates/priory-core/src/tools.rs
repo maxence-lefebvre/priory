@@ -3433,7 +3433,15 @@ pub(crate) fn release(
         if says_first(tx, &run, trace)? {
             return Ok(Ok(None));
         }
-        return Ok(Ok(settle(tx, &run, trace)?.flatten()));
+        let kill = settle(tx, &run, trace)?.flatten();
+        // As at a `Stop`: a run carried into the next step compacts before that step's prompt.
+        overflow(
+            tx,
+            &run.session,
+            &crate::gauge::kept(tx, &run.session)?,
+            trace,
+        )?;
+        return Ok(Ok(kill));
     }
     // The run ended when it slept on the gate's ask; the answer only says how.
     let ended: String = tx.query_row("SELECT ended FROM runs WHERE id = ?1", [run.id], |row| {

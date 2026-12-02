@@ -2,7 +2,7 @@
 //! from its agent's `contextGauge` percent of the model's window, and the daemon compacts the
 //! conversation at the next boundary with a focus that names what the task must keep.
 
-use crate::trace::Trace;
+use crate::trace::{Context, Trace};
 use priory_factory::factory::Agent;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::json;
@@ -119,6 +119,33 @@ pub(crate) fn warned(
 pub(crate) fn limit(agent: &Agent, model: Option<&str>) -> Option<u64> {
     let percent = agent.gauge()?;
     Some(agent.window(model)? * u64::from(percent) / 100)
+}
+
+/// Keeps the reading of a `Stop` whose result a gate holds, for the verdict to compact with.
+pub(crate) fn keep(tx: &Transaction, session: &str, context: &Context) -> rusqlite::Result<()> {
+    tx.execute(
+        "INSERT INTO gauge_sessions (session, context, model) VALUES (?1, ?2, ?3)
+         ON CONFLICT (session) DO UPDATE SET context = excluded.context, model = excluded.model",
+        params![session, context.0.map(|tokens| tokens as i64), context.1],
+    )?;
+    Ok(())
+}
+
+/// The reading `keep` kept for `session`.
+pub(crate) fn kept(tx: &Transaction, session: &str) -> rusqlite::Result<Context> {
+    Ok(tx
+        .query_row(
+            "SELECT context, model FROM gauge_sessions WHERE session = ?1",
+            [session],
+            |row| {
+                Ok((
+                    row.get::<_, Option<i64>>(0)?.map(|tokens| tokens as u64),
+                    row.get(1)?,
+                ))
+            },
+        )
+        .optional()?
+        .unwrap_or((None, None)))
 }
 
 /// Lets the session's runs hear the gauge again, once a reading is below it.
@@ -255,8 +282,9 @@ mod tests {
     use crate::trace::Trace;
     use priory_factory::factory::Factory;
 
-    /// A factory whose implementer warns from 85% of a 10,000 token window, in a folder of its own,
-    /// since tests run in parallel.
+    /// A factory whose implementer warns from 85% of a 10,000 token window, and whose `build`
+    /// workflow carries a passed `implement` into `polish` on the same agent. In a folder of its
+    /// own, since tests run in parallel.
     fn factory() -> Factory {
         let dir = std::env::temp_dir().join(format!("priory-gauge-{}", uuid::Uuid::new_v4()));
         let file = dir.join("agents/implementer/agent.md");
@@ -267,6 +295,12 @@ mod tests {
         )
         .unwrap();
         std::fs::write(dir.join("factory.toml"), "name = \"demo\"\n").unwrap();
+        std::fs::create_dir_all(dir.join("workflows")).unwrap();
+        std::fs::write(
+            dir.join("workflows/build.toml"),
+            "start = \"implement\"\n\n[[steps]]\nid = \"implement\"\ndecides = \"model\"\nagent = \"implementer\"\nprompt = \"Do it.\"\neffect = \"reversible\"\nnext = { passed = \"polish\", failed = \"stop\" }\n\n[[steps]]\nid = \"polish\"\ndecides = \"model\"\nagent = \"implementer\"\nprompt = \"Polish it.\"\neffect = \"reversible\"\nnext = { passed = \"done\", failed = \"stop\" }\n",
+        )
+        .unwrap();
         let factory = priory_factory::factory::load(&dir).0;
         std::fs::remove_dir_all(&dir).unwrap();
         factory
@@ -557,7 +591,8 @@ mod tests {
     /// Types the next prompt the outbox picks, as the daemon would, and returns its text.
     fn type_next(db: &mut Connection) -> String {
         db.execute(
-            "UPDATE runs SET session_started = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-5 seconds')",
+            "UPDATE runs SET session_started = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-5 seconds')
+             WHERE session_started IS NOT NULL",
             [],
         )
         .unwrap();
@@ -592,5 +627,34 @@ mod tests {
         hook(&mut db, &trace, "Stop", None);
 
         assert!(type_next(&mut db).starts_with("/compact "));
+    }
+
+    #[test]
+    fn a_gate_that_lets_a_result_through_to_the_next_step_compacts_before_its_prompt() {
+        let factory = factory();
+        let trace = full(&factory);
+        let mut db = running();
+        db.execute_batch(
+            "UPDATE runs SET idle = 0;
+             INSERT INTO outbox (task, run, text, state) VALUES (1, 1, 'Do it.', 'confirmed');
+             INSERT INTO gates (run, task, step, outcome, arguments, result, scorers)
+             VALUES (1, 1, 'implement', 'passed', '{}', '{}', '[]');",
+        )
+        .unwrap();
+        hook(&mut db, &trace, "Stop", None);
+        let tx = db.transaction().unwrap();
+        let passed = json!({ "outcome": "passed", "summary": "Done." });
+
+        let released = crate::tools::release(&tx, 1, &passed, true, &trace, &|_, _| None);
+
+        assert_eq!(released.unwrap(), Ok(None));
+        tx.execute("UPDATE gates SET state = 'passed'", []).unwrap();
+        tx.commit().unwrap();
+        let step: String = db
+            .query_row("SELECT step FROM tasks WHERE id = 1", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(step, "polish");
+        let typed = type_next(&mut db);
+        assert!(typed.starts_with("/compact "), "{typed}");
     }
 }

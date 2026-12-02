@@ -2477,15 +2477,17 @@ CREATE TABLE IF NOT EXISTS run_watches (
 PRAGMA user_version = 139;
 ";
 
-// The context gauge: per session, the step its runs last heard and when a compaction of it last
-// ended; per `/compact` the daemon queued, the tokens before it, whether a turn started while it
+// The context gauge: per session, the step its runs last heard, when a compaction of it last
+// ended, and the reading of a `Stop` whose result a gate holds; per `/compact` the daemon queued, the tokens before it, whether a turn started while it
 // was typed, and whether its record is written. Tables of their own, for the reason `cloud_heads`
 // gives.
 const SCHEMA_140: &str = "
 CREATE TABLE IF NOT EXISTS gauge_sessions (
   session   TEXT PRIMARY KEY,
   warned    INTEGER NOT NULL DEFAULT 0,
-  compacted TEXT
+  compacted TEXT,
+  context   INTEGER,
+  model     TEXT
 );
 CREATE TABLE IF NOT EXISTS gauge_compactions (
   outbox   INTEGER PRIMARY KEY,
@@ -5445,8 +5447,9 @@ pub(crate) fn signal(
                 )?;
             // The run settles its ask or wait once its compact is typed, so it never sleeps past it.
             // A result carried into the next step on this process compacts there. A run whose gate
-            // grades waits, idle, for the verdict, which settles it.
+            // grades waits, idle, for the verdict, which settles it and compacts from its reading.
             } else if crate::gates::grading(&tx, run)?.is_some() {
+                crate::gauge::keep(&tx, &signal.session, &context)?;
                 kill = crate::tools::held_stop(&tx, &signal.session, trace)?;
             } else if !crate::tools::overflow(&tx, &signal.session, &context, trace)? {
                 kill = crate::tools::stop(&tx, &signal.session, trace)?;

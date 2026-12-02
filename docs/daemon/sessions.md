@@ -70,7 +70,8 @@ a review. The daemon reads the window from the model of the same reading, so a s
 started knows it too. A session's first prompt after a resume is never the `/compact`. The
 daemon's `/compact` goes ahead of the prompts already queued, such as a `priory say` that came
 during the turn. They follow the compaction, after its continuation line. A result that carries
-the task into the next step on the same process compacts there before that step's prompt. Its
+the task into the next step on the same process compacts there before that step's prompt, and so
+does one a gate held at the `Stop`, once the gate lets it through. Its
 focus names what the task must keep:
 
 ```
