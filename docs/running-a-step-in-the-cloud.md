@@ -141,6 +141,12 @@ diocese's gateway. It needs the gateway on port 443 and a key it shares with the
 
 - `priory runs` shows the cloud session's id in the `session` column. Its page is
   `https://claude.ai/code/<id>`.
-- When the session pushes, the task moves to `approve-pr`, and its result holds the commit.
+- When the session pushes a commit with the trailer `Priory-Result: pushed`, the task moves to
+  `approve-pr`, and its result holds the commit. The prompt asks the session to commit with
+  `git commit --trailer 'Priory-Result: pushed'`.
+- A push without that trailer is work in progress. `priory task <id> --json` shows its commit as
+  the run's `cloud_head`, and the step keeps running.
+- A session that never pushes the trailer ends `failed` at the step's `timeout`. The summary names
+  its last commit, which stays on the task's branch.
 - A step that ends `failed` says why in its summary, with the session's link.
 - Its tokens show as unknown in `priory costs`. Your Claude plan's usage page shows what it used.

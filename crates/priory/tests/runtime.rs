@@ -1661,6 +1661,198 @@ fn a_workflow_with_a_claude_step_then_a_codex_step_runs_to_done() {
     assert!(replies.iter().all(|r| !reply(r).1), "{replies:?}");
 }
 
+/// Runs at each launch of the fake `claude`, in its run's folder. On the task's branch it logs
+/// where it runs and commits the change once. Detached, it logs where it runs, adds a cast it wrote
+/// there as evidence, then commits and moves the task's branch there.
+const DETACHED_PROBE: &str = r#"
+if git symbolic-ref -q HEAD > /dev/null; then
+  pwd >> "$FAKE_DIR/builder.log"
+  [ -e change.txt ] || { echo change > change.txt && git add change.txt && git -c user.name=t -c user.email=t@t commit -qm change; }
+else
+  { pwd; git rev-parse HEAD; git symbolic-ref -q HEAD || echo detached
+    printf '{"version": 2, "width": 80, "height": 24}\n[0.5, "o", "cargo test: ok"]\n' > checks.cast
+    PRIORY_BIN evidence add checks.cast --caption "The checks"
+    git -c user.name=t -c user.email=t@t commit -q --allow-empty -m review
+    git branch -f priory/1 HEAD; git rev-parse HEAD; } >> "$FAKE_DIR/review.log" 2>&1
+fi
+"#;
+
+impl Setup {
+    fn detached_probe(&self) {
+        let probe = DETACHED_PROBE.replace("PRIORY_BIN", env!("CARGO_BIN_EXE_priory"));
+        fs::write(self.dir.join("fake/probe"), probe).unwrap();
+    }
+
+    /// The lines the probe logged in `file` under the fake's folder.
+    fn probed(&self, file: &str) -> Vec<String> {
+        fs::read_to_string(self.dir.join("fake").join(file))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
+/// One agent writes the change, reviews it in a detached checkout, then describes it.
+const ONE_AGENT_DETACHED: &str = r#"
+start = "implement"
+
+[[steps]]
+id = "implement"
+decides = "model"
+agent = "implementer"
+prompt = "Implement the issue."
+effect = "reversible"
+next = { passed = "review", failed = "stop" }
+
+[[steps]]
+id = "review"
+decides = "model"
+agent = "implementer"
+prompt = "Review the change."
+effect = "read"
+checkout = "detached"
+next = { approved = "describe", changes = "implement" }
+
+[[steps]]
+id = "describe"
+decides = "model"
+agent = "implementer"
+prompt = "Describe the change."
+effect = "reversible"
+next = { described = "done" }
+"#;
+
+#[test]
+fn one_agent_never_carries_its_run_into_or_out_of_a_detached_step() {
+    let mut setup = Setup::with_workflow("detached-same-agent", ONE_AGENT_DETACHED);
+    setup.detached_probe();
+    setup.calls(&[result("passed"), result("approved"), result("described")]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
+    let runs = setup.rows("runs");
+    let steps: Vec<_> = runs.iter().map(|run| run[2].as_str()).collect();
+    assert_eq!(steps, ["implement", "review", "describe"], "{runs:?}");
+    assert_ne!(
+        runs[1][4], runs[0][4],
+        "the review got a session of its own"
+    );
+    assert_eq!(
+        runs[2][4], runs[0][4],
+        "describe resumed the builder's session"
+    );
+    let worktree = setup.dir.join("home/worktrees/owner/repo/1");
+    let worktree = worktree.to_str().unwrap();
+    assert_eq!(setup.probed("builder.log"), [worktree, worktree]);
+    assert!(setup.probed("review.log")[0].contains("/home/checkouts/"));
+}
+
+#[test]
+fn a_detached_run_woken_by_an_answer_in_a_new_conversation_gets_the_steps_prompt_again() {
+    let workflow = TWO_AGENTS.replace(
+        "prompt = \"Review the change.\"\n",
+        "prompt = \"Review the change.\"\ncheckout = \"detached\"\n",
+    );
+    let mut setup = Setup::with_workflow("detached-answer", &workflow);
+    setup.calls(&[result("passed"), ask(), result("approved")]);
+    setup.publish(&requested(42));
+    setup.start();
+    // An answer to a live run reaches its own conversation, so only a sleeping one starts anew.
+    setup.until("runs", |rows| {
+        rows.get(1).is_some_and(|row| row[7] == "asleep")
+    });
+
+    let answered = setup.priory(&["answer", "1", "sqlite", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
+    let typed = setup.typed();
+    let woken: Vec<_> = typed
+        .iter()
+        .filter(|prompt| prompt.contains("Answer to ask 1"))
+        .collect();
+    assert_eq!(woken.len(), 1, "{typed:?}");
+    assert!(woken[0].starts_with("Review the change.\n"), "{}", woken[0]);
+    assert_eq!(
+        woken[0].matches("Review the change.").count(),
+        1,
+        "{}",
+        woken[0]
+    );
+    assert!(woken[0].contains("own checkout of commit"), "{}", woken[0]);
+}
+
+#[test]
+fn a_detached_review_checks_the_candidate_in_its_own_checkout_that_reaches_nothing() {
+    let workflow = TWO_AGENTS.replace(
+        "prompt = \"Review the change.\"\n",
+        "prompt = \"Review the change.\"\ncheckout = \"detached\"\n",
+    );
+    let mut setup = Setup::with_workflow("detached-review", &workflow);
+    setup.detached_probe();
+    let left = setup.dir.join("home/checkouts/an-empty-orphan");
+    fs::create_dir_all(&left).unwrap();
+    setup.calls(&[
+        result("passed"),
+        json!([bash("git push origin HEAD:priory/1"), result("approved")]),
+    ]);
+    let source = labeled(42);
+    let mut request = requested(42);
+    request.data["source"] = json!(source.id.to_string());
+    setup.publish(&source);
+    setup.publish(&request);
+
+    setup.start();
+
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
+    let seen = fs::read_to_string(setup.dir.join("fake/review.log")).unwrap();
+    let seen: Vec<_> = seen.lines().collect();
+    let clone = setup.dir.join("home/repos/owner/repo");
+    let output = git(&clone)
+        .args(["rev-parse", "priory/1"])
+        .output()
+        .unwrap();
+    let branch = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(seen.len(), 5, "{seen:?}");
+    assert!(seen[0].contains("/home/checkouts/"), "{seen:?}");
+    assert_eq!([seen[1], seen[2]], [branch.trim(), "detached"]);
+    assert!(
+        seen[3].starts_with("evidence 1 added to task 1"),
+        "{seen:?}"
+    );
+    assert_ne!(seen[4], seen[1], "the review commit");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Path::new(seen[0]).exists() || left.exists() {
+        assert!(Instant::now() < deadline, "a checkout outlived its run");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let typed = setup.typed();
+    assert!(typed[0].starts_with("Implement the issue."), "{typed:?}");
+    let review = &typed[1];
+    assert!(review.starts_with("Review the change.\n"), "{review}");
+    assert!(
+        review.contains("github.issues.labeled owner/repo#42"),
+        "{review}"
+    );
+    assert!(
+        review.contains("+++ b/change.txt\n@@ -0,0 +1 @@\n+change"),
+        "{review}"
+    );
+    assert!(!review.contains("Implement the issue."), "{review}");
+    let replies = setup.replied(3);
+    let reason = guard_denied(&replies[1]).unwrap_or_else(|| panic!("{}", replies[1]));
+    assert!(reason.contains("detached checkout"), "{reason}");
+}
+
 #[test]
 fn a_run_in_a_tmux_server_started_elsewhere_still_finds_the_daemons_socket() {
     let mut setup = Setup::new("pane-runtime-dir");
@@ -14153,8 +14345,8 @@ fn a_fixed_key_firing_wakes_an_asleep_task_and_its_ask_stays_open() {
 }
 
 #[test]
-fn a_woken_run_can_wait_on_something_else_and_so_withdraws_the_ask_it_took_over() {
-    let mut setup = support_day("tick-wait-instead");
+fn a_woken_run_that_waits_keeps_the_ask_it_took_over_and_the_answer_wakes_the_task() {
+    let mut setup = support_day("tick-wait-keeps");
     setup.calls(&[ask(), wait(json!({ "type": "time", "until": "1 hour" }))]);
     setup.publish(&tick("2026-11-19T08:00:00Z"));
     setup.start();
@@ -14166,13 +14358,138 @@ fn a_woken_run_can_wait_on_something_else_and_so_withdraws_the_ask_it_took_over(
 
     setup.until("waits", |rows| rows.len() == 1);
     setup.until("tasks", |rows| rows[0][4] == "asleep");
-    assert!(setup.rows("asks").is_empty());
+    assert_eq!(setup.rows("asks").len(), 1);
     let answer = setup.priory(&["answer", "1", "sqlite", "--revision", "1"]);
-    assert_eq!(
-        String::from_utf8_lossy(&answer.stderr),
-        "priory answer: ask 1 was withdrawn when a later run of task 1 called another tool\n"
+    assert!(answer.status.success(), "{answer:?}");
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
+    assert!(
+        setup
+            .typed()
+            .last()
+            .is_some_and(|typed| typed.starts_with("Answer to ask 1 (revision 1): sqlite")),
+        "{:?}",
+        setup.typed()
     );
-    assert_eq!(withdrawn_reasons(&setup, "asks"), ["moved-on"]);
+    assert_eq!(withdrawn_reasons(&setup, "waits"), ["answered-elsewhere"]);
+}
+
+#[test]
+fn an_answer_before_the_waiting_run_stops_withdraws_its_wait_and_is_its_next_prompt() {
+    let mut setup = support_day("tick-wait-answer-early");
+    setup.calls(&[ask(), wait(json!({ "type": "time", "until": "1 hour" }))]);
+    setup.publish(&tick("2026-11-19T08:00:00Z"));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "asleep")
+    });
+    setup.hold("hold-stop");
+
+    setup.publish(&tick("2026-11-19T09:00:00Z"));
+    setup.until("waits", |rows| rows.len() == 1);
+    let answer = setup.priory(&["answer", "1", "sqlite", "--revision", "1"]);
+    assert!(answer.status.success(), "{answer:?}");
+    setup.release("hold-stop");
+
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
+    assert!(
+        setup
+            .typed()
+            .last()
+            .is_some_and(|typed| typed.starts_with("Answer to ask 1 (revision 1): sqlite")),
+        "{:?}",
+        setup.typed()
+    );
+    assert_eq!(withdrawn_reasons(&setup, "waits"), ["answered-elsewhere"]);
+}
+
+#[test]
+fn a_wait_that_holds_at_once_withdraws_the_ask_its_run_took_over() {
+    let mut setup = support_day("tick-wait-holds");
+    let past = json!({ "type": "time", "until": "2020-01-01T00:00:00Z" });
+    setup.calls(&[ask(), wait(past)]);
+    setup.publish(&tick("2026-11-19T08:00:00Z"));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "asleep")
+    });
+
+    setup.publish(&tick("2026-11-19T09:00:00Z"));
+
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
+    assert!(
+        setup
+            .typed()
+            .last()
+            .is_some_and(|typed| typed.starts_with("wait 1 fired")),
+        "{:?}",
+        setup.typed()
+    );
+    assert_eq!(withdrawn_reasons(&setup, "asks"), ["sibling-fired"]);
+}
+
+#[test]
+fn a_woken_run_that_reports_progress_keeps_the_ask_it_took_over() {
+    let mut setup = support_day("tick-progress-keeps");
+    let progress =
+        json!({ "name": "progress", "arguments": { "nextAction": "Wait for the answer" } });
+    setup.calls(&[ask(), progress]);
+    setup.publish(&tick("2026-11-19T08:00:00Z"));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "asleep")
+    });
+
+    setup.publish(&tick("2026-11-19T09:00:00Z"));
+
+    setup.calls_left(0);
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    setup.until("tasks", |rows| rows[0][4] == "asleep");
+    assert_eq!(setup.rows("asks").len(), 1);
+    assert_eq!(withdrawn_reasons(&setup, "asks"), [serde_json::Value::Null]);
+}
+
+#[test]
+fn a_woken_run_that_results_is_refused_and_keeps_the_ask_of_an_earlier_run() {
+    let mut setup = support_day("tick-result-keeps");
+    setup.calls(&[ask(), result("passed")]);
+    setup.publish(&tick("2026-11-19T08:00:00Z"));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "asleep")
+    });
+
+    setup.publish(&tick("2026-11-19T09:00:00Z"));
+
+    setup.calls_left(0);
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    setup.until("tasks", |rows| rows[0][4] == "asleep");
+    let replies = setup.replies();
+    let (text, failed) = reply(replies.last().unwrap());
+    assert!(
+        failed && text.ends_with("already waits on ask 1"),
+        "{replies:?}"
+    );
+    assert_eq!(withdrawn_reasons(&setup, "asks"), [serde_json::Value::Null]);
+}
+
+#[test]
+fn a_woken_run_that_asks_again_withdraws_the_ask_it_took_over() {
+    let mut setup = support_day("tick-ask-again");
+    setup.calls(&[ask(), ask()]);
+    setup.publish(&tick("2026-11-19T08:00:00Z"));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "asleep")
+    });
+
+    setup.publish(&tick("2026-11-19T09:00:00Z"));
+
+    setup.calls_left(0);
+    setup.until("tasks", |rows| rows[0][4] == "asleep");
+    assert_eq!(
+        withdrawn_reasons(&setup, "asks"),
+        [json!("moved-on"), serde_json::Value::Null]
+    );
 }
 
 #[test]
@@ -20955,6 +21272,268 @@ fn attach_refuses_an_ended_run_a_task_with_no_live_run_and_an_unknown_id() {
     }
 }
 
+/// Task 1 asleep on its agent's ask, and its run's session.
+fn asleep_on_its_ask(name: &str) -> (Setup, String) {
+    asleep_on_its_ask_in(Setup::with_workflow(name, STEPS))
+}
+
+#[test]
+fn attach_wakes_an_asleep_task_in_its_session_and_its_ask_stays_answerable() {
+    let (setup, session) = asleep_on_its_ask("attach-wake");
+
+    let printed = setup.priory(&["attach", "1", "--print"]);
+
+    assert!(printed.status.success(), "{printed:?}");
+    assert_eq!(
+        String::from_utf8(printed.stdout).unwrap(),
+        format!("tmux -S {} attach-session -t '=priory-1'\n", socket(&setup))
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&printed.stderr),
+        "priory attach: waking task 1\n"
+    );
+    assert_eq!(setup.rows("runs")[1][4], session);
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    assert!(
+        setup.typed()[1].starts_with(
+            "A person attached to your session to talk with you. Wait for what they type.\n"
+        ),
+        "{:?}",
+        setup.typed()
+    );
+    let answered = setup.priory(&["answer", "1", "sqlite", "--revision", "1"]);
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
+    assert_eq!(
+        setup.rows("runs").len(),
+        2,
+        "the answer reached the woken run"
+    );
+}
+
+#[test]
+fn attach_read_only_wakes_no_asleep_task_and_names_the_command_that_does() {
+    let (setup, _) = asleep_on_its_ask("attach-wake-read-only");
+
+    let refused = setup.priory(&["attach", "1", "--read-only", "--print"]);
+
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&refused.stderr),
+        "priory attach: task 1 is asleep, with no live run; run priory attach 1 to wake it\n"
+    );
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(setup.rows("runs").len(), 1);
+}
+
+#[test]
+fn attach_refuses_a_retired_asleep_task() {
+    let (setup, _) = asleep_on_its_ask("attach-wake-retired");
+    rusqlite::Connection::open(setup.dir.join("priory.db"))
+        .unwrap()
+        .execute("UPDATE tasks SET retired = 'now' WHERE id = 1", [])
+        .unwrap();
+
+    let refused = setup.priory(&["attach", "1", "--print"]);
+
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&refused.stderr),
+        "priory attach: task 1 is asleep, with no live run\n"
+    );
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(setup.rows("runs").len(), 1);
+}
+
+/// Task 1 asleep on its agent's ask, in the setup `setup`, and its run's session.
+fn asleep_on_its_ask_in(mut setup: Setup) -> (Setup, String) {
+    setup.calls(&[ask()]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "asleep")
+    });
+    let session = setup.rows("runs")[0][4].clone();
+    (setup, session)
+}
+
+/// Wakes task 1 with `priory attach`.
+fn woken(setup: &Setup) {
+    assert!(setup.priory(&["attach", "1", "--print"]).status.success());
+}
+
+/// Waits until the run `priory attach` woke ended its turn on the ask, or ended.
+fn woken_turn_ended(setup: &Setup) -> rusqlite::Connection {
+    use rusqlite::OptionalExtension;
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !db
+        .query_row(
+            "SELECT ended IS NOT NULL OR (idle = 1 AND EXISTS (SELECT 1 FROM asks WHERE run = 2))
+             FROM runs WHERE id = 2",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+        .optional()
+        .unwrap()
+        .unwrap_or(false)
+    {
+        assert!(Instant::now() < deadline, "the woken turn never ended");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    db
+}
+
+/// A client that can type, attached to task 1's session.
+fn watcher(setup: &Setup) -> std::process::Child {
+    setup
+        .command("tmux")
+        .args(["-C", "attach-session", "-t", "=priory-1"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+/// The open asks of task 1.
+fn open_asks_of_task_1(db: &rusqlite::Connection) -> i64 {
+    db.query_row(
+        "SELECT count(*) FROM asks WHERE task = 1 AND answer IS NULL AND withdrawn IS NULL",
+        [],
+        |row| row.get(0),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_run_attach_woke_stays_live_a_minute_after_its_last_watcher_leaves_then_sleeps_on_its_ask() {
+    let (setup, _) = asleep_on_its_ask("attach-wake-watched");
+    woken(&setup);
+    let mut client = watcher(&setup);
+    let db = woken_turn_ended(&setup);
+    db.execute(
+        "UPDATE runs SET signaled = '2000-01-01T00:00:00Z' WHERE id = 2",
+        [],
+    )
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(2000));
+    assert_eq!(setup.rows("runs")[1][7], "-", "watched, the run stays live");
+
+    client.kill().unwrap();
+    client.wait().unwrap();
+    std::thread::sleep(Duration::from_millis(3000));
+    assert_eq!(
+        setup.rows("runs")[1][7],
+        "-",
+        "a watcher that left a moment ago may come back"
+    );
+    let aged = db
+        .execute(
+            "UPDATE run_watches SET watched = '2000-01-01T00:00:00Z' WHERE run = 2",
+            [],
+        )
+        .unwrap();
+    assert_eq!(aged, 1, "the daemon recorded the watcher");
+
+    setup.until("runs", |rows| rows[1][7] == "asleep");
+    assert_eq!(setup.rows("tasks")[0][4], "asleep");
+    assert_eq!(open_asks_of_task_1(&db), 1);
+}
+
+#[test]
+fn a_run_attach_woke_records_a_watcher_in_its_first_minute_and_stays_live_after_it_leaves() {
+    let (setup, _) = asleep_on_its_ask("attach-wake-watched-early");
+    woken(&setup);
+    let mut client = watcher(&setup);
+    let db = woken_turn_ended(&setup);
+    std::thread::sleep(Duration::from_millis(2000));
+
+    client.kill().unwrap();
+    client.wait().unwrap();
+    db.execute(
+        "UPDATE runs SET signaled = '2000-01-01T00:00:00Z' WHERE id = 2",
+        [],
+    )
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(3000));
+
+    let watches: i64 = db
+        .query_row(
+            "SELECT count(*) FROM run_watches WHERE run = 2",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(watches, 1, "the daemon recorded the early watcher");
+    assert_eq!(
+        setup.rows("runs")[1][7],
+        "-",
+        "a watcher that left a moment ago may come back"
+    );
+}
+
+#[test]
+fn a_run_attach_woke_whose_agent_dies_sleeps_on_its_ask() {
+    let (setup, _) = asleep_on_its_ask("attach-wake-crash");
+    woken(&setup);
+    let db = woken_turn_ended(&setup);
+
+    assert!(
+        setup
+            .tmux(&["kill-session", "-t", "=priory-1"])
+            .status
+            .success()
+    );
+
+    setup.until("runs", |rows| rows[1][7] != "-");
+    assert_eq!(setup.rows("runs")[1][7], "asleep");
+    assert_eq!(setup.rows("tasks")[0][4], "asleep");
+    assert_eq!(open_asks_of_task_1(&db), 1);
+}
+
+#[test]
+fn a_hold_now_stops_a_run_attach_woke_while_a_person_watches_it() {
+    let (setup, _) = asleep_on_its_ask("attach-wake-hold");
+    woken(&setup);
+    let mut client = watcher(&setup);
+    woken_turn_ended(&setup);
+
+    let held = setup.priory(&["hold", "1", "--reason", "later", "--now"]);
+
+    assert!(held.status.success(), "{held:?}");
+    setup.until("runs", |rows| rows[1][7] != "-");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while setup
+        .tmux(&["has-session", "-t", "=priory-1"])
+        .status
+        .success()
+    {
+        assert!(Instant::now() < deadline, "the held run's session lives on");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    client.kill().unwrap();
+    client.wait().unwrap();
+}
+
+#[test]
+fn a_shared_session_run_attach_woke_stays_live_at_its_turn_end() {
+    let setup = Setup::with_workflow("attach-wake-shared", STEPS);
+    fs::write(setup.dir.join("factory/agents/implementer/agent.md"), LEAD).unwrap();
+    let (setup, _) = asleep_on_its_ask_in(setup);
+
+    woken(&setup);
+    woken_turn_ended(&setup);
+    std::thread::sleep(Duration::from_millis(2000));
+
+    assert!(
+        setup.typed()[1].starts_with("This is task 1 "),
+        "{:?}",
+        setup.typed()
+    );
+    assert_eq!(setup.rows("runs")[1][7], "-", "the woken run stays live");
+}
+
 #[test]
 fn attach_refuses_a_same_named_session_on_another_tmux_server_that_runs_no_priory_agent() {
     let mut setup = Setup::new("attach-other-server");
@@ -21433,6 +22012,94 @@ fn a_pick_at_a_stale_revision_is_refused_and_changes_nothing() {
         serde_json::Value::Null
     );
     assert_eq!(setup.rows("tasks")[0][4], "asleep");
+}
+
+/// A report whose one section holds a pick on each of `rows`.
+fn triage(rows: &[&str]) -> serde_json::Value {
+    let rows: Vec<_> = rows
+        .iter()
+        .map(|row| json!({
+            "id": row, "key": row, "text": "Release build pauses",
+            "meta": null, "state": null, "owner": null, "time": null,
+            "pick": { "id": format!("pick-{row}"), "options": ["In", "Out"], "recommended": "In",
+                      "chosen": null, "applied": null },
+            "comments": []
+        }))
+        .collect();
+    json!({
+        "date": "2026-11-26", "since": "2026-11-25T18:00:00+01:00", "greeting": "Bonjour, Max",
+        "sections": [{ "id": "sentry", "title": "Sentry", "count": rows.len(), "rows": rows }]
+    })
+}
+
+#[test]
+fn three_picks_at_one_read_revision_are_all_recorded_and_wake_the_agent_once() {
+    let setup = asleep_on_a_report("report-burst", &triage(&["a", "b", "c"]));
+
+    for (row, option) in [("a", "In"), ("b", "Out"), ("c", "In")] {
+        let pick = format!("pick-{row}");
+        let picked = setup.priory(&["report", "pick", &pick, option, "--expected", "1"]);
+        assert!(picked.status.success(), "{picked:?}");
+    }
+
+    let shown = shown(&setup);
+    assert_eq!(shown["revision"], 4);
+    let chosen: Vec<_> = shown["sections"][0]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["pick"]["chosen"].clone())
+        .collect();
+    assert_eq!(chosen, ["In", "Out", "In"]);
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
+    let typed = setup.typed();
+    assert_eq!(typed.len(), 3, "{typed:?}");
+    let picked = typed[2]
+        .lines()
+        .filter(|line| line.starts_with("The person picked"))
+        .count();
+    assert_eq!(picked, 3, "{typed:?}");
+}
+
+#[test]
+fn a_pick_after_the_agent_wrote_its_report_again_is_refused() {
+    let report = triage(&["a"]);
+    let mut setup = Setup::with_workflow("report-rewritten", STEPS);
+    let write = json!({ "name": "report", "arguments": report });
+    setup.calls(&[
+        json!([write, write]),
+        wait(json!({ "type": "time", "until": "2 hours" })),
+    ]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "asleep")
+    });
+
+    let stale = setup.priory(&["report", "pick", "pick-a", "In", "--expected", "1"]);
+
+    assert_eq!(
+        String::from_utf8_lossy(&stale.stderr),
+        "priory report pick: task 1's report is at revision 2, not 1\n"
+    );
+}
+
+#[test]
+fn a_pick_on_a_pick_chosen_since_the_read_is_refused() {
+    let setup = asleep_on_a_report("report-picked-first", &triage(&["a"]));
+    let first = setup.priory(&["report", "pick", "pick-a", "In", "--expected", "1"]);
+    assert!(first.status.success(), "{first:?}");
+
+    let second = setup.priory(&["report", "pick", "pick-a", "Out", "--expected", "1"]);
+
+    assert_eq!(
+        String::from_utf8_lossy(&second.stderr),
+        "priory report pick: task 1's report is at revision 2, not 1\n"
+    );
+    assert_eq!(
+        shown(&setup)["sections"][0]["rows"][0]["pick"]["chosen"],
+        "In"
+    );
 }
 
 #[test]
@@ -39186,7 +39853,7 @@ fn a_cloud_step_starts_one_cloud_session_and_its_pushed_branch_reaches_open_pr()
     let mut setup = cloud("cloud-pushed", CLOUD);
     fs::write(
         setup.dir.join("fake/cloud-push"),
-        "Add the widget\n\nIt draws a box.\n",
+        "Add the widget\n\nIt draws a box.\nPriory-Result: is the trailer this commit ends with.\n",
     )
     .unwrap();
     // A cloud run takes no room here, so a machine with no free memory still starts it.
@@ -39207,6 +39874,10 @@ fn a_cloud_step_starts_one_cloud_session_and_its_pushed_branch_reaches_open_pr()
         prompt.contains("`git push origin HEAD:claude/priory-1-"),
         "{prompt}"
     );
+    assert!(
+        prompt.contains("`git commit --trailer 'Priory-Result: pushed'`"),
+        "{prompt}"
+    );
     assert!(!prompt.contains("result tool"), "{prompt}");
     assert!(setup.typed().is_empty(), "no local claude ran");
     let runs = setup.rows("runs");
@@ -39217,6 +39888,11 @@ fn a_cloud_step_starts_one_cloud_session_and_its_pushed_branch_reaches_open_pr()
     let result = &task["results"][0];
     assert_eq!(result["outcome"], "pushed", "{task}");
     assert_eq!(result["summary"], "Add the widget", "{task}");
+    assert_eq!(
+        result["evidence"],
+        "It draws a box.\nPriory-Result: is the trailer this commit ends with.\n\nPriory-Result: pushed",
+        "{task}"
+    );
     let worktree = setup.dir.join("home/worktrees/owner/repo/1");
     let head = git(&worktree).args(["rev-parse", "HEAD"]).output().unwrap();
     let head = String::from_utf8(head.stdout).unwrap().trim().to_owned();
@@ -39282,6 +39958,104 @@ fn a_cloud_step_that_pushes_nothing_by_its_timeout_ends_failed_with_the_session_
         "{summary}"
     );
     assert_eq!(setup.cloud_prompts().len(), 1);
+}
+
+#[test]
+fn a_cloud_push_without_the_done_trailer_keeps_the_step_until_a_push_with_it() {
+    let mut setup = cloud("cloud-wip", CLOUD);
+    setup.cloud_pushes("Start the widget\n\nWork in progress.\n");
+    fs::write(setup.dir.join("fake/cloud-wip"), "").unwrap();
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    let branch = pushed_branch(&setup.cloud_prompts()[0]);
+    let wip = setup.pushed(&branch);
+
+    // A push is seen by the minute's poll and taken 15 seconds later, as work in progress.
+    for _ in 0..180 {
+        if task_json(&setup, "1")["runs"][0]["cloud_head"] == wip.as_str() {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    let task = task_json(&setup, "1");
+    assert_eq!(task["runs"][0]["cloud_head"], wip.as_str(), "{task}");
+    assert!(
+        task["results"].as_array().is_none_or(Vec::is_empty),
+        "{task}"
+    );
+    assert_eq!(setup.rows("runs")[0][7], "-");
+
+    let done = setup.cloud_commit(0, "Add the widget", Some("Priory-Result: pushed"));
+
+    setup.within(180, "asks", |rows| rows.len() == 1);
+    let task = task_json(&setup, "1");
+    let result = &task["results"][0];
+    assert_eq!(result["outcome"], "pushed", "{task}");
+    assert_eq!(result["summary"], "Add the widget", "{task}");
+    assert_eq!(result["commit_sha"], done.as_str(), "{task}");
+}
+
+#[test]
+fn a_cloud_run_started_before_the_done_trailer_ends_on_its_first_push_after_an_upgrade() {
+    let mut setup = cloud("cloud-upgrade", CLOUD);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    setup.crash();
+    // The state as the version before the done trailer left it.
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute_batch(
+        "DROP TABLE cloud_wips; DROP TABLE IF EXISTS cloud_firsts; PRAGMA user_version = 137;",
+    )
+    .unwrap();
+    drop(db);
+    setup.start();
+
+    let pushed = setup.cloud_commit(0, "Add the widget", None);
+
+    setup.within(180, "runs", |rows| {
+        rows.first().is_some_and(|row| row[7] != "-")
+    });
+    let task = task_json(&setup, "1");
+    let result = &task["results"][0];
+    assert_eq!(result["outcome"], "pushed", "{task}");
+    assert_eq!(result["commit_sha"], pushed.as_str(), "{task}");
+}
+
+#[test]
+fn a_cloud_push_without_the_done_trailer_alone_fails_at_the_timeout_naming_its_commit() {
+    let mut setup = cloud(
+        "cloud-wip-deadline",
+        &CLOUD.replace(
+            "effect = \"reversible\"",
+            "effect = \"reversible\"\ntimeout = \"2s\"",
+        ),
+    );
+    setup.cloud_pushes("Start the widget\n");
+    fs::write(setup.dir.join("fake/cloud-wip"), "").unwrap();
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.within(180, "runs", |rows| {
+        rows.first().is_some_and(|row| row[7] != "-")
+    });
+    let wip = setup.pushed(&pushed_branch(&setup.cloud_prompts()[0]));
+    let task = task_json(&setup, "1");
+    let result = &task["results"][0];
+    assert_eq!(result["outcome"], "failed", "{task}");
+    let summary = result["summary"].as_str().unwrap();
+    assert!(
+        summary.starts_with(&format!(
+            "cloud session session_01Fake1 pushed {wip} (\"Start the widget\") to claude/priory-1-"
+        )),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("and no commit with `Priory-Result: pushed` within 2s."),
+        "{summary}"
+    );
 }
 
 #[test]
@@ -39394,35 +40168,69 @@ impl Setup {
 
     /// Commits to the branch the `nth` prompt named, as its session does, from `priory/1`.
     fn cloud_push(&self, nth: usize) {
+        self.cloud_commit(nth, "Add the widget", Some("Priory-Result: pushed"));
+    }
+
+    /// Commits `message`, with `trailer`, on top of the branch the `nth` prompt named, or of
+    /// `priory/1` while it has none, and pushes it there as the session does. Returns its SHA.
+    fn cloud_commit(&self, nth: usize, message: &str, trailer: Option<&str>) -> String {
         let prompt = &self.cloud_prompts()[nth];
         let branch = pushed_branch(prompt);
-        let work = self.dir.join(format!("session-{nth}"));
         let bare = self.dir.join("origin/owner/repo.git");
+        let mut work = self.dir.join(format!("session-{nth}"));
+        for n in 1.. {
+            if !work.exists() {
+                break;
+            }
+            work = self.dir.join(format!("session-{nth}-{n}"));
+        }
+        let from = match git(&self.dir)
+            .args(["ls-remote", "--exit-code"])
+            .arg(&bare)
+            .arg(format!("refs/heads/{branch}"))
+            .output()
+            .unwrap()
+            .status
+            .success()
+        {
+            true => branch.clone(),
+            false => "priory/1".to_owned(),
+        };
         assert!(
             git(&self.dir)
-                .args(["clone", "-q", "-b", "priory/1"])
+                .args(["clone", "-q", "-b", &from])
                 .arg(&bare)
                 .arg(&work)
                 .status()
                 .unwrap()
                 .success()
         );
-        fs::write(work.join("cloud.txt"), "cloud\n").unwrap();
+        let content = match from == branch {
+            true => format!("{message}\n"),
+            false => "cloud\n".to_owned(),
+        };
+        fs::write(work.join("cloud.txt"), content).unwrap();
+        let mut commit = vec![
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            message,
+        ];
+        if let Some(trailer) = trailer {
+            commit.extend(["--trailer", trailer]);
+        }
         for args in [
             &["add", "cloud.txt"][..],
-            &[
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "commit",
-                "-qm",
-                "Add the widget",
-            ],
+            &commit,
             &["push", "-q", "origin", &format!("HEAD:refs/heads/{branch}")],
         ] {
             assert!(git(&work).args(args).status().unwrap().success());
         }
+        let head = git(&work).args(["rev-parse", "HEAD"]).output().unwrap();
+        String::from_utf8(head.stdout).unwrap().trim().to_owned()
     }
 
     /// Waits until run `1`'s cloud session started.
@@ -40721,6 +41529,8 @@ fn a_push_that_moves_between_two_polls_is_taken_where_it_settles() {
             "--amend",
             "-m",
             "Add the whole widget",
+            "--trailer",
+            "Priory-Result: pushed",
         ][..],
         &[
             "push",
@@ -42902,6 +43712,44 @@ fn a_result_reported_while_a_poll_from_before_the_push_runs_still_takes_the_push
     let head = String::from_utf8(head.stdout).unwrap().trim().to_owned();
     assert_eq!(result["commit_sha"], head.as_str(), "{task}");
     assert!(worktree.join("cloud.txt").exists());
+}
+
+#[test]
+fn a_result_reported_while_a_work_in_progress_push_is_taken_ends_on_the_later_push() {
+    let mut setup = gateway_cloud("gateway-wip-race");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    let token = setup.cloud_tokens().remove(0);
+    let gateway = Gateway::start(&setup);
+    gateway.until_granted(&token);
+    // The poll that takes the first push checks the worktree before it moves it.
+    setup.hold("git-hang-status");
+    setup.cloud_commit(0, "Start the widget", None);
+    // A minute's poll sees it, and the next one, 15 seconds later, takes it.
+    let held = setup.dir.join("fake/git-status-held");
+    let deadline = Instant::now() + Duration::from_secs(180);
+    while !held.exists() {
+        assert!(Instant::now() < deadline, "no poll took the first push");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let last = setup.cloud_commit(0, "Add the widget", None);
+
+    let (_, reported) = gateway.call(
+        &token,
+        "result",
+        json!({ "outcome": "pushed", "summary": "Add the widget" }),
+    );
+    setup.release("git-hang-status");
+
+    assert_eq!(reported["isError"], false, "{reported}");
+    setup.within(180, "runs", |rows| {
+        rows.first().is_some_and(|row| row[7] != "-")
+    });
+    let task = task_json(&setup, "1");
+    let result = &task["results"][0];
+    assert_eq!(result["outcome"], "pushed", "{task}");
+    assert_eq!(result["commit_sha"], last.as_str(), "{task}");
 }
 
 #[test]

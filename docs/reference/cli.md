@@ -264,7 +264,7 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory progress TASK JSON`: sets a task's progress fields, as the `progress` tool does. See
   [tools.md](tools.md#progressgoal-acceptancecriteria-latestchange-nextaction).
 - `priory attach (TASK | --run RUN) [--read-only] [--print]`: attaches your terminal to a task's
-  agent, or prints the command that would. See
+  agent, or prints the command that would. It wakes an asleep task first, unless `--read-only`. See
   [sessions.md](../daemon/sessions.md#attaching-to-a-run).
 - `priory screen [DIR] (TASK | --run RUN) [--history N] [--json]`: prints what a task's agent shows
   now, with secrets hidden.
