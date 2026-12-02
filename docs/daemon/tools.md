@@ -137,7 +137,9 @@ Three tools end a turn: `result`, `ask` and `wait`. A debate turn ends with a fo
 [`position`](../reference/tools.md#positionverdict-argument-concedes), and a run of an agent that
 may consult with a fifth, [`consult`](../reference/tools.md#consultagent-question). A run holds a
 result, or an open ask, an open wait or both. A `result` after an open ask or wait is refused, as
-is a second `ask` or a second `wait`. An ask and a wait side by side wake the task on the first answer or event (see An ask
+is a second `ask` or a second `wait`. A `result`, `compact` or `hand_over` is also refused while an
+earlier run of the task has an open ask, with `run <id> already waits on ask <n>`: the run ends its
+turn, and its `Stop` takes the ask over. An ask and a wait side by side wake the task on the first answer or event (see An ask
 beside a wait in [waits.md](waits.md)).
 [`hand_over`](../reference/tools.md#hand_overtask-summary) ends the turn and the run: it drops the
 task in favour of another (see [Two tasks on the same work](routing.md#two-tasks-on-the-same-work)).

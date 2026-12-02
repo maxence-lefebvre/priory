@@ -564,13 +564,25 @@ fn attach(args: Vec<String>) -> ExitCode {
     let Some(target) = target else {
         return usage();
     };
-    let (run, command) = match state::open()
-        .and_then(|db| state::live_run(&db, &target))
-        .and_then(|run| {
+    let found = state::open().and_then(|db| {
+        let pane = |run: state::Attached| {
             runtime::attach(&run.tmux, &run.session, read_only)
                 .map(|command| (run.id, command))
                 .ok_or_else(|| state::no_pane(&run))
-        }) {
+        };
+        match (state::live_run(&db, &target), target) {
+            (Err(_), state::Attach::Task(task)) if state::wakeable(&db, task)? => {
+                if read_only {
+                    return Err(format!(
+                        "task {task} is asleep, with no live run; run priory attach {task} to wake it"
+                    ));
+                }
+                wake(task, |run| pane(run).ok())
+            }
+            (live, _) => live.and_then(pane),
+        }
+    });
+    let (run, command) = match found {
         Ok(found) => found,
         Err(error) => return exit("attach", Err(error)),
     };
@@ -604,6 +616,48 @@ fn attach(args: Vec<String>) -> ExitCode {
     use std::os::unix::process::CommandExt;
     let error = Command::new(&command[0]).args(&command[1..]).exec();
     exit("attach", Err(format!("{}: {error}", command[0])))
+}
+
+/// How long `priory attach` waits for the run that wakes an asleep task, which may wait for room.
+const WAKING: Duration = Duration::from_secs(120);
+
+/// Asks the daemon to wake the asleep `task`, then waits for its new run to show `found`.
+fn wake<T>(task: i64, found: impl Fn(state::Attached) -> Option<T>) -> Result<T, String> {
+    let line = serde_json::to_string(&tools::Act {
+        act: "wake".to_owned(),
+        task,
+        step: None,
+        hold: None,
+        text: None,
+        pull_request: None,
+        expected: None,
+        now: false,
+    })
+    .expect("an action serializes");
+    runtime::call(&runtime::home(), &line, runtime::REPLY).and_then(|reply| {
+        serde_json::from_str::<Result<String, String>>(&reply)
+            .map_err(|_| format!("unreadable reply {reply:?}"))?
+    })?;
+    eprintln!("priory attach: waking task {task}");
+    let db = state::open()?;
+    let deadline = Instant::now() + WAKING;
+    loop {
+        let live = state::live_run(&db, &state::Attach::Task(task));
+        let live = match live {
+            Ok(run) => match found(run) {
+                Some(found) => return Ok(found),
+                None => Ok(()),
+            },
+            Err(why) => Err(why),
+        };
+        if Instant::now() > deadline {
+            let why = live
+                .err()
+                .unwrap_or_else(|| format!("task {task} shows no pane yet"));
+            return Err(format!("no run started in {} s: {why}", WAKING.as_secs()));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }
 
 /// Prints the screen of a task's live run, or of one run, after up to `--history` rows of its

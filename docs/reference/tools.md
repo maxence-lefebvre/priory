@@ -81,7 +81,8 @@ it sorts an item as `persons-call` and no ask of the task names the item's URL i
 `title` or `text`. An ask the person dismissed still counts: the dismissal is their call. An item typed to a run before the task's last result was that result's to sort,
 so a later result need not name it. One refusal names every item without a class. A `result`
 cannot coexist with an open ask, so the agent asks, reads the answer in its next turn and then
-sends the result. The refusals read:
+sends the result. That holds for an earlier run's open ask too: a run woken by a schedule tick or an
+event gets `run <id> already waits on ask <n>` until the person answers. The refusals read:
 
 ```text
 feedback item https://github.com/owner/name/pull/57#discussion_r803 has no class: feedback must be an object from each item's URL to trivial, nothing-to-do or persons-call
