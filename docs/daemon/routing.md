@@ -501,9 +501,11 @@ ends its turn:
 
 - If the run reaches `Stop` with no result, it takes over the task's open asks and agent waits, so
   the task sleeps on them again.
-- If the run calls `result`, `ask`, `consult`, `hand_over`, `compact` or `position` instead, it
-  moves on. The call withdraws the open asks and agent waits of earlier runs with the reason
-  `moved-on`.
+- If the run calls `ask`, `consult` or `position` instead, it moves on. The call withdraws the
+  open asks and agent waits of earlier runs with the reason `moved-on`.
+- If the run calls `result`, `hand_over` or `compact` while an earlier run's ask is open, the call
+  is refused with `run <id> already waits on ask <n>`. The run ends its turn, and its `Stop` takes
+  the ask over. With no such ask open, the call withdraws the agent waits of earlier runs.
 - If the run calls `wait`, it withdraws only the agent waits of earlier runs. It takes the open
   asks over at once, so an answer withdraws its wait and its wait's firing withdraws them.
 

@@ -14449,6 +14449,30 @@ fn a_woken_run_that_reports_progress_keeps_the_ask_it_took_over() {
 }
 
 #[test]
+fn a_woken_run_that_results_is_refused_and_keeps_the_ask_of_an_earlier_run() {
+    let mut setup = support_day("tick-result-keeps");
+    setup.calls(&[ask(), result("passed")]);
+    setup.publish(&tick("2026-11-19T08:00:00Z"));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "asleep")
+    });
+
+    setup.publish(&tick("2026-11-19T09:00:00Z"));
+
+    setup.calls_left(0);
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    setup.until("tasks", |rows| rows[0][4] == "asleep");
+    let replies = setup.replies();
+    let (text, failed) = reply(replies.last().unwrap());
+    assert!(
+        failed && text.ends_with("already waits on ask 1"),
+        "{replies:?}"
+    );
+    assert_eq!(withdrawn_reasons(&setup, "asks"), [serde_json::Value::Null]);
+}
+
+#[test]
 fn a_woken_run_that_asks_again_withdraws_the_ask_it_took_over() {
     let mut setup = support_day("tick-ask-again");
     setup.calls(&[ask(), ask()]);
