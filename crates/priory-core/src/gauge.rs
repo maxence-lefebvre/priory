@@ -255,9 +255,10 @@ mod tests {
     use crate::trace::Trace;
     use priory_factory::factory::Factory;
 
-    /// A factory whose implementer warns from 85% of a 10,000 token window.
+    /// A factory whose implementer warns from 85% of a 10,000 token window, in a folder of its own,
+    /// since tests run in parallel.
     fn factory() -> Factory {
-        let dir = std::env::temp_dir().join(format!("priory-gauge-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("priory-gauge-{}", uuid::Uuid::new_v4()));
         let file = dir.join("agents/implementer/agent.md");
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(
@@ -266,7 +267,9 @@ mod tests {
         )
         .unwrap();
         std::fs::write(dir.join("factory.toml"), "name = \"demo\"\n").unwrap();
-        priory_factory::factory::load(&dir).0
+        let factory = priory_factory::factory::load(&dir).0;
+        std::fs::remove_dir_all(&dir).unwrap();
+        factory
     }
 
     fn trace(factory: &Factory) -> Trace<'_> {
