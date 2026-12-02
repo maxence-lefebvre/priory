@@ -30,9 +30,8 @@ pub(crate) fn make(
         tx.query_row("SELECT key FROM tasks WHERE id = ?1", [task], |row| {
             row.get(0)
         })?;
-    // shortcut: `hash` stays empty, since no grant of a cloud run has a token any more.
     tx.execute(
-        "INSERT INTO run_grants (run, grant_id, hash) VALUES (?1, ?2, '')",
+        "INSERT INTO run_grants (run, grant_id) VALUES (?1, ?2)",
         params![run, id],
     )?;
     let data = json!({ "grant": id, "session": session, "seconds": seconds, "task": key,

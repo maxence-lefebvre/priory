@@ -199,7 +199,7 @@ With it false, the default, everything else on this page holds as written.
   `priory.run.granted` with the session, the task's key, the run and the runner. The grant holds no
   token, and the key is in no prompt, argument, log line or trace.
 - **Signing in.** The gateway holds the key in its own `PRIORY_CLOUD_KEY`, and compares the
-  SHA-256 of the key a request sends with it. With the right key, a session may connect and list
+  SHA-256 of the key a request sends with it, in lower case on both sides. With the right key, a session may connect and list
   the tools before its grant reaches the gateway. A tool call needs a live grant for its session:
   a wrong key, an unknown session or a revoked or expired grant gets `401`. A session whose server
   never loads still ends its step by its push.
@@ -228,7 +228,8 @@ With it false, the default, everything else on this page holds as written.
   marked `-diff` as text, and no diff driver or textconv of the repository. The summary never holds
   the key. It misses the key written in another form, such as base64 or split across lines; on
   another branch or tag the session pushed; in a commit a later push replaced; and in a file Git
-  LFS stores outside the repository. A runner without the key screens nothing. A daemon whose
+  LFS stores outside the repository. A runner with the key screens each push, with or without
+  `[cloud] gateway`. A runner without the key screens nothing. A daemon whose
   `PRIORY_CLOUD_KEY` is not 32 hex digits does not start. Make a new key once one leaks: the
   session's id alone signs no call in, but anyone with the key and a live session's id can call
   for that run.

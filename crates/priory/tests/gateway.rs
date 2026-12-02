@@ -90,9 +90,14 @@ impl Setup {
     /// Starts the gateway with its clock at `now` and the cloud key `KEY`, and returns the address
     /// it listens on.
     fn start(&mut self, now: &str) -> String {
+        self.start_with_key(now, KEY)
+    }
+
+    /// Starts the gateway as `start` does, with the cloud key `key`.
+    fn start_with_key(&mut self, now: &str, key: &str) -> String {
         let mut child = self
             .command(now)
-            .env("PRIORY_CLOUD_KEY", KEY)
+            .env("PRIORY_CLOUD_KEY", key)
             .args(["gateway", &self.factory(), "--listen", "127.0.0.1:0"])
             .stderr(Stdio::piped())
             .spawn()
@@ -251,6 +256,25 @@ fn gateway_takes_the_cloud_key_with_a_granted_session_and_refuses_a_wrong_key_an
         assert!(refused.contains(why), "{why}: {refused}");
     }
     assert!(!refused.contains(KEY), "{refused}");
+}
+
+#[test]
+fn gateway_takes_a_cloud_key_in_upper_case_as_the_cloud_environment_sends_it() {
+    let mut setup = Setup::new("cloud-key-upper");
+    setup.grant("2026-11-26T12:00:00Z", "1h");
+    let bus = Bus::open(&setup.dir.join("bus.db")).unwrap();
+    grant_session(&bus, "live", "session_01Live");
+    let upper = KEY.to_ascii_uppercase();
+    let address = setup.start_with_key("2026-11-26T12:00:30Z", &upper);
+    let initialize = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": { "protocolVersion": "2025-11-25" } });
+
+    let (connected, connect) = session_call(&address, &upper, "cse_01Live", &initialize);
+    let (called, body) = session_call(&address, &upper, "cse_01Live", &whoami());
+
+    assert_eq!(connected, 200, "{connect}");
+    assert_eq!(called, 200, "{body}");
+    assert!(body.contains("run grant live"), "{body}");
 }
 
 fn outcomes(audit: &[Value], status: u16) -> Vec<&str> {

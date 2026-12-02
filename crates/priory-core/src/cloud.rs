@@ -589,8 +589,8 @@ struct Live {
     workflow: String,
     step: String,
     age: i64,
-    /// Whether it has a grant at the gateway: empty when it has, none when it has not.
-    hash: Option<String>,
+    /// Whether it has a grant at the gateway.
+    granted: bool,
     /// The subject of the commit its session pushed without saying it is done, which `head` is.
     wip: Option<String>,
     /// Whether it started before the done trailer, so its first push ends it.
@@ -618,7 +618,7 @@ pub(crate) fn tick(
             "SELECT runs.id, runs.task, runs.session, runs.thread, coalesce(tasks.worktree, ''),
              coalesce(tasks.branch, ''), coalesce((SELECT head FROM cloud_heads WHERE run = runs.id), ''), tasks.workflow, runs.step,
              unixepoch('now') - unixepoch(runs.started),
-             (SELECT hash FROM run_grants WHERE run = runs.id),
+             EXISTS (SELECT 1 FROM run_grants WHERE run = runs.id),
              (SELECT subject FROM cloud_wips WHERE run = runs.id),
              EXISTS (SELECT 1 FROM cloud_firsts WHERE run = runs.id)
              FROM runs JOIN tasks ON tasks.id = runs.task
@@ -636,7 +636,7 @@ pub(crate) fn tick(
                 workflow: row.get(7)?,
                 step: row.get(8)?,
                 age: row.get(9)?,
-                hash: row.get(10)?,
+                granted: row.get(10)?,
                 wip: row.get(11)?,
                 first: row.get(12)?,
             })
@@ -781,9 +781,10 @@ fn follow(
                 " It started from an upload, so the Claude GitHub App may not be on the repository: {upload}."
             ));
         }
-        let why = match run.hash {
-            Some(_) => "Open the session to see why",
-            None => "A cloud run cannot ask, so open the session to see why",
+        let why = if run.granted {
+            "Open the session to see why"
+        } else {
+            "A cloud run cannot ask, so open the session to see why"
         };
         summary.push_str(&format!(" {why}: {}", link(cloud)));
         fail(
@@ -812,13 +813,9 @@ fn follow(
         watch.polling = Some(receiver);
         let worktree = Path::new(&run.worktree).to_path_buf();
         let (branch, head) = (run.branch.clone(), run.head.clone());
-        // The daemon checked the key as it started.
+        // The daemon checked the key as it started. A run without a grant still screens for it.
         let key = crate::diocese::cloud_key().ok().flatten();
-        let hash = run
-            .hash
-            .as_ref()
-            .and(key)
-            .map(|key| crate::diocese::hash(&key));
+        let hash = key.map(|key| crate::diocese::hash(&key));
         let (seen, id) = (watch.seen.clone(), run.id);
         let poll = Poll::begin();
         std::thread::spawn(move || {
@@ -916,7 +913,7 @@ fn look(
         let shown = runtime::run(runtime::git(worktree).args(log)).map_err(NotTaken::Later)?;
         if crate::diocese::holds_token(&shown, &hash) {
             return Err(NotTaken::Never(
-                "its commits hold the cloud key, so Priory revoked the run's grant. Make a new key"
+                "its commits hold the cloud key, so Priory took none of them. Make a new key"
                     .to_owned(),
             ));
         }

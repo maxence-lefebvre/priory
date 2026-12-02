@@ -88,13 +88,24 @@ pub fn cloud_key() -> Result<Option<String>, String> {
     let Ok(key) = std::env::var(CLOUD_KEY) else {
         return Ok(None);
     };
-    let key = key.trim();
-    if key.len() != TOKEN || !key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err(format!(
-            "{CLOUD_KEY} is not 32 hex digits: make one with `openssl rand -hex 16`"
-        ));
-    }
-    Ok(Some(key.to_ascii_lowercase()))
+    parse_key(&key).map(Some).ok_or_else(|| {
+        format!("{CLOUD_KEY} is not 32 hex digits: make one with `openssl rand -hex 16`")
+    })
+}
+
+/// The cloud key `text` holds, in lower case, or none when it is no 32 hex digits.
+fn parse_key(text: &str) -> Option<String> {
+    let key = text.trim();
+    (key.len() == TOKEN && key.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .then(|| key.to_ascii_lowercase())
+}
+
+/// The `<id>` of the cloud session id `cse_<id>` that `header` holds, or none when it holds none.
+fn session_suffix(header: &[u8]) -> Option<&str> {
+    std::str::from_utf8(header)
+        .ok()
+        .and_then(|session| session.strip_prefix("cse_"))
+        .filter(|suffix| !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
 /// Publishes that grant `id` stops working.
@@ -626,15 +637,11 @@ impl Gate {
             return self.granted(db, "hash", &hash(token));
         };
         // Equal digests say nothing of where two keys differ, so the comparison leaks no prefix.
-        if self.key.as_deref() != Some(hash(token.trim()).as_str()) {
+        let sent = parse_key(token).map(|key| hash(&key));
+        if sent.is_none() || self.key != sent {
             return Err("the cloud key is wrong, or the gateway has none".to_owned());
         }
-        let suffix = std::str::from_utf8(session)
-            .ok()
-            .and_then(|session| session.strip_prefix("cse_"))
-            .filter(|suffix| {
-                !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_alphanumeric())
-            })
+        let suffix = session_suffix(session)
             .ok_or("send the session's id as `X-Priory-Session: cse_<id>`")?;
         match self.granted(db, "session", &format!("session_{suffix}")) {
             Err(_) if !calls_tool => Ok(Grant {
@@ -896,6 +903,41 @@ mod tests {
             let _ = holds_token(&format!("{before}{after}"), &hash);
             let planted = format!("{before} {token} {after}");
             proptest::prop_assert!(holds_token(&planted, &hash));
+        }
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn a_key_parse_never_panics_and_takes_32_hex_digits_in_any_case(
+            text in "\\PC{0,80}",
+            key in "[0-9a-fA-F]{32}",
+            cut in 0usize..32,
+        ) {
+            let _ = parse_key(&text);
+            let parsed = parse_key(&format!(" {key}\n"));
+            proptest::prop_assert_eq!(parsed, Some(key.to_ascii_lowercase()));
+            proptest::prop_assert_eq!(parse_key(&key[..cut]), None);
+            proptest::prop_assert_eq!(parse_key(&format!("{key}0")), None);
+            proptest::prop_assert_eq!(parse_key(&format!("{}g", &key[..31])), None);
+        }
+
+        #[test]
+        fn a_session_parse_never_panics_and_takes_only_cse_and_letters_or_digits(
+            bytes in proptest::collection::vec(proptest::num::u8::ANY, 0..80),
+            suffix in "[A-Za-z0-9]{1,40}",
+            other in "[^A-Za-z0-9]",
+        ) {
+            if let Some(found) = session_suffix(&bytes) {
+                proptest::prop_assert!(!found.is_empty());
+                proptest::prop_assert!(found.bytes().all(|b| b.is_ascii_alphanumeric()));
+            }
+            let id = format!("cse_{suffix}");
+            proptest::prop_assert_eq!(session_suffix(id.as_bytes()), Some(suffix.as_str()));
+            let bad = format!("{id}{other}");
+            proptest::prop_assert_eq!(session_suffix(bad.as_bytes()), None);
+            let runner = format!("session_{suffix}");
+            proptest::prop_assert_eq!(session_suffix(runner.as_bytes()), None);
+            proptest::prop_assert_eq!(session_suffix(b"cse_"), None);
         }
     }
 

@@ -43462,7 +43462,11 @@ fn a_grant_made_by_hand_reaches_no_tool() {
 /// the session pushes, and checks that a runner that holds the key fails the step and revokes the
 /// grant.
 fn leaks(name: &str, commit: impl Fn(&Path, &str)) {
-    let mut setup = gateway_cloud(name);
+    leaks_with(gateway_cloud(name), true, commit);
+}
+
+/// As `leaks`, on `setup`, whose runs get a grant only when `granted` says so.
+fn leaks_with(mut setup: Setup, granted: bool, commit: impl Fn(&Path, &str)) {
     setup.publish(&requested(42));
     let exe = Path::new(env!("CARGO_BIN_EXE_priory"));
     setup.start_with(exe, &[("PRIORY_CLOUD_KEY", CLOUD_KEY)]);
@@ -43494,6 +43498,10 @@ fn leaks(name: &str, commit: impl Fn(&Path, &str)) {
     assert!(!summary.contains(token.as_str()), "{summary}");
     let worktree = setup.dir.join("home/worktrees/owner/repo/1");
     assert!(!worktree.join("config.txt").exists());
+    if !granted {
+        assert_eq!(setup.on_log("priory.run.granted"), 0);
+        return;
+    }
     let deadline = Instant::now() + Duration::from_secs(60);
     while setup.on_log("priory.run.revoked") == 0 {
         assert!(Instant::now() < deadline, "no revocation");
@@ -43513,6 +43521,17 @@ fn session_git(work: &Path, args: &[&str]) {
 #[test]
 fn a_pushed_commit_that_holds_the_run_grants_token_fails_the_step_and_revokes_the_grant() {
     leaks("gateway-leak", |work, token| {
+        fs::write(work.join("config.txt"), format!("token = {token}\n")).unwrap();
+        session_git(work, &["add", "config.txt"]);
+        session_git(work, &["commit", "-qm", "Add the config"]);
+    });
+}
+
+#[test]
+fn a_pushed_cloud_key_fails_the_step_when_the_factory_has_no_gateway() {
+    let setup = cloud("gateway-off-leak", CLOUD);
+    setup.settings(CLOUD_ON);
+    leaks_with(setup, false, |work, token| {
         fs::write(work.join("config.txt"), format!("token = {token}\n")).unwrap();
         session_git(work, &["add", "config.txt"]);
         session_git(work, &["commit", "-qm", "Add the config"]);
@@ -43720,7 +43739,7 @@ fn a_result_reported_while_a_work_in_progress_push_is_taken_ends_on_the_later_pu
     setup.publish(&requested(42));
     setup.start();
     setup.cloud_started();
-    let token = setup.cloud_tokens().remove(0);
+    let token = setup.cloud_session();
     let gateway = Gateway::start(&setup);
     gateway.until_granted(&token);
     // The poll that takes the first push checks the worktree before it moves it.
