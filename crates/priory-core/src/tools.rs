@@ -3447,12 +3447,45 @@ pub(crate) fn release(
     let ended: String = tx.query_row("SELECT ended FROM runs WHERE id = ?1", [run.id], |row| {
         row.get(0)
     })?;
+    let unread = says_first(tx, &run, trace)?;
     settle(tx, &run, trace)?;
     tx.execute(
         "UPDATE runs SET ended = ?2 WHERE id = ?1",
         params![run.id, ended],
     )?;
+    if unread {
+        withdraw_unread(tx, trace, &run)?;
+    }
     Ok(Ok(None))
+}
+
+/// Withdraws the `say` prompts queued for the task of `run`, which slept on its gate's ask, once
+/// the gate's verdict ended the task: no process carries on to type them, and results are
+/// immutable, so no later run could act on them. Records `factory.say.withdrawn`.
+fn withdraw_unread(tx: &Transaction, trace: &Trace, run: &Run) -> rusqlite::Result<()> {
+    let ended: bool = tx.query_row(
+        "SELECT state IN ('done', 'failed', 'dropped') FROM tasks WHERE id = ?1",
+        [run.task],
+        |row| row.get(0),
+    )?;
+    if !ended {
+        return Ok(());
+    }
+    let unread = tx
+        .prepare("SELECT id FROM outbox WHERE task = ?1 AND state = 'queued' AND wakes")?
+        .query_map([run.task], |row| row.get::<_, i64>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for id in &unread {
+        for table in ["inbox", "news", "subscription_deliveries"] {
+            tx.execute(
+                &format!("UPDATE {table} SET outbox = NULL WHERE outbox = ?1"),
+                [id],
+            )?;
+        }
+        tx.execute("DELETE FROM outbox WHERE id = ?1", [id])?;
+    }
+    let fields = json!({ "prompts": unread.len() });
+    trace::terminal(tx, trace, "factory.say.withdrawn", run.id, fields)
 }
 
 /// The run `id` that slept while its gate's ask waited on a person, with its task still asleep on

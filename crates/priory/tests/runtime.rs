@@ -39117,7 +39117,7 @@ fn a_judge_that_lost_its_calibration_holds_the_result_on_one_ask_that_names_it()
 }
 
 #[test]
-fn a_result_held_on_a_judges_ask_ends_its_run_asleep_and_a_say_waits_for_the_answer() {
+fn a_result_held_on_a_judges_ask_ends_its_run_asleep_and_a_say_left_unread_is_withdrawn() {
     let (setup, _) = held_by_an_uncalibrated_judge("gate-judge-asleep", "name = \"demo\"\n");
 
     let runs = setup.until("runs", |rows| rows[0][7] != "-");
@@ -39156,6 +39156,16 @@ fn a_result_held_on_a_judges_ask_ends_its_run_asleep_and_a_say_waits_for_the_ans
         1,
         "no run started for the held result"
     );
+    let outbox = setup.rows("outbox");
+    assert!(
+        !outbox
+            .iter()
+            .any(|row| row[4].contains("Also add b.txt.") && row[3] == "queued"),
+        "no run can read it, so it is not left queued: {outbox:?}"
+    );
+    let withdrawn = traced(&setup, "factory.say.withdrawn");
+    assert_eq!(withdrawn.len(), 1, "{withdrawn:?}");
+    assert_eq!(withdrawn[0]["data"]["prompts"], 1);
 }
 
 #[test]

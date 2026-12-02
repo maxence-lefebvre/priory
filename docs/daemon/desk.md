@@ -296,7 +296,11 @@ prompts.
   tools work, and `result`, `ask`, `wait` and the other tools that end a step are refused. A cloud
   run takes no other turn, so its result moves the task at once and TEXT waits for the task's
   next agent run. A result whose next step is a model step carries TEXT into that step's first
-  prompt. The same holds when a gate lets a held result through.
+  prompt. The same holds when a gate lets a held result through while its run is live.
+- A task asleep on a gate's ask about its held result gets TEXT once the ask is answered. When
+  the answer lets the result through to the end of the task, no run is left to read TEXT, so the
+  daemon withdraws it and records `factory.say.withdrawn` (see
+  [trace-schema.md](../trace-schema.md#factorysaywithdrawn)).
 - An asleep task becomes `ready`, and its next run resumes the agent's session with TEXT as its
   first prompt. Its open asks and waits stay open, so the agent sleeps on them again unless it
   ends them.
