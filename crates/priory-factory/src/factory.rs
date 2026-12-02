@@ -2550,6 +2550,9 @@ pub struct Debate {
     #[serde(deserialize_with = "usd")]
     #[schemars(with = "String", regex(pattern = r"^\$[0-9]+(\.[0-9]{1,2})?$"))]
     pub cap: f64,
+    /// Each agent's role, such as `propose` or `attack`, added as one line to its prompts.
+    #[serde(default)]
+    pub roles: BTreeMap<String, String>,
 }
 
 impl Debate {

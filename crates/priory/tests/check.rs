@@ -4259,6 +4259,34 @@ fn a_debate_needs_two_different_agents_and_one_to_five_rounds() {
 }
 
 #[test]
+fn debate_roles_name_the_debates_agents_with_one_line_each() {
+    let dir = debate_factory(
+        "debate-roles",
+        r#"{ agents = ["architect", "skeptic"], rounds = 3, cap = "$3.00", roles = { architect = "propose", skeptic = "attack" } }"#,
+        READ,
+    );
+    let outcome = check(&dir);
+    assert_eq!(outcome.stderr, "");
+    assert_eq!(outcome.code, 0);
+    assert_eq!(
+        debate_problem(
+            "debate-roles-third",
+            r#"{ agents = ["architect", "skeptic"], rounds = 3, cap = "$3.00", roles = { judge = "decide" } }"#,
+            READ
+        ),
+        at_debate("`roles` names `judge`, which is not one of the debate's agents")
+    );
+    assert_eq!(
+        debate_problem(
+            "debate-roles-blank",
+            r#"{ agents = ["architect", "skeptic"], rounds = 3, cap = "$3.00", roles = { skeptic = " " } }"#,
+            READ
+        ),
+        at_debate("agent `skeptic`'s role must be one line of text, not \" \"")
+    );
+}
+
+#[test]
 fn a_debate_step_changes_nothing_and_needs_a_timeout() {
     assert_eq!(
         debate_problem(

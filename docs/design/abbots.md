@@ -88,8 +88,11 @@ caps = { day = 5.0 }           # spend caps for every task with its label
 
 `priory check` reads it with these rules:
 
-- `agent` names a `claude-code` agent with `session = "shared"`. The abbot's conversation is that
-  session, so the abbot remembers what it did across items without a new store.
+- `agent` names a `claude-code` agent, `per-task` or `shared`. The standing task's own session
+  already keeps the abbot's conversation across its runs. A `shared` agent also carries it into the
+  items it runs, but it runs one item at a time, so a long item blocks chat (see
+  [sessions.md](../daemon/sessions.md#shared-sessions)). Make it `shared` only when the items need
+  the chat's context.
 - Each trigger in `triggers` exists and belongs to at most one abbot. A trigger that names its own
   `lane` must name the abbot's.
 - `avatar` is a file under the factory, PNG or SVG, at most 64 KB. An SVG is served as an image,
@@ -127,7 +130,10 @@ do. The Desk keeps every item. An abbot's panel is a filtered window on it, neve
 ### An item's thread
 
 The task page gains an **Activity** section: one list, oldest first, that merges the arrays
-`GET /api/tasks/{id}` already returns.
+`GET /api/tasks/{id}` already returns, and one it does not yet. `say` only queues a prompt in the
+outbox, so the endpoint returns no person's message. The endpoint gains `said`, one entry per
+`say`: `{id, text, by, time, reply_to}`, where `reply_to` names the thread entry the person
+answered, such as `ask:4` or `note:9`, or is `null`. The Say box sends it with the text.
 
 | Entry | From | Drawn as |
 | ----- | ---- | -------- |
@@ -175,9 +181,13 @@ What the abbot may do from a chat, and what stays with a person:
 | Accept a memory, cancel, hold, label | never | the guard's person verbs deny them to its run |
 
 The abbot's agent cannot write the factory's files. A `permissions` deny rule does not stop a
-shell from writing, so a new guard, `factory-write`, refuses every run's tool call that writes under
-the factory folder, Bash included, and no step may allow it. A trigger reaches the factory only
-through the approval and the code step.
+shell from writing, and a tool guard cannot see what a script it runs writes, such as `python
+update_factory.py`. So the boundary is the filesystem: every workflow an abbot's triggers start,
+and its standing task's, names a [sandbox](../daemon/sandboxes.md), and `priory check` refuses an
+abbot whose workflow has none or whose sandbox's `write` covers the factory folder. The jail then
+holds no writable path to the factory. A new guard, `factory-write`, also refuses a tool call that
+names a path under the factory folder, so the agent gets a clear reason instead of a missing file.
+A trigger reaches the factory only through the approval and the code step, which runs on the host.
 
 ### Memory of its own
 
@@ -239,14 +249,17 @@ Tests, through the CLI and the web view's tests:
 ## Later slices
 
 1. **The thread.** The Activity section on the task page, from the arrays the endpoint returns,
-   and the Herdr `priory-abbot` mod with the panel and the thread. The mod waits for this slice
+   the endpoint's `said` array with its `reply_to`, and the Herdr `priory-abbot` mod with the panel
+   and the thread. Tests: a person's `say` that answers an entry is in `said` after a reload, and
+   the page draws it under that entry. The mod waits for this slice
    because it reads the endpoint of slice 1 and should draw the reviewed panel once, with the
    thread, instead of twice.
 2. **The standing task.** `abbot:<id>` and its built-in workflow, woken by `say`.
 3. **Chat.** The `note` tool, the panel's Say box, and the plugin's `/priory:abbot` command.
 4. **Triggers from a chat.** The `write-trigger` code step, its approving human step, and the
-   `factory-write` guard. Tests: a run's `echo > triggers/x.toml` is refused, and a TOML changed
-   after the approval is not written.
+   `factory-write` guard and the sandbox rule. Tests: a run's `echo > triggers/x.toml` is refused,
+   a script the jailed run writes and runs cannot create `triggers/x.toml`, `priory check` refuses
+   an abbot's workflow with no sandbox, and a TOML changed after the approval is not written.
 5. **Memory per abbot.** The name prefix, its index filter, `remember`'s prefix,
    `priory recap --label`, and `/memories` grouped by abbot.
 6. **Avatars elsewhere.** The avatar beside an abbot's items on the Desk and in notifications,
@@ -264,7 +277,8 @@ Tests, through the CLI and the web view's tests:
    and any step whose `agent` is the abbot's, and it reads its items through `priory tasks`.
 3. **Does the PRD change?** Recommendation: yes, narrow the non-goal. Replace "A chat interface."
    with "A general chat assistant. A person talks to an abbot about its factory's work through
-   `say` and asks, and every irreversible step still waits on a person's answer." Add a Concepts
+   `say` and asks. Every trigger it adds or changes still waits on a person's answer." An
+   `autonomous` step keeps its exception, so the sentence names triggers only. Add a Concepts
    row: "Abbot | A named agent with an avatar that works one lane, owns its triggers and talks to a
    person through `say` and asks". This pull request makes both edits for review.
 4. **Where does chat live first, the web view or the plugin?** The plugin costs one skill and
