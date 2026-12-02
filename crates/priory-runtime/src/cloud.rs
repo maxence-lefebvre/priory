@@ -553,11 +553,17 @@ pub fn poll(worktree: &Path, branch: &str) -> Result<Option<String>, String> {
     Ok(Some(commit))
 }
 
-/// A commit a cloud session pushed: its full SHA, subject and body.
+/// The trailer that marks a session's last commit, and its value.
+pub const DONE: &str = "Priory-Result";
+const DONE_VALUE: &str = "pushed";
+
+/// A commit a cloud session pushed: its full SHA, subject, body, and whether it carries the
+/// trailer that says the session is done.
 pub struct Pushed {
     pub commit: String,
     pub subject: String,
     pub body: String,
+    pub done: bool,
 }
 
 /// Why a pushed commit was not taken. Either way nothing moved.
@@ -605,10 +611,12 @@ pub fn adopt(
             .map(|text| text.trim().to_owned())
             .map_err(NotTaken::Later)
     };
+    let done = field(&format!("%(trailers:key={DONE},valueonly)"))?;
     Ok(Some(Pushed {
         commit: commit.to_owned(),
         subject: field("%s")?,
         body: field("%b")?,
+        done: done.lines().any(|value| value.trim() == DONE_VALUE),
     }))
 }
 

@@ -1070,3 +1070,76 @@ fn an_unjailed_workers_investigator_starts_as_before() {
     assert_eq!(investigator[11], "-", "{investigator:?}");
     assert_eq!(fake_log(&setup, "bwrap.log"), Vec::<String>::new());
 }
+
+/// Whether the latest run of task 1 ended, or sits idle once the prompt `priory attach` woke it
+/// with reached it.
+fn woken_turn_over(db: &rusqlite::Connection) -> bool {
+    use rusqlite::OptionalExtension;
+    db.query_row(
+        "SELECT ended IS NOT NULL OR (idle = 1 AND EXISTS (SELECT 1 FROM outbox
+           JOIN attach_prompts ON attach_prompts.outbox = outbox.id
+           WHERE outbox.task = 1 AND outbox.state = 'confirmed'))
+         FROM runs WHERE task = 1 ORDER BY id DESC LIMIT 1",
+        [],
+        |row| row.get::<_, bool>(0),
+    )
+    .optional()
+    .unwrap()
+    .unwrap_or(false)
+}
+
+#[test]
+fn a_run_attach_woke_on_a_consult_stays_live_at_its_turn_end_then_sleeps_unwatched() {
+    let mut setup = consulting("consult-attach-wake", "");
+    setup.calls(&[consult("sentry")]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.len() == 2
+            && task_row(rows, "1")[4] == "asleep"
+            && task_row(rows, "2")[7].starts_with("waits for room")
+    });
+    setup.gone("priory-1");
+    let held = setup.priory(&["hold", "2", "--reason", "the woken worker needs the room"]);
+    assert!(held.status.success(), "{held:?}");
+
+    let attached = setup.priory(&["attach", "1", "--print"]);
+    assert!(attached.status.success(), "{attached:?}");
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !woken_turn_over(&db) {
+        assert!(Instant::now() < deadline, "the woken turn never ended");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_millis(2000));
+
+    let woke: (i64, Option<String>) = db
+        .query_row(
+            "SELECT id, ended_as FROM runs WHERE task = 1 ORDER BY id DESC LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(woke.1, None, "the woken run stays live on its consult");
+    assert!(
+        setup
+            .tmux(&["has-session", "-t", "=priory-1"])
+            .status
+            .success()
+    );
+
+    db.execute(
+        "UPDATE runs SET signaled = '2000-01-01T00:00:00Z' WHERE id = ?1",
+        [woke.0],
+    )
+    .unwrap();
+    setup.until("tasks", |rows| task_row(rows, "1")[4] == "asleep");
+    let open: i64 = db
+        .query_row(
+            "SELECT count(*) FROM consults WHERE task = 1 AND outcome IS NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(open, 1, "the consult stays open");
+}
