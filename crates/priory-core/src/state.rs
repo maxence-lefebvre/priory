@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-const VERSION: i64 = 139;
+const VERSION: i64 = 140;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2477,6 +2477,24 @@ CREATE TABLE IF NOT EXISTS run_watches (
 PRAGMA user_version = 139;
 ";
 
+// A cloud run's grant names its session, so no run grant holds a token's hash. A rebuild, unlike
+// DROP COLUMN, runs again on a table that already lost the column.
+const SCHEMA_140: &str = "
+CREATE TABLE run_grants_140 (
+  run      INTEGER PRIMARY KEY,
+  grant_id TEXT NOT NULL UNIQUE,
+  revoked  INTEGER NOT NULL DEFAULT 0,
+  reported TEXT,
+  wake     INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO run_grants_140 SELECT run, grant_id, revoked, reported, wake FROM run_grants;
+DROP TABLE run_grants;
+PRAGMA legacy_alter_table = ON;
+ALTER TABLE run_grants_140 RENAME TO run_grants;
+PRAGMA legacy_alter_table = OFF;
+PRAGMA user_version = 140;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2496,7 +2514,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_114, SCHEMA_115, SCHEMA_116, SCHEMA_117, SCHEMA_118, SCHEMA_119, SCHEMA_120, SCHEMA_121,
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
-    SCHEMA_138, SCHEMA_139,
+    SCHEMA_138, SCHEMA_139, SCHEMA_140,
 ];
 
 /// A task's band rank, null for a band the factory no longer has.

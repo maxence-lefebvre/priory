@@ -34,5 +34,8 @@ the branch has no new commit, the step ends with the result and no commit.
 - A cloud step may route any outcome, and `priory check` allows it only with the gateway on.
 - The gateway is a second channel to keep up. When it is down, a cloud run still ends by its push,
   so ADR 0005's channel is the fallback.
-- A session holds a token. A push whose commits hold it fails the step, and the grant is revoked.
+- A session holds the cloud key, which the cloud environment gives every session, since
+  `claude --cloud` passes nothing else on (amended 2026-12-01). The gateway binds each grant to
+  its session's id. A push whose commits hold the key fails the step on a runner that holds it,
+  and the grant is revoked.
 - `[cloud] gateway = false`, the default, keeps ADR 0005 exactly.
