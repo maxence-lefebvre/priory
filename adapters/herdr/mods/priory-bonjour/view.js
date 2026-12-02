@@ -101,14 +101,19 @@ export function dossier(read, { now, view = "all", links = [], query = "", filte
   const sections = report.sections.map((/** @type {any} */ section) => {
     const all = section.rows.map((/** @type {any} */ candidate, /** @type {number} */ index) => row(section, candidate, index, now, links))
       .filter((/** @type {Row} */ candidate) => view !== "picks" || candidate.pick?.state === "open");
-    const filter = { state: filters[section.id]?.state ?? "all", recommends: filters[section.id]?.recommends ?? [] };
+    // A filter kept from another report applies only through the chips this section still shows.
+    const state = filters[section.id]?.state ?? "all";
+    const offered = chips(all, state);
+    const filter = offered
+      ? { state, recommends: (filters[section.id]?.recommends ?? []).filter((option) => offered.recommends.some((chip) => chip.option === option)) }
+      : { state: /** @type {const} */ ("all"), recommends: [] };
     const rows = all.filter((candidate) => keeps(candidate, filter) && (!needle || holds(candidate, needle)));
     return {
       id: section.id,
       title: section.title,
       count: section.count ?? section.rows.length,
       rows,
-      chips: chips(all, filter.state),
+      chips: offered,
       filter,
       recommended: rows.flatMap((candidate) => (candidate.pick?.state === "open" && candidate.pick.recommended != null
         ? [{ row: candidate.id, pick: candidate.pick.id, option: candidate.pick.recommended }] : [])),

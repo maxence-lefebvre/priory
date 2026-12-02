@@ -322,7 +322,8 @@ its visual rules; this section says how it works.
 - **Section chips.** A section with a pick has chips under its title: All, Open and Picked, each
   with its count, then one Recommends chip per option its picks recommend, and None for picks with
   no recommendation. A state chip keeps the section's rows in that state. Recommends chips keep the
-  rows that recommend any pressed option, and count the rows the state chip keeps.
+  rows that recommend any pressed option, and count the rows the state chip keeps. A pressed chip
+  the section no longer shows, such as after a new report, keeps no rows out.
 - **Pick all recommended.** A section's Pick all recommended, or `A` on one of its rows, picks the
   recommended option on every open row the section shows that has one, after one 4 s Undo for the
   whole batch. Rows without a recommendation stay open, and rows the chips or a search hide are
