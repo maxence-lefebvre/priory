@@ -99,9 +99,9 @@ A run reuses the session only while the task's pull request is open, and when th
 was a cloud run of the same step and agent that ended with a result other than `failed`. Any other run, such as after an uncertain send or on
 another step, starts a new session as before.
 
-The session holds the first run's gateway token in its MCP configuration, and no message may carry
-a token. So the feedback run's grant names the same token hash, and the gateway hands that token's
-grant to the new run, for the same runner and task only.
+The session reaches the gateway with the cloud key and its own session id, so the feedback run needs
+no new secret. Its grant binds the same session id, and the gateway hands that session's grant to
+the new run, for the same runner and task only.
 
 ## Later slices
 

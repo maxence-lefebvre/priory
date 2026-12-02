@@ -23,8 +23,8 @@ const BEHIND: u32 = 5;
 /// `ts` of the newest message seen, or none while the channel is still in its baseline.
 pub(super) struct Slack<'a> {
     token: String,
-    user: String,
-    bot: String,
+    /// The bot's user and bot ids, once `auth.test` answered.
+    me: Option<(String, String)>,
     triggers: Vec<(&'a str, &'a Trigger)>,
     channels: BTreeMap<String, Option<String>>,
     /// Which watched thread the next poll reads first, modulo their count. It starts at the
@@ -39,7 +39,7 @@ pub(super) struct Slack<'a> {
 }
 
 impl<'a> Slack<'a> {
-    /// Reads the token, asks Slack which bot it belongs to, and reads where each channel stands.
+    /// Reads the token and where each channel stands. The first poll asks Slack which bot it is.
     pub(super) fn start(
         bus: &dyn Log,
         triggers: Vec<(&'a str, &'a Trigger)>,
@@ -56,11 +56,9 @@ impl<'a> Slack<'a> {
             .map(|channel| (channel, None))
             .collect();
         resume(bus, &mut channels).map_err(|error| error.to_string())?;
-        let me = call(&token, "auth.test", &[])?;
         Ok(Slack {
-            user: text(&me["user_id"]).to_owned(),
-            bot: text(&me["bot_id"]).to_owned(),
             token,
+            me: None,
             triggers,
             channels,
             turn: super::now()?.as_second().div_euclid(60),
@@ -72,8 +70,16 @@ impl<'a> Slack<'a> {
 
     /// Publishes the new messages of each trigger channel and the replies in each watched thread.
     /// A message published again keeps its id, so the bus drops it. A failing channel publishes
-    /// nothing and fails the poll once the rest is published.
+    /// nothing and fails the poll once the rest is published. A failing `auth.test` fails the poll
+    /// before anything is read, and the next poll asks again.
     pub(super) fn poll(&mut self, bus: &dyn Log, watched: &[Watch]) -> Result<(), String> {
+        if self.me.is_none() {
+            let me = call(&self.token, "auth.test", &[])?;
+            self.me = Some((
+                text(&me["user_id"]).to_owned(),
+                text(&me["bot_id"]).to_owned(),
+            ));
+        }
         let mut polled = Vec::new();
         let mut failed = Vec::new();
         for (channel, cursor) in &self.channels {
@@ -286,13 +292,12 @@ impl<'a> Slack<'a> {
     /// Whether a person wrote `message`: not the bot itself, and not a join or another subtype
     /// than an upload or a reply also sent to the channel.
     fn by_someone(&self, message: &Value) -> bool {
+        let (user, bot) = self.me.as_ref().expect("the poll asked auth.test first");
         message
             .get("subtype")
             .is_none_or(|subtype| [FILE_SHARE, BROADCAST].contains(&text(subtype)))
-            && text(&message["user"]) != self.user
-            && message
-                .get("bot_id")
-                .is_none_or(|bot| text(bot) != self.bot)
+            && text(&message["user"]) != user
+            && message.get("bot_id").is_none_or(|id| text(id) != bot)
     }
 
     /// A channel message, with the triggers it matches.

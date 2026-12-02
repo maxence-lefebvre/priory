@@ -59,7 +59,9 @@ answers. A `401` from the daemon signs you out too.
   Add a task…. It says no task holds the pull request only after the daemon answered so: until
   then it shows Reading Priory…. When the daemon is out of reach, busy or slow to answer, it says
   Cannot reach Priory. Retrying…, with how old the last read is, and reads again after 2 s,
-  doubling the wait up to 30 s.
+  doubling the wait up to 30 s. Any other refusal, such as a `403` for an origin missing from
+  `[serve] extension_origins` or a `404`, says Priory refused this read and why. It is not read
+  again until you press Retry in the panel or a new event arrives.
 - **Ask**: the open asks of the task, oldest first, with the web view's order: context, question,
   recommendation, options, Write an answer, Dismiss and Snooze. Every open ask shows
   Write an answer; a step's ask and a hold's ask need an answer, so they show no Dismiss. Which asks
@@ -83,7 +85,9 @@ answers. A `401` from the daemon signs you out too.
 - **Guide**: the review guide from the description, and its quiz. When the description has no
   guide and a task holds the pull request, Generate guide asks the task's agent with `say` to write
   [the review guide block](#the-review-guide-block) into the description. It is on when Say is.
-  Open the tab again once the agent edited the description to read the new guide.
+  Once the say is sent, the button reads Guide requested and takes no press, until the guide shows
+  or the page loads again. Open the tab again once the agent edited the description to read the
+  new guide.
 
 When a write loses its connection, the daemon may have applied it. The panel keeps the draft, says
 so, and clears the warning once a read shows the answer, or when you send again.
