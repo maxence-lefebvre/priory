@@ -235,6 +235,8 @@ Each inbox entry gets one of these outcomes:
 | `factory.task.requested`, no active task  | `created` | a new task, `queued` at its workflow's start |
 | `factory.task.requested`, malformed       | `ignored` | none                                         |
 | A GitHub comment or review whose `association` is not `OWNER`, `MEMBER` or `COLLABORATOR` | `outsider` | none: it wakes, reopens, claims and reaches no task |
+| A source event with `trial: true`, from `priory trigger try` | `ignored` | none: it wakes, reopens, claims and reaches no task. Its staged request's task keeps it as its source |
+| A `factory.task.requested` with `staged: true`, with an active task owning its key | `ignored` | none: a trial joins no task that could write |
 | A task request whose key no runner holds, with several runners | `claiming` | none until this runner's claim wins (see [runners.md](runners.md)) |
 | A task request whose key another runner holds | `elsewhere` | none                                    |
 | A task request whose key no runner holds and this runner's filters refuse, or on a [view-only machine](runners.md#a-machine-that-only-views) | `unaccepted`, then `elsewhere` once another runner's claim wins | none until a claim wins |

@@ -22,9 +22,9 @@ Built. See [Staged tasks in tools.md](../daemon/tools.md#staged-tasks).
 
 ## Later slices
 
-1. `priory trigger try NAME`: poll the trigger once and run one task from its next matching event,
-   staged, whatever the trigger file says. It needs a task request field for `staged` and a
-   migration.
+1. Built: `priory trigger try NAME`: poll the trigger once and run one task from its next matching
+   event, staged, whatever the trigger file says. See [Staged tasks in
+   tools.md](../daemon/tools.md#staged-tasks). It polls GitHub issue and pull request triggers only.
 2. Run an irreversible model step staged: the guard denies each irreversible call and records it as
    what the step would have done, so the agent's comments and labels show in the preview.
 3. The trial's report: the tools, guards and permissions the task's runs used, from the trace and
@@ -40,4 +40,4 @@ Built. See [Staged tasks in tools.md](../daemon/tools.md#staged-tasks).
 2. **Should a staged task stay staged when the trigger changes?** Reading the trigger each time lets
    a person promote a trial task by resuming it. A trial that should never write could store the
    flag on the task instead. Recommendation: store it on the task with `priory trigger try`, and keep
-   reading the trigger key for trigger-wide trials.
+   reading the trigger key for trigger-wide trials. Built that way: a task's `staged` column.

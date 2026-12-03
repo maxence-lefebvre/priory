@@ -699,8 +699,9 @@ fn newest(bus: &dyn Log, repos: &BTreeSet<&str>) -> log::Result<ReadBack> {
             if threads::wraps(&stored.message.kind, data) {
                 reviews.insert(stored.message.id, stored.message.clone());
             }
-            // Polling owns its streams' positions; a delivery can arrive out of order.
-            if data.get("delivery").is_some() {
+            // Polling owns its streams' positions; a delivery can arrive out of order, and a trial
+            // copy is ahead of what the intake published.
+            if data.get("delivery").is_some() || data.get("trial").is_some() {
                 continue;
             }
             let Some(repo) = data["repo"].as_str().filter(|repo| repos.contains(repo)) else {
@@ -890,7 +891,9 @@ fn reported(bus: &dyn Log, message: &Message) -> Result<bool, String> {
 
 /// The source events of `CHANGES` types on the output, as `lately` finds them.
 fn recent(bus: &dyn Log) -> Result<Vec<Message>, String> {
-    lately(bus, |message| CHANGES.contains(&message.kind.as_str()))
+    lately(bus, |message| {
+        CHANGES.contains(&message.kind.as_str()) && message.data.get("trial").is_none()
+    })
 }
 
 /// The messages on the output that `wanted` takes, newest first, back 7 days and at most
@@ -1024,6 +1027,93 @@ pub fn request_for(name: &str, trigger: &Trigger, source: &Message) -> Message {
         (None, None) => format!("github:{repo}#{number}"),
     };
     task_requested(name, trigger, source, key)
+}
+
+/// What `try_trigger` published.
+#[derive(Debug, PartialEq)]
+pub enum Tried {
+    /// A staged task request with this key.
+    Requested(String),
+    /// The trigger's `pre` script dropped the request.
+    Dropped,
+    /// No new event matched the trigger.
+    Nothing,
+}
+
+/// Polls trigger `name`'s repository once, as the intake would, and publishes a trial copy of the
+/// oldest new event the trigger matches, then its task request, staged. It moves no stream's
+/// position, so the intake still publishes that event, for every trigger, itself.
+pub fn try_trigger(factory: &Factory, name: &str) -> Result<Tried, String> {
+    let trigger = factory
+        .triggers
+        .get(name)
+        .map(|trigger| &trigger.value)
+        .ok_or_else(|| format!("no trigger {name}"))?;
+    let repo = match (trigger.source.as_str(), &trigger.reviewer, &trigger.repo) {
+        ("github", None, Some(repo)) => repo.as_str(),
+        (source, reviewer, _) => {
+            let kind = if reviewer.is_some() {
+                "review request"
+            } else {
+                source
+            };
+            return Err(format!(
+                "trigger {name} is a {kind} trigger, and priory trigger try polls only GitHub issue and pull request triggers"
+            ));
+        }
+    };
+    priory_runtime::runtime::bound_commands(factory.command_timeout());
+    crate::pre::configure(crate::pre::Context {
+        dir: factory.dir.clone(),
+        bands: factory.bands().into_iter().map(str::to_owned).collect(),
+        report: Box::new(|trigger, failure| {
+            if let Some(failure) = failure {
+                eprintln!("the pre script of trigger {trigger} failed: {failure}");
+            }
+        }),
+        store: None,
+    });
+    gh::configure(factory);
+    let opened = log::open(factory.log()).map_err(|error| error.to_string())?;
+    let bus = opened.as_ref();
+    bus.declare(&output()).map_err(|error| error.to_string())?;
+    let (newest, mut cursors, _) =
+        newest(bus, &BTreeSet::from([repo])).map_err(|error| error.to_string())?;
+    for (stream, source) in newest {
+        if let Some(cursor) = cursors.get_mut(&stream) {
+            *cursor = (*cursor).max(position(&source.data, stream.1));
+        }
+    }
+    let polled = issues::fetch_repo(repo, &cursors, &[], &mut HashSet::new())?;
+    let events = || polled.iter().flat_map(|polled| &polled.events);
+    let viewer = viewer(events().map(|event| event.kind));
+    let mut matched = Vec::new();
+    for event in events() {
+        let source = event.message(&[(name, trigger)], viewer, &[])?;
+        if source.data["triggers"] != json!([]) {
+            matched.push((source, &event.name));
+        }
+    }
+    let Some((mut source, event)) = matched.into_iter().min_by_key(|(source, _)| source.time)
+    else {
+        return Ok(Tried::Nothing);
+    };
+    source.id = id(&format!("try:{event}"));
+    source.data["trial"] = json!(true);
+    let request = request_for(name, trigger, &source);
+    publish(bus, &source)?;
+    let Some(mut decided) = crate::pre::apply(name, trigger, &source, request)? else {
+        return Ok(Tried::Dropped);
+    };
+    if decided.kind != TASK_REQUESTED {
+        publish(bus, &decided)?;
+        return Ok(Tried::Dropped);
+    }
+    decided.data["staged"] = json!(true);
+    publish(bus, &decided)?;
+    Ok(Tried::Requested(
+        decided.data["key"].as_str().unwrap_or_default().to_owned(),
+    ))
 }
 
 /// Marks a GitHub comment or review `own` when `viewer`, the login a worker's `gh` posts as, wrote
