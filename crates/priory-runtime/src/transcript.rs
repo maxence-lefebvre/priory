@@ -97,6 +97,17 @@ pub fn usage(path: &Path, from: u64) -> Option<Usage> {
     Some(usage)
 }
 
+/// The usage of the transcript at `path` past its last 256 KiB, which hold its last message's
+/// context and model. A line cut at the start reads as no line.
+pub fn tail(path: &Path) -> Option<Usage> {
+    tail_of(path, TAIL)
+}
+
+fn tail_of(path: &Path, bytes: u64) -> Option<Usage> {
+    let length = std::fs::metadata(path).ok()?.len();
+    usage(path, length.saturating_sub(bytes))
+}
+
 /// The tokens of a Codex session file's `token_count` events read so far.
 #[derive(Default)]
 struct Codex {
@@ -161,7 +172,7 @@ pub fn in_tool_call(bytes: &[u8]) -> Option<bool> {
     open_call(bytes).0
 }
 
-/// How much of a file's end `in_tool_call_at` reads first.
+/// How much of a file's end `in_tool_call_at` reads first, and `tail` reads.
 const TAIL: u64 = 256 << 10;
 
 /// `in_tool_call` of the file `path`, read from its end only as far as the answer needs.
@@ -405,6 +416,33 @@ mod tests {
             let built = format!(r#"{{"type":"{kind}","message":{{"content":{content}}}}}"#);
             let _ = in_tool_call(lines.join("\n").as_bytes());
             let _ = in_tool_call(built.as_bytes());
+        }
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn the_tail_reads_the_last_context_once_it_holds_the_last_line(
+            inputs in proptest::collection::vec(0..2_000_000_u64, 1..30),
+            junk in proptest::collection::vec(proptest::prelude::any::<u8>(), 0..200),
+            bytes in 1..4_000_u64,
+        ) {
+            let lines: Vec<String> = inputs.iter().enumerate().map(|(id, input)| format!(
+                r#"{{"type":"assistant","message":{{"id":"m{id}","model":"claude-opus-5-5","usage":{{"input_tokens":{input},"output_tokens":1}}}}}}"#
+            )).collect();
+            let mut text = junk;
+            text.push(b'\n');
+            text.extend(lines.join("\n").into_bytes());
+            text.push(b'\n');
+            let path = std::env::temp_dir().join(format!("priory-gauge-{}", std::process::id()));
+            std::fs::write(&path, &text).unwrap();
+            let read = tail_of(&path, bytes);
+            std::fs::remove_file(&path).unwrap();
+            let last = lines.last().unwrap().len() as u64 + 1;
+            if bytes >= last {
+                let read = read.unwrap();
+                proptest::prop_assert_eq!(read.context, Some(inputs.last().unwrap() + 1));
+                proptest::prop_assert_eq!(read.model.as_deref(), Some("claude-opus-5-5"));
+            }
         }
     }
 

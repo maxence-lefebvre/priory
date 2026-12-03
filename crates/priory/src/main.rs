@@ -5588,6 +5588,36 @@ fn holds_for_news(input: &Value) -> bool {
     priory_factory::guard::holds_for_news(tool, shell_command(input).as_deref())
 }
 
+/// How long the hook waits for the daemon's answer to its gauge reading.
+const GAUGE_WAIT: Duration = Duration::from_secs(1);
+
+/// The context gauge's line for this call: the daemon's warning once the session's context, read
+/// from its transcript's tail, reaches the agent's `contextGauge` (`PRIORY_CONTEXT_GAUGE`). A
+/// subagent's call hears none.
+fn gauge_context(input: &Value) -> Option<String> {
+    let threshold: u64 = std::env::var("PRIORY_CONTEXT_GAUGE").ok()?.parse().ok()?;
+    if input["agent_id"].as_str().is_some_and(|id| !id.is_empty()) {
+        return None;
+    }
+    let usage = priory_runtime::transcript::tail(Path::new(input["transcript_path"].as_str()?))?;
+    let context = usage.context?;
+    let window = std::env::var("PRIORY_CONTEXT_WINDOW")
+        .ok()
+        .and_then(|window| window.parse().ok())
+        .or_else(|| factory::context_window(usage.model.as_deref()?))?;
+    if priory_core::gauge::percent(context, window) < threshold {
+        return None;
+    }
+    let line = json!({ "gauge": {
+        "session": hook_session(input)?, "context": context, "model": usage.model,
+    } });
+    runtime::call(&runtime::home(), &line.to_string(), GAUGE_WAIT)
+        .ok()
+        .and_then(|reply| serde_json::from_str::<Result<String, String>>(&reply).ok())
+        .and_then(Result::ok)
+        .filter(|line| !line.is_empty())
+}
+
 /// How long the hook waits for the daemon to say which matching files a run has not got yet.
 const SCOPED_WAIT: Duration = Duration::from_secs(1);
 
@@ -5779,6 +5809,12 @@ fn hook(event: &str) -> ExitCode {
             );
             (Some(reason), None, None)
         });
+        let gauge = input.clone().and_then(|input| {
+            // Best effort too: a slow daemon adds nothing.
+            let (sender, receiver) = std::sync::mpsc::channel();
+            std::thread::spawn(move || sender.send(gauge_context(&input)));
+            receiver.recv_timeout(GAUGE_WAIT * 2).ok().flatten()
+        });
         let scoped = input.and_then(|input| {
             // Best effort: a lookup that fails or hangs adds nothing and never holds the call.
             let (sender, receiver) = std::sync::mpsc::channel();
@@ -5788,7 +5824,7 @@ fn hook(event: &str) -> ExitCode {
         let news = news.map(|news| {
             format!("Priory news for this task, which may end its work. {}\n{news}\nDecide with it before you open a pull request, push or end the step.", priory_core::news::DATA)
         });
-        let context: Vec<String> = news.into_iter().chain(scoped).collect();
+        let context: Vec<String> = news.into_iter().chain(scoped).chain(gauge).collect();
         if let Some(reason) = denied {
             print_deny(&reason);
         } else if !context.is_empty() {

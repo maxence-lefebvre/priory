@@ -1890,6 +1890,18 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
              WHERE latest = 1 ORDER BY CAST(run AS INTEGER), scorer",
         ),
         (
+            "context",
+            "SELECT json_extract(event, '$.data.run') AS run,
+               substr(type, length('factory.context.') + 1) AS kind,
+               json_extract(event, '$.data.percent') AS percent,
+               json_extract(event, '$.data.before') AS before,
+               json_extract(event, '$.data.after') AS after,
+               json_extract(event, '$.data.timed_out') AS timed_out, time
+             FROM trace WHERE type IN ('factory.context.warned', 'factory.context.compacted')
+               AND json_extract(event, '$.data.task') = CAST(?1 AS TEXT)
+             ORDER BY seq",
+        ),
+        (
             "held_scores",
             "SELECT json_extract(event, '$.data.scorer') AS scorer,
                json_extract(event, '$.data.verdict') AS verdict,

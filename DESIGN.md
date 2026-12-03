@@ -1081,6 +1081,9 @@ What starts next and why. Saved views: Waiting, Held and Last day, each with a c
 - Then the runs table and the terminal of the selected run. Under each run, one row per scorer
   with the run's latest score: its verdict tile, the scorer in mono, the verdict word in its role's
   text color, and the reason under them in `--text-2`. A run with no score shows no row.
+  After them, one plain text row per context record, with no tile and its time in mono: "Context
+  at 86%: told the agent to finish its step", "Compacted from 871k to 62k tokens", or, in
+  `--warn-text`, "Compaction of 905k tokens timed out after 5 min: held prompts sent anyway".
 - The full workflow diagram (steps as nodes, outcome edges) keeps the same encodings, top to
   bottom on compact and left to right on wide, with pinch, drag and a "Fit" button.
 
