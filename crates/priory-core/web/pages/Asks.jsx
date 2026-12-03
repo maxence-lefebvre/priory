@@ -4,7 +4,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ARM_MS, ASK_VIEWS, answeredBy, askBody, askGroups, askHeading, dismissable, optionKey, planCut, planUnread, planWait, press, routedMark, routedNote, runnerOf, runsCommand, seenAgo, sentNote, shownGroups, shrunkHead, snoozeShortcut, snoozed, submitted, writeNote, writeShown } from "../asks.js";
+import { ARM_MS, ASK_VIEWS, answeredBy, askBody, askGroups, askHeading, dismissable, optionKey, planCut, planElsewhere, planUnread, planWait, press, routedMark, routedNote, runnerOf, runsCommand, seenAgo, sentNote, shownGroups, shrunkHead, snoozeShortcut, snoozed, submitted, writeNote, writeShown } from "../asks.js";
 import { acceptAsk, asked, cache, loadOlder, refresh } from "../data.js";
 import { deskModel, plural, sectionInView } from "../desk.js";
 import { searchOf, where } from "../frame.js";
@@ -474,8 +474,8 @@ const CutNote = memo(function CutNote({ ask, task }) {
 // revision, so no answer approves a plan the page did not show.
 function lockOf(ask, task, batch) {
   if (offline()) return "offline";
-  if (runnerOf(ask)) return null;
   if (planUnread(ask, task)) return "plan";
+  if (runnerOf(ask)) return null;
   return ask.state === "open" && ask.key?.startsWith("batch:") && !batch ? "plan" : null;
 }
 
@@ -631,11 +631,13 @@ function useGoBatch(ask) {
 
 // The ask's task as /api/tasks/{id} serves it, read again with each refresh.
 // Like a page's own read, it waits while the session failed: the listings' reads heal it.
+// Another runner's task lives there, so its ask brings only the plan it posted.
 function useAskTask(ask) {
   const id = ask?.task && !runnerOf(ask) ? ask.task : null;
   const reads = usePageReads();
   const result = useQuery({ queryKey: ["task", id], enabled: reads && id !== null });
-  return id ? result : { data: undefined, error: null };
+  if (id) return result;
+  return { data: runnerOf(ask) && ask.plan_file ? { plan_file: ask.plan_file, repo: ask.repo } : undefined, error: null };
 }
 
 const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, listed, part }) {
@@ -712,6 +714,7 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
     : <>{noticeLine}{sentShown}{routedNote(ask) ? <p className="routednote"><Icon name="corner-down-right" size="s15" />{routedNote(ask)}</p> : null}{ask.recommendation ? <div className="rec"><span><b>{`Recommended: ${ask.recommendation}.`}</b></span>
         {ask.next_action ? <span className="then"><Icon name="corner-down-right" size="s15" /><span>{ask.next_action}</span></span> : null}</div> : null}
       <div className="opts" role="group" aria-label="Options"><OptionList ask={ask} wide={wide} locked={locked} bound={bound} /></div><LockedNote ask={ask} task={task} locked={locked} error={planError} id="answer-locked" />{more}
+      {planElsewhere(ask) ? <p className="note"><Icon name="layers" size="s15" /><span>{planElsewhere(ask)}</span></p> : null}
       {owner ? <p className="note"><Icon name="corner-down-right" size="s15" /><span>{`This ask belongs to ${owner}. Your answer goes there through the log, and ${owner} applies it when it reads it. Snooze stays on ${owner}.`}</span></p> : null}</>;
   const top = (
     <div className="ask">

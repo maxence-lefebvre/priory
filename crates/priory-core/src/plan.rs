@@ -1224,6 +1224,52 @@ mod tests {
     }
 
     #[test]
+    fn plan_posted_with_an_open_ask_is_the_one_its_revision_shows() {
+        let mut setup = Setup::new("posted");
+        setup.write("brief.md", "as read", 30);
+        setup.raise();
+        let posted = |setup: &mut Setup| {
+            crate::runners::tick(
+                &mut setup.db,
+                "server",
+                &setup.factory,
+                jiff::Timestamp::now(),
+                &mut None,
+            )
+            .unwrap();
+            let post: String = setup
+                .db
+                .query_row(
+                    "SELECT message FROM sends WHERE message LIKE '%priory.ask.posted%'
+                     ORDER BY id DESC LIMIT 1",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            serde_json::from_str::<Value>(&post).unwrap()["data"]["plan_file"].clone()
+        };
+
+        let first = posted(&mut setup);
+        assert_eq!(
+            (&first["files"][0]["text"], &first["revision"]),
+            (&json!("as read"), &json!(1))
+        );
+        setup.write("brief.md", "rewritten", 3600);
+        setup.answer(1).unwrap_err();
+        let second = posted(&mut setup);
+        assert_eq!(
+            (&second["files"][0]["text"], &second["revision"]),
+            (&json!("rewritten"), &json!(2))
+        );
+        setup.answer(2).unwrap();
+        assert_eq!(
+            posted(&mut setup),
+            Value::Null,
+            "a closed ask posts no plan"
+        );
+    }
+
+    #[test]
     fn plan_of_a_routed_ask_is_in_its_leads_event() {
         let mut setup = Setup::new("routed");
         setup.write("brief.md", "as read", 0);
