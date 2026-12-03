@@ -2012,7 +2012,17 @@ fn plan_file(db: &Connection, task: i64) -> rusqlite::Result<Value> {
          ORDER BY asks.answer IS NULL AND asks.withdrawn IS NULL DESC, asks.id DESC LIMIT 1",
         params![task, crate::plan::NO_PLAN],
     )?;
-    Ok(parsed_plan(found))
+    let mut plan = parsed_plan(found);
+    // The comments show on this runner's own view; the hub's view takes none yet.
+    if let Some(ask) = plan["ask"].as_i64() {
+        plan["comments"] = rows(
+            db,
+            "SELECT id, revision, file, first, last, quote, body, at FROM ask_comments
+             WHERE ask = ?1 ORDER BY revision, file IS NULL, file, first, id",
+            [ask],
+        )?;
+    }
+    Ok(plan)
 }
 
 /// The plan ask `ask`'s current revision shows, shaped as a task's `plan_file`, or null.

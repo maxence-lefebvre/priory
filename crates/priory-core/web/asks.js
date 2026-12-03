@@ -238,3 +238,90 @@ export function cutAt(text, max) {
 
 /** The full question, for the detail's body when its heading does not show all of it, else null. @param {any} ask */
 export const askBody = (ask) => (ask?.question && askHeading(ask) !== ask.question ? ask.question : null);
+
+/** A plan part's lines, numbered from 1 as the daemon numbers them. @param {{ text: string }} part */
+export const planLines = (part) => part.text.split("\n");
+
+/**
+ * What a comment on lines `from` to `to` of a part sends, in either order: the part, the range and
+ * the quoted lines, which the daemon checks against the plan it showed.
+ * @param {{ path?: string | null, text: string }} part @param {number} from @param {number} to
+ */
+export function lineAnchor(part, from, to) {
+  const first = Math.min(from, to);
+  const last = Math.max(from, to);
+  return { file: part.path ?? null, first, last, quote: planLines(part).slice(first - 1, last).join("\n") };
+}
+
+/**
+ * The selection after a tap on line `line`: a first tap starts one, a tap on another line extends
+ * it, and a tap on a selected line clears it. @param {{ from: number, to: number } | null} selected @param {number} line
+ */
+export function pickLine(selected, line) {
+  if (!selected) return { from: line, to: line };
+  const [low, high] = [Math.min(selected.from, selected.to), Math.max(selected.from, selected.to)];
+  if (line >= low && line <= high) return null;
+  return { from: selected.from, to: line };
+}
+
+/**
+ * The comments on one part, for the ask's `revision`: each placed under the last line its quote
+ * now spans, `from` the revision it was written on. A carried comment keeps its lines while they
+ * still hold its quote, else moves to the one place the quote now matches. One whose quote is gone,
+ * or now matches more than once, is `resolved`, with `why` "gone" or "repeated".
+ * @param {any} plan the task's `plan_file` @param {{ path?: string | null, text: string }} part @param {number} revision
+ */
+export function partComments(plan, part, revision) {
+  const lines = planLines(part);
+  // Null past the part's end: a cut slice would join to "", the quote of a blank line.
+  const quoteAt = (/** @type {number} */ first, /** @type {number} */ span) => (first >= 1 && first - 1 + span <= lines.length ? lines.slice(first - 1, first - 1 + span).join("\n") : null);
+  /** @type {Map<number, any[]>} */
+  const under = new Map();
+  const resolved = [];
+  for (const comment of plan.comments || []) {
+    if ((comment.file ?? null) !== (part.path ?? null) || comment.revision > revision) continue;
+    const span = comment.last - comment.first + 1;
+    const matches = comment.revision === revision || quoteAt(comment.first, span) === comment.quote ? [comment.first] : lines.map((_, at) => at + 1).filter((first) => quoteAt(first, span) === comment.quote);
+    if (matches.length !== 1) {
+      resolved.push({ ...comment, why: matches.length ? "repeated" : "gone" });
+      continue;
+    }
+    const last = matches[0] + span - 1;
+    under.set(last, [...(under.get(last) || []), { ...comment, carried: comment.revision !== revision }]);
+  }
+  return { under, resolved };
+}
+
+/**
+ * The comments up to the ask's `revision` on a part the plan no longer holds, which no part lists,
+ * with `why` "lost". @param {any} plan the task's `plan_file` @param {number} revision
+ */
+export function lostComments(plan, revision) {
+  const held = new Set((plan.files || []).map((/** @type {any} */ part) => part.path ?? null));
+  return (plan.comments || []).filter((/** @type {any} */ comment) => comment.revision <= revision && !held.has(comment.file ?? null)).map((/** @type {any} */ comment) => ({ ...comment, why: "lost" }));
+}
+
+/** How many comments go with an answer to the ask's revision. @param {any} ask @param {any} task */
+export const answerComments = (ask, task) => (task?.plan_file?.ask === ask.id ? (task.plan_file.comments || []).filter((/** @type {any} */ comment) => comment.revision === ask.revision).length : 0);
+
+/** The note beside the options while comments go with the answer, else null. @param {number} count */
+export const commentsNote = (count) => (count ? `${count === 1 ? "1 comment goes" : `${count} comments go`} with your answer, whichever option you pick.` : null);
+
+/**
+ * Posts a comment on `anchor`, or removes comment `remove`, on the ask's revision. Resolves to null
+ * once applied, else to why not, as an answer's note says it.
+ * @param {(path: string, body: any) => Promise<{ status: number, body: any }>} post
+ * @param {any} ask @param {{ anchor?: any, body?: string, remove?: number }} write @param {(iso: string) => string} ago
+ */
+export async function writeComment(post, ask, { anchor, body, remove }, ago) {
+  const id = encodeURIComponent(ask.id);
+  const sent = await (remove === undefined
+    ? post(`/api/asks/${id}/comments`, { revision: ask.revision, ...anchor, body })
+    : post(`/api/asks/${id}/comments/${remove}/delete`, { revision: ask.revision })
+  ).catch(() => ({ status: 0, body: {} }));
+  if (sent.status === 200) return null;
+  // A comment carries no call id, so a second send of a stored one stores it twice.
+  if (sent.status === 504 || sent.status === 0) return "The connection dropped before Priory confirmed this comment. It may be stored: wait for the plan to refresh before you send it again.";
+  if (sent.status === 409 && sent.body?.ask?.state === "open") return `The plan changed. Read revision ${sent.body.ask.revision}; your comment was not sent.`;
+  return writeNote(sent.status, sent.body, ago, ask);
+}

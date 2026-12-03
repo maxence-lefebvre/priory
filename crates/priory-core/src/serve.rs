@@ -873,6 +873,9 @@ enum Write<'a> {
     // The ask's id, percent-decoded: a web view encodes the `:` of `<runner>:<ask>`.
     Answer(String),
     Dismiss(String),
+    /// A comment on the plan an ask shows, and the removal of one, by its id.
+    PlanComment(String),
+    PlanUncomment(String, &'a str),
     Snooze,
     Add,
     Comment(sections::Remark),
@@ -964,7 +967,11 @@ impl<'a> Write<'a> {
         match path.strip_prefix("/api/asks/")?.split_once('/')? {
             (ask, "answer") => Some(Write::Answer(decode(ask)?)),
             (ask, "dismiss") => Some(Write::Dismiss(decode(ask)?)),
-            _ => None,
+            (ask, "comments") => Some(Write::PlanComment(decode(ask)?)),
+            (ask, rest) => {
+                let comment = rest.strip_prefix("comments/")?.strip_suffix("/delete")?;
+                Some(Write::PlanUncomment(decode(ask)?, comment))
+            }
         }
     }
 }
@@ -979,6 +986,18 @@ struct AnswerBody {
     run: bool,
     /// The same for each send of one press, so a resend applies once.
     call: Option<uuid::Uuid>,
+}
+
+/// A comment on lines of the plan an ask shows, on the revision the page drew.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlanCommentBody {
+    revision: i64,
+    file: Option<String>,
+    first: usize,
+    last: usize,
+    quote: String,
+    body: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -1588,6 +1607,33 @@ fn write_line(
                 call: body.call,
             };
             Ok((line(&dismiss), Sent::Ask(ask, body.revision)))
+        }
+        Write::PlanComment(ask) => {
+            let body: PlanCommentBody = serde_json::from_slice(body).map_err(bad)?;
+            let ask = ask_id(db, ask)?;
+            let comment = crate::plan::CommentLine {
+                plan_comment: ask,
+                revision: body.revision,
+                file: body.file,
+                first: body.first,
+                last: body.last,
+                quote: body.quote,
+                body: body.body,
+            };
+            Ok((line(&comment), Sent::Ask(ask, comment.revision)))
+        }
+        Write::PlanUncomment(ask, comment) => {
+            let body: DismissBody = serde_json::from_slice(body).map_err(bad)?;
+            let ask = ask_id(db, ask)?;
+            let comment = comment
+                .parse()
+                .map_err(|_| Reply::error(404, &format!("there is no comment {comment}")))?;
+            let removal = crate::plan::UncommentLine {
+                plan_uncomment: comment,
+                ask,
+                revision: body.revision,
+            };
+            Ok((line(&removal), Sent::Ask(ask, body.revision)))
         }
         Write::Snooze => {
             let body: SnoozeBody = serde_json::from_slice(body).map_err(bad)?;
@@ -2307,6 +2353,42 @@ mod tests {
                 let line: crate::tools::Called<crate::tools::Answer> = serde_json::from_str(&line).unwrap();
                 prop_assert_eq!(line.call, Some(call.parse::<uuid::Uuid>().unwrap()));
                 prop_assert_eq!(line.write.ask, 1);
+            }
+        }
+
+        #[test]
+        fn a_plan_comment_body_becomes_one_comment_line_or_is_refused(
+            body in r#"\{("revision": ?-?[0-9]{1,20}|"file": ?(null|"[a-z/.]{0,8}")|"first": ?-?[0-9]{1,22}|"last": ?-?[0-9]{1,22}|"quote": ?"[a-z\\]{0,4}"|"body": ?"[a-z ]{0,6}"|"x": ?1)(, ?("revision": ?-?[0-9]{1,20}|"file": ?(null|"[a-z/.]{0,8}")|"first": ?-?[0-9]{1,22}|"last": ?-?[0-9]{1,22}|"quote": ?"[a-z]{0,4}"|"body": ?"[a-z ]{0,6}")){0,6}\}|.{0,60}"#
+        ) {
+            let written = DB.with(|db| {
+                db.execute("INSERT OR IGNORE INTO asks (id, kind, name, question, options)
+                    VALUES (1, 'outside', '1', 'q', '[]')", []).unwrap();
+                write_line(db, &Write::PlanComment("1".to_owned()), body.as_bytes(), &[])
+            });
+            if let Ok((line, _)) = written {
+                let sent: serde_json::Value = serde_json::from_str(&body).unwrap();
+                let line: crate::plan::CommentLine = serde_json::from_str(&line).unwrap();
+                prop_assert_eq!(line.plan_comment, 1);
+                prop_assert_eq!(Some(line.first as u64), sent["first"].as_u64());
+                prop_assert_eq!(Some(line.last as u64), sent["last"].as_u64());
+                prop_assert_eq!(Some(line.revision), sent["revision"].as_i64());
+            }
+        }
+
+        #[test]
+        fn a_plan_uncomment_names_one_comment_or_is_refused(
+            comment in "-?[0-9]{1,22}|.{0,12}",
+            body in r#"\{"revision": ?-?[0-9]{1,20}\}|\{"revision": ?1, ?"x": ?1\}|.{0,30}"#
+        ) {
+            let written = DB.with(|db| {
+                db.execute("INSERT OR IGNORE INTO asks (id, kind, name, question, options)
+                    VALUES (1, 'outside', '1', 'q', '[]')", []).unwrap();
+                write_line(db, &Write::PlanUncomment("1".to_owned(), &comment), body.as_bytes(), &[])
+            });
+            if let Ok((line, _)) = written {
+                let line: crate::plan::UncommentLine = serde_json::from_str(&line).unwrap();
+                prop_assert_eq!(line.plan_uncomment, comment.parse::<i64>().unwrap());
+                prop_assert_eq!(line.ask, 1);
             }
         }
 

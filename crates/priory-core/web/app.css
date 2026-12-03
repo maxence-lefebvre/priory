@@ -300,6 +300,22 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .more .write { margin-left: 0; }
 .writeform { flex: 1 0 100%; display: grid; gap: 8px; padding-left: 12px; }
 .writeform .btn { justify-self: end; }
+.plines { list-style: none; margin: 0; padding: 0; display: grid; max-width: calc(var(--measure) + 52px); font: 400 var(--type-read) var(--font-ui); }
+.plines li { display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: 12px; }
+.plines li > :not(.ln) { grid-column: 2; }
+.plines .ln { font: 400 var(--type-mono) var(--font-mono); color: var(--text-3); text-align: right; padding: 2px 6px 0 0; min-height: 24px; align-self: stretch; }
+.plines li.on .ln { background: var(--emph); color: var(--on-emph); }
+.plines li.on .lt { background: var(--raised); }
+.plines .lt { white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 8px; }
+.plines .lt.h { font-weight: 650; }
+.remark { border-block: 1px solid var(--line); padding: 8px 0; margin: 6px 0; display: grid; gap: 4px; }
+.remark .meta { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.remark.carried { color: var(--text-2); }
+.resolved { display: grid; gap: 4px; color: var(--text-2); }
+.cform { margin: 8px 0 12px; padding: 12px; display: grid; gap: 8px; background: var(--surface); border: 1px solid var(--control-line); border-radius: var(--radius-card); }
+.cform label { font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
+.cacts { display: flex; gap: 8px; justify-content: flex-end; }
+@media (pointer: coarse) { .plines .ln { min-height: var(--control); } }
 .ugroup { padding: 12px var(--gutter); border-top: 1px solid var(--line); }
 .ugroup .l1 { display: flex; justify-content: space-between; gap: 8px; margin: 0 0 4px; }
 .ugroup .l1 .num { color: var(--text-3); font-variant-numeric: tabular-nums; }
