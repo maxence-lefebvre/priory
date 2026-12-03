@@ -20,6 +20,8 @@ against it, but `priory check` applies the same rules.
 | `runner` | string | no | | Reserved for pinning the agent's runs to one runner, by Tailscale hostname, or `any`. `priory check` accepts it and nothing reads it yet: a run starts on the runner whose daemon owns its task | `"any"` |
 | `session` | `per-task` or `shared` | no | `"per-task"` | `per-task`: one conversation per task. `shared`: one conversation across tasks, such as a lead. See [sessions.md](../daemon/sessions.md) | `"shared"` |
 | `compactAt` | integer | no | | The context size, in tokens, past which the daemon compacts the conversation between turns. See [sessions.md](../daemon/sessions.md#compacting-a-long-session) | `150000` |
+| `contextGauge` | integer, 0 to 100 | no | `85` | The share of the model's context window, in percent, from which a Claude Code run hears its context usage and the daemon compacts its conversation at the next boundary. `0` turns both off. Claude Code only. See [sessions.md](../daemon/sessions.md#the-context-gauge) | `90` |
+| `contextWindow` | integer | no | the model's window | The model's context window, in tokens, for `contextGauge`. Unset, a Claude model id of the opus, sonnet, haiku, fable or mythos family gets 1M from version 4.6 on and 200k before, and any other model no gauge. Claude Code only | `200000` |
 | `idleCompactAt` | integer | no | | The context size, in tokens, past which the daemon compacts a shared session idle for 55 minutes, before its prompt cache expires. Claude Code and `session = "shared"` only. See [sessions.md](../daemon/sessions.md#compacting-an-idle-session) | `60000` |
 | `onChange` | `tell` or `fresh` | no | `"tell"` | What a resumed shared session gets when the agent changed since it started. `tell`: a line naming what changed. `fresh`: a new session. `session = "shared"` only. See [sessions.md](../daemon/sessions.md#when-the-agent-changes) | `"fresh"` |
 | `memory` | size | no | | What a runner must have free to admit a run. See [memory-gate.md](../daemon/memory-gate.md) | `"6GB"` |
@@ -171,6 +173,7 @@ effort = "high"
 runner = "any"
 session = "per-task"           # or "shared": one conversation across tasks
 compactAt = 150000             # compact between turns once the context reaches it
+contextGauge = 85              # warn and compact from 85% of the model's window
 memory = "6GB"                 # what a runner must have free to admit a run
 disk = "20GB"                  # disk a run reserves above the runner's floor
 mcpServers = ["github"]
@@ -210,6 +213,8 @@ Answer in one short paragraph.
 | `` a codex agent cannot take `permissions.defaultMode = "plan"`: use manual, acceptEdits, auto or dontAsk `` | A Codex agent in plan mode |
 | `` a codex agent cannot take `permissions.allow`: Codex has no per-tool rules, so its sandbox and approvals follow `defaultMode` alone `` | A Codex agent with `allow`. The same for `deny` |
 | `` a codex agent cannot take `idleCompactAt`: a resumed Codex session sends no `SessionStart` before its first prompt, so Priory never knows when to type `/compact` `` | A Codex agent with `idleCompactAt` |
+| `` a codex agent cannot take `contextGauge`: the gauge reads Claude Code's transcript. Use `compactAt` `` | A Codex agent with `contextGauge`. The same for `contextWindow` |
+| `` `contextGauge` is a percent of the context window: <n> is past 100. Set 0 to turn it off `` | `contextGauge` above 100. A negative value gets serde's message |
 | `` a codex agent takes its own prompt on its command line, as `developer_instructions`: it is <n> bytes, over the limit of 8192 `` | A Codex agent's prompt and the writing guide pass 8192 bytes. With `instructions.md`, memories or skills, the message names each part it counts and says `together they are` (see [skills.md](../daemon/skills.md#a-codex-run)) |
 | `` `idleCompactAt` needs `session = "shared"`: only a shared session is resumed across tasks `` | `idleCompactAt` on a `per-task` agent. The same for `onChange = "fresh"` |
 | `` `skills` names `<name>`, which is not a skill of this factory: <names> `` | A name in `skills` with no folder in `skills/`, in a factory without `[kit]`. With `[kit]`, the kit may hold it, and `priory check` accepts it |
@@ -232,7 +237,7 @@ Answer in one short paragraph.
 | `` `connectors` names `claude.ai <name>`: write the connector's name as claude.ai shows it, `<name>`, since Claude Code adds `claude.ai ` itself `` | A name with Claude Code's prefix |
 | `` `connectors` names `<a>` and `<b>`, whose tools Claude Code names alike, mcp__claude_ai_<server>__<tool>: keep one `` | Two names that give one tool prefix, such as `Google Drive` and `Google_Drive` |
 | `` a codex agent cannot take `connectors`: claude.ai connectors reach Claude Code alone `` | A Codex agent with `connectors` |
-| `` harness = "claude-cloud" cannot take `<key>`: <why> `` | A cloud agent with `model`, `effort`, `session = "shared"`, `mcpServers`, `connectors`, `permissions`, `memory`, `disk` or `compactAt`. See [cloud.md](../daemon/cloud.md) |
+| `` harness = "claude-cloud" cannot take `<key>`: <why> `` | A cloud agent with `model`, `effort`, `session = "shared"`, `mcpServers`, `connectors`, `permissions`, `memory`, `disk`, `compactAt`, `contextGauge` or `contextWindow`. See [cloud.md](../daemon/cloud.md) |
 | `` investigator `<name>` needs a `model` with a price in prices.toml, so its cap can be enforced `` | No `model`. With a model `prices.toml` lacks: `` runs model `<model>`, which prices.toml does not price, so its cap cannot be enforced `` |
 | `invalid value: integer `0`, expected a nonzero u64` | `compactAt = 0` or `idleCompactAt = 0`. A negative or non-integer value gets serde's matching message |
 

@@ -190,7 +190,7 @@ fn an_unknown_field_names_its_file_and_line() {
     assert_eq!(outcome.code, 1);
     assert_eq!(
         outcome.stderr,
-        "agents/implementer/agent.md:4:1: unknown field `modle`, expected one of description, harness, model, effort, runner, session, compactAt, idleCompactAt, onChange, memory, disk, mcpServers, connectors, skills, connectorSignIn, investigator, permissions\n"
+        "agents/implementer/agent.md:4:1: unknown field `modle`, expected one of description, harness, model, effort, runner, session, compactAt, idleCompactAt, contextGauge, contextWindow, onChange, memory, disk, mcpServers, connectors, skills, connectorSignIn, investigator, permissions\n"
     );
 }
 
@@ -273,6 +273,68 @@ fn compact_at_takes_a_positive_token_count_on_a_claude_or_codex_agent() {
         &with("agents/implementer/agent.md", &agent("codex", "150000")),
     ));
     assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
+}
+
+#[test]
+fn context_gauge_is_a_percent_of_a_claude_code_agent_s_window() {
+    let agent = |harness: &str, key: &str| {
+        format!("+++\ndescription = \"Implements.\"\nharness = \"{harness}\"\n{key}\n+++\n")
+    };
+    for (name, key) in [
+        ("gauge-off", "contextGauge = 0"),
+        ("gauge-full", "contextGauge = 100\ncontextWindow = 200000"),
+    ] {
+        let outcome = check(&factory(
+            name,
+            &with("agents/implementer/agent.md", &agent("claude-code", key)),
+        ));
+        assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""), "{name}");
+    }
+    for (name, harness, key, refusal) in [
+        (
+            "gauge-past-100",
+            "claude-code",
+            "contextGauge = 101",
+            "agents/implementer/agent.md:4: `contextGauge` is a percent of the context window: 101 is past 100. Set 0 to turn it off\n",
+        ),
+        (
+            "gauge-codex",
+            "codex",
+            "contextGauge = 85",
+            "agents/implementer/agent.md:4: a codex agent cannot take `contextGauge`: the gauge reads Claude Code's transcript. Use `compactAt`\n",
+        ),
+        (
+            "window-cloud",
+            "claude-cloud",
+            "contextWindow = 200000",
+            "agents/implementer/agent.md:4: harness = \"claude-cloud\" cannot take `contextWindow`: Priory cannot read a cloud session's context\n",
+        ),
+    ] {
+        let outcome = check(&factory(
+            name,
+            &with("agents/implementer/agent.md", &agent(harness, key)),
+        ));
+        // A cloud agent's step also gets the cloud step's own refusals.
+        assert_eq!(outcome.code, 1, "{name}");
+        assert!(
+            outcome.stderr.starts_with(refusal),
+            "{name}: {}",
+            outcome.stderr
+        );
+    }
+    let negative = check(&factory(
+        "gauge-negative",
+        &with(
+            "agents/implementer/agent.md",
+            &agent("claude-code", "contextGauge = -1"),
+        ),
+    ));
+    assert_eq!(negative.code, 1);
+    assert!(
+        negative.stderr.contains("contextGauge") || negative.stderr.contains("-1"),
+        "{}",
+        negative.stderr
+    );
 }
 
 #[test]

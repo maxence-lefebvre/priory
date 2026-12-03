@@ -1400,6 +1400,14 @@ pub struct Agent {
     /// The context size, in tokens, past which the daemon compacts a shared session left idle
     /// for 55 minutes, before its prompt cache expires. Unset, it never compacts an idle session.
     pub idle_compact_at: Option<std::num::NonZeroU64>,
+    /// The share of the model's context window, in percent, from which a Claude Code run hears its
+    /// context usage and the daemon compacts its conversation at the next boundary. 85 when
+    /// unset; 0 turns both off.
+    #[schemars(range(max = 100))]
+    pub context_gauge: Option<u8>,
+    /// The model's context window, in tokens, for `contextGauge`. Unset, Priory knows the window
+    /// of Claude's own model ids.
+    pub context_window: Option<std::num::NonZeroU64>,
     /// What a resumed shared session does when the agent changed since it started.
     #[serde(default)]
     pub on_change: OnChange,
@@ -1442,7 +1450,46 @@ pub struct Agent {
     pub body: String,
 }
 
+/// `contextGauge` when an agent leaves it unset.
+pub const CONTEXT_GAUGE: u8 = 85;
+
+/// The context window of a Claude model id, such as `claude-opus-5-5`, in tokens: 1M from the 4.6
+/// models on, 200k before. `None` for any other name, such as an alias or another vendor's model.
+pub fn context_window(model: &str) -> Option<u64> {
+    let mut parts = model.strip_prefix("claude-")?.split('-');
+    let family = parts.next()?;
+    if !["opus", "sonnet", "haiku", "fable", "mythos"].contains(&family) {
+        return None;
+    }
+    let major: u32 = parts.next()?.parse().ok()?;
+    // A dated id, such as `claude-sonnet-4-20250514`, has no minor version.
+    let minor: u32 = parts
+        .next()
+        .and_then(|minor| minor.parse().ok())
+        .filter(|minor| *minor < 100)
+        .unwrap_or(0);
+    Some(if (major, minor) >= (4, 6) {
+        1_000_000
+    } else {
+        200_000
+    })
+}
+
 impl Agent {
+    /// The agent's `contextGauge`, for a Claude Code agent that did not turn it off.
+    pub fn gauge(&self) -> Option<u8> {
+        matches!(self.harness, Harness::ClaudeCode)
+            .then(|| self.context_gauge.unwrap_or(CONTEXT_GAUGE))
+            .filter(|percent| *percent > 0)
+    }
+
+    /// The context window of a run of the agent whose transcript names `model`, in tokens.
+    pub fn window(&self, model: Option<&str>) -> Option<u64> {
+        self.context_window
+            .map(|window| window.get())
+            .or_else(|| context_window(model.or(self.model.as_deref())?))
+    }
+
     /// Whether a run of the agent gets the skill `name`, if the factory or the kit holds it.
     pub fn gets_skill(&self, name: &str) -> bool {
         self.skills
@@ -4221,6 +4268,43 @@ mod tests {
         "description = \"Passed.\"\non = \"result\"\nkind = \"outcome\"\nexpect = [\"passed\"]\n";
 
     const HELD: &str = "description = \"Held.\"\non = \"merge\"\nkind = \"held\"\nafter = \"merged + 7d\"\nfails = [\"reverted\"]\n";
+
+    #[test]
+    fn a_claude_model_id_has_a_1m_window_from_the_4_6_models_on() {
+        for (model, window) in [
+            ("claude-opus-5-5", Some(1_000_000)),
+            ("claude-fable-5-2", Some(1_000_000)),
+            ("claude-sonnet-4-6", Some(1_000_000)),
+            ("claude-haiku-4-5", Some(200_000)),
+            ("claude-sonnet-4-20250514", Some(200_000)),
+            ("claude-opus-4-5-20251101", Some(200_000)),
+            ("claude-fake-5", None),
+            ("opus", None),
+            ("gpt-6-astra", None),
+        ] {
+            assert_eq!(context_window(model), window, "{model}");
+        }
+    }
+
+    #[test]
+    fn a_codex_or_cloud_agent_has_no_gauge_and_an_agent_can_turn_it_off() {
+        let agent = |extra: &str| -> Agent {
+            toml::from_str(&format!("description = \"A.\"\n{extra}")).unwrap()
+        };
+        assert_eq!(agent("harness = \"codex\"\n").gauge(), None);
+        assert_eq!(agent("harness = \"claude-cloud\"\n").gauge(), None);
+        assert_eq!(
+            agent("harness = \"claude-code\"\ncontextGauge = 0\n").gauge(),
+            None
+        );
+        assert_eq!(agent("harness = \"claude-code\"\n").gauge(), Some(85));
+        let sized = agent("harness = \"claude-code\"\ncontextWindow = 10000\n");
+        assert_eq!(sized.window(Some("claude-opus-5-5")), Some(10_000));
+        assert_eq!(
+            agent("harness = \"claude-code\"\n").window(Some("claude-opus-5-5")),
+            Some(1_000_000)
+        );
+    }
 
     #[test]
     fn after_reads_a_delay_in_minutes_hours_or_days_after_the_merge() {
