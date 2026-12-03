@@ -191,6 +191,13 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   the desk. See [asks.md](../daemon/asks.md).
 - `priory ask ID JSON`: stores an ask from a session Priory did not start. See
   [tools.md](tools.md#asks-from-outside-priory).
+- `priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION`: asks the investigator `AGENT` one
+  question, waits for its report, and prints it. It exits 0 with the report, and 1 with the line
+  that says why no report came. The investigator's task works in `--repo`, else in
+  `triggers/cli.toml`'s `repo`. Any agent with `investigator = true` answers a person, and
+  `[consult] deadline` and `cap` bound it. It exits 2 in a run's shell, where `PRIORY_SESSION`
+  is set: a run consults with its `consult` tool. See
+  [tools.md](../daemon/tools.md#a-consult-from-a-person).
 - `priory snooze (ask | blocked | failed | prompt) ID (--for DURATION | --until TIME | --clear)`:
   hides a desk item until then, or brings it back. An ask's `ID` is the id `priory asks` lists, a
   number or an outside ask's name. See [desk.md](../daemon/desk.md#snooze).

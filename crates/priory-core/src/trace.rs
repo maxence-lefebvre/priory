@@ -179,7 +179,10 @@ pub(crate) fn ended_with(
         data["debate"] = debate;
     }
     if let Some((consult, asker)) = crate::consult::of_investigation(tx, task)? {
-        data["consult"] = json!({ "id": consult, "task": asker.to_string() });
+        data["consult"] = match asker {
+            Some(asker) => json!({ "id": consult, "task": asker.to_string() }),
+            None => json!({ "id": consult, "agent": "person" }),
+        };
     }
     let agent = step
         .agent

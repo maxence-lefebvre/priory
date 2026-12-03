@@ -2,7 +2,7 @@
 //! reason none came (docs/daemon/tools.md#consultagent-question).
 
 use crate::trace::{self, Trace};
-use priory_factory::factory::{REPORT_LIMIT, consult_workflow};
+use priory_factory::factory::{Consult, REPORT_LIMIT, consult_workflow};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
 
@@ -72,22 +72,17 @@ pub(crate) fn ask(
             "agent {name} may consult no investigator: [consult.allow] in factory.toml has no line for it"
         )));
     };
-    let (Some(target), Some(question)) = (
-        arguments["agent"].as_str(),
-        arguments["question"].as_str().map(str::trim),
-    ) else {
+    let (Some(target), Some(question)) =
+        (arguments["agent"].as_str(), arguments["question"].as_str())
+    else {
         return Ok(Err(
             "consult takes agent and question, both strings".to_owned()
         ));
     };
-    if question.is_empty() {
-        return Ok(Err("question is empty: ask one question".to_owned()));
-    }
-    if question.chars().count() > QUESTION_LIMIT {
-        return Ok(Err(format!(
-            "question is longer than {QUESTION_LIMIT} characters: ask one question"
-        )));
-    }
+    let question = match one_question(question) {
+        Ok(question) => question,
+        Err(refused) => return Ok(Err(refused)),
+    };
     let investigator = factory
         .agents
         .get(target)
@@ -134,18 +129,77 @@ pub(crate) fn ask(
             usd(cap)
         )));
     }
+    let (band, lane, repo): (String, Option<String>, Option<String>) = tx.query_row(
+        "SELECT band, lane, repo FROM tasks WHERE id = ?1",
+        [asker.task],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    let place = Place {
+        band: &band,
+        lane: lane.as_deref(),
+        repo: repo.as_deref(),
+    };
+    let id = store(
+        tx,
+        trace,
+        Some(asker),
+        name,
+        target,
+        question,
+        consult,
+        &place,
+    )?;
+    Ok(Ok(format!(
+        "consult {id} stored: end your turn now; {target}'s report, or why none came, arrives as your next prompt"
+    )))
+}
+
+/// `question` trimmed, or why it is not one question.
+fn one_question(question: &str) -> Result<&str, String> {
+    let question = question.trim();
+    if question.is_empty() {
+        return Err("question is empty: ask one question".to_owned());
+    }
+    if question.chars().count() > QUESTION_LIMIT {
+        return Err(format!(
+            "question is longer than {QUESTION_LIMIT} characters: ask one question"
+        ));
+    }
+    Ok(question)
+}
+
+/// Where an investigator's task works: its band, lane and repository.
+struct Place<'a> {
+    band: &'a str,
+    lane: Option<&'a str>,
+    repo: Option<&'a str>,
+}
+
+/// Stores the consult of `investigator` that `asker`, or a person when none, asked under `name`,
+/// queues the investigator's task at `place`, and returns the consult's id.
+#[allow(clippy::too_many_arguments)]
+fn store(
+    tx: &Transaction,
+    trace: &Trace,
+    asker: Option<&Asker>,
+    name: &str,
+    investigator: &str,
+    question: &str,
+    consult: &Consult,
+    place: &Place,
+) -> rusqlite::Result<i64> {
     tx.execute(
         "INSERT INTO consults (task, run, generation, step, agent, investigator, question, asked,
            deadline, cap)
-         SELECT ?1, ?2, generation, ?3, ?4, ?5, ?6, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-           strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+' || ?7 || ' seconds'), ?8
-         FROM tasks WHERE id = ?1",
+         VALUES (?1, ?2, (SELECT generation FROM tasks WHERE id = ?1), ?3, ?4, ?5, ?6,
+           strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+           strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+' || ?7 || ' seconds'), ?8)",
         params![
-            asker.task,
-            asker.run,
-            asker.step,
+            asker.map(|asker| asker.task),
+            asker.map(|asker| asker.run),
+            asker.map(|asker| asker.step),
             name,
-            target,
+            investigator,
             question,
             consult.deadline().as_secs() as i64,
             consult.cap()
@@ -156,10 +210,17 @@ pub(crate) fn ask(
     tx.execute(
         "INSERT INTO tasks
            (key, workflow, step, state, band, lane, lane_derived, trigger, source, repo, entered)
-         SELECT 'priory:consult:' || ?1, ?2, 'investigate', 'queued', band, lane, 0, ?3, ?4, repo,
-           strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-         FROM tasks WHERE id = ?5",
-        params![id, consult_workflow(target), TRIGGER, source, asker.task],
+         VALUES ('priory:consult:' || ?1, ?2, 'investigate', 'queued', ?3, ?4, 0, ?5, ?6, ?7,
+           strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+        params![
+            id,
+            consult_workflow(investigator),
+            place.band,
+            place.lane,
+            TRIGGER,
+            source,
+            place.repo
+        ],
     )?;
     let investigation = tx.last_insert_rowid();
     tx.execute(
@@ -176,17 +237,80 @@ pub(crate) fn ask(
         "UPDATE consults SET investigation = ?2 WHERE id = ?1",
         [id, investigation],
     )?;
-    let mut data = task_fields(tx, trace, asker.task)?;
-    data["run"] = json!(asker.run.to_string());
-    data["step"] = json!(asker.step);
+    let mut data = task_fields(tx, trace, asker.map(|asker| asker.task))?;
+    if let Some(asker) = asker {
+        data["run"] = json!(asker.run.to_string());
+        data["step"] = json!(asker.step);
+    }
     data["agent"] = json!(name);
-    data["investigator"] = json!(target);
+    data["investigator"] = json!(investigator);
     data["consult"] = json!(id);
     data["question_length"] = json!(question.chars().count());
     trace::record(tx, trace, "factory.consult.asked", clean(data))?;
-    Ok(Ok(format!(
-        "consult {id} stored: end your turn now; {target}'s report, or why none came, arrives as your next prompt"
-    )))
+    Ok(id)
+}
+
+/// The name a person's consult records as its asking agent.
+const PERSON: &str = "person";
+
+/// Stores a person's consult of `investigator`, whose task works in `repo`, and returns its id and
+/// deadline. Any investigator answers a person: `[consult.allow]` and `per_task` bound agents.
+pub fn ask_person(
+    db: &mut Connection,
+    trace: &Trace,
+    investigator: &str,
+    question: &str,
+    repo: &str,
+) -> rusqlite::Result<Result<(i64, std::time::Duration), String>> {
+    let factory = trace.factory;
+    let question = match one_question(question) {
+        Ok(question) => question,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    let investigators: Vec<&str> = factory
+        .agents
+        .iter()
+        .filter(|(_, agent)| agent.value.investigator)
+        .map(|(name, _)| name.as_str())
+        .collect();
+    if !investigators.contains(&investigator) {
+        return Ok(Err(format!(
+            "{investigator} is no investigator; you may consult: {}",
+            investigators.join(", ")
+        )));
+    }
+    let unset = Consult::default();
+    let consult = factory.consult().unwrap_or(&unset);
+    let bands = factory.bands();
+    let place = Place {
+        band: bands.first().copied().unwrap_or("now"),
+        lane: None,
+        repo: Some(repo),
+    };
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let id = store(
+        &tx,
+        trace,
+        None,
+        PERSON,
+        investigator,
+        question,
+        consult,
+        &place,
+    )?;
+    tx.commit()?;
+    Ok(Ok((id, consult.deadline())))
+}
+
+/// How consult `id` ended, and the line its asker got, once it ended.
+pub fn ended(db: &Connection, id: i64) -> rusqlite::Result<Option<(String, String)>> {
+    db.query_row(
+        "SELECT outcome, coalesce(told, 'consult ' || id || ' ended: ' || outcome)
+         FROM consults WHERE id = ?1 AND outcome IS NOT NULL",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .optional()
 }
 
 /// Applies an investigator's result for the consult its task answers: refuses a report past its
@@ -283,29 +407,16 @@ fn deliver(
     report: &str,
     text: &str,
 ) -> rusqlite::Result<()> {
-    let (task, investigation, generation, current, state, seconds): (
-        i64,
-        Option<i64>,
-        i64,
-        i64,
-        String,
-        f64,
-    ) = tx.query_row(
-        "SELECT consults.task, consults.investigation, consults.generation, tasks.generation,
-           tasks.state, (julianday('now') - julianday(consults.asked)) * 86400
-         FROM consults JOIN tasks ON tasks.id = consults.task WHERE consults.id = ?1",
-        [id],
-        |row| {
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                row.get(3)?,
-                row.get(4)?,
-                row.get(5)?,
-            ))
-        },
-    )?;
+    let (task, investigation, waiting, seconds): (Option<i64>, Option<i64>, bool, f64) = tx
+        .query_row(
+            "SELECT consults.task, consults.investigation,
+               coalesce(consults.generation = tasks.generation
+                 AND tasks.state NOT IN ('done', 'failed', 'dropped'), 0),
+               (julianday('now') - julianday(consults.asked)) * 86400
+             FROM consults LEFT JOIN tasks ON tasks.id = consults.task WHERE consults.id = ?1",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )?;
     let (tokens, model): (Option<String>, Option<String>) = match investigation {
         Some(investigation) => tx.query_row(
             "SELECT tokens, model FROM tasks WHERE id = ?1",
@@ -324,11 +435,11 @@ fn deliver(
         _ => None,
     };
     tx.execute(
-        "UPDATE consults SET outcome = ?2, report = ?3, cost = ?4,
+        "UPDATE consults SET outcome = ?2, report = ?3, cost = ?4, told = ?5,
            reported = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1",
-        params![id, outcome, report, cost],
+        params![id, outcome, report, cost, text],
     )?;
-    if generation == current && !["done", "failed", "dropped"].contains(&state.as_str()) {
+    if let Some(task) = task.filter(|_| waiting) {
         crate::tools::wake(tx, task, text)?;
         crate::tools::set_ready(tx, task)?;
     }
@@ -346,8 +457,16 @@ fn deliver(
     trace::record(tx, trace, "factory.consult.reported", clean(data))
 }
 
-/// The fields a consult's records share with its asking task's.
-fn task_fields(tx: &Transaction, trace: &Trace, task: i64) -> rusqlite::Result<Value> {
+/// The fields a consult's records share with its asking task's, or the factory's alone for a
+/// person's consult.
+fn task_fields(tx: &Transaction, trace: &Trace, task: Option<i64>) -> rusqlite::Result<Value> {
+    let Some(task) = task else {
+        return Ok(json!({
+            "factory": trace.factory.name,
+            "factory_revision": trace.revision,
+            "machine": trace.machine,
+        }));
+    };
     let (workflow, key, generation, lane): (String, String, i64, Option<String>) = tx.query_row(
         "SELECT workflow, key, generation, lane FROM tasks WHERE id = ?1",
         [task],
@@ -376,12 +495,12 @@ fn usd(dollars: f64) -> String {
     format!("${dollars:.2}")
 }
 
-/// The consult that the investigator's task `task` answers, and its asking task, for its
-/// `factory.step.ended` record.
+/// The consult that the investigator's task `task` answers, and its asking task, none for a
+/// person's, for its `factory.step.ended` record.
 pub(crate) fn of_investigation(
     tx: &Transaction,
     task: i64,
-) -> rusqlite::Result<Option<(i64, i64)>> {
+) -> rusqlite::Result<Option<(i64, Option<i64>)>> {
     tx.query_row(
         "SELECT id, task FROM consults WHERE investigation = ?1",
         [task],

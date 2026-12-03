@@ -229,7 +229,7 @@ pub enum SandboxKind {
 }
 
 /// `[consult]`: the bounds of one consult, and `[consult.allow]`, who may consult whom.
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Consult {
     /// How long from the `consult` call to its report, the wait for room included; 15m when unset.
