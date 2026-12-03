@@ -520,3 +520,53 @@ fn try_skips_an_agents_review_that_wraps_its_thread_comments() {
 
     assert_eq!(tried_id(&setup), 502);
 }
+
+/// Runs `sql` on the setup's bus file, as an older or busier log would hold it.
+fn rewrite_bus(setup: &Setup, sql: &str) {
+    let db = rusqlite::Connection::open(setup.dir.join("bus.db")).unwrap();
+    db.execute_batch(sql).unwrap();
+}
+
+#[test]
+fn try_skips_a_comment_published_more_than_seven_days_ago() {
+    let setup = pull_setup("week-old", "my-prs", COMMENTS);
+    let first = comment(701, "2026-11-17T12:00:00Z");
+    setup.answer_pull(pull(json!([first]), json!([])), &[]);
+    succeeded(&setup.priory(&["intake", "--once", &setup.factory()]));
+    rewrite_bus(
+        &setup,
+        "UPDATE messages SET published = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-8 days')
+         WHERE json_extract(data, '$.github_id') = 701",
+    );
+    let second = comment(702, "2026-11-17T12:05:00Z");
+    setup.answer_pull(pull(json!([first, second]), json!([])), &[]);
+
+    succeeded(&setup.try_trigger("my-prs"));
+
+    assert_eq!(tried_id(&setup), 702);
+}
+
+#[test]
+fn try_skips_a_comment_published_before_the_last_5000_messages() {
+    let setup = pull_setup("buried", "my-prs", COMMENTS);
+    let first = comment(701, "2026-11-17T12:00:00Z");
+    setup.answer_pull(pull(json!([first]), json!([])), &[]);
+    succeeded(&setup.priory(&["intake", "--once", &setup.factory()]));
+    // Baseline markers of another repository, which neither the trigger nor `published` reads.
+    rewrite_bus(
+        &setup,
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5001)
+         INSERT INTO messages (output, id, type, subject, time, published, data)
+         SELECT 'factory.intake', printf('00000000-0000-4000-8000-%012d', i),
+                'factory.intake.baseline', 'owner/other filler',
+                strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+                json_object('repo', 'owner/other', 'stream', 'filler', 'position', i)
+         FROM n",
+    );
+    let second = comment(702, "2026-11-17T12:05:00Z");
+    setup.answer_pull(pull(json!([first, second]), json!([])), &[]);
+
+    succeeded(&setup.try_trigger("my-prs"));
+
+    assert_eq!(tried_id(&setup), 702);
+}

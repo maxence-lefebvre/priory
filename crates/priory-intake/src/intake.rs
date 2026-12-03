@@ -967,6 +967,26 @@ fn lately(bus: &dyn Log, wanted: impl Fn(&Message) -> bool) -> Result<Vec<Messag
     Ok(found)
 }
 
+/// The ids of every message on the output that `wanted` takes, with no time or count limit.
+fn ever(bus: &dyn Log, wanted: impl Fn(&Message) -> bool) -> Result<HashSet<Uuid>, String> {
+    let mut found = HashSet::new();
+    let mut before = None;
+    loop {
+        let page = bus
+            .messages(OUTPUT, before, 500)
+            .map_err(|error| format!("read {OUTPUT}: {error}"))?;
+        let Some(oldest) = page.last() else {
+            return Ok(found);
+        };
+        before = Some(oldest.seq);
+        found.extend(
+            page.iter()
+                .filter(|stored| wanted(&stored.message))
+                .map(|stored| stored.message.id),
+        );
+    }
+}
+
 /// Whether one writer's `a` and the other's `b` report the same change: same type, issue or pull
 /// request and label, and for a label within 60 seconds, for a close at the same second. A pull
 /// request opens once.
@@ -1128,11 +1148,9 @@ pub fn try_trigger(factory: &Factory, name: &str) -> Result<Tried, String> {
     let polled = issues::fetch_repo(repo, &cursors, &[], &mut HashSet::new())?;
     let events = || polled.iter().flat_map(|polled| &polled.events);
     let viewer = viewer(events().map(|event| event.kind));
-    // The intake rereads comments and reviews on every poll, so it skips what it published.
-    let published: HashSet<Uuid> = lately(bus, |message| message.data["repo"] == repo)?
-        .iter()
-        .map(|message| message.id)
-        .collect();
+    // The intake rereads comments and reviews on every poll, however old, and the log's id
+    // dedup skips what it published: a trial copy has its own id, so it reads the whole output.
+    let published = ever(bus, |message| message.data["repo"] == repo)?;
     let mut threads = threads::Threads::new(stored);
     for error in threads.read(bus, events(), &published, viewer)? {
         eprintln!("{error}");
