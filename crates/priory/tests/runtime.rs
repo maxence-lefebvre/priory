@@ -42238,6 +42238,393 @@ fn a_live_cloud_run_counts_toward_its_lanes_window_cap() {
     assert_eq!(setup.cloud_prompts().len(), 1);
 }
 
+/// Task 1's cloud session pushed, a person approved and its pull request 7 is open. Returns once
+/// `open-pr` ran.
+fn cloud_pull_request(name: &str) -> Setup {
+    cloud_pull_request_with(name, "")
+}
+
+/// `cloud_pull_request`, with `settings` in its `factory.toml` too.
+fn cloud_pull_request_with(name: &str, settings: &str) -> Setup {
+    let mut setup = cloud(name, CLOUD);
+    setup.settings(&format!("{settings}{CLOUD_ON}"));
+    setup.cloud_pushes("Add the widget\n");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("asks", |rows| rows.len() == 1);
+    let answered = setup.priory(&["answer", "1", "open", "--revision", "1"]);
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("actions", |rows| rows.len() == 1);
+    setup
+}
+
+#[test]
+fn feedback_on_a_cloud_tasks_pull_request_reaches_its_session_as_one_message() {
+    let setup = cloud_pull_request("cloud-feedback-round");
+    let opened = setup.pushed("priory/1");
+    fs::write(
+        setup.dir.join("fake/cloud-push-later"),
+        "Split the parser\n",
+    )
+    .unwrap();
+
+    setup.publish(&changes_requested());
+
+    setup.until("runs", |rows| {
+        rows.len() == 2 && !["", "-"].contains(&rows[1][6].as_str())
+    });
+    let wakes = setup.cloud_wakes();
+    assert_eq!(wakes.len(), 1, "one message: {wakes:?}");
+    let (session, message) = wakes[0].split_once('\n').unwrap();
+    assert_eq!(session, "session_01Fake1", "{wakes:?}");
+    assert!(message.contains("Two things."), "{message}");
+    assert!(message.contains("Implement the issue."), "{message}");
+    let branch = pushed_branch(message);
+    assert!(branch.starts_with("claude/priory-1-"), "{message}");
+    assert!(
+        !setup.cloud_prompts()[0].contains(&branch),
+        "a branch of its own"
+    );
+    assert_eq!(setup.cloud_prompts().len(), 1, "no second claude --cloud");
+    let runs = setup.rows("runs");
+    assert_eq!(runs[1][4], "session_01Fake1", "{runs:?}");
+    let task = task_json(&setup, "1");
+    assert_eq!(task["results"][1]["summary"], "Split the parser", "{task}");
+    let worktree = setup.dir.join("home/worktrees/owner/repo/1");
+    let head = git(&worktree)
+        .args(["log", "-1", "--format=%s"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(head.stdout).unwrap().trim(),
+        "Split the parser"
+    );
+    assert_eq!(
+        setup.pushed("priory/1"),
+        opened,
+        "the pull request waits for open-pr"
+    );
+}
+
+/// Task 1's feedback round pushed `message` and reached `approve-pr` again. Returns the commit
+/// its pull request showed before the round, and the round's ask.
+fn cloud_feedback_pushed(setup: &Setup, message: &str) -> (String, String) {
+    let opened = setup.pushed("priory/1");
+    fs::write(setup.dir.join("fake/cloud-push-later"), message).unwrap();
+    setup.publish(&changes_requested());
+    let asks = setup.until("asks", |rows| rows.iter().any(|row| row[0] != "1"));
+    let ask = asks.iter().find(|row| row[0] != "1").unwrap()[0].clone();
+    (opened, ask)
+}
+
+#[test]
+fn a_cloud_feedback_push_stays_off_the_pull_request_when_the_person_answers_stop() {
+    let setup = cloud_pull_request("cloud-feedback-stop");
+    let (opened, ask) = cloud_feedback_pushed(&setup, "Split the parser\n");
+    assert_eq!(
+        setup.pushed("priory/1"),
+        opened,
+        "moved before its approval"
+    );
+
+    let answered = setup.priory(&["answer", &ask, "stop", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("tasks", |rows| rows[0][4] == "dropped");
+    assert_eq!(
+        setup.pushed("priory/1"),
+        opened,
+        "the pull request kept its commit"
+    );
+}
+
+#[test]
+fn a_cloud_feedback_push_with_a_private_term_never_reaches_the_pull_request() {
+    let setup = cloud_pull_request_with(
+        "cloud-feedback-private",
+        PRIVATE.trim_start_matches("name = \"demo\"\n"),
+    );
+    let (opened, ask) = cloud_feedback_pushed(&setup, "Split the parser for ZED-12\n");
+    assert_eq!(setup.pushed("priory/1"), opened, "moved before its screen");
+
+    let answered = setup.priory(&["answer", &ask, "open", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    let actions = setup.until("actions", |rows| rows.len() == 2);
+    assert_eq!(actions[1][4], "failed", "{actions:?}");
+    assert!(actions[1][7].contains("rule ticket"), "{actions:?}");
+    assert_eq!(
+        setup.pushed("priory/1"),
+        opened,
+        "the pull request kept its commit"
+    );
+}
+
+#[test]
+fn feedback_a_cloud_session_may_not_have_read_blocks_the_task_and_waits_for_its_next_run() {
+    let setup = cloud_pull_request("cloud-feedback-unsent");
+    setup.hold("cloud-wake-fail");
+
+    setup.publish(&changes_requested());
+
+    let tasks = setup.until("tasks", |rows| rows[0][4] == "blocked");
+    assert!(
+        tasks[0][7].contains("session_01Fake1 may not have its message"),
+        "{tasks:?}"
+    );
+    let outbox = setup.rows("outbox");
+    let feedback = outbox
+        .iter()
+        .find(|row| row[4].contains("Two things."))
+        .unwrap_or_else(|| panic!("{outbox:?}"));
+    assert_eq!(feedback[3], "queued", "never confirmed: {outbox:?}");
+    assert_eq!(setup.cloud_prompts().len(), 1, "no second claude --cloud");
+}
+
+#[test]
+fn a_silent_cloud_session_gets_one_nudge_and_a_restart_sends_no_second() {
+    let mut setup = cloud(
+        "cloud-nudge",
+        &CLOUD.replace(
+            "effect = \"reversible\"",
+            "effect = \"reversible\"\ntimeout = \"12s\"",
+        ),
+    );
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+
+    let nudges = setup.until_wakes(1);
+
+    let (session, nudge) = nudges[0].split_once('\n').unwrap();
+    assert_eq!(session, "session_01Fake1");
+    assert!(
+        nudge.starts_with("Priory has seen no push to `claude/priory-1-"),
+        "{nudge}"
+    );
+    setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[4].starts_with("Priory has seen") && row[3] == "confirmed")
+    });
+    setup.crash();
+    setup.start();
+    setup.until("runs", |rows| rows[0][7] != "-");
+    assert_eq!(setup.cloud_wakes().len(), 1, "{:?}", setup.cloud_wakes());
+}
+
+#[test]
+fn a_cloud_session_that_waits_on_its_ask_gets_no_nudge() {
+    let workflow = CLOUD
+        .replace(
+            "next = { pushed = \"approve-pr\", failed = \"stop\" }",
+            "next = { pushed = \"approve-pr\", nothing = \"stop\", failed = \"stop\" }",
+        )
+        .replace(
+            "effect = \"reversible\"",
+            "effect = \"reversible\"\ntimeout = \"20s\"",
+        );
+    let mut setup = cloud("gateway-no-nudge", &workflow);
+    setup.settings(&format!("{GATEWAY}{CLOUD_ON}"));
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    let token = setup.cloud_session();
+    let gateway = Gateway::start(&setup);
+    gateway.until_granted(&token);
+
+    let (_, asked) = gateway.call(&token, "ask", an_ask());
+
+    assert_eq!(asked["isError"], false, "{asked}");
+    setup.until("runs", |rows| rows[0][7] != "-");
+    assert_eq!(setup.cloud_wakes(), Vec::<String>::new());
+}
+
+#[test]
+fn a_gateway_wake_past_the_command_timeout_stays_uncertain() {
+    let mut setup = gateway_cloud("gateway-wake-hang");
+    setup.settings(&format!("command_timeout = \"5s\"\n{GATEWAY}{CLOUD_ON}"));
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    let token = setup.cloud_session();
+    let gateway = Gateway::start(&setup);
+    gateway.until_granted(&token);
+    let (_, asked) = gateway.call(&token, "ask", an_ask());
+    assert_eq!(asked["isError"], false, "{asked}");
+    setup.hold("cloud-wake-hang");
+
+    let ask = setup.rows("asks")[0][0].clone();
+    let answered = setup.priory(&["answer", "--revision", "1", &ask, "yes"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    let outbox = setup.until("outbox", |rows| {
+        rows.iter().any(|row| {
+            row[4].starts_with("Answer to ask")
+                && ["uncertain", "confirmed"].contains(&row[3].as_str())
+        })
+    });
+    let answer = outbox
+        .iter()
+        .find(|row| row[4].starts_with("Answer to ask"))
+        .unwrap();
+    assert_eq!(answer[3], "uncertain", "{outbox:?}");
+}
+
+#[test]
+fn a_sweep_deletes_the_cloud_branches_the_pull_request_holds_and_names_the_rest() {
+    let mut setup = cloud("cloud-sweep", CLOUD);
+    setup.cloud_pushes("Add the widget\n");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("asks", |rows| rows.len() == 1);
+    let first = pushed_branch(&setup.cloud_prompts()[0]);
+    let copy = format!("{first}-copy");
+    let bare = setup.dir.join("origin/owner/repo.git");
+    let work = setup.dir.join("copy");
+    assert!(
+        git(&setup.dir)
+            .args(["clone", "-q", "-b", &first])
+            .arg(&bare)
+            .arg(&work)
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::write(work.join("more.txt"), "more\n").unwrap();
+    for args in [
+        &["add", "more.txt"][..],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            "More",
+        ],
+        &["push", "-q", "origin", &format!("HEAD:refs/heads/{copy}")],
+    ] {
+        assert!(git(&work).args(args).status().unwrap().success());
+    }
+
+    let answered = setup.priory(&["answer", "1", "open", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while setup.on_bare(&first) {
+        assert!(Instant::now() < deadline, "{first} is still on origin");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let task = loop {
+        let task = task_json(&setup, "1");
+        if task["cloud_branches"]
+            .as_array()
+            .is_some_and(|kept| !kept.is_empty())
+        {
+            break task;
+        }
+        assert!(Instant::now() < deadline, "{task}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert_eq!(task["cloud_branches"][0]["branch"], copy.as_str(), "{task}");
+    assert!(setup.on_bare(&copy), "the copy with more work stays");
+    let shown = person(&setup, "task", &["1"]);
+    assert!(
+        shown.contains(&format!("kept on origin: {copy}: it holds work")),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_sweep_that_cannot_reach_origin_runs_again_and_deletes_the_branch() {
+    let mut setup = cloud("cloud-sweep-retry", CLOUD);
+    setup.cloud_pushes("Add the widget\n");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("asks", |rows| rows.len() == 1);
+    let first = pushed_branch(&setup.cloud_prompts()[0]);
+    let worktree = setup.dir.join("home/worktrees/owner/repo/1");
+    // Reads from origin fail and pushes still work, so `open-pr` opens and the sweep fails.
+    let unreachable = ["config", "remote.origin.uploadpack", "false"];
+    assert!(git(&worktree).args(unreachable).status().unwrap().success());
+
+    let answered = setup.priory(&["answer", "1", "open", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let log = setup.dir.join("daemon.log");
+    while !fs::read_to_string(&log)
+        .unwrap_or_default()
+        .contains("sweep of its cloud branches")
+    {
+        assert!(Instant::now() < deadline, "no sweep failed");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(setup.on_bare(&first), "a failed sweep deletes nothing");
+    let reachable = ["config", "--unset", "remote.origin.uploadpack"];
+    assert!(git(&worktree).args(reachable).status().unwrap().success());
+    setup.crash();
+    setup.start();
+    while setup.on_bare(&first) {
+        assert!(Instant::now() < deadline, "{first} is still on origin");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn a_sweep_waits_while_a_feedback_run_of_the_task_is_live() {
+    let setup = cloud_pull_request("cloud-sweep-live");
+    setup.hold("cloud-wake-hang");
+    setup.publish(&changes_requested());
+    let wakes = setup.until_wakes(1);
+    let live = pushed_branch(&wakes[0]);
+    let bare = setup.dir.join("origin/owner/repo.git");
+    let head = setup.pushed("priory/1");
+    assert!(
+        git(&bare)
+            .args(["update-ref", &format!("refs/heads/{live}"), &head])
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    std::thread::sleep(Duration::from_secs(5));
+
+    assert_eq!(setup.pushed(&live), head, "the live run's branch stays");
+}
+
+#[test]
+fn a_sweep_waits_until_open_pr_publishes_a_feedback_push() {
+    let setup = cloud_pull_request("cloud-sweep-unpublished");
+    let (_, ask) = cloud_feedback_pushed(&setup, "Split the parser\n");
+    let feedback = pushed_branch(&setup.cloud_wakes()[0]);
+    assert!(setup.on_bare(&feedback), "{feedback} was pushed");
+
+    std::thread::sleep(Duration::from_secs(5));
+
+    assert!(setup.on_bare(&feedback), "the unpublished push stays");
+    let task = task_json(&setup, "1");
+    assert!(
+        task["cloud_branches"]
+            .as_array()
+            .is_none_or(|kept| kept.is_empty()),
+        "no sweep before its approval: {task}"
+    );
+
+    let answered = setup.priory(&["answer", &ask, "open", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while setup.on_bare(&feedback) {
+        assert!(
+            Instant::now() < deadline,
+            "{feedback} is still on origin: {}",
+            task_json(&setup, "1")
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// A runner file whose filter keeps tasks labelled `project=oss` off it on weekdays, 08:00 to 18:00 UTC.
 const OSS_OFF_BY_DAY: &str = r#"platform = { os = "linux" }
 
@@ -43597,6 +43984,32 @@ impl Setup {
             .split_terminator("---\n")
             .map(str::to_owned)
             .collect()
+    }
+
+    /// Waits until `claude -p --cloud` sent `count` messages after the sessions' prompts, and returns
+    /// them.
+    fn until_wakes(&self, count: usize) -> Vec<String> {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let wakes = self.cloud_wakes();
+            if wakes.len() >= count {
+                return wakes;
+            }
+            assert!(Instant::now() < deadline, "{wakes:?}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// Whether the test's origin has `branch`.
+    fn on_bare(&self, branch: &str) -> bool {
+        let bare = self.dir.join("origin/owner/repo.git");
+        let name = format!("refs/heads/{branch}");
+        git(&bare)
+            .args(["rev-parse", "--verify", "-q", &name])
+            .output()
+            .unwrap()
+            .status
+            .success()
     }
 
     /// The number of messages of `kind` on the log.

@@ -3158,7 +3158,10 @@ fn start(
                 "a cloud run pushes {branch} to GitHub before a person approves it, so it needs [repos.\"{repo}\"] cloud = true in factory.toml"
             )));
         }
-        if let Some(reason) = crate::cloud::spent(db, factory, admission.task)? {
+        let reused = crate::cloud::reused(db, admission.task, &step.id, name)?;
+        if reused.is_none()
+            && let Some(reason) = crate::cloud::spent(db, factory, admission.task)?
+        {
             return Ok(Err(reason));
         }
         if let Some((sandbox, _)) = sandbox {
@@ -3251,6 +3254,7 @@ fn start(
             branch,
             head,
             prompt: factory.prompt(&agent.value),
+            session: reused,
         };
         let gateway = factory.cloud_gateway().is_some();
         crate::cloud::dispatch(
