@@ -2188,7 +2188,7 @@ fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite::Result<Fir
 /// that a `say` was typed into is in a turn.
 fn hearing(tx: &Transaction, task: i64) -> rusqlite::Result<bool> {
     tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM outbox WHERE task = ?1 AND said IS NOT NULL AND (
+        "SELECT EXISTS (SELECT 1 FROM says CROSS JOIN outbox ON outbox.id = says.outbox WHERE task = ?1 AND (
            state IN ('queued', 'attempted')
              AND (SELECT state FROM tasks WHERE id = ?1) IN ('ready', 'running')
            OR run IN (SELECT id FROM runs WHERE task = ?1 AND ended IS NULL AND idle = 0
@@ -2736,7 +2736,7 @@ fn done(
 fn stranded_say(tx: &Transaction, task: i64) -> rusqlite::Result<Option<String>> {
     let said: Option<String> = tx
         .query_row(
-            "SELECT said FROM outbox WHERE task = ?1 AND said IS NOT NULL
+            "SELECT said FROM says CROSS JOIN outbox ON outbox.id = says.outbox WHERE task = ?1
          AND state IN ('queued', 'attempted') ORDER BY id LIMIT 1",
             [task],
             |row| row.get(0),
@@ -3668,7 +3668,8 @@ fn keep_unread(tx: &Transaction, trace: &Trace, run: &Run) -> rusqlite::Result<(
         return Ok(());
     }
     let unread: i64 = tx.query_row(
-        "SELECT count(*) FROM outbox WHERE task = ?1 AND state = 'queued' AND said IS NOT NULL",
+        "SELECT count(*) FROM says CROSS JOIN outbox ON outbox.id = says.outbox
+         WHERE task = ?1 AND state = 'queued'",
         [run.task],
         |row| row.get(0),
     )?;
@@ -4185,8 +4186,8 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
     let mut queued = Vec::new();
     {
         let mut statement = tx.prepare(
-            "SELECT id, text, said FROM outbox WHERE task = ?1 AND state = 'queued' AND compact = 0
-             ORDER BY id",
+            "SELECT id, text, said FROM outbox LEFT JOIN says ON says.outbox = outbox.id
+             WHERE task = ?1 AND state = 'queued' AND compact = 0 ORDER BY id",
         )?;
         let mut rows = statement.query([task])?;
         while let Some(row) = rows.next()? {
@@ -4199,11 +4200,12 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
         }
     }
     tx.execute(
-        "INSERT INTO outbox (task, text, said, wakes) VALUES (?1, ?2, ?3, (SELECT coalesce(max(wakes), 0)
+        "INSERT INTO outbox (task, text, wakes) VALUES (?1, ?2, (SELECT coalesce(max(wakes), 0)
            FROM outbox WHERE task = ?1 AND state = 'queued' AND compact = 0))",
-        params![task, merged, said],
+        params![task, merged],
     )?;
     let id = tx.last_insert_rowid();
+    hear(tx, id, said.as_deref())?;
     for old in queued {
         // The merged prompt holds more than the news, so reading the news must not withdraw it.
         tx.execute("UPDATE news SET outbox = NULL WHERE outbox = ?1", [old])?;
@@ -4217,6 +4219,7 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
             [id, old],
         )?;
         tx.execute("DELETE FROM attach_prompts WHERE outbox = ?1", [old])?;
+        tx.execute("DELETE FROM says WHERE outbox = ?1", [old])?;
         tx.execute("DELETE FROM outbox WHERE id = ?1", [old])?;
     }
     // A queued `/compact` must be typed alone, so it follows the new prompt instead of joining it.
@@ -5652,6 +5655,19 @@ fn wake_for_attach(
     })
 }
 
+/// Records `said`, a person's `say`, as carried by the outbox row `prompt`, after any it carries.
+fn hear(tx: &Transaction, prompt: i64, said: Option<&str>) -> rusqlite::Result<()> {
+    let Some(said) = said else {
+        return Ok(());
+    };
+    tx.execute(
+        "INSERT INTO says (outbox, said) VALUES (?1, ?2)
+         ON CONFLICT (outbox) DO UPDATE SET said = said || char(10) || excluded.said",
+        params![prompt, said],
+    )
+    .map(drop)
+}
+
 /// The first words of a person's `say` text in the agent's prompt.
 pub(crate) const SAYS: &str = "A person says: ";
 
@@ -5666,9 +5682,10 @@ pub(crate) fn say_or_hold(
 ) -> rusqlite::Result<Result<String, String>> {
     if !["done", "failed", "dropped"].contains(&state) && tell_ask(tx, task, text)? {
         tx.execute(
-            "INSERT INTO outbox (task, text, said) VALUES (?1, ?2, ?2)",
+            "INSERT INTO outbox (task, text) VALUES (?1, ?2)",
             params![task, text],
         )?;
+        hear(tx, tx.last_insert_rowid(), Some(text))?;
         let at: String = tx.query_row("SELECT step FROM tasks WHERE id = ?1", [task], |row| {
             row.get(0)
         })?;
@@ -5924,18 +5941,17 @@ fn queue_say(
     // A debater never reads it: the step after the debate does, with its first prompt.
     if crate::debate::open(tx, task)? {
         tx.execute(
-            "INSERT INTO outbox (task, text, state, said) VALUES (?1, ?2, 'held', ?3)",
-            params![task, text, said],
+            "INSERT INTO outbox (task, text, state) VALUES (?1, ?2, 'held')",
+            params![task, text],
         )?;
+        hear(tx, tx.last_insert_rowid(), said)?;
         return Ok(Ok(format!(
             "task {task} is in a debate at step {at}: the step after the debate reads it"
         )));
     }
     let prompt = wake(tx, task, text)?;
-    tx.execute(
-        "UPDATE outbox SET wakes = 1, said = coalesce(said || char(10) || ?2, said, ?2) WHERE id = ?1",
-        params![prompt, said],
-    )?;
+    tx.execute("UPDATE outbox SET wakes = 1 WHERE id = ?1", [prompt])?;
+    hear(tx, prompt, said)?;
     let parked: Option<String> = tx
         .query_row(
             &format!(
@@ -6159,18 +6175,26 @@ fn regenerate(tx: &Transaction, task: i64, generation: i64) -> rusqlite::Result<
         [task],
     )?;
     // A kept say carries none of the events or news that were merged into its row.
-    for table in ["inbox", "news", "subscription_deliveries"] {
-        tx.execute(
-            &format!(
-                "UPDATE {table} SET outbox = NULL WHERE outbox IN (SELECT id FROM outbox
-                 WHERE task = ?1 AND state IN ('queued', 'held') AND said IS NOT NULL)"
-            ),
-            [task],
-        )?;
+    let kept = tx
+        .prepare(
+            "SELECT id FROM says CROSS JOIN outbox ON outbox.id = says.outbox
+             WHERE task = ?1 AND state IN ('queued', 'held')",
+        )?
+        .query_map([task], |row| row.get::<_, i64>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for id in kept {
+        for table in ["inbox", "news", "subscription_deliveries"] {
+            tx.execute(
+                &format!("UPDATE {table} SET outbox = NULL WHERE outbox = ?1"),
+                [id],
+            )?;
+        }
     }
     tx.execute(
-        "UPDATE outbox SET state = iif(said IS NULL, 'withdrawn', 'queued'),
-           text = coalesce(said, text) WHERE task = ?1 AND state IN ('queued', 'held')",
+        "UPDATE outbox SET
+           state = iif(EXISTS (SELECT 1 FROM says WHERE says.outbox = outbox.id), 'queued', 'withdrawn'),
+           text = coalesce((SELECT said FROM says WHERE says.outbox = outbox.id), text)
+         WHERE task = ?1 AND state IN ('queued', 'held')",
         [task],
     )?;
     tx.execute(
@@ -7136,18 +7160,17 @@ mod tests {
         };
 
         assert!(!held(&mut db), "a turn no say started");
-        db.execute(
-            "INSERT INTO outbox (task, run, text, said, state)
-             VALUES (1, 1, 'A person says: x', 'A person says: x', 'confirmed')",
-            [],
+        db.execute_batch(
+            "INSERT INTO outbox (task, run, text, state) VALUES (1, 1, 'A person says: x', 'confirmed');
+             INSERT INTO says (outbox, said) VALUES (last_insert_rowid(), 'A person says: x');"
         )
         .unwrap();
         assert!(held(&mut db), "a turn a say started");
         db.execute("UPDATE runs SET idle = 1", []).unwrap();
         assert!(!held(&mut db), "the said run is out of its turn");
-        db.execute(
-            "INSERT INTO outbox (task, text, said) VALUES (1, 'A person says: y', 'A person says: y')",
-            [],
+        db.execute_batch(
+            "INSERT INTO outbox (task, text) VALUES (1, 'A person says: y');
+             INSERT INTO says (outbox, said) VALUES (last_insert_rowid(), 'A person says: y');",
         )
         .unwrap();
         assert!(held(&mut db), "a say waits to be typed");

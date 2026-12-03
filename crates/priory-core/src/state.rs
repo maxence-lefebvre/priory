@@ -2666,9 +2666,13 @@ PRAGMA user_version = 148;
 ";
 
 // The text of each person's `say` a queued prompt carries, apart from what other prompts merged
-// into it, so a new generation reads only the say.
+// into it, so a new generation reads only the say. A table of its own for the same reason as
+// `cloud_heads`.
 const SCHEMA_149: &str = "
-ALTER TABLE outbox ADD COLUMN said TEXT;
+CREATE TABLE IF NOT EXISTS says (
+  outbox INTEGER PRIMARY KEY,
+  said   TEXT NOT NULL
+);
 PRAGMA user_version = 149;
 ";
 
@@ -2751,7 +2755,7 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 148 adds a trigger on `tasks`, and a release before it would neither raise a woken task nor
     // end the raise on a move.
     Kind::Rebuild,
-    // 149 adds `outbox.said`, which a release before it leaves null.
+    // 149 only adds `says`, which a release before it leaves empty.
     Kind::Additive,
 ];
 
@@ -6994,26 +6998,16 @@ mod migrations {
     /// The other writers wait up to 5 seconds, which an additive migration must leave them.
     #[test]
     fn an_additive_migration_holds_the_write_lock_briefly_on_a_large_inbox() {
-        // Each migration runs once, in order, so one that adds a column finds the schema before it.
-        let mut sql: Vec<(String, bool)> = KINDS
-            .iter()
-            .enumerate()
-            .map(|(index, kind)| {
-                let sql = MIGRATIONS[UNDECLARED + index].to_owned();
-                (sql, *kind == Kind::Additive)
-            })
+        let additive = KINDS.iter().enumerate();
+        let mut sql: Vec<String> = additive
+            .filter(|(_, kind)| **kind == Kind::Additive)
+            .map(|(index, _)| MIGRATIONS[UNDECLARED + index].to_owned())
             .collect();
-        for sample in [
-            "CREATE TABLE sample_table (id INTEGER PRIMARY KEY, note TEXT)",
-            "ALTER TABLE inbox ADD COLUMN sample TEXT DEFAULT 'x'",
-            "CREATE INDEX sample_index ON inbox (json_extract(data, '$.repo'))",
-        ] {
-            sql.push((sample.to_owned(), true));
-        }
+        sql.push("CREATE TABLE sample_table (id INTEGER PRIMARY KEY, note TEXT)".to_owned());
+        sql.push("ALTER TABLE inbox ADD COLUMN sample TEXT DEFAULT 'x'".to_owned());
+        sql.push("CREATE INDEX sample_index ON inbox (json_extract(data, '$.repo'))".to_owned());
         let path = std::env::temp_dir().join(format!("priory-lock-{}.db", std::process::id()));
-        let mut db = connect(&path).unwrap();
-        db.execute_batch(&MIGRATIONS[..UNDECLARED].concat())
-            .unwrap();
+        let mut db = open_at(&path).unwrap();
         let data = serde_json::json!({ "repo": "owner/repo", "body": "x".repeat(700) }).to_string();
         db.execute(
             "WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < 30000)
@@ -7023,11 +7017,7 @@ mod migrations {
             [data],
         )
         .unwrap();
-        for (sql, timed) in &sql {
-            if !timed {
-                db.execute_batch(sql).unwrap();
-                continue;
-            }
+        for sql in sql.iter().map(String::as_str) {
             let tx = db
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .unwrap();
