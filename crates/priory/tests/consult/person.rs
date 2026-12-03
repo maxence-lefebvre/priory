@@ -182,7 +182,7 @@ fn an_upgrade_keeps_the_consults_stored_before_a_person_could_consult() {
          VALUES (1, 1, 1, 'work', 'implementer', 'sentry', 'Which release?',
            '2026-12-01T00:00:00.000Z', '2026-12-01T00:15:00.000Z', 0.5, 'reported',
            'Release 4.2.', '2026-12-01T00:01:00.000Z');
-         PRAGMA user_version = 142;",
+         PRAGMA user_version = 143;",
     )
     .unwrap();
     drop(db);

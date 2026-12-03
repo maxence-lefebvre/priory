@@ -19,6 +19,9 @@
         "listed": {
           "description": "The ask as the runner's own `priory asks --json` lists it, with its `state`, `revision`,\n`revisions` and `refused`."
         },
+        "plan_file": {
+          "description": "The plan an open ask's current revision shows, as the owner's task detail serves it in\n`plan_file`, or null. An older runner leaves it out."
+        },
         "runner": {
           "description": "The runner that owns the ask.",
           "type": "string"

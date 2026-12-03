@@ -54,8 +54,9 @@ size and cost, the open questions with a recommendation each, and six slices tha
   loads none of them either, as open question 1's test found.
 - **R8.5 is partly built.** Every runner's asks and tasks show on every desk, actions on another
   runner's task travel through the log, and `priory daemon --view-only` serves them from a machine
-  with no runner file ([runners.md](../daemon/runners.md#a-machine-that-only-views)). A task's
-  detail and runs still show only on its runner, and no view is served from a machine that stays on
+  with no runner file ([runners.md](../daemon/runners.md#a-machine-that-only-views)). An approval
+  ask carries its plan, so every desk shows the plan it approves. A task's other detail and its runs
+  still show only on its runner, and no view is served from a machine that stays on
   ([views-from-any-machine.md](views-from-any-machine.md#later-slices)).
 - **Traces leave by OTLP.** The daemon sends its step records as spans to the `otlp` URL in
   `[telemetry]`, `http://127.0.0.1:4318` in the examples ([trace.md](../daemon/trace.md)).
@@ -439,6 +440,8 @@ Each slice ships alone and leaves the factory working.
   desktop sleeps, and see it applied when the desktop wakes.
 - **Built.** The diocese's view daemon sends Web Push for every runner's asks, and runners leave
   their asks to it while its heartbeat says so ([serve.md](../daemon/serve.md#several-runners)).
+  A runner posts an open approval ask with the plan its revision shows, and the hub's ask page shows
+  that plan ([asks.md](../daemon/asks.md#the-plan-an-ask-approves)).
 - **Rollback.** Stop the diocese's view daemon. Each runner still serves its own view.
 
 ### 5. The MCP gateway with bearer run grants

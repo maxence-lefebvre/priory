@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-const VERSION: i64 = 143;
+const VERSION: i64 = 144;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2537,11 +2537,32 @@ CREATE TABLE IF NOT EXISTS cloud_branches (
 PRAGMA user_version = 142;
 ";
 
+// Approval asks open from before a post carried its plan. The owner posts each again at a higher
+// version, since a mirror drops an equal one. A mirror takes the plan an older release dropped
+// from a post it kept.
+const SCHEMA_143: &str = "
+UPDATE ask_versions SET version = version + 1
+  WHERE posted IS NOT NULL AND ask IN (SELECT asks.id FROM asks JOIN ask_plans ON ask_plans.ask = asks.id
+    WHERE asks.answer IS NULL AND asks.withdrawn IS NULL);
+UPDATE remote_asks SET data = json_set(data, '$.plan_file', json((SELECT inbox.data -> '$.plan_file'
+    FROM inbox WHERE inbox.type = 'priory.ask.posted'
+      AND inbox.data ->> '$.runner' = remote_asks.runner AND inbox.data ->> '$.ask' = remote_asks.ask
+      AND inbox.data ->> '$.version' = remote_asks.version
+      AND json_type(inbox.data, '$.plan_file') = 'object'
+    ORDER BY inbox.seq DESC LIMIT 1)))
+  WHERE json_type(data, '$.plan_file') IS NULL AND EXISTS (SELECT 1 FROM inbox
+    WHERE inbox.type = 'priory.ask.posted'
+      AND inbox.data ->> '$.runner' = remote_asks.runner AND inbox.data ->> '$.ask' = remote_asks.ask
+      AND inbox.data ->> '$.version' = remote_asks.version
+      AND json_type(inbox.data, '$.plan_file') = 'object');
+PRAGMA user_version = 143;
+";
+
 // A consult from a person, with `priory consult`, has no asking task, run, generation or step.
 // `told` keeps the line its asker got: the report under its header, or why none came.
-const SCHEMA_143: &str = "
+const SCHEMA_144: &str = "
 DROP TRIGGER IF EXISTS a_consult_ends_with_its_asker;
-CREATE TABLE consults_143 (
+CREATE TABLE consults_144 (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   task          INTEGER REFERENCES tasks (id),
   run           INTEGER REFERENCES runs (id),
@@ -2561,12 +2582,12 @@ CREATE TABLE consults_143 (
   cost          REAL,
   told          TEXT
 );
-INSERT INTO consults_143 (id, task, run, generation, step, agent, investigator, question, asked,
+INSERT INTO consults_144 (id, task, run, generation, step, agent, investigator, question, asked,
   deadline, cap, investigation, sign_in, outcome, report, reported, cost)
 SELECT id, task, run, generation, step, agent, investigator, question, asked, deadline, cap,
   investigation, sign_in, outcome, report, reported, cost FROM consults;
 DROP TABLE consults;
-ALTER TABLE consults_143 RENAME TO consults;
+ALTER TABLE consults_144 RENAME TO consults;
 CREATE UNIQUE INDEX one_open_consult_per_task ON consults (task) WHERE outcome IS NULL;
 CREATE INDEX consults_by_investigation ON consults (investigation);
 CREATE TRIGGER a_consult_ends_with_its_asker AFTER UPDATE OF state, generation ON tasks
@@ -2578,7 +2599,7 @@ CREATE TRIGGER a_consult_ends_with_its_asker AFTER UPDATE OF state, generation O
   UPDATE consults SET outcome = 'withdrawn', reported = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
     WHERE task = NEW.id AND outcome IS NULL;
 END;
-PRAGMA user_version = 143;
+PRAGMA user_version = 144;
 ";
 
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
@@ -2600,7 +2621,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_114, SCHEMA_115, SCHEMA_116, SCHEMA_117, SCHEMA_118, SCHEMA_119, SCHEMA_120, SCHEMA_121,
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
-    SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143,
+    SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144,
 ];
 
 /// A task's band rank, null for a band the factory no longer has.
