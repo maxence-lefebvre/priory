@@ -1770,6 +1770,20 @@ fn last_seen(db: &Connection, runner: &str) -> rusqlite::Result<Option<String>> 
         .map(|at| at.to_string()))
 }
 
+/// The title of the task request in the inbox row `request`, as a local task's: its TL;DR, else
+/// its source event's title, else that event's first line of text, cut to 120 characters, else null.
+fn request_title(request: &str) -> String {
+    format!(
+        "coalesce(nullif(json_extract({request}.data, '$.tldr'), ''),
+           (SELECT nullif(substr(coalesce(nullif(json_extract(source.data, '$.title'), ''),
+               substr(source.text, 1, instr(source.text || char(10), char(10)) - 1)), 1, 120), '')
+            FROM (SELECT data, coalesce(json_extract(data, '$.text'), json_extract(data, '$.body'),
+                    json_extract(data, '$.description'), json_extract(data, '$.prompt'), '') AS text
+                  FROM inbox AS event WHERE event.id = json_extract({request}.data, '$.source'))
+              AS source))"
+    )
+}
+
 /// In a factory of several runners, names this runner and each task's hold on `tasks`, and adds
 /// each task another runner holds, from its claim: its key, runner, hold, generation and the
 /// request's workflow, band, lane and TL;DR. Their owner keeps their state, steps and runs, so `id`
@@ -1798,17 +1812,17 @@ pub(crate) fn with_remote_tasks(db: &Connection, tasks: &mut Value) -> rusqlite:
         task["hold"] = json!(hold);
     }
     let mut remote = db
-        .prepare(
+        .prepare(&format!(
             "SELECT claims.key, claims.runner, claims.hold, claim.time,
                json_extract(request.data, '$.workflow'), json_extract(request.data, '$.band'),
-               json_extract(request.data, '$.lane'),
-               coalesce(nullif(json_extract(request.data, '$.tldr'), ''), request.subject),
-               claims.generation, coalesce(json_extract(request.data, '$.labels'), '{}')
+               json_extract(request.data, '$.lane'), {title},
+               claims.generation, coalesce(json_extract(request.data, '$.labels'), '{{}}')
              FROM claims LEFT JOIN inbox AS claim ON claim.seq = claims.won
                LEFT JOIN inbox AS request ON request.id = claims.request
              WHERE claims.runner != ?1 AND claims.hold != 'ended'
              ORDER BY claim.seq, claims.key",
-        )?
+            title = request_title("request")
+        ))?
         .query_map([&me], |row| {
             Ok((
                 row.get::<_, String>(1)?,
@@ -1842,9 +1856,9 @@ pub(crate) fn with_remote_tasks(db: &Connection, tasks: &mut Value) -> rusqlite:
 fn unaccepted_rows(db: &Connection) -> rusqlite::Result<Vec<Value>> {
     db.prepare(&format!(
         "SELECT subject, time, reason, json_extract(data, '$.workflow'), json_extract(data, '$.band'),
-           json_extract(data, '$.lane'), coalesce(nullif(json_extract(data, '$.tldr'), ''), subject),
-           coalesce(json_extract(data, '$.labels'), '{{}}')
-         FROM inbox WHERE {WAITING} ORDER BY seq"
+           json_extract(data, '$.lane'), {title}, coalesce(json_extract(data, '$.labels'), '{{}}')
+         FROM inbox WHERE {WAITING} ORDER BY seq",
+        title = request_title("inbox")
     ))?
     .query_map([], |row| {
         Ok(json!({
@@ -2382,6 +2396,72 @@ mod tests {
         assert_eq!(clocked(alive.clone(), Some(at(5))).time, at(5));
         assert_eq!(clocked(alive, None).time, at(0));
         assert_eq!(clocked(request, Some(at(5))).time, at(0));
+    }
+
+    #[test]
+    fn another_runners_task_is_titled_by_its_tldr_else_its_source_else_not_at_all() {
+        let db = crate::state::memory();
+        db.execute("INSERT INTO runner (id, name) VALUES (1, 'b')", [])
+            .unwrap();
+        let event = |id: &str, subject: &str, data: Value| {
+            db.execute(
+                "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+                 VALUES (?1, 't', ?2, ?3, ?4, '[]', 'elsewhere')",
+                params![id, subject, T0, data.to_string()],
+            )
+            .unwrap();
+        };
+        let held = |key: &str, request: Value| {
+            event(&format!("r-{key}"), key, request);
+            db.execute(
+                "INSERT INTO claims (key, runner, request, hold) VALUES (?1, 'a', ?2, 'kept')",
+                params![key, format!("r-{key}")],
+            )
+            .unwrap();
+        };
+        event(
+            "s-issue",
+            "k",
+            json!({ "title": "Fix the login", "body": "Steps" }),
+        );
+        event(
+            "s-brief",
+            "k",
+            json!({ "text": "Make search work\nThen ship it" }),
+        );
+        event(
+            "s-blank",
+            "k",
+            json!({ "title": "", "text": "Meaningful brief" }),
+        );
+        held("cli:issue", json!({ "source": "s-issue" }));
+        held("cli:blank", json!({ "source": "s-blank" }));
+        held("cli:brief", json!({ "source": "s-brief", "tldr": "" }));
+        held(
+            "cli:tldr",
+            json!({ "source": "s-brief", "tldr": "Said so" }),
+        );
+        held("cli:bare", json!({}));
+
+        let mut tasks = json!([]);
+        with_remote_tasks(&db, &mut tasks).unwrap();
+
+        let titles: Vec<_> = tasks
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|task| (task["key"].as_str().unwrap(), task["title"].clone()))
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                ("cli:bare", json!(null)),
+                ("cli:blank", json!("Meaningful brief")),
+                ("cli:brief", json!("Make search work")),
+                ("cli:issue", json!("Fix the login")),
+                ("cli:tldr", json!("Said so")),
+            ]
+        );
     }
 
     const T0: &str = "2026-11-21T10:00:00Z";
