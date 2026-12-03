@@ -417,7 +417,9 @@ gates and puts an agent ask on the desk, named `ci-timeout-<task>-<wait>`, as
 | `options` | `try again`, `stop` |
 
 A gate with no check at all counts as pending. A gate that stays open on green checks while its
-task waits for the merge does not time out. The answer wakes the agent as any answer does. Its next
+task waits for the merge does not time out. A daemon older than `ci_timeout` did not record that a
+gate's checks were green, so the daemon judges such a gate again from its stored events before it
+asks. The answer wakes the agent as any answer does. Its next
 `done` stores a fresh gate, which waits `ci_timeout` again. So each answer buys one more wait.
 
 Known limits:

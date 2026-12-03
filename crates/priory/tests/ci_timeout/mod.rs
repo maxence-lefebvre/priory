@@ -73,6 +73,40 @@ fn ci_timeout_a_green_gate_waiting_for_the_merge_sleeps_on() {
 }
 
 #[test]
+fn ci_timeout_an_upgraded_green_gate_waiting_for_the_merge_sleeps_on() {
+    let mut setup = Setup::with_workflow("ci-timeout-upgraded", AFTER_MERGE);
+    setup.calls(&[wait(on_pull_7("review")), passed_at(ABC)]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+    setup.publish(&reviewed());
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] != "-");
+    setup.publish(&check(1, 0));
+    stays_asleep_after(&setup, 2);
+
+    // A daemon before `ci_timeout` judged the green checks without storing `green`.
+    setup.edit("UPDATE waits SET green = NULL WHERE id = 2");
+    setup.age_gate(2, "-2 hours");
+
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(10)).unwrap();
+    let green = || -> Option<bool> {
+        db.query_row("SELECT green FROM waits WHERE id = 2", [], |row| row.get(0))
+            .unwrap()
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while green().is_none() && open_asks(&setup).is_empty() {
+        assert!(Instant::now() < deadline, "the gate was never judged again");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    stays_asleep_after(&setup, 2);
+    assert!(open_asks(&setup).is_empty(), "{:?}", open_asks(&setup));
+    assert_eq!(green(), Some(true));
+    let reasons = withdrawn_reasons(&setup, "waits");
+    assert!(reasons.iter().all(|reason| reason.is_null()), "{reasons:?}");
+}
+
+#[test]
 fn ci_timeout_try_again_gives_the_worker_a_fresh_gate() {
     let setup = gated("ci-timeout-again");
     setup.calls(&[passed_at(DEF)]);

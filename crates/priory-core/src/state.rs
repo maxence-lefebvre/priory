@@ -3820,7 +3820,7 @@ pub(crate) fn due(
         .as_ref()
         .and_then(|settings| settings.value.ci_timeout)
         .unwrap_or(crate::tools::CI_TIMEOUT);
-    crate::tools::timed_out(&tx, ci_timeout)?;
+    crate::tools::timed_out(&tx, factory, ci_timeout)?;
     crate::hold::due(&tx)?;
     crate::hold::merged(&tx, factory, head)?;
     tx.commit()

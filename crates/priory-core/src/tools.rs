@@ -2249,10 +2249,14 @@ pub(crate) const CI_TIMEOUT: std::time::Duration = std::time::Duration::from_sec
 
 /// Asks a person about each done gate whose checks stayed pending for `timeout`, instead of letting
 /// its task sleep on forever. An answer ends the wait, since it withdraws the gate.
-pub(crate) fn timed_out(tx: &Transaction, timeout: std::time::Duration) -> rusqlite::Result<()> {
+pub(crate) fn timed_out(
+    tx: &Transaction,
+    factory: &Factory,
+    timeout: std::time::Duration,
+) -> rusqlite::Result<()> {
     let gates = tx
         .prepare(
-            "SELECT waits.id, waits.task, waits.resource, waits.head_sha FROM waits
+            "SELECT waits.id, waits.task, waits.resource, waits.head_sha, waits.green FROM waits
              JOIN tasks ON tasks.id = waits.task
              WHERE waits.daemon AND waits.kind = 'checks' AND waits.fired IS NULL
                AND waits.withdrawn IS NULL AND waits.green IS NOT 1
@@ -2266,15 +2270,21 @@ pub(crate) fn timed_out(tx: &Transaction, timeout: std::time::Duration) -> rusql
                 row.get::<_, i64>(1)?,
                 row.get::<_, String>(2)?,
                 row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<bool>>(4)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let after = crate::consult::span(timeout);
     let options = ["try again".to_owned(), "stop".to_owned()];
-    for (wait, task, resource, commit) in gates {
+    for (wait, task, resource, commit, green) in gates {
+        // A daemon before `ci_timeout` stored no `green` on a gate that waits for the merge, so
+        // the gate's stored events decide first.
+        if green.is_none() {
+            judge(tx, wait, factory)?;
+        }
         // The first ask ends every gate of the task, so a stack asks once.
         let open: bool = tx.query_row(
-            "SELECT withdrawn IS NULL FROM waits WHERE id = ?1",
+            "SELECT withdrawn IS NULL AND fired IS NULL AND green IS NOT 1 FROM waits WHERE id = ?1",
             [wait],
             |row| row.get(0),
         )?;
