@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-const VERSION: i64 = 136;
+const VERSION: i64 = 141;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2433,6 +2433,89 @@ CREATE TABLE IF NOT EXISTS run_checkouts (
 PRAGMA user_version = 136;
 ";
 
+// The revision of each report its agent wrote last, so a pick refuses only a report rewritten since
+// the person read it, and when each task's last pick lands, so a burst of picks wakes its agent once.
+const SCHEMA_137: &str = "
+CREATE TABLE IF NOT EXISTS report_writes (
+  task     INTEGER PRIMARY KEY,
+  revision INTEGER NOT NULL
+);
+INSERT OR REPLACE INTO report_writes (task, revision) SELECT task, revision FROM reports;
+CREATE TABLE IF NOT EXISTS pick_windows (
+  task  INTEGER PRIMARY KEY,
+  until TEXT NOT NULL
+);
+PRAGMA user_version = 137;
+";
+
+// The subject of the commit a cloud run's session pushed without saying it is done, which its
+// `cloud_heads` head moved to. A table of its own for the same reason as `cloud_heads`.
+// `cloud_firsts` holds the cloud runs live at this upgrade, whose prompt has no done trailer.
+const SCHEMA_138: &str = "
+CREATE TABLE IF NOT EXISTS cloud_wips (
+  run     INTEGER PRIMARY KEY,
+  subject TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cloud_firsts (
+  run INTEGER PRIMARY KEY
+);
+INSERT OR IGNORE INTO cloud_firsts (run)
+  SELECT id FROM runs WHERE ended IS NULL AND harness = 'claude-cloud';
+PRAGMA user_version = 138;
+";
+
+// The prompts `priory attach` woke a task with, and when a client that can type last watched a run
+// it woke. Tables of their own for the same reason as `cloud_heads`.
+const SCHEMA_139: &str = "
+CREATE TABLE IF NOT EXISTS attach_prompts (
+  outbox INTEGER PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS run_watches (
+  run     INTEGER PRIMARY KEY,
+  watched TEXT NOT NULL
+);
+PRAGMA user_version = 139;
+";
+
+// A cloud run's grant names its session, so no run grant holds a token's hash. A rebuild, unlike
+// DROP COLUMN, runs again on a table that already lost the column.
+const SCHEMA_140: &str = "
+CREATE TABLE run_grants_140 (
+  run      INTEGER PRIMARY KEY,
+  grant_id TEXT NOT NULL UNIQUE,
+  revoked  INTEGER NOT NULL DEFAULT 0,
+  reported TEXT,
+  wake     INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO run_grants_140 SELECT run, grant_id, revoked, reported, wake FROM run_grants;
+DROP TABLE run_grants;
+PRAGMA legacy_alter_table = ON;
+ALTER TABLE run_grants_140 RENAME TO run_grants;
+PRAGMA legacy_alter_table = OFF;
+PRAGMA user_version = 140;
+";
+
+// The context gauge: per session, the step its runs last heard, when a compaction of it last
+// ended, and the reading of a `Stop` whose result a gate holds; per `/compact` the daemon queued,
+// the tokens before it, whether a turn started while it was typed, and whether its record is
+// written. Tables of their own, for the reason `cloud_heads` gives.
+const SCHEMA_141: &str = "
+CREATE TABLE IF NOT EXISTS gauge_sessions (
+  session   TEXT PRIMARY KEY,
+  warned    INTEGER NOT NULL DEFAULT 0,
+  compacted TEXT,
+  context   INTEGER,
+  model     TEXT
+);
+CREATE TABLE IF NOT EXISTS gauge_compactions (
+  outbox   INTEGER PRIMARY KEY,
+  before   INTEGER NOT NULL,
+  recorded INTEGER NOT NULL DEFAULT 0,
+  interrupted INTEGER NOT NULL DEFAULT 0
+);
+PRAGMA user_version = 141;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2451,7 +2534,8 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_106, SCHEMA_107, SCHEMA_108, SCHEMA_109, SCHEMA_110, SCHEMA_111, SCHEMA_112, SCHEMA_113,
     SCHEMA_114, SCHEMA_115, SCHEMA_116, SCHEMA_117, SCHEMA_118, SCHEMA_119, SCHEMA_120, SCHEMA_121,
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
-    SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136,
+    SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
+    SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141,
 ];
 
 /// A task's band rank, null for a band the factory no longer has.
@@ -3957,6 +4041,16 @@ pub fn live_run(db: &Connection, target: &Attach) -> Result<Attached, String> {
     }
 }
 
+/// Whether `task` is asleep and not retired, so `priory attach` can wake it.
+pub fn wakeable(db: &Connection, task: i64) -> Result<bool, String> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND state = 'asleep' AND retired IS NULL)",
+        [task],
+        |row| row.get(0),
+    )
+    .map_err(|error| error.to_string())
+}
+
 /// Why the live run `run` shows no pane to the tmux server this process reaches.
 pub fn no_pane(run: &Attached) -> String {
     format!(
@@ -5337,7 +5431,7 @@ pub(crate) fn signal(
         "SessionStart" | "PostCompact"
             if signal.event == "PostCompact" || signal.source.as_deref() == Some("compact") =>
         {
-            crate::tools::compacted(&tx, run)?;
+            crate::tools::compacted(&tx, trace, run, false)?;
         }
         "SessionStart" => {
             tx.execute(
@@ -5348,11 +5442,12 @@ pub(crate) fn signal(
             )?;
             let context = crate::trace::begin(&tx, trace, run, signal.transcript.as_deref())?;
             // A resumed session may already be past `compactAt`, as when every task ends in one result.
-            crate::tools::overflow(&tx, &signal.session, context, trace.factory)?;
+            crate::tools::overflow(&tx, &signal.session, &context, trace)?;
         }
         "Stop" => {
             tx.execute("UPDATE runs SET idle = 1, turn = NULL WHERE id = ?1", [run])?;
             let context = crate::trace::account(&tx, trace, run, signal.transcript.as_deref())?;
+            crate::gauge::after(&tx, trace, run, context.0)?;
             // A run marked for a hold or an urgent wake ends here; its resumed session compacts instead.
             if crate::hold::stops(&tx, run, trace.factory)? {
                 kill = crate::tools::stop_marked(
@@ -5370,18 +5465,25 @@ pub(crate) fn signal(
                 )?;
             // The run settles its ask or wait once its compact is typed, so it never sleeps past it.
             // A result carried into the next step on this process compacts there. A run whose gate
-            // grades waits, idle, for the verdict, which settles it.
+            // grades waits, idle, for the verdict, which settles it and compacts from its reading.
             } else if crate::gates::grading(&tx, run)?.is_some() {
+                crate::gauge::keep(&tx, &signal.session, &context)?;
                 kill = crate::tools::held_stop(&tx, &signal.session, trace)?;
-            } else if !crate::tools::overflow(&tx, &signal.session, context, trace.factory)? {
+            } else if !crate::tools::overflow(&tx, &signal.session, &context, trace)? {
                 kill = crate::tools::stop(&tx, &signal.session, trace)?;
-                crate::tools::overflow(&tx, &signal.session, context, trace.factory)?;
+                crate::tools::overflow(&tx, &signal.session, &context, trace)?;
             }
             tx.execute("UPDATE runs SET nudgeable = 0 WHERE id = ?1", [run])?;
         }
         "UserPromptSubmit" => {
             tx.execute(
                 &format!("UPDATE runs SET idle = 0, turn = {NOW}, nudgeable = 0 WHERE id = ?1"),
+                [run],
+            )?;
+            // A `/compact` fires no UserPromptSubmit, so this turn started after one still typed.
+            tx.execute(
+                "UPDATE gauge_compactions SET interrupted = 1 WHERE outbox IN (SELECT id FROM outbox
+                 WHERE run = ?1 AND compact = 1 AND state IN ('attempted', 'uncertain'))",
                 [run],
             )?;
             let attempted = tx
@@ -5454,10 +5556,13 @@ pub(crate) struct Attempt {
 const SETTLE: &str = "1 seconds";
 
 /// Marks the oldest queued prompt of an idle live run `attempted` and the run busy, in one
-/// transaction, before anything is typed. A task with an attempted or uncertain prompt gets none
+/// transaction, before anything is typed. A gauge `/compact` goes ahead once the run's
+/// process took a prompt: in this run, or in the run it carries on from, which has no
+/// `SessionStart` of its own. So a new process's first prompt is never one. A task with an attempted or uncertain prompt gets none
 /// while the process it went to may still hold its text: its run is live, as a run carried into the
 /// next step takes over the prompts of the run it continues. A run whose keyboard a person holds
-/// gets none until the grant ends, and a run gets none within `SETTLE` of its `SessionStart`.
+/// gets none until the grant ends, a run gets none within `SETTLE` of its `SessionStart`, and a task
+/// gets none while a person's picks on its report may still come (`sections::PICKS`).
 pub(crate) fn attempt(db: &mut Connection) -> rusqlite::Result<Option<Attempt>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let next = tx
@@ -5468,13 +5573,18 @@ pub(crate) fn attempt(db: &mut Connection) -> rusqlite::Result<Option<Attempt>> 
              AND (runs.session_started IS NULL
                OR julianday(runs.session_started) <= julianday('now', '-{SETTLE}'))
              AND NOT EXISTS (SELECT 1 FROM gates WHERE gates.run = runs.id AND gates.state = 'grading')
+             AND NOT EXISTS (SELECT 1 FROM pick_windows WHERE pick_windows.task = runs.task
+               AND julianday(pick_windows.until) > julianday('now'))
              AND NOT EXISTS (
                SELECT 1 FROM outbox AS open JOIN runs AS typed ON typed.id = open.run
                WHERE open.task = runs.task AND open.state IN ('attempted', 'uncertain')
                AND typed.ended IS NULL)
              AND NOT EXISTS (SELECT 1 FROM keyboard_grants AS held WHERE held.run = runs.id
                AND held.ended IS NULL AND julianday(held.ends) > julianday('now'))
-             ORDER BY outbox.id LIMIT 1"),
+             ORDER BY EXISTS (SELECT 1 FROM gauge_compactions AS gauge
+               WHERE gauge.outbox = outbox.id) AND (runs.session_started IS NULL
+               OR EXISTS (SELECT 1 FROM outbox AS typed
+                 WHERE typed.run = runs.id AND typed.state = 'confirmed')) DESC, outbox.id LIMIT 1"),
             [],
             |row| {
                 Ok((
@@ -6260,6 +6370,29 @@ mod inbox_lookups {
         assert_eq!(found, (7, None, VERSION));
         db.prepare("SELECT 1 FROM inbox INDEXED BY inbox_by_task WHERE task = 1")
             .unwrap();
+    }
+
+    #[test]
+    fn an_upgrade_from_136_takes_each_reports_revision_as_its_last_write() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(&MIGRATIONS[..136].concat()).unwrap();
+        db.execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+               VALUES (1, 'k', 'w', 's', 'running', 't', 'e');
+             INSERT INTO reports (task, revision, report, put) VALUES (1, 4, '{}', 'now');",
+        )
+        .unwrap();
+
+        apply(&mut db, false).unwrap();
+
+        let written: i64 = db
+            .query_row(
+                "SELECT revision FROM report_writes WHERE task = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(written, 4);
     }
 
     #[test]

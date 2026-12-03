@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fixBranch, fixText, sayBody, sayRoute } from "../lib/task.js";
+import { fixBranch, fixText, guideText, sayBody, sayRoute } from "../lib/task.js";
 
 const FLOWS = {
   workflows: [{
@@ -76,4 +76,16 @@ test("a task that only waits on, reviews or subscribes to the pull request gets 
 
   for (const holds of [["wait"], ["review"], ["subscription"], ["owns"]]) assert.equal(fixBranch(own, holds, PR), null, holds[0]);
   assert.equal(fixBranch(own, ["key"], PR), null);
+});
+
+test("Generate guide names the review guide block's doc by its path, not by a link to one copy of it", () => {
+  const text = guideText({ url: "https://github.com/octo/demo/pull/1" });
+
+  assert.equal(
+    text,
+    "Write a review guide for https://github.com/octo/demo/pull/1 into its description: the <!-- priory-guide --> block that " +
+      "\"The review guide block\" in Priory's docs/adapters/github.md describes, with head set to the pull request's head commit. " +
+      "Keep the rest of the description as it is.",
+  );
+  assert.doesNotMatch(text, /https:\/\/github\.com\/[^/]+\/priory/);
 });

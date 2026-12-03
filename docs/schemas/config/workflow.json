@@ -44,6 +44,14 @@
           "pattern": "^\\$[0-9]+(\\.[0-9]{1,2})?$",
           "type": "string"
         },
+        "roles": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Each agent's role, such as `propose` or `attack`, added as one line to its prompts.",
+          "type": "object"
+        },
         "rounds": {
           "description": "How many rounds follow the opening, 1 to 5.",
           "format": "uint32",

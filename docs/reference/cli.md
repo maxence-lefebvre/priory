@@ -94,8 +94,11 @@ does and the page that describes it.
 
 - `priory gateway [DIR] [--listen ADDR]`: serves the diocese's MCP endpoint at `POST /mcp`, on
   `127.0.0.1:7429` unless `--listen` names another loopback address; it refuses any other. A TLS
-  proxy or `tailscale funnel` fronts it. Each request carries a run grant's token as
-  `Authorization: Bearer`, and a missing, unknown, expired or revoked one gets `401`. A grant may
+  proxy or `tailscale funnel` fronts it. A cloud session sends the cloud key as
+  `Authorization: Bearer` and its id as `X-Priory-Session: cse_<id>`; the gateway reads the key
+  from `PRIORY_CLOUD_KEY`, 32 hex digits, and refuses to start with another value. A wrong key, or
+  a tool call of a session with no live grant, gets `401`. Any other request carries a grant's
+  token as `Authorization: Bearer`, and a missing, unknown, expired or revoked one gets `401`. A grant may
   make 60 calls a minute, and all requests together 10 refused ones, past which they get `429`. A
   method other than `POST` gets `405`, and a body over 64 KiB gets `413` before it is read. It
   serves `whoami`, which names the grant and acts on nothing, and `ask`, `wait` and `result` to a
@@ -261,7 +264,7 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory progress TASK JSON`: sets a task's progress fields, as the `progress` tool does. See
   [tools.md](tools.md#progressgoal-acceptancecriteria-latestchange-nextaction).
 - `priory attach (TASK | --run RUN) [--read-only] [--print]`: attaches your terminal to a task's
-  agent, or prints the command that would. See
+  agent, or prints the command that would. It wakes an asleep task first, unless `--read-only`. See
   [sessions.md](../daemon/sessions.md#attaching-to-a-run).
 - `priory screen [DIR] (TASK | --run RUN) [--history N] [--json]`: prints what a task's agent shows
   now, with secrets hidden.

@@ -75,11 +75,7 @@ fn main() -> ExitCode {
                 return exit("intake", Err(error));
             }
             let run = if verb == "intake" {
-                |factory: &factory::Factory, once| {
-                    intake::run(
-                        factory, once, watched, merged, red, recovered, health, ended, pre_ran,
-                    )
-                }
+                intake_run
             } else {
                 daemon::run
             };
@@ -391,6 +387,46 @@ fn health(
     Ok(())
 }
 
+/// Runs the intake until stopped, or once. A validated edit of the factory starts this binary again
+/// with the same arguments, and the new intake resumes from its cursors on the log. An edit that
+/// fails `priory check` prints each problem once and keeps the last good factory.
+fn intake_run(factory: &factory::Factory, once: bool) -> Result<(), String> {
+    let mut watch = reload::Watch::new(factory);
+    let mut reloaded = false;
+    let mut edited = || match watch.poll() {
+        reload::Polled::Same | reload::Polled::Current => false,
+        reload::Polled::Refused(problems) => {
+            reload::report("intake", Err(&problems));
+            false
+        }
+        reload::Polled::Loaded(..) => {
+            reloaded = true;
+            true
+        }
+    };
+    intake::run(
+        factory,
+        once,
+        watched,
+        merged,
+        red,
+        recovered,
+        health,
+        ended,
+        pre_ran,
+        &mut edited,
+    )?;
+    if !reloaded {
+        return Ok(());
+    }
+    reload::report("intake", Ok(&[]));
+    let program = std::env::current_exe().map_err(|error| format!("find priory: {error}"))?;
+    let error = std::os::unix::process::CommandExt::exec(
+        Command::new(program).args(std::env::args_os().skip(1)),
+    );
+    Err(format!("start again on the edited factory: {error}"))
+}
+
 /// Records a `pre` script's run on the desk, when the intake has a state file.
 fn pre_ran(trigger: &str, failure: Option<&str>) -> Result<(), String> {
     if std::env::var_os("PRIORY_DB").is_none() {
@@ -528,13 +564,25 @@ fn attach(args: Vec<String>) -> ExitCode {
     let Some(target) = target else {
         return usage();
     };
-    let (run, command) = match state::open()
-        .and_then(|db| state::live_run(&db, &target))
-        .and_then(|run| {
+    let found = state::open().and_then(|db| {
+        let pane = |run: state::Attached| {
             runtime::attach(&run.tmux, &run.session, read_only)
                 .map(|command| (run.id, command))
                 .ok_or_else(|| state::no_pane(&run))
-        }) {
+        };
+        match (state::live_run(&db, &target), target) {
+            (Err(_), state::Attach::Task(task)) if state::wakeable(&db, task)? => {
+                if read_only {
+                    return Err(format!(
+                        "task {task} is asleep, with no live run; run priory attach {task} to wake it"
+                    ));
+                }
+                wake(task, |run| pane(run).ok())
+            }
+            (live, _) => live.and_then(pane),
+        }
+    });
+    let (run, command) = match found {
         Ok(found) => found,
         Err(error) => return exit("attach", Err(error)),
     };
@@ -568,6 +616,48 @@ fn attach(args: Vec<String>) -> ExitCode {
     use std::os::unix::process::CommandExt;
     let error = Command::new(&command[0]).args(&command[1..]).exec();
     exit("attach", Err(format!("{}: {error}", command[0])))
+}
+
+/// How long `priory attach` waits for the run that wakes an asleep task, which may wait for room.
+const WAKING: Duration = Duration::from_secs(120);
+
+/// Asks the daemon to wake the asleep `task`, then waits for its new run to show `found`.
+fn wake<T>(task: i64, found: impl Fn(state::Attached) -> Option<T>) -> Result<T, String> {
+    let line = serde_json::to_string(&tools::Act {
+        act: "wake".to_owned(),
+        task,
+        step: None,
+        hold: None,
+        text: None,
+        pull_request: None,
+        expected: None,
+        now: false,
+    })
+    .expect("an action serializes");
+    runtime::call(&runtime::home(), &line, runtime::REPLY).and_then(|reply| {
+        serde_json::from_str::<Result<String, String>>(&reply)
+            .map_err(|_| format!("unreadable reply {reply:?}"))?
+    })?;
+    eprintln!("priory attach: waking task {task}");
+    let db = state::open()?;
+    let deadline = Instant::now() + WAKING;
+    loop {
+        let live = state::live_run(&db, &state::Attach::Task(task));
+        let live = match live {
+            Ok(run) => match found(run) {
+                Some(found) => return Ok(found),
+                None => Ok(()),
+            },
+            Err(why) => Err(why),
+        };
+        if Instant::now() > deadline {
+            let why = live
+                .err()
+                .unwrap_or_else(|| format!("task {task} shows no pane yet"));
+            return Err(format!("no run started in {} s: {why}", WAKING.as_secs()));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }
 
 /// Prints the screen of a task's live run, or of one run, after up to `--history` rows of its
@@ -5490,6 +5580,36 @@ fn holds_for_news(input: &Value) -> bool {
     priory_factory::guard::holds_for_news(tool, shell_command(input).as_deref())
 }
 
+/// How long the hook waits for the daemon's answer to its gauge reading.
+const GAUGE_WAIT: Duration = Duration::from_secs(1);
+
+/// The context gauge's line for this call: the daemon's warning once the session's context, read
+/// from its transcript's tail, reaches the agent's `contextGauge` (`PRIORY_CONTEXT_GAUGE`). A
+/// subagent's call hears none.
+fn gauge_context(input: &Value) -> Option<String> {
+    let threshold: u64 = std::env::var("PRIORY_CONTEXT_GAUGE").ok()?.parse().ok()?;
+    if input["agent_id"].as_str().is_some_and(|id| !id.is_empty()) {
+        return None;
+    }
+    let usage = priory_runtime::transcript::tail(Path::new(input["transcript_path"].as_str()?))?;
+    let context = usage.context?;
+    let window = std::env::var("PRIORY_CONTEXT_WINDOW")
+        .ok()
+        .and_then(|window| window.parse().ok())
+        .or_else(|| factory::context_window(usage.model.as_deref()?))?;
+    if priory_core::gauge::percent(context, window) < threshold {
+        return None;
+    }
+    let line = json!({ "gauge": {
+        "session": hook_session(input)?, "context": context, "model": usage.model,
+    } });
+    runtime::call(&runtime::home(), &line.to_string(), GAUGE_WAIT)
+        .ok()
+        .and_then(|reply| serde_json::from_str::<Result<String, String>>(&reply).ok())
+        .and_then(Result::ok)
+        .filter(|line| !line.is_empty())
+}
+
 /// How long the hook waits for the daemon to say which matching files a run has not got yet.
 const SCOPED_WAIT: Duration = Duration::from_secs(1);
 
@@ -5681,6 +5801,12 @@ fn hook(event: &str) -> ExitCode {
             );
             (Some(reason), None, None)
         });
+        let gauge = input.clone().and_then(|input| {
+            // Best effort too: a slow daemon adds nothing.
+            let (sender, receiver) = std::sync::mpsc::channel();
+            std::thread::spawn(move || sender.send(gauge_context(&input)));
+            receiver.recv_timeout(GAUGE_WAIT * 2).ok().flatten()
+        });
         let scoped = input.and_then(|input| {
             // Best effort: a lookup that fails or hangs adds nothing and never holds the call.
             let (sender, receiver) = std::sync::mpsc::channel();
@@ -5690,7 +5816,7 @@ fn hook(event: &str) -> ExitCode {
         let news = news.map(|news| {
             format!("Priory news for this task, which may end its work. {}\n{news}\nDecide with it before you open a pull request, push or end the step.", priory_core::news::DATA)
         });
-        let context: Vec<String> = news.into_iter().chain(scoped).collect();
+        let context: Vec<String> = news.into_iter().chain(scoped).chain(gauge).collect();
         if let Some(reason) = denied {
             print_deny(&reason);
         } else if !context.is_empty() {

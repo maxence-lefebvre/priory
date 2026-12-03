@@ -115,6 +115,25 @@
       },
       "type": "array"
     },
+    "contextGauge": {
+      "description": "The share of the model's context window, in percent, from which a Claude Code run hears its\ncontext usage and the daemon compacts its conversation at the next boundary. 85 when\nunset; 0 turns both off.",
+      "format": "uint8",
+      "maximum": 100,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "contextWindow": {
+      "description": "The model's context window, in tokens, for `contextGauge`. Unset, Priory knows the window\nof Claude's own model ids.",
+      "format": "uint64",
+      "minimum": 1,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
     "description": {
       "description": "One line on what the agent does.",
       "type": "string"

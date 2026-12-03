@@ -98,13 +98,12 @@ The gateway is the first part of Priory that a machine outside the factory reach
 a runner. It hands each call to the runner that owns the task through the log, as `priory answer`
 and `priory give` already hand writes to another runner.
 
-1. Before a cloud run starts, its runner makes a run grant: a random token, the task, the run, the
-   runner and a deadline. It publishes `priory.run.granted` with the token's hash, and gives the
-   token to the session's HTTP MCP server settings as its bearer token. The token itself never
-   reaches the log, a trace or a file the runner keeps.
-2. The session calls `ask`, `wait` or `result` on the gateway's MCP server, which sends the token
-   as `Authorization: Bearer`.
-3. The gateway finds the grant by the token's hash. The gateway reads
+1. Once a cloud run's session started, its runner makes a run grant: the session, the task, the
+   run, the runner and a deadline. It publishes `priory.run.granted`. The repository's `.mcp.json`
+   declares the gateway's MCP server, and the cloud environment holds the cloud key.
+2. The session calls `ask`, `wait` or `result` on the gateway's MCP server, which sends the key as
+   `Authorization: Bearer` and the session's id as `X-Priory-Session`.
+3. The gateway checks the key and finds the grant by the session. The gateway reads
    the log as its own consumer, `priory.gateway`, and keeps the grants, claims and replies it needs
    in a state file of its own. It refuses a grant that is unknown, past its deadline or revoked, and a tool
    other than `ask`, `wait` and `result`.
@@ -474,10 +473,83 @@ Each slice ships alone and leaves the factory working.
   grant of another task, an ended run and a moved task are refused. An owner away answers "runner
   away" after 40 seconds, and the retry applies once. A pushed commit holding the token fails the
   step. A task given to the other runner gets a new grant, and the old one is refused.
-- **Built.** `[cloud] gateway = true` and `gateway_url` make a grant per cloud run, passed as
-  `claude --mcp-config FILE --cloud`; the gateway serves `ask`, `wait` and `result` through
+- **Built.** `[cloud] gateway = true` and `gateway_url` make a grant per cloud run, bound to its
+  session, which reaches the gateway through the repository's `.mcp.json` and the cloud key; the gateway serves `ask`, `wait` and `result` through
   `priory.run.called` and `priory.run.replied`; a `result` ends the step once the daemon looked for
   the push; a push holding the token fails the step; [ADR 0006](../adr/0006-a-cloud-run-reports-through-the-gateway-and-its-branch-push-carries-its-code.md)
-  records it, and [cloud.md](../daemon/cloud.md#through-the-gateway) explains it. Not yet checked
-  against a real cloud session: whether `claude --cloud` passes `--mcp-config` on to the session.
+  records it, and [cloud.md](../daemon/cloud.md#through-the-gateway) explains it. `--mcp-config`
+  never reached a real cloud session: see below.
 - **Rollback.** Set `[cloud] gateway = false`: cloud runs report by branch push only, as today.
+
+#### What a CLI-started cloud session loads
+
+Checked on 2026-12-01 with Claude Code 2.1.333, from a desktop, with two cloud sessions started on
+a disposable branch of this repository. Every probe server pointed at a public MCP server that
+needs no token, so no secret took part.
+
+The first session ran:
+
+```sh
+env PRIORY_PROBE_SHELL=from-shell claude --debug-file debug.log \
+  --mcp-config flag.json --settings settings.json --cloud "PROMPT"
+```
+
+`flag.json` declared an HTTP server named `probe-flag`. `settings.json` held
+`{"env":{"PRIORY_PROBE_SETTINGS":"from-settings"}}`. The branch held a `.mcp.json` with three
+HTTP servers: one plain, one with a header of `${PRIORY_PROBE_SETTINGS:-unset}`, and one with a
+`headersHelper`. Its `.claude/settings.json` held `{"enableAllProjectMcpServers": true}`. The
+prompt asked the session to list its servers and environment, and to push what it found.
+
+| Way to declare the server | In the session? |
+| --- | --- |
+| `--mcp-config FILE` | No. The session had no `probe-flag` |
+| `--settings FILE` with an `env` key | No. The variable was unset |
+| The environment of the `claude --cloud` process | No. The variable was unset |
+| `.mcp.json` committed on the branch | Yes. The session loaded all three servers and tried to connect |
+| A `headersHelper` in that `.mcp.json` | No sign that it ran |
+| The cloud environment's variables | None set. The environment allows setting them |
+
+The CLI's debug log shows why the first three fail. The request that creates the session holds a
+title, the prompt, the repository and branch, the model and the environment's id. It holds no MCP
+server, setting or variable. A cloud session gets the prompt, the branch's files and the cloud
+environment's configuration, and nothing else from the desktop. Claude Code's
+[cloud environments page](https://code.claude.com/docs/en/cloud-environments) agrees: a session
+loads the repository's `.mcp.json` and no server of `~/.claude.json`. Only the claude.ai settings
+edit an environment, and anyone who uses the environment can read its variables.
+
+The three servers that loaded did not connect. The environment's proxy refused the host with `403`,
+since the environment's network access is `limited`. A second session could not reach the gateway either: its
+connection was reset before any HTTP reply. The gateway then listened on a port other than 443, and
+the environment had no allowed host of its own. A third session ran after the gateway moved to port
+443 and its host joined the environment's allowed hosts. The proxy opened the tunnel, and the
+gateway answered its unauthenticated request with `401`. So every way below needs the gateway on
+port 443, with its host in the cloud environment's allowed hosts.
+
+The cloud environment also has network secrets. The environment's proxy adds a saved header to
+every request to one host, from every session of that environment. The value never enters the
+session. A person saves one through a form in the session or in the environment's settings.
+
+#### Ways to give the session its token
+
+None of them keeps a token per run and out of the prompt, the arguments, the logs and the
+repository.
+
+| Way | Per run? | Where the token is exposed |
+| --- | --- | --- |
+| `--mcp-config` (built) | Yes | Nowhere, but the session never gets it |
+| The token in the prompt | Yes | The session's transcript on claude.ai, for as long as it is kept |
+| `.mcp.json` with `${PRIORY_RUN_TOKEN}`, the daemon setting the environment's variable before each start | Yes, if the daemon can update the environment | Everyone who uses the environment, and the session. No documented API lets the daemon update an environment |
+| A network secret for the gateway's host, with the run named by a header in `.mcp.json` | No: one token per environment | Never in the session. Any session of the environment can call for any live run |
+| A self-hosted environment, `claude --cloud --environment ccpool_...`, on a machine the person owns | Unknown | Not checked |
+| A cloud key in the environment's variables, with the grant bound to the session's id (chosen) | The key: no. The grant: yes | Everyone who uses the environment, and every session. The key alone calls for no run: a call also names a live session |
+
+The person picked the last way. The repository's `.mcp.json` declares the `priory` server with
+`Authorization: Bearer ${PRIORY_CLOUD_KEY}` and `X-Priory-Session: ${CLAUDE_CODE_REMOTE_SESSION_ID}`.
+Claude Code sets that variable to `cse_<id>` for the session the CLI prints as `session_<id>`:
+a fourth session, checked on 2026-12-01 with Claude Code 2.1.333, read its own id as `cse_` and
+the same suffix the CLI printed after `session_`. The
+runner binds the run's grant to that session once the CLI printed it, and the gateway compares the
+key's SHA-256 and finds the grant by the session. With the right key, a session connects and lists
+the tools before its grant arrives, since its MCP client connects once, as the session starts. A
+tool call of a session with no live grant gets `401`. A runner that holds the key screens each push
+for it, as it screened pushes for a run's token.

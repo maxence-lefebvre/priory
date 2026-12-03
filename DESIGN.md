@@ -771,13 +771,15 @@ Ask states:
 | State     | What the person sees                                                                      |
 | --------- | ----------------------------------------------------------------------------------------- |
 | open      | As above.                                                                                 |
-| sending   | The chosen option shows a check; the others dim. A bar at the bottom says `Sending "Merge"` while the request is in flight. It has no Undo. |
+| sending   | The pressed option shows the loading state on itself: a spinning ring and "Sending…" under its label, which stays at full strength. The other options dim and take no press. Send under a written answer, and the bar's answer button on a phone, do the same. An open answer sheet stays open until the reply. It has no Undo. |
 | answered  | The card collapses to the question, the answer, who answered and when. No buttons.        |
 | refused   | A `--warn-text` banner: "The question changed. Read revision 3 and answer again." The detail reloads the new revision; the old answer stays in the text field and in the history. |
 | taken     | "Already answered 2 min ago: Merge." Shown when another answer came first.                |
 | withdrawn | Muted: "Withdrawn: the task was revived." No buttons.                                     |
 | offline   | Options stay visible but disabled, with "Reconnect to answer".                            |
 | unsent    | A `--warn-text` line says why the answer did not go, such as "no priory daemon runs beside this server". The draft stays in the text field. |
+| stored    | The next open ask opens as soon as the server says stored, drawn from its reply, while the lists read again behind it. |
+| lost      | A dropped connection, or a reply that never came, gives the choice back with a `--warn-text` line: "The connection dropped before Priory confirmed this. It may be stored: send it again, and it is stored once." The draft stays. Sending the same answer again carries the same call id. |
 
 A **command ask** (R6.8) binds one option to a command. Its answer runs the command, so:
 
@@ -1079,6 +1081,9 @@ What starts next and why. Saved views: Waiting, Held and Last day, each with a c
 - Then the runs table and the terminal of the selected run. Under each run, one row per scorer
   with the run's latest score: its verdict tile, the scorer in mono, the verdict word in its role's
   text color, and the reason under them in `--text-2`. A run with no score shows no row.
+  After them, one plain text row per context record, with no tile and its time in mono: "Context
+  at 86%: told the agent to finish its step", "Compacted from 871k to 62k tokens", or, in
+  `--warn-text`, "Compaction of 905k tokens timed out after 5 min: held prompts sent anyway".
 - The full workflow diagram (steps as nodes, outcome edges) keeps the same encodings, top to
   bottom on compact and left to right on wide, with pinch, drag and a "Fit" button.
 
@@ -1215,17 +1220,29 @@ sits under More.
   under the chip bar, or the last section once the list is scrolled to its end. On a phone the
   chip strip scrolls sideways to keep the lit chip in view.
 - **Row**: its tile, its key in mono, its text, then a caption line with its meta, owner and time.
-  The key and the text take the factory's autolinks.
+  The text draws as [Markdown](#markdown), so a link shows its label with its host after it, and
+  the key takes the factory's autolinks. The meta stops at 2 lines within `--measure`, with its
+  full text in its `title`. With 720 px of panel width, a pick's control sits right of the text
+  and meta, its Picking line under it; narrower, it follows the meta.
 - **Pick**: a segmented control on `--raised`. A `check` means chosen, so no option shows one
-  before a choice. The recommendation is in words: the pick's note follows in a caption,
-  "Recommends Take". A tap turns the option solid `--emph`
-  with a `check` and dims the other picks; a bar at the bottom says `Picking "Take"` with Undo for
-  4 s. Nothing is sent before the 4 s end. An agreed pick folds to one line:
+  before a choice. The recommended option has a dotted underline, and its label adds
+  "recommended" for a screen reader; an open pick has no note. A tap turns the option solid `--emph`
+  with a `check`, and the caption under the control says `Picking "Take"` with a ghost Undo for
+  4 s. Nothing is sent before the 4 s end. Each row's pick has its own caption and Undo, so the
+  other rows stay open to pick meanwhile. An agreed pick folds to one line:
   a `check` in `--ok-text`, "Picked Take." and what the workflow did with it. Until the workflow
   applies it, a ghost Change button ends the line: it reopens the control with the choice solid,
   "Pick another option to change it." and Keep Take, and a new option goes through the same Undo.
-- **Threads** follow the Bonjour rules, with Reply and Resolve as ghost buttons in the card. A row
-  with an id ends with a Comment ghost button, on the newest report only: an older one takes replies. It opens the comment field under the row, with
+- **Section chips**: a section with a pick has a row of chips under its title, styled as saved
+  views: All, Open and Picked with their counts, then "Recommends" in `--text-3` and one chip per
+  recommended option, None last. A pressed chip is solid `--emph`. The row ends with a primary
+  "Pick all recommended" button and its count, disabled at 0 or while the section's batch waits.
+  While it waits, a `--raised` strip under the chips says `Picking the recommended option on 9 rows
+  in Sentry` with a secondary "Undo all 9"; each row in it says "With the batch" under its control.
+- **Threads** follow the Bonjour rules, with Reply and Resolve as ghost buttons in the card. A
+  row's threads fold behind a disclosure, `message-text` and "2 comments", which opens them with
+  the row's Comment button after them; an open comment field keeps it open. A row with an id and
+  no thread ends with a Comment ghost button, on the newest report only: an older one takes replies. It opens the comment field under the row, with
   Cancel and Comment. Reply opens the same field, with "Replying in thread 3" above it.
 
 | State | What shows |
@@ -1233,7 +1250,7 @@ sits under More.
 | empty | "No report yet. A workflow writes one with the `report` tool or `priory report put`." |
 | loading | The frame's: the report loads with the desk's listings, so it shows once they do |
 | offline | The stale strip. Picks and comment buttons are disabled, and each open pick says "Reconnect to pick." |
-| picking | The chosen option solid, the Undo bar for 4 s, then the bar without Undo while it sends |
+| picking | The chosen option solid, `Picking "Take"` with Undo under it for 4 s, then `Sending "Take"…` while it sends. Other rows stay pickable |
 | refused pick | The report redraws, and the row says why in `--warn-text`, naming the option: "Take: Already picked Later." or "Take: The report changed to revision 5. Read it and pick again." |
 | refused comment | The row says why in `--warn-text`, and the field keeps its text |
 
@@ -1639,8 +1656,14 @@ The morning dossier.
 - In Herdr a section draws its first 15 rows, then a secondary "Show 140 more rows" button that
   draws the rest. Past the 15, the selected row, a row being picked, a row with a notice and a row
   with threads still show. A search with text and the Picks view draw every row.
-- A pick is a segmented control of its options. A `check` marks the chosen option only; the
-  note says "Recommends Take". An agreed pick folds to one line with Change.
+- A pick row is one block on the panel's background, `--action-soft` when selected: its tile, key
+  and text on one line, its meta on one truncated line, full when selected, and its control on the
+  right, wrapping under the text in a narrow pane. A `check` marks the chosen option only; the
+  recommended option is underlined, as GPUI draws no dotted line. An agreed pick folds to one line
+  with Change. A pick row's threads show only while it is selected; until then its Comment button
+  reads "2 comments" and selects it.
+- A section with a pick draws the web's section chips and Pick all recommended as `--type-caption`
+  chips, and its batch strip on `--raised` with Undo all.
 - From 1024 px a 200 px list of the sections, with counts and "Picks", sits on the left. Below,
   the same list becomes section chips under the toolbar.
 - **Threads** sit under their row, indented to the row's text, oldest first. An open thread is a

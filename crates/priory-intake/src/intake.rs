@@ -101,6 +101,8 @@ const STREAMS: [&str; 4] = [LABELED, OPENED, REVIEWED, CHECKED];
 pub(crate) const TASK_REQUESTED: &str = "factory.task.requested";
 pub const BASELINE: &str = "factory.intake.baseline";
 const EVERY: Duration = Duration::from_secs(60);
+/// How often the intake asks `reload` between two polls.
+const RELOAD_EVERY: Duration = Duration::from_secs(1);
 
 /// The counter of the events the intake and the webhooks publish, by source, way and outcome.
 pub const EVENTS: &str = "priory.intake.events";
@@ -374,6 +376,8 @@ pub type Ended = fn(&str) -> Result<u64, String>;
 /// reports: `[intake] alarm_after` for a poll, none for a source that cannot start.
 /// `ended` lets the Slack shortcut queue a thread again once its task ended.
 /// `report` records each `pre` script's failure, or none to mark the trigger's last one read.
+/// `reload` runs each second between two polls, except with `once`: when it returns true, `run`
+/// returns so its caller can start again on the edited factory.
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     factory: &Factory,
@@ -385,6 +389,7 @@ pub fn run(
     health: fn(&Outcomes, Timestamp, Duration) -> Result<(), String>,
     ended: Ended,
     report: fn(&str, Option<&str>) -> Result<(), String>,
+    reload: &mut dyn FnMut() -> bool,
 ) -> Result<(), String> {
     priory_runtime::runtime::bound_commands(factory.command_timeout());
     crate::pre::configure(crate::pre::Context {
@@ -615,7 +620,13 @@ pub fn run(
             return Ok(());
         }
         priory_runtime::ticks::record(tick.elapsed());
-        std::thread::sleep(EVERY);
+        let next = std::time::Instant::now() + EVERY;
+        while let Some(left) = next.checked_duration_since(std::time::Instant::now()) {
+            if reload() {
+                return Ok(());
+            }
+            std::thread::sleep(left.min(RELOAD_EVERY));
+        }
     }
 }
 
