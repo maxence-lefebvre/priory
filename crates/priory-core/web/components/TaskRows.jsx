@@ -7,7 +7,7 @@ import { acts, disarmTask, draft, writeTask } from "../acts.js";
 import { role } from "../icons.js";
 import { prStack } from "../stack.js";
 import { store } from "../store.js";
-import { elsewhere, hits, remoteActs, remoteId, remoteSent, taskLabel, workStep } from "../tasks.js";
+import { elsewhere, hits, remoteActs, remoteId, remoteSent, taskLabel } from "../tasks.js";
 import { ago } from "../times.js";
 import { useStore } from "../hooks/useData.js";
 import { Icon, StateWord, Tile } from "./Icon.jsx";
@@ -44,16 +44,15 @@ export const Hit = memo(function Hit({ text, query }) {
 
 // A row's workflow and step as `workStep` words them, each marked on its own.
 const WorkStep = memo(function WorkStep({ task, query }) {
-  if (!query) return workStep(task);
   const parts = [task.workflow, task.step !== task.workflow && task.step].filter(Boolean);
   return parts.map((part, at) => <Fragment key={part}>{at ? ", " : ""}<Hit text={part} query={query} /></Fragment>);
 });
 
 const title = (task) => task.title || task.tldr || "";
-// A title, or "No title yet" muted: never the key twice. `children` follow it, such as a batch tag.
-const Title = memo(function Title({ task, query, className = "", children = null }) {
+// A title, or "No title yet" muted: never the key twice.
+const Title = memo(function Title({ task, query, className = "" }) {
   const text = title(task);
-  return <span className={`${className}${text ? "" : " t3"}`.trim() || undefined}>{text ? <Hit text={text} query={query} /> : "No title yet"}{children}</span>;
+  return <span className={`${className}${text ? "" : " t3"}`.trim() || undefined}>{text ? <Hit text={text} query={query} /> : "No title yet"}</span>;
 });
 
 const TONE = { action: "t-action", warn: "t-warn", quiet: "" };
@@ -130,7 +129,7 @@ const RemoteTableRow = memo(function RemoteTableRow({ task, query, quiet }) {
   return (
     <>
       <tr className="remote" data-action="remote-open" data-task={id}><td><span className="sti"><Tile state="elsewhere" size="sm" />{task.hold}</span></td><td className="mono"><Hit text={label} query={query} /></td>
-        <td className="q full"><Title task={task} query={query} />{sent ? <span className="why"><Sent task={task} /></span> : null}{quiet ? null : <span className="why t3">{elsewhere(task, ago)}</span>}</td>
+        <td className="q full"><span className="line"><Title task={task} query={query} /></span>{sent ? <span className="why"><Sent task={task} /></span> : null}{quiet ? null : <span className="why t3">{elsewhere(task, ago)}</span>}</td>
         <td><Hit text={task.workflow || ""} query={query} /></td><td><Hit text={task.lane || ""} query={query} /></td><td>{task.band || ""}</td><td className="r"><Time iso={task.since} /></td><td className="go"><Toggle id={id} open={open} label={label} /></td></tr>
       {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the empty cells line the actions up under the title, as before React */}
       {open ? <tr className="remote-acts"><td /><td /><td colSpan={6}><RemoteActions task={task} /></td></tr> : null}
@@ -154,7 +153,7 @@ export const TaskTableRow = memo(function TaskTableRow({ task, query, quiet }) {
   if (elsewhere(task, ago)) return <RemoteTableRow task={task} query={query} quiet={quiet} />;
   return (
     <tr data-href={`/tasks/${task.id}`}><td><StateWord state={task.state} /></td><td className="mono"><KeyLink id={task.id} label={taskLabel(task.key)} cell query={query} /></td>
-      <td className="q full"><Title task={task} query={query}>{task.batch == null ? null : <>{" "}<BatchTag task={task} /></>}</Title>{reasonShown(task) ? <span className={`why t-${role(task.state)}`}>{task.reason}</span> : null}</td>
+      <td className="q full"><span className="line"><Title task={task} query={query} /><BatchTag task={task} /></span>{reasonShown(task) ? <span className={`why t-${role(task.state)}`}>{task.reason}</span> : null}</td>
       <td><Hit text={task.workflow ?? ""} query={query} />{" "}<span className="t3"><Hit text={task.step} query={query} /></span></td><td><Hit text={task.lane || ""} query={query} /></td><td>{task.band || ""}</td><td className="r"><Time iso={task.since} /></td>
       <td className="go"><Icon name="chevron-right" size="s15" /></td></tr>
   );

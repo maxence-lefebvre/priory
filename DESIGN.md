@@ -935,7 +935,8 @@ open Priory window when there is one.
   and step, lane, band and age (tasks), or state, run id, key, step, agent and model, outcome,
   duration, tokens and started (runs). A task's reason sits under its title. Numbers are right
   aligned in `tabular-nums`.
-- **One line**: on the Tasks table a row takes one line, its title cut with an ellipsis. A reason,
+- **One line**: on the Tasks table a row takes one line, its title cut with an ellipsis and its
+  batch tag kept whole after it. A reason,
   a Sent line, a runner line and an open remote row's actions keep their own lines. A narrow last
   column holds the `chevron-right` of a task here, or the toggle of another runner's task, so Age
   holds the time alone and shows a full date at 1440 px.

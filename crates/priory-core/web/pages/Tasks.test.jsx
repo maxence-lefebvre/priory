@@ -12,7 +12,7 @@ Object.assign(globalThis, {
   matchMedia: () => ({ matches: false, addEventListener() {} }),
 });
 const { client, keyOf } = await import("../queries.js");
-const { TasksList, TasksPage } = await import("./Tasks.jsx");
+const { TasksList, TasksPage, boxSync } = await import("./Tasks.jsx");
 const { remoteOpen } = await import("../components/TaskRows.jsx");
 const { session } = await import("../session.js");
 const { Place } = await import("./place.js");
@@ -43,9 +43,9 @@ test("Tasks draws its views, facets and table rows as before React", (t) => {
   const html = draw(t, TasksList, { data: { [K("tasks")]: TASKS } });
   assert.match(html, /^<div class="list" role="region" aria-label="Tasks"><div class="lhead"><h1>Tasks<\/h1><\/div><nav class="views" aria-label="Saved views"><a href="\/tasks\?view=active" aria-current="true">Active<span class="num">3<\/span><\/a><a href="\/tasks\?view=blocked" aria-current="false">Blocked<span class="num">1<\/span><\/a><a href="\/tasks\?view=ended" aria-current="false">Ended<span class="num">4<\/span><\/a><label class="find"><svg[^>]*>.*?<\/svg><span class="sr">Search tasks<\/span><input type="search" data-search=""[^>]* placeholder="Search key, title, lane or step"[^>]*\/><kbd aria-hidden="true">\/<\/kbd><\/label><\/nav><div class="facets" aria-label="Facets"><details class="facet"><summary aria-label="Filter by state">State<svg/);
   assert.match(html, /<div class="scroll"><table class="tbl tasks"><thead><tr><th>State<\/th><th>Task<\/th><th>Title<\/th><th>Workflow and step<\/th><th>Lane<\/th><th>Band<\/th><th class="r">Age<\/th><th class="go"><span class="sr">Open<\/span><\/th><\/tr><\/thead><tbody><tr data-href="\/tasks\/1"><td><span class="sti t-/);
-  assert.match(html, /<td class="mono"><a href="\/tasks\/1" title="task 1">ENG-1<\/a><\/td><td class="q full"><span>Ship &lt;it&gt;<\/span><\/td><td>build <span class="t3">implement<\/span><\/td><td>web<\/td><td>now<\/td><td class="r"><time[^>]*>[^<]*<\/time><\/td><td class="go"><svg/);
-  // A task with no title says so, never its key twice.
-  assert.match(html, /<td class="q full"><span class="t3">No title yet <a class="tag" href="\/batches\/4"><svg[^>]*>.*?<\/svg>batch 4<\/a><\/span><span class="why t-[a-z]+">needs a key<\/span><\/td>/);
+  assert.match(html, /<td class="mono"><a href="\/tasks\/1" title="task 1">ENG-1<\/a><\/td><td class="q full"><span class="line"><span>Ship &lt;it&gt;<\/span><\/span><\/td><td>build <span class="t3">implement<\/span><\/td><td>web<\/td><td>now<\/td><td class="r"><time[^>]*>[^<]*<\/time><\/td><td class="go"><svg/);
+  // A task with no title says so, never its key twice. Its batch tag follows the title, outside the text the ellipsis cuts.
+  assert.match(html, /<td class="q full"><span class="line"><span class="t3">No title yet<\/span><a class="tag" href="\/batches\/4"><svg[^>]*>.*?<\/svg>batch 4<\/a><\/span><span class="why t-[a-z]+">needs a key<\/span><\/td>/);
   // A runner facet shows in a factory of several runners, and names no runner here.
   assert.match(html, /<summary aria-label="Filter by runner">Runner/);
   assert.match(html, /<tr class="remote" data-action="remote-open" data-task="laptop:linear%3AENG-262"><td><span class="sti"><span class="tile [a-z]+ sm" role="img" aria-label="elsewhere">/);
@@ -105,7 +105,7 @@ test("a search filters each view in its order, counts the loaded tasks only and 
 
   const title = draw(t, TasksList, { href: "/tasks?q=wrk", data: { [K("tasks")]: TASKS } });
   assert.deepEqual(chipsOf(title), ["Active 1", "Blocked 0", "Ended 0"]);
-  assert.match(title, /<td class="q full"><span>Remote <b class="hit">w<\/b>o<b class="hit">rk<\/b><\/span>/);
+  assert.match(title, /<td class="q full"><span class="line"><span>Remote <b class="hit">w<\/b>o<b class="hit">rk<\/b><\/span><\/span>/);
   const lane = draw(t, TasksPage, { href: "/tasks?q=wb", size: "compact", data: { [K("tasks")]: TASKS } });
   assert.match(lane, /<span class="l3"><span><b class="hit">w<\/b>e<b class="hit">b<\/b><\/span><span>now<\/span><\/span>/);
   assert.match(draw(t, TasksList, { href: "/tasks?q=ENG1", data: { [K("tasks")]: TASKS } }), /<a href="\/tasks\/1" title="task 1"><b class="hit">ENG<\/b>-<b class="hit">1<\/b><\/a>/);
@@ -136,7 +136,7 @@ const remote = (key, runner, more = {}) => ({ key, runner, hold: "kept", workflo
 
 test("another runner's task with no title says so, never its key twice", (t) => {
   const html = draw(t, TasksList, { data: { [K("tasks")]: { ...TASKS, tasks: [remote("cli:FND-2110", "desktop")] } } });
-  assert.match(html, /<td class="mono">FND-2110<\/td><td class="q full"><span class="t3">No title yet<\/span>/);
+  assert.match(html, /<td class="mono">FND-2110<\/td><td class="q full"><span class="line"><span class="t3">No title yet<\/span><\/span>/);
   assert.ok(!html.includes(">FND-2110</span>"), html);
 });
 
@@ -154,4 +154,33 @@ test("the rows' one runner, seen just now, is said once above them, on a phone t
   assert.equal(two.match(/On runner/g).length, 3);
   const local = draw(t, TasksList, { data: { [K("tasks")]: { revision: 1, older: 0, tasks: [task(1, "running")] } } });
   assert.ok(!local.includes("note runners"));
+});
+
+test("the search box follows Back and Forward while focused, and keeps the letters being typed", () => {
+  const heard = new EventTarget();
+  const sync = boxSync(heard);
+  const box = { value: "alpha" };
+  // Typing: the address arrives a draw behind the box, which keeps its newer letters.
+  box.value = "be";
+  sync.typed();
+  sync.show(box, "b", true);
+  assert.equal(box.value, "be");
+  // Back with the box focused: the address wins.
+  box.value = "beta";
+  sync.typed();
+  heard.dispatchEvent(new Event("popstate"));
+  sync.show(box, "alpha", true);
+  assert.equal(box.value, "alpha");
+  // One history move sets the box once: the next letters are the person's again.
+  box.value = "alphab";
+  sync.typed();
+  sync.show(box, "alpha", true);
+  assert.equal(box.value, "alphab");
+  // Unfocused, the box always shows the address.
+  sync.show(box, "gamma", false);
+  assert.equal(box.value, "gamma");
+  sync.stop();
+  heard.dispatchEvent(new Event("popstate"));
+  sync.show(box, "delta", true);
+  assert.equal(box.value, "gamma", "a stopped sync hears no history move");
 });

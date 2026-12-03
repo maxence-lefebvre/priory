@@ -1775,7 +1775,7 @@ fn last_seen(db: &Connection, runner: &str) -> rusqlite::Result<Option<String>> 
 fn request_title(request: &str) -> String {
     format!(
         "coalesce(nullif(json_extract({request}.data, '$.tldr'), ''),
-           (SELECT nullif(substr(coalesce(json_extract(source.data, '$.title'),
+           (SELECT nullif(substr(coalesce(nullif(json_extract(source.data, '$.title'), ''),
                substr(source.text, 1, instr(source.text || char(10), char(10)) - 1)), 1, 120), '')
             FROM (SELECT data, coalesce(json_extract(data, '$.text'), json_extract(data, '$.body'),
                     json_extract(data, '$.description'), json_extract(data, '$.prompt'), '') AS text
@@ -2429,7 +2429,13 @@ mod tests {
             "k",
             json!({ "text": "Make search work\nThen ship it" }),
         );
+        event(
+            "s-blank",
+            "k",
+            json!({ "title": "", "text": "Meaningful brief" }),
+        );
         held("cli:issue", json!({ "source": "s-issue" }));
+        held("cli:blank", json!({ "source": "s-blank" }));
         held("cli:brief", json!({ "source": "s-brief", "tldr": "" }));
         held(
             "cli:tldr",
@@ -2450,6 +2456,7 @@ mod tests {
             titles,
             [
                 ("cli:bare", json!(null)),
+                ("cli:blank", json!("Meaningful brief")),
                 ("cli:brief", json!("Make search work")),
                 ("cli:issue", json!("Fix the login")),
                 ("cli:tldr", json!("Said so")),

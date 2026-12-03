@@ -744,8 +744,11 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .tbl td.q span.why { font-size: 13px; margin-top: 2px; }
 .tbl.tasks th:nth-child(3) { width: auto; } .tbl.tasks th:nth-child(4) { width: 190px; } .tbl.tasks th:nth-child(5) { width: 100px; }
 .tbl.tasks th:nth-child(6) { width: 70px; } .tbl.tasks th:nth-child(7) { width: 120px; } .tbl.tasks th:nth-child(8) { width: 32px; }
-/* Tasks: one line per row on wide screens; a reason, a Sent line or a runner line adds its own. */
-.tbl.tasks td.q > span:first-child { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Tasks: one line per row on wide screens; a reason, a Sent line or a runner line adds its own.
+   The ellipsis cuts the title alone, so a batch tag after it stays whole. */
+.tbl.tasks td.q > span.line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.tbl.tasks td.q > .line > span { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tbl.tasks td.q > .line > .tag { flex: none; }
 .tbl.tasks td.go { padding: 0 4px; text-align: center; color: var(--text-3); overflow: visible; }
 .tbl.tasks tr.remote .chev { vertical-align: middle; }
 .row .l2.t3 { color: var(--text-3); font-weight: 400; }

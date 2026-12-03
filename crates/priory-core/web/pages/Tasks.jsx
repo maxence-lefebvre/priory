@@ -32,22 +32,50 @@ function useTaskList() {
   return { ...useTasks(wanted), href, current };
 }
 
+/**
+ * Keeps a search box on the address's query. While the person types, the box keeps its own text,
+ * as the address arrives a draw after each letter; a Back or Forward, which typing never fires,
+ * sets the box even then. Call `typed` on each letter and `show` on each new query.
+ */
+export function boxSync(win) {
+  let popped = false;
+  const pop = () => { popped = true; };
+  win.addEventListener("popstate", pop);
+  return {
+    typed() { popped = false; },
+    show(input, query, focused) {
+      if (input.value !== query && (popped || !focused)) input.value = query;
+      popped = false;
+    },
+    stop() { win.removeEventListener("popstate", pop); },
+  };
+}
+
 // The search box: each letter replaces the address, so Back leaves the panel rather than the letter.
-// It holds its own text, as the address arrives a draw after each letter.
 const TaskSearch = memo(function TaskSearch({ query, base }) {
   const box = useRef(null);
+  const sync = useRef(null);
   useEffect(() => {
-    if (box.current.value !== query && document.activeElement !== box.current) box.current.value = query;
+    sync.current = boxSync(window);
+    return () => sync.current.stop();
+  }, []);
+  useEffect(() => {
+    sync.current.show(box.current, query, document.activeElement === box.current);
   }, [query]);
+  const change = (event) => {
+    sync.current?.typed();
+    replace(base + searchPart(event.target.value));
+  };
   const keyDown = (event) => {
     if (event.key !== "Escape" || !event.target.value) return;
     event.preventDefault();
     event.target.value = "";
+    sync.current?.typed();
     replace(base);
   };
   return (
     <label className="find"><Icon name="search" size="s15" /><span className="sr">Search tasks</span>
-      <input ref={box} type="search" data-search="" defaultValue={query} placeholder="Search key, title, lane or step" autoComplete="off" spellCheck="false" onChange={(event) => replace(base + searchPart(event.target.value))} onKeyDown={keyDown} />
+      <input ref={box} type="search" data-search="" defaultValue={query} placeholder="Search key, title, lane or step" autoComplete="off" spellCheck="false" onChange={change} onKeyDown={keyDown} />
       <kbd aria-hidden="true">{query ? "Esc" : "/"}</kbd></label>
   );
 });
