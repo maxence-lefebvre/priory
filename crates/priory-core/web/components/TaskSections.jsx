@@ -1,6 +1,6 @@
 // Brief, Progress, Plan, PR, Inbox and Trace of a task, each left out when the task lacks it.
 import { memo } from "react";
-import { planParts } from "../asks.js";
+import { lostComments, planParts } from "../asks.js";
 import { progressView } from "../desk.js";
 import { role } from "../icons.js";
 import { eventWords, handled } from "../inbox.js";
@@ -9,6 +9,7 @@ import { checkState, prStack, stateWords } from "../stack.js";
 import { taskLabel, triageWords } from "../tasks.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { Icon, Tile } from "./Icon.jsx";
+import { CommentedPart, Resolved } from "./PlanComments.jsx";
 import { Linked, Markdown, Time } from "./Text.jsx";
 
 export const Section = memo(function Section({ id, icon, title, meta, children }) {
@@ -60,15 +61,19 @@ const PlanBody = memo(function PlanBody({ part, repo }) {
   );
 });
 
-const Plan = memo(function Plan({ task }) {
+const Plan = memo(function Plan({ task, ask }) {
   if (task.plan_file) {
     const [first, ...others] = planParts(task.plan_file);
+    // Only an open ask that approves the plan of this revision takes comments on its lines.
+    const commented = ask?.state === "open" && task.plan_file.ask === ask.id && task.plan_file.revision === ask.revision;
+    const body = (part) => (commented ? <CommentedPart part={part} plan={task.plan_file} ask={ask} /> : <PlanBody part={part} repo={task.repo} />);
     return (
       <Section id="plan" icon="check" title="Plan" meta={<PlanMeta part={first} />}>
-        <PlanBody part={first} repo={task.repo} />
+        {body(first)}
         {others.map((part) => (
-          <PlanPart key={part.path || part.from} part={part} repo={task.repo} />
+          <PlanPart key={part.path || part.from} part={part} body={body} />
         ))}
+        {commented ? <Resolved comments={lostComments(task.plan_file, ask.revision)} /> : null}
       </Section>
     );
   }
@@ -76,8 +81,8 @@ const Plan = memo(function Plan({ task }) {
   return <Section id="plan" icon="check" title="Plan" meta={`${task.plan.step}, run ${task.plan.run}`}><Markdown text={task.plan.summary} repo={task.repo} /></Section>;
 });
 
-const PlanPart = memo(function PlanPart({ part, repo }) {
-  return <><div className="sh"><Icon name="check" size="s15" />Plan<span className="meta"><PlanMeta part={part} /></span></div><PlanBody part={part} repo={repo} /></>;
+const PlanPart = memo(function PlanPart({ part, body }) {
+  return <><div className="sh"><Icon name="check" size="s15" />Plan<span className="meta"><PlanMeta part={part} /></span></div>{body(part)}</>;
 });
 
 const PULL_TILES = { merged: "done", closed: "dropped" };
@@ -151,7 +156,15 @@ const Inbox = memo(function Inbox({ task, tasks }) {
   );
 });
 
-const Run = memo(function Run({ run, scores }) {
+// A context record of a run as one line: a gauge warning or a compaction (docs/daemon/sessions.md).
+function contextWords(row) {
+  const tokens = (/** @type {number} */ count) => tokenText({ input: count });
+  if (row.kind === "warned") return `Context at ${row.percent}%: told the agent to finish its step`;
+  if (row.timed_out) return `Compaction${row.before == null ? "" : ` of ${tokens(row.before)} tokens`} timed out after 5 min: held prompts sent anyway`;
+  return `Compacted from ${tokens(row.before)} to ${tokens(row.after)} tokens`;
+}
+
+const Run = memo(function Run({ run, scores, context }) {
   useMinute();
   const tokens = tokenText(run.tokens);
   const minutes = Math.round(((run.ended ? Date.parse(run.ended) : Date.now()) - Date.parse(run.started)) / 60000);
@@ -162,6 +175,9 @@ const Run = memo(function Run({ run, scores }) {
         {scores.length ? <ol className="scores" aria-label={`Scores of run ${run.id}`}>{scores.map((score) => (
           <li key={score.scorer}><Tile state={score.verdict} size="sm" /><span><span className="mono">{score.scorer}</span> <span className={`v t-${role(score.verdict)}`}>{score.verdict}</span><span className="meta">{score.reason}</span></span></li>
         ))}</ol> : null}
+        {context.length ? <ol className="scores context" aria-label={`Context of run ${run.id}`}>{context.map((row, index) => (
+          <li key={index}><span className={row.timed_out ? "t-warn" : undefined}>{contextWords(row)}</span><Time iso={row.time} /></li>
+        ))}</ol> : null}
       </span><Time iso={run.started} />
     </li>
   );
@@ -171,7 +187,7 @@ const Trace = memo(function Trace({ task }) {
   if (!task.runs?.length) return null;
   return (
     <Section id="trace" icon="runs" title="Trace" meta="">
-      <ol className="hist">{task.runs.map((run) => <Run key={run.id} run={run} scores={(task.scores || []).filter((score) => score.run === String(run.id))} />)}</ol>
+      <ol className="hist">{task.runs.map((run) => <Run key={run.id} run={run} scores={(task.scores || []).filter((score) => score.run === String(run.id))} context={(task.context || []).filter((row) => row.run === String(run.id))} />)}</ol>
     </Section>
   );
 });
@@ -192,8 +208,9 @@ export function sectionsOf(task, tasks) {
 }
 
 /** `tasks` is the tasks listing, which names the other tasks and holds a stack the detail lacks. `only` keeps those keys. */
-export const TaskSections = memo(function TaskSections({ task, tasks, only }) {
+/** `ask`, on an ask's page, is the ask whose plan takes comments. */
+export const TaskSections = memo(function TaskSections({ task, tasks, only, ask }) {
   const stack = stackOf(task, tasks);
   const shows = (key) => !only || only.includes(key);
-  return <>{shows("brief") ? <Brief task={task} /> : null}{shows("progress") ? <Progress task={task} /> : null}{shows("plan") ? <Plan task={task} /> : null}{shows("pr") ? <PullRequest task={task} stack={stack} /> : null}{shows("inbox") ? <Inbox task={task} tasks={tasks} /> : null}{shows("trace") ? <Trace task={task} /> : null}</>;
+  return <>{shows("brief") ? <Brief task={task} /> : null}{shows("progress") ? <Progress task={task} /> : null}{shows("plan") ? <Plan task={task} ask={ask} /> : null}{shows("pr") ? <PullRequest task={task} stack={stack} /> : null}{shows("inbox") ? <Inbox task={task} tasks={tasks} /> : null}{shows("trace") ? <Trace task={task} /> : null}</>;
 });

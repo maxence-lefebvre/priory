@@ -22,7 +22,7 @@ Schema: [`config/workflow.json`](../schemas/config/workflow.json).
 | `sandbox` | string | no | none: agents run as the person's whole user | A sandbox of [`[sandboxes]`](factory.md#sandboxesname) that every model step of the workflow, debate turns included, starts its agent in. `priory check` refuses it on a machine without `bwrap`. See [sandboxes.md](../daemon/sandboxes.md) | `"jail"` |
 | `requestable` | boolean | no | `true` | Whether the web view's and Herdr's Add controls and the [Slack shortcut](../intake/slack.md#message-shortcut) offer the workflow, and `POST /api/request` takes it. `[request] workflow` is always requestable, whatever this key says. `priory add`, `priory request`, the MCP `add` tool, batches and triggers start any workflow | `false` |
 | `overlap` | boolean | no | `true` | Whether its tasks wait for an earlier active task that changes the same files. Its tasks can still hold later tasks. `[queue] overlap = false` in `factory.toml` turns the check off for every workflow (see [runs.md](../daemon/runs.md#overlapping-files)) | `false` |
-| `guard` | table | no | none allowed | `allow`: the guards whose calls every step of the workflow may make with no approval, built-in or from `[guard]`. It cannot name `gh-pr-merge`, `gh-pr-approve`, `priory-person`, `connector-sign-in` or `unreadable`. See [guard.md](../daemon/guard.md) | `{ allow = ["git-push-default"] }` |
+| `guard` | table | no | none allowed | `allow`: the guards whose calls every step of the workflow may make with no approval, built-in or from `[guard]`. It cannot name `gh-pr-merge`, `gh-pr-approve`, `priory-person`, `priory-outside`, `connector-sign-in` or `unreadable`. See [guard.md](../daemon/guard.md) | `{ allow = ["git-push-default"] }` |
 | `steps` | array of tables | yes | | The steps, in any order | see below |
 
 ## Step keys
@@ -33,7 +33,7 @@ Schema: [`config/workflow.json`](../schemas/config/workflow.json).
 | `decides` | `code`, `model` or `human` | yes | | Who decides the outcome: a built-in action, an agent's run or a person | `"model"` |
 | `effect` | `none`, `read`, `reversible` or `irreversible` | yes | | What the step may change | `"reversible"` |
 | `agent` | string | model steps without `debate` | | The agent that runs the step, by folder name under `agents/` | `"implementer"` |
-| `debate` | table | no | none | Model steps only, in place of `agent`: two agents who debate the step's prompt. `agents`, exactly two different agents in speaking order; `rounds`, the rounds after the openings, 1 to 5; `cap`, the most the debate may cost, such as `"$3.00"`, priced from `prices.toml`. See [Debate steps](#debate-steps) | `{ agents = ["architect", "skeptic"], rounds = 3, cap = "$3.00" }` |
+| `debate` | table | no | none | Model steps only, in place of `agent`: two agents who debate the step's prompt. `agents`, exactly two different agents in speaking order; `rounds`, the rounds after the openings, 1 to 5; `cap`, the most the debate may cost, such as `"$3.00"`, priced from `prices.toml`; `roles`, optional, each agent's role, such as `{ architect = "propose", skeptic = "attack" }`. See [Debate steps](#debate-steps) | `{ agents = ["architect", "skeptic"], rounds = 3, cap = "$3.00" }` |
 | `prompt` | string | model steps | | What the step tells its agent | `"Implement the plan."` |
 | `timeout` | duration | no | none, or `command_timeout` for a command, or `"2h"` for a cloud step | How long one turn of a model step, a `run` action's command, or the command a human step's answer runs, may run before Priory ends it. A cloud step that pushed no branch by then ends `failed` | `"30m"` |
 | `budget` | string | no | none | Model steps only. The dollars the task may spend at this step, as an amount above zero. At each turn end, Priory prices the step's tokens with `prices.toml`, by the model the transcript names. A turn over it that sent a result moves the task and its `factory.step.ended` record carries `overrun`. Any other turn over it, or a turn whose cost is unknown, ends the run and fails the task. Inside a turn, the daemon reads the transcript at most once a minute and ends a run that passed the budget, unless it sent its result. See [health.md](../daemon/health.md#budget) | `"1.00"` |
@@ -53,7 +53,7 @@ Schema: [`config/workflow.json`](../schemas/config/workflow.json).
 | `plan_requires` | array of `goal`, `testing`, `verification` | no | `[]` | Model steps only. The plan result fields this step's `prompt` or its agent's instructions must ask for. `priory check` refuses the step when neither mentions a named field. See `result` in [tools.md](tools.md#resultoutcome-summary-evidence-commit-reason-branches-risk-goal-testing-brief-verification-feedback-batch) | `["goal", "testing", "verification"]` |
 | `after` | `merged` | no | none | What the task waits for before it enters the step. `merged`: every pull request of the task's stack merged. Until then the task sleeps on the checks of [Done and checks](../daemon/waits.md#done-and-checks), and green checks alone do not move it on. See [Steps after the merge](#steps-after-the-merge) | `"merged"` |
 | `autonomous` | string | no | | Why an irreversible step may run without a person's approval | `"it only labels issues"` |
-| `guard` | table | no | none allowed | Irreversible model steps only. `allow`: the guards whose calls the step's agent may make while the step is approved at the task's commit or `autonomous`. An `autonomous` step cannot name `gh-pr-merge` or `gh-pr-approve`, and no step can name `priory-person`, `connector-sign-in` or `unreadable`. See [guard.md](../daemon/guard.md) | `{ allow = ["gh-pr-comment"] }` |
+| `guard` | table | no | none allowed | Irreversible model steps only. `allow`: the guards whose calls the step's agent may make while the step is approved at the task's commit or `autonomous`. An `autonomous` step cannot name `gh-pr-merge` or `gh-pr-approve`, and no step can name `priory-person`, `priory-outside`, `connector-sign-in` or `unreadable`. See [guard.md](../daemon/guard.md) | `{ allow = ["gh-pr-comment"] }` |
 
 The outcomes of a step come from:
 
@@ -329,6 +329,14 @@ A debate step needs a `timeout` and an effect of `none` or `read`, and takes no 
 `proof`. Each debater needs its own session and a model priced in `prices.toml`, so the cap counts
 every turn. Both harnesses, Claude Code and Codex, report token counts.
 
+`roles` gives a debater a role, one line of text. Each of that agent's turns gets one line,
+`Your role in this debate: <role>.`, and no agent sees the other's role. An agent with no role gets
+no line.
+
+```toml
+debate = { agents = ["architect", "skeptic"], rounds = 3, cap = "$3.00", roles = { architect = "propose", skeptic = "attack" } }
+```
+
 `priory check --explain` prints each debate's worst case in a last table, `workflow`, `step` and
 `debate`: `2 agents, up to 8 turns, cap $3.00`. It adds `both agents run <harness> with model
 <model>, so the debate mostly agrees with itself` when both agents share a harness and a model.
@@ -363,6 +371,8 @@ Errors about one step start with `` step `<id>`: `` and point at the step's line
 | `` a debate step's effect is `none` or `read`, not `<effect>`: debaters judge and change nothing `` | A debate step that may change something |
 | `` a debate step has no `proof`: debaters judge and change nothing `` | `proof` on a debate step |
 | `` a debate step needs a `timeout`: its cap cannot bound one turn `` | A debate step without `timeout` |
+| `` `roles` names `<name>`, which is not one of the debate's agents `` | A `roles` key that `agents` does not name |
+| `` agent `<name>`'s role must be one line of text, not "<role>" `` | A role that is blank or spans lines |
 | `` agent `<name>` keeps a shared session, and a debater needs its own `` | A debater with `session = "shared"` |
 | `` agent `<name>`'s model `<model>` has no price in prices.toml, so the debate's cap cannot count it `` | A debater whose model has no price |
 | `` agent `<name>` names no model, so prices.toml cannot price it for the debate's cap `` | A debater with no `model` |
@@ -417,7 +427,7 @@ Errors about one step start with `` step `<id>`: `` and point at the step's line
 | `` `guard.allow` names `<name>`, which is no built-in guard nor one of `[guard]` in factory.toml `` | A workflow's or a step's `guard.allow` names a guard that does not exist |
 | `` `guard.allow` names `<name>`, which only a person's approval grants, so only an irreversible step may name it `` | A workflow's `guard.allow` names `gh-pr-merge` or `gh-pr-approve` |
 | `` step `<id>`: `guard.allow` names `<name>`, which only a person's approval grants, and the step is `autonomous` `` | An `autonomous` step's `guard.allow` names `gh-pr-merge` or `gh-pr-approve` |
-| `` `guard.allow` names `priory-person`, which only a person runs, so nothing may grant it `` | A workflow's or a step's `guard.allow` names `priory-person` |
+| `` `guard.allow` names `priory-person`, which only a person runs, so nothing may grant it `` | A workflow's or a step's `guard.allow` names `priory-person` or `priory-outside` |
 | `` `guard.allow` names `connector-sign-in`, which only an agent's `connectorSignIn` grants `` | A workflow's or a step's `guard.allow` names `connector-sign-in` |
 | `` `guard.allow` names `unreadable`, which the guard cannot read, so nothing may grant it `` | A workflow's or a step's `guard.allow` names `unreadable` |
 | `` step `<id>`: `guard.allow` grants nothing on a step that is not an irreversible model step `` | `guard.allow` on a step that is not an irreversible model step |

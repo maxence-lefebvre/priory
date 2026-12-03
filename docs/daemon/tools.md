@@ -137,10 +137,10 @@ Three tools end a turn: `result`, `ask` and `wait`. A debate turn ends with a fo
 [`position`](../reference/tools.md#positionverdict-argument-concedes), and a run of an agent that
 may consult with a fifth, [`consult`](../reference/tools.md#consultagent-question). A run holds a
 result, or an open ask, an open wait or both. A `result` after an open ask or wait is refused, as
-is a second `ask` or a second `wait`. A `result`, `compact` or `hand_over` is also refused while an
-earlier run of the task has an open ask, with `run <id> already waits on ask <n>`: the run ends its
-turn, and its `Stop` takes the ask over. An ask and a wait side by side wake the task on the first answer or event (see An ask
-beside a wait in [waits.md](waits.md)).
+is a second `ask` or a second `wait`. A run woken by a firing cannot end with `result`, `compact`
+or `hand_over` while an earlier run's ask is open (see [Schedule firings](routing.md#schedule-firings)).
+An ask and a wait side by side wake the task on the first answer or event (see An ask beside a wait
+in [waits.md](waits.md)).
 [`hand_over`](../reference/tools.md#hand_overtask-summary) ends the turn and the run: it drops the
 task in favour of another (see [Two tasks on the same work](routing.md#two-tasks-on-the-same-work)).
 
@@ -363,6 +363,20 @@ A consult's cost counts in the asking task's lane, since the investigator's task
 `priory costs --by agent` shows the investigator's row. `priory task <id> --json` lists the task's
 consults with their questions, outcomes and reports, and the trace holds
 [`factory.consult.asked` and `factory.consult.reported`](../trace-schema.md#factoryconsultasked-and-factoryconsultreported).
+
+### A consult from a person
+
+A person asks an investigator with
+[`priory consult AGENT QUESTION`](../reference/cli.md#the-desk-and-its-asks), on the desk's
+machine or in their own Claude Code session. The command stores the consult and queues the
+investigator's task as the tool does, then waits and prints the report, or the line that says why
+none came. The run, the report's limit, the secret search, `deadline` and `cap` are the tool's.
+The report prints under the same line that says it is outside data, since a person's session can
+pass it to a model.
+
+A consult from a person has no asking task. `[consult.allow]` and `per_task` bound agents only:
+a person may consult every investigator. The investigator's task takes the factory's first band,
+no lane, and the repository the command names. Its records hold `agent` `person` and no task.
 
 ## Intervention
 
@@ -614,3 +628,15 @@ The daemon reads `staged` from the trigger file each time it reaches such a step
 trigger, remove `staged`. Then `priory resume <task>` runs a blocked trial task's step for real,
 once its approval still holds, and `priory cancel <task>` drops it (see
 [desk.md](desk.md#resume)). While the trigger stays staged, a resumed task blocks at the step again.
+
+`priory trigger try NAME` stages one task of a trigger that is not staged (see
+[cli.md](../reference/cli.md#asking-for-work)). It polls the trigger's GitHub repository once and
+requests a task from the oldest new event the trigger matches, with `staged` set on the request. It
+judges each event as the intake does, so it skips an event the intake already published and an
+agent's review that only wraps its thread comments. The
+task keeps the flag, so editing the trigger file does not promote it: a resumed task blocks at the
+step again. While the trial task is active, it owns the event's key, so the trigger's real request
+for that issue joins it and starts no task that could write. Cancel the trial task to let the
+trigger start a real one: a cancelled trial does not stop the trigger's later comments and reviews
+from starting a task, as a dropped real task does. When an active task already owns the key, the daemon ignores the staged
+request.

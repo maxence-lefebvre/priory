@@ -4,7 +4,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ARM_MS, ASK_VIEWS, answeredBy, askBody, askGroups, askHeading, dismissable, optionKey, planCut, planUnread, planWait, press, routedMark, routedNote, runnerOf, runsCommand, seenAgo, sentNote, shownGroups, shrunkHead, snoozeShortcut, snoozed, submitted, writeNote, writeShown } from "../asks.js";
+import { ARM_MS, ASK_VIEWS, answerComments, answeredBy, commentsNote, askBody, askGroups, askHeading, dismissable, optionKey, planCut, planElsewhere, planUnread, planWait, press, routedMark, routedNote, runnerOf, runsCommand, seenAgo, sentNote, shownGroups, shrunkHead, snoozeShortcut, snoozed, submitted, writeNote, writeShown } from "../asks.js";
 import { acceptAsk, asked, cache, loadOlder, refresh } from "../data.js";
 import { deskModel, plural, sectionInView } from "../desk.js";
 import { searchOf, where } from "../frame.js";
@@ -15,6 +15,7 @@ import { onSignOut, post, refuse, session } from "../session.js";
 import { store } from "../store.js";
 import { filtered, taskLabel } from "../tasks.js";
 import { age, ago, clock, date, today } from "../times.js";
+import { AskOption, Busy } from "../components/AskOption.jsx";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
 import { NotReady } from "../components/NotReady.jsx";
 import { PageTop, Panel } from "../components/PhonePage.jsx";
@@ -446,7 +447,6 @@ const CommandBlock = memo(function CommandBlock({ ask, note }) {
 const ArmedLabel = ({ option, runs, at }) => <><span><small>{`Tap again to ${runs ? "run" : "send"}`}</small>{`Confirm: ${option}`}<small>{`Cancels in ${ARM_MS / 1000} s`}</small></span><Drain at={at} /></>;
 
 // The loading state of the pressed option or button, on it, beside its readable label (DESIGN.md, Ask states).
-const Busy = () => <span className="busy" aria-hidden="true" />;
 
 const armedOn = (armed, ask) => (armed?.id === ask.id && armed.revision === ask.revision ? armed : null);
 
@@ -459,13 +459,8 @@ const OptionList = memo(function OptionList({ ask, wide, locked, bound }) {
     const recommended = option === ask.recommendation;
     const runs = runsCommand(ask, option);
     const chosen = pending?.text === option;
-    const off = locked || (pending && !chosen);
-    const notes = chosen ? "Sending…" : [recommended && "Recommended", runs && "Runs a command"].filter(Boolean).join(". ");
     const on = armed?.text === option;
-    const button = (
-      <button key={i} type="button" className={`opt ${recommended ? "rec-opt" : ""} ${chosen ? "chosen" : ""} ${on ? "armed" : ""}`} data-option={i} data-answer={i} aria-disabled={off || pending ? "true" : "false"} aria-busy={chosen ? "true" : undefined} aria-describedby={locked ? "answer-locked" : undefined} onClick={() => pressOption(ask, i, Boolean(locked))}>
-        {chosen ? <Busy /> : null}{on ? <ArmedLabel option={option} runs={runs} at={armed.at} /> : <span>{option}{notes ? <small>{notes}</small> : null}</span>}{wide ? <kbd>{i + 1}</kbd> : null}</button>
-    );
+    const button = <AskOption key={i} option={option} index={i} recommended={recommended} runs={runs} sending={chosen} armed={on} off={Boolean(locked || pending)} label={on ? <ArmedLabel option={option} runs={runs} at={armed.at} /> : undefined} hint={wide ? i + 1 : null} describedBy={locked ? "answer-locked" : undefined} onPress={() => pressOption(ask, i, Boolean(locked))} />;
     return on && runs ? [button, <CommandBlock key={`${i}cmd`} ask={ask} note={bound} />] : button;
   });
 });
@@ -479,8 +474,8 @@ const CutNote = memo(function CutNote({ ask, task }) {
 // revision, so no answer approves a plan the page did not show.
 function lockOf(ask, task, batch) {
   if (offline()) return "offline";
-  if (runnerOf(ask)) return null;
   if (planUnread(ask, task)) return "plan";
+  if (runnerOf(ask)) return null;
   return ask.state === "open" && ask.key?.startsWith("batch:") && !batch ? "plan" : null;
 }
 
@@ -636,11 +631,13 @@ function useGoBatch(ask) {
 
 // The ask's task as /api/tasks/{id} serves it, read again with each refresh.
 // Like a page's own read, it waits while the session failed: the listings' reads heal it.
+// Another runner's task lives there, so its ask brings only the plan it posted.
 function useAskTask(ask) {
   const id = ask?.task && !runnerOf(ask) ? ask.task : null;
   const reads = usePageReads();
   const result = useQuery({ queryKey: ["task", id], enabled: reads && id !== null });
-  return id ? result : { data: undefined, error: null };
+  if (id) return result;
+  return { data: runnerOf(ask) && ask.plan_file ? { plan_file: ask.plan_file, repo: ask.repo } : undefined, error: null };
 }
 
 const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, listed, part }) {
@@ -689,6 +686,8 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
       <Nav to={listed[at - 1]} label="Previous ask" name="chevron-up" /><Nav to={listed[at + 1]} label="Next ask" name="chevron-down" />
       {wide ? <a className="iconbtn" href={back[0]} aria-label="Close"><Icon name="x" size="s20" /></a> : null}</div>
   );
+  const commentsLine = commentsNote(answerComments(ask, task));
+  const commented = commentsLine ? <p className="note" role="status"><Icon name="corner-down-right" size="s15" /><span>{commentsLine}</span></p> : null;
   const shown = writeShown(writing.has(ask.id), locked, Boolean(pending));
   const busy = pending ? "true" : "false";
   const submit = (event) => {
@@ -716,7 +715,8 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
     ? <>{noticeLine}{sentShown}<div className="rec">{ask.state === "answered" ? <span><b>{`Answered: ${ask.answer}.`}</b>{` ${ask.answered_at ? ago(ask.answered_at) : ""}${byLine(ask) ? ` By ${answeredBy(ask.answered_by)}.` : ""}`}</span> : <span><b>{`Withdrawn${ask.withdrawn_why ? `: ${ask.withdrawn_why}` : ""}.`}</b></span>}</div><Ran ran={ask.ran} /></>
     : <>{noticeLine}{sentShown}{routedNote(ask) ? <p className="routednote"><Icon name="corner-down-right" size="s15" />{routedNote(ask)}</p> : null}{ask.recommendation ? <div className="rec"><span><b>{`Recommended: ${ask.recommendation}.`}</b></span>
         {ask.next_action ? <span className="then"><Icon name="corner-down-right" size="s15" /><span>{ask.next_action}</span></span> : null}</div> : null}
-      <div className="opts" role="group" aria-label="Options"><OptionList ask={ask} wide={wide} locked={locked} bound={bound} /></div><LockedNote ask={ask} task={task} locked={locked} error={planError} id="answer-locked" />{more}
+      <div className="opts" role="group" aria-label="Options"><OptionList ask={ask} wide={wide} locked={locked} bound={bound} /></div><LockedNote ask={ask} task={task} locked={locked} error={planError} id="answer-locked" />{commented}{more}
+      {planElsewhere(ask) ? <p className="note"><Icon name="layers" size="s15" /><span>{planElsewhere(ask)}</span></p> : null}
       {owner ? <p className="note"><Icon name="corner-down-right" size="s15" /><span>{`This ask belongs to ${owner}. Your answer goes there through the log, and ${owner} applies it when it reads it. Snooze stays on ${owner}.`}</span></p> : null}</>;
   const top = (
     <div className="ask">
@@ -736,7 +736,7 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
   const unread = task && taskError && !offline() ? <p className="note" role="status">{`Could not read task ${ask.task} again: ${taskError.message}. This is its last read.`}</p> : null;
   const sections = (
     <>
-      {jump}<Why ask={ask} />{plan}{unread}{lead.length ? <TaskSections task={task} tasks={tasks} only={["plan"]} /> : null}
+      {jump}<Why ask={ask} />{plan}{unread}{lead.length ? <TaskSections task={task} tasks={tasks} only={["plan"]} ask={ask} /> : null}
       {task ? <TaskSections task={task} tasks={tasks} only={read.map(([key]) => key)} /> : null}<AskHistory ask={ask} /><Command ask={ask} owner={owner} />
     </>
   );

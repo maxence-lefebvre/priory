@@ -49,6 +49,8 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/push/key` | | `{"key": "<base64url>"}`, the daemon's VAPID public key. See [Notifications](#notifications) |
 | `POST /api/asks/{id}/answer` | `priory answer ID TEXT --revision N` | `{"ok": "<what the CLI prints>"}`. See [Writes](#writes) |
 | `POST /api/asks/{id}/dismiss` | `priory dismiss --expected N ID` | as above |
+| `POST /api/asks/{id}/comments` | | as above. See [Comments on a plan](../daemon/asks.md#comments-on-a-plan) |
+| `POST /api/asks/{id}/comments/{comment}/delete` | | as above |
 | `POST /api/snooze` | `priory snooze KIND ID (--for D \| --until T \| --clear)` | as above |
 | `POST /api/request` | `priory add TEXT` | `{"key": "<task key>", "id": <task id>, "outcome": "<what it did>"}`. See [Writes](#writes) |
 | `POST /api/tasks/{id}/resume` | `priory resume ID` | `{"ok": "<what the CLI prints>"}`. See [Writes](#writes) |
@@ -200,6 +202,8 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 | -------- | ---- |
 | `POST /api/asks/{id}/answer` | `revision`, an integer, and one of `option` or `text`, a string. Both become the answer: a human step's ask takes one of its options, `OPTION: NOTE` or a written answer (see [waits.md](../daemon/waits.md#asks-and-answers)). `run`, a boolean, default `false`: `true` confirms an answer that runs the ask's command, as `priory answer --run` does. Without it, that answer gets `422`. `call`, optional, as below |
 | `POST /api/asks/{id}/dismiss` | `revision`, an integer, and optionally `call` |
+| `POST /api/asks/{id}/comments` | `revision`, an integer; `file`, the path of a part of `plan_file`, or null for the result's summary; `first` and `last`, its 1-based line range; `quote`, the text of those lines joined by newlines; and `body`, a string of at most 4 KB |
+| `POST /api/asks/{id}/comments/{comment}/delete` | `revision`, an integer |
 | `POST /api/snooze` | `kind` (`ask`, `blocked`, `failed` or `prompt`) and `id`, an integer, or for an ask also its name, such as `review-7`, then one of: `for`, a duration such as `1h`; `until`, an RFC 3339 time; or `"clear": true` |
 | `POST /api/request` | `text`, a string, then optionally `workflow`, `band`, `lane` and `repo`, strings, `intervention`, `plan` or `hands-off`, and `auto_answer`, `high` or `medium`. What it leaves unset comes from `[request]` and the URLs in `text`, as for [`priory add`](../intake/cli.md#priory-add) |
 | `POST /api/tasks/{id}/resume` | `{}` |
@@ -531,6 +535,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `options` | array of strings | The options |
 | `dismissable` | boolean | Whether a person may dismiss the ask. False for a step's ask and a hold's ask, which need an answer. Which asks take a written answer is in [waits.md](../daemon/waits.md#asks-and-answers) |
 | `approves_plan` | boolean | Whether the ask approves a plan, which `plan_file` of [the task](#task-in-detail) holds. See [The plan an ask approves](../daemon/asks.md#the-plan-an-ask-approves) |
+| `plan_file` | object or null, absent | Another runner's ask only: the plan its runner posted with it, shaped as [the task's](#task-in-detail) `plan_file`. Null once the ask closes or when it approves no plan. Absent when its runner is older and posts no plan: the plan is then on that runner's view |
 | `recommendation`, `tradeoff` | string or null | What the agent recommends, and the trade-off |
 | `title`, `text` | string or null | The ask's title and its Markdown body. A human step's ask has the task's [merge risk](tools.md#merge-risk) as its body, when it has one |
 | `what_waits`, `next_action` | string or null | What waits on the answer, and what the agent does next |
@@ -597,7 +602,7 @@ The list then adds, after this runner's tasks, each task another runner holds wh
 | `last_seen` | string or null | When that runner was last alive, from its last alive or held message |
 | `since` | string | When the claim that gave it the key was published |
 | `workflow`, `band`, `lane` | string or null | From the task's request |
-| `title` | string or null | The request's TL;DR, else its subject |
+| `title` | string or null | The request's TL;DR, else its source event's title, else the first line of that event's text, cut to 120 characters. Null when none is set: never the key |
 | `labels` | object | The request's labels |
 | `generation` | integer or null | The task's generation, as that runner last published it. Null until it does |
 | `submissions` | array | Every resume, revive, cancel, release and say sent to it from any machine, oldest first: `submission`, `act`, `generation`, `text`, `step`, `sent`, then `outcome` (`applied` or `refused`), `why` and `applied`, null until its runner applied it |
@@ -606,7 +611,7 @@ Last comes the first request of each key that [no runner's filters
 accept](../daemon/runners.md#placing-tasks-with-filters). Its `runner`, `hold` and `id` are null, and
 so are `state`, `step` and `generation`. Its `reason` says why it waits, such as
 `no runner accepts it until 18:00`, `since` is the request's time, `submissions` is empty, and
-`workflow`, `band`, `lane`, `title` and `labels` come from the request.
+`workflow`, `band`, `lane` and `labels` come from the request, and `title` as above.
 
 `priory tasks` without `--json` prints them too, with three more columns, `runner`, `hold` and
 `last_seen`. `--lane` and `--grade` keep this runner's tasks only.
@@ -702,6 +707,7 @@ and these arrays, oldest first unless the table says otherwise:
 | `asks` | An ask, as in [Asks](#asks): the task's own, and the open ask of another task that a gate holds this task's result on |
 | `waits` | `id`, `run`, `kind`, `resource`, `until`, `target`, `created`, `fired`, `withdrawn` (1 once withdrawn, else null), `withdrawn_reason` (see [withdrawal reasons](../daemon/waits.md#why-an-ask-or-wait-was-withdrawn)), `withdrawn_at` (when, in UTC; null for a wait withdrawn before Priory kept the time) |
 | `results` | `run`, `step`, `outcome`, `summary`, `evidence`, `commit_sha`, `reason`, `merge_risk` (a risk step's verdict and lines, else null), `created`, `attachments` and `record`. `attachments` lists the run's [evidence items](#evidence), oldest first. `record` is null when the step has no `record` command, else its run: `state` (`queued`, `recorded`, `refused` or `failed`), `reason` (why nothing was recorded, or which files were left out and why, else null), `commit_sha`, `created` and `ended` |
+| `cloud_branches` | `branch`, `why`: each `claude/priory-<task>-*` branch the last sweep kept on `origin`. See [cloud.md](../daemon/cloud.md#branch-cleanup) |
 | `subscriptions` | `resource`, `created`: what the task subscribes to now. Empty once it fails or is dropped |
 | `inbox` | Every event routed to the task, newest first: its source event, the events routing gave it, and those another task took that fired one of its waits or that its subscription delivered to it. Each has `seq`, `type`, `subject`, `time`, `task` (the task routing gave it, or null), `outcome` (as [routing](../daemon/routing.md#outcomes) recorded it, or for an event a subscription delivered beside another task, `woke` or `kept` for this task), `prompt` (the state of this task's prompt that carries the event: `queued`, `attempted`, `uncertain`, `confirmed`, `withdrawn`, or null when none does) and `wait` (the id of this task's wait it fired, or null). See [The task's inbox](../daemon/routing.md#the-tasks-inbox) |
 | `triage` | `item` (a feedback item's URL), `class` (`trivial`, `nothing-to-do` or `persons-call`), `run` (the run whose result sorted it), `created`: how the agent sorted each review feedback item, in the order it first did. See [Review feedback](tools.md#review-feedback) |
@@ -714,7 +720,7 @@ And these objects:
 | ----- | ---- | ------- |
 | `brief` | object | `title` and `request`, the request's title and text, each null when it has none, `result`, the latest result of a step named `groom`, or null, `intent`, its trigger's [`intent`](triggers.md#intent-and-noop) or null, and `noop`, its trigger's no-op cases, `[]` with none |
 | `plan` | object or null | The latest result of a step named `plan`, or else of a step whose name starts with `plan-`, such as `plan-implementation`. A result has `run`, `step`, `outcome`, `summary`, `evidence`, `commit_sha` and `created`. When it is null, `progress` holds the plan the agent published |
-| `plan_file` | object or null | The plan the task's latest approval ask shows, as Priory stored it when that ask's revision was raised. It has `ask`, `revision`, `step`, `run` and `files`, one entry per document shown, each with `path`, `text` and `truncated`. `path` is the file it was read from, or null when `text` is the summary of `run`'s result. `text` holds at most the first 64 KB, and `truncated` is true when the file is longer. Null when no ask approved a plan, when a later `plan` result replaced an answered ask's plan, and when another runner holds the task |
+| `plan_file` | object or null | The plan the task's latest approval ask shows, as Priory stored it when that ask's revision was raised. It has `ask`, `revision`, `step`, `run` and `files`, one entry per document shown, each with `path`, `text` and `truncated`. `path` is the file it was read from, or null when `text` is the summary of `run`'s result. `text` holds at most the first 64 KB, and `truncated` is true when the file is longer. `comments` lists every [comment](../daemon/asks.md#comments-on-a-plan) on the ask, oldest revision first: `id`, `revision`, `file`, `first`, `last`, `quote`, `body` and `at`. Null when no ask approved a plan, when a later `plan` result replaced an answered ask's plan, and when another runner holds the task. That runner's open ask then carries its plan in [`asks`](#asks) |
 | `pull_request` | object or null | The latest pull request the task owns that has stored GitHub events: `repo`, `number`, `title`, `url`, `branch`, `base`, `head_sha` (each from the newest event that carries it), `state` (`open`, `closed` or `merged`; a reopened pull request stays `closed`, since the intake publishes no reopen event), `review` (the latest review's state, or null) and `checks`, the latest conclusion of each check run on the head: `name`, `conclusion` and `at` |
 
 ## Evidence

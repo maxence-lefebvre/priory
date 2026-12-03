@@ -245,8 +245,7 @@ pub(crate) fn call(
         ));
     }
     // An ask and a wait may sit side by side: the first answer or event wins.
-    // A woken run takes the task's open asks over only at Stop: until then a result, compact or
-    // hand-over would withdraw an ask an earlier run still waits on. An ask replaces it instead.
+    // Until Stop takes an earlier run's open ask over, a call that ends the run would withdraw it.
     let open_ask = tx
         .query_row(
             "SELECT id FROM asks WHERE answer IS NULL AND withdrawn IS NULL
@@ -780,28 +779,44 @@ fn compact(
 }
 
 /// Queues `/compact` once per crossing when the session's `context` reaches its agent's
-/// `compactAt`. Every run of the session shares the crossing. A run with a result is skipped, since
-/// the result may move the task to another conversation, and so is a task whose answer's command
-/// runs. Says whether the compact it queued for the crossing is still queued, so the run must not
-/// sleep yet. A reading below `compactAt` withdraws that compact if it was never typed.
+/// `compactAt`, or its `contextGauge` percent of the window of the model the reading names. Every
+/// run of the session shares the crossing. A run with a result is skipped, since the result may
+/// move the task to another conversation, and so is a task whose answer's command runs. A Claude
+/// Code run's `/compact` is a gauge compaction: it names what the task must keep, waits 10 minutes
+/// after the session's last one and while the agent is inside a tool call, and goes ahead of the
+/// prompts already queued once the process took its first prompt, holding them until the
+/// compaction ends. Says
+/// whether the compact it queued for the crossing is still queued, so the run must not sleep yet.
+/// A reading below the limit withdraws that compact if it was never typed.
 pub(crate) fn overflow(
     tx: &Transaction,
     session: &str,
-    context: Option<u64>,
-    factory: &Factory,
+    context: &trace::Context,
+    trace: &Trace,
 ) -> rusqlite::Result<bool> {
+    let (context, model) = (context.0, context.1.as_deref());
     let Some(run) = run(tx, session)? else {
         return Ok(false);
     };
-    let Some(limit) = run
+    let Some(agent) = run
         .agent
         .as_ref()
-        .and_then(|agent| factory.agents.get(agent))
-        .and_then(|agent| agent.value.compact_at)
+        .and_then(|agent| trace.factory.agents.get(agent))
     else {
         return Ok(false);
     };
-    if context.is_some_and(|context| context < limit.get()) {
+    let gauge = crate::gauge::limit(&agent.value, model);
+    if context.is_some_and(|context| gauge.is_some_and(|gauge| context < gauge)) {
+        crate::gauge::reset(tx, session)?;
+    }
+    let Some(limit) = [agent.value.compact_at.map(|limit| limit.get()), gauge]
+        .into_iter()
+        .flatten()
+        .min()
+    else {
+        return Ok(false);
+    };
+    if context.is_some_and(|context| context < limit) {
         tx.execute(
             "DELETE FROM outbox WHERE state = 'queued'
              AND id IN (SELECT crossed FROM runs WHERE session = ?1)",
@@ -828,29 +843,64 @@ pub(crate) fn overflow(
         [run.id],
         |row| row.get(0),
     )?;
-    if context.is_none() || result || compact_queued(tx, run.task)? {
+    let Some(context) = context else {
+        return Ok(false);
+    };
+    let gauged = matches!(agent.value.harness, Harness::ClaudeCode);
+    if result || compact_queued(tx, run.task)? || (gauged && crate::gauge::held(tx, session)?) {
         return Ok(false);
     }
+    // Codex's `/compact` takes no focus.
+    let text = match gauged {
+        true => format!("/compact {}", crate::gauge::focus(tx, run.task, run.id)?),
+        false => "/compact".to_owned(),
+    };
     tx.execute(
-        "INSERT INTO outbox (task, text, compact) VALUES (?1, '/compact', 1)",
-        [run.task],
+        "INSERT INTO outbox (task, text, compact) VALUES (?1, ?2, 1)",
+        params![run.task, text],
     )?;
+    let outbox = tx.last_insert_rowid();
+    if gauged {
+        tx.execute(
+            "INSERT INTO gauge_compactions (outbox, before) VALUES (?1, ?2)",
+            params![outbox, context as i64],
+        )?;
+    }
     tx.execute(
         "UPDATE runs SET crossed = ?2 WHERE session = ?1",
-        params![session, tx.last_insert_rowid()],
+        params![session, outbox],
     )?;
     Ok(true)
 }
 
-/// Ends a `/compact` Priory typed into `run`; a compaction it did not type changes nothing.
-pub(crate) fn compacted(tx: &Transaction, run: i64) -> rusqlite::Result<()> {
-    let Some((id, task, step)) = tx
+/// Ends a `/compact` Priory typed into `run`, at its harness's hook or, `timed_out`, when none came
+/// in time; a compaction it did not type changes nothing. A gauge compaction starts the session's
+/// 10 minutes, and leaves its tokens before for the next turn's reading, or records the time out.
+/// A time out leaves alone the run of a turn that started after the `/compact` was typed, as when
+/// a person typed into the pane: what waits goes out once that turn ends.
+pub(crate) fn compacted(
+    tx: &Transaction,
+    trace: &Trace,
+    run: i64,
+    timed_out: bool,
+) -> rusqlite::Result<()> {
+    let Some((id, task, step, before, newer)) = tx
         .query_row(
-            "SELECT outbox.id, runs.task, tasks.step FROM outbox
+            "SELECT outbox.id, runs.task, tasks.step, gauge.before, coalesce(gauge.interrupted, 0)
+             FROM outbox
              JOIN runs ON runs.id = outbox.run JOIN tasks ON tasks.id = runs.task
+             LEFT JOIN gauge_compactions AS gauge ON gauge.outbox = outbox.id
              WHERE outbox.run = ?1 AND outbox.compact = 1 AND outbox.state IN ('attempted', 'uncertain')",
             [run],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?)),
+            |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<i64>>(3)?,
+                    row.get::<_, bool>(4)?,
+                ))
+            },
         )
         .optional()?
     else {
@@ -863,10 +913,30 @@ pub(crate) fn compacted(tx: &Transaction, run: i64) -> rusqlite::Result<()> {
         ),
         [id],
     )?;
-    tx.execute(
-        "UPDATE runs SET idle = 1, turn = NULL, nudgeable = 0 WHERE id = ?1",
-        [run],
-    )?;
+    if !(timed_out && newer) {
+        tx.execute(
+            "UPDATE runs SET idle = 1, turn = NULL, nudgeable = 0 WHERE id = ?1",
+            [run],
+        )?;
+    }
+    if before.is_some() {
+        tx.execute(
+            &format!(
+                "INSERT INTO gauge_sessions (session, compacted)
+                 SELECT session, {NOW} FROM runs WHERE id = ?1
+                 ON CONFLICT (session) DO UPDATE SET compacted = excluded.compacted"
+            ),
+            [run],
+        )?;
+    }
+    if timed_out {
+        tx.execute(
+            "UPDATE gauge_compactions SET recorded = 1 WHERE outbox = ?1",
+            [id],
+        )?;
+        let fields = json!({ "before": before, "timed_out": true });
+        crate::trace::terminal(tx, trace, "factory.context.compacted", run, fields)?;
+    }
     wake(
         tx,
         task,
@@ -2100,6 +2170,10 @@ fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite::Result<Fir
     }
     // A gate before a step that waits for the merge stays open on green checks.
     if !green || after {
+        tx.execute(
+            "UPDATE waits SET green = ?2 WHERE id = ?1",
+            params![wait, green],
+        )?;
         return Ok((false, None));
     }
     done(tx, wait, task, check.seq, factory)
@@ -2167,6 +2241,68 @@ fn repeated(
     let name = format!("ci-fix-exhausted-{task}-{wait}");
     let title = format!("ci-fix-exhausted: {failed}");
     ask_person(tx, task, &name, &question, &options, Some(&title)).map(Some)
+}
+
+/// How long a done gate's checks stay pending before the daemon asks a person, unless the factory
+/// sets `ci_timeout`.
+pub(crate) const CI_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// Asks a person about each done gate whose checks stayed pending for `timeout`, instead of letting
+/// its task sleep on forever. An answer ends the wait, since it withdraws the gate.
+pub(crate) fn timed_out(
+    tx: &Transaction,
+    factory: &Factory,
+    timeout: std::time::Duration,
+) -> rusqlite::Result<()> {
+    let gates = tx
+        .prepare(
+            "SELECT waits.id, waits.task, waits.resource, waits.head_sha, waits.green FROM waits
+             JOIN tasks ON tasks.id = waits.task
+             WHERE waits.daemon AND waits.kind = 'checks' AND waits.fired IS NULL
+               AND waits.withdrawn IS NULL AND waits.green IS NOT 1
+               AND tasks.state NOT IN ('done', 'failed', 'dropped')
+               AND waits.created <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1)
+             ORDER BY waits.id",
+        )?
+        .query_map([format!("-{} seconds", timeout.as_secs())], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<bool>>(4)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let after = crate::consult::span(timeout);
+    let options = ["try again".to_owned(), "stop".to_owned()];
+    for (wait, task, resource, commit, green) in gates {
+        // A daemon before `ci_timeout` stored no `green` on a gate that waits for the merge, so
+        // the gate's stored events decide first.
+        if green.is_none() {
+            judge(tx, wait, factory)?;
+        }
+        // The first ask ends every gate of the task, so a stack asks once.
+        let open: bool = tx.query_row(
+            "SELECT withdrawn IS NULL AND fired IS NULL AND green IS NOT 1 FROM waits WHERE id = ?1",
+            [wait],
+            |row| row.get(0),
+        )?;
+        if !open {
+            continue;
+        }
+        let at = commit
+            .map(|sha| format!(" at {}", sha.chars().take(7).collect::<String>()))
+            .unwrap_or_default();
+        let question = format!(
+            "The checks of {resource}{at} are still pending after {after}. \
+             What should the worker do?"
+        );
+        let name = format!("ci-timeout-{task}-{wait}");
+        let title = format!("ci-timeout: {resource}{at}");
+        ask_person(tx, task, &name, &question, &options, Some(&title))?;
+    }
+    Ok(())
 }
 
 /// Records whether gate `wait` of `task`'s stack is green. When that makes every open gate green,
@@ -2807,6 +2943,9 @@ pub(crate) fn stop(
     if run.debate.is_none() && kept_for_attach(tx, run.id, run.task)? {
         return Ok(None);
     }
+    if says_first(tx, &run, trace)? {
+        return Ok(None);
+    }
     let settled = match run.debate {
         Some(debate) => crate::debate::settle(tx, &run, debate, trace)?,
         None => settle(tx, &run, trace)?,
@@ -2816,6 +2955,34 @@ pub(crate) fn stop(
     }
     nudge(tx, run.id, run.task)?;
     Ok(None)
+}
+
+/// Whether a person's `say` that beat this `Stop` must be typed before the run's result moves the
+/// task: the result's next step is not a model step, whose first prompt would carry it, and the
+/// run's harness takes another turn. The run stays live for it, and its next `Stop` settles the
+/// result. Results are immutable, so the follow-up turn keeps it: the journal, progress, message
+/// and report tools work, and a tool that would end the step another way is refused.
+fn says_first(tx: &Transaction, run: &Run, trace: &Trace) -> rusqlite::Result<bool> {
+    let outcome: Option<String> = tx
+        .query_row(
+            "SELECT outcome FROM results WHERE run = ?1",
+            [run.id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    // A cloud run takes no other turn, so its result settles at once.
+    if run.debate.is_some() || crate::cloud::is_cloud_run(tx, run.id)? {
+        return Ok(false);
+    }
+    let Some(outcome) = outcome else {
+        return Ok(false);
+    };
+    let workflows = &trace.factory.workflows;
+    let carries = step(workflows, &run.workflow, &run.step)
+        .and_then(|at| at.next.get(&outcome))
+        .and_then(|target| step(workflows, &run.workflow, target))
+        .is_some_and(|next| next.decides == Decider::Model);
+    Ok(!carries && said(tx, run.task)?)
 }
 
 /// Whether the run sent its result.
@@ -3328,18 +3495,62 @@ pub(crate) fn release(
         return Ok(Ok(None));
     }
     if !parked {
-        return Ok(Ok(settle(tx, &run, trace)?.flatten()));
+        if says_first(tx, &run, trace)? {
+            return Ok(Ok(None));
+        }
+        let kill = settle(tx, &run, trace)?.flatten();
+        // As at a `Stop`: a run carried into the next step compacts before that step's prompt.
+        overflow(
+            tx,
+            &run.session,
+            &crate::gauge::kept(tx, &run.session)?,
+            trace,
+        )?;
+        return Ok(Ok(kill));
     }
     // The run ended when it slept on the gate's ask; the answer only says how.
     let ended: String = tx.query_row("SELECT ended FROM runs WHERE id = ?1", [run.id], |row| {
         row.get(0)
     })?;
+    let unread = says_first(tx, &run, trace)?;
     settle(tx, &run, trace)?;
     tx.execute(
         "UPDATE runs SET ended = ?2 WHERE id = ?1",
         params![run.id, ended],
     )?;
+    if unread {
+        withdraw_unread(tx, trace, &run)?;
+    }
     Ok(Ok(None))
+}
+
+/// Withdraws the `say` prompts queued for the task of `run`, which slept on its gate's ask, once
+/// the gate's verdict ended the task: no process carries on to type them, and results are
+/// immutable, so no later run could act on them. Records `factory.say.withdrawn`.
+fn withdraw_unread(tx: &Transaction, trace: &Trace, run: &Run) -> rusqlite::Result<()> {
+    let ended: bool = tx.query_row(
+        "SELECT state IN ('done', 'failed', 'dropped') FROM tasks WHERE id = ?1",
+        [run.task],
+        |row| row.get(0),
+    )?;
+    if !ended {
+        return Ok(());
+    }
+    let unread = tx
+        .prepare("SELECT id FROM outbox WHERE task = ?1 AND state = 'queued' AND wakes")?
+        .query_map([run.task], |row| row.get::<_, i64>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for id in &unread {
+        for table in ["inbox", "news", "subscription_deliveries"] {
+            tx.execute(
+                &format!("UPDATE {table} SET outbox = NULL WHERE outbox = ?1"),
+                [id],
+            )?;
+        }
+        tx.execute("DELETE FROM outbox WHERE id = ?1", [id])?;
+    }
+    let fields = json!({ "prompts": unread.len() });
+    trace::terminal(tx, trace, "factory.say.withdrawn", run.id, fields)
 }
 
 /// The run `id` that slept while its gate's ask waited on a person, with its task still asleep on
@@ -3462,6 +3673,10 @@ pub(crate) fn settle(
         )
         .optional()?;
     if let Some((outcome, summary, reason)) = outcome {
+        let target = step(workflows, &run.workflow, &run.step)
+            .and_then(|step| step.next.get(&outcome))
+            .cloned()
+            .unwrap_or_else(|| format!("{}?{outcome}", run.step));
         if GRADES.contains(&outcome.as_str()) {
             let reason = reason.as_deref().unwrap_or(&summary);
             tx.execute(
@@ -3479,10 +3694,6 @@ pub(crate) fn settle(
              WHERE id = ?1 AND EXISTS (SELECT 1 FROM results WHERE run = ?2 AND merge_risk IS NOT NULL)",
             params![run.task, run.id],
         )?;
-        let target = step(workflows, &run.workflow, &run.step)
-            .and_then(|step| step.next.get(&outcome))
-            .cloned()
-            .unwrap_or_else(|| format!("{}?{outcome}", run.step));
         let debate = match run.debate {
             Some(debate) => crate::debate::record(tx, trace.factory, debate)?,
             None => None,
@@ -3888,11 +4099,18 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
         [task, id],
     )?;
     if moved > 0 {
-        tx.execute(
-            "UPDATE runs SET crossed = ?3 WHERE crossed IN (SELECT id FROM outbox
-             WHERE task = ?1 AND state = 'queued' AND compact = 1 AND id < ?2)",
-            params![task, id, tx.last_insert_rowid()],
-        )?;
+        for table in [
+            "runs SET crossed = ?3 WHERE crossed",
+            "gauge_compactions SET outbox = ?3 WHERE outbox",
+        ] {
+            tx.execute(
+                &format!(
+                    "UPDATE {table} IN (SELECT id FROM outbox
+                     WHERE task = ?1 AND state = 'queued' AND compact = 1 AND id < ?2)"
+                ),
+                params![task, id, tx.last_insert_rowid()],
+            )?;
+        }
     }
     tx.execute(
         "DELETE FROM outbox WHERE task = ?1 AND state = 'queued' AND compact = 1 AND id < ?2",
@@ -4457,6 +4675,26 @@ pub(crate) fn answer_in(
     if let Some(refused) = unfit(&label, &answer.text) {
         return Ok(Err(refused));
     }
+    // A step's answer carries the comments on its plan's lines as its note, or after its text.
+    let commented;
+    let answer = match crate::plan::comments_block(tx, answer.ask, answer.revision)? {
+        Some(block) if kind == "step" => {
+            let joint = if options.contains(&answer.text) {
+                ": "
+            } else {
+                "\n\n"
+            };
+            commented = Answer {
+                ask: answer.ask,
+                text: format!("{}{joint}{block}", answer.text),
+                revision: answer.revision,
+                run: answer.run,
+                by: answer.by.clone(),
+            };
+            &commented
+        }
+        _ => answer,
+    };
     if let Some(applied) = crate::gates::answered(tx, answer.ask, &answer.text, &answer.by)? {
         return Ok(applied);
     }
@@ -6669,6 +6907,58 @@ mod tests {
         assert!(!peeked.due(1, 200, 100, later), "it did not grow since");
         assert!(peeked.due(1, 300, 100, later));
         assert!(peeked.due(2, 50, 0, soon), "each run has its own minute");
+    }
+
+    /// Whether a `Stop` of run 1 of `harness`, whose result `passed` leads to done, waits to type a
+    /// `say` queued during its turn.
+    fn says_first_on(harness: &str) -> bool {
+        let dir =
+            std::env::temp_dir().join(format!("priory-says-{harness}-{}", std::process::id()));
+        let files = [
+            ("factory.toml", "name = \"demo\"\n"),
+            (
+                "agents/implementer/agent.md",
+                "+++\ndescription = \"Implements.\"\nharness = \"claude-code\"\n+++\nWork.\n",
+            ),
+            (
+                "workflows/build.toml",
+                "start = \"implement\"\n\n[[steps]]\nid = \"implement\"\ndecides = \"model\"\nagent = \"implementer\"\nprompt = \"Do it.\"\neffect = \"reversible\"\nnext = { passed = \"done\", failed = \"stop\" }\n",
+            ),
+        ];
+        for (path, text) in files {
+            let file = dir.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        let factory = priory_factory::factory::load(&dir).0;
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        let mut db = crate::state::memory();
+        db.execute_batch(&format!(
+            "INSERT INTO tasks
+               (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered)
+             VALUES ('cli:a', 'build', 'implement', 'running', 'now', 'cli', 0, 'cli', 'a',
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+             INSERT INTO runs (task, step, agent, tmux, session, harness)
+             VALUES (1, 'implement', 'implementer', 'priory-1', 's', '{harness}');
+             INSERT INTO results (run, task, step, outcome, summary) VALUES (1, 1, 'implement', 'passed', 'Done');
+             INSERT INTO outbox (task, text, wakes) VALUES (1, 'A person says: wait', 1);"
+        ))
+        .unwrap();
+        let tx = db.transaction().unwrap();
+        let run = run(&tx, "s").unwrap().unwrap();
+        says_first(&tx, &run, &trace).unwrap()
+    }
+
+    #[test]
+    fn a_say_waits_for_a_turn_of_a_local_run_and_never_for_a_cloud_one() {
+        assert!(says_first_on("claude-code"));
+        assert!(!says_first_on("claude-cloud"));
     }
 
     /// A state with task 1 waiting on an open step ask at revision 1.

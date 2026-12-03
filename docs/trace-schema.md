@@ -66,7 +66,7 @@ such as a revert, arrives as a second record that points at the first. Each reco
 | `duration_ms`      | yes      | Wall time from start to end                                           |
 | `tokens`           | no       | For `model` steps: `input`, `output`, `cache_read`, `cache_write`, summed over the step's turns |
 | `overrun`          | no       | For a `model` step with a `budget` whose turn sent its result over it: `budget_usd` and `spent_usd`, priced with `prices.toml`. See [health.md](daemon/health.md#budget) |
-| `consult`          | no       | For an investigator's step: `id`, the consult it answers, and `task`, the asking task's id. See [tools.md](daemon/tools.md#consulting-an-investigator) |
+| `consult`          | no       | For an investigator's step: `id`, the consult it answers, and `task`, the asking task's id, or `agent` `person` for a consult from a person. See [tools.md](daemon/tools.md#consulting-an-investigator) |
 | `debate`           | no       | For a debate step: the debate, below. Its record has no `harness`, `model` or `tokens`, since each turn's `factory.debate.turn_ended` carries its own |
 
 A debate step's `decider` is `model` when its agents agreed, and `human` when a person picked the
@@ -167,6 +167,47 @@ goes on. See [sessions.md](daemon/sessions.md#opening-a-run-when-it-starts).
 | `step`   | yes      | The step whose run did not open |
 | `reason` | yes      | `exit <code>`, `killed by a signal`, `timed out after 30s`, or why the command could not start |
 | `output` | no       | The tail of what the command printed, at most 2000 bytes, with the factory's secrets hidden |
+
+## `factory.context.warned` and `factory.context.compacted`
+
+`factory.context.warned`: a Claude Code run's hook added its context usage to the run's context,
+once the session reached its agent's `contextGauge`, and at most once per 5 points.
+`factory.context.compacted`: a `/compact` that Priory typed ended. The record of a compaction the
+daemon queued comes with the first turn after it, which reads the context after. See
+[sessions.md](daemon/sessions.md#the-context-gauge).
+
+```json
+{
+  "specversion": "1.0",
+  "id": "0196f1d4-0000-7000-8000-000000000008",
+  "source": "factory://example/desktop",
+  "type": "factory.context.compacted",
+  "time": "2026-11-28T21:04:10Z",
+  "datacontenttype": "application/json",
+  "data": {
+    "factory": "example",
+    "factory_revision": "999daf0",
+    "workflow": "implement",
+    "task": "42",
+    "key": "github:owner/repo#42",
+    "generation": 1,
+    "step": "implement",
+    "run": "57",
+    "machine": "desktop",
+    "before": 871204,
+    "after": 61530
+  }
+}
+```
+
+| Field       | Required | Meaning |
+| ----------- | -------- | ------- |
+| `percent`   | no       | For `warned`: the share of the window the context took |
+| `tokens`    | no       | For `warned`: the context size, in tokens |
+| `window`    | no       | For `warned`: the model's window, in tokens |
+| `before`    | no       | For `compacted`: the context size when the daemon queued the `/compact`; absent for one the agent asked for |
+| `after`     | no       | For `compacted`: the context size of the first turn after it |
+| `timed_out` | no       | For `compacted`: `true` when no hook ended it within 5 minutes, so the daemon delivered the prompts held behind it anyway |
 
 ## `factory.task.repaired`
 
@@ -353,6 +394,17 @@ It shares `factory`, `factory_revision`, `workflow`, `task`, `key`, `generation`
 | -------------- | -------- | ----------------------------------------------------- |
 | `resource`     | yes      | The pull request, issue, Linear issue or Slack thread whose feedback reopened the task, or the open pull request of one a `priory say` reopened |
 | `pull_request` | no       | The pull request whose feedback reopened the task, or the open pull request of one a `priory say` reopened; absent for other feedback |
+
+## `factory.say.withdrawn`
+
+A gate's answer let a held result end the task while `priory say` prompts waited for its next run,
+so the daemon withdrew them unread (see [desk.md](daemon/desk.md#say)). It shares the fields of
+`factory.context.compacted`, without `before` and `after`. `step` and `run` are those of the run
+that slept on the gate's ask.
+
+| Field     | Required | Meaning                                    |
+| --------- | -------- | ------------------------------------------ |
+| `prompts` | yes      | How many queued prompts the daemon withdrew |
 
 ## `factory.tool.denied`
 
@@ -879,6 +931,49 @@ met its task's `auto_answer` level (see [waits.md](daemon/waits.md#answered-by-a
 | `rationale`  | yes      | The agent's one-line reason                                      |
 | `level`      | yes      | The task's `auto_answer` level when the ask was stored           |
 
+## `factory.ask.overturned`
+
+A person ran `priory overturn` on an auto-answered ask: they say the auto answer was wrong (see
+[waits.md](daemon/waits.md#answered-by-auto)). The stored answer stays, and the text reaches the
+task's agent as `priory say` sends it. It shares `factory`, `factory_revision`, `workflow`, `task`,
+`key`, `generation`, `step` and `machine` with `factory.step.ended`. One ask has at most one.
+
+```json
+{
+  "specversion": "1.0",
+  "id": "0196f1d6-0000-7000-8000-00000000000f",
+  "source": "factory://example/desktop",
+  "type": "factory.ask.overturned",
+  "time": "2026-11-22T11:20:04Z",
+  "datacontenttype": "application/json",
+  "data": {
+    "factory": "example",
+    "factory_revision": "999daf0",
+    "workflow": "implement",
+    "task": "14",
+    "key": "github:example/app#42",
+    "generation": 1,
+    "step": "implement",
+    "machine": "desktop",
+    "ask": "14",
+    "revision": 1,
+    "option": "document --format",
+    "confidence": "high",
+    "level": "high",
+    "text": "keep the flag, scripts call it"
+  }
+}
+```
+
+| Field        | Required | Meaning                                                    |
+| ------------ | -------- | ---------------------------------------------------------- |
+| `ask`        | yes      | The ask the person overturned                              |
+| `revision`   | yes      | The revision the daemon answered                           |
+| `option`     | yes      | The auto answer that stays stored                          |
+| `confidence` | no       | The confidence the agent stated                            |
+| `level`      | no       | The task's `auto_answer` level                             |
+| `text`       | yes      | What the person said, which the task's agent reads         |
+
 ## `factory.ask.autopilot_answered`
 
 The daemon answered an ask while a person had autopilot on (see
@@ -1062,7 +1157,9 @@ and to mark a repeat. `factory` is the head commit's factory name, and `source` 
 A run asked an investigator one question, and the report or the reason none came was queued for
 its task (see [tools.md](daemon/tools.md#consulting-an-investigator)). Both share `factory`,
 `factory_revision`, `workflow`, `task`, `key`, `generation`, `lane` and `machine` with
-`factory.step.ended`, all of the asking task. The question and the report stay in the state file,
+`factory.step.ended`, all of the asking task. A consult from a person, with `priory consult`, has
+no asking task: its records hold `factory`, `factory_revision` and `machine` alone of those,
+`agent` `person`, and no `run` or `step`. The question and the report stay in the state file,
 which `priory task <id> --json` reads, and never enter the trace.
 
 ```json
@@ -1097,9 +1194,9 @@ which `priory task <id> --json` reads, and never enter the trace.
 
 | Field             | Required | Meaning                                         |
 | ----------------- | -------- | ----------------------------------------------- |
-| `run`             | yes      | The run that asked                              |
-| `step`            | yes      | The asking task's step                          |
-| `agent`           | yes      | The asking run's agent                          |
+| `run`             | no       | The run that asked; none from a person          |
+| `step`            | no       | The asking task's step; none from a person      |
+| `agent`           | yes      | The asking run's agent, or `person`             |
 | `investigator`    | yes      | The investigator asked                          |
 | `consult`         | yes      | The consult's id                                |
 | `question_length` | yes      | The question's length, in characters            |

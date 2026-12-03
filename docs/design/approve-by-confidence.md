@@ -10,8 +10,10 @@ The first slice is built, with every open question's recommendation taken:
 ways. A desk item of an ask carries `confidence` and `rationale` too, so the desk can show them
 beside the recommendation. `priory asks` prints no new columns: the JSON carries the fields. A
 batch's entries take their planning task's level, as they take its `intervention`. The daemon
-drops the push its insert of an auto-answered ask queued, in the same transaction. The later slices
-are not built.
+drops the push its insert of an auto-answered ask queued, in the same transaction. Later slice 2,
+`priory overturn`, is built too: [waits.md](../daemon/waits.md#answered-by-auto) describes it. It
+overturns only an `auto` answer, at most once per ask, on this machine's asks, and adds no web
+control. The other later slices are not built.
 
 The task page display is built too, from a reviewed design: the web view's task page lists every
 answered ask with who answered it, and an auto answer's confidence, rationale and trade-off. The
@@ -178,7 +180,7 @@ Tests, through the CLI and the MCP bridge as `crates/priory/tests/` does for ask
 1. `result` takes `confidence` and `rationale` on a grading step. Under `intervention = "plan"`, a
    green plan at or above the level moves on with no ask, when the grade leads to a reversible
    step. The plan and its rationale stay on the task page.
-2. `priory overturn ASK TEXT`, a person verb in the `priory-person` guard. It appends
+2. Built. `priory overturn ASK TEXT`, a person verb in the `priory-person` guard. It appends
    `factory.ask.overturned` and sends the text to the task as `priory say` does.
 3. `priory report asks`: per trigger and level, the auto-answered count, the overturned count and
    the share, with counts beside every rate.

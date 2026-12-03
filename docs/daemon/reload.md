@@ -1,6 +1,6 @@
 # Reload
 
-The daemon and `priory serve` follow edits of the factory's files without a restart. A restart also
+The daemon, `priory serve` and the intake follow edits of the factory's files without a restart. A restart also
 stops the running tasks' daemon for a moment, so most edits no longer need one.
 
 ## How a reload happens
@@ -102,8 +102,20 @@ nothing.
 
 ## The intake
 
-The intake reads `triggers/` once, when it starts, and binds each trigger to its source. Restart
-`priory intake` after you edit a trigger.
+The intake binds each trigger to its source when it starts. It watches the same files as the
+daemon, each second, while it waits the 60 seconds between two polls of GitHub. It does not watch
+during a poll, so an edit made during a slow poll, such as a long API request or a `pre` script,
+waits for that poll to end. An edit settles and runs every rule of `priory check` the same way.
+
+- **The edit passes.** The intake prints `priory intake: reloaded the factory` and starts its own
+  binary again, with the same arguments and process id. The new intake resumes each source from
+  its cursor on the log, as after a restart, so no event is lost or published twice. It polls at
+  once with the edited triggers.
+- **The edit fails.** The intake keeps polling with its last good triggers. It prints each problem
+  once, then `priory intake: kept the last good factory`.
+
+Any edit that passes starts the intake again, also one to a workflow alone, since the intake reads
+`[intake]`, `[log]`, the webhooks and `runners/` as well. `priory intake --once` does not watch.
 
 ## Limits
 

@@ -22,7 +22,8 @@
 # content block, using 100+n input, 10+n output, 1000+n cache read and 50+n cache write tokens.
 # FAKE_DIR/late-tokens writes them after the turn's tool call, as Claude's last message of a turn.
 # A turn that pops a first line N off FAKE_DIR/context writes N input tokens and no others instead, so the
-# session's context is N. FAKE_DIR/no-transcript skips that write. FAKE_DIR/compact fires SessionStart with source compact
+# session's context is N. FAKE_DIR/model names the message's model, claude-fake-5 by default.
+# FAKE_DIR/no-transcript skips that write. FAKE_DIR/compact fires SessionStart with source compact
 # mid-turn, as Claude does when it compacts the conversation.
 # A typed prompt that starts with /compact is no turn: it fires SessionStart with source compact, as
 # Claude does, or with FAKE_LAZY_START PostCompact, then SessionStart with source compact at the next
@@ -53,13 +54,9 @@ fi
 # branch on origin, as the cloud session would. cloud-orphan, which one push consumes, makes that
 # commit descend from nothing. The commit gets the trailer the prompt names in
 # `git commit --trailer '<trailer>'`, unless cloud-wip exists, which one push consumes.
-# `claude --mcp-config FILE --cloud DESCRIPTION` first copies FILE, ended by ---, to cloud-mcp.log.
-if [ "${1-}" = --mcp-config ] && [ "${3-}" = --cloud ]; then
-  { cat "$2"; echo; echo '---'; } >> "$FAKE_DIR/cloud-mcp.log"
-  shift 2
-fi
 # `claude -p --cloud ID` reads MSG on stdin. A session's first MSG is its prompt; each later one
-# appends ID, MSG and --- to cloud-wake.log, as a message to a session.
+# appends ID, MSG and --- to cloud-wake.log, as a message to a session, then waits while
+# cloud-wake-hang exists.
 if [ "${1-}" = -p ] && [ "${2-}" = --cloud ]; then
   if [ -e "$FAKE_DIR/cloud-wake-fail" ]; then
     echo 'Error: Could not send to cloud session.' >&2
@@ -96,9 +93,28 @@ if [ "${1-}" = -p ] && [ "${2-}" = --cloud ]; then
       git -C "$work/repo" push -q origin "HEAD:refs/heads/$branch"
       rm -rf "$work"
     fi
+    cp "$origin" "$FAKE_DIR/cloud-session-$n"
     rm "$origin"
   else
     { printf '%s\n%s\n' "$3" "$msg"; echo '---'; } >> "$FAKE_DIR/cloud-wake.log"
+    while [ -e "$FAKE_DIR/cloud-wake-hang" ]; do sleep 0.05; done
+    # With cloud-push-later, a later message the session reads pushes too, with that file's
+    # content as the commit message, from the session's first branch as origin has it now, and
+    # the trailer the message names, as for the first push.
+    branch=$(printf '%s' "$msg" | sed -n 's/.*git push origin HEAD:\([^`]*\)`.*/\1/p' | head -n 1)
+    if [ -e "$FAKE_DIR/cloud-push-later" ] && [ -n "$branch" ]; then
+      { read -r from; read -r url; } < "$FAKE_DIR/cloud-session-$n"
+      work=$(mktemp -d)
+      git clone -q -b "$from" "$url" "$work/repo"
+      printf 'later %s\n' "$branch" > "$work/repo/later.txt"
+      git -C "$work/repo" add later.txt
+      named=$(printf '%s' "$msg" | sed -n "s/.*git commit --trailer '\([^']*\)'.*/\1/p" | head -n 1)
+      trailer=()
+      [ -z "$named" ] || trailer=(--trailer "$named")
+      git -C "$work/repo" -c user.name=t -c user.email=t@t commit -qF "$FAKE_DIR/cloud-push-later" "${trailer[@]}"
+      git -C "$work/repo" push -q origin "HEAD:refs/heads/$branch"
+      rm -rf "$work"
+    fi
   fi
   echo '{"type":"result","subtype":"success","is_error":false}'
   exit 0
@@ -194,8 +210,8 @@ hook() {
 pretool() {
   jq -r --arg name "$1" '.hooks.PreToolUse[]? | select(.matcher as $m | $m != "AskUserQuestion" and ($name | test("^(" + $m + ")$"))) | .hooks[].command' <<<"$settings" |
     while IFS= read -r command; do
-      jq -nc --arg session "$session" --arg name "$1" --argjson input "$2" --arg cwd "$PWD" \
-        '{session_id: $session, hook_event_name: "PreToolUse", tool_name: $name, tool_input: $input, cwd: $cwd}' |
+      jq -nc --arg session "$session" --arg name "$1" --argjson input "$2" --arg cwd "$PWD" --arg transcript "$transcript_file" \
+        '{session_id: $session, hook_event_name: "PreToolUse", tool_name: $name, tool_input: $input, cwd: $cwd, transcript_path: $transcript}' |
         sh -c "$command"
     done
 }
@@ -374,7 +390,8 @@ while :; do
     context=$(head -n 1 "$FAKE_DIR/context")
     sed -i 1d "$FAKE_DIR/context"
   fi
-  message=$(jq -nc --argjson n "$turn" --arg context "$context" '{type: "assistant", message: {id: "msg_\($n)", model: "claude-fake-5",
+  model=$(cat "$FAKE_DIR/model" 2>/dev/null || echo claude-fake-5)
+  message=$(jq -nc --argjson n "$turn" --arg context "$context" --arg model "$model" '{type: "assistant", message: {id: "msg_\($n)", model: $model,
     usage: (if $context == "" then {input_tokens: (100 + $n), output_tokens: (10 + $n), cache_read_input_tokens: (1000 + $n), cache_creation_input_tokens: (50 + $n)}
       else {input_tokens: ($context | tonumber), output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0} end)}}')
   tokens() {

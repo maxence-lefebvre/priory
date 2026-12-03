@@ -94,8 +94,11 @@ does and the page that describes it.
 
 - `priory gateway [DIR] [--listen ADDR]`: serves the diocese's MCP endpoint at `POST /mcp`, on
   `127.0.0.1:7429` unless `--listen` names another loopback address; it refuses any other. A TLS
-  proxy or `tailscale funnel` fronts it. Each request carries a run grant's token as
-  `Authorization: Bearer`, and a missing, unknown, expired or revoked one gets `401`. A grant may
+  proxy or `tailscale funnel` fronts it. A cloud session sends the cloud key as
+  `Authorization: Bearer` and its id as `X-Priory-Session: cse_<id>`; the gateway reads the key
+  from `PRIORY_CLOUD_KEY`, 32 hex digits, and refuses to start with another value. A wrong key, or
+  a tool call of a session with no live grant, gets `401`. Any other request carries a grant's
+  token as `Authorization: Bearer`, and a missing, unknown, expired or revoked one gets `401`. A grant may
   make 60 calls a minute, and all requests together 10 refused ones, past which they get `429`. A
   method other than `POST` gets `405`, and a body over 64 KiB gets `413` before it is read. It
   serves `whoami`, which names the grant and acts on nothing, and `ask`, `wait` and `result` to a
@@ -154,6 +157,12 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   task owns, or on the ones named as `42`, `owner/name#42` or a URL. Prints `adopted <key>` or
   `<key>: task N owns it` per pull request.
   See [adopting-pull-requests.md](../adopting-pull-requests.md).
+- `priory trigger try [DIR] NAME`: polls GitHub trigger `NAME`'s repository once, as the intake
+  would, and publishes a trial copy of the oldest new event the trigger matches, then a task request
+  with `staged` set. It prints `requested <key>, staged`, or `no new event matched trigger NAME`.
+  It moves no stream position, so the intake still publishes that event for every trigger. It
+  refuses a trigger of another source, or a review request trigger. A running daemon runs the task.
+  See [Staged tasks](../daemon/tools.md#staged-tasks).
 - `priory batch add [DIR] ISSUE... [--repo <owner/name>] [--entries <workflow>] [--band <band>] [--lane <lane>]`:
   hands several issues to a planning task that orders them under one ask. See
   [batches.md](../daemon/batches.md).
@@ -181,6 +190,10 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   [tools.md](tools.md#commands-an-answer-runs) and
   [runners.md](../daemon/runners.md#answering-another-runners-ask). It shows no plan: see
   [The plan an ask approves](../daemon/asks.md#the-plan-an-ask-approves).
+- `priory overturn ASK TEXT`: says the auto answer to this machine's ask `ASK` was wrong. It
+  appends `factory.ask.overturned` to the trace and sends `TEXT` to the ask's task as `priory say`
+  does. The stored answer stays. It refuses an open ask, an ask anyone but `auto` answered, and an
+  ask already overturned. See [waits.md](../daemon/waits.md#answered-by-auto).
 - `priory dismiss [--revision N | --expected N] [DIR] [RUNNER:]ASK`: closes an ask with no answer.
   `RUNNER:ASK` needs a revision too, and exits 2 without it, as `answer` does, with the command to
   run when this machine's mirror holds the ask open.
@@ -188,6 +201,16 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   the desk. See [asks.md](../daemon/asks.md).
 - `priory ask ID JSON`: stores an ask from a session Priory did not start. See
   [tools.md](tools.md#asks-from-outside-priory).
+- `priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION`: asks the investigator `AGENT` one
+  question, waits for its report, and prints it. It exits 0 with the report, and 1 with the line
+  that says why no report came. The investigator's task works in `--repo`, else in
+  `triggers/cli.toml`'s `repo`. Any agent with `investigator = true` answers a person, and
+  `[consult] deadline` and `cap` bound it. It exits 2 in a run's shell: where `PRIORY_SESSION`
+  is set, under a process that sets it, or inside the agents slice, whatever its arguments. It
+  reads the real `/proc`, so `PRIORY_PROC` or `PRIORY_SLICE` cannot hide a run. `--help` or `-h`
+  prints the usage line and exits 0 outside a run. A run consults with its
+  `consult` tool, and the `priory-outside` guard denies the command to it. See
+  [tools.md](../daemon/tools.md#a-consult-from-a-person).
 - `priory snooze (ask | blocked | failed | prompt) ID (--for DURATION | --until TIME | --clear)`:
   hides a desk item until then, or brings it back. An ask's `ID` is the id `priory asks` lists, a
   number or an outside ask's name. See [desk.md](../daemon/desk.md#snooze).

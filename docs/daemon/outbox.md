@@ -23,6 +23,11 @@ daemon that stopped between typing and confirming, a prompt whose second Enter b
 on the desk for a person to judge, instead of typing it again.
 `priory outbox` lists every prompt with its state.
 
+A cloud run has no terminal: the daemon sends its prompts on the stdin of `claude -p --cloud
+SESSION`, without their control characters. A prompt is `confirmed` once that command succeeded,
+and `uncertain` when it failed or ran past `command_timeout`, since Priory cannot tell whether the
+session read it. See [cloud.md](cloud.md#through-the-gateway).
+
 ## What a prompt holds
 
 A model step's prompt is the step's `prompt`, then a line that tells the agent how to end the step:
@@ -105,15 +110,18 @@ run that carries on its process, when no run ended any other way in between.
 ## Compact
 
 An agent asks for a compaction with the `compact` tool (see [tools.md](../reference/tools.md#compactfocus)), which queues a
-`/compact` prompt. The daemon queues a bare `/compact` itself when a turn ends past the agent's
-`compactAt` (see [sessions.md](sessions.md#compacting-a-long-session)). Then the run's ask or wait
+`/compact` prompt. The daemon queues a `/compact` itself when a turn ends past the agent's
+`compactAt` or `contextGauge` (see [sessions.md](sessions.md#compacting-a-long-session)). Then the run's ask or wait
 settles at the next `Stop`, after the compaction, so the task sleeps only once it is typed. The daemon types a queued `/compact` like any other prompt, once the run is
-idle, so an answer or a nudge queued before it goes first.
+idle, so an answer or a nudge queued before it goes first. On Claude Code, a `/compact` the daemon
+queues past `compactAt` or the agent's `contextGauge` goes ahead of them instead, once the process
+took its first prompt: they follow the compaction. That holds for one queued at a resume's
+`SessionStart` too, so a `priory say` sent during the resumed turn waits for it.
 
 A `/compact` is always typed alone:
 
 - A prompt that a move, an answer or a nudge queues after it still goes ahead of it, but never
-  takes it in.
+  takes it in. A `/compact` the daemon queued on Claude Code stays ahead of such a prompt.
 - A new run's first prompt is never a `/compact`. The task intro and Codex's launch argument skip
   it.
 
@@ -127,7 +135,8 @@ Either one:
    `Priory compacted this conversation, as you asked. You are on task <id>, at step <step>. Carry on
    with the step.`
 
-That prompt starts a new turn, so the timeout restarts.
+That prompt starts a new turn, so the timeout restarts. When neither hook comes within 5 minutes
+of the `/compact`, the daemon does the same anyway and records the compaction as timed out.
 
 The compaction keeps the transcript, Claude's or Codex's session file, and Priory's read offset in
 it, so the next `Stop` counts tokens from where the last one stopped.

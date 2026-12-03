@@ -44,6 +44,10 @@ pub struct Source {
     pub baseline: bool,
     /// The triggers the event matched, so the triggers it requests tasks for; may be empty.
     pub triggers: Vec<String>,
+    /// True on the copy `priory trigger try` publishes. The intake keeps no position from it,
+    /// and the daemon routes it to no task. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trial: Option<bool>,
 }
 
 /// A GitHub issue labeled, from the repository's issue events.
@@ -946,6 +950,10 @@ pub struct TaskRequested {
     /// What the trigger's `pre` script did. Triggers with one only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pre: Option<PreRan>,
+    /// True from `priory trigger try`: no irreversible step of the task runs, whatever its
+    /// trigger says. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub staged: Option<bool>,
 }
 
 /// What a trigger's `pre` script did to a request: its name alone when it changed nothing.
@@ -1061,17 +1069,22 @@ pub struct TaskHeld {
     pub generation: Option<i64>,
 }
 
-/// A runner made a run grant: a token that signs a cloud run in at the diocese's gateway. The token
-/// itself never reaches the log. Published by a runner as a cloud run starts, or by
-/// `priory gateway grant`.
+/// A runner made a run grant: it binds a cloud run's session at the diocese's gateway. Published by a
+/// runner once a cloud run's session started, or by `priory gateway grant`, whose token never
+/// reaches the log.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunGranted {
     /// The grant's id.
     #[schemars(extend("format" = "uuid"))]
     pub grant: String,
-    /// The token's SHA-256, in lowercase hex.
-    pub hash: String,
+    /// The token's SHA-256, in lowercase hex, on a grant made by hand.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hash: Option<String>,
+    /// The cloud session the grant binds, `session_<id>`, on a cloud run's grant. The session
+    /// signs in with the cloud key and `X-Priory-Session: cse_<id>`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
     /// How long the grant lasts, in seconds from when the log took this message.
     pub seconds: u64,
     /// The key of the task whose cloud run the grant signs in; none on a grant made by hand.
@@ -1233,6 +1246,10 @@ pub struct AskPosted {
     /// The ask as the runner's own `priory asks --json` lists it, with its `state`, `revision`,
     /// `revisions` and `refused`.
     pub listed: serde_json::Value,
+    /// The plan an open ask's current revision shows, as the owner's task detail serves it in
+    /// `plan_file`, or null. An older runner leaves it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan_file: Option<serde_json::Value>,
 }
 
 /// A runner applied or refused an answer or dismiss that another machine sent to one of its asks.

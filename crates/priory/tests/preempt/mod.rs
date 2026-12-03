@@ -461,7 +461,10 @@ fn a_marked_run_past_compact_at_ends_without_a_compaction_and_its_next_run_compa
     setup.until("outbox", |_| setup.compactions() == 1);
     let typed = setup.typed();
     let stop = typed.iter().position(|p| p.starts_with(STOPPED)).unwrap();
-    let compact = typed.iter().position(|p| p == "/compact\n").unwrap();
+    let compact = typed
+        .iter()
+        .position(|p| p.starts_with("/compact Keep"))
+        .unwrap();
     assert!(stop < compact, "{typed:?}");
     assert_eq!(
         setup.sql("SELECT run FROM outbox WHERE compact = 1"),

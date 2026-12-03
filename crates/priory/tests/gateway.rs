@@ -87,10 +87,17 @@ impl Setup {
         succeeded(&output);
     }
 
-    /// Starts the gateway with its clock at `now` and returns the address it listens on.
+    /// Starts the gateway with its clock at `now` and the cloud key `KEY`, and returns the address
+    /// it listens on.
     fn start(&mut self, now: &str) -> String {
+        self.start_with_key(now, KEY)
+    }
+
+    /// Starts the gateway as `start` does, with the cloud key `key`.
+    fn start_with_key(&mut self, now: &str, key: &str) -> String {
         let mut child = self
             .command(now)
+            .env("PRIORY_CLOUD_KEY", key)
             .args(["gateway", &self.factory(), "--listen", "127.0.0.1:0"])
             .stderr(Stdio::piped())
             .spawn()
@@ -173,6 +180,101 @@ fn send(
     let status = response[9..12].parse().unwrap();
     let (head, body) = response.split_once("\r\n\r\n").unwrap_or((&response, ""));
     (status, head.to_owned(), body.to_owned())
+}
+
+/// The cloud key the gateway holds, as the cloud environment does.
+const KEY: &str = "5e55105e55105e55105e55105e55105e";
+
+/// Posts one JSON-RPC message to `/mcp` as a cloud session does, with `key` and its session's id
+/// `session`, and returns the status and the body.
+fn session_call(address: &str, key: &str, session: &str, message: &Value) -> (u16, String) {
+    let body = message.to_string();
+    let mut stream = TcpStream::connect(address).unwrap();
+    write!(
+        stream,
+        "POST /mcp HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {key}\r\nX-Priory-Session: {session}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    let status = response[9..12].parse().unwrap();
+    let body = response.split_once("\r\n\r\n").map_or("", |(_, body)| body);
+    (status, body.to_owned())
+}
+
+/// Publishes grant `grant` of cloud run 1, bound to cloud session `session`, as its runner does.
+fn grant_session(bus: &Bus, grant: &str, session: &str) {
+    let data = json!({ "grant": grant, "session": session, "seconds": 3600, "task": null,
+        "run": 1, "runner": null });
+    bus.publish("factory.intake", &Message::new("priory.run.granted", data))
+        .unwrap();
+}
+
+#[test]
+fn gateway_takes_the_cloud_key_with_a_granted_session_and_refuses_a_wrong_key_an_unknown_session_and_an_ended_run()
+ {
+    let mut setup = Setup::new("cloud-key");
+    // A grant by hand declares the log's output.
+    setup.grant("2026-11-26T12:00:00Z", "1h");
+    let bus = Bus::open(&setup.dir.join("bus.db")).unwrap();
+    grant_session(&bus, "live", "session_01Live");
+    grant_session(&bus, "ended", "session_01Ended");
+    setup.revoke("2026-11-26T12:00:00Z", "ended");
+    let address = setup.start("2026-11-26T12:00:30Z");
+    let initialize = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": { "protocolVersion": "2025-11-25" } });
+
+    let (status, body) = session_call(&address, KEY, "cse_01Live", &whoami());
+
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("run grant live"), "{body}");
+    let wrong = "0123456789abcdef0123456789abcdef";
+    for (key, session, message) in [
+        (wrong, "cse_01Live", whoami()),
+        (wrong, "cse_01Live", initialize.clone()),
+        (KEY, "cse_01Unknown", whoami()),
+        (KEY, "cse_01Ended", whoami()),
+        (KEY, "session_01Live", whoami()),
+    ] {
+        let (status, body) = session_call(&address, key, session, &message);
+        assert_eq!(status, 401, "{key} {session}: {body}");
+    }
+    // A session connects before its runner's grant reaches the gateway, and lists the tools.
+    let (status, body) = session_call(&address, KEY, "cse_01Unknown", &initialize);
+    assert_eq!(status, 200, "{body}");
+    // The key is no grant's token without a session.
+    let (status, _) = call(&address, Some(KEY), &whoami());
+    assert_eq!(status, 401);
+    let refused = outcomes(&setup.audit(), 401).join("\n");
+    for why in [
+        "the cloud key is wrong",
+        "no run grant names cloud session session_01Unknown",
+        "run grant ended is revoked",
+        "X-Priory-Session: cse_<id>",
+    ] {
+        assert!(refused.contains(why), "{why}: {refused}");
+    }
+    assert!(!refused.contains(KEY), "{refused}");
+}
+
+#[test]
+fn gateway_takes_a_cloud_key_in_upper_case_as_the_cloud_environment_sends_it() {
+    let mut setup = Setup::new("cloud-key-upper");
+    setup.grant("2026-11-26T12:00:00Z", "1h");
+    let bus = Bus::open(&setup.dir.join("bus.db")).unwrap();
+    grant_session(&bus, "live", "session_01Live");
+    let upper = KEY.to_ascii_uppercase();
+    let address = setup.start_with_key("2026-11-26T12:00:30Z", &upper);
+    let initialize = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": { "protocolVersion": "2025-11-25" } });
+
+    let (connected, connect) = session_call(&address, &upper, "cse_01Live", &initialize);
+    let (called, body) = session_call(&address, &upper, "cse_01Live", &whoami());
+
+    assert_eq!(connected, 200, "{connect}");
+    assert_eq!(called, 200, "{body}");
+    assert!(body.contains("run grant live"), "{body}");
 }
 
 fn outcomes(audit: &[Value], status: u16) -> Vec<&str> {
@@ -454,6 +556,38 @@ fn gateway_hands_over_only_schema_arguments_of_8_kib_6_new_calls_a_minute_and_pr
         assert!(std::time::Instant::now() < deadline, "never pruned");
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
+}
+
+#[test]
+fn gateway_hands_a_sessions_grant_to_its_feedback_run_when_no_runner_is_named() {
+    let mut setup = Setup::new("renews");
+    // A grant by hand declares the log's output.
+    setup.grant("2026-11-26T12:00:00Z", "1h");
+    let bus = Bus::open(&setup.dir.join("bus.db")).unwrap();
+    // A factory without runner files names no runner, on either run of the session.
+    let granted = |grant: &str, run: i64| {
+        json!({ "grant": grant, "session": "session_01Fake1", "seconds": 3600,
+            "task": "cli:cloud", "run": run, "runner": null })
+    };
+    let messages = [
+        Message::new("priory.run.granted", granted("first-run", 1)),
+        Message::new("priory.run.revoked", json!({ "grant": "first-run" })),
+        Message::new("priory.run.granted", granted("feedback-run", 2)),
+    ];
+    for message in &messages {
+        bus.publish("factory.intake", message).unwrap();
+    }
+    let address = setup.start("2026-11-26T12:00:30Z");
+
+    let (status, body) = session_call(&address, KEY, "cse_01Fake1", &whoami());
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("feedback-run"), "{body}");
+    let skipped: Vec<_> = setup
+        .audit()
+        .into_iter()
+        .filter(|line| line["status"].is_null())
+        .collect();
+    assert!(skipped.is_empty(), "{skipped:?}");
 }
 
 #[test]

@@ -4,6 +4,7 @@
 use super::*;
 
 mod autopilot;
+mod overturn;
 
 const RATIONALE: &str = "one file, no server to run";
 
