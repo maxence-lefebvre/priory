@@ -1,14 +1,5 @@
 import { plural } from "./desk.js";
 
-// The same `prStack` as adapters/herdr/lib/priory.js; a test there keeps the two the same.
-
-/** The tile a check draws by its conclusion: one with none has not finished (DESIGN.md, Pull request summary). @param {string | null} conclusion */
-export function checkState(conclusion) {
-  if (!conclusion) return "running";
-  if (conclusion === "success") return "passed";
-  return ["skipped", "neutral"].includes(conclusion) ? "skipped" : "failed";
-}
-
 /**
  * A pull request's checks summed up (DESIGN.md, Pull request summary): the worst state, its count
  * as the head ("1 check failing"), the other counts as the rest ("2 passed, 1 skipped"), the failing
@@ -32,6 +23,15 @@ export function checkSum(checks) {
     folded: [...by.passed, ...by.skipped],
     show: folded.map((name) => `${by[name].length} ${words[name]}`).join(" and "),
   };
+}
+
+// From here down, the same as adapters/herdr/lib/priory.js; a test there keeps the two the same.
+
+/** The tile a check draws by its conclusion: one with none has not finished (DESIGN.md, Pull request summary). @param {string | null} conclusion */
+export function checkState(conclusion) {
+  if (!conclusion) return "running";
+  if (conclusion === "success") return "passed";
+  return ["skipped", "neutral"].includes(conclusion) ? "skipped" : "failed";
 }
 
 /** A review or check state in plain words: `changes_requested` reads "changes requested", `success` "passed". @param {string | null} state */
