@@ -1,0 +1,567 @@
+use super::*;
+
+#[test]
+fn another_runners_task_is_listed_with_its_runner_hold_and_last_alive_time() {
+    let (a, b, _ask, address) = asked_on_a("remote-tasks");
+    let key = "github:owner/repo#1";
+
+    let task = until_task(&address, key, "a", |task| {
+        task.is_some_and(|task| task["hold"] == "kept")
+    })
+    .unwrap();
+
+    assert_eq!(task["id"], json!(null), "{task}");
+    assert_eq!(task["state"], json!(null), "{task}");
+    assert_eq!(task["workflow"], "approve", "{task}");
+    assert!(task["last_seen"].is_string(), "{task}");
+    assert!(task["since"].is_string(), "{task}");
+    let cli = b.priory(&["tasks", "--json"]);
+    let cli: serde_json::Value = serde_json::from_slice(&cli.stdout).unwrap();
+    assert!(
+        cli["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|task| task["key"] == key && task["runner"] == "a"),
+        "{cli}"
+    );
+    let rows = b.rows("tasks");
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0][0], "-");
+    assert_eq!(rows[0][1], key);
+    assert!(
+        rows[0].ends_with(&[
+            "a".into(),
+            "kept".into(),
+            task["last_seen"].as_str().unwrap().into()
+        ]),
+        "{rows:?}"
+    );
+    // a names itself and its hold on its own tasks.
+    let own = a.priory(&["tasks", "--json"]);
+    let own: serde_json::Value = serde_json::from_slice(&own.stdout).unwrap();
+    assert_eq!(own["tasks"][0]["runner"], "a", "{own}");
+    assert_eq!(own["tasks"][0]["hold"], "kept", "{own}");
+}
+
+#[test]
+fn another_runners_task_leaves_the_listing_once_it_ends() {
+    let (a, _b, ask, address) = asked_on_a("remote-task-ends");
+    let key = "github:owner/repo#1";
+    until_task(&address, key, "a", |task| task.is_some());
+
+    let answered = a.priory(&["answer", &ask, "approved", "--revision", "1"]);
+    assert!(
+        answered.status.success(),
+        "{}",
+        String::from_utf8_lossy(&answered.stderr)
+    );
+
+    until_task(&address, key, "a", |task| task.is_none());
+}
+
+/// The writes sent to a listed task, from any machine.
+fn submissions_of(task: &serde_json::Value) -> Vec<serde_json::Value> {
+    task["submissions"].as_array().cloned().unwrap_or_default()
+}
+
+#[test]
+fn a_cancel_sent_to_another_runners_task_is_applied_by_its_runner_and_a_revive_brings_it_back_at_its_next_generation()
+ {
+    let (a, b, _ask, address) = asked_on_a("remote-cancel");
+    let listed = until_task(&address, ASKED_KEY, "a", |task| {
+        task.is_some_and(|task| task["generation"] == 1)
+    })
+    .unwrap();
+    assert_eq!(listed["submissions"], json!([]), "{listed}");
+
+    let (status, sent) = runner_http(
+        &address,
+        "POST",
+        &remote_act("a", ASKED_KEY, "cancel"),
+        r#"{"generation": 1}"#,
+    );
+
+    assert_eq!(status, 202, "{sent}");
+    assert_eq!(sent["sent"], "a");
+    let submission = sent["submission"].as_str().unwrap().to_owned();
+    a.until("tasks", |rows| rows[0][4] == "dropped");
+    logged(
+        &a,
+        "priory.task.applied",
+        json!({ "submission": submission, "outcome": "applied", "key": ASKED_KEY }),
+    );
+    // A cancel that applies ends the task, so its row leaves the list.
+    until_task(&address, ASKED_KEY, "a", |task| task.is_none());
+
+    let factory = b.dir.join("factory");
+    let revived = b.priory(&[
+        "revive",
+        factory.to_str().unwrap(),
+        &format!("a:{ASKED_KEY}"),
+    ]);
+
+    assert!(
+        revived.status.success(),
+        "{}",
+        String::from_utf8_lossy(&revived.stderr)
+    );
+    let said = String::from_utf8_lossy(&revived.stdout);
+    assert!(
+        said.starts_with(&format!(
+            "revive of task a:{ASKED_KEY} sent to a as submission "
+        )),
+        "{said}"
+    );
+    let back = until_task(&address, ASKED_KEY, "a", |task| {
+        task.is_some_and(|task| {
+            task["generation"] == 2
+                && submissions_of(task)
+                    .iter()
+                    .all(|sent| sent["outcome"] == "applied")
+        })
+    })
+    .unwrap();
+    let sent: Vec<(String, i64)> = submissions_of(&back)
+        .iter()
+        .map(|sent| {
+            (
+                sent["act"].as_str().unwrap().to_owned(),
+                sent["generation"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        sent,
+        [("cancel".to_owned(), 1), ("revive".to_owned(), 1)],
+        "{back}"
+    );
+    a.until("tasks", |rows| rows[0][4] == "asleep");
+}
+
+#[test]
+fn a_say_that_another_runner_refuses_comes_back_with_its_reason_on_the_still_listed_task() {
+    let mut a = runner("remote-say", "a", None);
+    let mut b = runner("remote-say", "b", Some(&a));
+    with_serve(&b);
+    // No room on `a`, so its agent never starts and the say has no run to reach.
+    a.memory(1);
+    a.publish(&requested(1));
+    a.start_with(
+        Path::new(env!("CARGO_BIN_EXE_priory")),
+        &[("PRIORY_NOW", T0)],
+    );
+    a.until("tasks", |rows| rows.len() == 1 && rows[0][4] == "queued");
+    let address = start_serving(&mut b, T0);
+    until_task(&address, ASKED_KEY, "a", |task| {
+        task.is_some_and(|task| task["generation"] == 1)
+    });
+    let factory = b.dir.join("factory");
+
+    let sent = b.priory(&[
+        "say",
+        factory.to_str().unwrap(),
+        &format!("a:{ASKED_KEY}"),
+        "look at the tests",
+    ]);
+
+    assert!(
+        sent.status.success(),
+        "{}",
+        String::from_utf8_lossy(&sent.stderr)
+    );
+    let refused = until_task(&address, ASKED_KEY, "a", |task| {
+        task.is_some_and(|task| task["submissions"][0]["outcome"] == "refused")
+    })
+    .unwrap();
+    let submission = &refused["submissions"][0];
+    assert_eq!(submission["act"], "say", "{refused}");
+    assert_eq!(submission["text"], "look at the tests", "{refused}");
+    assert_eq!(
+        submission["why"], "task 1 has no run yet: say it once its agent started",
+        "{refused}"
+    );
+    assert_eq!(a.rows("tasks")[0][4], "queued");
+}
+
+#[test]
+fn a_write_to_another_runners_task_at_a_stale_generation_is_refused_here_and_nothing_is_published()
+{
+    let (a, b, _ask, address) = asked_on_a("remote-stale-task");
+    until_task(&address, ASKED_KEY, "a", |task| {
+        task.is_some_and(|task| task["generation"] == 1)
+    });
+    let factory = b.dir.join("factory");
+
+    let (status, refused) = runner_http(
+        &address,
+        "POST",
+        &remote_act("a", ASKED_KEY, "cancel"),
+        r#"{"generation": 2}"#,
+    );
+    let cli = b.priory(&[
+        "cancel",
+        factory.to_str().unwrap(),
+        &format!("a:{ASKED_KEY}"),
+        "--generation",
+        "2",
+    ]);
+    let (other, elsewhere) = runner_http(
+        &address,
+        "POST",
+        &remote_act("b", ASKED_KEY, "resume"),
+        r#"{"generation": 1}"#,
+    );
+
+    assert_eq!(status, 409, "{refused}");
+    assert_eq!(
+        refused["error"],
+        format!("task a:{ASKED_KEY} is at generation 1, not 2"),
+        "{refused}"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&cli.stderr),
+        format!("priory cancel: task a:{ASKED_KEY} is at generation 1, not 2\n")
+    );
+    assert_eq!(other, 409, "{elsewhere}");
+    assert_eq!(
+        elsewhere["error"],
+        format!("runner a holds {ASKED_KEY}, not b"),
+        "{elsewhere}"
+    );
+    assert!(on_log(&a, "priory.task.acted").is_empty());
+}
+
+#[test]
+fn the_owner_refuses_a_write_whose_generation_moved_and_a_runner_refuses_one_for_a_key_it_does_not_hold()
+ {
+    let (a, b, _ask, address) = asked_on_a("remote-moved");
+    until_task(&address, ASKED_KEY, "a", |task| {
+        task.is_some_and(|task| task["generation"] == 1)
+    });
+    let acted = |runner: &str, generation: i64| {
+        Message::new(
+            "priory.task.acted",
+            json!({ "runner": runner, "key": ASKED_KEY, "generation": generation, "act": "cancel" }),
+        )
+        .subject(format!("{runner}:{ASKED_KEY}"))
+    };
+    let (moved, elsewhere) = (acted("a", 2), acted("b", 1));
+
+    b.publish(&moved);
+    b.publish(&elsewhere);
+
+    logged(
+        &a,
+        "priory.task.applied",
+        json!({
+            "submission": moved.id.to_string(), "outcome": "refused",
+            "why": format!("task {ASKED_KEY} is at generation 1, not 2"),
+        }),
+    );
+    logged(
+        &b,
+        "priory.task.applied",
+        json!({
+            "submission": elsewhere.id.to_string(), "outcome": "refused", "runner": "b",
+            "why": format!("runner a holds {ASKED_KEY}, not b"),
+        }),
+    );
+    assert_eq!(a.rows("tasks")[0][4], "asleep");
+}
+
+#[test]
+fn a_write_sent_while_the_tasks_runner_is_away_is_applied_once_when_it_starts_again() {
+    let (mut a, _b, _ask, address) = asked_on_a("remote-task-away");
+    until_task(&address, ASKED_KEY, "a", |task| {
+        task.is_some_and(|task| task["generation"] == 1)
+    });
+    a.crash();
+
+    let (status, sent) = runner_http(
+        &address,
+        "POST",
+        &remote_act("a", ASKED_KEY, "cancel"),
+        r#"{"generation": 1}"#,
+    );
+    assert_eq!(status, 202, "{sent}");
+    let pending = until_task(&address, ASKED_KEY, "a", |task| {
+        task.is_some_and(|task| !submissions_of(task).is_empty())
+    })
+    .unwrap();
+    assert!(pending["submissions"][0]["outcome"].is_null(), "{pending}");
+
+    a.start_with(
+        Path::new(env!("CARGO_BIN_EXE_priory")),
+        &[("PRIORY_NOW", T0)],
+    );
+
+    a.until("tasks", |rows| rows[0][4] == "dropped");
+    until_task(&address, ASKED_KEY, "a", |task| task.is_none());
+    assert_eq!(on_log(&a, "priory.task.applied").len(), 1);
+}
+
+#[test]
+fn a_view_only_machine_lists_every_runners_asks_and_tasks_and_publishes_nothing() {
+    let (a, laptop, ask, address) = asked_on_a_viewed("view-only-lists");
+    let id = format!("a:{ask}");
+    let key = "github:owner/repo#1";
+
+    let listed = until_ask(&address, &id, |ask| ask["state"] == "open");
+    let task = until_task(&address, key, "a", |task| {
+        task.is_some_and(|task| task["hold"] == "kept")
+    })
+    .unwrap();
+
+    assert_eq!(listed["runner"], "a", "{listed}");
+    assert!(task["last_seen"].is_string(), "{task}");
+    let (_, desk) = runner_http(&address, "GET", "/api/desk", "");
+    assert!(
+        desk["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == id && item["runner"] == "a"),
+        "{desk}"
+    );
+    // The view reads the request as a runner does, and claims it for no one.
+    let inbox = laptop.rows("inbox");
+    let request = inbox
+        .iter()
+        .find(|row| row[1] == "factory.task.requested")
+        .unwrap();
+    assert_eq!(request[4], "elsewhere", "{inbox:?}");
+    let claims = on_log(&a, "priory.task.claimed");
+    assert!(
+        claims.iter().all(|claim| claim.data["runner"] == "a"),
+        "{claims:?}"
+    );
+    for kind in [
+        "priory.runner.alive",
+        "priory.task.held",
+        "priory.ask.posted",
+    ] {
+        assert!(
+            on_log(&a, kind)
+                .iter()
+                .all(|message| message.data["runner"] == "a"),
+            "{kind}"
+        );
+    }
+    assert!(laptop.own_tasks().is_empty());
+}
+
+#[test]
+fn an_answer_sent_from_a_view_only_machine_is_applied_by_its_runner() {
+    let (a, _laptop, ask, address) = asked_on_a_viewed("view-only-answer");
+    let id = format!("a:{ask}");
+    until_ask(&address, &id, |ask| ask["state"] == "open");
+
+    let (status, sent) = runner_http(
+        &address,
+        "POST",
+        &format!("/api/asks/{id}/answer"),
+        r#"{"option": "approved", "revision": 1}"#,
+    );
+
+    assert_eq!(status, 202, "{sent}");
+    let closed = until_ask(&address, &id, |ask| {
+        ask["state"] == "answered" && ask["submissions"][0]["outcome"] == "answered"
+    });
+    assert_eq!(closed["answer"], "approved", "{closed}");
+    a.until("tasks", |rows| rows[0][4] == "done");
+}
+
+#[test]
+fn a_dismiss_from_a_view_only_machines_command_line_reaches_its_runner() {
+    let (a, laptop, ask, address) = asked_on_a_viewed("view-only-dismiss");
+    let id = format!("a:{ask}");
+    until_ask(&address, &id, |ask| ask["state"] == "open");
+    let factory = laptop.dir.join("factory");
+
+    let sent = laptop.priory(&["dismiss", "--revision", "1", factory.to_str().unwrap(), &id]);
+
+    assert!(
+        sent.status.success(),
+        "{}",
+        String::from_utf8_lossy(&sent.stderr)
+    );
+    // The approve step moves its task on by its options, so a refuses the dismiss and says why.
+    let refused = until_ask(&address, &id, |ask| {
+        ask["submissions"][0]["outcome"] == "refused"
+    });
+    assert_eq!(
+        refused["submissions"][0]["why"],
+        format!("ask {ask} moves its task on by its options: answer it instead"),
+        "{refused}"
+    );
+    assert_eq!(a.rows("asks").len(), 1);
+}
+
+#[test]
+fn a_view_only_machine_refuses_a_write_of_its_own() {
+    let (_a, laptop, ask, address) = asked_on_a_viewed("view-only-local");
+    until_ask(&address, &format!("a:{ask}"), |ask| ask["state"] == "open");
+
+    let resumed = laptop.priory(&["resume", "1"]);
+    let (status, seen) = runner_http(
+        &address,
+        "POST",
+        "/api/seen",
+        r#"{"at": "2026-11-21T10:00:00Z"}"#,
+    );
+
+    assert!(!resumed.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&resumed.stderr),
+        format!("priory resume: {VIEW_ONLY}\n")
+    );
+    // Since you looked is this machine's own, so the view records it.
+    assert_eq!(status, 200, "{seen}");
+}
+
+#[test]
+fn a_view_only_machine_notifies_its_subscriber_for_another_runners_ask() {
+    use base64ct::{Base64UrlUnpadded, Encoding};
+    let test = "view-only-push";
+    let mut a = runner(test, "a", None);
+    let mut laptop = runner(test, "laptop", Some(&a));
+    with_serve(&laptop);
+    let address = laptop.start_viewing(T0);
+    let browser = p256::SecretKey::from_slice(&[9; 32]).unwrap().public_key();
+    let subscription = json!({
+        "endpoint": "https://fcm.googleapis.com/fcm/send/laptop",
+        "keys": {
+            "p256dh": Base64UrlUnpadded::encode_string(&browser.to_sec1_bytes()),
+            "auth": Base64UrlUnpadded::encode_string(&[7; 16]),
+        },
+    });
+
+    let (key, served) = runner_http(&address, "GET", "/api/push/key", "");
+    let (subscribed, reply) = runner_http(
+        &address,
+        "POST",
+        "/api/push/subscribe",
+        &subscription.to_string(),
+    );
+    assert_eq!(key, 200, "{served}");
+    assert_eq!(subscribed, 200, "{reply}");
+    assert_eq!(reply["ok"], "subscribed", "{reply}");
+
+    let mut asked = requested(1);
+    asked.data["workflow"] = json!("approve");
+    a.publish(&asked);
+    a.start_with(
+        Path::new(env!("CARGO_BIN_EXE_priory")),
+        &[("PRIORY_NOW", T0)],
+    );
+    let ask = a.until("asks", |rows| rows.len() == 1)[0][0].clone();
+    until_ask(&address, &format!("a:{ask}"), |ask| ask["state"] == "open");
+
+    let pushes = laptop.dir.join("fake/push.jsonl");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let sent = loop {
+        let sent = fs::read_to_string(&pushes).unwrap_or_default();
+        if !sent.is_empty() {
+            break sent;
+        }
+        assert!(Instant::now() < deadline, "the view sent no notification");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let lines: Vec<serde_json::Value> = sent
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 1, "{sent}");
+    assert_eq!(lines[0]["url"], subscription["endpoint"], "{sent}");
+}
+
+const VIEW_ONLY: &str = "this machine is view-only: it runs no task and changes none here. Answer \
+     or dismiss an ask as <runner>:<ask>, or act on a task as <runner>:<key>, which goes to its \
+     runner through the log";
+
+#[test]
+fn a_cancel_sent_from_a_view_only_machine_is_applied_by_its_runner() {
+    let (a, _laptop, _ask, address) = asked_on_a_viewed("view-only-cancel");
+    until_task(&address, ASKED_KEY, "a", |task| {
+        task.is_some_and(|task| task["generation"] == 1)
+    });
+
+    let (status, sent) = runner_http(
+        &address,
+        "POST",
+        &remote_act("a", ASKED_KEY, "cancel"),
+        r#"{"generation": 1}"#,
+    );
+
+    assert_eq!(status, 202, "{sent}");
+    let submission = sent["submission"].as_str().unwrap().to_owned();
+    a.until("tasks", |rows| rows[0][4] == "dropped");
+    logged(
+        &a,
+        "priory.task.applied",
+        json!({ "submission": submission, "outcome": "applied", "key": ASKED_KEY }),
+    );
+    until_task(&address, ASKED_KEY, "a", |task| task.is_none());
+}
+
+#[test]
+fn a_view_only_machine_records_memory_candidates_and_its_accept_reaches_every_runner() {
+    let (a, laptop, ask, address) = asked_on_a_viewed("view-only-memory");
+    until_ask(&address, &format!("a:{ask}"), |ask| ask["state"] == "open");
+    a.publish(&Message::new(
+        "priory.memory.written",
+        json!({
+            "name": "release-day", "description": "When releases go out.",
+            "text": "Releases go out on Tuesdays.", "task": "github:owner/repo#1", "runner": "a",
+        }),
+    ));
+    let written = laptop.until_candidates(|candidates| {
+        candidates
+            .iter()
+            .any(|candidate| candidate["state"] == "pending")
+    });
+    let id = candidate(
+        &written,
+        "release-day",
+        Some("Releases go out on Tuesdays."),
+    );
+
+    laptop.decide("accept", &id);
+
+    a.until_candidates(|candidates| {
+        candidates
+            .iter()
+            .any(|candidate| candidate["id"] == id && candidate["state"] == "accepted")
+    });
+    // Only the person's accept came from the laptop; it wrote no candidate.
+    assert_eq!(on_log(&a, "priory.memory.written").len(), 1);
+}
+
+#[test]
+fn view_only_refuses_a_machine_with_a_runner_file_and_a_factory_of_one_runner() {
+    let a = runner("view-only-runner", "a", None);
+    let one = Setup::new("view-only-one");
+
+    let on_a = a.priory(&[
+        "daemon",
+        "--view-only",
+        a.dir.join("factory").to_str().unwrap(),
+    ]);
+    let on_one = one.priory(&[
+        "daemon",
+        "--view-only",
+        one.dir.join("factory").to_str().unwrap(),
+    ]);
+
+    assert_eq!(
+        String::from_utf8_lossy(&on_a.stderr),
+        "priory daemon: this machine, `a`, has a runner file in runners/: run `priory daemon` \
+         without --view-only\n"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&on_one.stderr),
+        "priory daemon: --view-only needs a factory of several runners: with one, its daemon \
+         serves every task and posts no ask\n"
+    );
+}

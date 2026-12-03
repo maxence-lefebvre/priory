@@ -36,6 +36,9 @@ the one CI uses.
   that feeds it random and mutated input and asserts it returns or refuses without panicking.
   `proptest` is a dev-dependency only. Keep each test to a few seconds in a debug build.
 - Write a comment only for a reason the code cannot show, in one line.
+- Keep each source and test file under about 1,000 lines. Split `xyz.rs` into a folder `xyz/`
+  with one file per topic, such as `xyz/asks.rs` and `xyz/holds.rs`, as
+  `crates/priory/tests/runtime/` does. Split a file that is already bigger in its own pull request.
 - Before you write generic logic (parsing, validation, graphs, retries, CLI, time), search
   crates.io for a maintained crate that does it, and use it when it fits.
 - When you write generic logic yourself, name the crate you rejected and why in the pull request.
