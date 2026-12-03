@@ -206,6 +206,13 @@ Each watched unit adds `OnFailure=priory-notice@%n.service`, so `%i` is the fail
 The intake records each poll of each source it polls, `github`, `linear` or `slack`, in the state.
 A tick that polls no Linear or Slack source records only `github`.
 
+On a Postgres log the intake may run on another machine, such as the diocese, and write another
+state. It then also publishes each tick's outcomes as
+[`factory.intake.polled`](../reference/events.md#factoryintakepolled), and each daemon that reads
+the log records them in its own state, as if its own intake had polled. The banner on every runner
+then shows the health of the intake that feeds it. A poll older than the one a source last recorded
+changes nothing.
+
 - When a source's poll fails, the desk shows the banner `the intake retries <source> since <time>:
   <error>`. It posts no report yet, so nothing ranks as an alarm and no notification goes out. A
   single failed poll, such as a GitHub 504, clears on the next good poll.
@@ -228,7 +235,10 @@ A tick that polls no Linear or Slack source records only `github`.
 - `priory desk` prints one banner per failing source, joined by `; `.
 - When no source polled in the last 5 minutes, the banner is instead `the intake has not polled
   since <time>: waits on GitHub, Linear and Slack cannot fire`. A factory whose intake never ran
-  shows no banner.
+  shows no banner. On a Postgres log, this is also what a runner shows when its remote intake
+  stopped, or when this runner cannot read its polls from the log.
+- A source last recorded more than 5 minutes before the newest one is one no intake polls any more,
+  such as a source of an intake that moved to another machine. The banner leaves it out.
 
 While the daemon cannot reach its log, the banner starts with
 `the log is unreachable since <time>: <error>; <n> messages wait to publish`, joined to the

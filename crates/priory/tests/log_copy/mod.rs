@@ -278,6 +278,12 @@ fn a_copy_keeps_every_message_and_every_cursor() {
     assert!(next > after.iter().map(|stored| stored.seq).max().unwrap());
 }
 
+/// `messages` without the intake's poll reports, which a Postgres intake publishes on every tick.
+fn events(mut messages: Vec<Stored>) -> Vec<Stored> {
+    messages.retain(|stored| stored.message.kind != "factory.intake.polled");
+    messages
+}
+
 #[test]
 fn a_schedule_that_fired_does_not_fire_again_after_the_copy() {
     let Some(setup) = Setup::new("schedule") else {
@@ -297,7 +303,7 @@ fn a_schedule_that_fired_does_not_fire_again_after_the_copy() {
     setup.intake("2026-11-19T08:45:00Z", &[]);
 
     // A firing again would append a schedule.fired and a request past the copied seqs.
-    let after = oldest_first(&setup.postgres(), INTAKE);
+    let after = events(oldest_first(&setup.postgres(), INTAKE));
     assert_eq!(seqs_and_messages(&after), seqs_and_messages(&fired));
 }
 
@@ -335,7 +341,7 @@ fn a_backfilled_repository_is_no_baseline_again_after_the_copy() {
     setup.intake("2026-11-19T08:35:00Z", &issues);
 
     // A baseline again would append a second factory.intake.baseline past the copied seqs.
-    let after = oldest_first(&setup.postgres(), INTAKE);
+    let after = events(oldest_first(&setup.postgres(), INTAKE));
     assert_eq!(seqs_and_messages(&after), seqs_and_messages(&polled));
 }
 

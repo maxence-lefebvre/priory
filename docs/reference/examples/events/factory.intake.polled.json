@@ -1,0 +1,10 @@
+{
+  "id": "c28b1a3c-0c86-57a4-916c-fab8383291fa",
+  "type": "factory.intake.polled",
+  "subject": "intake",
+  "time": "2026-12-03T07:55:38Z",
+  "data": {
+    "sources": { "github": null, "slack": "not_authed" }
+  },
+  "links": []
+}

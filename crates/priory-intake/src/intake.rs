@@ -1,6 +1,6 @@
 use crate::log::{self, Log};
 use herdr_bus::{Bus, Message, Output, Timestamp, Uuid};
-use priory_factory::factory::{Factory, FilterValue, Trigger};
+use priory_factory::factory::{Backend, Factory, FilterValue, Trigger};
 use priory_runtime::http::Reply;
 mod cloudwatch;
 mod figma;
@@ -100,6 +100,8 @@ pub fn ran(conclusion: Option<&str>) -> bool {
 const STREAMS: [&str; 4] = [LABELED, OPENED, REVIEWED, CHECKED];
 pub(crate) const TASK_REQUESTED: &str = "factory.task.requested";
 pub const BASELINE: &str = "factory.intake.baseline";
+/// One tick's poll outcome per source, which each runner records as its intake's health.
+pub const POLLED: &str = "factory.intake.polled";
 const EVERY: Duration = Duration::from_secs(60);
 /// How often the intake asks `reload` between two polls.
 const RELOAD_EVERY: Duration = Duration::from_secs(1);
@@ -271,6 +273,7 @@ pub fn output() -> Output {
             TASK_REQUESTED,
             crate::pre::DROPPED,
             BASELINE,
+            POLLED,
             TASK_CLAIMED,
             TASK_HELD,
             RUNNER_ALIVE,
@@ -434,9 +437,12 @@ pub fn run(
     // A source the triggers need that cannot start, such as one without its key, ends the intake;
     // recording it first lets the desk say why while systemd restarts it.
     let started = |source: &str, error: String| {
-        if let Err(unrecorded) =
-            now().and_then(|at| health(&[(source, Some(error.clone()))], at, Duration::ZERO))
-        {
+        let outcomes = [(source, Some(error.clone()))];
+        let recorded = now().and_then(|at| {
+            announce(bus, factory, &outcomes, at);
+            health(&outcomes, at, Duration::ZERO)
+        });
+        if let Err(unrecorded) = recorded {
             eprintln!("{unrecorded}");
         }
         error
@@ -605,7 +611,9 @@ pub fn run(
                 poll_failed(source, errors);
             }
         }
-        let recorded = health(&outcomes, now()?, factory.intake_alarm_after());
+        let at = now()?;
+        announce(bus, factory, &outcomes, at);
+        let recorded = health(&outcomes, at, factory.intake_alarm_after());
         for error in recorded
             .err()
             .into_iter()
@@ -1224,6 +1232,27 @@ fn viewer(mut kinds: impl Iterator<Item = &'static str>) -> Option<&'static str>
     feedback.then(gh::viewer).flatten()
 }
 
+/// Publishes one tick's poll outcomes on a Postgres log, which each runner records as its intake's
+/// health. A herdr-bus log never leaves this machine, whose state `health` already writes.
+fn announce(bus: &dyn Log, factory: &Factory, outcomes: &Outcomes, at: Timestamp) {
+    if factory.log().backend != Backend::Postgres {
+        return;
+    }
+    let sources: serde_json::Map<String, serde_json::Value> = outcomes
+        .iter()
+        .map(|(source, error)| ((*source).to_owned(), json!(error)))
+        .collect();
+    let second = at.strftime("%Y-%m-%dT%H:%M:%SZ");
+    let message = Message::new(POLLED, json!({ "sources": sources }))
+        .id(id(&format!("{POLLED}:{second}")))
+        .subject("intake")
+        .time(at);
+    // An intake role made before this type refuses it, and the intake still polls.
+    if let Err(error) = publish(bus, &message) {
+        eprintln!("priory intake: {error}");
+    }
+}
+
 fn publish(bus: &dyn Log, message: &Message) -> Result<(), String> {
     bus.publish(OUTPUT, message)
         .map(drop)
@@ -1355,6 +1384,34 @@ pub(crate) fn id(name: &str) -> Uuid {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_intake_on_a_postgres_log_publishes_its_polls() {
+        let dir = std::env::temp_dir().join(format!("priory-announce-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let bus = Bus::open(&dir.join("bus.db")).unwrap();
+        bus.declare(&output()).unwrap();
+        let at: Timestamp = "2026-12-03T07:55:38Z".parse().unwrap();
+        let outcomes = [("github", None), ("slack", Some("not_authed".to_owned()))];
+        let polled = |toml: &str| {
+            std::fs::write(dir.join("factory.toml"), toml).unwrap();
+            announce(&bus, &priory_factory::factory::load(&dir).0, &outcomes, at);
+            Log::messages(&bus, OUTPUT, None, 10).unwrap()
+        };
+
+        assert!(polled("name = \"demo\"\n").is_empty());
+        let published = polled("name = \"demo\"\n[log]\nbackend = \"postgres\"\n");
+
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(published.len(), 1);
+        assert_eq!(published[0].message.kind, POLLED);
+        assert_eq!(published[0].message.time, at);
+        assert_eq!(
+            published[0].message.data,
+            json!({ "sources": { "github": null, "slack": "not_authed" } })
+        );
+    }
 
     #[test]
     fn a_poll_with_a_timed_out_call_fails_by_timeout_and_any_other_by_error() {

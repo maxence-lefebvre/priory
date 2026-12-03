@@ -45,7 +45,9 @@ does and the page that describes it.
 - `priory log intake-role ROLE`: prints the SQL that creates the intake's Postgres role, `ROLE`,
   on a Postgres log. Pipe it into `psql` as the tables' owner, connected to the log's database
   with its `search_path` on the log's schema. Running it again brings a role an older version made
-  to the current rights, and otherwise changes nothing. It sets no
+  to the current rights, and otherwise changes nothing. Run it again after an upgrade that adds a
+  type the intake publishes, such as `factory.intake.polled`: until then, the log refuses that type
+  and the intake prints the error and keeps polling. It sets no
   password: set one with `ALTER ROLE ROLE PASSWORD`. The role holds at most 3 connections.
   `ROLE` is lowercase letters, digits and
   underscores, at most 49 bytes, so the policy names stay under Postgres's 63. See [factory.md](factory.md#the-intakes-role).
