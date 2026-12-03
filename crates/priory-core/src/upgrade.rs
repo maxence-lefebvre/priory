@@ -3,11 +3,11 @@
 
 use crate::swap::{self, Fault};
 use crate::trace::{self, Trace};
-use crate::{memory, post, reload};
+use crate::{memory, post, reload, state};
 use jiff::Timestamp;
 use priory_factory::factory::{Channel, Factory, Upgrade};
+use priory_runtime::room;
 use priory_runtime::upgrade::{self as journal, Journal, Phase};
-use priory_runtime::{room, transcript};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -194,6 +194,13 @@ fn attestations(home: &Path) -> PathBuf {
 
 fn own_attestations(home: &Path) -> PathBuf {
     journal::dir(home).join("own.json")
+}
+
+/// Whether the release only adds to a state of schema `from`, left at schema `to` with the oldest
+/// schema `floor` that may open it. The running binary then reads it too, so nothing needs to wait for
+/// the live runs. A release that sets no floor is not additive.
+fn additive(own: i64, from: i64, to: i64, floor: i64) -> bool {
+    to > from && floor > 0 && floor <= own.min(from)
 }
 
 /// What the new binary does to copies of the databases.
@@ -767,39 +774,29 @@ fn host(upgrade: &Upgrade) -> Result<Host, String> {
     })
 }
 
-/// What an upgrade must wait for, if anything: a pause, a memory grant, a compaction, a cloud session that starts, or a run inside a tool
-/// call, or with `none_live` any live run. A run whose transcript does not tell counts as busy. A
-/// cloud run whose session started outlives the daemon.
+/// What an upgrade must wait for, if anything: a pause, a compaction, a cloud session that starts,
+/// or with `none_live` any live run. A run between or inside tool calls is no reason: its calls and
+/// hooks wait for the restart. A cloud run whose session started outlives the daemon.
 pub(crate) fn busy(db: &Connection, none_live: bool) -> rusqlite::Result<Option<String>> {
     let count = |query: &str| db.query_row(query, [], |row| row.get::<_, i64>(0));
     if count("SELECT count(*) FROM pause")? > 0 {
         return Ok(Some("priory is paused".to_owned()));
     }
-    if count("SELECT count(*) FROM grants")? > 0 {
-        return Ok(Some("a memory grant is held or waits".to_owned()));
-    }
     if count("SELECT count(*) FROM idle_compactions WHERE ended IS NULL")? > 0 {
         return Ok(Some("a shared session is compacted".to_owned()));
     }
-    let mut statement =
-        db.prepare("SELECT id, transcript, harness IS 'claude-cloud', thread IS NOT NULL FROM runs WHERE ended IS NULL ORDER BY id")?;
+    let mut statement = db.prepare(
+        "SELECT id, harness IS 'claude-cloud', thread IS NOT NULL FROM runs
+         WHERE ended IS NULL ORDER BY id",
+    )?;
     let mut rows = statement.query([])?;
     while let Some(row) = rows.next()? {
-        let (run, path): (i64, Option<String>) = (row.get(0)?, row.get(1)?);
+        let run: i64 = row.get(0)?;
         if none_live {
             return Ok(Some(format!("run {run} is live and the release migrates")));
         }
-        if row.get(2)? {
-            if row.get(3)? {
-                continue;
-            }
+        if row.get(1)? && !row.get::<_, bool>(2)? {
             return Ok(Some(format!("run {run} starts its cloud session")));
-        }
-        let path = path.map(PathBuf::from);
-        match path.and_then(|path| transcript::in_tool_call_at(&path).ok().flatten()) {
-            Some(false) => {}
-            Some(true) => return Ok(Some(format!("run {run} is inside a tool call"))),
-            None => return Ok(Some(format!("run {run}'s transcript cannot be read"))),
         }
     }
     Ok(None)
@@ -870,7 +867,13 @@ fn rehearse_in(
     Ok(Rehearsal {
         schema_from: before.0.0,
         schema_to: after.0.0,
-        migrates_state: before.0 != after.0,
+        migrates_state: before.0 != after.0
+            && !additive(
+                state::VERSION,
+                before.0.0,
+                after.0.0,
+                floor(&state).map_err(machine)?,
+            ),
         migrates_bus: before.1 != after.1,
     })
 }
@@ -878,6 +881,13 @@ fn rehearse_in(
 /// `staged.json` beside the rehearsal's folder.
 fn staged_file_of(rehearsal: &Path) -> PathBuf {
     rehearsal.with_file_name("staged.json")
+}
+
+/// The oldest schema whose binaries may open the state `path`, or 0.
+fn floor(path: &Path) -> Result<i64, String> {
+    swap::read_only(path)?
+        .pragma_query_value(None, "application_id", |row| row.get(0))
+        .map_err(|error| format!("{}: {error}", path.display()))
 }
 
 /// A database's version, and its floor with every table, index and trigger it holds.
@@ -1071,7 +1081,6 @@ fn note_once(db: &Connection, home: &Path, key: &str, line: &str) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state;
 
     #[test]
     fn a_new_floor_alone_changes_the_schema() {
@@ -1146,58 +1155,44 @@ mod tests {
     }
 
     #[test]
-    fn a_held_or_waiting_grant_is_not_quiet() {
-        let db = state::memory();
-        assert_eq!(busy(&db, true).unwrap(), None);
-        for state in ["held", "waiting"] {
-            db.execute("DELETE FROM grants", []).unwrap();
-            db.execute(
-                "INSERT INTO grants (bytes, pid, started, command, state) VALUES (1, 1, 1, 'x', ?1)",
-                [state],
-            )
-            .unwrap();
-            let busy = busy(&db, false).unwrap();
-            assert_eq!(
-                busy.as_deref(),
-                Some("a memory grant is held or waits"),
-                "{state}"
-            );
+    fn a_release_is_additive_only_from_a_floor_the_running_binary_reaches() {
+        for (own, from, to, floor, expected) in [
+            (124, 124, 125, 124, true),
+            (124, 124, 126, 123, true),
+            (124, 124, 125, 125, false),
+            (124, 124, 125, 0, false),
+            (124, 124, 124, 124, false),
+            // After a rollback the file is newer than the binary.
+            (124, 125, 126, 125, false),
+            (124, 125, 126, 124, true),
+        ] {
+            let found = additive(own, from, to, floor);
+            assert_eq!(found, expected, "{own} {from} {to} {floor}");
         }
     }
 
     #[test]
-    fn a_live_run_is_quiet_only_between_tool_calls_and_never_for_a_migration() {
+    fn a_live_run_or_a_grant_is_quiet_unless_the_release_migrates() {
         let db = state::memory();
-        let path = std::env::temp_dir().join(format!("priory-upgrade-{}", std::process::id()));
         db.execute_batch(
             "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
                VALUES (1, 'k', 'w', 's', 'running', 't', 's');
-             INSERT INTO runs (id, task, step, tmux, session) VALUES (7, 1, 's', 'm', 'n');",
+             INSERT INTO runs (id, task, step, tmux, session) VALUES (7, 1, 's', 'm', 'n');
+             INSERT INTO grants (bytes, pid, started, command, state) VALUES (1, 1, 1, 'x', 'held');",
         )
         .unwrap();
-        let reason = |migrates: bool| busy(&db, migrates).unwrap();
+
+        assert_eq!(busy(&db, false).unwrap(), None);
         assert_eq!(
-            reason(false).as_deref(),
-            Some("run 7's transcript cannot be read")
-        );
-        db.execute("UPDATE runs SET transcript = ?1", [path.to_str().unwrap()])
-            .unwrap();
-        let call =
-            r#"{"type":"assistant","message":{"id":"a","content":[{"type":"tool_use","id":"t"}]}}"#;
-        fs::write(&path, call).unwrap();
-        assert_eq!(
-            reason(false).as_deref(),
-            Some("run 7 is inside a tool call")
-        );
-        let result =
-            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t"}]}}"#;
-        fs::write(&path, format!("{call}\n{result}")).unwrap();
-        assert_eq!(reason(false), None);
-        assert_eq!(
-            reason(true).as_deref(),
+            busy(&db, true).unwrap().as_deref(),
             Some("run 7 is live and the release migrates")
         );
-        fs::remove_file(&path).unwrap();
+        db.execute("INSERT INTO pause (id, since) VALUES (1, 'now')", [])
+            .unwrap();
+        assert_eq!(
+            busy(&db, false).unwrap().as_deref(),
+            Some("priory is paused")
+        );
     }
 
     #[test]

@@ -1,3 +1,4 @@
+use crate::calls;
 use crate::enter::Entering;
 use crate::idle;
 use crate::link::Link;
@@ -168,7 +169,7 @@ fn view(factory: &Factory, diocese: bool) -> Result<(), Error> {
 /// Answers a line on a view-only machine, where since you looked and a person's autopilot `off` are
 /// its own and the rest is refused.
 fn seen(db: &mut Connection, factory: &Factory, line: Line) -> Result<(), Error> {
-    let reply = match serde_json::from_str::<Input>(&line.text) {
+    let reply = match serde_json::from_str::<Input>(&calls::inner(&line.text)) {
         Ok(Input::Seen(line)) => {
             state::seen(db, &line.seen.person, line.seen.at).map_err(|error| error.to_string())
         }
@@ -357,9 +358,8 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
     {
         runtime::kill(&tmux);
     }
-    runtime::replay(&home, |line| {
-        let (_, kill) = take(&mut db, line, &trace, counting.get(&home), kit.current())
-            .map_err(|error| error.to_string())?;
+    replay_spools(&mut db, &home, |db, line| {
+        let (_, kill) = take(db, line, &trace, counting.get(&home), kit.current())?;
         kill.inspect(|tmux| runtime::kill(tmux));
         Ok(())
     })?;
@@ -1227,7 +1227,8 @@ fn apply(
     kit: crate::kit::Current<'_>,
     searching: &Sender<search::Asked>,
 ) -> Result<(), Error> {
-    if let Ok(call) = serde_json::from_str::<Call>(&line.text)
+    // A search writes nothing, so it needs no call id.
+    if let Ok(call) = serde_json::from_str::<Call>(&calls::inner(&line.text))
         && call.tool == "search"
     {
         let _ = searching.send((call, line.applied));
@@ -1288,12 +1289,18 @@ impl Lines<'_> {
     /// Applies the answers, dismisses and desk actions that arrived, in order.
     fn people(&mut self, db: &mut Connection, trace: &Trace) -> Result<(), Error> {
         while let Ok(line) = self.socket.try_recv() {
-            let Some(person) = Person::of(&line.text) else {
+            let (call, text) = calls::parts(&line.text);
+            let Some(person) = Person::of(&text) else {
                 self.waiting.push_back(line);
                 continue;
             };
-            let (reply, kill) = person.apply(db, trace)?;
-            let reply = serde_json::to_string(&reply).expect("a result serializes");
+            let (reply, kill) = once(db, call.as_deref(), |db| {
+                let (reply, kill) = person.apply(db, trace)?;
+                Ok((
+                    serde_json::to_string(&reply).expect("a result serializes"),
+                    kill,
+                ))
+            })?;
             let _ = line.applied.send(reply);
             kill.inspect(|tmux| runtime::kill(tmux));
         }
@@ -1371,7 +1378,7 @@ fn not_applied(line: Line) -> Result<(), Error> {
 
 /// Answers a line while the upgrade holds the daemon, with its version alone.
 fn held_back(line: Line) -> Result<(), String> {
-    let reply = match serde_json::from_str::<Input>(&line.text) {
+    let reply = match serde_json::from_str::<Input>(&calls::inner(&line.text)) {
         Ok(Input::Version(line)) => version(&line),
         _ => Err(upgrade::IN_PROGRESS.to_owned()),
     };
@@ -1553,10 +1560,57 @@ fn current_state(kind: &str, resource: &str) -> Option<Read> {
     }
 }
 
+/// Applies each line the spools of `home` hold, then forgets the call ids no line can still carry.
+fn replay_spools(
+    db: &mut Connection,
+    home: &Path,
+    mut apply: impl FnMut(&mut Connection, &str) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let started = calls::now(db)?;
+    runtime::replay(home, |line| {
+        apply(db, line).map_err(|error| error.to_string())
+    })?;
+    calls::forget(db, &started)?;
+    Ok(())
+}
+
 /// Applies one line and returns its reply, with a tmux session to kill. A signal's reply is `ok`;
 /// a call's or an answer's is the JSON of its `Result`. A line that is none of them is reported
 /// and dropped.
 fn take(
+    db: &mut Connection,
+    line: &str,
+    trace: &Trace,
+    counter: Option<&embed::Counter>,
+    kit: crate::kit::Current<'_>,
+) -> Result<(String, Option<String>), Error> {
+    let (call, line) = calls::parts(line);
+    once(db, call.as_deref(), |db| {
+        take_line(db, &line, trace, counter, kit)
+    })
+}
+
+/// Runs `apply` once for the call id `call`: a call taken before gets the reply it had, and no kill.
+fn once(
+    db: &mut Connection,
+    call: Option<&str>,
+    apply: impl FnOnce(&mut Connection) -> Result<(String, Option<String>), Error>,
+) -> Result<(String, Option<String>), Error> {
+    let Some(call) = call else {
+        return apply(db);
+    };
+    if let Some(reply) = calls::stored(db, call)? {
+        let unanswered = || serde_json::to_string(&Err::<String, _>(calls::UNANSWERED));
+        return Ok((reply.map_or_else(unanswered, Ok)?, None));
+    }
+    calls::take(db, call)?;
+    let (reply, kill) = apply(db)?;
+    calls::answered(db, call, &reply)?;
+    Ok((reply, kill))
+}
+
+/// Applies one line, which carries no call id.
+fn take_line(
     db: &mut Connection,
     line: &str,
     trace: &Trace,
@@ -4191,6 +4245,160 @@ mod tests {
         assert_eq!(passes, 3);
         let waiting: Vec<_> = lines.waiting.iter().map(|line| &line.text).collect();
         assert_eq!(waiting, [r#"{"version":true}"#, r#"{"read":9}"#]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Random text, and envelopes whole, with fields of every type, an extra field, or cut short.
+    fn sent_lines() -> impl proptest::strategy::Strategy<Value = String> {
+        use proptest::prelude::*;
+        use serde_json::{Value, json};
+        let value = prop_oneof![
+            "\\PC{0,20}".prop_map(Value::from),
+            any::<i64>().prop_map(Value::from),
+            Just(Value::Null),
+            Just(json!({ "a": 1 })),
+            Just(json!(["x"])),
+        ];
+        prop_oneof![
+            "\\PC{0,80}",
+            ("\\PC{1,12}", "\\PC{0,40}")
+                .prop_map(|(call, line)| json!({ "call": call, "line": line }).to_string()),
+            (value.clone(), value)
+                .prop_map(|(call, line)| json!({ "call": call, "line": line }).to_string()),
+            ("\\PC{1,12}", "\\PC{0,40}", "[a-z]{1,6}").prop_map(|(call, line, extra)| {
+                let mut envelope = json!({ "call": call, "line": line });
+                envelope[extra] = json!(1);
+                envelope.to_string()
+            }),
+            ("\\PC{1,12}", "\\PC{0,40}", any::<proptest::sample::Index>()).prop_map(
+                |(call, line, cut)| {
+                    let text = json!({ "call": call, "line": line }).to_string();
+                    let mut at = cut.index(text.len());
+                    while !text.is_char_boundary(at) {
+                        at -= 1;
+                    }
+                    text[..at].to_owned()
+                }
+            ),
+        ]
+    }
+
+    #[test]
+    fn a_line_sent_twice_applies_once_with_a_call_id_and_twice_without() {
+        use proptest::prop_assert_eq;
+        let db = std::cell::RefCell::new(state::memory());
+        let mut runner = proptest::test_runner::TestRunner::default();
+        runner
+            .run(&sent_lines(), |text| {
+                let mut db = db.borrow_mut();
+                db.execute("DELETE FROM replies", []).unwrap();
+                let (call, line) = calls::parts(&text);
+                let mut applied = 0;
+                let mut replies = Vec::new();
+                for _ in 0..2 {
+                    let (reply, _) = once(&mut db, call.as_deref(), |_| {
+                        applied += 1;
+                        Ok((format!("reply {applied}"), None))
+                    })
+                    .unwrap();
+                    replies.push(reply);
+                }
+                let Some(call) = call else {
+                    prop_assert_eq!(line, text);
+                    prop_assert_eq!(applied, 2);
+                    return Ok(());
+                };
+                let sent: serde_json::Value = serde_json::from_str(&text).unwrap();
+                prop_assert_eq!(&sent["call"], &serde_json::Value::from(call));
+                prop_assert_eq!(&sent["line"], &serde_json::Value::from(line));
+                prop_assert_eq!(applied, 1);
+                prop_assert_eq!(&replies[0], &replies[1]);
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn a_hook_line_sent_again_after_two_quick_restarts_applies_once() {
+        let home =
+            std::env::temp_dir().join(format!("priory-quick-restarts-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        fs::create_dir_all(&home).unwrap();
+        let mut db = state::memory();
+        let applied = std::cell::Cell::new(0);
+        let apply = |db: &mut Connection, text: &str| {
+            let (call, _) = calls::parts(text);
+            once(db, call.as_deref(), |_| {
+                applied.set(applied.get() + 1);
+                Ok(("ok".to_owned(), None))
+            })
+            .map(|_| ())
+        };
+        let sent = r#"{"call":"hook-1","line":"{\"signal\":\"Stop\"}"}"#;
+        // The daemon applies the hook's line, and the hook's reply is lost.
+        apply(&mut db, sent).unwrap();
+
+        replay_spools(&mut db, &home, apply).unwrap();
+        replay_spools(&mut db, &home, apply).unwrap();
+        // The client sends it again within its 30 seconds, and a slow hook spools it only now.
+        apply(&mut db, sent).unwrap();
+        fs::write(home.join("signals.spool"), format!("{sent}\n")).unwrap();
+        replay_spools(&mut db, &home, apply).unwrap();
+
+        assert_eq!(applied.get(), 1);
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_persons_write_with_a_call_id_applies_between_two_steps_once() {
+        let dir = std::env::temp_dir().join(format!("priory-enveloped-{}", std::process::id()));
+        fs::create_dir_all(dir.join("workflows")).unwrap();
+        fs::write(dir.join("factory.toml"), "name = \"t\"\n").unwrap();
+        fs::write(dir.join("workflows/w.toml"), workflow(&["a"])).unwrap();
+        let factory = priory_factory::rules::validated(&dir).unwrap();
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        let mut db = state::memory();
+        db.execute_batch(
+            "INSERT INTO asks (id, kind, name, question, options)
+             VALUES (1, 'outside', 'o', 'q', '[\"yes\"]')",
+        )
+        .unwrap();
+        let (sender, socket) = std::sync::mpsc::channel();
+        let (applied, reply) = std::sync::mpsc::channel();
+        let send = |call: &str, line: &str| {
+            let text = serde_json::json!({ "call": call, "line": line }).to_string();
+            let applied = applied.clone();
+            sender.send(Line { text, applied }).unwrap();
+        };
+        let mut lines = Lines {
+            socket: &socket,
+            waiting: VecDeque::new(),
+        };
+        let answer = r#"{"ask":1,"text":"yes","revision":1,"by":"serve"}"#;
+        send("c1", r#"{"act":"cancel","task":7}"#);
+        send("a1", answer);
+        send("a1", answer);
+
+        lines.people(&mut db, &trace).unwrap();
+
+        assert!(lines.waiting.is_empty(), "a person's write waited");
+        let cancelled = reply.try_recv().unwrap();
+        assert!(
+            cancelled.contains("Err") && cancelled.contains('7'),
+            "{cancelled}"
+        );
+        assert_eq!(reply.try_recv().unwrap(), r#"{"Ok":"ask o answered"}"#);
+        assert_eq!(reply.try_recv().unwrap(), r#"{"Ok":"ask o answered"}"#);
+        let answers: i64 = db
+            .query_row("SELECT count(*) FROM replies", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(answers, 2);
         let _ = fs::remove_dir_all(&dir);
     }
 

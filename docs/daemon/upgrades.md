@@ -41,22 +41,23 @@ A verified release waits in `$PRIORY_HOME/upgrade/`, which only the daemon's use
 which a jail hides, until all of these hold:
 
 - it is outside `[upgrade.not_during]`,
-- priory is not paused,
-- no memory grant is held or waits,
+- priory is not paused, and
 - the daemon runs no command, recipe, sweep script, handler, summary or delivery, and no shared
-  session is being compacted, and
-- no live run is inside a tool call: its transcript holds a result for each call of its last message.
+  session is being compacted.
 
-A run whose transcript cannot be read counts as busy. A [cloud run](cloud.md) counts only
+A restart would end each of those `interrupted`, which loses its work. A live run, a tool call or
+a memory grant does not hold the upgrade back: the run's agent stays in tmux, and its tool calls,
+hooks and `priory memory` wait for the next daemon. A [cloud run](cloud.md) holds it back only
 until its session started. After a day, the desk says what it waits for.
 It never forces its way in.
 
 An edit of a key that only a restart applies, such as `[serve]`, puts the upgrade off until the
 daemon restarted with it: nothing shows yet that a daemon starts with it.
 
-The transcript can lag behind a call by a moment. A tool call the agent makes while the daemon is
-down waits up to 30 seconds, as in an upgrade by hand. A call in flight at the stop is answered first,
-after the phase of the tick in progress ([home.md](home.md#socket-spool-and-lock)).
+A tool call the agent makes while the daemon is down waits up to 30 seconds, as in an upgrade by
+hand. A call in flight at the stop is answered first, after the phase of the tick in progress
+([home.md](home.md#socket-spool-and-lock)). The tool guard does not wait: a guarded command the agent
+starts in the gap is denied, and the agent sees why.
 
 ## The rehearsal
 
@@ -64,8 +65,11 @@ Before anything stops, the old binary and then the new one run `priory check` on
 `priory upgrade probe` on copies of the state and the log. A release that fails where the old binary
 passes is refused. When the old one fails too, the fault is this machine's and the upgrade is put
 off.
-When the copies' version or tables changed, the release migrates. It then needs no live run at all,
-not only a quiet moment.
+When the copies' version or tables changed, the release migrates. A migration that only adds leaves
+the oldest schema that may still open the state in its floor (see
+[Additive migrations](#additive-migrations)). When the running binary is at least that old, the
+release installs like one that does not migrate. Otherwise it needs no live run at all, not only a
+quiet moment.
 
 ## The swap
 
@@ -106,11 +110,26 @@ passed, and the daemon goes on and the intake starts.
 Priory keeps the old binaries and backups of the last 3 upgrades, and removes older ones that it
 made itself.
 
+## Additive migrations
+
+Each migration after schema 123 declares its kind in `KINDS` in `state.rs`, and one without a
+declaration does not compile. An additive one creates tables, indexes and triggers on its own tables,
+and adds columns that are null or have a default. It refers to no old table, and its release writes
+no value into an old column that the release before it would misread. A test refuses a declared
+additive migration that does more, and one measures the write lock each holds on a 30,000 row inbox.
+
+The daemon keeps the oldest schema that may open the state in the file's `application_id`: the
+schema of its last migration that is not additive. Any binary at least that old opens the newer
+file and leaves it as it is. One of 1.3.8 or before knows no floor and refuses it.
+
+So an additive release starts the intake with the daemon, holds nothing back, and keeps the state on
+a rollback: the old binary opens it with what the new one wrote.
+
 ## Rollback
 
 When a step fails from step 6 on, the helper stops the services, puts the old binary back, and
 starts them. It first moves back the backup of each database whose own schema the release changes,
-and leaves the other as it is. A rollback only renames and unlinks, so a full disk does not stop it.
+unless the change is additive, and leaves the other as it is. A rollback only renames and unlinks, so a full disk does not stop it.
 Where the disk does not take the journal either, the helper removes the journal and starts the
 services without it.
 
