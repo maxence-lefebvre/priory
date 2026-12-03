@@ -2928,8 +2928,8 @@ pub(crate) fn set_ready(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
         return Ok(());
     }
     let raised = tx.execute(
-        "INSERT INTO woken (task, band, position)
-         SELECT tasks.id, tasks.band, tasks.position FROM tasks
+        "INSERT INTO woken (task, band)
+         SELECT tasks.id, tasks.band FROM tasks
          JOIN wake_bands ON wake_bands.workflow = tasks.workflow
          JOIN bands AS raised ON raised.name = wake_bands.band
          WHERE tasks.id = ?1 AND NOT EXISTS (SELECT 1 FROM woken WHERE task = ?1)

@@ -22,8 +22,9 @@ ordered there.
 
 Later slice 2, `wake_band`, is built: [runs.md](../daemon/runs.md#wake-band) describes it. Every
 wake that makes a sleeping task `ready` raises it, a consult's report and a gate's refusal included,
-not only the three this note names. A `priory move` ends the raise. A `wake_band` may name a
-`preempt` band. The other later slices are not built.
+not only the three this note names. A raised task that sleeps returns to its own band with no saved
+position, and takes its place there by queue order. A `priory move` ends the raise. A `wake_band`
+may name a `preempt` band. The other later slices are not built.
 
 ## What existed when this note was written
 

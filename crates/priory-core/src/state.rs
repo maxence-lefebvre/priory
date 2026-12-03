@@ -2630,25 +2630,24 @@ CREATE TABLE IF NOT EXISTS staged_tasks (task INTEGER PRIMARY KEY);
 PRAGMA user_version = 146;
 ";
 
-// A workflow's `wake_band`, recorded at each factory load, and the own band and place of a task a
-// wake raised to it. Tables of their own for the same reason as `cloud_heads`. The task returns to
-// its own band when it next sleeps or ends.
+// A workflow's `wake_band`, recorded at each factory load, and the own band of a task a wake
+// raised to it. Tables of their own for the same reason as `cloud_heads`. The task returns to its
+// own band when it next sleeps or ends, and takes its place there by queue order.
 const SCHEMA_147: &str = "
 CREATE TABLE IF NOT EXISTS wake_bands (
   workflow TEXT PRIMARY KEY,
   band     TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS woken (
-  task     INTEGER PRIMARY KEY,
-  band     TEXT,
-  position INTEGER
+  task INTEGER PRIMARY KEY,
+  band TEXT
 );
 CREATE TRIGGER IF NOT EXISTS woken_band_ends AFTER UPDATE OF state ON tasks
   WHEN NEW.state IN ('asleep', 'done', 'failed', 'dropped')
   AND EXISTS (SELECT 1 FROM woken WHERE task = NEW.id)
 BEGIN
-  UPDATE tasks SET band = (SELECT band FROM woken WHERE task = NEW.id),
-    position = (SELECT position FROM woken WHERE task = NEW.id) WHERE id = NEW.id;
+  UPDATE tasks SET band = (SELECT band FROM woken WHERE task = NEW.id), position = NULL
+    WHERE id = NEW.id;
   DELETE FROM woken WHERE task = NEW.id;
 END;
 PRAGMA user_version = 147;
@@ -5994,43 +5993,17 @@ fn moved(
     };
     // A task that started since the last pass still has its place in the queue.
     crate::milestones::place(tx).map_err(error)?;
-    let mut order: Vec<(i64, Option<i64>)> = tx
+    let mut order: Vec<i64> = tx
         .prepare(&format!(
-            "SELECT id, position FROM tasks WHERE coalesce(band, '') = ?1 AND id != ?2
+            "SELECT id FROM tasks WHERE coalesce(band, '') = ?1 AND id != ?2
              AND state NOT IN ('done', 'failed', 'dropped') ORDER BY {START_ORDER}"
         ))
         .and_then(|mut statement| {
             statement
-                .query_map(params![target, task], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .query_map(params![target, task], |row| row.get(0))?
                 .collect()
         })
         .map_err(error)?;
-    // A task a wake raised out of this band returns to its saved place when it next sleeps: keep
-    // that place in the order, so the renumbering moves it with the rest.
-    let woken: Vec<(i64, i64)> = tx
-        .prepare(
-            "SELECT woken.task, woken.position FROM woken JOIN tasks ON tasks.id = woken.task
-             WHERE coalesce(woken.band, '') = ?1 AND woken.position IS NOT NULL AND woken.task != ?2
-             AND tasks.state NOT IN ('done', 'failed', 'dropped')
-             ORDER BY woken.position, woken.task",
-        )
-        .and_then(|mut statement| {
-            statement
-                .query_map(params![target, task], |row| Ok((row.get(0)?, row.get(1)?)))?
-                .collect()
-        })
-        .map_err(error)?;
-    // Compare positions, not indexes: ended and moved tasks leave gaps in the numbers.
-    let mut from = 0;
-    for (id, saved) in &woken {
-        let at = order[from..]
-            .iter()
-            .position(|(_, position)| position.is_none_or(|position| position >= *saved))
-            .map_or(order.len(), |at| from + at);
-        order.insert(at, (*id, Some(*saved)));
-        from = at + 1;
-    }
-    let mut order: Vec<i64> = order.into_iter().map(|(id, _)| id).collect();
     let at = match place {
         Place::Top => 0,
         Place::Before(other) | Place::After(other) => {
@@ -6048,13 +6021,11 @@ fn moved(
     )
     .map_err(error)?;
     for (position, id) in order.iter().enumerate() {
-        let table = if woken.iter().any(|(raised, _)| raised == id) {
-            "UPDATE woken SET position = ?2 WHERE task = ?1"
-        } else {
-            "UPDATE tasks SET position = ?2 WHERE id = ?1"
-        };
-        tx.execute(table, params![id, position as i64 + 1])
-            .map_err(error)?;
+        tx.execute(
+            "UPDATE tasks SET position = ?2 WHERE id = ?1",
+            params![id, position as i64 + 1],
+        )
+        .map_err(error)?;
     }
     Ok(())
 }
