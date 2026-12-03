@@ -1,0 +1,349 @@
+use super::*;
+
+#[test]
+fn a_sweep_removes_the_worktree_and_branch_of_a_done_task_whose_branch_merged() {
+    let mut setup = Setup::ended("sweep-merged", 1);
+    setup.work_on(1);
+    setup.push(1);
+    setup.merge(1);
+
+    setup.start();
+
+    setup.removed(1);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !setup.branches().is_empty() {
+        assert!(Instant::now() < deadline, "branch stays");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Tasks 1 and 2 are done. The test spoils task 2 with `spoil`, which must leave it a worktree.
+fn kept_by(name: &str, spoil: impl FnOnce(&Setup)) -> (Setup, Option<String>) {
+    let mut setup = Setup::ended(name, 2);
+    spoil(&setup);
+    setup.swept();
+    let reason = setup.stays(2);
+    assert!(setup.worktree(2).is_dir());
+    assert!(setup.branches().contains("priory/2"));
+    (setup, reason)
+}
+
+#[test]
+fn a_sweep_removes_the_worktree_of_a_done_task_pushed_to_a_persons_branch_and_keeps_its_branch() {
+    let mut setup = Setup::ended("sweep-pushed", 2);
+    setup.work_on(2);
+    setup.push_to(2, "ana/fix");
+
+    setup.swept();
+
+    setup.removed(2);
+    assert!(setup.branches().contains("priory/2"));
+    assert_eq!(setup.stays(2), None);
+}
+
+#[test]
+fn a_sweep_removes_the_worktree_of_a_done_task_whose_commit_a_rebase_rewrote_on_the_remote() {
+    let mut setup = Setup::ended("sweep-rebased", 2);
+    let commit = setup.commit(2, "widget.txt");
+    let tree = format!("{commit}^{{tree}}");
+    let parent = format!("{commit}^");
+    let rebased = setup.git(
+        &setup.clone(),
+        &[
+            "-c",
+            "user.name=ana",
+            "-c",
+            "user.email=ana@a",
+            "commit-tree",
+            &tree,
+            "-p",
+            &parent,
+            "-m",
+            "widget, rebased",
+        ],
+    );
+    let rebased = rebased.trim();
+    assert_ne!(rebased, commit);
+    setup.git(
+        &setup.clone(),
+        &[
+            "push",
+            "-q",
+            "origin",
+            &format!("{rebased}:refs/heads/ana/fix"),
+        ],
+    );
+
+    setup.swept();
+
+    setup.removed(2);
+    assert!(setup.branches().contains("priory/2"));
+}
+
+#[test]
+fn a_sweep_keeps_a_dropped_task_pushed_to_a_persons_branch_as_not_merged_with_its_size() {
+    let mut setup = Setup::ended_as("sweep-dropped", &["passed", "failed"]);
+    setup.work_on(2);
+    setup.push_to(2, "ana/fix");
+
+    setup.swept();
+
+    assert!(setup.worktree(2).is_dir());
+    let kept = setup.measured(2);
+    let size = kept
+        .strip_prefix("not merged, ")
+        .and_then(|size| size.strip_suffix(" KiB"))
+        .and_then(|size| size.parse::<f64>().ok());
+    assert!(size.is_some_and(|size| size > 0.0), "{kept}");
+}
+
+#[test]
+fn the_desk_reads_why_the_last_sweep_kept_a_done_tasks_worktree_and_its_size_without_git() {
+    let setup = Setup::ended("sweep-recorded", 1);
+    assert_eq!(setup.kept(1), None, "no sweep recorded a reason yet");
+    let path = setup.worktree(1).display().to_string();
+    fs::create_dir_all(setup.dir.join("home/sweep")).unwrap();
+    fs::write(
+        setup.dir.join("home/sweep/sizes.json"),
+        json!({ path: { "reason": "not merged", "bytes": 2048 } }).to_string(),
+    )
+    .unwrap();
+
+    assert_eq!(setup.kept(1).as_deref(), Some("not merged, 2.0 KiB"));
+}
+
+#[test]
+fn a_sweep_keeps_an_unpushed_commit_and_the_desk_says_so() {
+    let (_setup, reason) = kept_by("sweep-unpushed", |setup| setup.work_on(2));
+    assert_eq!(reason.as_deref(), Some("unpushed commits"));
+}
+
+#[test]
+fn a_sweep_keeps_an_uncommitted_change_and_the_desk_says_so() {
+    let (_setup, reason) = kept_by("sweep-dirty", |setup| {
+        fs::write(setup.worktree(2).join("README.md"), "changed\n").unwrap();
+    });
+    assert_eq!(reason.as_deref(), Some("uncommitted changes"));
+}
+
+#[test]
+fn a_sweep_keeps_an_untracked_file_and_the_desk_says_so() {
+    let (_setup, reason) = kept_by("sweep-untracked", |setup| {
+        fs::write(setup.worktree(2).join("notes.txt"), "x\n").unwrap();
+    });
+    assert_eq!(reason.as_deref(), Some("untracked files"));
+}
+
+#[test]
+fn a_git_setting_that_hides_untracked_files_does_not_hide_them_from_the_sweep() {
+    let (_setup, reason) = kept_by("sweep-hidden", |setup| {
+        setup.git(
+            &setup.clone(),
+            &["config", "status.showUntrackedFiles", "no"],
+        );
+        fs::write(setup.worktree(2).join("notes.txt"), "x\n").unwrap();
+    });
+    assert_eq!(reason.as_deref(), Some("untracked files"));
+}
+
+#[test]
+fn a_sweep_keeps_a_worktree_the_task_does_not_record() {
+    let mut setup = Setup::ended("sweep-unrecorded", 1);
+    let other = setup.dir.join("home/worktrees/other/repo/1");
+    fs::create_dir_all(other.parent().unwrap()).unwrap();
+    setup.git(
+        &setup.clone(),
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "other",
+            other.to_str().unwrap(),
+        ],
+    );
+
+    setup.start();
+    setup.removed(1);
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let desk = loop {
+        let desk = setup.rows("desk");
+        if desk[0][5].ends_with('B') || Instant::now() > deadline {
+            break desk;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(desk[0][2], other.display().to_string());
+    assert!(
+        desk[0][5].starts_with("not recorded as the worktree of task 1, "),
+        "{}",
+        desk[0][5]
+    );
+}
+
+#[test]
+fn a_clone_whose_remote_is_gone_is_reported_once_and_fetched_again_only_after_an_hour() {
+    let mut setup = Setup::ended("sweep-gone-remote", 1);
+    fs::write(
+        setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[sweep]\nevery = \"1s\"\n",
+    )
+    .unwrap();
+    // A leftover repository whose remote is gone: each fetch goes through `ssh`, which counts it.
+    let ssh = setup.dir.join("fake/gone-ssh");
+    fs::write(
+        &ssh,
+        "#!/bin/sh\necho fetch >> \"$FAKE_DIR/gone-fetches\"\necho \"fatal: repository 'gone/repo' not found\" >&2\nexit 128\n",
+    )
+    .unwrap();
+    fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
+    let clone = setup.dir.join("home/repos/gone/repo");
+    let worktrees = setup.dir.join("home/worktrees/gone/repo");
+    fs::create_dir_all(&clone).unwrap();
+    fs::create_dir_all(worktrees.join("9")).unwrap();
+    setup.git(&clone, &["init", "-q"]);
+    setup.git(
+        &clone,
+        &["remote", "add", "origin", "ssh://gone.invalid/repo.git"],
+    );
+    setup.git(
+        &clone,
+        &["config", "core.sshCommand", ssh.to_str().unwrap()],
+    );
+    // Task 1's pushed work keeps its worktree until it merges.
+    setup.work_on(1);
+    setup.push(1);
+
+    setup.start();
+
+    let banner = setup
+        .until_banner(|banner| banner.is_some_and(|banner| banner.contains("gone/repo")))
+        .unwrap();
+    assert!(
+        banner.starts_with("fetching gone/repo fails since "),
+        "{banner}"
+    );
+    assert!(
+        banner.ends_with(&format!(
+            ": fatal: repository 'gone/repo' not found; the sweep tries it again every hour. \
+             If its remote is gone, remove {} and {}",
+            worktrees.display(),
+            clone.display()
+        )),
+        "{banner}"
+    );
+    // git can call `ssh` more than once for one fetch.
+    let fetches = || fs::read_to_string(setup.dir.join("fake/gone-fetches")).unwrap();
+    let first = fetches();
+    // Sweeps go on: task 1's merged worktree goes at a later one.
+    setup.merge(1);
+    setup.removed(1);
+    assert_eq!(fetches(), first, "fetched again within the hour");
+    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap();
+    assert_eq!(
+        log.lines()
+            .filter(|line| line.contains("gone/repo"))
+            .count(),
+        1,
+        "{log}"
+    );
+}
+
+#[test]
+fn a_sweep_keeps_a_worktree_a_process_runs_in() {
+    let mut process = None;
+    let (_setup, reason) = kept_by("sweep-process", |setup| {
+        process = Some(
+            harness::command("sleep")
+                .arg("60")
+                .current_dir(setup.worktree(2))
+                .spawn()
+                .unwrap(),
+        );
+    });
+    let mut process = process.unwrap();
+    process.kill().unwrap();
+    process.wait().unwrap();
+    assert_eq!(reason.as_deref(), Some("a process runs in it"));
+}
+
+#[test]
+fn a_sweep_keeps_a_worktree_a_process_runs_in_that_claims_to_be_priorys_git() {
+    let sleep = |setup: &Setup, marker: String| {
+        harness::command("sleep")
+            .arg("60")
+            .env("PRIORY_GIT", marker)
+            .current_dir(setup.worktree(2))
+            .spawn()
+            .unwrap()
+    };
+    let mut first = None;
+    // The marker Priory's git commands carried before it named their Priory process.
+    let (setup, reason) = kept_by("sweep-forged", |setup| {
+        first = Some(sleep(setup, "1".to_owned()));
+    });
+    assert_eq!(reason.as_deref(), Some("a process runs in it"));
+    // The daemon's pid, while the process is no child of the daemon.
+    let daemon = setup.daemon.as_ref().unwrap().id();
+    let mut second = sleep(&setup, daemon.to_string());
+    let mut first = first.unwrap();
+    first.kill().unwrap();
+    first.wait().unwrap();
+    assert_eq!(setup.stays(2).as_deref(), Some("a process runs in it"));
+    second.kill().unwrap();
+    second.wait().unwrap();
+}
+
+#[test]
+fn a_sweep_leaves_the_worktree_of_a_running_or_asleep_task() {
+    let mut setup = Setup::new("sweep-active");
+    let silent = serde_json::Value::Null;
+    setup.calls(&[result("passed"), silent.clone(), silent, ask()]);
+    setup.start();
+    for (issue, state) in [(1, "done"), (2, "running"), (3, "asleep")] {
+        setup.publish(&requested(issue));
+        setup.until("tasks", |rows| {
+            rows.len() == issue as usize && rows[issue as usize - 1][4] == state
+        });
+        if issue == 2 {
+            // Task 2's silent turn and its nudge turn use up two calls before task 3 starts.
+            setup.calls_left(1);
+        }
+    }
+    setup.crash();
+
+    setup.swept();
+
+    assert_eq!(
+        setup.stays(2).as_deref(),
+        Some("kept while task 2 is running")
+    );
+    assert_eq!(
+        setup.stays(3).as_deref(),
+        Some("kept while task 3 is asleep")
+    );
+    assert!(setup.branches().contains("priory/2") && setup.branches().contains("priory/3"));
+}
+
+#[test]
+fn a_sweep_removes_the_worktree_of_a_squash_merged_pull_request_and_git_keeps_the_branch() {
+    let mut setup = Setup::ended("sweep-squashed", 1);
+    setup.work_on(1);
+    setup.push(1);
+    let head = setup.git(&setup.worktree(1), &["rev-parse", "HEAD"]);
+    setup.publish(&on_pull(
+        "github.pull_request.closed",
+        json!({ "merged": true, "head_sha": head.trim() }),
+    ));
+    setup.start();
+    setup.until("inbox", |rows| {
+        with(rows, 1, "github.pull_request.closed") == 1
+    });
+    setup.crash();
+
+    setup.start();
+
+    setup.removed(1);
+    assert!(setup.branches().contains("priory/1"));
+}

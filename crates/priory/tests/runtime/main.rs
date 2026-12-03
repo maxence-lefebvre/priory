@@ -1,0 +1,130 @@
+#[allow(dead_code)]
+#[path = "../harness/mod.rs"]
+mod harness;
+
+#[macro_use]
+mod fixtures;
+
+mod aging;
+mod auto_answer;
+mod ci_timeout;
+#[path = "../conform/mod.rs"]
+mod conform;
+mod consult;
+mod debate;
+mod evidence;
+mod hold_running;
+mod journal;
+mod live_upgrade;
+mod metrics;
+mod outside_answer;
+#[cfg(feature = "postgres")]
+mod partition;
+mod preempt;
+#[cfg(feature = "postgres")]
+#[path = "../proxy/mod.rs"]
+mod proxy;
+mod review_limit;
+mod sandbox;
+#[path = "../tmux_dir/mod.rs"]
+mod tmux_dir;
+
+mod acquire;
+mod actions;
+mod admission;
+mod adopt;
+mod agent_asks;
+mod answers;
+mod approvals;
+mod attach;
+mod batch_entries;
+mod batches;
+mod bench;
+mod benchmark_starter;
+mod budgets;
+mod checks;
+mod claimed_pull_requests;
+mod claims;
+mod cloud_backlog;
+mod cloud_feedback;
+mod cloud_start;
+mod codex;
+mod command_asks;
+mod compact;
+mod crashes;
+mod daemon;
+mod deliveries;
+mod detached;
+mod direnv;
+mod done_gate;
+mod dream;
+mod feedback;
+mod filters;
+mod findings;
+mod firings;
+mod gate_scorers;
+mod gates;
+mod gateway;
+mod guard;
+mod holds;
+mod hub;
+mod inbox;
+mod intake_polls;
+mod judges;
+mod keys;
+mod kit;
+mod lessons;
+mod mcp_servers;
+mod mcp_tools;
+mod memories;
+mod memory_index;
+mod messages;
+mod news;
+mod outside_asks;
+mod outside_tools;
+mod overlap;
+mod picks;
+mod private_terms;
+mod prompts;
+mod queue;
+mod remote_tasks;
+mod reports;
+mod resume;
+mod retire;
+mod review_requests;
+mod revive;
+mod risk;
+mod routing;
+mod row_comments;
+mod runners;
+mod scorers;
+mod screens;
+mod setup;
+mod shared_sessions;
+mod skills;
+mod slack;
+mod slice;
+mod stacks;
+mod stall_handler;
+mod stalls;
+mod starts;
+mod steps;
+mod subscriptions;
+mod sweep;
+mod telemetry;
+mod triage;
+mod trust;
+mod waits;
+
+use fixtures::*;
+use herdr_bus::{Bus, Message, Output};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output as Exit};
+use std::time::{Duration, Instant};
+use tmux_dir::TmuxDir;
