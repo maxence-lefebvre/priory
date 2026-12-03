@@ -933,6 +933,12 @@ open Priory window when there is one.
   and step, lane, band and age (tasks), or state, run id, key, step, agent and model, outcome,
   duration, tokens and started (runs). A task's reason sits under its title. Numbers are right
   aligned in `tabular-nums`.
+- **One line**: on the Tasks table a row takes one line, its title cut with an ellipsis. A reason,
+  a Sent line, a runner line and an open remote row's actions keep their own lines. A narrow last
+  column holds the `chevron-right` of a task here, or the toggle of another runner's task, so Age
+  holds the time alone and shows a full date at 1440 px.
+- **No title**: a task with no TL;DR and no request text reads "No title yet" in `--text-3`, never
+  its key a second time.
 - A task that is a batch's entry or planning task carries a `.tag` with the `layers` icon, "batch
   4", that opens the batch's page, `/batches/4`. The row's key is a link too, so a keyboard reaches
   the task; a tap anywhere else on the row opens it.
@@ -946,15 +952,18 @@ open Priory window when there is one.
   trace and the Costs panel use the same format.
 - Another runner's task row shows its hold's tile and word in place of the state, and its workflow
   without a step. Its line 3, or the line under its title on wide screens, reads "On runner a, last
-  seen 12 min ago" in `--text-3`, or "On runner a, never seen alive". Its key is plain text: its
-  page stays on its runner. See [Another runner's task](#another-runners-task) for its actions.
+  seen 12 min ago" in `--text-3`, or "On runner a, never seen alive". The Tasks panel says it once
+  instead when it can: see [Tasks panel](#tasks-panel). Its line 3 then holds its lane and band.
+  Its key is plain text: its page stays on its runner. See [Another runner's task](#another-runners-task) for its actions.
 
 ### Another runner's task
 
 A remote task row has no page here, so a tap anywhere on it opens it in place, under its lines, and
 a second tap closes it. A `chevron-down` button, `chevron-up` while open, ends the row for the
-keyboard, with `aria-expanded`. On wide screens the open part is a row of its own under the task's,
-in the title column.
+keyboard, with `aria-expanded`, in the table's last column on wide screens. There the open part is
+a row of its own under the task's, from the title column to the last.
+
+Its title is its request's TL;DR, else its source's title or first line of text, as a task here.
 
 - **Actions** follow the hold, since the state stays on its runner: Resume, Cancel and Release for a
   `kept` task, Cancel only for a `waiting` one, which has no run to resume, release or say to. They
@@ -986,6 +995,20 @@ drawer: each opens the task's page. In a factory of several runners, Active also
 another runner holds, after this runner's, and the State facet counts them under `elsewhere`. A
 Runner facet then offers each runner with its count, as the Asks list's does: this runner reads
 "workstation (here)".
+
+- **Search**: a box in the saved views' row, above it on a phone, with the `search` icon and
+  "Search key, title, lane or step". It keeps the tasks whose key, title, lane, workflow or step
+  holds the query's letters in order, in any case, its spaces aside: `fndci` finds `FND/ci`. Each
+  found letter is bold and underlined, never colored, since color says a state. The query lives in
+  the address as `?q=`, with the facets, and view chips and facet links keep it. Counts follow it
+  and count the loaded tasks only, as a set facet does; Ended still loads its older tasks and
+  matches them. `/` focuses the box, unless the person types in a field such as the Say box, and
+  `Esc` in the box clears it; a `kbd` hint shows which, hidden on touch screens. No match reads
+  "No task matches “q”." in place of the view's empty text.
+- **Runner line**: when every shown row of another runner has one runner, seen alive in the last
+  10 minutes, one line over the rows in `--text-3` reads "54 run on xps13, last seen just now.",
+  counting those rows only, and the rows drop their own. Otherwise each row keeps its line. A list
+  of this runner's tasks only, or an empty one, shows no line.
 
 ### Runs panel
 

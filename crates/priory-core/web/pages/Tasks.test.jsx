@@ -41,15 +41,17 @@ const K = (name, all) => JSON.stringify(keyOf(name, { all: { asks: false, tasks:
 
 test("Tasks draws its views, facets and table rows as before React", (t) => {
   const html = draw(t, TasksList, { data: { [K("tasks")]: TASKS } });
-  assert.match(html, /^<div class="list" role="region" aria-label="Tasks"><div class="lhead"><h1>Tasks<\/h1><\/div><nav class="views" aria-label="Saved views"><a href="\/tasks\?view=active" aria-current="true">Active<span class="num">3<\/span><\/a><a href="\/tasks\?view=blocked" aria-current="false">Blocked<span class="num">1<\/span><\/a><a href="\/tasks\?view=ended" aria-current="false">Ended<span class="num">4<\/span><\/a><\/nav><div class="facets" aria-label="Facets"><details class="facet"><summary aria-label="Filter by state">State<svg/);
-  assert.match(html, /<div class="scroll"><table class="tbl tasks"><thead><tr><th>State<\/th><th>Task<\/th><th>Title<\/th><th>Workflow and step<\/th><th>Lane<\/th><th>Band<\/th><th class="r">Age<\/th><\/tr><\/thead><tbody><tr data-href="\/tasks\/1"><td><span class="sti t-/);
-  assert.match(html, /<td class="mono"><a href="\/tasks\/1" title="task 1">ENG-1<\/a><\/td><td class="q full"><span>Ship &lt;it&gt;<\/span><\/td><td>build <span class="t3">implement<\/span><\/td><td>web<\/td><td>now<\/td><td class="r"><time/);
-  assert.match(html, /<span>needs a key <a class="tag" href="\/batches\/4"><svg[^>]*>.*?<\/svg>batch 4<\/a><\/span><span class="why t-[a-z]+">needs a key<\/span>|<span> <a class="tag" href="\/batches\/4">/);
+  assert.match(html, /^<div class="list" role="region" aria-label="Tasks"><div class="lhead"><h1>Tasks<\/h1><\/div><nav class="views" aria-label="Saved views"><a href="\/tasks\?view=active" aria-current="true">Active<span class="num">3<\/span><\/a><a href="\/tasks\?view=blocked" aria-current="false">Blocked<span class="num">1<\/span><\/a><a href="\/tasks\?view=ended" aria-current="false">Ended<span class="num">4<\/span><\/a><label class="find"><svg[^>]*>.*?<\/svg><span class="sr">Search tasks<\/span><input type="search" data-search=""[^>]* placeholder="Search key, title, lane or step"[^>]*\/><kbd aria-hidden="true">\/<\/kbd><\/label><\/nav><div class="facets" aria-label="Facets"><details class="facet"><summary aria-label="Filter by state">State<svg/);
+  assert.match(html, /<div class="scroll"><table class="tbl tasks"><thead><tr><th>State<\/th><th>Task<\/th><th>Title<\/th><th>Workflow and step<\/th><th>Lane<\/th><th>Band<\/th><th class="r">Age<\/th><th class="go"><span class="sr">Open<\/span><\/th><\/tr><\/thead><tbody><tr data-href="\/tasks\/1"><td><span class="sti t-/);
+  assert.match(html, /<td class="mono"><a href="\/tasks\/1" title="task 1">ENG-1<\/a><\/td><td class="q full"><span>Ship &lt;it&gt;<\/span><\/td><td>build <span class="t3">implement<\/span><\/td><td>web<\/td><td>now<\/td><td class="r"><time[^>]*>[^<]*<\/time><\/td><td class="go"><svg/);
+  // A task with no title says so, never its key twice.
+  assert.match(html, /<td class="q full"><span class="t3">No title yet <a class="tag" href="\/batches\/4"><svg[^>]*>.*?<\/svg>batch 4<\/a><\/span><span class="why t-[a-z]+">needs a key<\/span><\/td>/);
   // A runner facet shows in a factory of several runners, and names no runner here.
   assert.match(html, /<summary aria-label="Filter by runner">Runner/);
   assert.match(html, /<tr class="remote" data-action="remote-open" data-task="laptop:linear%3AENG-262"><td><span class="sti"><span class="tile [a-z]+ sm" role="img" aria-label="elsewhere">/);
   assert.match(html, /<span class="why"><span class="t-action">Sent to laptop: cancel<\/span><\/span><span class="why t3">On runner laptop, last seen [^<]+<\/span>/);
-  assert.match(html, /<time [^>]*>[^<]*<\/time> <button type="button" id="remote-laptop:linear%3AENG-262" class="chev" data-action="remote-open" data-task="laptop:linear%3AENG-262" aria-expanded="false" aria-label="Open the actions of ENG-262">/);
+  // Age holds the time alone: the toggle ends the row in a column of its own.
+  assert.match(html, /<td class="r"><time [^>]*>[^<]*<\/time><\/td><td class="go"><button type="button" id="remote-laptop:linear%3AENG-262" class="chev" data-action="remote-open" data-task="laptop:linear%3AENG-262" aria-expanded="false" aria-label="Open the actions of ENG-262">/);
   assert.ok(!html.includes("remote-acts"));
 });
 
@@ -75,7 +77,7 @@ test("an open remote row shows its actions, its Say and where they go", (t) => {
   remoteOpen.set("laptop:linear%3AENG-262");
   const html = draw(t, TasksList, { data: { [K("tasks")]: TASKS } });
   assert.match(html, /aria-expanded="true" aria-label="Close the actions of ENG-262">/);
-  assert.match(html, /<tr class="remote-acts"><td><\/td><td><\/td><td colSpan="5"><span class="task-acts"><button type="button" id="act-laptop:linear%3AENG-262-resume" class="btn secondary act " aria-disabled="false">Resume<\/button>.*Cancel.*Release<\/button><\/span>/);
+  assert.match(html, /<tr class="remote-acts"><td><\/td><td><\/td><td colSpan="6"><span class="task-acts"><button type="button" id="act-laptop:linear%3AENG-262-resume" class="btn secondary act " aria-disabled="false">Resume<\/button>.*Cancel.*Release<\/button><\/span>/);
   assert.match(html, /<form class="writeform"><label class="sr" for="say">Say to the agent<\/label><textarea id="say" name="text" rows="2" placeholder="Say to the agent"><\/textarea><button type="submit" class="btn primary">Say<\/button><\/form><p class="note acts-note"><svg[^>]*>.*?<\/svg><span>This task runs on laptop. An action goes there through the log, and laptop applies it when it reads it.<\/span><\/p>/);
 });
 
@@ -86,4 +88,70 @@ test("Tasks says it loads, then why it could not, and keeps its rows through a f
   session.set({ ...session.get(), failed: "the connection dropped" });
   assert.match(draw(t, TasksPage, { size: "compact" }), /Could not load this page: the connection dropped./);
   assert.match(draw(t, TasksList, { data: { [K("tasks")]: TASKS } }), /ENG-262/);
+});
+
+const chipsOf = (html) => [...html.matchAll(/aria-current="(?:true|false)">(Active|Blocked|Ended)<span class="num">(\d+)<\/span>/g)].map(([, view, count]) => `${view} ${count}`);
+const rowsOf = (html) => [...html.matchAll(/<tr (?:class="remote" )?data-(?:href|action)="([^"]+)"(?: data-task="([^"]+)")?/g)].map(([, href, task]) => task ?? href);
+
+test("a search filters each view in its order, counts the loaded tasks only and marks what it found", (t) => {
+  const all = draw(t, TasksList, { href: "/tasks?q=eng", data: { [K("tasks")]: TASKS } });
+  assert.deepEqual(chipsOf(all), ["Active 3", "Blocked 1", "Ended 1"], "the 3 older tasks count only without a search");
+  assert.deepEqual(rowsOf(all), ["/tasks/1", "/tasks/2", "laptop:linear%3AENG-262"]);
+  const blocked = draw(t, TasksList, { href: "/tasks?view=blocked&q=eng", data: { [K("tasks")]: TASKS } });
+  assert.deepEqual(rowsOf(blocked), ["/tasks/2"]);
+  const ended = draw(t, TasksList, { href: "/tasks?view=ended&q=eng", data: { [K("tasks")]: TASKS } });
+  assert.deepEqual(rowsOf(ended), ["/tasks/3"]);
+  assert.match(ended, /<tr class="grp" data-older="tasks"><td colSpan="8">Loading older tasks…<\/td><\/tr>/, "Ended still loads its older tasks to match them");
+
+  const title = draw(t, TasksList, { href: "/tasks?q=wrk", data: { [K("tasks")]: TASKS } });
+  assert.deepEqual(chipsOf(title), ["Active 1", "Blocked 0", "Ended 0"]);
+  assert.match(title, /<td class="q full"><span>Remote <b class="hit">w<\/b>o<b class="hit">rk<\/b><\/span>/);
+  const lane = draw(t, TasksPage, { href: "/tasks?q=wb", size: "compact", data: { [K("tasks")]: TASKS } });
+  assert.match(lane, /<span class="l3"><span><b class="hit">w<\/b>e<b class="hit">b<\/b><\/span><span>now<\/span><\/span>/);
+  assert.match(draw(t, TasksList, { href: "/tasks?q=ENG1", data: { [K("tasks")]: TASKS } }), /<a href="\/tasks\/1" title="task 1"><b class="hit">ENG<\/b>-<b class="hit">1<\/b><\/a>/);
+});
+
+test("a search that finds nothing says so in place of the view's empty text", (t) => {
+  const html = draw(t, TasksList, { href: "/tasks?view=blocked&q=zzz", data: { [K("tasks")]: TASKS } });
+  assert.match(html, /<p class="empty">No task matches “zzz”.<\/p>/);
+  assert.ok(!html.includes("No blocked tasks"));
+});
+
+test("the search rides in the address with the facets, and every view and facet link keeps both", (t) => {
+  const html = draw(t, TasksList, { href: "/tasks?view=active&state=running&q=ship", data: { [K("tasks")]: TASKS } });
+  assert.match(html, /<input type="search" data-search=""[^>]* value="ship"\/><kbd aria-hidden="true">Esc<\/kbd>/);
+  assert.deepEqual(chipsOf(html), ["Active 1", "Blocked 0", "Ended 0"]);
+  assert.match(html, /<a href="\/tasks\?view=blocked&amp;state=running&amp;q=ship" aria-current="false">Blocked/);
+  assert.match(html, /<a class="facet" aria-current="true" href="\/tasks\?view=active&amp;q=ship" aria-label="State: running. Clear">/);
+  assert.match(html, /<a href="\/tasks\?view=active&amp;state=running&amp;lane=web&amp;q=ship">web<span class="num">/);
+  assert.match(html, /<span><b class="hit">Ship<\/b> &lt;it&gt;<\/span>/);
+  // A link the panel drew opens the same rows again.
+  const blocked = html.match(/href="(\/tasks\?view=blocked[^"]*)"/)[1].replaceAll("&amp;", "&");
+  assert.deepEqual(rowsOf(draw(t, TasksList, { href: blocked, data: { [K("tasks")]: TASKS } })), []);
+  const back = html.match(/href="(\/tasks\?view=active&amp;state=running&amp;lane=web[^"]*)"/)[1].replaceAll("&amp;", "&");
+  assert.deepEqual(rowsOf(draw(t, TasksList, { href: back, data: { [K("tasks")]: TASKS } })), ["/tasks/1"]);
+});
+
+const remote = (key, runner, more = {}) => ({ key, runner, hold: "kept", workflow: "build", lane: "web", since: SINCE, last_seen: new Date().toISOString(), generation: 1, title: null, submissions: [], ...more });
+
+test("another runner's task with no title says so, never its key twice", (t) => {
+  const html = draw(t, TasksList, { data: { [K("tasks")]: { ...TASKS, tasks: [remote("cli:FND-2110", "xps13")] } } });
+  assert.match(html, /<td class="mono">FND-2110<\/td><td class="q full"><span class="t3">No title yet<\/span>/);
+  assert.ok(!html.includes(">FND-2110</span>"), html);
+});
+
+test("the rows' one runner, seen just now, is said once above them, on a phone too", (t) => {
+  const tasks = [task(1, "running"), remote("cli:A-1", "xps13", { title: "One" }), remote("cli:A-2", "xps13", { title: "Two" })];
+  const wide = draw(t, TasksList, { data: { [K("tasks")]: { revision: 1, older: 0, tasks } } });
+  assert.match(wide, /<div class="scroll"><p class="note runners">2 run on xps13, last seen just now.<\/p><table class="tbl tasks">/);
+  assert.ok(!wide.includes("On runner"));
+  const phone = draw(t, TasksPage, { size: "compact", data: { [K("tasks")]: { revision: 1, older: 0, tasks } } });
+  assert.match(phone, /<\/div><p class="note runners">2 run on xps13, last seen just now.<\/p><div class="row" data-href="\/tasks\/1">/);
+  assert.match(phone, /<span class="l2 r">One<\/span><span class="l3"><span>web<\/span><span><\/span><\/span>/);
+
+  const two = draw(t, TasksList, { data: { [K("tasks")]: { revision: 1, older: 0, tasks: [...tasks, remote("cli:B-1", "laptop")] } } });
+  assert.ok(!two.includes("note runners"));
+  assert.equal(two.match(/On runner/g).length, 3);
+  const local = draw(t, TasksList, { data: { [K("tasks")]: { revision: 1, older: 0, tasks: [task(1, "running")] } } });
+  assert.ok(!local.includes("note runners"));
 });

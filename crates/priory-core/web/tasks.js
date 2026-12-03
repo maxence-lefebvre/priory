@@ -26,6 +26,54 @@ export function elsewhere(task, ago) {
   return `On runner ${task.runner}, ${task.last_seen ? `last seen ${ago(task.last_seen)}` : "never seen alive"}`;
 }
 
+// The places of `wanted`'s letters in `haystack`, each the first after the one before, from `start`.
+function inOrder(wanted, haystack, start) {
+  const found = [];
+  for (const letter of wanted) {
+    const at = haystack.indexOf(letter, found.length ? found.at(-1) + 1 : start);
+    if (at < 0) return null;
+    found.push(at);
+  }
+  return found;
+}
+
+/**
+ * Where `query`'s letters sit in `text`, in order and in any case, its spaces aside: the first of
+ * the tightest runs of them. Null when they are not all there.
+ * @param {string} query @param {string | null | undefined} text @returns {number[] | null}
+ */
+export function hits(query, text) {
+  const wanted = query.replace(/\s+/g, "").toLowerCase();
+  const haystack = String(text ?? "").toLowerCase();
+  if (!wanted) return [];
+  let best = null;
+  for (let start = haystack.indexOf(wanted[0]); start >= 0; start = haystack.indexOf(wanted[0], start + 1)) {
+    const found = inOrder(wanted, haystack, start);
+    if (!found) break;
+    if (!best || found.at(-1) - found[0] < best.at(-1) - best[0]) best = found;
+  }
+  return best;
+}
+
+/** What a search reads of a task: what its row shows. @param {any} task */
+const searchedText = (task) => [taskLabel(task.key), task.title || task.tldr, task.lane, task.workflow, task.step];
+
+/** The tasks with `query` in their key, title, lane, workflow or step, in their order. @param {any[]} tasks @param {string} query */
+export const searched = (tasks, query) => (query ? tasks.filter((task) => searchedText(task).some((text) => hits(query, text))) : tasks);
+
+/**
+ * The line said once over the rows when every one of `shown` that another runner holds has the same
+ * runner, seen alive in the last 10 minutes: "54 run on xps13, last seen just now.". Else null, and
+ * each such row says its own. @param {any[]} shown @param {(iso: string) => string} ago
+ */
+export function runnerLine(shown, ago, now = Date.now()) {
+  const remote = shown.filter((task) => elsewhere(task, ago));
+  const [first] = remote;
+  if (!first?.last_seen || remote.some((task) => task.runner !== first.runner)) return null;
+  if (now - Date.parse(first.last_seen) > 10 * 60000) return null;
+  return `${remote.length} ${remote.length === 1 ? "runs" : "run"} on ${first.runner}, last seen ${ago(first.last_seen)}.`;
+}
+
 /**
  * The actions another runner's task offers, by its hold, since its state stays on its runner: a
  * kept task also takes Say. Its runner refuses what does not fit. @param {any} task @returns {string[]}

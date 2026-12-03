@@ -597,7 +597,7 @@ The list then adds, after this runner's tasks, each task another runner holds wh
 | `last_seen` | string or null | When that runner was last alive, from its last alive or held message |
 | `since` | string | When the claim that gave it the key was published |
 | `workflow`, `band`, `lane` | string or null | From the task's request |
-| `title` | string or null | The request's TL;DR, else its subject |
+| `title` | string or null | The request's TL;DR, else its source event's title, else the first line of that event's text, cut to 120 characters. Null when none is set: never the key |
 | `labels` | object | The request's labels |
 | `generation` | integer or null | The task's generation, as that runner last published it. Null until it does |
 | `submissions` | array | Every resume, revive, cancel, release and say sent to it from any machine, oldest first: `submission`, `act`, `generation`, `text`, `step`, `sent`, then `outcome` (`applied` or `refused`), `why` and `applied`, null until its runner applied it |
@@ -606,7 +606,7 @@ Last comes the first request of each key that [no runner's filters
 accept](../daemon/runners.md#placing-tasks-with-filters). Its `runner`, `hold` and `id` are null, and
 so are `state`, `step` and `generation`. Its `reason` says why it waits, such as
 `no runner accepts it until 18:00`, `since` is the request's time, `submissions` is empty, and
-`workflow`, `band`, `lane`, `title` and `labels` come from the request.
+`workflow`, `band`, `lane` and `labels` come from the request, and `title` as above.
 
 `priory tasks` without `--json` prints them too, with three more columns, `runner`, `hold` and
 `last_seen`. `--lane` and `--grade` keep this runner's tasks only.

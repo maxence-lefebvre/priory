@@ -709,7 +709,23 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .tbl .t3 { color: var(--text-3); }
 .tbl td.q span.why { font-size: 13px; margin-top: 2px; }
 .tbl.tasks th:nth-child(3) { width: auto; } .tbl.tasks th:nth-child(4) { width: 190px; } .tbl.tasks th:nth-child(5) { width: 100px; }
-.tbl.tasks th:nth-child(6) { width: 70px; } .tbl.tasks th:nth-child(7) { width: 110px; }
+.tbl.tasks th:nth-child(6) { width: 70px; } .tbl.tasks th:nth-child(7) { width: 120px; } .tbl.tasks th:nth-child(8) { width: 32px; }
+/* Tasks: one line per row on wide screens; a reason, a Sent line or a runner line adds its own. */
+.tbl.tasks td.q > span:first-child { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tbl.tasks td.go { padding: 0 4px; text-align: center; color: var(--text-3); overflow: visible; }
+.tbl.tasks tr.remote .chev { vertical-align: middle; }
+.row .l2.t3 { color: var(--text-3); font-weight: 400; }
+.note.runners { padding: 8px var(--gutter) 0; color: var(--text-3); }
+.wide .note.runners { padding: 6px 20px 0; }
+/* The search box sits in the saved views' row, and above it on a phone. */
+.views .find { flex: 1 1 240px; max-width: 520px; height: var(--chip); display: flex; align-items: center; gap: 8px; padding: 0 6px 0 10px; border-radius: var(--radius-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--control-line); color: var(--text-3); }
+.views .find:focus-within { outline: 2px solid var(--action-text); outline-offset: 2px; }
+.views .find input { flex: 1; min-width: 0; height: 100%; border: 0; padding: 0; background: transparent; color: var(--text); font: 400 16px/1 var(--font-ui); outline: 0; }
+.views .find input::placeholder { color: var(--text-3); }
+.views .find input::-webkit-search-cancel-button { display: none; }
+@media (max-width: 599px) { .views .find { order: -1; flex-basis: 100%; max-width: none; } }
+@media (pointer: coarse) { .views .find kbd { display: none; } }
+.hit { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .tbl.runs th:nth-child(2) { width: 52px; } .tbl.runs th:nth-child(3) { width: 96px; } .tbl.runs th:nth-child(4) { width: auto; }
 .tbl.runs th:nth-child(5) { width: 250px; } .tbl.runs th:nth-child(6) { width: 96px; } .tbl.runs th:nth-child(7), .tbl.runs th:nth-child(8) { width: 84px; }
 .tbl.runs th:nth-child(9) { width: 110px; }

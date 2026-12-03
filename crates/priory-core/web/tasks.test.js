@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TASK_FACETS, TASK_VIEWS, elsewhere, filtered, olderPart, remoteActs, remoteId, remoteSent, taskFacets, taskLabel, taskViews, triageWords, workStep } from "./tasks.js";
+import { TASK_FACETS, TASK_VIEWS, elsewhere, filtered, hits, olderPart, remoteActs, remoteId, remoteSent, runnerLine, searched, taskFacets, taskLabel, taskViews, triageWords, workStep } from "./tasks.js";
 
 // `/api/tasks` as the server sends it: in start order, ended tasks in it too.
 const tasks = [
@@ -100,4 +100,41 @@ test("a row names the step alone when it is the workflow's own name", () => {
   assert.equal(workStep({ workflow: "implement", step: "approve-pr" }), "implement, approve-pr");
   assert.equal(workStep({ workflow: "implement", step: null }), "implement");
   assert.equal(workStep({ workflow: null, step: null }), "");
+});
+
+test("a query finds its letters in order, in any case, a whole word first, else the first of each", () => {
+  assert.deepEqual(hits("fndci", "FND/ci"), [0, 1, 2, 4, 5]);
+  assert.deepEqual(hits("mcp", "Notify the team when an MCP connector"), [24, 25, 26]);
+  assert.deepEqual(hits("ENG 2", "linear:eng-224"), [7, 8, 9, 11]);
+  assert.equal(hits("cif", "FND/ci"), null);
+  assert.equal(hits("a", null), null);
+  assert.deepEqual(hits("", "anything"), []);
+});
+
+test("a search keeps each view's order and matches key, title, lane, workflow or step", () => {
+  const titled = tasks.map((task) => ({ ...task, title: task.id === 12 ? "Refund a card twice" : null, tldr: task.id === 7 ? "Pay by link" : null }));
+  const in_ = (query) => Object.fromEntries(Object.entries(taskViews(searched(titled, query))).map(([view, list]) => [view, ids(list)]));
+  assert.deepEqual(in_("pymnts"), { active: [12, 7], blocked: [], ended: [6, 5] }, "lane");
+  assert.deepEqual(in_("eng23"), { active: [7], blocked: [], ended: [6] }, "key without its source");
+  assert.deepEqual(in_("RFND"), { active: [12], blocked: [], ended: [] }, "title");
+  assert.deepEqual(in_("paylink"), { active: [7], blocked: [], ended: [] }, "a local task matches the TL;DR it shows");
+  assert.deepEqual(in_("plnbtch"), { active: [], blocked: [], ended: [6] }, "workflow");
+  assert.deepEqual(in_("revw"), { active: [12], blocked: [], ended: [] }, "step");
+  assert.deepEqual(in_("zzz"), { active: [], blocked: [], ended: [] });
+  assert.equal(searched(titled, ""), titled);
+});
+
+test("one fresh runner of every remote row is said once, else each row says its own", () => {
+  const now = Date.parse("2026-12-02T12:00:00Z");
+  const ago = (iso) => (iso === "2026-12-02T11:59:30Z" ? "just now" : "a while ago");
+  const remote = (key, runner, last_seen) => ({ id: null, key, runner, hold: "kept", last_seen });
+  const fresh = [remote("a", "xps13", "2026-12-02T11:59:30Z"), remote("b", "xps13", "2026-12-02T11:59:30Z")];
+  assert.equal(runnerLine([tasks[0], ...fresh], ago, now), "2 run on xps13, last seen just now.");
+  assert.equal(runnerLine(fresh.slice(1), ago, now), "1 runs on xps13, last seen just now.");
+  assert.equal(runnerLine([...fresh, remote("c", "laptop", "2026-12-02T11:59:30Z")], ago, now), null, "two runners");
+  assert.equal(runnerLine([remote("a", "xps13", "2026-12-02T11:49:00Z")], ago, now), null, "seen 11 minutes ago");
+  assert.equal(runnerLine([remote("a", "xps13", "2026-12-02T11:50:00Z")], ago, now), "1 runs on xps13, last seen a while ago.", "seen 10 minutes ago");
+  assert.equal(runnerLine([remote("a", "xps13", null)], ago, now), null, "never seen alive");
+  assert.equal(runnerLine(tasks, ago, now), null, "local only");
+  assert.equal(runnerLine([], ago, now), null);
 });
