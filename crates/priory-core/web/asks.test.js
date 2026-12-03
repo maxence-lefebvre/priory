@@ -318,6 +318,9 @@ test("another runner's approval ask is locked until it carries the plan of its o
   assert.equal(planUnread(posted(2), undefined), false);
   assert.equal(planUnread(posted(1), undefined), true, "a plan of an earlier revision");
   assert.equal(planUnread(ask, undefined), false, "an older runner's ask is not held for a plan it cannot send");
+  const cut = posted(2);
+  cut.plan_file.files[0].truncated = true;
+  assert.equal(planCut(cut, undefined), "The plan is cut at 64 KB. Read the rest at /w/.priory/plan.md before you answer.", "a view with no task reads the ask's own plan");
 });
 
 test("an older runner's approval ask says its plan is on that runner's view", () => {

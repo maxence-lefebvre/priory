@@ -58,7 +58,7 @@ export const planParts = (plan) => plan.files.map((/** @type {any} */ file) => (
 /** What stands beside the options of an ask whose plan, as read, is cut, else null. @param {any} ask @param {any} task */
 export const planCut = (ask, task) => {
   if (!plansFirst(ask) || planUnread(ask, task)) return null;
-  const cut = planParts(task.plan_file).filter((/** @type {any} */ part) => part.truncated);
+  const cut = planParts(runnerOf(ask) ? ask.plan_file : task.plan_file).filter((/** @type {any} */ part) => part.truncated);
   return cut.length ? `The plan is cut at 64 KB. Read the rest at ${cut.map((/** @type {any} */ part) => part.path || part.from).join(" and ")} before you answer.` : null;
 };
 
