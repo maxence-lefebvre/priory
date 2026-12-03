@@ -273,7 +273,8 @@ export function pickLine(selected, line) {
  */
 export function partComments(plan, part, revision) {
   const lines = planLines(part);
-  const quoteAt = (/** @type {number} */ first, /** @type {number} */ span) => lines.slice(first - 1, first - 1 + span).join("\n");
+  // Null past the part's end: a cut slice would join to "", the quote of a blank line.
+  const quoteAt = (/** @type {number} */ first, /** @type {number} */ span) => (first >= 1 && first - 1 + span <= lines.length ? lines.slice(first - 1, first - 1 + span).join("\n") : null);
   /** @type {Map<number, any[]>} */
   const under = new Map();
   const resolved = [];

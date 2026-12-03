@@ -438,6 +438,16 @@ test("a carried comment moves to the one place its quote now matches, and resolv
   assert.deepEqual(gone.resolved.map((each) => [each.id, each.why]), [[1, "gone"]]);
 });
 
+test("a carried comment on a blank line resolves as gone once the plan drops that line", () => {
+  const plan = { comments: [{ id: 1, revision: 1, file: "p", first: 3, last: 3, quote: "", body: "on the blank line" }] };
+  const kept = partComments(plan, { path: "p", text: "Title\nBody\n" }, 2);
+  assert.deepEqual([...kept.under.keys()], [3]);
+  assert.deepEqual(kept.resolved, []);
+  const dropped = partComments(plan, { path: "p", text: "Title" }, 2);
+  assert.deepEqual([...dropped.under.keys()], [], "no comment under a line that is not drawn");
+  assert.deepEqual(dropped.resolved.map((each) => [each.id, each.why]), [[1, "gone"]]);
+});
+
 test("comments on a part the plan no longer holds are lost to every part, and listed once for the plan", () => {
   const plan = { files: [{ path: null, text: "summary" }], comments: [
     { id: 1, revision: 1, file: "/w/3/.priory/plan.md", first: 1, last: 1, quote: "a", body: "x" },
