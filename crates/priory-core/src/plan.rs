@@ -955,13 +955,12 @@ mod tests {
         assert_eq!(setup.step(), "implement");
         let queued = setup.queued();
         assert_eq!(queued.len(), 1, "{queued:?}");
-        assert_eq!(
-            queued[0],
-            "A person answered approved on step approve-plan, with a note: 2 comments on the plan of \
+        // The implement step's prompt leads, and the answer with its comments ends the same text.
+        let answer = "A person answered approved on step approve-plan, with a note: 2 comments on the plan of \
              revision 1:\n\n.priory/plan.md, lines 2-3:\n> - a table\n> - a bump\nWhy a table?\
              \n\n.priory/plan.md, line 4:\n> Run tests locally.\nCI runs them.\n\nSay, for each \
-             comment, what you changed or why you kept the line."
-        );
+             comment, what you changed or why you kept the line.";
+        assert!(queued[0].ends_with(&format!("\n{answer}")), "{queued:?}");
     }
 
     #[test]
@@ -1002,10 +1001,10 @@ mod tests {
         assert!(refused.contains("changed since revision 1"), "{refused}");
         assert_eq!(setup.comments(), vec![(1, 2, 2, "Why a table?".to_owned())]);
         setup.answer(2).unwrap();
-        assert_eq!(
-            setup.queued(),
-            Vec::<String>::new(),
-            "revision 1's comments stay"
+        let queued = setup.queued().concat();
+        assert!(
+            !queued.contains("Why a table?"),
+            "revision 1's comments stay: {queued}"
         );
     }
 
