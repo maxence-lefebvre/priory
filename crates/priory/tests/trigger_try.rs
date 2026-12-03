@@ -48,6 +48,28 @@ key = "daily"
 
 const EVENTS_PATH: &str = "repos/owner/repo/issues/events?per_page=100&page=1";
 
+const OPEN_PULLS: &str = "graphql -F";
+
+/// A trigger on the comments people write on `max`'s pull requests.
+const COMMENTS: &str = r#"
+source = "github"
+repo = "owner/repo"
+on = "pull_request.comment"
+filter = { author = "max" }
+workflow = "file"
+key = "pull_request.number"
+"#;
+
+/// A trigger on the reviews `max` submits on his own pull requests.
+const REVIEWS: &str = r#"
+source = "github"
+repo = "owner/repo"
+on = "pull_request_review.submitted"
+filter = { author = "max", commenter = "max" }
+workflow = "file"
+key = "pull_request.number"
+"#;
+
 /// A factory with one GitHub trigger that is not staged, a fake `gh`, a bus file and a state file.
 struct Setup {
     dir: PathBuf,
@@ -88,15 +110,35 @@ impl Setup {
 
     /// Makes the fake `gh` answer the issue events with `events`, and `[]` otherwise.
     fn answer(&self, events: Value) {
-        let file = self.dir.join("events.json");
-        fs::write(&file, events.to_string()).unwrap();
-        let script = format!(
-            "#!/bin/sh\ncase \"$*\" in\n  \"api {EVENTS_PATH}\"*) cat '{}' ;;\n  *) echo '[]' ;;\nesac\n",
-            file.display()
-        );
+        self.answers(&[(EVENTS_PATH, events)]);
+    }
+
+    /// Makes the fake `gh` answer each `gh api <path>...` from `answers`, and `[]` otherwise.
+    fn answers(&self, answers: &[(&str, Value)]) {
+        let mut script = String::from("#!/bin/sh\ncase \"$*\" in\n");
+        for (index, (path, answer)) in answers.iter().enumerate() {
+            let file = self.dir.join(format!("answer-{index}.json"));
+            fs::write(&file, answer.to_string()).unwrap();
+            script.push_str(&format!("  \"api {path}\"*) cat '{}' ;;\n", file.display()));
+        }
+        script.push_str("  *) echo '[]' ;;\nesac\n");
         let gh = self.dir.join("bin/gh");
         self.write("bin/gh", &script);
         fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// Makes the fake `gh` answer as `max`, with pull request 43 by `max` as the only open one,
+    /// and the comments of each review in `threads`.
+    fn answer_pull(&self, pull: Value, threads: &[(u64, Value)]) {
+        let paths: Vec<String> = threads
+            .iter()
+            .map(|(id, _)| format!("repos/owner/repo/pulls/43/reviews/{id}/comments?per_page=100"))
+            .collect();
+        let open = json!({ "data": { "repository": { "pullRequests": { "nodes": [pull] } } } });
+        let mut answers = vec![("user", json!({ "login": "max" })), (OPEN_PULLS, open)];
+        let threads = threads.iter().map(|(_, thread)| thread.clone());
+        answers.extend(paths.iter().map(String::as_str).zip(threads));
+        self.answers(&answers);
     }
 
     fn factory(&self) -> String {
@@ -164,6 +206,22 @@ impl Setup {
             }
             let log = fs::read_to_string(self.dir.join("daemon.log")).unwrap_or_default();
             assert!(Instant::now() < deadline, "{task}\n{log}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// Waits until task `id` exists, and returns it.
+    fn created(&self, id: &str) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let output = self.priory(&["task", id, "--json"]);
+            if output.status.success() {
+                return serde_json::from_slice(&output.stdout).unwrap();
+            }
+            let log = fs::read_to_string(self.dir.join("daemon.log")).unwrap_or_default();
+            let tasks = self.priory(&["tasks", "--all", "--json"]);
+            let tasks = String::from_utf8_lossy(&tasks.stdout);
+            assert!(Instant::now() < deadline, "{tasks}\n{log}");
             std::thread::sleep(Duration::from_millis(100));
         }
     }
@@ -325,4 +383,140 @@ fn try_refuses_an_unknown_trigger_and_a_schedule_trigger() {
         "priory trigger try: trigger daily is a schedule trigger, and priory trigger try polls \
          only GitHub issue and pull request triggers\n"
     );
+}
+
+/// Open pull request 43 by `max`, with `comments` and `reviews` as the GraphQL query returns them.
+fn pull(comments: Value, reviews: Value) -> Value {
+    json!({
+        "number": 43,
+        "headRefName": "feature",
+        "headRefOid": "abc123",
+        "baseRefName": "main",
+        "merged": false,
+        "state": "OPEN",
+        "updatedAt": "2999-01-01T00:00:00Z",
+        "author": { "login": "max" },
+        "comments": { "nodes": comments },
+        "reviews": { "nodes": reviews },
+        "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "contexts": {
+            "totalCount": 0, "nodes": []
+        } } } }] }
+    })
+}
+
+/// A conversation comment by `ana` on pull request 43, written at `at`.
+fn comment(id: u64, at: &str) -> Value {
+    json!({
+        "databaseId": id,
+        "body": "Why this name?",
+        "url": format!("https://github.com/owner/repo/pull/43#issuecomment-{id}"),
+        "createdAt": at,
+        "author": { "login": "ana", "__typename": "User" },
+        "authorAssociation": "MEMBER"
+    })
+}
+
+/// A COMMENTED review by `max`, the login `gh` runs as, submitted at `at`.
+fn review(id: u64, body: &str, at: &str) -> Value {
+    json!({
+        "databaseId": id,
+        "state": "COMMENTED",
+        "body": body,
+        "submittedAt": at,
+        "url": format!("https://github.com/owner/repo/pull/43#pullrequestreview-{id}"),
+        "commit": { "oid": "abc123" },
+        "author": { "login": "max", "__typename": "User" },
+        "authorAssociation": "OWNER"
+    })
+}
+
+/// A thread reply by `max` that holds the agent comment marker.
+fn agent_reply(id: u64) -> Value {
+    json!({
+        "id": id,
+        "body": "Fixed in abc123.\n\n<!-- agent-comment -->",
+        "html_url": format!("https://github.com/owner/repo/pull/43#discussion_r{id}"),
+        "created_at": "2026-11-17T12:10:00Z",
+        "path": "src/lib.rs",
+        "line": 12,
+        "in_reply_to_id": 801,
+        "pull_request_url": "https://api.github.com/repos/owner/repo/pulls/43",
+        "user": { "login": "max", "type": "User" }
+    })
+}
+
+/// The GitHub id of the event the trial copied.
+fn tried_id(setup: &Setup) -> Value {
+    let published = setup.published();
+    let trial = published
+        .iter()
+        .find(|stored| stored.message.data["trial"] == true)
+        .expect("a trial copy");
+    trial.message.data["github_id"].clone()
+}
+
+/// A setup whose first poll of `owner/repo` saw no pull request, with trigger `name` from `toml`.
+fn pull_setup(name: &str, trigger: &str, toml: &str) -> Setup {
+    let setup = Setup::new(name);
+    setup.write(&format!("factory/triggers/{trigger}.toml"), toml);
+    setup.answers(&[
+        (EVENTS_PATH, json!([labeled(100, 41, "bug")])),
+        ("user", json!({ "login": "max" })),
+    ]);
+    succeeded(&setup.priory(&["intake", "--once", &setup.factory()]));
+    setup
+}
+
+#[test]
+fn a_cancelled_trial_leaves_later_comments_to_start_a_real_task() {
+    let mut setup = pull_setup("cancelled", "my-prs", COMMENTS);
+    let first = comment(701, "2026-11-17T12:00:00Z");
+    setup.answer_pull(pull(json!([first]), json!([])), &[]);
+    assert_eq!(
+        stdout(&setup.try_trigger("my-prs")),
+        "requested github:owner/repo#43, staged\n"
+    );
+    setup.start();
+    setup.created("1");
+    setup.until("1", "blocked");
+    succeeded(&setup.priory(&["cancel", "1"]));
+    setup.until("1", "dropped");
+
+    let second = comment(702, "2026-11-17T12:05:00Z");
+    setup.answer_pull(pull(json!([first, second]), json!([])), &[]);
+    succeeded(&setup.priory(&["intake", "--once", &setup.factory()]));
+
+    let real = setup.created("2");
+    assert!(real.to_string().contains("github:owner/repo#43"), "{real}");
+}
+
+#[test]
+fn try_skips_a_comment_the_intake_already_published() {
+    let setup = pull_setup("published", "my-prs", COMMENTS);
+    let first = comment(701, "2026-11-17T12:00:00Z");
+    setup.answer_pull(pull(json!([first]), json!([])), &[]);
+    succeeded(&setup.priory(&["intake", "--once", &setup.factory()]));
+    let second = comment(702, "2026-11-17T12:05:00Z");
+    setup.answer_pull(pull(json!([first, second]), json!([])), &[]);
+
+    succeeded(&setup.try_trigger("my-prs"));
+
+    assert_eq!(tried_id(&setup), 702);
+}
+
+#[test]
+fn try_skips_an_agents_review_that_wraps_its_thread_comments() {
+    let setup = pull_setup("wrapper", "my-reviews", REVIEWS);
+    let reviews = json!([
+        review(501, "", "2026-11-17T12:10:00Z"),
+        review(502, "One thing.", "2026-11-17T12:20:00Z"),
+    ]);
+    setup.answer_pull(
+        pull(json!([]), reviews),
+        &[(501, json!([agent_reply(811)]))],
+    );
+
+    succeeded(&setup.try_trigger("my-reviews"));
+
+    assert_eq!(tried_id(&setup), 502);
 }

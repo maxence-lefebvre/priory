@@ -801,32 +801,27 @@ fn publish_all(
     {
         let unread = events.iter().any(|event| threads.unread(&id(&event.name)));
         for event in events {
-            let id = id(&event.name);
-            if threads.unread(&id) {
-                continue;
-            }
-            if let Some(stored) = threads.stored(&id) {
-                if published.insert(id) {
-                    if stored.data.get("delivery").is_some() {
-                        counted("github", "poll", "duplicate");
+            let source = match judge(&event, triggers, viewer, threads, published, unread)? {
+                Judged::Unread | Judged::Published => continue,
+                Judged::Stored(stored) => {
+                    if published.insert(stored.id) {
+                        if stored.data.get("delivery").is_some() {
+                            counted("github", "poll", "duplicate");
+                        }
+                        // A crash may have stopped between the review and its task requests.
+                        dispatch(bus, triggers, stored)?;
                     }
-                    // A crash may have stopped between the review and its task requests.
-                    dispatch(bus, triggers, stored)?;
+                    continue;
                 }
-                continue;
-            }
-            let thread = threads.thread(&id);
-            let source = event.message(triggers, viewer, thread)?;
-            // Reviews and checks are read again on every poll; herdr-bus would drop them too.
-            if !published.insert(source.id) {
-                continue;
-            }
-            let said = |comment: &Uuid| published.contains(comment) || threads.said(comment);
-            // `--once` forgets a drop, so an unfinished baseline publishes repeats to make progress.
-            let kept = event.baseline && unread;
-            if !kept && event.repeats(&source, thread, said) {
-                continue;
-            }
+                Judged::Repeat(id) => {
+                    published.insert(id);
+                    continue;
+                }
+                Judged::New(source) => {
+                    published.insert(source.id);
+                    source
+                }
+            };
             if CHANGES.contains(&source.kind.as_str()) {
                 let (_, delivered) = match &mut delivered {
                     Some(delivered) => delivered,
@@ -857,6 +852,52 @@ fn publish_all(
         cursors.insert(stream, top);
     }
     Ok(failed)
+}
+
+/// What a poll makes of one event it read.
+enum Judged<'a> {
+    /// A review whose comments a later poll reads first.
+    Unread,
+    /// A review that stands for its thread, already on the output.
+    Stored(&'a Message),
+    /// Already published: reviews, checks and comments are read again on every poll.
+    Published,
+    /// An agent's review whose thread comments are all published, with its id.
+    Repeat(Uuid),
+    /// A source event to publish.
+    New(Message),
+}
+
+/// Judges `event` as `publish_all` does, given the ids already `published` and whether its
+/// stream holds an `unread` review.
+fn judge<'t>(
+    event: &Observed,
+    triggers: &[(&str, &Trigger)],
+    viewer: Option<&str>,
+    threads: &'t threads::Threads,
+    published: &HashSet<Uuid>,
+    unread: bool,
+) -> Result<Judged<'t>, String> {
+    let id = id(&event.name);
+    if threads.unread(&id) {
+        return Ok(Judged::Unread);
+    }
+    if let Some(stored) = threads.stored(&id) {
+        return Ok(Judged::Stored(stored));
+    }
+    let thread = threads.thread(&id);
+    let source = event.message(triggers, viewer, thread)?;
+    // herdr-bus would drop a repeat too.
+    if published.contains(&source.id) {
+        return Ok(Judged::Published);
+    }
+    let said = |comment: &Uuid| published.contains(comment) || threads.said(comment);
+    // `--once` forgets a drop, so an unfinished baseline publishes repeats to make progress.
+    let kept = event.baseline && unread;
+    if !kept && event.repeats(&source, thread, said) {
+        return Ok(Judged::Repeat(source.id));
+    }
+    Ok(Judged::New(source))
 }
 
 /// The types whose webhook id cannot be the poll's, since the payload lacks GitHub's issue event
@@ -1077,7 +1118,7 @@ pub fn try_trigger(factory: &Factory, name: &str) -> Result<Tried, String> {
     let opened = log::open(factory.log()).map_err(|error| error.to_string())?;
     let bus = opened.as_ref();
     bus.declare(&output()).map_err(|error| error.to_string())?;
-    let (newest, mut cursors, _) =
+    let (newest, mut cursors, stored) =
         newest(bus, &BTreeSet::from([repo])).map_err(|error| error.to_string())?;
     for (stream, source) in newest {
         if let Some(cursor) = cursors.get_mut(&stream) {
@@ -1087,11 +1128,30 @@ pub fn try_trigger(factory: &Factory, name: &str) -> Result<Tried, String> {
     let polled = issues::fetch_repo(repo, &cursors, &[], &mut HashSet::new())?;
     let events = || polled.iter().flat_map(|polled| &polled.events);
     let viewer = viewer(events().map(|event| event.kind));
+    // The intake rereads comments and reviews on every poll, so it skips what it published.
+    let published: HashSet<Uuid> = lately(bus, |message| message.data["repo"] == repo)?
+        .iter()
+        .map(|message| message.id)
+        .collect();
+    let mut threads = threads::Threads::new(stored);
+    for error in threads.read(bus, events(), &published, viewer)? {
+        eprintln!("{error}");
+    }
+    let triggers = [(name, trigger)];
     let mut matched = Vec::new();
-    for event in events() {
-        let source = event.message(&[(name, trigger)], viewer, &[])?;
-        if source.data["triggers"] != json!([]) {
-            matched.push((source, &event.name));
+    for polled in &polled {
+        let unread = polled
+            .events
+            .iter()
+            .any(|event| threads.unread(&id(&event.name)));
+        for event in &polled.events {
+            let judged = judge(event, &triggers, viewer, &threads, &published, unread)?;
+            let Judged::New(source) = judged else {
+                continue;
+            };
+            if source.data["triggers"] != json!([]) && !reported(bus, &source)? {
+                matched.push((source, &event.name));
+            }
         }
     }
     let Some((mut source, event)) = matched.into_iter().min_by_key(|(source, _)| source.time)

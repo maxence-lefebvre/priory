@@ -4018,11 +4018,13 @@ pub(crate) fn joins(tx: &Transaction, message: &Message) -> rusqlite::Result<boo
     Ok(!joined(tx, message, &route::resources(message))?.is_empty())
 }
 
-/// Whether the newest task keyed `key` failed or was dropped.
+/// Whether the newest task keyed `key` failed or was dropped. A trial from `priory trigger try`
+/// does not count, so cancelling one leaves the trigger's real feedback to start a task.
 fn key_ended(tx: &Transaction, key: Option<&String>) -> rusqlite::Result<bool> {
     tx.query_row(
         "SELECT 1 FROM tasks WHERE key = ?1 AND state IN ('failed', 'dropped')
-         AND id = (SELECT max(id) FROM tasks AS newest WHERE newest.key = ?1)",
+         AND id = (SELECT max(id) FROM tasks AS newest WHERE newest.key = ?1
+           AND NOT EXISTS (SELECT 1 FROM staged_tasks WHERE staged_tasks.task = newest.id))",
         [key],
         |_| Ok(()),
     )
