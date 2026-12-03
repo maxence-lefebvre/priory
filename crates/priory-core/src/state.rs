@@ -5819,14 +5819,14 @@ fn moved(
     };
     // A task that started since the last pass still has its place in the queue.
     crate::milestones::place(tx).map_err(error)?;
-    let mut order: Vec<i64> = tx
+    let mut order: Vec<(i64, Option<i64>)> = tx
         .prepare(&format!(
-            "SELECT id FROM tasks WHERE coalesce(band, '') = ?1 AND id != ?2
+            "SELECT id, position FROM tasks WHERE coalesce(band, '') = ?1 AND id != ?2
              AND state NOT IN ('done', 'failed', 'dropped') ORDER BY {START_ORDER}"
         ))
         .and_then(|mut statement| {
             statement
-                .query_map(params![target, task], |row| row.get(0))?
+                .query_map(params![target, task], |row| Ok((row.get(0)?, row.get(1)?)))?
                 .collect()
         })
         .map_err(error)?;
@@ -5845,10 +5845,17 @@ fn moved(
                 .collect()
         })
         .map_err(error)?;
-    for (id, position) in &woken {
-        let at = usize::try_from(position - 1).unwrap_or(0).min(order.len());
-        order.insert(at, *id);
+    // Compare positions, not indexes: ended and moved tasks leave gaps in the numbers.
+    let mut from = 0;
+    for (id, saved) in &woken {
+        let at = order[from..]
+            .iter()
+            .position(|(_, position)| position.is_none_or(|position| position >= *saved))
+            .map_or(order.len(), |at| from + at);
+        order.insert(at, (*id, Some(*saved)));
+        from = at + 1;
     }
+    let mut order: Vec<i64> = order.into_iter().map(|(id, _)| id).collect();
     let at = match place {
         Place::Top => 0,
         Place::Before(other) | Place::After(other) => {

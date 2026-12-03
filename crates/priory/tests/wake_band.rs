@@ -260,3 +260,64 @@ fn a_move_keeps_a_woken_tasks_saved_place_behind_it() {
 
     assert_eq!(setup.waiting(), [(2, "later".into()), (1, "later".into())]);
 }
+
+#[test]
+fn a_move_leaves_a_woken_task_between_the_tasks_around_its_saved_place() {
+    let setup = Setup::new(
+        "between",
+        &[("plain", "later"), ("review", "later"), ("plain", "later")],
+    );
+    // The person orders the three tasks in `later`: 1, 2, 3.
+    setup.ok(&["move", "1", "--top"]);
+    setup.asleep(2);
+    setup.ok(&["say", "2", "The review asks for a change."]);
+    assert_eq!(setup.band(2), "now");
+
+    setup.ok(&["move", "1", "--top"]);
+    setup.asleep(2);
+    setup.sql("UPDATE tasks SET state = 'ready' WHERE id = ?1", 2);
+
+    assert_eq!(
+        setup.waiting(),
+        [
+            (1, "later".into()),
+            (2, "later".into()),
+            (3, "later".into())
+        ]
+    );
+}
+
+#[test]
+fn a_move_skips_the_gaps_that_ended_and_moved_tasks_leave() {
+    let setup = Setup::new(
+        "gaps",
+        &[
+            ("plain", "later"),
+            ("plain", "later"),
+            ("review", "later"),
+            ("plain", "later"),
+            ("plain", "later"),
+        ],
+    );
+    // The person orders the five tasks in `later`: 1 to 5.
+    setup.ok(&["move", "1", "--top"]);
+    setup.asleep(3);
+    setup.ok(&["say", "3", "The review asks for a change."]);
+    assert_eq!(setup.band(3), "now");
+    setup.ok(&["cancel", "1"]);
+    setup.ok(&["move", "2", "--band", "today"]);
+
+    setup.ok(&["move", "5", "--top"]);
+    setup.asleep(3);
+    setup.sql("UPDATE tasks SET state = 'ready' WHERE id = ?1", 3);
+
+    assert_eq!(
+        setup.waiting(),
+        [
+            (2, "today".into()),
+            (5, "later".into()),
+            (3, "later".into()),
+            (4, "later".into())
+        ]
+    );
+}
