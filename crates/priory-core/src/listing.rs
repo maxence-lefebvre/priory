@@ -1849,6 +1849,10 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
              FROM results WHERE task = ?1 ORDER BY run",
         ),
         (
+            "cloud_branches",
+            "SELECT branch, why FROM cloud_branches WHERE task = ?1 ORDER BY branch",
+        ),
+        (
             "subscriptions",
             "SELECT resource, created FROM subscriptions
              WHERE task = ?1 AND (SELECT state FROM tasks WHERE id = ?1) NOT IN ('failed', 'dropped')

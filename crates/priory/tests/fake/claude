@@ -55,7 +55,8 @@ fi
 # commit descend from nothing. The commit gets the trailer the prompt names in
 # `git commit --trailer '<trailer>'`, unless cloud-wip exists, which one push consumes.
 # `claude -p --cloud ID` reads MSG on stdin. A session's first MSG is its prompt; each later one
-# appends ID, MSG and --- to cloud-wake.log, as a message to a session.
+# appends ID, MSG and --- to cloud-wake.log, as a message to a session, then waits while
+# cloud-wake-hang exists.
 if [ "${1-}" = -p ] && [ "${2-}" = --cloud ]; then
   if [ -e "$FAKE_DIR/cloud-wake-fail" ]; then
     echo 'Error: Could not send to cloud session.' >&2
@@ -92,9 +93,28 @@ if [ "${1-}" = -p ] && [ "${2-}" = --cloud ]; then
       git -C "$work/repo" push -q origin "HEAD:refs/heads/$branch"
       rm -rf "$work"
     fi
+    cp "$origin" "$FAKE_DIR/cloud-session-$n"
     rm "$origin"
   else
     { printf '%s\n%s\n' "$3" "$msg"; echo '---'; } >> "$FAKE_DIR/cloud-wake.log"
+    while [ -e "$FAKE_DIR/cloud-wake-hang" ]; do sleep 0.05; done
+    # With cloud-push-later, a later message the session reads pushes too, with that file's
+    # content as the commit message, from the session's first branch as origin has it now, and
+    # the trailer the message names, as for the first push.
+    branch=$(printf '%s' "$msg" | sed -n 's/.*git push origin HEAD:\([^`]*\)`.*/\1/p' | head -n 1)
+    if [ -e "$FAKE_DIR/cloud-push-later" ] && [ -n "$branch" ]; then
+      { read -r from; read -r url; } < "$FAKE_DIR/cloud-session-$n"
+      work=$(mktemp -d)
+      git clone -q -b "$from" "$url" "$work/repo"
+      printf 'later %s\n' "$branch" > "$work/repo/later.txt"
+      git -C "$work/repo" add later.txt
+      named=$(printf '%s' "$msg" | sed -n "s/.*git commit --trailer '\([^']*\)'.*/\1/p" | head -n 1)
+      trailer=()
+      [ -z "$named" ] || trailer=(--trailer "$named")
+      git -C "$work/repo" -c user.name=t -c user.email=t@t commit -qF "$FAKE_DIR/cloud-push-later" "${trailer[@]}"
+      git -C "$work/repo" push -q origin "HEAD:refs/heads/$branch"
+      rm -rf "$work"
+    fi
   fi
   echo '{"type":"result","subtype":"success","is_error":false}'
   exit 0
