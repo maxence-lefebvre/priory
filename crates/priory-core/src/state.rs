@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-const VERSION: i64 = 145;
+const VERSION: i64 = 146;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2623,6 +2623,13 @@ CREATE INDEX IF NOT EXISTS ask_comments_of_ask ON ask_comments (ask, revision);
 "
 );
 
+// The tasks `priory trigger try` requested, which stay staged whatever their trigger file says
+// later. A table of its own for the same reason as `cloud_heads`.
+const SCHEMA_146: &str = "
+CREATE TABLE IF NOT EXISTS staged_tasks (task INTEGER PRIMARY KEY);
+PRAGMA user_version = 146;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2643,6 +2650,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
+    SCHEMA_146,
 ];
 
 /// A task's band rank, null for a band the factory no longer has.
@@ -3174,6 +3182,12 @@ pub(crate) fn route_in(
         record(tx, message, None, "outsider", None)?;
         return Ok(Vec::new());
     }
+    // A trial copy only gives its staged request a source: the event itself reaches tasks as the
+    // intake publishes it.
+    if message.data["trial"] == true {
+        record(tx, message, None, "ignored", None)?;
+        return Ok(Vec::new());
+    }
     if crate::memories::handle(tx, message)?.is_some()
         || crate::journals::handle(tx, message)?.is_some()
         || crate::autopilot::handle(tx, message, trace.runner.is_some())?.is_some()
@@ -3289,6 +3303,9 @@ pub(crate) fn route_in(
                 ],
             )?;
             let id = tx.last_insert_rowid();
+            if new.staged {
+                tx.execute("INSERT INTO staged_tasks (task) VALUES (?1)", [id])?;
+            }
             tx.execute(
                 "INSERT INTO owns (task, resource) VALUES (?1, ?2)",
                 params![id, new.key],
@@ -4001,11 +4018,13 @@ pub(crate) fn joins(tx: &Transaction, message: &Message) -> rusqlite::Result<boo
     Ok(!joined(tx, message, &route::resources(message))?.is_empty())
 }
 
-/// Whether the newest task keyed `key` failed or was dropped.
+/// Whether the newest task keyed `key` failed or was dropped. A trial from `priory trigger try`
+/// does not count, so cancelling one leaves the trigger's real feedback to start a task.
 fn key_ended(tx: &Transaction, key: Option<&String>) -> rusqlite::Result<bool> {
     tx.query_row(
         "SELECT 1 FROM tasks WHERE key = ?1 AND state IN ('failed', 'dropped')
-         AND id = (SELECT max(id) FROM tasks AS newest WHERE newest.key = ?1)",
+         AND id = (SELECT max(id) FROM tasks AS newest WHERE newest.key = ?1
+           AND NOT EXISTS (SELECT 1 FROM staged_tasks WHERE staged_tasks.task = newest.id))",
         [key],
         |_| Ok(()),
     )
@@ -4265,6 +4284,8 @@ pub(crate) struct Admission {
     pub preempted: Option<i64>,
     /// The task's lane, whose `max_running` may hold its start.
     pub lane: Option<String>,
+    /// From `priory trigger try`: no irreversible step runs, whatever the trigger says.
+    pub staged: bool,
 }
 
 /// One pass over the queue.
@@ -4290,7 +4311,8 @@ pub(crate) fn admissible<'r>(
 ) -> rusqlite::Result<Pass> {
     crate::milestones::place(db)?;
     let mut statement = db.prepare(&format!(
-        "SELECT id, workflow, step, trigger, state = 'queued', repo, preempted, lane FROM tasks
+        "SELECT id, workflow, step, trigger, state = 'queued', repo, preempted, lane,
+           EXISTS (SELECT 1 FROM staged_tasks WHERE staged_tasks.task = tasks.id) FROM tasks
              WHERE state IN ('queued', 'ready')
              -- A task marked to be held while it ran is held on the next tick.
              AND NOT EXISTS (SELECT 1 FROM holds WHERE holds.task = tasks.id
@@ -4318,6 +4340,7 @@ pub(crate) fn admissible<'r>(
                 repo: row.get(5)?,
                 preempted: row.get(6)?,
                 lane: row.get(7)?,
+                staged: row.get(8)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -4709,6 +4732,8 @@ pub(crate) struct Due {
     pub repo: Option<String>,
     pub branch: Option<String>,
     pub worktree: Option<String>,
+    /// From `priory trigger try`: no irreversible step runs, whatever the trigger says.
+    pub staged: bool,
 }
 
 /// The queued or ready tasks at a code step, oldest first.
@@ -4717,7 +4742,8 @@ pub(crate) fn actionable(
     workflows: &BTreeMap<String, Loaded<Workflow>>,
 ) -> rusqlite::Result<Vec<Due>> {
     let mut statement = db.prepare(
-        "SELECT id, workflow, step, trigger, branch, worktree, repo FROM tasks
+        "SELECT id, workflow, step, trigger, branch, worktree, repo,
+           EXISTS (SELECT 1 FROM staged_tasks WHERE staged_tasks.task = tasks.id) FROM tasks
          WHERE state = 'ready' OR state = 'queued' AND NOT EXISTS (SELECT 1 FROM pause)
          ORDER BY id",
     )?;
@@ -4730,6 +4756,7 @@ pub(crate) fn actionable(
             branch: row.get(4)?,
             worktree: row.get(5)?,
             repo: row.get(6)?,
+            staged: row.get(7)?,
         })
     })?;
     let mut due = Vec::new();

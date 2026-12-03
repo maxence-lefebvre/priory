@@ -575,6 +575,13 @@
           "format": "uuid",
           "type": "string"
         },
+        "staged": {
+          "description": "True from `priory trigger try`: no irreversible step of the task runs, whatever its\ntrigger says. Absent otherwise.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "team": {
           "description": "The Linear issue's team key. Linear sources only.",
           "type": [

@@ -44,6 +44,10 @@ pub struct Source {
     pub baseline: bool,
     /// The triggers the event matched, so the triggers it requests tasks for; may be empty.
     pub triggers: Vec<String>,
+    /// True on the copy `priory trigger try` publishes. The intake keeps no position from it,
+    /// and the daemon routes it to no task. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trial: Option<bool>,
 }
 
 /// A GitHub issue labeled, from the repository's issue events.
@@ -946,6 +950,10 @@ pub struct TaskRequested {
     /// What the trigger's `pre` script did. Triggers with one only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pre: Option<PreRan>,
+    /// True from `priory trigger try`: no irreversible step of the task runs, whatever its
+    /// trigger says. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub staged: Option<bool>,
 }
 
 /// What a trigger's `pre` script did to a request: its name alone when it changed nothing.

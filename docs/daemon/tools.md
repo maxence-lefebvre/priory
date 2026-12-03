@@ -628,3 +628,15 @@ The daemon reads `staged` from the trigger file each time it reaches such a step
 trigger, remove `staged`. Then `priory resume <task>` runs a blocked trial task's step for real,
 once its approval still holds, and `priory cancel <task>` drops it (see
 [desk.md](desk.md#resume)). While the trigger stays staged, a resumed task blocks at the step again.
+
+`priory trigger try NAME` stages one task of a trigger that is not staged (see
+[cli.md](../reference/cli.md#asking-for-work)). It polls the trigger's GitHub repository once and
+requests a task from the oldest new event the trigger matches, with `staged` set on the request. It
+judges each event as the intake does, so it skips an event the intake already published and an
+agent's review that only wraps its thread comments. The
+task keeps the flag, so editing the trigger file does not promote it: a resumed task blocks at the
+step again. While the trial task is active, it owns the event's key, so the trigger's real request
+for that issue joins it and starts no task that could write. Cancel the trial task to let the
+trigger start a real one: a cancelled trial does not stop the trigger's later comments and reviews
+from starting a task, as a dropped real task does. When an active task already owns the key, the daemon ignores the staged
+request.

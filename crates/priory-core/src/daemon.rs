@@ -2385,7 +2385,8 @@ fn act(
     if !tools::approved(db, due.task, step, head.as_deref())? {
         return Ok(false);
     }
-    if step.effect == factory::Effect::Irreversible && factory.staged(&due.trigger) {
+    if step.effect == factory::Effect::Irreversible && (due.staged || factory.staged(&due.trigger))
+    {
         let preview = preview(db, factory, due, step, head.as_deref())?;
         tools::staged(db, due.task, step, &preview)?;
         return Ok(false);
@@ -3147,7 +3148,8 @@ fn start(
     if !tools::approved(db, admission.task, step, head.as_deref())? {
         return Ok(Ok(()));
     }
-    if step.effect == factory::Effect::Irreversible && factory.staged(&admission.trigger) {
+    let staged = admission.staged || factory.staged(&admission.trigger);
+    if step.effect == factory::Effect::Irreversible && staged {
         return Ok(Err(format!(
             "staged: step {} is irreversible, so its run did not start",
             step.id
@@ -3160,7 +3162,7 @@ fn start(
                 step.id
             )));
         }
-        if factory.staged(&admission.trigger) {
+        if staged {
             return Ok(Err(format!(
                 "staged: step {} pushes the task's branch to GitHub, so its cloud run did not start",
                 step.id

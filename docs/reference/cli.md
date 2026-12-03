@@ -157,6 +157,12 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   task owns, or on the ones named as `42`, `owner/name#42` or a URL. Prints `adopted <key>` or
   `<key>: task N owns it` per pull request.
   See [adopting-pull-requests.md](../adopting-pull-requests.md).
+- `priory trigger try [DIR] NAME`: polls GitHub trigger `NAME`'s repository once, as the intake
+  would, and publishes a trial copy of the oldest new event the trigger matches, then a task request
+  with `staged` set. It prints `requested <key>, staged`, or `no new event matched trigger NAME`.
+  It moves no stream position, so the intake still publishes that event for every trigger. It
+  refuses a trigger of another source, or a review request trigger. A running daemon runs the task.
+  See [Staged tasks](../daemon/tools.md#staged-tasks).
 - `priory batch add [DIR] ISSUE... [--repo <owner/name>] [--entries <workflow>] [--band <band>] [--lane <lane>]`:
   hands several issues to a planning task that orders them under one ask. See
   [batches.md](../daemon/batches.md).
