@@ -523,6 +523,10 @@ fn mirror(tx: &Transaction, message: &Message) -> rusqlite::Result<()> {
         return Ok(());
     }
     listed["kind"] = data["kind"].clone();
+    // An older runner posts no `plan_file`, so its ask lists none and the view names its runner.
+    if let Some(plan) = data.get("plan_file") {
+        listed["plan_file"] = plan.clone();
+    }
     tx.execute(
         "INSERT INTO remote_asks (runner, ask, version, data) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT (runner, ask) DO UPDATE SET version = excluded.version, data = excluded.data
@@ -554,8 +558,15 @@ fn post(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Result<()> {
         let Some(listed) = crate::listing::ask(tx, ask)? else {
             continue;
         };
+        // Only an open ask carries its plan, so a closed one does not resend up to 128 KB.
+        let plan_file = if listed["state"] == "open" {
+            crate::listing::ask_plan(tx, ask)?
+        } else {
+            Value::Null
+        };
         let data = json!({
             "runner": me, "ask": ask, "version": version, "kind": kind, "listed": listed,
+            "plan_file": plan_file,
         });
         let id = format!("post/{me}/{ask}/{version}");
         let posted = stamped(POSTED, data, &id)

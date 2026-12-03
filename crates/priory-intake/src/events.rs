@@ -1238,6 +1238,10 @@ pub struct AskPosted {
     /// The ask as the runner's own `priory asks --json` lists it, with its `state`, `revision`,
     /// `revisions` and `refused`.
     pub listed: serde_json::Value,
+    /// The plan an open ask's current revision shows, as the owner's task detail serves it in
+    /// `plan_file`, or null. An older runner leaves it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan_file: Option<serde_json::Value>,
 }
 
 /// A runner applied or refused an answer or dismiss that another machine sent to one of its asks.

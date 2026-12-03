@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ASK_VIEWS, answeredBy, askGroups, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planParts, planName, planUnread, planWait, plansFirst, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX } from "./asks.js";
+import { ASK_VIEWS, answeredBy, askGroups, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planElsewhere, planParts, planName, planUnread, planWait, plansFirst, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX } from "./asks.js";
 
 const now = Date.parse("2026-11-20T12:00:00Z");
 const ask = (id, fields) => ({ id, state: "open", snoozed_until: null, ...fields });
@@ -308,7 +308,27 @@ test("only an open ask that approves a plan leads with it", () => {
   assert.equal(plansFirst(ask), true);
   assert.equal(plansFirst({ ...ask, approves_plan: false }), false, "a merge, deploy or debate ask");
   assert.equal(plansFirst({ ...ask, state: "answered" }), false);
-  assert.equal(plansFirst({ ...ask, runner: "desktop", submissions: [] }), false, "another runner's plan is not read here");
+  assert.equal(plansFirst({ ...ask, runner: "desktop", submissions: [] }), false, "an older runner posted no plan");
+  assert.equal(plansFirst({ ...ask, runner: "desktop", submissions: [], plan_file: { revision: 1 } }), true, "a plan posted with the ask");
+});
+
+test("another runner's approval ask is locked until it carries the plan of its own revision", () => {
+  const ask = { id: "desktop:4", revision: 2, state: "open", approves_plan: true, runner: "desktop", submissions: [] };
+  const posted = (revision) => ({ ...ask, plan_file: { ask: 4, revision, step: "plan", run: 9, files: [{ path: "/w/.priory/plan.md", text: "P", truncated: false }] } });
+  assert.equal(planUnread(posted(2), undefined), false);
+  assert.equal(planUnread(posted(1), undefined), true, "a plan of an earlier revision");
+  assert.equal(planUnread(ask, undefined), false, "an older runner's ask is not held for a plan it cannot send");
+  const cut = posted(2);
+  cut.plan_file.files[0].truncated = true;
+  assert.equal(planCut(cut, undefined), "The plan is cut at 64 KB. Read the rest at /w/.priory/plan.md before you answer.", "a view with no task reads the ask's own plan");
+});
+
+test("an older runner's approval ask says its plan is on that runner's view", () => {
+  const ask = { id: "desktop:4", revision: 1, state: "open", approves_plan: true, runner: "desktop", submissions: [] };
+  assert.equal(planElsewhere(ask), "The plan this ask approves is on desktop's view.");
+  assert.equal(planElsewhere({ ...ask, plan_file: null }), null, "a runner that posts plans");
+  assert.equal(planElsewhere({ ...ask, state: "answered" }), null);
+  assert.equal(planElsewhere({ ...ask, runner: undefined, submissions: undefined }), null, "this runner's own ask");
 });
 
 test("an approving ask is locked until its task was read with the plan of its own revision", () => {
