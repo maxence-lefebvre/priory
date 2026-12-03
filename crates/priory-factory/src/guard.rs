@@ -105,6 +105,7 @@ pub const BUILT_IN: &[&str] = &[
     "mcp-write",
     SIGN_IN,
     PERSON,
+    OUTSIDE,
     UNREADABLE,
 ];
 
@@ -120,6 +121,10 @@ pub const SIGN_IN_TOOLS: &[&str] = &["authenticate", "complete_authentication"];
 
 /// The guard on Priory's own person verbs, which nothing grants to a run.
 pub const PERSON: &str = "priory-person";
+
+/// The guard on Priory's verbs for a person's own session, such as `priory consult`, which nothing
+/// grants to a run.
+pub const OUTSIDE: &str = "priory-outside";
 
 /// The guard on a call that publishes one of the factory's private terms, which nothing grants.
 pub const PRIVATE: &str = "private-terms";
@@ -181,6 +186,14 @@ pub fn person_verb(args: &[String]) -> bool {
         [verb, ..] => PERSON_VERBS.contains(&verb),
         [] => false,
     }
+}
+
+/// Whether `args`, the arguments after `priory`, run a verb a person's own session runs and a run
+/// must not, such as `consult`, which a run makes with its own tool.
+fn outside_verb(args: &[String]) -> bool {
+    let mut words = vec!["priory".to_owned()];
+    words.extend_from_slice(args);
+    positional(&words).first() == Some(&"consult")
 }
 
 /// The hits of the `priory-person` and `unreadable` guards alone in the shell command `command`,
@@ -289,11 +302,14 @@ impl Guards {
                 "gh" => gh_api(words, git),
                 "git" => git_push(words, git),
                 "curl" | "wget" => curl(words),
-                "priory" => person_verb(&words[1..]).then_some(PERSON),
+                "priory" => person_verb(&words[1..])
+                    .then_some(PERSON)
+                    .or_else(|| outside_verb(&words[1..]).then_some(OUTSIDE)),
                 _ => None,
             });
         // A factory guard must not rename a merge or an approval, which only a person grants.
-        if let Some(name) = built_in.filter(|name| NEED_APPROVAL.contains(name) || *name == PERSON)
+        if let Some(name) = built_in
+            .filter(|name| NEED_APPROVAL.contains(name) || *name == PERSON || *name == OUTSIDE)
         {
             return hit(name);
         }
@@ -2217,6 +2233,22 @@ mod tests {
         ] {
             assert_eq!(hit(command), None, "{command}");
         }
+    }
+
+    #[test]
+    fn a_persons_consult_is_guarded_in_a_run_and_open_to_a_persons_session() {
+        let git = |_: Option<&str>, _: &[&str]| None;
+        for command in [
+            "priory consult sentry 'Which release?'",
+            "env -u PRIORY_SESSION priory consult /factory --repo owner/repo honeycomb Q",
+            "PRIORY_SESSION= priory consult honeycomb Q",
+            "sh -c 'env -i /usr/local/bin/priory consult --repo o/r sentry Q'",
+        ] {
+            let hits = Guards::default().hits("Bash", Some(command), &git);
+            assert_eq!(hits[0].guard, "priory-outside", "{command}");
+            assert!(person(command).is_empty(), "{command}");
+        }
+        assert_eq!(hit("priory tasks --json"), None);
     }
 
     #[test]

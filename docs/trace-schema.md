@@ -66,7 +66,7 @@ such as a revert, arrives as a second record that points at the first. Each reco
 | `duration_ms`      | yes      | Wall time from start to end                                           |
 | `tokens`           | no       | For `model` steps: `input`, `output`, `cache_read`, `cache_write`, summed over the step's turns |
 | `overrun`          | no       | For a `model` step with a `budget` whose turn sent its result over it: `budget_usd` and `spent_usd`, priced with `prices.toml`. See [health.md](daemon/health.md#budget) |
-| `consult`          | no       | For an investigator's step: `id`, the consult it answers, and `task`, the asking task's id. See [tools.md](daemon/tools.md#consulting-an-investigator) |
+| `consult`          | no       | For an investigator's step: `id`, the consult it answers, and `task`, the asking task's id, or `agent` `person` for a consult from a person. See [tools.md](daemon/tools.md#consulting-an-investigator) |
 | `debate`           | no       | For a debate step: the debate, below. Its record has no `harness`, `model` or `tokens`, since each turn's `factory.debate.turn_ended` carries its own |
 
 A debate step's `decider` is `model` when its agents agreed, and `human` when a person picked the
@@ -1114,7 +1114,9 @@ and to mark a repeat. `factory` is the head commit's factory name, and `source` 
 A run asked an investigator one question, and the report or the reason none came was queued for
 its task (see [tools.md](daemon/tools.md#consulting-an-investigator)). Both share `factory`,
 `factory_revision`, `workflow`, `task`, `key`, `generation`, `lane` and `machine` with
-`factory.step.ended`, all of the asking task. The question and the report stay in the state file,
+`factory.step.ended`, all of the asking task. A consult from a person, with `priory consult`, has
+no asking task: its records hold `factory`, `factory_revision` and `machine` alone of those,
+`agent` `person`, and no `run` or `step`. The question and the report stay in the state file,
 which `priory task <id> --json` reads, and never enter the trace.
 
 ```json
@@ -1149,9 +1151,9 @@ which `priory task <id> --json` reads, and never enter the trace.
 
 | Field             | Required | Meaning                                         |
 | ----------------- | -------- | ----------------------------------------------- |
-| `run`             | yes      | The run that asked                              |
-| `step`            | yes      | The asking task's step                          |
-| `agent`           | yes      | The asking run's agent                          |
+| `run`             | no       | The run that asked; none from a person          |
+| `step`            | no       | The asking task's step; none from a person      |
+| `agent`           | yes      | The asking run's agent, or `person`             |
 | `investigator`    | yes      | The investigator asked                          |
 | `consult`         | yes      | The consult's id                                |
 | `question_length` | yes      | The question's length, in characters            |

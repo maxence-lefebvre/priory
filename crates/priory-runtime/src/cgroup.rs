@@ -23,7 +23,12 @@ pub fn scope_in(text: &str, slice: &str) -> Option<String> {
 
 /// Whether this process runs inside the slice `slice`, at any depth.
 pub fn inside(slice: &str) -> bool {
-    std::fs::read_to_string(crate::room::proc().join("self/cgroup")).is_ok_and(|text| {
+    inside_in(&crate::room::proc(), slice)
+}
+
+/// `inside`, read from the `/proc` at `proc`.
+pub fn inside_in(proc: &Path, slice: &str) -> bool {
+    std::fs::read_to_string(proc.join("self/cgroup")).is_ok_and(|text| {
         text.lines()
             .filter_map(|line| line.strip_prefix("0::"))
             .any(|path| path.trim().split('/').any(|part| part == slice))

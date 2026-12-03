@@ -418,6 +418,25 @@ fn no_workflow_or_step_grants_priorys_person_verbs() {
 }
 
 #[test]
+fn no_workflow_or_step_grants_a_persons_consult() {
+    let step = DOCS.replace("\"gh-pr-comment\"", "\"priory-outside\"");
+    let workflow = DOCS.replace("git-push-default", "priory-outside");
+
+    let outcomes = [step, workflow]
+        .map(|docs| priory(&["check"], &factory("allow-outside", &[("docs", &docs)])));
+
+    assert_eq!(outcomes.each_ref().map(|outcome| outcome.code), [1, 1]);
+    assert_eq!(
+        outcomes[0].stderr,
+        "workflows/docs.toml:12: step `release`: `guard.allow` names `priory-outside`, which only a person runs, so nothing may grant it\n"
+    );
+    assert_eq!(
+        outcomes[1].stderr,
+        "workflows/docs.toml:2: `guard.allow` names `priory-outside`, which only a person runs, so nothing may grant it\n"
+    );
+}
+
+#[test]
 fn no_workflow_or_step_grants_a_connector_sign_in() {
     let step = DOCS.replace("\"gh-pr-comment\"", "\"connector-sign-in\"");
     let workflow = DOCS.replace("git-push-default", "connector-sign-in");
