@@ -364,6 +364,20 @@ A consult's cost counts in the asking task's lane, since the investigator's task
 consults with their questions, outcomes and reports, and the trace holds
 [`factory.consult.asked` and `factory.consult.reported`](../trace-schema.md#factoryconsultasked-and-factoryconsultreported).
 
+### A consult from a person
+
+A person asks an investigator with
+[`priory consult AGENT QUESTION`](../reference/cli.md#the-desk-and-its-asks), on the desk's
+machine or in their own Claude Code session. The command stores the consult and queues the
+investigator's task as the tool does, then waits and prints the report, or the line that says why
+none came. The run, the report's limit, the secret search, `deadline` and `cap` are the tool's.
+The report prints under the same line that says it is outside data, since a person's session can
+pass it to a model.
+
+A consult from a person has no asking task. `[consult.allow]` and `per_task` bound agents only:
+a person may consult every investigator. The investigator's task takes the factory's first band,
+no lane, and the repository the command names. Its records hold `agent` `person` and no task.
+
 ## Intervention
 
 A task's `intervention`, from its trigger or its request (see

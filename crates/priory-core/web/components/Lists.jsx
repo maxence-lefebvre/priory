@@ -23,21 +23,22 @@ export const facetPicks = (href, facets) => {
 export const facetQuery = (picks) => [...picks].map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join("");
 
 // A facet chip of the list at `base` over `items`; a facet with no order offers its values A to Z.
-const Facet = memo(function Facet({ view, picks, spec: [key, label, values, order, named = (name) => name], base, items }) {
+// `kept` ends each of its links, such as the list's search.
+const Facet = memo(function Facet({ view, picks, spec: [key, label, values, order, named = (name) => name], base, items, kept }) {
   const others = new Map([...picks].filter(([other]) => other !== key));
   const picked = picks.get(key);
-  if (picked) return <a className="facet" aria-current="true" href={`${base}?view=${view}${facetQuery(others)}`} aria-label={`${label}: ${picked}. Clear`}>{picked}<Icon name="x" size="s13" /></a>;
+  if (picked) return <a className="facet" aria-current="true" href={`${base}?view=${view}${facetQuery(others)}${kept}`} aria-label={`${label}: ${picked}. Clear`}>{picked}<Icon name="x" size="s13" /></a>;
   const counts = new Map();
   for (const item of items) for (const value of values(item)) counts.set(value, (counts.get(value) || 0) + 1);
   const offered = [...counts].sort(([a], [b]) => (order ? order().indexOf(a) - order().indexOf(b) : a.localeCompare(b)));
   return (
     <details className="facet"><summary aria-label={`Filter by ${key}`}>{label}<Icon name="chevron-down" size="s13" /></summary>
-      <div className="pick">{offered.map(([name, count]) => <a key={name} href={`${base}?view=${view}${facetQuery(others)}&${key}=${encodeURIComponent(name)}`}>{named(name)}<span className="num">{count}</span></a>)}</div></details>
+      <div className="pick">{offered.map(([name, count]) => <a key={name} href={`${base}?view=${view}${facetQuery(others)}&${key}=${encodeURIComponent(name)}${kept}`}>{named(name)}<span className="num">{count}</span></a>)}</div></details>
   );
 });
 
-export const Facets = memo(function Facets({ view, picks, specs, base, items }) {
-  return <div className="facets" aria-label="Facets">{specs.map((spec) => <Facet key={spec[0]} view={view} picks={picks} spec={spec} base={base} items={items} />)}</div>;
+export const Facets = memo(function Facets({ view, picks, specs, base, items, kept = "" }) {
+  return <div className="facets" aria-label="Facets">{specs.map((spec) => <Facet key={spec[0]} view={view} picks={picks} spec={spec} base={base} items={items} kept={kept} />)}</div>;
 });
 
 /** The last row of a list that left out older rows; scrolling to it loads them. */

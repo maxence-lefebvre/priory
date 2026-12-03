@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-const VERSION: i64 = 144;
+const VERSION: i64 = 145;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2558,9 +2558,53 @@ UPDATE remote_asks SET data = json_set(data, '$.plan_file', json((SELECT inbox.d
 PRAGMA user_version = 143;
 ";
 
+// A consult from a person, with `priory consult`, has no asking task, run, generation or step.
+// `told` keeps the line its asker got: the report under its header, or why none came.
+const SCHEMA_144: &str = "
+DROP TRIGGER IF EXISTS a_consult_ends_with_its_asker;
+CREATE TABLE consults_144 (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  task          INTEGER REFERENCES tasks (id),
+  run           INTEGER REFERENCES runs (id),
+  generation    INTEGER,
+  step          TEXT,
+  agent         TEXT NOT NULL,
+  investigator  TEXT NOT NULL,
+  question      TEXT NOT NULL,
+  asked         TEXT NOT NULL,
+  deadline      TEXT NOT NULL,
+  cap           REAL NOT NULL,
+  investigation INTEGER REFERENCES tasks (id),
+  sign_in       TEXT,
+  outcome       TEXT,
+  report        TEXT,
+  reported      TEXT,
+  cost          REAL,
+  told          TEXT
+);
+INSERT INTO consults_144 (id, task, run, generation, step, agent, investigator, question, asked,
+  deadline, cap, investigation, sign_in, outcome, report, reported, cost)
+SELECT id, task, run, generation, step, agent, investigator, question, asked, deadline, cap,
+  investigation, sign_in, outcome, report, reported, cost FROM consults;
+DROP TABLE consults;
+ALTER TABLE consults_144 RENAME TO consults;
+CREATE UNIQUE INDEX one_open_consult_per_task ON consults (task) WHERE outcome IS NULL;
+CREATE INDEX consults_by_investigation ON consults (investigation);
+CREATE TRIGGER a_consult_ends_with_its_asker AFTER UPDATE OF state, generation ON tasks
+  WHEN NEW.state IN ('done', 'failed', 'dropped') OR NEW.generation IS NOT OLD.generation BEGIN
+  UPDATE tasks SET state = 'dropped', reason = 'its consult was withdrawn: task ' || NEW.id || ' is '
+      || iif(NEW.generation IS NOT OLD.generation, 'generation ' || NEW.generation, NEW.state)
+    WHERE id IN (SELECT investigation FROM consults WHERE task = NEW.id AND outcome IS NULL)
+    AND state NOT IN ('done', 'failed', 'dropped');
+  UPDATE consults SET outcome = 'withdrawn', reported = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    WHERE task = NEW.id AND outcome IS NULL;
+END;
+PRAGMA user_version = 144;
+";
+
 // A person's comments on lines of the plan an approval ask shows, each on the revision it was
 // written on. The quote keeps the lines, since `ask_plans` holds only the latest revision.
-const SCHEMA_144: &str = concat!(
+const SCHEMA_145: &str = concat!(
     "CREATE TABLE IF NOT EXISTS ask_comments (
   id       INTEGER PRIMARY KEY,
   ask      INTEGER NOT NULL,
@@ -2575,7 +2619,7 @@ const SCHEMA_144: &str = concat!(
 CREATE INDEX IF NOT EXISTS ask_comments_of_ask ON ask_comments (ask, revision);
 ",
     bumps!("ask_comments"),
-    "PRAGMA user_version = 144;
+    "PRAGMA user_version = 145;
 "
 );
 
@@ -2598,7 +2642,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_114, SCHEMA_115, SCHEMA_116, SCHEMA_117, SCHEMA_118, SCHEMA_119, SCHEMA_120, SCHEMA_121,
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
-    SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144,
+    SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
 ];
 
 /// A task's band rank, null for a band the factory no longer has.

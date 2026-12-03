@@ -4,7 +4,7 @@ use crate::factory::{
     Loaded, Moment, OPEN_MEMORIES_PR, OnChange, PermissionMode, Problem, Proof, Recipe, ScoreKind,
     ScoreOn, Scorer, Session, Step, Trigger, Until, Workflow, join_instructions,
 };
-use crate::guard::{NEED_APPROVAL, PERSON, SIGN_IN, UNREADABLE};
+use crate::guard::{NEED_APPROVAL, OUTSIDE, PERSON, SIGN_IN, UNREADABLE};
 use crate::labels;
 use crate::lanes::{self, Lanes};
 use priory_runtime::servers;
@@ -2673,7 +2673,7 @@ fn check_workflow(factory: &Factory, workflow: &Loaded<Workflow>, problems: &mut
     for allowed in &workflow.value.guard.allow {
         let why = if !guards.contains(allowed) {
             UNKNOWN_GUARD
-        } else if allowed == PERSON {
+        } else if allowed == PERSON || allowed == OUTSIDE {
             PERSON_ONLY
         } else if allowed == UNREADABLE {
             UNREAD
@@ -3001,7 +3001,7 @@ fn check_workflow(factory: &Factory, workflow: &Loaded<Workflow>, problems: &mut
         for allowed in &step.guard.allow {
             if !guards.contains(allowed) {
                 report(format!("`guard.allow` names `{allowed}`, {UNKNOWN_GUARD}"));
-            } else if allowed == PERSON {
+            } else if allowed == PERSON || allowed == OUTSIDE {
                 report(format!("`guard.allow` names `{allowed}`, {PERSON_ONLY}"));
             } else if allowed == UNREADABLE {
                 report(format!("`guard.allow` names `{allowed}`, {UNREAD}"));

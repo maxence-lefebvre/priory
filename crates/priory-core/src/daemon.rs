@@ -2992,22 +2992,23 @@ fn open_issue(db: &Connection, factory: &Factory, due: &state::Due) -> Result<Do
 fn jailing_workflow(db: &Connection, helper: i64) -> rusqlite::Result<Result<String, String>> {
     let mut task = helper;
     loop {
-        let served: Option<Option<i64>> = db
+        let served: Option<(Option<i64>, bool)> = db
             .query_row(
-                "SELECT task FROM consults WHERE investigation = ?1
+                "SELECT task, 1 FROM consults WHERE investigation = ?1
                  UNION ALL
                  SELECT CASE json_type(inbox.data, '$.task')
-                   WHEN 'integer' THEN json_extract(inbox.data, '$.task') END
+                   WHEN 'integer' THEN json_extract(inbox.data, '$.task') END, 0
                  FROM tasks JOIN inbox ON inbox.id = tasks.source
                  WHERE tasks.id = ?1 AND tasks.trigger = ?2 AND inbox.type = 'priory.ask.routed'",
                 rusqlite::params![task, tools::LEAD_TRIGGER],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
         match served {
-            None => break,
+            // A person's consult serves no task: its investigator starts in its own workflow's.
+            None | Some((None, true)) => break,
             // A served task is inserted before its helper, so each step goes to a lower id and ends.
-            Some(Some(served)) if served < task => task = served,
+            Some((Some(served), _)) if served < task => task = served,
             Some(_) => {
                 return Ok(Err(format!(
                     "task {helper} serves a task its routed ask does not name, so its sandbox is unknown"

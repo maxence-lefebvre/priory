@@ -7,12 +7,15 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::Command;
 
-/// The systemd user slice every run starts in: `PRIORY_SLICE`, else `priory-agents.slice`.
+/// The slice runs start in when `PRIORY_SLICE` names none.
+pub const DEFAULT: &str = "priory-agents.slice";
+
+/// The systemd user slice every run starts in: `PRIORY_SLICE`, else `DEFAULT`.
 pub fn name() -> String {
     std::env::var("PRIORY_SLICE")
         .ok()
         .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| "priory-agents.slice".to_owned())
+        .unwrap_or_else(|| DEFAULT.to_owned())
 }
 
 /// Takes the slice `slice` for the daemon of `home`, or says why that daemon must leave its limits
