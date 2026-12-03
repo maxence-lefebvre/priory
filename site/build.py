@@ -41,6 +41,7 @@ GROUPS = [
         "docs/using-priory-from-your-own-session.md",
         "docs/adopting-pull-requests.md",
         "docs/journals.md",
+        "docs/keeping-a-long-task-in-its-context.md",
     ]),
     ("Reference", "docs/reference", ["docs/reference/README.md", "docs/reference/cli.md"]),
     ("How it works", "docs/daemon", [
