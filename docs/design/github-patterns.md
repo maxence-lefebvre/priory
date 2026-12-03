@@ -107,7 +107,7 @@ reviews the boards.
 3. Rows, change 2: the daemon tells the tasks and asks listings which tasks changed since the
    person's visit.
 4. Rows, change 2: the dot, the semibold title and the Changed view on Tasks.
-5. Pull request summary, change 3: the sum line, failures first, the rest behind Show.
+5. Pull request summary, change 3: the sum line, failures first, the rest behind Show. Built.
 6. Keyboard, change 4: the `?` sheet and the `g` chords, and "? all keys" in the key hint bar.
 7. Keyboard, change 4: the setting that turns single-key shortcuts off.
 8. Task page, change 5: the Activity timeline, newest first, with the three lists merged.

@@ -9,6 +9,31 @@ export function checkState(conclusion) {
   return ["skipped", "neutral"].includes(conclusion) ? "skipped" : "failed";
 }
 
+/**
+ * A pull request's checks summed up (DESIGN.md, Pull request summary): the worst state, its count
+ * as the head ("1 check failing"), the other counts as the rest ("2 passed, 1 skipped"), the failing
+ * and running checks to keep open, and the passed and skipped ones to fold behind Show.
+ * @param {{ name: string, conclusion: string | null }[] | null | undefined} checks
+ */
+export function checkSum(checks) {
+  if (!checks?.length) return null;
+  const of = (/** @type {string} */ state) => checks.filter((check) => checkState(check.conclusion) === state);
+  const by = { failed: of("failed"), running: of("running"), passed: of("passed"), skipped: of("skipped") };
+  const words = { failed: "failing", running: "running", passed: "passed", skipped: "skipped" };
+  const order = /** @type {(keyof typeof by)[]} */ (["failed", "running", "passed", "skipped"]);
+  const state = order.find((name) => by[name].length) ?? "skipped";
+  const others = order.filter((name) => name !== state && by[name].length).map((name) => `${by[name].length} ${words[name]}`);
+  const folded = /** @type {(keyof typeof by)[]} */ (["passed", "skipped"]).filter((name) => by[name].length);
+  return {
+    state,
+    head: `${plural(by[state].length, "check")} ${words[state]}`,
+    rest: others.join(", "),
+    open: [...by.failed, ...by.running],
+    folded: [...by.passed, ...by.skipped],
+    show: folded.map((name) => `${by[name].length} ${words[name]}`).join(" and "),
+  };
+}
+
 /** A review or check state in plain words: `changes_requested` reads "changes requested", `success` "passed". @param {string | null} state */
 export const stateWords = (state) => (state === "success" ? "passed" : String(state ?? "").replaceAll("_", " "));
 
