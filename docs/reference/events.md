@@ -31,7 +31,7 @@ Each type has a JSON Schema in [`docs/schemas/events/`](../schemas/events/), nam
 - Slack: [`slack.message.posted`](#slackmessageposted), [`slack.thread.replied`](#slackthreadreplied)
 - Others: [`schedule.fired`](#schedulefired), [`priory.task.requested.cli`](#priorytaskrequestedcli),
   [`factory.task.requested`](#factorytaskrequested), [`factory.intake.dropped`](#factoryintakedropped),
-  [`factory.intake.baseline`](#factoryintakebaseline)
+  [`factory.intake.baseline`](#factoryintakebaseline), [`factory.intake.polled`](#factoryintakepolled)
 - Runners: [`priory.task.claimed`](#priorytaskclaimed), [`priory.task.held`](#priorytaskheld),
   [`priory.runner.alive`](#prioryrunneralive), [`priory.diocese.alive`](#priorydiocesealive),
   [`priory.ask.answered`](#prioryaskanswered),
@@ -1506,6 +1506,32 @@ Schema: [`factory.intake.baseline.json`](../schemas/events/factory.intake.baseli
     "repo": "acme/widgets",
     "stream": "github.issues.labeled",
     "position": 36430795541
+  },
+  "links": []
+}
+```
+
+### `factory.intake.polled`
+
+The intake polled its sources: one per tick, on a Postgres log only. Each daemon that reads it
+records it as its intake's health, which the desk's
+[intake banner](../daemon/desk.md#intake-banner) shows. Subject: `intake`. Id: the UUIDv5 of
+`factory.intake.polled:<time>`, with the tick's time to the second.
+Schema: [`factory.intake.polled.json`](../schemas/events/factory.intake.polled.json).
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `sources` | object | Each source the tick polled, `github`, `linear` or `slack`, and its error; null when its poll succeeded |
+
+<!-- example: events/factory.intake.polled.json -->
+```json
+{
+  "id": "c28b1a3c-0c86-57a4-916c-fab8383291fa",
+  "type": "factory.intake.polled",
+  "subject": "intake",
+  "time": "2026-12-03T07:55:38Z",
+  "data": {
+    "sources": { "github": null, "slack": "not_authed" }
   },
   "links": []
 }

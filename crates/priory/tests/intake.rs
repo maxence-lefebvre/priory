@@ -750,6 +750,97 @@ fn an_intake_that_has_not_polled_for_five_minutes_shows_a_banner() {
     );
 }
 
+impl Setup {
+    /// A runner whose local intake was retired on 2026-12-02 with a failing Slack source, and
+    /// whose intake now runs elsewhere and publishes its polls on the log.
+    fn retired_local_intake(name: &str) -> Self {
+        let setup = Setup::new(name, &[]);
+        succeeded(&setup.intake_at("2026-12-02T08:11:27Z"));
+        rusqlite::Connection::open(setup.dir.join("priory.db"))
+            .unwrap()
+            .execute(
+                "INSERT INTO intake_sources (source, polled, error, failing_since)
+                 VALUES ('slack', '2026-12-02T08:11:27Z', 'not_authed', '2026-12-02T08:00:00Z')",
+                [],
+            )
+            .unwrap();
+        assert_eq!(
+            setup.desk()["intake"],
+            "the intake has not polled since 2026-12-02T08:11:27Z: waits on GitHub, Linear and Slack cannot fire"
+        );
+        setup
+    }
+
+    /// The remote intake's poll `ago` back, as it publishes it, then this runner's daemon reading
+    /// the log. Returns the poll's time as the banner prints it.
+    fn remote_polled(&self, ago: jiff::SignedDuration, sources: serde_json::Value) -> String {
+        let at = jiff::Timestamp::now() - ago;
+        let second = at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
+        let polled = Message::new("factory.intake.polled", json!({ "sources": sources }))
+            .subject("intake")
+            .time(second.parse().unwrap());
+        conform::conforms(&serde_json::to_value(&polled).unwrap());
+        Bus::open(&self.dir.join("bus.db"))
+            .unwrap()
+            .publish("factory.intake", &polled)
+            .unwrap();
+        let daemon = harness::priory()
+            .args(["daemon", "--once"])
+            .arg(self.dir.join("factory"))
+            .env("HERDR_BUS_DB", self.dir.join("bus.db"))
+            .env("PRIORY_DB", self.dir.join("priory.db"))
+            .env("PRIORY_HOME", self.dir.join("home"))
+            .output()
+            .unwrap();
+        succeeded(&daemon);
+        second
+    }
+}
+
+#[test]
+fn a_runner_fed_by_a_remote_intake_shows_no_banner_for_its_retired_local_intake() {
+    let setup = Setup::retired_local_intake("remote-intake-polls");
+
+    setup.remote_polled(
+        jiff::SignedDuration::ZERO,
+        json!({ "github": null, "linear": null }),
+    );
+
+    assert_eq!(setup.desk()["intake"], serde_json::Value::Null);
+}
+
+#[test]
+fn a_remote_intake_that_stopped_polling_shows_a_banner() {
+    let setup = Setup::retired_local_intake("remote-intake-stopped");
+
+    let at = setup.remote_polled(
+        jiff::SignedDuration::from_mins(10),
+        json!({ "github": null }),
+    );
+
+    assert_eq!(
+        setup.desk()["intake"],
+        format!(
+            "the intake has not polled since {at}: waits on GitHub, Linear and Slack cannot fire"
+        )
+    );
+}
+
+#[test]
+fn a_remote_intake_failing_to_poll_github_shows_a_banner() {
+    let setup = Setup::retired_local_intake("remote-intake-fails");
+
+    let at = setup.remote_polled(
+        jiff::SignedDuration::ZERO,
+        json!({ "github": "HTTP 502: Bad Gateway" }),
+    );
+
+    assert_eq!(
+        setup.desk()["intake"],
+        format!("the intake retries github since {at}: HTTP 502: Bad Gateway")
+    );
+}
+
 #[test]
 fn a_gh_call_past_the_command_timeout_is_killed_and_the_poll_fails() {
     let setup = Setup::new("gh-hangs", &[]);

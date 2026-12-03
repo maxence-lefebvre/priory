@@ -97,6 +97,7 @@ fn generated() -> Vec<(String, Value)> {
         event::<TaskRequested>("factory.task.requested"),
         event::<Baseline>("factory.intake.baseline"),
         event::<IntakeDropped>("factory.intake.dropped"),
+        event::<IntakePolled>("factory.intake.polled"),
         event::<TaskClaimed>("priory.task.claimed"),
         event::<TaskHeld>("priory.task.held"),
         event::<RunnerAlive>("priory.runner.alive"),

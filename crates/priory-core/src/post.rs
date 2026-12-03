@@ -1,7 +1,10 @@
 //! Report lines that scripts and automations post to the inbox for a person to read.
 
+use herdr_bus::Message;
 use jiff::Timestamp;
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use priory_factory::factory::Factory;
+use priory_intake::intake::POLLED;
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::time::Duration;
 
 /// The inbox type of a posted report.
@@ -74,15 +77,57 @@ pub fn polled(
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| error.to_string())?;
-    let (before, report, since): (Option<String>, Option<i64>, Option<String>) = tx
+    record(&tx, source, error, at, alarm_after)?;
+    tx.commit().map_err(|error| error.to_string())
+}
+
+/// Records a `factory.intake.polled` message the intake published on the log, as `polled` does for
+/// each of its sources. Returns whether `message` was one.
+pub(crate) fn heard(
+    tx: &Transaction,
+    message: &Message,
+    factory: &Factory,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    if message.kind != POLLED {
+        return Ok(false);
+    }
+    crate::state::record(tx, message, None, "noted", None)?;
+    let at = message.time.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let sources = message.data["sources"].as_object().into_iter().flatten();
+    for (source, error) in sources {
+        record(
+            tx,
+            source,
+            error.as_str(),
+            &at,
+            factory.intake_alarm_after(),
+        )?;
+    }
+    Ok(true)
+}
+
+/// `polled` in `tx`. A poll older than the source's last recorded one changes nothing, so a
+/// message the log delivers late never moves the source back.
+fn record(
+    tx: &Transaction,
+    source: &str,
+    error: Option<&str>,
+    at: &str,
+    alarm_after: Duration,
+) -> Result<(), String> {
+    type Row = (Option<String>, Option<i64>, Option<String>, String);
+    let row: Option<Row> = tx
         .query_row(
-            "SELECT error, report, failing_since FROM intake_sources WHERE source = ?1",
+            "SELECT error, report, failing_since, polled FROM intake_sources WHERE source = ?1",
             [source],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .optional()
-        .map_err(|error| error.to_string())?
-        .unwrap_or_default();
+        .map_err(|error| error.to_string())?;
+    if row.as_ref().is_some_and(|row| row.3.as_str() > at) {
+        return Ok(());
+    }
+    let (before, report, since) = row.map_or_else(Default::default, |row| (row.0, row.1, row.2));
     let changed = before.as_deref() != error;
     let stale = report.filter(|_| error.is_none() || changed);
     if let Some(stale) = stale {
@@ -97,7 +142,7 @@ pub fn polled(
     let report = match error {
         Some(_) if report.is_some_and(|_| !changed) => report,
         Some(error) if report.is_some() || due() => {
-            self::report(&tx, INTAKE, &format!("{source}: {error}"))?;
+            self::report(tx, INTAKE, &format!("{source}: {error}"))?;
             let posted = tx.last_insert_rowid();
             if !changed {
                 // The same error turned into an alarm: only `error` moves the revision by itself.
@@ -116,7 +161,7 @@ pub fn polled(
         params![source, at, error, report],
     )
     .map_err(|error| error.to_string())?;
-    tx.commit().map_err(|error| error.to_string())
+    Ok(())
 }
 
 /// How long from `since` to `at`, both as the intake writes them; past any threshold when either
@@ -165,17 +210,19 @@ pub fn pre_ran(db: &mut Connection, trigger: &str, failure: Option<&str>) -> Res
 }
 
 /// The intake's banner: when no source polled in the last 5 minutes, or else which fail and why. A
-/// source that has not reported yet reads `the intake retries`.
+/// source that has not reported yet reads `the intake retries`. A tick records every source it
+/// polls, so a source 5 minutes behind the newest is one no intake polls any more, and is left out.
 pub fn intake_banner(db: &Connection) -> rusqlite::Result<Option<String>> {
     db.query_row(
-        "SELECT CASE WHEN max(polled) < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 minutes')
-           THEN 'the intake has not polled since ' || max(polled)
+        "SELECT CASE WHEN newest < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 minutes')
+           THEN 'the intake has not polled since ' || newest
              || ': waits on GitHub, Linear and Slack cannot fire'
            ELSE (SELECT group_concat(CASE WHEN report IS NULL THEN 'the intake retries '
                ELSE 'the intake fails to poll ' END || source || ' since ' || failing_since
-               || ': ' || error, '; ') FROM intake_sources WHERE error IS NOT NULL)
+               || ': ' || error, '; ') FROM intake_sources WHERE error IS NOT NULL
+               AND polled >= strftime('%Y-%m-%dT%H:%M:%SZ', newest, '-5 minutes'))
            END
-         FROM intake_sources",
+         FROM (SELECT max(polled) AS newest FROM intake_sources)",
         [],
         |row| row.get(0),
     )
@@ -201,4 +248,26 @@ pub fn read(db: &Connection, seq: i64) -> Result<(), String> {
         return Err(format!("{seq} is not a report"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_banner_leaves_out_a_source_no_intake_polls_any_more() {
+        let db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO intake_sources (source, polled, error, failing_since)
+             VALUES ('github', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 seconds'), 'HTTP 502',
+                 '2026-12-03T07:00:00Z'),
+               ('slack', '2026-12-02T08:11:27Z', 'not_authed', '2026-12-02T08:00:00Z');",
+        )
+        .unwrap();
+
+        assert_eq!(
+            intake_banner(&db).unwrap().as_deref(),
+            Some("the intake retries github since 2026-12-03T07:00:00Z: HTTP 502")
+        );
+    }
 }
