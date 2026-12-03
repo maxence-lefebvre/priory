@@ -3048,6 +3048,50 @@ pub fn press(pane: &str, key: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// What shows that this process runs inside a run, which may unset its own variables: its own
+/// `PRIORY_SESSION`, an ancestor's, which it cannot change, or the agents slice every run starts in.
+pub fn run_marker() -> Option<String> {
+    if std::env::var_os("PRIORY_SESSION").is_some() {
+        return Some("PRIORY_SESSION is set".to_owned());
+    }
+    if ancestor_has_session() {
+        return Some("a parent process sets PRIORY_SESSION".to_owned());
+    }
+    let slice = crate::slice::name();
+    crate::cgroup::inside(&slice).then(|| format!("it runs in {slice}"))
+}
+
+/// Whether a process above this one, up to the first that cannot be read, holds `PRIORY_SESSION`.
+fn ancestor_has_session() -> bool {
+    let proc = crate::room::proc();
+    let parent = |process: &str| -> Option<u32> {
+        let stat = fs::read_to_string(proc.join(process).join("stat")).ok()?;
+        // The command name in parentheses may hold spaces, so the fields after it start at its last `)`.
+        stat.rsplit_once(')')?
+            .1
+            .split_whitespace()
+            .nth(1)?
+            .parse()
+            .ok()
+    };
+    let mut pid = parent("self");
+    // A bound, since a stand-in `/proc` may hold a loop.
+    for _ in 0..64 {
+        let Some(id) = pid.filter(|id| *id > 1) else {
+            return false;
+        };
+        let environ = fs::read(proc.join(id.to_string()).join("environ")).unwrap_or_default();
+        if environ
+            .split(|byte| *byte == 0)
+            .any(|entry| entry.starts_with(b"PRIORY_SESSION="))
+        {
+            return true;
+        }
+        pid = parent(&id.to_string());
+    }
+    false
+}
+
 /// The socket of the daemon of `home`: a short path every client derives the same way, because a
 /// Unix socket path over 108 bytes cannot be bound.
 pub fn socket_path(home: &Path) -> PathBuf {

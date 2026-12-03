@@ -4284,32 +4284,58 @@ fn ask(name: &str, fields: &str) -> ExitCode {
     exit("ask", stored)
 }
 
-/// `priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION`: asks an investigator one question,
-/// waits for its report and prints it, or prints why none came and fails.
-fn consult(args: Vec<String>) -> ExitCode {
-    if std::env::var_os("PRIORY_SESSION").is_some() {
-        eprintln!(
-            "priory consult: a run consults with its consult tool, and this shell is a run's (PRIORY_SESSION is set)"
-        );
-        return ExitCode::from(2);
-    }
+/// The arguments of `priory consult`.
+#[derive(Debug)]
+struct ConsultArgs {
+    dir: Option<String>,
+    repo: Option<String>,
+    agent: String,
+    question: String,
+}
+
+/// Parses `[DIR] [--repo OWNER/NAME] AGENT QUESTION`, or `None` for anything else.
+fn consult_args(args: Vec<String>) -> Option<ConsultArgs> {
     let (mut repo, mut words) = (None, Vec::new());
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--repo" if repo.is_none() => match args.next() {
-                Some(name) => repo = Some(name),
-                None => return usage(),
-            },
+            "--repo" if repo.is_none() => repo = Some(args.next()?),
             _ => words.push(arg),
         }
     }
-    let (dir, agent, question) = match &words[..] {
-        [agent, question] => (None, agent, question),
-        [dir, agent, question] => (Some(dir.as_str()), agent, question),
-        _ => return usage(),
+    let mut words = words.into_iter();
+    let (dir, agent, question) = match (words.next(), words.next(), words.next(), words.next()) {
+        (Some(agent), Some(question), None, None) => (None, agent, question),
+        (Some(dir), Some(agent), Some(question), None) => (Some(dir), agent, question),
+        _ => return None,
     };
-    let Some(factory) = load(&factory::folder(dir)) else {
+    Some(ConsultArgs {
+        dir,
+        repo,
+        agent,
+        question,
+    })
+}
+
+/// `priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION`: asks an investigator one question,
+/// waits for its report and prints it, or prints why none came and fails.
+fn consult(args: Vec<String>) -> ExitCode {
+    if let Some(marker) = priory_runtime::runtime::run_marker() {
+        eprintln!(
+            "priory consult: a run consults with its consult tool, and this shell is a run's ({marker})"
+        );
+        return ExitCode::from(2);
+    }
+    let Some(ConsultArgs {
+        dir,
+        repo,
+        agent,
+        question,
+    }) = consult_args(args)
+    else {
+        return usage();
+    };
+    let Some(factory) = load(&factory::folder(dir.as_deref())) else {
         return ExitCode::FAILURE;
     };
     let repo = repo.or_else(|| factory.triggers.get("cli")?.value.repo.clone());
@@ -4322,7 +4348,7 @@ fn consult(args: Vec<String>) -> ExitCode {
     let trace = person_trace(&factory);
     let asked = state::open().and_then(|mut db| {
         let (id, deadline) =
-            priory_core::consult::ask_person(&mut db, &trace, agent, question, &repo)
+            priory_core::consult::ask_person(&mut db, &trace, &agent, &question, &repo)
                 .map_err(|error| error.to_string())??;
         eprintln!("consult {id} asked of {agent}; waiting for its report");
         // The daemon ends the consult at its deadline; past that and a minute, none is running.
@@ -5948,6 +5974,39 @@ fn hook(event: &str) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn consult_arguments_parse_or_refuse_without_panicking(
+            args in proptest::collection::vec(
+                prop_oneof![Just("--repo".to_owned()), Just("--".to_owned()), ".{0,12}"],
+                0..7,
+            ),
+        ) {
+            if let Some(parsed) = consult_args(args.clone()) {
+                prop_assert!(args.contains(&parsed.agent));
+                prop_assert!(args.contains(&parsed.question));
+                prop_assert_eq!(parsed.repo.is_some(), args.iter().any(|arg| arg == "--repo"));
+            }
+        }
+    }
+
+    #[test]
+    fn consult_arguments_take_a_folder_and_a_repository_in_any_order() {
+        let words = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
+
+        let parsed = consult_args(words("/factory sentry --repo o/r Which")).unwrap();
+
+        assert_eq!(parsed.dir.as_deref(), Some("/factory"));
+        assert_eq!(parsed.repo.as_deref(), Some("o/r"));
+        assert_eq!(
+            (parsed.agent.as_str(), parsed.question.as_str()),
+            ("sentry", "Which")
+        );
+        assert!(consult_args(words("sentry --repo")).is_none());
+        assert!(consult_args(words("a b c d")).is_none());
+    }
     use std::os::unix::fs::PermissionsExt;
 
     /// A fresh folder, removed when the test ends.

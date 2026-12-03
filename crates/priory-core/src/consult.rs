@@ -457,14 +457,15 @@ fn deliver(
     trace::record(tx, trace, "factory.consult.reported", clean(data))
 }
 
-/// The fields a consult's records share with its asking task's, or the factory's alone for a
-/// person's consult.
+/// The fields a consult's records share with its asking task's, or the factory's and the person's
+/// agent name for a person's consult.
 fn task_fields(tx: &Transaction, trace: &Trace, task: Option<i64>) -> rusqlite::Result<Value> {
     let Some(task) = task else {
         return Ok(json!({
             "factory": trace.factory.name,
             "factory_revision": trace.revision,
             "machine": trace.machine,
+            "agent": PERSON,
         }));
     };
     let (workflow, key, generation, lane): (String, String, i64, Option<String>) = tx.query_row(

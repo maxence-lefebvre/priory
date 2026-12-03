@@ -33,6 +33,11 @@ would let an agent approve its own step. Nothing grants it: `priory check` refus
 `guard.allow`, so the guard denies it in every run. Those verbs also refuse to run in a shell that
 has `PRIORY_SESSION`, which every run's pane sets.
 
+`priory-outside` covers `priory consult`, which a person runs from the desk or from their own
+Claude Code session, and which a run makes with its `consult` tool instead. Nothing grants it
+either, so a run cannot get around its `[consult.allow]` list or `per_task` by unsetting
+`PRIORY_SESSION`. The person's own session's hook lets it through.
+
 A person's own session is not a run. Its MCP server, `priory mcp --outside`, serves `answer` and
 `dismiss` tools that decide only an ask a lead could answer, and Priory records the session, never
 a person, as the decider (see [tools.md](tools.md#answers-from-the-session)). The server refuses to
@@ -73,6 +78,7 @@ A run with no task step, such as the stall handler, is denied every guarded call
 | `mcp-write` | MCP tools named `add_issue_comment`, `send_message`, `slack_send_message`, `schedule_message`, `slack_schedule_message`, `save_comment`, `create_comment`, `save_issue`, `create_issue` or `update_issue`, on any server but `priory` |
 | `connector-sign-in` | MCP tools named `authenticate` or `complete_authentication`, on any server but `priory`. See [Connector sign-in](#connector-sign-in) |
 | `priory-person` | `priory answer`, `dismiss`, `deliver`, `resume`, `revive`, `cancel`, `release`, `hold`, `move`, `say`, `pause`, `unpause`, `autopilot`, `snooze`, `seen`, `subscribe`, `unsubscribe`, `give`, `eval`, `bench`, `label`, `report pick`, `memories accept`, `memories drop`, `batch edit`, `score --calibrate` and `mcp --outside`. `priory add`, `request`, `gate`, `batch add`, `score TASK` and the `memories` listing stay open to agents |
+| `priory-outside` | `priory consult`. A person's own session may run it |
 | `unreadable` | A script nested more than 16 levels deep, through `bash -c`, `$(...)`, `eval`, `find -exec` and the like. The guard cannot read it, so the daemon denies it: "too deeply nested for the guard to read". It also covers an `env -S` string that expands a variable, such as `${VERB}`, or that `env` refuses, such as one with an unknown escape. Nothing grants it |
 
 An MCP tool's server is the part of its name before the last `__`, so a server named `my__srv`

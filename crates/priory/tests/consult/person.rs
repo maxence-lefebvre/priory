@@ -16,6 +16,18 @@ fn consult_cli(setup: &Setup, agent: &str) -> Exit {
     ])
 }
 
+/// How many consults the state file holds, none before it exists.
+fn consults(setup: &Setup) -> i64 {
+    let file = setup.dir.join("priory.db");
+    if !file.exists() {
+        return 0;
+    }
+    rusqlite::Connection::open(file)
+        .unwrap()
+        .query_row("SELECT count(*) FROM consults", [], |row| row.get(0))
+        .unwrap()
+}
+
 fn stdout(output: &Exit) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
@@ -62,6 +74,7 @@ fn a_persons_consult_prints_the_investigators_report() {
     let reported = traced(&setup, "factory.consult.reported");
     assert_eq!(reported.len(), 1, "{reported:?}");
     assert_eq!(reported[0]["data"]["outcome"], "reported");
+    assert_eq!(reported[0]["data"]["agent"], "person");
     assert!(reported[0]["data"].get("task").is_none(), "{reported:?}");
 }
 
@@ -97,6 +110,10 @@ fn a_persons_consult_with_no_report_by_its_deadline_prints_the_deadline_line_and
     );
     let tasks = setup.rows("tasks");
     assert_eq!(task_row(&tasks, "1")[4], "dropped", "{tasks:?}");
+    let reported = traced(&setup, "factory.consult.reported");
+    assert_eq!(reported.len(), 1, "{reported:?}");
+    assert_eq!(reported[0]["data"]["outcome"], "deadline");
+    assert_eq!(reported[0]["data"]["agent"], "person");
 }
 
 #[test]
@@ -154,6 +171,81 @@ fn a_run_cannot_consult_through_the_command() {
         "priory consult: a run consults with its consult tool, and this shell is a run's (PRIORY_SESSION is set)\n"
     );
     assert!(setup.rows("tasks").is_empty());
+}
+
+#[test]
+fn a_runs_hook_denies_a_consult_with_its_session_unset() {
+    let mut setup = consulting("consult-person-hook", "");
+    let calls = [
+        "env -u PRIORY_SESSION priory consult /factory --repo owner/repo honeycomb 'Which release?'",
+        "PRIORY_SESSION= priory consult honeycomb 'Which release?'",
+        "sh -c 'env -i priory consult sentry Which'",
+    ];
+    setup.calls(&[json!(calls.map(bash))]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let replies = setup.replied(calls.len());
+    for (command, reply) in calls.iter().zip(&replies) {
+        let reason = guard_denied(reply).unwrap_or_else(|| panic!("{command}: {reply}"));
+        assert!(reason.contains("priory-outside"), "{command}: {reason}");
+    }
+    assert_eq!(consults(&setup), 0);
+}
+
+/// Runs `priory consult` the way a run's shell would after dropping its session: through a shell
+/// that holds `PRIORY_SESSION`, with the variable unset for the command alone.
+fn consult_unset(setup: &Setup) -> Exit {
+    let factory = setup.dir.join("factory");
+    setup
+        .command("sh")
+        .env_remove("PRIORY_PROC")
+        .env("PRIORY_SESSION", "s")
+        .args([
+            "-c",
+            "env -u PRIORY_SESSION \"$0\" consult \"$1\" --repo owner/repo sentry \"$2\"; exit $?",
+            env!("CARGO_BIN_EXE_priory"),
+            factory.to_str().unwrap(),
+            QUESTION,
+        ])
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn a_consult_whose_parent_holds_a_runs_session_exits_2() {
+    let setup = consulting("consult-person-parent", "deadline = \"1s\"\n");
+
+    let output = consult_unset(&setup);
+
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert_eq!(
+        stderr(&output),
+        "priory consult: a run consults with its consult tool, and this shell is a run's (a parent process sets PRIORY_SESSION)\n"
+    );
+    assert_eq!(consults(&setup), 0);
+}
+
+#[test]
+fn a_consult_inside_the_agents_slice_exits_2() {
+    let setup = consulting("consult-person-slice", "deadline = \"1s\"\n");
+    let own = setup.dir.join("proc/self");
+    fs::create_dir_all(&own).unwrap();
+    fs::write(
+        own.join("cgroup"),
+        "0::/user.slice/user-1000.slice/user@1000.service/priory-agents.slice/run-r1.scope\n",
+    )
+    .unwrap();
+
+    let output = consult_cli(&setup, "sentry");
+
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert_eq!(
+        stderr(&output),
+        "priory consult: a run consults with its consult tool, and this shell is a run's (it runs in priory-agents.slice)\n"
+    );
+    assert_eq!(consults(&setup), 0);
 }
 
 #[test]

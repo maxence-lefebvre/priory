@@ -92,6 +92,8 @@ fn the_outside_hook_passes_everything_but_a_person_verb() {
     for command in [
         "priory desk",
         "priory add fix the typo",
+        "priory consult --repo owner/repo sentry 'Which release?'",
+        "env -u PRIORY_SESSION priory consult sentry 'Which release?'",
         "gh pr merge 12",
         "git push",
     ] {
