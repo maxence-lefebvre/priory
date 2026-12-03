@@ -1512,6 +1512,9 @@ fn since_you_looked(db: &Connection, person: &str) -> rusqlite::Result<Value> {
                    || ' answered ' || json_quote(json_extract(event, '$.data.option')) || ' by auto ('
                    || json_extract(event, '$.data.confidence') || '): '
                    || json_extract(event, '$.data.rationale')
+                 WHEN 'factory.ask.overturned' THEN 'ask ' || json_extract(event, '$.data.ask')
+                   || ' overturned ' || json_quote(json_extract(event, '$.data.option'))
+                   || ' by a person: ' || json_extract(event, '$.data.text')
                  WHEN 'factory.ask.autopilot_answered' THEN 'ask ' || json_extract(event, '$.data.ask')
                    || ' answered ' || json_quote(json_extract(event, '$.data.option'))
                    || ' by autopilot: ' || json_extract(event, '$.data.why')

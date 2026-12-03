@@ -1084,8 +1084,9 @@ What starts next and why. Saved views: Waiting, Held and Last day, each with a c
   answer's row opens wider: its title in 600, "**high** confidence, the agent's own. The task
   answers at high and above.", then a `--raised` box of Why, Trade-off and The ask, then a caption
   "The first answer stands. To change course, tell the agent." with underlined links to Say and to
-  the ask. There is no overturn control: the daemon refuses a second answer. An autopilot answer's
-  row opens the same way, without the task's level, and its box adds Autopilot: why it could answer.
+  the ask. There is no overturn control: the daemon refuses a second answer, and `priory overturn`
+  is CLI only. An autopilot answer's row opens the same way, without the task's level, and its box
+  adds Autopilot: why it could answer.
   Its caption reads "Until the agent gets it, priory answer replaces it. After that, tell the
   agent.", or for a plan "To change course, cancel the task, then revive it at the plan's step."
 - **Actions**, in `.btn secondary`: Resume and Cancel for a blocked task, Revive for a failed or
