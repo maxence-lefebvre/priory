@@ -3826,8 +3826,9 @@ pub(crate) fn irreversible_asks(
     tx.commit()
 }
 
-/// Fires every time wait whose instant passed and task wait whose task ended. `head` reads the
-/// commit a branch points to in a worktree.
+/// Fires every time wait whose instant passed and task wait whose task ended, and asks about each
+/// done gate pending past the factory's `ci_timeout`. `head` reads the commit a branch points to in
+/// a worktree.
 pub(crate) fn due(
     db: &mut Connection,
     factory: &Factory,
@@ -3835,6 +3836,12 @@ pub(crate) fn due(
 ) -> rusqlite::Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     crate::tools::due(&tx)?;
+    let ci_timeout = factory
+        .settings
+        .as_ref()
+        .and_then(|settings| settings.value.ci_timeout)
+        .unwrap_or(crate::tools::CI_TIMEOUT);
+    crate::tools::timed_out(&tx, factory, ci_timeout)?;
     crate::hold::due(&tx)?;
     crate::hold::merged(&tx, factory, head)?;
     tx.commit()

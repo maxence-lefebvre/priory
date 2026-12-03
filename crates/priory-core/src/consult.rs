@@ -602,8 +602,8 @@ pub(crate) fn tick(db: &mut Connection, trace: &Trace) -> rusqlite::Result<Vec<S
     Ok(kill)
 }
 
-/// `duration` as `[consult] deadline` writes it: `15m`, `2h` or `90s`.
-fn span(duration: std::time::Duration) -> String {
+/// `duration` as a factory writes it: `15m`, `2h` or `90s`.
+pub(crate) fn span(duration: std::time::Duration) -> String {
     match duration.as_secs() {
         seconds if seconds % 3600 == 0 => format!("{}h", seconds / 3600),
         seconds if seconds % 60 == 0 => format!("{}m", seconds / 60),

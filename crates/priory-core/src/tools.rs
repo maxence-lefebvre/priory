@@ -2170,6 +2170,10 @@ fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite::Result<Fir
     }
     // A gate before a step that waits for the merge stays open on green checks.
     if !green || after {
+        tx.execute(
+            "UPDATE waits SET green = ?2 WHERE id = ?1",
+            params![wait, green],
+        )?;
         return Ok((false, None));
     }
     done(tx, wait, task, check.seq, factory)
@@ -2237,6 +2241,68 @@ fn repeated(
     let name = format!("ci-fix-exhausted-{task}-{wait}");
     let title = format!("ci-fix-exhausted: {failed}");
     ask_person(tx, task, &name, &question, &options, Some(&title)).map(Some)
+}
+
+/// How long a done gate's checks stay pending before the daemon asks a person, unless the factory
+/// sets `ci_timeout`.
+pub(crate) const CI_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// Asks a person about each done gate whose checks stayed pending for `timeout`, instead of letting
+/// its task sleep on forever. An answer ends the wait, since it withdraws the gate.
+pub(crate) fn timed_out(
+    tx: &Transaction,
+    factory: &Factory,
+    timeout: std::time::Duration,
+) -> rusqlite::Result<()> {
+    let gates = tx
+        .prepare(
+            "SELECT waits.id, waits.task, waits.resource, waits.head_sha, waits.green FROM waits
+             JOIN tasks ON tasks.id = waits.task
+             WHERE waits.daemon AND waits.kind = 'checks' AND waits.fired IS NULL
+               AND waits.withdrawn IS NULL AND waits.green IS NOT 1
+               AND tasks.state NOT IN ('done', 'failed', 'dropped')
+               AND waits.created <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1)
+             ORDER BY waits.id",
+        )?
+        .query_map([format!("-{} seconds", timeout.as_secs())], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<bool>>(4)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let after = crate::consult::span(timeout);
+    let options = ["try again".to_owned(), "stop".to_owned()];
+    for (wait, task, resource, commit, green) in gates {
+        // A daemon before `ci_timeout` stored no `green` on a gate that waits for the merge, so
+        // the gate's stored events decide first.
+        if green.is_none() {
+            judge(tx, wait, factory)?;
+        }
+        // The first ask ends every gate of the task, so a stack asks once.
+        let open: bool = tx.query_row(
+            "SELECT withdrawn IS NULL AND fired IS NULL AND green IS NOT 1 FROM waits WHERE id = ?1",
+            [wait],
+            |row| row.get(0),
+        )?;
+        if !open {
+            continue;
+        }
+        let at = commit
+            .map(|sha| format!(" at {}", sha.chars().take(7).collect::<String>()))
+            .unwrap_or_default();
+        let question = format!(
+            "The checks of {resource}{at} are still pending after {after}. \
+             What should the worker do?"
+        );
+        let name = format!("ci-timeout-{task}-{wait}");
+        let title = format!("ci-timeout: {resource}{at}");
+        ask_person(tx, task, &name, &question, &options, Some(&title))?;
+    }
+    Ok(())
 }
 
 /// Records whether gate `wait` of `task`'s stack is green. When that makes every open gate green,
