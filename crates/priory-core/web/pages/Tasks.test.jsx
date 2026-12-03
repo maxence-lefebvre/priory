@@ -135,18 +135,18 @@ test("the search rides in the address with the facets, and every view and facet 
 const remote = (key, runner, more = {}) => ({ key, runner, hold: "kept", workflow: "build", lane: "web", since: SINCE, last_seen: new Date().toISOString(), generation: 1, title: null, submissions: [], ...more });
 
 test("another runner's task with no title says so, never its key twice", (t) => {
-  const html = draw(t, TasksList, { data: { [K("tasks")]: { ...TASKS, tasks: [remote("cli:FND-2110", "xps13")] } } });
+  const html = draw(t, TasksList, { data: { [K("tasks")]: { ...TASKS, tasks: [remote("cli:FND-2110", "desktop")] } } });
   assert.match(html, /<td class="mono">FND-2110<\/td><td class="q full"><span class="t3">No title yet<\/span>/);
   assert.ok(!html.includes(">FND-2110</span>"), html);
 });
 
 test("the rows' one runner, seen just now, is said once above them, on a phone too", (t) => {
-  const tasks = [task(1, "running"), remote("cli:A-1", "xps13", { title: "One" }), remote("cli:A-2", "xps13", { title: "Two" })];
+  const tasks = [task(1, "running"), remote("cli:A-1", "desktop", { title: "One" }), remote("cli:A-2", "desktop", { title: "Two" })];
   const wide = draw(t, TasksList, { data: { [K("tasks")]: { revision: 1, older: 0, tasks } } });
-  assert.match(wide, /<div class="scroll"><p class="note runners">2 run on xps13, last seen just now.<\/p><table class="tbl tasks">/);
+  assert.match(wide, /<div class="scroll"><p class="note runners">2 run on desktop, last seen just now.<\/p><table class="tbl tasks">/);
   assert.ok(!wide.includes("On runner"));
   const phone = draw(t, TasksPage, { size: "compact", data: { [K("tasks")]: { revision: 1, older: 0, tasks } } });
-  assert.match(phone, /<\/div><p class="note runners">2 run on xps13, last seen just now.<\/p><div class="row" data-href="\/tasks\/1">/);
+  assert.match(phone, /<\/div><p class="note runners">2 run on desktop, last seen just now.<\/p><div class="row" data-href="\/tasks\/1">/);
   assert.match(phone, /<span class="l2 r">One<\/span><span class="l3"><span>web<\/span><span><\/span><\/span>/);
 
   const two = draw(t, TasksList, { data: { [K("tasks")]: { revision: 1, older: 0, tasks: [...tasks, remote("cli:B-1", "laptop")] } } });

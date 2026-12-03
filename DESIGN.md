@@ -1006,7 +1006,7 @@ Runner facet then offers each runner with its count, as the Asks list's does: th
   `Esc` in the box clears it; a `kbd` hint shows which, hidden on touch screens. No match reads
   "No task matches “q”." in place of the view's empty text.
 - **Runner line**: when every shown row of another runner has one runner, seen alive in the last
-  10 minutes, one line over the rows in `--text-3` reads "54 run on xps13, last seen just now.",
+  10 minutes, one line over the rows in `--text-3` reads "54 run on desktop, last seen just now.",
   counting those rows only, and the rows drop their own. Otherwise each row keeps its line. A list
   of this runner's tasks only, or an empty one, shows no line.
 

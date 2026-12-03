@@ -63,7 +63,7 @@ export const searched = (tasks, query) => (query ? tasks.filter((task) => search
 
 /**
  * The line said once over the rows when every one of `shown` that another runner holds has the same
- * runner, seen alive in the last 10 minutes: "54 run on xps13, last seen just now.". Else null, and
+ * runner, seen alive in the last 10 minutes: "54 run on desktop, last seen just now.". Else null, and
  * each such row says its own. @param {any[]} shown @param {(iso: string) => string} ago
  */
 export function runnerLine(shown, ago, now = Date.now()) {
