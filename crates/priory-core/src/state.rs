@@ -2623,9 +2623,10 @@ CREATE INDEX IF NOT EXISTS ask_comments_of_ask ON ask_comments (ask, revision);
 "
 );
 
-// A task `priory trigger try` requested stays staged, whatever its trigger file says later.
+// The tasks `priory trigger try` requested, which stay staged whatever their trigger file says
+// later. A table of its own for the same reason as `cloud_heads`.
 const SCHEMA_146: &str = "
-ALTER TABLE tasks ADD COLUMN staged INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS staged_tasks (task INTEGER PRIMARY KEY);
 PRAGMA user_version = 146;
 ";
 
@@ -3267,9 +3268,9 @@ pub(crate) fn route_in(
             tx.execute(
                 "INSERT INTO tasks
                    (key, workflow, step, state, band, lane, team, project, lane_derived, trigger, source, repo, entered, tldr, intervention, lead,
-                    pre_title, pre_text, pre_context, pre_script, added_by, auto_answer, intent, noop, issue_order, labels, staged)
+                    pre_title, pre_text, pre_context, pre_script, added_by, auto_answer, intent, noop, issue_order, labels)
                  VALUES (?1, ?2, ?3, 'queued', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?12, ?13, ?14,
-                   ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
+                   ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)",
                 params![
                     new.key,
                     new.workflow,
@@ -3298,11 +3299,13 @@ pub(crate) fn route_in(
                     new.intent,
                     (!new.noop.is_empty()).then(|| serde_json::json!(new.noop).to_string()),
                     new.order.is_object().then(|| new.order.to_string()),
-                    (!new.labels.is_empty()).then(|| serde_json::json!(new.labels).to_string()),
-                    new.staged
+                    (!new.labels.is_empty()).then(|| serde_json::json!(new.labels).to_string())
                 ],
             )?;
             let id = tx.last_insert_rowid();
+            if new.staged {
+                tx.execute("INSERT INTO staged_tasks (task) VALUES (?1)", [id])?;
+            }
             tx.execute(
                 "INSERT INTO owns (task, resource) VALUES (?1, ?2)",
                 params![id, new.key],
@@ -4306,7 +4309,8 @@ pub(crate) fn admissible<'r>(
 ) -> rusqlite::Result<Pass> {
     crate::milestones::place(db)?;
     let mut statement = db.prepare(&format!(
-        "SELECT id, workflow, step, trigger, state = 'queued', repo, preempted, lane, staged FROM tasks
+        "SELECT id, workflow, step, trigger, state = 'queued', repo, preempted, lane,
+           EXISTS (SELECT 1 FROM staged_tasks WHERE staged_tasks.task = tasks.id) FROM tasks
              WHERE state IN ('queued', 'ready')
              -- A task marked to be held while it ran is held on the next tick.
              AND NOT EXISTS (SELECT 1 FROM holds WHERE holds.task = tasks.id
@@ -4736,7 +4740,8 @@ pub(crate) fn actionable(
     workflows: &BTreeMap<String, Loaded<Workflow>>,
 ) -> rusqlite::Result<Vec<Due>> {
     let mut statement = db.prepare(
-        "SELECT id, workflow, step, trigger, branch, worktree, repo, staged FROM tasks
+        "SELECT id, workflow, step, trigger, branch, worktree, repo,
+           EXISTS (SELECT 1 FROM staged_tasks WHERE staged_tasks.task = tasks.id) FROM tasks
          WHERE state = 'ready' OR state = 'queued' AND NOT EXISTS (SELECT 1 FROM pause)
          ORDER BY id",
     )?;

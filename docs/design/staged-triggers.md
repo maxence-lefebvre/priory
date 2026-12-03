@@ -40,4 +40,4 @@ Built. See [Staged tasks in tools.md](../daemon/tools.md#staged-tasks).
 2. **Should a staged task stay staged when the trigger changes?** Reading the trigger each time lets
    a person promote a trial task by resuming it. A trial that should never write could store the
    flag on the task instead. Recommendation: store it on the task with `priory trigger try`, and keep
-   reading the trigger key for trigger-wide trials. Built that way: a task's `staged` column.
+   reading the trigger key for trigger-wide trials. Built that way: the `staged_tasks` table lists them.
