@@ -298,9 +298,9 @@ prompts.
   next agent run. A result whose next step is a model step carries TEXT into that step's first
   prompt. The same holds when a gate lets a held result through while its run is live.
 - A task asleep on a gate's ask about its held result gets TEXT once the ask is answered. When
-  the answer lets the result through to the end of the task, no run is left to read TEXT, so the
-  daemon withdraws it and records `factory.say.withdrawn` (see
-  [trace-schema.md](../trace-schema.md#factorysaywithdrawn)).
+  the answer lets the result through to the end of the task, no run is left to read TEXT, so it
+  stays queued for the task's next generation, and the daemon records `factory.say.kept` (see
+  [trace-schema.md](../trace-schema.md#factorysaykept)).
 - An asleep task becomes `ready`, and its next run resumes the agent's session with TEXT as its
   first prompt. Its open asks and waits stay open, so the agent sleeps on them again unless it
   ends them.
@@ -339,6 +339,11 @@ prompts.
     code or human step.
 
   A merge the intake has not published yet does not refuse it. A pick or comment on a done task's report reopens nothing.
+
+A TEXT the daemon accepted is never dropped. When a task ends before its run read TEXT, TEXT stays
+queued. A reopen or a revive starts the next generation with TEXT in its first prompt, after the
+line that says why the task came back. A task whose pull request merged never reopens, so its
+unread TEXT is never read.
 
 Otherwise it replies `task <id> will hear it`. It refuses a `failed` or `dropped` task, a
 task at a human or code step with no open ask, and a task that has neither a run nor a queued

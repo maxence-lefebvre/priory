@@ -2176,7 +2176,50 @@ fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite::Result<Fir
         )?;
         return Ok((false, None));
     }
+    // The run a person's `say` started ends at its next `Stop`, which judges the gate again.
+    if hearing(tx, task)? {
+        tx.execute("UPDATE waits SET green = 1 WHERE id = ?1", [wait])?;
+        return Ok((false, None));
+    }
     done(tx, wait, task, check.seq, factory)
+}
+
+/// Whether the live run of `task` is in a turn, or a person's `say` waits to be typed into it.
+fn hearing(tx: &Transaction, task: i64) -> rusqlite::Result<bool> {
+    tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM runs WHERE task = ?1 AND ended IS NULL AND (idle = 0
+           OR EXISTS (SELECT 1 FROM outbox WHERE task = ?1 AND wakes
+             AND state IN ('queued', 'attempted'))))",
+        [task],
+        |row| row.get(0),
+    )
+}
+
+/// Judges again each checks gate of the run's task that went green during a turn a person's `say`
+/// started, once that turn ended with no result and no `say` left to type. Returns the tmux session
+/// to kill when a gate marks the task done.
+fn heard_out(
+    tx: &Transaction,
+    run: &Run,
+    trace: &Trace,
+) -> rusqlite::Result<Option<Option<String>>> {
+    if run.debate.is_some() || sent(tx, run.id)? || hearing(tx, run.task)? {
+        return Ok(None);
+    }
+    let deferred = tx
+        .prepare(
+            "SELECT id FROM waits WHERE task = ?1 AND daemon AND kind = 'checks' AND green = 1
+             AND after IS NULL AND fired IS NULL AND withdrawn IS NULL ORDER BY id",
+        )?
+        .query_map([run.task], |row| row.get::<_, i64>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for wait in deferred {
+        let (fired, kill) = judge(tx, wait, trace.factory)?;
+        if fired {
+            return Ok(Some(kill));
+        }
+    }
+    Ok(None)
 }
 
 /// The failure's signature at `commit`: each red check in `seen` up to the event `upto` that no
@@ -2973,6 +3016,9 @@ pub(crate) fn stop(
     if says_first(tx, &run, trace)? {
         return Ok(None);
     }
+    if let Some(kill) = heard_out(tx, &run, trace)? {
+        return Ok(kill);
+    }
     let settled = match run.debate {
         Some(debate) => crate::debate::settle(tx, &run, debate, trace)?,
         None => settle(tx, &run, trace)?,
@@ -3546,15 +3592,15 @@ pub(crate) fn release(
         params![run.id, ended],
     )?;
     if unread {
-        withdraw_unread(tx, trace, &run)?;
+        keep_unread(tx, trace, &run)?;
     }
     Ok(Ok(None))
 }
 
-/// Withdraws the `say` prompts queued for the task of `run`, which slept on its gate's ask, once
-/// the gate's verdict ended the task: no process carries on to type them, and results are
-/// immutable, so no later run could act on them. Records `factory.say.withdrawn`.
-fn withdraw_unread(tx: &Transaction, trace: &Trace, run: &Run) -> rusqlite::Result<()> {
+/// Records the `say` prompts left queued for the task of `run`, which slept on its gate's ask,
+/// once the gate's verdict ended the task: no process carries on to type them, so they wait for
+/// the first prompt of the task's next generation. Records `factory.say.kept`.
+fn keep_unread(tx: &Transaction, trace: &Trace, run: &Run) -> rusqlite::Result<()> {
     let ended: bool = tx.query_row(
         "SELECT state IN ('done', 'failed', 'dropped') FROM tasks WHERE id = ?1",
         [run.task],
@@ -3563,21 +3609,13 @@ fn withdraw_unread(tx: &Transaction, trace: &Trace, run: &Run) -> rusqlite::Resu
     if !ended {
         return Ok(());
     }
-    let unread = tx
-        .prepare("SELECT id FROM outbox WHERE task = ?1 AND state = 'queued' AND wakes")?
-        .query_map([run.task], |row| row.get::<_, i64>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    for id in &unread {
-        for table in ["inbox", "news", "subscription_deliveries"] {
-            tx.execute(
-                &format!("UPDATE {table} SET outbox = NULL WHERE outbox = ?1"),
-                [id],
-            )?;
-        }
-        tx.execute("DELETE FROM outbox WHERE id = ?1", [id])?;
-    }
-    let fields = json!({ "prompts": unread.len() });
-    trace::terminal(tx, trace, "factory.say.withdrawn", run.id, fields)
+    let unread: i64 = tx.query_row(
+        "SELECT count(*) FROM outbox WHERE task = ?1 AND state = 'queued' AND wakes",
+        [run.task],
+        |row| row.get(0),
+    )?;
+    let fields = json!({ "prompts": unread });
+    trace::terminal(tx, trace, "factory.say.kept", run.id, fields)
 }
 
 /// The run `id` that slept while its gate's ask waited on a person, with its task still asleep on
@@ -5555,6 +5593,10 @@ fn wake_for_attach(
 /// The first words of a person's `say` text in the agent's prompt.
 pub(crate) const SAYS: &str = "A person says: ";
 
+/// Whether an outbox row carries a person's `say`, alone or merged after other prompts.
+const PERSON_SAYS: &str =
+    "(text LIKE 'A person says: %' OR instr(text, char(10) || 'A person says: ') > 0)";
+
 /// As `say`, but a task that waits on a step's ask, where no agent runs while a person decides,
 /// shows `text` on that ask and queues it for its next agent run.
 pub(crate) fn say_or_hold(
@@ -6024,7 +6066,8 @@ pub(crate) fn rival(tx: &Connection, task: i64, key: &str) -> rusqlite::Result<O
 }
 
 /// Makes `generation` the task's, withdrawing the open asks, waits and queued prompts of the
-/// earlier ones so that no late answer or event reaches it.
+/// earlier ones so that no late answer or event reaches it. A person's unread `say` stays queued,
+/// so the new generation's first prompt carries it.
 fn regenerate(tx: &Transaction, task: i64, generation: i64) -> rusqlite::Result<()> {
     tx.execute(
         "INSERT INTO generations (task, after)
@@ -6042,7 +6085,10 @@ fn regenerate(tx: &Transaction, task: i64, generation: i64) -> rusqlite::Result<
         [task],
     )?;
     tx.execute(
-        "UPDATE outbox SET state = 'withdrawn' WHERE task = ?1 AND state IN ('queued', 'held')",
+        &format!(
+            "UPDATE outbox SET state = CASE WHEN {PERSON_SAYS} THEN 'queued' ELSE 'withdrawn' END
+             WHERE task = ?1 AND state IN ('queued', 'held')"
+        ),
         [task],
     )?;
     tx.execute(
