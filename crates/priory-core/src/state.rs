@@ -3300,7 +3300,7 @@ pub(crate) fn route_in(
     {
         return Ok(Vec::new());
     }
-    if crate::grant::called(tx, message)? {
+    if crate::grant::called(tx, message)? || crate::post::heard(tx, message, factory)? {
         return Ok(Vec::new());
     }
     if let Some(me) = trace.runner.as_deref()

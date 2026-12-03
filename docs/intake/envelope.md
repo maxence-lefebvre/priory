@@ -24,6 +24,7 @@ describes the envelope every type shares and how message ids are made. The `data
 | `factory.task.requested` | the task key | the source event's `time` |
 | `schedule.fired` | `schedule:<trigger>@<time>` | its scheduled time |
 | `factory.intake.baseline` | `owner/name <stream>`, or the Linear or Slack stream | when it was published |
+| `factory.intake.polled` | `intake` | the tick's time |
 
 ```json
 {
@@ -62,3 +63,4 @@ A retried publish makes the same name, so it keeps its id. Each source page list
 | `priory.task.requested.cli` | [cli.md](cli.md#keys-and-ids) |
 | `factory.task.requested` | [task-requests.md](task-requests.md#keys-and-ids) |
 | `factory.intake.baseline` | `factory.intake.baseline:{repo}:{stream}` for a GitHub stream. `factory.intake.baseline:{stream}:{position}:{seen}` for a Linear stream, with `seen` as JSON, `null` for a view. `factory.intake.baseline:{stream}:{position}` for a Slack channel |
+| `factory.intake.polled` | `factory.intake.polled:{time}`, the tick's time to the second |
