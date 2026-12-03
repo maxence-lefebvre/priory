@@ -102,8 +102,13 @@ approving it. The web view's task page lists every answered ask of the task, new
 who answered it: `auto`, a session by its name, a lead agent or a person. An auto answer also shows
 its confidence, its rationale, its trade-off and the question. The Herdr Task panel shows the same
 answerer on each ask, and an auto answer's confidence and rationale. The first answer stands, so
-a person who wants another course tells the agent with `priory say`. `priory check --explain`
-lists the same irreversible steps and paths with no human decision whatever the level.
+a person who wants another course runs `priory overturn ASK TEXT`. It sends `TEXT` to the task as
+`priory say` does, and appends a `factory.ask.overturned` record (see
+[trace-schema.md](../trace-schema.md#factoryaskoverturned)), so the share of auto answers a person
+overturned can be counted. The desk's Since you looked shows it as `ask 14 overturned "document
+--format" by a person: keep the flag, scripts call it`. It refuses an open ask, an ask anyone but
+`auto` answered, and a second overturn of one ask. `priory check --explain` lists the same
+irreversible steps and paths with no human decision whatever the level.
 
 ### Autopilot
 

@@ -1243,6 +1243,7 @@ enum Person {
     Answer(Called<Answer>),
     Dismiss(Called<Dismiss>),
     Act(Act),
+    Overturn(crate::overturn::Line),
 }
 
 impl Person {
@@ -1252,6 +1253,7 @@ impl Person {
             Input::Answer(answer) => Some(Person::Answer(answer)),
             Input::Dismiss(dismiss) => Some(Person::Dismiss(dismiss)),
             Input::Act(act) => Some(Person::Act(act)),
+            Input::Overturn(line) => Some(Person::Overturn(line)),
             _ => None,
         }
     }
@@ -1268,6 +1270,7 @@ impl Person {
             Person::Answer(answer) => (tools::answer(db, answer, trace, &head)?, None),
             Person::Dismiss(dismiss) => (tools::dismiss(db, dismiss, trace.factory)?, None),
             Person::Act(act) => tools::act(db, act, trace)?,
+            Person::Overturn(line) => crate::overturn::apply(db, line, trace)?,
         })
     }
 }
@@ -1302,6 +1305,7 @@ impl Lines<'_> {
 #[derive(serde::Deserialize)]
 #[serde(untagged)]
 enum Input {
+    Overturn(crate::overturn::Line),
     Version(VersionLine),
     Guard(crate::guard::Line),
     Private(crate::private::Line),
@@ -1733,6 +1737,10 @@ fn take(
         }
         Ok(Input::Act(act)) => {
             let (reply, kill) = Person::Act(act).apply(db, trace)?;
+            Ok((replied(reply), kill))
+        }
+        Ok(Input::Overturn(line)) => {
+            let (reply, kill) = Person::Overturn(line).apply(db, trace)?;
             Ok((replied(reply), kill))
         }
         Ok(Input::Snooze(snooze)) => Ok((replied(snooze::snooze(db, &snooze, trace)?), None)),
