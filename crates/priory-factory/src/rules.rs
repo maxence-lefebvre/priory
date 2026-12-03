@@ -70,6 +70,19 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
     }
     if let Some(settings) = &factory.settings {
         check_give_up(settings, settings.value.memory.give_up_after, &mut problems);
+        if settings
+            .value
+            .ci_timeout
+            .is_some_and(|timeout| timeout.as_secs() < 600)
+        {
+            problems.push(problem(
+                settings,
+                settings.lines.field("ci_timeout"),
+                "`ci_timeout` is under 10 minutes: a head with no checks finishes its gate only \
+                 5 minutes after the pull request's last update"
+                    .into(),
+            ));
+        }
     }
     for runner in factory.runners.values() {
         check_give_up(runner, runner.value.memory.give_up_after, &mut problems);

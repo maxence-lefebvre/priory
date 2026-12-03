@@ -3,6 +3,7 @@ mod harness;
 
 mod aging;
 mod auto_answer;
+mod ci_timeout;
 mod conform;
 mod consult;
 mod debate;
