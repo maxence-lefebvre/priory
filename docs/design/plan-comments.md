@@ -69,9 +69,11 @@ A refused answer and a plan the agent rewrote both raise the ask's next revision
 earlier revisions stay stored and show under the new plan as "From revision 2", with their old line
 numbers and quote:
 
-- **Carried**: the quote still occurs in the part. The comment sits beside the lines it now matches.
-- **Resolved**: the quote no longer occurs. The comment shows at the end of the part, muted, with its
-  old lines, so the person can check that the change answered it.
+- **Carried**: the quote still occurs once in the part, or its old lines still hold it. The comment
+  keeps its old lines when they still hold the quote, else sits beside the one place it now matches.
+- **Resolved**: the quote no longer occurs, or occurs more than once, so no place is picked. The
+  comment shows at the end of the part, muted, with its old lines, so the person can check that the
+  change answered it. A comment on a part the plan no longer holds shows at the end of the plan.
 
 Only comments of the answered revision are delivered. A refused answer keeps its comments: the
 person reads the new revision and answers again, and may carry a comment forward by posting it again.

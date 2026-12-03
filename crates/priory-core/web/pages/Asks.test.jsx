@@ -141,3 +141,12 @@ test("an open plan ask draws its plan as numbered lines with their comments, and
   assert.match(html, /aria-label="Line 2">2<\/button><span class="lt">- a table<\/span><div class="remark">.*<span>Why a &lt;b&gt;table&lt;\/b&gt;\?<\/span><\/div><\/li><\/ol>/, "a comment sits under its line, escaped");
   assert.match(html, /<span>1 comment goes with your answer, whichever option you pick.<\/span>/);
 });
+
+test("a comment on a plan file the next revision dropped shows under the plan's Resolved, with its file", (t) => {
+  ASKS[0].approves_plan = true;
+  t.after(() => delete ASKS[0].approves_plan);
+  const comment = { id: 1, revision: 1, file: "/w/3/.priory/plan.md", first: 2, last: 2, quote: "- a table", body: "Why a table?", at: "2026-11-25T10:00:00Z" };
+  const plan_file = { ask: 3, revision: 2, step: "plan", run: 8, files: [{ path: null, text: "Done: a summary.", truncated: false }], comments: [comment] };
+  const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, task: { ...TASK, plan_file } });
+  assert.match(html, /<div class="resolved"><p class="meta">Resolved, 1: their lines are no longer in the plan.<\/p><div class="remark carried"><span class="meta">From revision 1, line 2 of .priory\/plan.md:<\/span><s>- a table<\/s><span>Why a table\?<\/span><\/div><\/div>/);
+});

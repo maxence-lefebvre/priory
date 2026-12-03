@@ -1,6 +1,6 @@
 // Brief, Progress, Plan, PR, Inbox and Trace of a task, each left out when the task lacks it.
 import { memo } from "react";
-import { planParts } from "../asks.js";
+import { lostComments, planParts } from "../asks.js";
 import { progressView } from "../desk.js";
 import { role } from "../icons.js";
 import { eventWords, handled } from "../inbox.js";
@@ -9,7 +9,7 @@ import { checkState, prStack, stateWords } from "../stack.js";
 import { taskLabel, triageWords } from "../tasks.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { Icon, Tile } from "./Icon.jsx";
-import { CommentedPart } from "./PlanComments.jsx";
+import { CommentedPart, Resolved } from "./PlanComments.jsx";
 import { Linked, Markdown, Time } from "./Text.jsx";
 
 export const Section = memo(function Section({ id, icon, title, meta, children }) {
@@ -73,6 +73,7 @@ const Plan = memo(function Plan({ task, ask }) {
         {others.map((part) => (
           <PlanPart key={part.path || part.from} part={part} body={body} />
         ))}
+        {commented ? <Resolved comments={lostComments(task.plan_file, ask.revision)} /> : null}
       </Section>
     );
   }

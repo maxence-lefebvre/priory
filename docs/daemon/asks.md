@@ -152,9 +152,13 @@ daemon adds one block with every comment of that revision, its file, its lines q
 An option whose next step reads no note refuses the answer with its comments, as it refuses any
 note. Delete the comments, or write an answer instead.
 
-A new revision of the ask keeps the comments of earlier ones. The web view shows each under the
-lines its quote now matches, as from its revision, or under "Resolved" when the quote is gone. Only
-the comments of the revision answered go with the answer.
+A new revision of the ask keeps the comments of earlier ones. The web view shows each under its own
+lines while they still hold its quote, else under the one place the quote now matches, as from its
+revision. It shows one under "Resolved" when its quote is gone, matches more than once, or was on a
+part the plan no longer holds. Only the comments of the revision answered go with the answer.
+
+A comment carries no call id. When the connection drops before Priory confirms one, the web view
+says to wait for the plan to refresh before sending it again, since a second send stores it twice.
 
 Known limits:
 

@@ -1,6 +1,6 @@
 // A plan part as numbered lines that take a person's comments, on an open ask that approves it.
 import { memo, useState } from "react";
-import { lineAnchor, partComments, pickLine, planLines, writeComment } from "../asks.js";
+import { lineAnchor, partComments, pickLine, planLines, planName, writeComment } from "../asks.js";
 import { post } from "../session.js";
 import { ago } from "../times.js";
 import { Icon } from "./Icon.jsx";
@@ -15,6 +15,23 @@ const Remark = memo(function Remark({ comment, onRemove, busy }) {
       <span className="meta">{`${from}`}<Time iso={comment.at} />{onRemove && !comment.carried ? <button type="button" className="ghost" aria-disabled={busy ? "true" : "false"} onClick={() => !busy && onRemove(comment.id)}>Delete</button> : null}</span>
       <span>{comment.body}</span>
     </div>
+  );
+});
+
+const WHY = {
+  gone: () => "",
+  repeated: () => ", whose text now repeats",
+  lost: (comment) => ` of ${comment.file ? planName(comment.file) : "the result's summary"}`,
+};
+
+/** Earlier comments the plan no longer places, muted, each with its quote struck through. */
+export const Resolved = memo(function Resolved({ comments }) {
+  if (!comments.length) return null;
+  const why = comments.some((comment) => comment.why === "repeated") ? "their lines are gone or now repeat" : "their lines are no longer in the plan";
+  return (
+    <div className="resolved"><p className="meta">{`Resolved, ${comments.length}: ${why}.`}</p>{comments.map((comment) => (
+      <div key={comment.id} className="remark carried"><span className="meta">{`From revision ${comment.revision}, ${range(comment.first, comment.last)}${WHY[comment.why](comment)}:`}</span><s>{comment.quote}</s><span>{comment.body}</span></div>
+    ))}</div>
   );
 });
 
@@ -64,9 +81,7 @@ export const CommentedPart = memo(function CommentedPart({ part, plan, ask }) {
         );
       })}</ol>
       {note ? <p className="warnline" role="status">{note}</p> : null}
-      {resolved.length ? <div className="resolved"><p className="meta">{`Resolved, ${resolved.length}: their lines are no longer in the plan.`}</p>{resolved.map((comment) => (
-        <div key={comment.id} className="remark carried"><span className="meta">{`From revision ${comment.revision}, ${range(comment.first, comment.last)}:`}</span><s>{comment.quote}</s><span>{comment.body}</span></div>
-      ))}</div> : null}
+      <Resolved comments={resolved} />
       {part.truncated ? <p className="note"><Icon name="file-text" size="s15" /><span>{`Showing the first 64 KB. Read the rest at ${part.path || part.from}.`}</span></p> : null}
     </>
   );

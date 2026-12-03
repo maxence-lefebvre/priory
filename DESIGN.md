@@ -725,7 +725,8 @@ selection, and a tap on a selected line clears it. Selected numbers turn `--emph
 `--radius-card` holds "Comment on lines 14-15", a 16 px text field, a ghost Cancel and a primary
 Comment. A comment sits under its line between two hairlines: its age and a ghost Delete, then its
 text. A comment of an earlier revision reads "From revision 2, line 21." in `--text-2`, and one whose
-lines are gone shows under "Resolved", with its quote struck through. While comments wait, a
+lines are gone shows under "Resolved", with its quote struck through. One whose text now repeats
+adds ", whose text now repeats", and one on a dropped file names it and shows after the last part. While comments wait, a
 `corner-down-right` note beside the options says "2 comments go with your answer, whichever option
 you pick." The options keep their labels.
 

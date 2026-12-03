@@ -266,26 +266,38 @@ export function pickLine(selected, line) {
 
 /**
  * The comments on one part, for the ask's `revision`: each placed under the last line its quote
- * now spans, `from` the revision it was written on, and those whose quote is gone as `resolved`.
+ * now spans, `from` the revision it was written on. A carried comment keeps its lines while they
+ * still hold its quote, else moves to the one place the quote now matches. One whose quote is gone,
+ * or now matches more than once, is `resolved`, with `why` "gone" or "repeated".
  * @param {any} plan the task's `plan_file` @param {{ path?: string | null, text: string }} part @param {number} revision
  */
 export function partComments(plan, part, revision) {
   const lines = planLines(part);
+  const quoteAt = (/** @type {number} */ first, /** @type {number} */ span) => lines.slice(first - 1, first - 1 + span).join("\n");
   /** @type {Map<number, any[]>} */
   const under = new Map();
   const resolved = [];
   for (const comment of plan.comments || []) {
     if ((comment.file ?? null) !== (part.path ?? null) || comment.revision > revision) continue;
     const span = comment.last - comment.first + 1;
-    const here = comment.revision === revision ? comment.first : lines.findIndex((_, at) => lines.slice(at, at + span).join("\n") === comment.quote) + 1;
-    if (!here) {
-      resolved.push(comment);
+    const matches = comment.revision === revision || quoteAt(comment.first, span) === comment.quote ? [comment.first] : lines.map((_, at) => at + 1).filter((first) => quoteAt(first, span) === comment.quote);
+    if (matches.length !== 1) {
+      resolved.push({ ...comment, why: matches.length ? "repeated" : "gone" });
       continue;
     }
-    const last = here + span - 1;
+    const last = matches[0] + span - 1;
     under.set(last, [...(under.get(last) || []), { ...comment, carried: comment.revision !== revision }]);
   }
   return { under, resolved };
+}
+
+/**
+ * The comments up to the ask's `revision` on a part the plan no longer holds, which no part lists,
+ * with `why` "lost". @param {any} plan the task's `plan_file` @param {number} revision
+ */
+export function lostComments(plan, revision) {
+  const held = new Set((plan.files || []).map((/** @type {any} */ part) => part.path ?? null));
+  return (plan.comments || []).filter((/** @type {any} */ comment) => comment.revision <= revision && !held.has(comment.file ?? null)).map((/** @type {any} */ comment) => ({ ...comment, why: "lost" }));
 }
 
 /** How many comments go with an answer to the ask's revision. @param {any} ask @param {any} task */
@@ -302,10 +314,13 @@ export const commentsNote = (count) => (count ? `${count === 1 ? "1 comment goes
  */
 export async function writeComment(post, ask, { anchor, body, remove }, ago) {
   const id = encodeURIComponent(ask.id);
-  const sent = remove === undefined
-    ? await post(`/api/asks/${id}/comments`, { revision: ask.revision, ...anchor, body })
-    : await post(`/api/asks/${id}/comments/${remove}/delete`, { revision: ask.revision });
+  const sent = await (remove === undefined
+    ? post(`/api/asks/${id}/comments`, { revision: ask.revision, ...anchor, body })
+    : post(`/api/asks/${id}/comments/${remove}/delete`, { revision: ask.revision })
+  ).catch(() => ({ status: 0, body: {} }));
   if (sent.status === 200) return null;
+  // A comment carries no call id, so a second send of a stored one stores it twice.
+  if (sent.status === 504 || sent.status === 0) return "The connection dropped before Priory confirmed this comment. It may be stored: wait for the plan to refresh before you send it again.";
   if (sent.status === 409 && sent.body?.ask?.state === "open") return `The plan changed. Read revision ${sent.body.ask.revision}; your comment was not sent.`;
   return writeNote(sent.status, sent.body, ago, ask);
 }
