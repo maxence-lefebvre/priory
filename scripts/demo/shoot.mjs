@@ -61,7 +61,7 @@ for (const [name, path, width, height, mode, scroll] of shots) {
   await page.goto(`http://127.0.0.1:7391${path}`, { waitUntil: "load" });
   await page.waitForTimeout(2500);
   if (typeof scroll === "string") {
-    await page.evaluate((selector) => document.querySelector(selector).scrollIntoView({ block: "start" }), scroll);
+    await page.evaluate((selector) => document.querySelector(selector).scrollIntoView({ block: "center" }), scroll);
     await page.waitForTimeout(800);
   } else if (scroll) {
     await page.mouse.move(width / 2, height / 2);

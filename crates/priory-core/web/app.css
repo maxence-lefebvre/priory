@@ -283,12 +283,12 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .hist li:first-child { border-top: 0; }
 .hist li b { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
 .hist li time { font: 400 12px/20px var(--font-mono); color: var(--text-3); }
-.checks { border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); padding: 0 12px; }
-.checks .sum { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: var(--control); margin: 0; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
-.checks .sum b { font-weight: 600; }
-.checks .sum .ghost { margin-left: auto; margin-right: -12px; }
-.checks .hist { border-top: 1px solid var(--line); }
-.checks > .ghost { margin-left: -12px; }
+.pr-checks { border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); padding: 0 12px; }
+.pr-checks .sum { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: var(--control); margin: 0; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+.pr-checks .sum b { font-weight: 600; }
+.pr-checks .sum .ghost { margin-left: auto; margin-right: -12px; }
+.pr-checks .hist { border-top: 1px solid var(--line); }
+.pr-checks > .ghost { margin-left: -12px; }
 .abar { flex: none; background: var(--bar); border-top: 1px solid var(--line); padding: 8px var(--gutter) calc(8px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: auto 1fr; gap: var(--space-2); }
 .abar .btn { height: 48px; border-radius: var(--radius-card); }
 .abar .btn.primary { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; font-size: 17px; overflow: hidden; }
