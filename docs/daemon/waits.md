@@ -102,8 +102,13 @@ approving it. The web view's task page lists every answered ask of the task, new
 who answered it: `auto`, a session by its name, a lead agent or a person. An auto answer also shows
 its confidence, its rationale, its trade-off and the question. The Herdr Task panel shows the same
 answerer on each ask, and an auto answer's confidence and rationale. The first answer stands, so
-a person who wants another course tells the agent with `priory say`. `priory check --explain`
-lists the same irreversible steps and paths with no human decision whatever the level.
+a person who wants another course runs `priory overturn ASK TEXT`. It sends `TEXT` to the task as
+`priory say` does, and appends a `factory.ask.overturned` record (see
+[trace-schema.md](../trace-schema.md#factoryaskoverturned)), so the share of auto answers a person
+overturned can be counted. The desk's Since you looked shows it as `ask 14 overturned "document
+--format" by a person: keep the flag, scripts call it`. It refuses an open ask, an ask anyone but
+`auto` answered, and a second overturn of one ask. `priory check --explain` lists the same
+irreversible steps and paths with no human decision whatever the level.
 
 ### Autopilot
 
@@ -252,7 +257,7 @@ from their withdrawal log, and left it null for older waits, which have none. Th
 | `task-ended` | ask | The task was dropped, done or failed. Schema 126 also withdraws the open asks of tasks that ended before it |
 | `revived` | ask, wait | A person revived the task, or feedback reopened it, as its next generation. Since schema 126 only waits get it: an ask closes as `task-ended` when its task ends |
 | `predecessor-revived` | ask | A person revived the task that a batch entry's condition waits on, so the condition waits again |
-| `asked` | wait | The daemon asked a person about the task's stack, or about a fix that failed the same way, which ends its gates |
+| `asked` | wait | The daemon asked a person about the task's stack, a fix that failed the same way or checks that stayed pending, which ends its gates |
 
 State files before schema 58 kept the reason as a number in `withdrawn`. The upgrade names it: -1
 is `dismissed`, -2 `sibling-fired`, 0 `moved-on` and a generation `revived`. A wait withdrawn by an
@@ -346,7 +351,7 @@ wait and at each new event:
 | Else, the newest check at the commit is red, or counts `failing` and a red check at the commit was seen, and no later run superseded that red one | wakes the agent with that red check: `wait <id> fired: check <name> at <commit> concluded <conclusion> <url>`, or asks a person when the fix failed the same way (see [A fix that fails the same way](#a-fix-that-fails-the-same-way)) |
 | Else, the newest check at the commit has `pending` 0 and `failing` 0             | marks the task done and starts no run  |
 | Else, no check at the commit, and the newest `github.pull_request.check_runs` snapshot at it has `runs` 0 | marks the task done and starts no run  |
-| Otherwise                                                                           | the task sleeps on                     |
+| Otherwise                                                                           | the task sleeps on, until `ci_timeout` asks a person (see [Checks that stay pending](#checks-that-stay-pending)) |
 
 When the wait marks the task done while a person's `say` has a run going, that run ends as `done`
 and its session is killed.
@@ -397,8 +402,35 @@ Known limits:
 - A check event carries no error text, so a fix that changes which test fails inside one job still
   matches. The person answers `try again`.
 - A gate that fired on feedback or a moved head breaks the streak, as does a revive.
-- A failing `priory gate` in the agent's pane and a check that stays pending forever are not
-  bounded this way. See the [circuit breaker note](../design/circuit-breaker.md).
+- A failing `priory gate` in the agent's pane is not bounded this way. See the
+  [circuit breaker note](../design/circuit-breaker.md).
+
+### Checks that stay pending
+
+A done gate whose checks are not green after the factory's `ci_timeout`, 1 hour by default, ends
+and asks a person. A check that never finishes then costs one wait, not a task asleep forever.
+
+The daemon measures the time from when it stored the gate. Each tick, it takes every open gate of
+an active task that is older than `ci_timeout` and whose checks are not green. It ends the task's
+gates and puts an agent ask on the desk, named `ci-timeout-<task>-<wait>`, as
+[A fix that fails the same way](#a-fix-that-fails-the-same-way) does:
+
+| Field | Value |
+| ----- | ----- |
+| `title` | `ci-timeout: github:owner/repo#7 at abc0000` |
+| `question` | `The checks of github:owner/repo#7 at abc0000 are still pending after 1h. What should the worker do?` |
+| `options` | `try again`, `stop` |
+
+A gate with no check at all counts as pending. A gate that stays open on green checks while its
+task waits for the merge does not time out. A daemon older than `ci_timeout` did not record that a
+gate's checks were green, so the daemon judges such a gate again from its stored events before it
+asks. The answer wakes the agent as any answer does. Its next
+`done` stores a fresh gate, which waits `ci_timeout` again. So each answer buys one more wait.
+
+Known limits:
+
+- A stack's gates time out on their own. The first one to time out ends the task's other gates.
+- A lower pull request of a stack has no pinned commit, so its ask names no commit.
 
 ### A stack of pull requests
 

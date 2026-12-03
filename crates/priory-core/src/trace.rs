@@ -179,7 +179,10 @@ pub(crate) fn ended_with(
         data["debate"] = debate;
     }
     if let Some((consult, asker)) = crate::consult::of_investigation(tx, task)? {
-        data["consult"] = json!({ "id": consult, "task": asker.to_string() });
+        data["consult"] = match asker {
+            Some(asker) => json!({ "id": consult, "task": asker.to_string() }),
+            None => json!({ "id": consult, "agent": "person" }),
+        };
     }
     let agent = step
         .agent
@@ -615,6 +618,38 @@ pub(crate) fn auto_answered(
         fields.retain(|_, value| !value.is_null());
     }
     append(tx, trace, "factory.ask.auto_answered", &time, data)
+}
+
+/// Appends a `factory.ask.overturned` record: a person said the auto answer to ask `ask` was
+/// wrong, with `text`.
+pub(crate) fn overturned(
+    tx: &Transaction,
+    trace: &Trace,
+    ask: i64,
+    text: &str,
+) -> rusqlite::Result<()> {
+    let (time, ask_fields): (String, String) = tx.query_row(
+        "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), json_object('workflow', tasks.workflow,
+           'task', CAST(tasks.id AS TEXT), 'key', tasks.key, 'generation', tasks.generation,
+           'step', asks.step, 'ask', CAST(asks.id AS TEXT), 'revision', asks.revision,
+           'option', asks.answer, 'confidence', asks.confidence, 'level', tasks.auto_answer)
+         FROM asks JOIN tasks ON tasks.id = asks.task WHERE asks.id = ?1",
+        [ask],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let mut data = json!({
+        "factory": trace.factory.name,
+        "factory_revision": trace.revision,
+        "machine": trace.machine,
+        "text": text,
+    });
+    if let (Value::Object(fields), Ok(Value::Object(more))) =
+        (&mut data, serde_json::from_str(&ask_fields))
+    {
+        fields.extend(more);
+        fields.retain(|_, value| !value.is_null());
+    }
+    append(tx, trace, "factory.ask.overturned", &time, data)
 }
 
 /// Appends a record of type `kind` about autopilot's answer to ask `ask` of a task, with `fields`:

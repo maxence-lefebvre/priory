@@ -559,6 +559,38 @@ fn gateway_hands_over_only_schema_arguments_of_8_kib_6_new_calls_a_minute_and_pr
 }
 
 #[test]
+fn gateway_hands_a_sessions_grant_to_its_feedback_run_when_no_runner_is_named() {
+    let mut setup = Setup::new("renews");
+    // A grant by hand declares the log's output.
+    setup.grant("2026-11-26T12:00:00Z", "1h");
+    let bus = Bus::open(&setup.dir.join("bus.db")).unwrap();
+    // A factory without runner files names no runner, on either run of the session.
+    let granted = |grant: &str, run: i64| {
+        json!({ "grant": grant, "session": "session_01Fake1", "seconds": 3600,
+            "task": "cli:cloud", "run": run, "runner": null })
+    };
+    let messages = [
+        Message::new("priory.run.granted", granted("first-run", 1)),
+        Message::new("priory.run.revoked", json!({ "grant": "first-run" })),
+        Message::new("priory.run.granted", granted("feedback-run", 2)),
+    ];
+    for message in &messages {
+        bus.publish("factory.intake", message).unwrap();
+    }
+    let address = setup.start("2026-11-26T12:00:30Z");
+
+    let (status, body) = session_call(&address, KEY, "cse_01Fake1", &whoami());
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("feedback-run"), "{body}");
+    let skipped: Vec<_> = setup
+        .audit()
+        .into_iter()
+        .filter(|line| line["status"].is_null())
+        .collect();
+    assert!(skipped.is_empty(), "{skipped:?}");
+}
+
+#[test]
 fn gateway_refuses_a_body_over_64_kib_before_reading_it() {
     let mut setup = Setup::new("body");
     let address = setup.start("2026-11-26T12:00:30Z");

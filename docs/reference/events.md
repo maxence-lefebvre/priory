@@ -56,13 +56,15 @@ Each type has a JSON Schema in [`docs/schemas/events/`](../schemas/events/), nam
 | `data` | object | The fields below, by type |
 | `links` | array | GitHub, Linear, Sentry and Honeycomb events carry one `{ "label", "url" }` to the event's page; others carry none |
 
-Every GitHub, Linear and Slack event ends its `data` with the same three fields:
+Every GitHub, Linear and Slack event ends its `data` with the same three fields, and a fourth on a
+trial copy:
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `time` | RFC 3339 | When the event happened; for a view or review request event, when the intake polled |
 | `baseline` | boolean | True when it came from the first poll of its stream |
 | `triggers` | array of strings | The triggers it matched, so the triggers it requests tasks for; may be empty |
+| `trial` | boolean, optional | True on the copy [`priory trigger try`](cli.md#asking-for-work) publishes, under its own id. The intake keeps no stream position from it, and the daemon routes it to no task |
 
 A field typed "or null" is always present. A field marked optional may be absent.
 
@@ -1405,6 +1407,7 @@ Schema: [`factory.task.requested.json`](../schemas/events/factory.task.requested
 | `text` | string, optional | The task's request text in place of the source event's, at most 16 KiB. From the trigger's `pre` script |
 | `context` | string, optional | Text the task reads after its request, under a line that names the script, at most 16 KiB. From the trigger's `pre` script |
 | `pre` | object, optional | What the trigger's `pre` script did. A trigger with one only. See below |
+| `staged` | boolean, optional | True from [`priory trigger try`](cli.md#asking-for-work): no irreversible step of the task runs, whatever its trigger says. See [tools.md](../daemon/tools.md#staged-tasks) |
 
 The `pre` object holds `script`, the trigger's `argv[0]`, and nothing else when the script changed
 nothing. Otherwise it adds:
@@ -1756,6 +1759,7 @@ Schema: [`priory.ask.posted.json`](../schemas/events/priory.ask.posted.json).
 | `version` | integer | Raised by every change the post shows. A refused answer raises it, never the question's `revision` |
 | `kind` | `step`, `agent` or `outside` | Who asked: a human step, an agent, or a session Priory did not start |
 | `listed` | object | The ask as the runner's own `priory asks --json` lists it. See [serve.md](serve.md#asks) |
+| `plan_file` | object, null or absent | The plan an open ask's revision shows, as the owner's [task detail](serve.md#task-in-detail) serves it in `plan_file`. Null for a closed ask or one that approves no plan. An older runner leaves it out |
 
 <!-- example: events/priory.ask.posted.json -->
 ```json

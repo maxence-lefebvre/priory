@@ -5,8 +5,9 @@ red check or a repair that fails the same way as the attempt before. It holds th
 that is built, the slices after it, and the open questions with a recommendation for each.
 
 The first slice is built: [A fix that fails the same way](../daemon/waits.md#a-fix-that-fails-the-same-way)
-describes it. It covers the red checks of the done gate, the `ci-fix-exhausted` reason. The later
-slices are not built.
+describes it. It covers the red checks of the done gate, the `ci-fix-exhausted` reason. Slice 2 is
+built: [Checks that stay pending](../daemon/waits.md#checks-that-stay-pending) describes the
+`ci-timeout` reason. The other later slices are not built.
 
 ## Why
 
@@ -54,7 +55,7 @@ The options are `try again` and `stop`. An answer ends the streak, so each answe
 1. `stuck`: `priory gate` keeps the first error line of its output, the trace record carries it,
    and two failed gate runs in a row with the same line and exit code ask a person. The run is
    mid-turn, so the ask holds the task at the turn's end. See open question 1.
-2. `ci-timeout`: a gate whose checks stay pending past a factory duration asks a person.
+2. Built. `ci-timeout`: a gate whose checks stay pending past a factory duration asks a person.
 3. The first error line of a check: the intake reads the check run's output, so a fix that changes
    which test fails inside one job no longer matches.
 4. A `factory.loop.stopped` trace record with the reason and both signatures, so a report can count

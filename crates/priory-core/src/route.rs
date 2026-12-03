@@ -68,6 +68,9 @@ pub(crate) struct NewTask {
     /// Which runner filters accept the task.
     #[serde(default)]
     pub labels: priory_factory::filters::Labels,
+    /// From `priory trigger try`: no irreversible step runs, whatever the trigger says.
+    #[serde(default)]
+    pub staged: bool,
 }
 
 /// The `pre` object of a request, as far as a task keeps it.
@@ -200,6 +203,10 @@ pub(crate) fn feedback(message: &Message, factory: &Factory) -> bool {
 /// Its intervention and `auto_answer` level are its request's, else its trigger's, and its lead,
 /// intent and no-op cases its trigger's.
 pub(crate) fn route(message: &Message, owner: Option<&Task>, factory: &Factory) -> Decision {
+    // A trial joins no task that could write.
+    if owner.is_some() && message.kind == TASK_REQUESTED && message.data["staged"] == true {
+        return Decision::Ignore;
+    }
     if let Some(task) = owner {
         return Decision::Keep(task.id);
     }

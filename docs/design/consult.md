@@ -354,6 +354,12 @@ Tests, through the CLI with the fake harness the daemon tests use:
 3. Several consults in one turn: the worker asks two investigators and wakes when both reported.
 4. A consult from a person: `priory consult AGENT QUESTION` prints the report, for the desk and
    for a person's own session through [priory-plugin.md](priory-plugin.md).
+   Built: the command waits and prints the report or the no-report line
+   ([tools.md](../daemon/tools.md#a-consult-from-a-person)). Where it differs: it is a command
+   only, with no `consult` tool on the outside server, since a call that waits up to `deadline`
+   meets an MCP client's timeout, and a person's session runs the command. A person may consult
+   every investigator. The investigator's task needs a repository, from `--repo` or
+   `triggers/cli.toml`, until slice 2 drops its worktree.
 5. A report kept for reuse: the same question about the same issue within an hour returns the
    stored report, marked with its age.
 6. Codex investigators, once a Codex run can be limited to named MCP tools.

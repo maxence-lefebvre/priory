@@ -1417,6 +1417,12 @@
       ],
       "description": "Spend caps in dollars for every task, and for each lane by its name."
     },
+    "ci_timeout": {
+      "default": null,
+      "description": "How long a done gate's checks may stay pending before the daemon asks a person.",
+      "pattern": "^0*[1-9][0-9]*[smhd]$",
+      "type": "string"
+    },
     "cloud": {
       "$ref": "#/definitions/Cloud"
     },

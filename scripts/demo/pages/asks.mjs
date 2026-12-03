@@ -129,7 +129,7 @@ export async function check({ hooked, evaluate, until, sleep, change, page, scre
     await until('!document.getElementById("answer").open', "the sheet to close");
     const bar = await evaluate('document.querySelector("#app .abar .warnline")?.innerText ?? null');
     const note = "Could not send: refused by the check.";
-    return sheet.open && sheet.note === note && sheet.off === "false" && bar === note && (await evaluate("posts.length")) === 1 ? true : { sheet, bar };
+    return sheet.open && sheet.note === note && sheet.off !== "true" && bar === note && (await evaluate("posts.length")) === 1 ? true : { sheet, bar };
   });
   await hooked("an open answer sheet stays closed after Back, and the next ask opens without it", "/asks", 'document.querySelector("#app nav")', {}, async () => {
     const go = (href) => evaluate(`{ const link = Object.assign(document.createElement("a"), { href: "${href}" }); document.body.append(link); link.click(); link.remove(); }`);

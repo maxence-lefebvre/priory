@@ -98,6 +98,7 @@ source event's id.
 | `tldr` | `priory request --tldr`. The summarizer then skips the task (see [search.md](../daemon/search.md)) |
 | `relates` | `priory request` or `priory add --relates`. The daemon records each relation when it creates the task (see [relations.md](../daemon/relations.md)) |
 | `title`, `text`, `context`, `pre` | the trigger's `pre` script (see [pre.md](pre.md)) |
+| `staged` | `priory trigger try`. No irreversible step of the task runs (see [Staged tasks](../daemon/tools.md#staged-tasks)) |
 
 ## `hold`
 

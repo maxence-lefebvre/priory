@@ -291,7 +291,7 @@ async function hooked(name, path, ready, hook, look) {
 const screen = (width, height) => page("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 1000 });
 const key = (name) => evaluate(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "${name}", bubbles: true, cancelable: true }))`);
 const refused = { error: "refused by the check" };
-const OPTION = 'document.querySelector(".drawer .opt[aria-disabled=false]")';
+const OPTION = 'document.querySelector(".drawer .opt:not([aria-disabled=true])")';
 const SAYS = 'document.getElementById("say")';
 
 await screen(390, 844);

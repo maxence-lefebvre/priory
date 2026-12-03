@@ -1245,6 +1245,7 @@ enum Person {
     Answer(Called<Answer>),
     Dismiss(Called<Dismiss>),
     Act(Act),
+    Overturn(crate::overturn::Line),
 }
 
 impl Person {
@@ -1254,6 +1255,7 @@ impl Person {
             Input::Answer(answer) => Some(Person::Answer(answer)),
             Input::Dismiss(dismiss) => Some(Person::Dismiss(dismiss)),
             Input::Act(act) => Some(Person::Act(act)),
+            Input::Overturn(line) => Some(Person::Overturn(line)),
             _ => None,
         }
     }
@@ -1270,6 +1272,7 @@ impl Person {
             Person::Answer(answer) => (tools::answer(db, answer, trace, &head)?, None),
             Person::Dismiss(dismiss) => (tools::dismiss(db, dismiss, trace.factory)?, None),
             Person::Act(act) => tools::act(db, act, trace)?,
+            Person::Overturn(line) => crate::overturn::apply(db, line, trace)?,
         })
     }
 }
@@ -1304,6 +1307,7 @@ impl Lines<'_> {
 #[derive(serde::Deserialize)]
 #[serde(untagged)]
 enum Input {
+    Overturn(crate::overturn::Line),
     Version(VersionLine),
     Guard(crate::guard::Line),
     Private(crate::private::Line),
@@ -1327,6 +1331,8 @@ enum Input {
     Snooze(Snooze),
     Choice(sections::Choice),
     Comment(sections::Comment),
+    PlanComment(crate::plan::CommentLine),
+    PlanUncomment(crate::plan::UncommentLine),
     Progress(progress::Put),
     Gate(Gate),
     Proof(crate::proof::Line),
@@ -1735,12 +1741,18 @@ fn take(
             let (reply, kill) = Person::Act(act).apply(db, trace)?;
             Ok((replied(reply), kill))
         }
+        Ok(Input::Overturn(line)) => {
+            let (reply, kill) = Person::Overturn(line).apply(db, trace)?;
+            Ok((replied(reply), kill))
+        }
         Ok(Input::Snooze(snooze)) => Ok((replied(snooze::snooze(db, &snooze, trace)?), None)),
         Ok(Input::Choice(choice)) => Ok((replied(sections::pick(db, &choice, trace)?), None)),
         Ok(Input::Comment(comment)) => Ok((
             replied(sections::comment(db, &comment, trace.factory)?),
             None,
         )),
+        Ok(Input::PlanComment(line)) => Ok((replied(crate::plan::comment(db, &line)?), None)),
+        Ok(Input::PlanUncomment(line)) => Ok((replied(crate::plan::uncomment(db, &line)?), None)),
         Ok(Input::Progress(put)) => Ok((replied(progress::put(db, &put, trace)?), None)),
         Ok(Input::Push(line)) => Ok((replied(push::change(db, &line)?), None)),
         Ok(Input::Read(line)) => Ok((
@@ -2375,7 +2387,8 @@ fn act(
     if !tools::approved(db, due.task, step, head.as_deref())? {
         return Ok(false);
     }
-    if step.effect == factory::Effect::Irreversible && factory.staged(&due.trigger) {
+    if step.effect == factory::Effect::Irreversible && (due.staged || factory.staged(&due.trigger))
+    {
         let preview = preview(db, factory, due, step, head.as_deref())?;
         tools::staged(db, due.task, step, &preview)?;
         return Ok(false);
@@ -2990,22 +3003,23 @@ fn open_issue(db: &Connection, factory: &Factory, due: &state::Due) -> Result<Do
 fn jailing_workflow(db: &Connection, helper: i64) -> rusqlite::Result<Result<String, String>> {
     let mut task = helper;
     loop {
-        let served: Option<Option<i64>> = db
+        let served: Option<(Option<i64>, bool)> = db
             .query_row(
-                "SELECT task FROM consults WHERE investigation = ?1
+                "SELECT task, 1 FROM consults WHERE investigation = ?1
                  UNION ALL
                  SELECT CASE json_type(inbox.data, '$.task')
-                   WHEN 'integer' THEN json_extract(inbox.data, '$.task') END
+                   WHEN 'integer' THEN json_extract(inbox.data, '$.task') END, 0
                  FROM tasks JOIN inbox ON inbox.id = tasks.source
                  WHERE tasks.id = ?1 AND tasks.trigger = ?2 AND inbox.type = 'priory.ask.routed'",
                 rusqlite::params![task, tools::LEAD_TRIGGER],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
         match served {
-            None => break,
+            // A person's consult serves no task: its investigator starts in its own workflow's.
+            None | Some((None, true)) => break,
             // A served task is inserted before its helper, so each step goes to a lower id and ends.
-            Some(Some(served)) if served < task => task = served,
+            Some((Some(served), _)) if served < task => task = served,
             Some(_) => {
                 return Ok(Err(format!(
                     "task {helper} serves a task its routed ask does not name, so its sandbox is unknown"
@@ -3136,7 +3150,8 @@ fn start(
     if !tools::approved(db, admission.task, step, head.as_deref())? {
         return Ok(Ok(()));
     }
-    if step.effect == factory::Effect::Irreversible && factory.staged(&admission.trigger) {
+    let staged = admission.staged || factory.staged(&admission.trigger);
+    if step.effect == factory::Effect::Irreversible && staged {
         return Ok(Err(format!(
             "staged: step {} is irreversible, so its run did not start",
             step.id
@@ -3149,7 +3164,7 @@ fn start(
                 step.id
             )));
         }
-        if factory.staged(&admission.trigger) {
+        if staged {
             return Ok(Err(format!(
                 "staged: step {} pushes the task's branch to GitHub, so its cloud run did not start",
                 step.id
@@ -3160,7 +3175,10 @@ fn start(
                 "a cloud run pushes {branch} to GitHub before a person approves it, so it needs [repos.\"{repo}\"] cloud = true in factory.toml"
             )));
         }
-        if let Some(reason) = crate::cloud::spent(db, factory, admission.task)? {
+        let reused = crate::cloud::reused(db, admission.task, &step.id, name)?;
+        if reused.is_none()
+            && let Some(reason) = crate::cloud::spent(db, factory, admission.task)?
+        {
             return Ok(Err(reason));
         }
         if let Some((sandbox, _)) = sandbox {
@@ -3253,6 +3271,7 @@ fn start(
             branch,
             head,
             prompt: factory.prompt(&agent.value),
+            session: reused,
         };
         let gateway = factory.cloud_gateway().is_some();
         crate::cloud::dispatch(

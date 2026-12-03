@@ -699,8 +699,9 @@ fn newest(bus: &dyn Log, repos: &BTreeSet<&str>) -> log::Result<ReadBack> {
             if threads::wraps(&stored.message.kind, data) {
                 reviews.insert(stored.message.id, stored.message.clone());
             }
-            // Polling owns its streams' positions; a delivery can arrive out of order.
-            if data.get("delivery").is_some() {
+            // Polling owns its streams' positions; a delivery can arrive out of order, and a trial
+            // copy is ahead of what the intake published.
+            if data.get("delivery").is_some() || data.get("trial").is_some() {
                 continue;
             }
             let Some(repo) = data["repo"].as_str().filter(|repo| repos.contains(repo)) else {
@@ -800,32 +801,27 @@ fn publish_all(
     {
         let unread = events.iter().any(|event| threads.unread(&id(&event.name)));
         for event in events {
-            let id = id(&event.name);
-            if threads.unread(&id) {
-                continue;
-            }
-            if let Some(stored) = threads.stored(&id) {
-                if published.insert(id) {
-                    if stored.data.get("delivery").is_some() {
-                        counted("github", "poll", "duplicate");
+            let source = match judge(&event, triggers, viewer, threads, published, unread)? {
+                Judged::Unread | Judged::Published => continue,
+                Judged::Stored(stored) => {
+                    if published.insert(stored.id) {
+                        if stored.data.get("delivery").is_some() {
+                            counted("github", "poll", "duplicate");
+                        }
+                        // A crash may have stopped between the review and its task requests.
+                        dispatch(bus, triggers, stored)?;
                     }
-                    // A crash may have stopped between the review and its task requests.
-                    dispatch(bus, triggers, stored)?;
+                    continue;
                 }
-                continue;
-            }
-            let thread = threads.thread(&id);
-            let source = event.message(triggers, viewer, thread)?;
-            // Reviews and checks are read again on every poll; herdr-bus would drop them too.
-            if !published.insert(source.id) {
-                continue;
-            }
-            let said = |comment: &Uuid| published.contains(comment) || threads.said(comment);
-            // `--once` forgets a drop, so an unfinished baseline publishes repeats to make progress.
-            let kept = event.baseline && unread;
-            if !kept && event.repeats(&source, thread, said) {
-                continue;
-            }
+                Judged::Repeat(id) => {
+                    published.insert(id);
+                    continue;
+                }
+                Judged::New(source) => {
+                    published.insert(source.id);
+                    source
+                }
+            };
             if CHANGES.contains(&source.kind.as_str()) {
                 let (_, delivered) = match &mut delivered {
                     Some(delivered) => delivered,
@@ -856,6 +852,52 @@ fn publish_all(
         cursors.insert(stream, top);
     }
     Ok(failed)
+}
+
+/// What a poll makes of one event it read.
+enum Judged<'a> {
+    /// A review whose comments a later poll reads first.
+    Unread,
+    /// A review that stands for its thread, already on the output.
+    Stored(&'a Message),
+    /// Already published: reviews, checks and comments are read again on every poll.
+    Published,
+    /// An agent's review whose thread comments are all published, with its id.
+    Repeat(Uuid),
+    /// A source event to publish.
+    New(Message),
+}
+
+/// Judges `event` as `publish_all` does, given the ids already `published` and whether its
+/// stream holds an `unread` review.
+fn judge<'t>(
+    event: &Observed,
+    triggers: &[(&str, &Trigger)],
+    viewer: Option<&str>,
+    threads: &'t threads::Threads,
+    published: &HashSet<Uuid>,
+    unread: bool,
+) -> Result<Judged<'t>, String> {
+    let id = id(&event.name);
+    if threads.unread(&id) {
+        return Ok(Judged::Unread);
+    }
+    if let Some(stored) = threads.stored(&id) {
+        return Ok(Judged::Stored(stored));
+    }
+    let thread = threads.thread(&id);
+    let source = event.message(triggers, viewer, thread)?;
+    // herdr-bus would drop a repeat too.
+    if published.contains(&source.id) {
+        return Ok(Judged::Published);
+    }
+    let said = |comment: &Uuid| published.contains(comment) || threads.said(comment);
+    // `--once` forgets a drop, so an unfinished baseline publishes repeats to make progress.
+    let kept = event.baseline && unread;
+    if !kept && event.repeats(&source, thread, said) {
+        return Ok(Judged::Repeat(source.id));
+    }
+    Ok(Judged::New(source))
 }
 
 /// The types whose webhook id cannot be the poll's, since the payload lacks GitHub's issue event
@@ -890,7 +932,9 @@ fn reported(bus: &dyn Log, message: &Message) -> Result<bool, String> {
 
 /// The source events of `CHANGES` types on the output, as `lately` finds them.
 fn recent(bus: &dyn Log) -> Result<Vec<Message>, String> {
-    lately(bus, |message| CHANGES.contains(&message.kind.as_str()))
+    lately(bus, |message| {
+        CHANGES.contains(&message.kind.as_str()) && message.data.get("trial").is_none()
+    })
 }
 
 /// The messages on the output that `wanted` takes, newest first, back 7 days and at most
@@ -921,6 +965,26 @@ fn lately(bus: &dyn Log, wanted: impl Fn(&Message) -> bool) -> Result<Vec<Messag
         }
     }
     Ok(found)
+}
+
+/// The ids of every message on the output that `wanted` takes, with no time or count limit.
+fn ever(bus: &dyn Log, wanted: impl Fn(&Message) -> bool) -> Result<HashSet<Uuid>, String> {
+    let mut found = HashSet::new();
+    let mut before = None;
+    loop {
+        let page = bus
+            .messages(OUTPUT, before, 500)
+            .map_err(|error| format!("read {OUTPUT}: {error}"))?;
+        let Some(oldest) = page.last() else {
+            return Ok(found);
+        };
+        before = Some(oldest.seq);
+        found.extend(
+            page.iter()
+                .filter(|stored| wanted(&stored.message))
+                .map(|stored| stored.message.id),
+        );
+    }
 }
 
 /// Whether one writer's `a` and the other's `b` report the same change: same type, issue or pull
@@ -1024,6 +1088,110 @@ pub fn request_for(name: &str, trigger: &Trigger, source: &Message) -> Message {
         (None, None) => format!("github:{repo}#{number}"),
     };
     task_requested(name, trigger, source, key)
+}
+
+/// What `try_trigger` published.
+#[derive(Debug, PartialEq)]
+pub enum Tried {
+    /// A staged task request with this key.
+    Requested(String),
+    /// The trigger's `pre` script dropped the request.
+    Dropped,
+    /// No new event matched the trigger.
+    Nothing,
+}
+
+/// Polls trigger `name`'s repository once, as the intake would, and publishes a trial copy of the
+/// oldest new event the trigger matches, then its task request, staged. It moves no stream's
+/// position, so the intake still publishes that event, for every trigger, itself.
+pub fn try_trigger(factory: &Factory, name: &str) -> Result<Tried, String> {
+    let trigger = factory
+        .triggers
+        .get(name)
+        .map(|trigger| &trigger.value)
+        .ok_or_else(|| format!("no trigger {name}"))?;
+    let repo = match (trigger.source.as_str(), &trigger.reviewer, &trigger.repo) {
+        ("github", None, Some(repo)) => repo.as_str(),
+        (source, reviewer, _) => {
+            let kind = if reviewer.is_some() {
+                "review request"
+            } else {
+                source
+            };
+            return Err(format!(
+                "trigger {name} is a {kind} trigger, and priory trigger try polls only GitHub issue and pull request triggers"
+            ));
+        }
+    };
+    priory_runtime::runtime::bound_commands(factory.command_timeout());
+    crate::pre::configure(crate::pre::Context {
+        dir: factory.dir.clone(),
+        bands: factory.bands().into_iter().map(str::to_owned).collect(),
+        report: Box::new(|trigger, failure| {
+            if let Some(failure) = failure {
+                eprintln!("the pre script of trigger {trigger} failed: {failure}");
+            }
+        }),
+        store: None,
+    });
+    gh::configure(factory);
+    let opened = log::open(factory.log()).map_err(|error| error.to_string())?;
+    let bus = opened.as_ref();
+    bus.declare(&output()).map_err(|error| error.to_string())?;
+    let (newest, mut cursors, stored) =
+        newest(bus, &BTreeSet::from([repo])).map_err(|error| error.to_string())?;
+    for (stream, source) in newest {
+        if let Some(cursor) = cursors.get_mut(&stream) {
+            *cursor = (*cursor).max(position(&source.data, stream.1));
+        }
+    }
+    let polled = issues::fetch_repo(repo, &cursors, &[], &mut HashSet::new())?;
+    let events = || polled.iter().flat_map(|polled| &polled.events);
+    let viewer = viewer(events().map(|event| event.kind));
+    // The intake rereads comments and reviews on every poll, however old, and the log's id
+    // dedup skips what it published: a trial copy has its own id, so it reads the whole output.
+    let published = ever(bus, |message| message.data["repo"] == repo)?;
+    let mut threads = threads::Threads::new(stored);
+    for error in threads.read(bus, events(), &published, viewer)? {
+        eprintln!("{error}");
+    }
+    let triggers = [(name, trigger)];
+    let mut matched = Vec::new();
+    for polled in &polled {
+        let unread = polled
+            .events
+            .iter()
+            .any(|event| threads.unread(&id(&event.name)));
+        for event in &polled.events {
+            let judged = judge(event, &triggers, viewer, &threads, &published, unread)?;
+            let Judged::New(source) = judged else {
+                continue;
+            };
+            if source.data["triggers"] != json!([]) && !reported(bus, &source)? {
+                matched.push((source, &event.name));
+            }
+        }
+    }
+    let Some((mut source, event)) = matched.into_iter().min_by_key(|(source, _)| source.time)
+    else {
+        return Ok(Tried::Nothing);
+    };
+    source.id = id(&format!("try:{event}"));
+    source.data["trial"] = json!(true);
+    let request = request_for(name, trigger, &source);
+    publish(bus, &source)?;
+    let Some(mut decided) = crate::pre::apply(name, trigger, &source, request)? else {
+        return Ok(Tried::Dropped);
+    };
+    if decided.kind != TASK_REQUESTED {
+        publish(bus, &decided)?;
+        return Ok(Tried::Dropped);
+    }
+    decided.data["staged"] = json!(true);
+    publish(bus, &decided)?;
+    Ok(Tried::Requested(
+        decided.data["key"].as_str().unwrap_or_default().to_owned(),
+    ))
 }
 
 /// Marks a GitHub comment or review `own` when `viewer`, the login a worker's `gh` posts as, wrote

@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-const VERSION: i64 = 142;
+const VERSION: i64 = 147;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2516,10 +2516,124 @@ CREATE TABLE IF NOT EXISTS gauge_compactions (
 PRAGMA user_version = 141;
 ";
 
+// A cloud run's last call through the gateway and its one nudge; the last cloud run whose branches
+// a sweep looked at, per task; and the branches a sweep kept, with why.
+const SCHEMA_142: &str = "
+CREATE TABLE IF NOT EXISTS cloud_nudges (
+  run    INTEGER PRIMARY KEY,
+  active TEXT,
+  nudged TEXT
+);
+CREATE TABLE IF NOT EXISTS cloud_sweeps (
+  task INTEGER PRIMARY KEY,
+  run  INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cloud_branches (
+  task   INTEGER NOT NULL,
+  branch TEXT NOT NULL,
+  why    TEXT NOT NULL,
+  PRIMARY KEY (task, branch)
+);
+PRAGMA user_version = 142;
+";
+
+// Approval asks open from before a post carried its plan. The owner posts each again at a higher
+// version, since a mirror drops an equal one. A mirror takes the plan an older release dropped
+// from a post it kept.
+const SCHEMA_143: &str = "
+UPDATE ask_versions SET version = version + 1
+  WHERE posted IS NOT NULL AND ask IN (SELECT asks.id FROM asks JOIN ask_plans ON ask_plans.ask = asks.id
+    WHERE asks.answer IS NULL AND asks.withdrawn IS NULL);
+UPDATE remote_asks SET data = json_set(data, '$.plan_file', json((SELECT inbox.data -> '$.plan_file'
+    FROM inbox WHERE inbox.type = 'priory.ask.posted'
+      AND inbox.data ->> '$.runner' = remote_asks.runner AND inbox.data ->> '$.ask' = remote_asks.ask
+      AND inbox.data ->> '$.version' = remote_asks.version
+      AND json_type(inbox.data, '$.plan_file') = 'object'
+    ORDER BY inbox.seq DESC LIMIT 1)))
+  WHERE json_type(data, '$.plan_file') IS NULL AND EXISTS (SELECT 1 FROM inbox
+    WHERE inbox.type = 'priory.ask.posted'
+      AND inbox.data ->> '$.runner' = remote_asks.runner AND inbox.data ->> '$.ask' = remote_asks.ask
+      AND inbox.data ->> '$.version' = remote_asks.version
+      AND json_type(inbox.data, '$.plan_file') = 'object');
+PRAGMA user_version = 143;
+";
+
+// A consult from a person, with `priory consult`, has no asking task, run, generation or step.
+// `told` keeps the line its asker got: the report under its header, or why none came.
+const SCHEMA_144: &str = "
+DROP TRIGGER IF EXISTS a_consult_ends_with_its_asker;
+CREATE TABLE consults_144 (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  task          INTEGER REFERENCES tasks (id),
+  run           INTEGER REFERENCES runs (id),
+  generation    INTEGER,
+  step          TEXT,
+  agent         TEXT NOT NULL,
+  investigator  TEXT NOT NULL,
+  question      TEXT NOT NULL,
+  asked         TEXT NOT NULL,
+  deadline      TEXT NOT NULL,
+  cap           REAL NOT NULL,
+  investigation INTEGER REFERENCES tasks (id),
+  sign_in       TEXT,
+  outcome       TEXT,
+  report        TEXT,
+  reported      TEXT,
+  cost          REAL,
+  told          TEXT
+);
+INSERT INTO consults_144 (id, task, run, generation, step, agent, investigator, question, asked,
+  deadline, cap, investigation, sign_in, outcome, report, reported, cost)
+SELECT id, task, run, generation, step, agent, investigator, question, asked, deadline, cap,
+  investigation, sign_in, outcome, report, reported, cost FROM consults;
+DROP TABLE consults;
+ALTER TABLE consults_144 RENAME TO consults;
+CREATE UNIQUE INDEX one_open_consult_per_task ON consults (task) WHERE outcome IS NULL;
+CREATE INDEX consults_by_investigation ON consults (investigation);
+CREATE TRIGGER a_consult_ends_with_its_asker AFTER UPDATE OF state, generation ON tasks
+  WHEN NEW.state IN ('done', 'failed', 'dropped') OR NEW.generation IS NOT OLD.generation BEGIN
+  UPDATE tasks SET state = 'dropped', reason = 'its consult was withdrawn: task ' || NEW.id || ' is '
+      || iif(NEW.generation IS NOT OLD.generation, 'generation ' || NEW.generation, NEW.state)
+    WHERE id IN (SELECT investigation FROM consults WHERE task = NEW.id AND outcome IS NULL)
+    AND state NOT IN ('done', 'failed', 'dropped');
+  UPDATE consults SET outcome = 'withdrawn', reported = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    WHERE task = NEW.id AND outcome IS NULL;
+END;
+PRAGMA user_version = 144;
+";
+
+// A person's comments on lines of the plan an approval ask shows, each on the revision it was
+// written on. The quote keeps the lines, since `ask_plans` holds only the latest revision.
+const SCHEMA_145: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS ask_comments (
+  id       INTEGER PRIMARY KEY,
+  ask      INTEGER NOT NULL,
+  revision INTEGER NOT NULL,
+  file     TEXT,
+  first    INTEGER NOT NULL,
+  last     INTEGER NOT NULL,
+  quote    TEXT NOT NULL,
+  body     TEXT NOT NULL,
+  at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS ask_comments_of_ask ON ask_comments (ask, revision);
+",
+    bumps!("ask_comments"),
+    "PRAGMA user_version = 145;
+"
+);
+
+// The tasks `priory trigger try` requested, which stay staged whatever their trigger file says
+// later. A table of its own for the same reason as `cloud_heads`.
+const SCHEMA_146: &str = "
+CREATE TABLE IF NOT EXISTS staged_tasks (task INTEGER PRIMARY KEY);
+PRAGMA user_version = 146;
+";
+
 // A workflow's `wake_band`, recorded at each factory load, and the own band and place of a task a
 // wake raised to it. Tables of their own for the same reason as `cloud_heads`. The task returns to
 // its own band when it next sleeps or ends.
-const SCHEMA_142: &str = "
+const SCHEMA_147: &str = "
 CREATE TABLE IF NOT EXISTS wake_bands (
   workflow TEXT PRIMARY KEY,
   band     TEXT NOT NULL
@@ -2537,7 +2651,7 @@ BEGIN
     position = (SELECT position FROM woken WHERE task = NEW.id) WHERE id = NEW.id;
   DELETE FROM woken WHERE task = NEW.id;
 END;
-PRAGMA user_version = 142;
+PRAGMA user_version = 147;
 ";
 
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
@@ -2559,7 +2673,8 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_114, SCHEMA_115, SCHEMA_116, SCHEMA_117, SCHEMA_118, SCHEMA_119, SCHEMA_120, SCHEMA_121,
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
-    SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142,
+    SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
+    SCHEMA_146, SCHEMA_147,
 ];
 
 /// A task's band rank, null for a band the factory no longer has.
@@ -3091,6 +3206,12 @@ pub(crate) fn route_in(
         record(tx, message, None, "outsider", None)?;
         return Ok(Vec::new());
     }
+    // A trial copy only gives its staged request a source: the event itself reaches tasks as the
+    // intake publishes it.
+    if message.data["trial"] == true {
+        record(tx, message, None, "ignored", None)?;
+        return Ok(Vec::new());
+    }
     if crate::memories::handle(tx, message)?.is_some()
         || crate::journals::handle(tx, message)?.is_some()
         || crate::autopilot::handle(tx, message, trace.runner.is_some())?.is_some()
@@ -3206,6 +3327,9 @@ pub(crate) fn route_in(
                 ],
             )?;
             let id = tx.last_insert_rowid();
+            if new.staged {
+                tx.execute("INSERT INTO staged_tasks (task) VALUES (?1)", [id])?;
+            }
             tx.execute(
                 "INSERT INTO owns (task, resource) VALUES (?1, ?2)",
                 params![id, new.key],
@@ -3761,8 +3885,9 @@ pub(crate) fn wake_bands(
     tx.commit()
 }
 
-/// Fires every time wait whose instant passed and task wait whose task ended. `head` reads the
-/// commit a branch points to in a worktree.
+/// Fires every time wait whose instant passed and task wait whose task ended, and asks about each
+/// done gate pending past the factory's `ci_timeout`. `head` reads the commit a branch points to in
+/// a worktree.
 pub(crate) fn due(
     db: &mut Connection,
     factory: &Factory,
@@ -3770,6 +3895,12 @@ pub(crate) fn due(
 ) -> rusqlite::Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     crate::tools::due(&tx)?;
+    let ci_timeout = factory
+        .settings
+        .as_ref()
+        .and_then(|settings| settings.value.ci_timeout)
+        .unwrap_or(crate::tools::CI_TIMEOUT);
+    crate::tools::timed_out(&tx, factory, ci_timeout)?;
     crate::hold::due(&tx)?;
     crate::hold::merged(&tx, factory, head)?;
     tx.commit()
@@ -3929,11 +4060,13 @@ pub(crate) fn joins(tx: &Transaction, message: &Message) -> rusqlite::Result<boo
     Ok(!joined(tx, message, &route::resources(message))?.is_empty())
 }
 
-/// Whether the newest task keyed `key` failed or was dropped.
+/// Whether the newest task keyed `key` failed or was dropped. A trial from `priory trigger try`
+/// does not count, so cancelling one leaves the trigger's real feedback to start a task.
 fn key_ended(tx: &Transaction, key: Option<&String>) -> rusqlite::Result<bool> {
     tx.query_row(
         "SELECT 1 FROM tasks WHERE key = ?1 AND state IN ('failed', 'dropped')
-         AND id = (SELECT max(id) FROM tasks AS newest WHERE newest.key = ?1)",
+         AND id = (SELECT max(id) FROM tasks AS newest WHERE newest.key = ?1
+           AND NOT EXISTS (SELECT 1 FROM staged_tasks WHERE staged_tasks.task = newest.id))",
         [key],
         |_| Ok(()),
     )
@@ -4193,6 +4326,8 @@ pub(crate) struct Admission {
     pub preempted: Option<i64>,
     /// The task's lane, whose `max_running` may hold its start.
     pub lane: Option<String>,
+    /// From `priory trigger try`: no irreversible step runs, whatever the trigger says.
+    pub staged: bool,
 }
 
 /// One pass over the queue.
@@ -4218,7 +4353,8 @@ pub(crate) fn admissible<'r>(
 ) -> rusqlite::Result<Pass> {
     crate::milestones::place(db)?;
     let mut statement = db.prepare(&format!(
-        "SELECT id, workflow, step, trigger, state = 'queued', repo, preempted, lane FROM tasks
+        "SELECT id, workflow, step, trigger, state = 'queued', repo, preempted, lane,
+           EXISTS (SELECT 1 FROM staged_tasks WHERE staged_tasks.task = tasks.id) FROM tasks
              WHERE state IN ('queued', 'ready')
              -- A task marked to be held while it ran is held on the next tick.
              AND NOT EXISTS (SELECT 1 FROM holds WHERE holds.task = tasks.id
@@ -4246,6 +4382,7 @@ pub(crate) fn admissible<'r>(
                 repo: row.get(5)?,
                 preempted: row.get(6)?,
                 lane: row.get(7)?,
+                staged: row.get(8)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -4637,6 +4774,8 @@ pub(crate) struct Due {
     pub repo: Option<String>,
     pub branch: Option<String>,
     pub worktree: Option<String>,
+    /// From `priory trigger try`: no irreversible step runs, whatever the trigger says.
+    pub staged: bool,
 }
 
 /// The queued or ready tasks at a code step, oldest first.
@@ -4645,7 +4784,8 @@ pub(crate) fn actionable(
     workflows: &BTreeMap<String, Loaded<Workflow>>,
 ) -> rusqlite::Result<Vec<Due>> {
     let mut statement = db.prepare(
-        "SELECT id, workflow, step, trigger, branch, worktree, repo FROM tasks
+        "SELECT id, workflow, step, trigger, branch, worktree, repo,
+           EXISTS (SELECT 1 FROM staged_tasks WHERE staged_tasks.task = tasks.id) FROM tasks
          WHERE state = 'ready' OR state = 'queued' AND NOT EXISTS (SELECT 1 FROM pause)
          ORDER BY id",
     )?;
@@ -4658,6 +4798,7 @@ pub(crate) fn actionable(
             branch: row.get(4)?,
             worktree: row.get(5)?,
             repo: row.get(6)?,
+            staged: row.get(7)?,
         })
     })?;
     let mut due = Vec::new();

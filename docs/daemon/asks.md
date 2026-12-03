@@ -111,7 +111,11 @@ edit past the cut still refuses an answer.
 
 Known limits:
 
-- Another runner's ask shows no plan here, since its plan is stored on that runner.
+- Another runner's open ask shows the plan that runner posted with it, the one its revision shows,
+  and its options wait the same way. That runner still checks the answer against the plan. A runner
+  older than this posts no plan: its ask then says the plan is on that runner's view. An ask
+  that was open when its runner was upgraded to schema 142 is posted again once, with its plan. The Herdr
+  Asks panel shows no plan for another runner's ask.
 - A retired task has no worktree to compare, so its stored plan is the one approved.
 - An edit after the answer is not checked.
 - An ask that was open when Priory was upgraded to schema 115 shows no plan and is answered
@@ -123,3 +127,43 @@ Known limits:
 - A plan written within a second of its run's start shows as the result's summary. Its content is
   still compared.
 - Priory compares no content of a document it refuses to read, only that one is there.
+
+## Comments on a plan
+
+A person can comment on lines of the plan an open ask shows, on the runner that holds the ask. In
+the web view, the Plan section of such an ask draws each part as numbered lines. A tap on a line
+number selects it, a tap on another line extends the selection to a range, and "Comment" stores the
+comment under its last line. [`POST /api/asks/{id}/comments`](../reference/serve.md#writes) does the
+same.
+
+A comment holds the ask's revision, the part, the line range and the text of those lines. The daemon
+refuses it when the revision is not the ask's current one, the ask is closed, or the lines no longer
+match the quote. One revision takes at most 20 comments. The plan Priory stores keeps only the ask's
+latest revision, so the quote keeps the lines a comment was written on.
+
+Comments reach the agent with the answer, in one prompt. When a person answers a step's ask, the
+daemon adds one block with every comment of that revision, its file, its lines quoted and its text:
+
+- After an option, the block is the answer's note, as in `approved: NOTE`. A note the person wrote
+  comes first. So `approved` carries the comments to the next model step, and `rejected` to the
+  dropped task's reason.
+- After a written answer, the block follows the text, and goes back to the plan step with it.
+
+An option whose next step reads no note refuses the answer with its comments, as it refuses any
+note. Delete the comments, or write an answer instead.
+
+A new revision of the ask keeps the comments of earlier ones. The web view shows each under its own
+lines while they still hold its quote, else under the one place the quote now matches, as from its
+revision. It shows one under "Resolved" when its quote is gone, matches more than once, or was on a
+part the plan no longer holds. Only the comments of the revision answered go with the answer.
+
+A comment carries no call id. When the connection drops before Priory confirms one, the web view
+says to wait for the plan to refresh before sending it again, since a second send stores it twice.
+
+Known limits:
+
+- Another runner's ask takes no comments here, and the hub's view shows none.
+- The Herdr Asks panel, the GitHub extension and `priory answer` neither show nor take comments. An
+  answer from them still carries the comments of its revision.
+- The agent answers the comments in its next plan, not under each one.
+

@@ -1512,6 +1512,9 @@ fn since_you_looked(db: &Connection, person: &str) -> rusqlite::Result<Value> {
                    || ' answered ' || json_quote(json_extract(event, '$.data.option')) || ' by auto ('
                    || json_extract(event, '$.data.confidence') || '): '
                    || json_extract(event, '$.data.rationale')
+                 WHEN 'factory.ask.overturned' THEN 'ask ' || json_extract(event, '$.data.ask')
+                   || ' overturned ' || json_quote(json_extract(event, '$.data.option'))
+                   || ' by a person: ' || json_extract(event, '$.data.text')
                  WHEN 'factory.ask.autopilot_answered' THEN 'ask ' || json_extract(event, '$.data.ask')
                    || ' answered ' || json_quote(json_extract(event, '$.data.option'))
                    || ' by autopilot: ' || json_extract(event, '$.data.why')
@@ -1849,6 +1852,10 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
              FROM results WHERE task = ?1 ORDER BY run",
         ),
         (
+            "cloud_branches",
+            "SELECT branch, why FROM cloud_branches WHERE task = ?1 ORDER BY branch",
+        ),
+        (
             "subscriptions",
             "SELECT resource, created FROM subscriptions
              WHERE task = ?1 AND (SELECT state FROM tasks WHERE id = ?1) NOT IN ('failed', 'dropped')
@@ -1992,7 +1999,7 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
 /// answered ask's plan gives way to a later plan result, and a task another runner holds has none
 /// here.
 fn plan_file(db: &Connection, task: i64) -> rusqlite::Result<Value> {
-    let mut found = rows(
+    let found = rows(
         db,
         "SELECT asks.id AS ask, asks.revision, ask_plans.step, ask_plans.run, ask_plans.files
          FROM ask_plans JOIN asks ON asks.id = ask_plans.ask JOIN tasks ON tasks.id = asks.task
@@ -2008,12 +2015,37 @@ fn plan_file(db: &Connection, task: i64) -> rusqlite::Result<Value> {
          ORDER BY asks.answer IS NULL AND asks.withdrawn IS NULL DESC, asks.id DESC LIMIT 1",
         params![task, crate::plan::NO_PLAN],
     )?;
+    let mut plan = parsed_plan(found);
+    // The comments show on this runner's own view; the hub's view takes none yet.
+    if let Some(ask) = plan["ask"].as_i64() {
+        plan["comments"] = rows(
+            db,
+            "SELECT id, revision, file, first, last, quote, body, at FROM ask_comments
+             WHERE ask = ?1 ORDER BY revision, file IS NULL, file, first, id",
+            [ask],
+        )?;
+    }
+    Ok(plan)
+}
+
+/// The plan ask `ask`'s current revision shows, shaped as a task's `plan_file`, or null.
+pub(crate) fn ask_plan(db: &Connection, ask: i64) -> rusqlite::Result<Value> {
+    let found = rows(
+        db,
+        "SELECT asks.id AS ask, asks.revision, ask_plans.step, ask_plans.run, ask_plans.files
+         FROM ask_plans JOIN asks ON asks.id = ask_plans.ask WHERE asks.id = ?1",
+        [ask],
+    )?;
+    Ok(parsed_plan(found))
+}
+
+fn parsed_plan(mut found: Value) -> Value {
     let Some(mut plan) = found.as_array_mut().and_then(Vec::pop) else {
-        return Ok(Value::Null);
+        return Value::Null;
     };
     let files = plan["files"].as_str().unwrap_or_default();
     plan["files"] = serde_json::from_str(files).unwrap_or(Value::Null);
-    Ok(plan)
+    plan
 }
 
 /// The latest pull request task `id` owns, as its stored GitHub events tell it: its title, state,

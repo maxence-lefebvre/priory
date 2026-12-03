@@ -23,6 +23,11 @@ daemon that stopped between typing and confirming, a prompt whose second Enter b
 on the desk for a person to judge, instead of typing it again.
 `priory outbox` lists every prompt with its state.
 
+A cloud run has no terminal: the daemon sends its prompts on the stdin of `claude -p --cloud
+SESSION`, without their control characters. A prompt is `confirmed` once that command succeeded,
+and `uncertain` when it failed or ran past `command_timeout`, since Priory cannot tell whether the
+session read it. See [cloud.md](cloud.md#through-the-gateway).
+
 ## What a prompt holds
 
 A model step's prompt is the step's `prompt`, then a line that tells the agent how to end the step:

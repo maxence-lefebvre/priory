@@ -48,6 +48,13 @@
           "format": "date-time",
           "type": "string"
         },
+        "trial": {
+          "description": "True on the copy `priory trigger try` publishes. The intake keeps no position from it,\nand the daemon routes it to no task. Absent otherwise.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "triggers": {
           "description": "The triggers the event matched, so the triggers it requests tasks for; may be empty.",
           "items": {
