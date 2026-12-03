@@ -931,6 +931,49 @@ met its task's `auto_answer` level (see [waits.md](daemon/waits.md#answered-by-a
 | `rationale`  | yes      | The agent's one-line reason                                      |
 | `level`      | yes      | The task's `auto_answer` level when the ask was stored           |
 
+## `factory.ask.overturned`
+
+A person ran `priory overturn` on an auto-answered ask: they say the auto answer was wrong (see
+[waits.md](daemon/waits.md#answered-by-auto)). The stored answer stays, and the text reaches the
+task's agent as `priory say` sends it. It shares `factory`, `factory_revision`, `workflow`, `task`,
+`key`, `generation`, `step` and `machine` with `factory.step.ended`. One ask has at most one.
+
+```json
+{
+  "specversion": "1.0",
+  "id": "0196f1d6-0000-7000-8000-00000000000f",
+  "source": "factory://example/desktop",
+  "type": "factory.ask.overturned",
+  "time": "2026-11-22T11:20:04Z",
+  "datacontenttype": "application/json",
+  "data": {
+    "factory": "example",
+    "factory_revision": "999daf0",
+    "workflow": "implement",
+    "task": "14",
+    "key": "github:example/app#42",
+    "generation": 1,
+    "step": "implement",
+    "machine": "desktop",
+    "ask": "14",
+    "revision": 1,
+    "option": "document --format",
+    "confidence": "high",
+    "level": "high",
+    "text": "keep the flag, scripts call it"
+  }
+}
+```
+
+| Field        | Required | Meaning                                                    |
+| ------------ | -------- | ---------------------------------------------------------- |
+| `ask`        | yes      | The ask the person overturned                              |
+| `revision`   | yes      | The revision the daemon answered                           |
+| `option`     | yes      | The auto answer that stays stored                          |
+| `confidence` | no       | The confidence the agent stated                            |
+| `level`      | no       | The task's `auto_answer` level                             |
+| `text`       | yes      | What the person said, which the task's agent reads         |
+
 ## `factory.ask.autopilot_answered`
 
 The daemon answered an ask while a person had autopilot on (see

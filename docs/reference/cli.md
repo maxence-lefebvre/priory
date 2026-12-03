@@ -190,6 +190,10 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   [tools.md](tools.md#commands-an-answer-runs) and
   [runners.md](../daemon/runners.md#answering-another-runners-ask). It shows no plan: see
   [The plan an ask approves](../daemon/asks.md#the-plan-an-ask-approves).
+- `priory overturn ASK TEXT`: says the auto answer to this machine's ask `ASK` was wrong. It
+  appends `factory.ask.overturned` to the trace and sends `TEXT` to the ask's task as `priory say`
+  does. The stored answer stays. It refuses an open ask, an ask anyone but `auto` answered, and an
+  ask already overturned. See [waits.md](../daemon/waits.md#answered-by-auto).
 - `priory dismiss [--revision N | --expected N] [DIR] [RUNNER:]ASK`: closes an ask with no answer.
   `RUNNER:ASK` needs a revision too, and exits 2 without it, as `answer` does, with the command to
   run when this machine's mirror holds the ask open.
