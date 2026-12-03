@@ -151,6 +151,17 @@ impl Setup {
         self.sql("UPDATE tasks SET state = 'asleep' WHERE id = ?1", task);
     }
 
+    /// Makes `task` sleep on an open question its run asked, as ask `task`.
+    fn asked(&self, task: i64) {
+        self.asleep(task);
+        self.sql(
+            "INSERT INTO asks (id, task, run, step, kind, question, options)
+             SELECT ?1, ?1, (SELECT max(id) FROM runs WHERE task = ?1), 'implement', 'agent',
+               'Which?', '[]'",
+            task,
+        );
+    }
+
     /// `priory queue --json`'s waiting tasks, as `(id, band)` in start order.
     fn waiting(&self) -> Vec<(i64, String)> {
         let queue: Value = serde_json::from_str(&self.ok(&["queue", "--json"])).unwrap();
@@ -258,4 +269,61 @@ fn a_woken_task_returns_to_its_band_behind_a_task_moved_to_the_top() {
 
     // Task 1 is older, so it would start first without the person's move.
     assert_eq!(setup.waiting(), [(2, "later".into()), (1, "later".into())]);
+}
+
+#[test]
+fn an_answer_raises_a_woken_task_to_wake_band() {
+    let setup = Setup::new("answer", &[("review", "later")]);
+    setup.asked(1);
+
+    setup.ok(&["answer", "--revision", "1", "1", "Use the first one."]);
+
+    assert_eq!(setup.band(1), "now");
+}
+
+#[test]
+fn an_answer_that_runs_a_command_raises_a_woken_task_to_wake_band() {
+    let setup = Setup::new("command", &[("review", "later")]);
+    setup.asked(1);
+    let command =
+        json!({ "argv": ["true"], "target": "ops", "dir": setup.dir, "runs": ["deploy"] });
+    rusqlite::Connection::open(setup.dir.join("priory.db"))
+        .unwrap()
+        .execute(
+            "UPDATE asks SET options = '[\"deploy\",\"wait\"]', command = ?1 WHERE id = 1",
+            [command.to_string()],
+        )
+        .unwrap();
+
+    setup.ok(&["answer", "--run", "--revision", "1", "1", "deploy"]);
+
+    // The command runs after the answer, and its end wakes the task.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while setup.band(1) != "now" {
+        assert!(
+            Instant::now() < deadline,
+            "the command's end never raised task 1"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn a_dismissal_raises_a_woken_task_to_wake_band() {
+    let setup = Setup::new("dismiss", &[("review", "later")]);
+    setup.asked(1);
+
+    setup.ok(&["dismiss", "--revision", "1", "1"]);
+
+    assert_eq!(setup.band(1), "now");
+}
+
+#[test]
+fn a_say_raises_a_woken_task_to_wake_band() {
+    let setup = Setup::new("say", &[("review", "later")]);
+    setup.asleep(1);
+
+    setup.ok(&["say", "1", "The review asks for a change."]);
+
+    assert_eq!(setup.band(1), "now");
 }
