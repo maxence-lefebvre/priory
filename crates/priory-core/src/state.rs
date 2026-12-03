@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-const VERSION: i64 = 141;
+const VERSION: i64 = 142;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2516,6 +2516,27 @@ CREATE TABLE IF NOT EXISTS gauge_compactions (
 PRAGMA user_version = 141;
 ";
 
+// Approval asks open from before a post carried its plan. The owner posts each again at a higher
+// version, since a mirror drops an equal one. A mirror takes the plan an older release dropped
+// from a post it kept.
+const SCHEMA_142: &str = "
+UPDATE ask_versions SET version = version + 1
+  WHERE posted IS NOT NULL AND ask IN (SELECT asks.id FROM asks JOIN ask_plans ON ask_plans.ask = asks.id
+    WHERE asks.answer IS NULL AND asks.withdrawn IS NULL);
+UPDATE remote_asks SET data = json_set(data, '$.plan_file', json((SELECT inbox.data -> '$.plan_file'
+    FROM inbox WHERE inbox.type = 'priory.ask.posted'
+      AND inbox.data ->> '$.runner' = remote_asks.runner AND inbox.data ->> '$.ask' = remote_asks.ask
+      AND inbox.data ->> '$.version' = remote_asks.version
+      AND json_type(inbox.data, '$.plan_file') = 'object'
+    ORDER BY inbox.seq DESC LIMIT 1)))
+  WHERE json_type(data, '$.plan_file') IS NULL AND EXISTS (SELECT 1 FROM inbox
+    WHERE inbox.type = 'priory.ask.posted'
+      AND inbox.data ->> '$.runner' = remote_asks.runner AND inbox.data ->> '$.ask' = remote_asks.ask
+      AND inbox.data ->> '$.version' = remote_asks.version
+      AND json_type(inbox.data, '$.plan_file') = 'object');
+PRAGMA user_version = 142;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2535,7 +2556,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_114, SCHEMA_115, SCHEMA_116, SCHEMA_117, SCHEMA_118, SCHEMA_119, SCHEMA_120, SCHEMA_121,
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
-    SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141,
+    SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142,
 ];
 
 /// A task's band rank, null for a band the factory no longer has.

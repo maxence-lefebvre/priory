@@ -32159,6 +32159,80 @@ fn a_mirror_lists_the_plan_of_the_latest_post_and_none_from_an_older_runner() {
     assert!(older.get("plan_file").is_none(), "{older}");
 }
 
+const OLD_PLAN: &str = r#"[{"path":"/w/.priory/plan.md","text":"the plan","truncated":false}]"#;
+
+/// Sets `setup`'s state file back to schema 141, as the release before the plan's post wrote it.
+fn back_to_141(setup: &Setup, sql: &str) {
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute_batch(&format!("{sql} PRAGMA user_version = 141;"))
+        .unwrap();
+}
+
+#[test]
+fn an_approval_ask_posted_before_the_upgrade_shows_its_plan_on_the_hub_once_both_upgrade() {
+    let (mut a, mut b, ask, address) = asked_on_a("upgrade-owner");
+    let id = format!("a:{ask}");
+    until_ask(&address, &id, |ask| ask["state"] == "open");
+    a.crash();
+    b.crash();
+    let posted = on_log(&a, "priory.ask.posted").len();
+    back_to_141(
+        &a,
+        &format!(
+            "INSERT INTO ask_plans (ask, step, run, files, contents)
+               SELECT id, 'plan', 1, '{OLD_PLAN}', '{{}}' FROM asks WHERE id = {ask};"
+        ),
+    );
+    back_to_141(
+        &b,
+        "UPDATE remote_asks SET data = json_remove(data, '$.plan_file');
+         UPDATE inbox SET data = json_remove(data, '$.plan_file') WHERE type = 'priory.ask.posted';",
+    );
+
+    a.start_with(
+        Path::new(env!("CARGO_BIN_EXE_priory")),
+        &[("PRIORY_NOW", T0)],
+    );
+    let address = start_serving(&mut b, T0);
+
+    let shown = until_ask(&address, &id, |ask| !ask["plan_file"].is_null());
+    assert_eq!(
+        shown["plan_file"]["files"][0]["text"], "the plan",
+        "{shown}"
+    );
+    assert_eq!(
+        on_log(&a, "priory.ask.posted").len(),
+        posted + 1,
+        "one catch-up post"
+    );
+}
+
+#[test]
+fn a_plan_posted_to_the_hub_before_it_upgrades_shows_once_it_does() {
+    let (mut a, mut b, ask, address) = asked_on_a("upgrade-hub");
+    let id = format!("a:{ask}");
+    until_ask(&address, &id, |ask| ask["state"] == "open");
+    a.crash();
+    b.crash();
+    back_to_141(
+        &b,
+        &format!(
+            "UPDATE remote_asks SET data = json_remove(data, '$.plan_file');
+             UPDATE inbox SET data = json_set(data, '$.plan_file', json_object('ask', {ask},
+               'revision', 1, 'step', 'plan', 'run', 1, 'files', json('{OLD_PLAN}')))
+             WHERE type = 'priory.ask.posted';"
+        ),
+    );
+
+    let address = start_serving(&mut b, T0);
+
+    let shown = until_ask(&address, &id, |ask| !ask["plan_file"].is_null());
+    assert_eq!(
+        shown["plan_file"]["files"][0]["text"], "the plan",
+        "{shown}"
+    );
+}
+
 #[test]
 fn a_command_answer_to_another_runners_ask_says_where_it_runs_and_needs_run() {
     let mut b = runner("remote-command", "b", None);
