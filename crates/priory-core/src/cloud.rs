@@ -51,6 +51,28 @@ static POLLS: AtomicUsize = AtomicUsize::new(0);
 /// Whether the rest of the log may withdraw a live run, so no thread may act on one.
 static HELD: AtomicBool = AtomicBool::new(false);
 
+/// Each message on its way to a cloud session: the outbox rows it carries, the session, and how the
+/// send ended.
+static SENDS: Mutex<Vec<(Vec<i64>, String, Sending)>> = Mutex::new(Vec::new());
+
+/// How a send ended.
+type Sending = Receiver<Result<(), String>>;
+
+/// The task whose cloud branches a thread sweeps, the last cloud run it looked after, and what the
+/// sweep did. One at a time.
+static SWEEPING: Mutex<Option<(i64, i64, Sweeping)>> = Mutex::new(None);
+
+/// What a sweep did.
+type Sweeping = Receiver<Result<cloud::Swept, String>>;
+
+/// Each task whose last sweep failed: how many sweeps in a row failed, and when the next may start.
+/// A restart sweeps them at once.
+static RETRIES: Mutex<BTreeMap<i64, (u32, Instant)>> = Mutex::new(BTreeMap::new());
+
+/// The wait after a task's first failed sweep, doubled after each further one up to `RETRY_MOST`.
+const RETRY: Duration = Duration::from_secs(60);
+const RETRY_MOST: Duration = Duration::from_secs(3600);
+
 /// What the daemon knows of each live cloud run past what the state holds.
 static WATCHED: Mutex<BTreeMap<i64, Watch>> = Mutex::new(BTreeMap::new());
 
@@ -133,8 +155,8 @@ pub(crate) fn spent(
 ) -> rusqlite::Result<Option<String>> {
     let started: u32 = db.query_row(
         &format!(
-            "SELECT count(*) FROM runs WHERE task = ?1 AND harness = ?2 AND NOT ({REFUSED})
-             AND ended_as IS NOT 'denied'"
+            "SELECT count(DISTINCT coalesce(thread, id)) FROM runs WHERE task = ?1 AND harness = ?2
+             AND NOT ({REFUSED}) AND ended_as IS NOT 'denied'"
         ),
         params![task, HARNESS],
         |row| row.get(0),
@@ -145,6 +167,33 @@ pub(crate) fn spent(
             "the task started {started} of at most {max} cloud sessions: raise `[cloud] sessions` in factory.toml, then resume the task"
         )
     }))
+}
+
+/// The cloud session a new run of `agent` at `step` of `task` reuses: the session of the task's last
+/// run, while the task's pull request is open and that last run was a cloud run of the same step and
+/// agent whose push or result ended its step. Feedback on the pull request so goes to the session
+/// that wrote it, and the new run's grant binds that session again. Before a pull request, a step
+/// run again, as a person's answer or a revive brings it, starts a new session.
+pub(crate) fn reused(
+    db: &Connection,
+    task: i64,
+    step: &str,
+    agent: &str,
+) -> rusqlite::Result<Option<String>> {
+    if crate::tools::open_pull_request(db, task, None)?.is_err() {
+        return Ok(None);
+    }
+    db.query_row(
+        "SELECT runs.thread FROM runs
+         WHERE runs.id = (SELECT max(id) FROM runs WHERE task = ?1)
+           AND runs.harness = ?4 AND runs.thread IS NOT NULL AND runs.ended IS NOT NULL
+           AND runs.step = ?2 AND runs.agent = ?3
+           AND EXISTS (SELECT 1 FROM results WHERE results.run = runs.id
+             AND results.outcome IS NOT 'failed')",
+        params![task, step, agent, HARNESS],
+        |row| row.get(0),
+    )
+    .optional()
 }
 
 /// Holds back `task`'s next try to start a cloud run, since git ran out of time on its worktree, as
@@ -233,9 +282,12 @@ pub(crate) fn branch(task: i64, session: &str) -> String {
 /// The rules that replace the `result` tool's line. Without the gateway a cloud session cannot
 /// reach Priory, so its push is its whole report.
 fn rules(branch: &str, gateway: bool) -> String {
+    let done = cloud::DONE;
     let push = format!(
         "When you are done, commit your work and push it to the branch `{branch}`: `git push origin HEAD:{branch}`. \
-         Start the last commit message with one line that says what changed. \
+         Start the last commit message with one line that says what changed, and make that commit with \
+         `git commit --trailer '{done}: pushed'`: Priory ends this step on the first pushed commit that has this \
+         trailer. You may push work in progress before, without it. Add new commits on top of a pushed one: never amend or force-push it. \
          Do not open a pull request: Priory opens it after a person reviews the branch."
     );
     match gateway {
@@ -295,6 +347,7 @@ fn entry(tx: &Transaction, task: i64, step: &Step) -> rusqlite::Result<String> {
 /// Starts the cloud session of the recorded run `run` on a thread, with the agent's prompt, which
 /// `start` holds, the step's, the task's event, what is queued for the task and the push rules.
 /// `screen` says first, on that thread, why nothing may be pushed.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn dispatch(
     db: &mut Connection,
     step: &Step,
@@ -302,6 +355,7 @@ pub(crate) fn dispatch(
     task: i64,
     session: &str,
     mut start: Start,
+    gateway: bool,
     screen: impl FnOnce() -> Result<(), String> + Send + 'static,
 ) -> Result<(), Error> {
     let mut queued = Vec::new();
@@ -326,12 +380,25 @@ pub(crate) fn dispatch(
         .collect();
     let queued = queued.join("\n");
     let queued = without(&without(&queued, &entry), source.trim());
+    // A reused session knows the agent's prompt and the task's event already.
+    let (agent, source, again) = match start.session {
+        Some(_) => (
+            "",
+            "",
+            format!(
+                "Priory has {} at {} on origin. Fetch it and build on it: `git fetch origin {0}` then `git checkout --detach FETCH_HEAD`.",
+                start.branch, start.head
+            ),
+        ),
+        None => (start.prompt.trim(), source.trim(), String::new()),
+    };
     start.prompt = [
-        start.prompt.trim(),
+        agent,
         &entry,
-        source.trim(),
+        source,
         &queued,
-        &rules(&branch(task, session), start.mcp.is_some()),
+        &again,
+        &rules(&branch(task, session), gateway),
     ]
     .into_iter()
     .filter(|part| !part.is_empty())
@@ -450,11 +517,17 @@ fn collect(db: &mut Connection, trace: &Trace, kit: crate::kit::Current<'_>) -> 
     };
     match started {
         Ok(started) => {
-            db.execute(
+            let tx = db.transaction()?;
+            tx.execute(
                 "UPDATE runs SET thread = ?2,
                  session_started = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1",
                 params![run, started.id],
             )?;
+            if let Some(step) = step_of(trace, &workflow, &step) {
+                let seconds = lifetime(step).as_secs();
+                crate::grant::make(&tx, trace, run, task, &started.id, seconds)?;
+            }
+            tx.commit()?;
             db.execute(
                 "UPDATE outbox SET state = 'confirmed', confirmed = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
                  WHERE run = ?1 AND state = 'attempted'",
@@ -578,8 +651,12 @@ struct Live {
     workflow: String,
     step: String,
     age: i64,
-    /// The hash of its grant's token, when it has one.
-    hash: Option<String>,
+    /// Whether it has a grant at the gateway.
+    granted: bool,
+    /// The subject of the commit its session pushed without saying it is done, which `head` is.
+    wip: Option<String>,
+    /// Whether it started before the done trailer, so its first push ends it.
+    first: bool,
 }
 
 /// Ends each live cloud run whose branch is on `origin` as `pushed`, and each past its step's
@@ -591,8 +668,10 @@ pub(crate) fn tick(
     kit: crate::kit::Current<'_>,
 ) -> Result<(), Error> {
     collect(db, trace, kit)?;
+    sent(db)?;
     crate::grant::apply(db, trace, kit)?;
     crate::grant::wake(db)?;
+    sweep(db)?;
     let starting = STARTING
         .lock()
         .expect("no start panics")
@@ -603,7 +682,9 @@ pub(crate) fn tick(
             "SELECT runs.id, runs.task, runs.session, runs.thread, coalesce(tasks.worktree, ''),
              coalesce(tasks.branch, ''), coalesce((SELECT head FROM cloud_heads WHERE run = runs.id), ''), tasks.workflow, runs.step,
              unixepoch('now') - unixepoch(runs.started),
-             (SELECT hash FROM run_grants WHERE run = runs.id)
+             EXISTS (SELECT 1 FROM run_grants WHERE run = runs.id),
+             (SELECT subject FROM cloud_wips WHERE run = runs.id),
+             EXISTS (SELECT 1 FROM cloud_firsts WHERE run = runs.id)
              FROM runs JOIN tasks ON tasks.id = runs.task
              WHERE runs.ended IS NULL AND runs.harness = 'claude-cloud' ORDER BY runs.id",
         )?
@@ -619,7 +700,9 @@ pub(crate) fn tick(
                 workflow: row.get(7)?,
                 step: row.get(8)?,
                 age: row.get(9)?,
-                hash: row.get(10)?,
+                granted: row.get(10)?,
+                wip: row.get(11)?,
+                first: row.get(12)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -680,7 +763,10 @@ fn follow(
         watch.trouble = None;
         match found {
             Ok(Found::Nothing) => {
-                if let Some(reported) = reported.clone().filter(|_| watch.reported) {
+                if let Some(mut reported) = reported.clone().filter(|_| watch.reported) {
+                    if run.wip.is_some() {
+                        reported["commit"] = json!(run.head);
+                    }
                     end(db, trace, kit, run.task, &run.session, reported)?;
                     return Ok(false);
                 }
@@ -689,6 +775,22 @@ fn follow(
             }
             // A push may be a first part of the work, or be replaced: the next poll confirms it.
             Ok(Found::Seen(commit)) => watch.seen = Some(commit),
+            // Work in progress: the worktree took it, and the step goes on from it.
+            // Only a poll begun after a reported result may end the step on an unmarked commit.
+            Ok(Found::Taken(pushed)) if !pushed.done && !watch.reported && !run.first => {
+                let tx = db.transaction()?;
+                tx.execute(
+                    "UPDATE cloud_heads SET head = ?2 WHERE run = ?1",
+                    params![run.id, pushed.commit],
+                )?;
+                tx.execute(
+                    "INSERT OR REPLACE INTO cloud_wips (run, subject) VALUES (?1, ?2)",
+                    params![run.id, pushed.subject],
+                )?;
+                tx.commit()?;
+                watch.seen = None;
+                return Ok(true);
+            }
             Ok(Found::Taken(pushed)) => {
                 let mut arguments = reported
                     .unwrap_or_else(|| arguments("pushed", &pushed.subject, Some(&pushed.body)));
@@ -725,9 +827,16 @@ fn follow(
     let graced = watch.late.is_some_and(|since| since.elapsed() < timeout);
     if late && (watch.absent || (watch.trouble.is_some() && watch.late.is_some() && !graced)) {
         let seconds = timeout.as_secs();
-        let mut summary = match &watch.trouble {
-            None => format!("cloud session {cloud} pushed no branch {pushes} within {seconds}s."),
-            Some(trouble) => format!(
+        let mut summary = match (&watch.trouble, &run.wip) {
+            (None, None) => {
+                format!("cloud session {cloud} pushed no branch {pushes} within {seconds}s.")
+            }
+            (None, Some(subject)) => format!(
+                "cloud session {cloud} pushed {} (\"{subject}\") to {pushes}, and no commit with `{}: pushed` within {seconds}s.",
+                run.head,
+                cloud::DONE
+            ),
+            (Some(trouble), _) => format!(
                 "Priory took no push of cloud session {cloud} to {pushes} within {seconds}s: {trouble}."
             ),
         };
@@ -736,9 +845,10 @@ fn follow(
                 " It started from an upload, so the Claude GitHub App may not be on the repository: {upload}."
             ));
         }
-        let why = match run.hash {
-            Some(_) => "Open the session to see why",
-            None => "A cloud run cannot ask, so open the session to see why",
+        let why = if run.granted {
+            "Open the session to see why"
+        } else {
+            "A cloud run cannot ask, so open the session to see why"
         };
         summary.push_str(&format!(" {why}: {}", link(cloud)));
         fail(
@@ -752,6 +862,9 @@ fn follow(
             &summary,
         )?;
         return Ok(false);
+    }
+    if !late && watch.seen.is_none() {
+        nudge(db, run, timeout)?;
     }
     // A reported result waits only for the push the session made before it.
     let confirms = (watch.seen.is_some() || reported.is_some()) && watch.trouble.is_none();
@@ -767,7 +880,10 @@ fn follow(
         watch.polling = Some(receiver);
         let worktree = Path::new(&run.worktree).to_path_buf();
         let (branch, head) = (run.branch.clone(), run.head.clone());
-        let (seen, id, hash) = (watch.seen.clone(), run.id, run.hash.clone());
+        // The daemon checked the key as it started. A run without a grant still screens for it.
+        let key = crate::diocese::cloud_key().ok().flatten();
+        let hash = key.map(|key| crate::diocese::hash(&key));
+        let (seen, id) = (watch.seen.clone(), run.id);
         let poll = Poll::begin();
         std::thread::spawn(move || {
             let _poll = poll;
@@ -804,10 +920,13 @@ fn still_live(run: i64) -> Result<bool, String> {
         .map_err(|error| error.to_string())
 }
 
-/// Whether a poll works on a worktree or a start is under way, whose run may have ended. An upgrade
-/// must not cut either short.
+/// Whether a poll works on a worktree, or a start, a send or a branch sweep is under way, whose run
+/// may have ended. An upgrade must not cut one short.
 pub(crate) fn polling() -> bool {
-    POLLS.load(Ordering::SeqCst) > 0 || STARTING.lock().expect("no start panics").is_some()
+    POLLS.load(Ordering::SeqCst) > 0
+        || STARTING.lock().expect("no start panics").is_some()
+        || !SENDS.lock().expect("no send panics").is_empty()
+        || SWEEPING.lock().expect("no sweep panics").is_some()
 }
 
 /// Counts a poll's thread until it exits, which may be after its run ended.
@@ -827,7 +946,7 @@ impl Drop for Poll {
 }
 
 /// Polls `pushes`, and takes the commit a poll before found there as `seen`, while `live` says so.
-/// A push whose commits hold the token of the grant whose hash is `hash` is never taken.
+/// A push whose commits hold the cloud key whose hash is `hash` is never taken.
 fn look(
     worktree: &Path,
     pushes: &str,
@@ -864,7 +983,8 @@ fn look(
         let shown = runtime::run(runtime::git(worktree).args(log)).map_err(NotTaken::Later)?;
         if crate::diocese::holds_token(&shown, &hash) {
             return Err(NotTaken::Never(
-                "its commits hold the run grant's token, so Priory revoked the grant".to_owned(),
+                "its commits hold the cloud key, so Priory took none of them. Make a new key"
+                    .to_owned(),
             ));
         }
     }
@@ -957,6 +1077,227 @@ fn tell(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
             .filter(|line| !line.starts_with("End this step by calling the result tool"))
             .collect();
         crate::tools::tell_ask(tx, task, &said.join("\n"))?;
+    }
+    Ok(())
+}
+
+/// Sends `text` to cloud session `session` of run `run` off the tick, as the run's `attempted`
+/// outbox rows. A later tick marks them `confirmed` once the CLI took it, else `uncertain`, since
+/// Priory cannot tell whether the session read it. A daemon that stops meanwhile leaves them
+/// `attempted`, which its next start marks `uncertain`.
+pub(crate) fn send(
+    db: &Connection,
+    run: i64,
+    session: String,
+    text: String,
+) -> rusqlite::Result<()> {
+    let mut sends = SENDS.lock().expect("no send panics");
+    let rows: Vec<i64> = db
+        .prepare("SELECT id FROM outbox WHERE run = ?1 AND state = 'attempted'")?
+        .query_map([run], |row| row.get(0))?
+        .filter(|row| {
+            !row.as_ref()
+                .is_ok_and(|id| sends.iter().any(|(rows, ..)| rows.contains(id)))
+        })
+        .collect::<rusqlite::Result<_>>()?;
+    let (sender, receiver) = channel();
+    let to = session.clone();
+    std::thread::spawn(move || {
+        let _ = sender.send(cloud::wake(&to, &text));
+    });
+    sends.push((rows, session, receiver));
+    Ok(())
+}
+
+/// Stores how each send that ended went.
+fn sent(db: &Connection) -> rusqlite::Result<()> {
+    let mut ended = Vec::new();
+    SENDS
+        .lock()
+        .expect("no send panics")
+        .retain(|(rows, session, receiver)| match receiver.try_recv() {
+            Err(TryRecvError::Empty) => true,
+            Ok(said) => {
+                ended.push((rows.clone(), session.clone(), said));
+                false
+            }
+            Err(TryRecvError::Disconnected) => {
+                let stopped = Err("its thread stopped".to_owned());
+                ended.push((rows.clone(), session.clone(), stopped));
+                false
+            }
+        });
+    for (rows, session, said) in ended {
+        let state = match &said {
+            Ok(()) => "confirmed",
+            Err(error) => {
+                eprintln!("priory daemon: send to cloud session {session}: {error}");
+                "uncertain"
+            }
+        };
+        for row in rows {
+            db.execute(
+                "UPDATE outbox SET state = ?2, confirmed = CASE ?2 WHEN 'confirmed'
+                   THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END
+                 WHERE id = ?1 AND state = 'attempted'",
+                params![row, state],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Sends run `run`'s session one nudge, once it has been silent for half its step's `timeout`: no
+/// push seen, no call through the gateway and no message sent to it. A run that waits on an ask or
+/// a `wait` is not silent. The nudge is stored before it goes, so a restart never sends a second.
+fn nudge(db: &mut Connection, run: &Live, timeout: Duration) -> rusqlite::Result<()> {
+    let half = (timeout / 2).as_secs();
+    let due: bool = db.query_row(
+        "SELECT unixepoch('now') - max(unixepoch(runs.started),
+           coalesce((SELECT max(unixepoch(confirmed)) FROM outbox WHERE run = runs.id), 0),
+           coalesce(unixepoch(cloud_nudges.active), 0)) >= ?2
+         AND cloud_nudges.nudged IS NULL
+         AND NOT EXISTS (SELECT 1 FROM asks WHERE asks.run = runs.id AND answer IS NULL
+           AND withdrawn IS NULL)
+         AND NOT EXISTS (SELECT 1 FROM waits WHERE waits.run = runs.id AND fired IS NULL
+           AND withdrawn IS NULL)
+         AND (SELECT reported FROM run_grants WHERE run = runs.id) IS NULL
+         FROM runs LEFT JOIN cloud_nudges ON cloud_nudges.run = runs.id WHERE runs.id = ?1",
+        params![run.id, half.cast_signed()],
+        |row| row.get(0),
+    )?;
+    let Some(cloud) = run.cloud.clone().filter(|_| due) else {
+        return Ok(());
+    };
+    let pushes = branch(run.task, &run.session);
+    let left = timeout
+        .as_secs()
+        .saturating_sub(run.age.max(0).unsigned_abs())
+        .div_ceil(60);
+    let text = format!(
+        "Priory has seen no push to `{pushes}` and no call from this session for {} minutes. \
+         If your work is done, commit it and push it now: `git push origin HEAD:{pushes}`. \
+         Without a push, the step ends failed in about {left} minutes.",
+        half.div_ceil(60)
+    );
+    let tx = db.transaction()?;
+    tx.execute(
+        "INSERT INTO cloud_nudges (run, nudged) VALUES (?1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+         ON CONFLICT (run) DO UPDATE SET nudged = excluded.nudged",
+        [run.id],
+    )?;
+    tx.execute(
+        "INSERT INTO outbox (task, run, text, state, attempted)
+         VALUES (?1, ?2, ?3, 'attempted', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+        params![run.task, run.id, text],
+    )?;
+    tx.commit()?;
+    send(db, run.id, cloud, text)
+}
+
+/// Sweeps the cloud branches of one task whose last cloud run ended and whose pull request is
+/// open, once per such run, off the tick: each `claude/priory-<task>-*` branch that the task's
+/// branch on `origin` holds goes, and the others are kept and named on the task.
+fn sweep(db: &mut Connection) -> Result<(), Error> {
+    let done = {
+        let mut sweeping = SWEEPING.lock().expect("no sweep panics");
+        match sweeping
+            .as_ref()
+            .map(|(_, _, receiver)| receiver.try_recv())
+        {
+            None => None,
+            Some(Err(TryRecvError::Empty)) => return Ok(()),
+            Some(Ok(swept)) => sweeping.take().map(|(task, run, _)| (task, run, swept)),
+            Some(Err(TryRecvError::Disconnected)) => sweeping
+                .take()
+                .map(|(task, run, _)| (task, run, Err("its thread stopped".to_owned()))),
+        }
+    };
+    if let Some((task, run, swept)) = done {
+        let tx = db.transaction()?;
+        match swept {
+            Ok(swept) => {
+                RETRIES.lock().expect("no retry panics").remove(&task);
+                tx.execute(
+                    "INSERT INTO cloud_sweeps (task, run) VALUES (?1, ?2)
+                     ON CONFLICT (task) DO UPDATE SET run = excluded.run",
+                    params![task, run],
+                )?;
+                tx.execute("DELETE FROM cloud_branches WHERE task = ?1", [task])?;
+                for (branch, why) in &swept.kept {
+                    tx.execute(
+                        "INSERT INTO cloud_branches (task, branch, why) VALUES (?1, ?2, ?3)",
+                        params![task, branch, why],
+                    )?;
+                }
+                for branch in &swept.deleted {
+                    eprintln!("priory daemon: task {task}: deleted {branch} on origin");
+                }
+            }
+            Err(error) => {
+                let mut retries = RETRIES.lock().expect("no retry panics");
+                let failed = retries.get(&task).map_or(1, |(failed, _)| failed + 1);
+                let wait = RETRY
+                    .saturating_mul(1 << (failed - 1).min(6))
+                    .min(RETRY_MOST);
+                retries.insert(task, (failed, Instant::now() + wait));
+                eprintln!(
+                    "priory daemon: task {task}: sweep of its cloud branches: {error}; retry in {}s",
+                    wait.as_secs()
+                )
+            }
+        }
+        tx.commit()?;
+    }
+    // A task whose `open-pr` ran, once per cloud run that ended since its last sweep. A run that
+    // pushed waits until an `open-pr` after its result published the push, so a feedback push
+    // that waits on its approval keeps its branch until the pull request holds it.
+    let due: Vec<(i64, i64, String, String)> = db
+        .prepare(
+            "WITH last AS (SELECT task, max(id) AS run FROM runs
+               WHERE harness = ?1 AND thread IS NOT NULL GROUP BY task)
+             SELECT tasks.id, last.run, tasks.worktree, tasks.branch FROM last
+             JOIN tasks ON tasks.id = last.task
+             WHERE tasks.worktree IS NOT NULL AND tasks.branch IS NOT NULL
+               AND EXISTS (SELECT 1 FROM actions WHERE actions.task = tasks.id
+                 AND actions.pull_request IS NOT NULL)
+               AND NOT EXISTS (SELECT 1 FROM runs AS live WHERE live.task = tasks.id
+                 AND live.ended IS NULL AND live.harness = ?1)
+               AND last.run > coalesce((SELECT run FROM cloud_sweeps WHERE task = tasks.id), 0)
+               AND (NOT EXISTS (SELECT 1 FROM results WHERE results.run = last.run
+                   AND results.commit_sha IS NOT NULL)
+                 OR EXISTS (SELECT 1 FROM actions WHERE actions.task = tasks.id
+                   AND actions.pull_request IS NOT NULL AND actions.result >= last.run))",
+        )?
+        .query_map([HARNESS], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let waiting = |task: &i64| {
+        RETRIES
+            .lock()
+            .expect("no retry panics")
+            .get(task)
+            .is_some_and(|(_, next)| Instant::now() < *next)
+    };
+    for (task, run, worktree, base) in due.into_iter().filter(|due| !waiting(&due.0)) {
+        // A merged or closed pull request's branch may be gone from origin, so its sweep would
+        // keep everything: it is skipped until the task's next cloud run.
+        if crate::tools::open_pull_request(db, task, None)?.is_err() {
+            db.execute(
+                "INSERT INTO cloud_sweeps (task, run) VALUES (?1, ?2)
+                 ON CONFLICT (task) DO UPDATE SET run = excluded.run",
+                params![task, run],
+            )?;
+            continue;
+        }
+        let (sender, receiver) = channel();
+        let prefix = format!("claude/priory-{task}-");
+        std::thread::spawn(move || {
+            let _ = sender.send(cloud::sweep(Path::new(&worktree), &prefix, &base));
+        });
+        *SWEEPING.lock().expect("no sweep panics") = Some((task, run, receiver));
+        break;
     }
     Ok(())
 }

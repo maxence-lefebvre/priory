@@ -155,7 +155,15 @@ const Inbox = memo(function Inbox({ task, tasks }) {
   );
 });
 
-const Run = memo(function Run({ run, scores }) {
+// A context record of a run as one line: a gauge warning or a compaction (docs/daemon/sessions.md).
+function contextWords(row) {
+  const tokens = (/** @type {number} */ count) => tokenText({ input: count });
+  if (row.kind === "warned") return `Context at ${row.percent}%: told the agent to finish its step`;
+  if (row.timed_out) return `Compaction${row.before == null ? "" : ` of ${tokens(row.before)} tokens`} timed out after 5 min: held prompts sent anyway`;
+  return `Compacted from ${tokens(row.before)} to ${tokens(row.after)} tokens`;
+}
+
+const Run = memo(function Run({ run, scores, context }) {
   useMinute();
   const tokens = tokenText(run.tokens);
   const minutes = Math.round(((run.ended ? Date.parse(run.ended) : Date.now()) - Date.parse(run.started)) / 60000);
@@ -166,6 +174,9 @@ const Run = memo(function Run({ run, scores }) {
         {scores.length ? <ol className="scores" aria-label={`Scores of run ${run.id}`}>{scores.map((score) => (
           <li key={score.scorer}><Tile state={score.verdict} size="sm" /><span><span className="mono">{score.scorer}</span> <span className={`v t-${role(score.verdict)}`}>{score.verdict}</span><span className="meta">{score.reason}</span></span></li>
         ))}</ol> : null}
+        {context.length ? <ol className="scores context" aria-label={`Context of run ${run.id}`}>{context.map((row, index) => (
+          <li key={index}><span className={row.timed_out ? "t-warn" : undefined}>{contextWords(row)}</span><Time iso={row.time} /></li>
+        ))}</ol> : null}
       </span><Time iso={run.started} />
     </li>
   );
@@ -175,7 +186,7 @@ const Trace = memo(function Trace({ task }) {
   if (!task.runs?.length) return null;
   return (
     <Section id="trace" icon="runs" title="Trace" meta="">
-      <ol className="hist">{task.runs.map((run) => <Run key={run.id} run={run} scores={(task.scores || []).filter((score) => score.run === String(run.id))} />)}</ol>
+      <ol className="hist">{task.runs.map((run) => <Run key={run.id} run={run} scores={(task.scores || []).filter((score) => score.run === String(run.id))} context={(task.context || []).filter((row) => row.run === String(run.id))} />)}</ol>
     </Section>
   );
 });

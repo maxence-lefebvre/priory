@@ -13,7 +13,7 @@ Object.assign(globalThis, {
   matchMedia: () => ({ matches: false, addEventListener() {} }),
 });
 const { client, keyOf } = await import("../queries.js");
-const { AskDrawer, AskPage, AsksList, answers } = await import("./Asks.jsx");
+const { AskDrawer, AskPage, AsksList, answered, answers, listedOpen } = await import("./Asks.jsx");
 const { Place } = await import("./place.js");
 
 const LINKS = [{ pattern: String.raw`\b([A-Z]{2,5}-\d+)\b`, url: "https://linear.app/acme/issue/$1" }];
@@ -70,15 +70,64 @@ test("an armed option says what its second press does, and only for the revision
   t.after(() => answers.set({ ...answers.get(), armed: null }));
   answers.set({ ...answers.get(), armed: { id: 3, revision: 2, text: "staging-b", at: 0 } });
   const html = draw(t, AskDrawer, { ask: "3", props: { id: "3", panels: ["asks"] } });
-  assert.match(html, /<button type="button" class="opt rec-opt  armed" data-option="0" data-answer="0" aria-disabled="false"><span><small>Tap again to send<\/small>Confirm: staging-b<small>Cancels in 4 s<\/small><\/span><span class="drain"/);
+  assert.match(html, /<button type="button" class="opt rec-opt  armed" data-option="0" data-answer="0"><span><small>Tap again to send<\/small>Confirm: staging-b<small>Cancels in 4 s<\/small><\/span><span class="drain"/);
   assert.match(html, /<kbd>2<\/kbd>/, "a wide drawer names each option's key");
   answers.set({ ...answers.get(), armed: { id: 3, revision: 1, text: "staging-b", at: 0 } });
   assert.doesNotMatch(draw(t, AskDrawer, { ask: "3", props: { id: "3", panels: ["asks"] } }), /Confirm:/);
 });
 
+test("a pressed option shows its answer sending on itself, keeps its label, and the others take no press", (t) => {
+  t.after(() => answers.set({ ...answers.get(), pending: null }));
+  answers.set({ ...answers.get(), pending: { id: 3, text: "skip" } });
+  const html = draw(t, AskDrawer, { ask: "3", props: { id: "3", panels: ["asks"] } });
+  assert.match(html, /<button type="button" class="opt  chosen " data-option="1" data-answer="1" aria-disabled="true" aria-busy="true"><span class="busy" aria-hidden="true"><\/span><span>skip<small>Sending…<\/small><\/span>/);
+  assert.match(html, /<button type="button" class="opt rec-opt  " data-option="0" data-answer="0" aria-disabled="true">/);
+  assert.doesNotMatch(html, /class="sending"/, "nothing else on the page says it is sending");
+  const phone = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" } });
+  assert.doesNotMatch(phone, /id="bar-answer"/, "the bar hides when another option is sending");
+  answers.set({ ...answers.get(), pending: { id: 3, text: "staging-b" } });
+  const bar = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" } });
+  assert.match(bar, /id="bar-answer" class="btn primary " data-answer="0" aria-disabled="true" aria-busy="true"><span class="busy" aria-hidden="true"><\/span><span>staging-b<\/span><small>Sending…<\/small>/);
+});
+
 test("a drawer with no ask says what to select, and an unknown ask says where to look", (t) => {
   assert.equal(draw(t, AskDrawer, { props: { id: null, panels: ["asks"] } }), '<aside class="drawer" aria-label="Ask"><p class="empty">Select an ask to read it here.</p></aside>');
   assert.match(draw(t, AskDrawer, { ask: "99", props: { id: "99", panels: ["asks"] } }), /No ask 99 here\. It may belong to another factory\. Check <code>priory asks --all<\/code>\./);
+});
+
+test("an ask answered before the desk reads again leaves the list, so the next answer never reopens it", () => {
+  const desk = { revision: 4, items: [3, 5].map((id) => ({ kind: "ask", id, what: `ENG-${id}` })), counts: {} };
+  const answered = (id) => ask(id, { state: "answered", answer: "skip", answered_at: "2026-11-25T12:00:00Z" });
+
+  assert.deepEqual(listedOpen(desk, [answered(3), ask(5)], new Map()).map((each) => each.id), [5]);
+  assert.deepEqual(listedOpen(desk, [answered(3), answered(5)], new Map()), []);
+  assert.deepEqual(listedOpen({ ...desk, items: [{ kind: "ask", id: 9, what: "ENG-9" }] }, [], new Map()).map((each) => each.id), [9], "an ask the listing has not read yet stays");
+});
+
+test("answering a middle ask opens the one after it, the last opens the first left, and the only one opens the list", async (t) => {
+  const { cache: live, asked } = await import("../data.js");
+  const { go, history, hrefOf } = await import("../router.js");
+  const done = (id) => ask(id, { state: "answered", answer: "skip", answered_at: "2026-11-25T12:00:00Z" });
+  const seed = (open) => {
+    live.setQueryData(keyOf("desk"), { revision: 4, items: open.map((id) => ({ kind: "ask", id, what: `ENG-${id}` })), counts: {} });
+    live.setQueryData(keyOf("asks", asked.get()), { asks: open.map((id) => ask(id)), bands: [], older: { answered: 0, withdrawn: 0 } });
+  };
+  t.after(() => live.clear());
+
+  seed([3, 5, 9]);
+  go("/asks/5");
+  await answered(ask(5), done(5));
+  assert.equal(hrefOf(history.location), "/asks/9");
+
+  seed([3, 5, 9]);
+  go("/asks/9");
+  await answered(ask(9), done(9));
+  assert.equal(hrefOf(history.location), "/asks/3");
+
+  seed([5]);
+  go("/asks/5");
+  await answered(ask(5), done(5));
+  assert.equal(hrefOf(history.location), "/");
 });
 
 test("an open plan ask draws its plan as numbered lines with their comments, and says the comments go with the answer", (t) => {

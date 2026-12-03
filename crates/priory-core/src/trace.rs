@@ -15,38 +15,41 @@ pub struct Trace<'a> {
     pub usage: fn(&Path, u64) -> Option<Usage>,
 }
 
+/// The session's context size after the last message read, in tokens, and that message's model.
+pub(crate) type Context = (Option<u64>, Option<String>);
+
 /// Records the run's transcript at its `SessionStart`. What it holds already belongs to earlier runs
-/// of the session, so the run's turns start at its end. Returns the session's context size, if
-/// its transcript holds a message.
+/// of the session, so the run's turns start at its end. Returns the session's context, if its
+/// transcript holds a message.
 pub(crate) fn begin(
     tx: &Transaction,
     trace: &Trace,
     run: i64,
     transcript: Option<&str>,
-) -> rusqlite::Result<Option<u64>> {
+) -> rusqlite::Result<Context> {
     let Some(transcript) = transcript else {
-        return Ok(None);
+        return Ok((None, None));
     };
     let Some(usage) = (trace.usage)(Path::new(transcript), 0) else {
-        return Ok(None);
+        return Ok((None, None));
     };
     tx.execute(
         "UPDATE runs SET transcript = ?2, read = ?3 WHERE id = ?1",
         params![run, transcript, usage.end as i64],
     )?;
-    Ok(usage.context)
+    Ok((usage.context, usage.model))
 }
 
 /// Adds the tokens of the run's turns since its last read to its task's current step. A run with no
 /// transcript recorded, as one live across the upgrade that added it, only starts reading there,
 /// since its transcript may hold other runs' turns. An unreadable transcript keeps the offset.
-/// Returns the session's context size after the last message read, if it read one.
+/// Returns the session's context after the last message read, if it read one.
 pub(crate) fn account(
     tx: &Transaction,
     trace: &Trace,
     run: i64,
     transcript: Option<&str>,
-) -> rusqlite::Result<Option<u64>> {
+) -> rusqlite::Result<Context> {
     let known = tx
         .query_row(
             "SELECT transcript, read FROM runs WHERE id = ?1",
@@ -55,21 +58,21 @@ pub(crate) fn account(
         )
         .optional()?;
     let Some((recorded, read)) = known else {
-        return Ok(None);
+        return Ok((None, None));
     };
     let Some(path) = recorded.as_deref().or(transcript) else {
-        return Ok(None);
+        return Ok((None, None));
     };
     let from = if recorded.is_some() { read as u64 } else { 0 };
     let Some(usage) = (trace.usage)(Path::new(path), from) else {
-        return Ok(None);
+        return Ok((None, None));
     };
     tx.execute(
         "UPDATE runs SET transcript = ?2, read = ?3 WHERE id = ?1",
         params![run, path, usage.end as i64],
     )?;
     if recorded.is_none() || usage.messages == 0 {
-        return Ok(usage.context);
+        return Ok((usage.context, usage.model));
     }
     tx.execute(
         "UPDATE tasks SET model = coalesce(?2, model), tokens = json_object(
@@ -87,7 +90,7 @@ pub(crate) fn account(
             usage.cache_write as i64
         ],
     )?;
-    Ok(usage.context)
+    Ok((usage.context, usage.model))
 }
 
 /// The dollars `tokens`, a step's token counts by kind, cost at `price`.
@@ -1356,7 +1359,8 @@ pub(crate) fn source(trace: &Trace) -> String {
     }
 }
 
-/// Appends a `factory.terminal.*` record of `kind` for `run`, with `fields` beside its task's.
+/// Appends a record of `kind` about `run`, such as `factory.terminal.*`, with `fields` beside its
+/// task's.
 pub(crate) fn terminal(
     tx: &Transaction,
     trace: &Trace,

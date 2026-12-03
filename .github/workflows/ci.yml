@@ -24,7 +24,7 @@ jobs:
           git grep -nE '^(<{7}|>{7}|={7}$)' || status=$?
           test "$status" -eq 1
       - name: Check the web view's committed bundle
-        run: corepack pnpm install --frozen-lockfile && corepack pnpm web:check
+        run: corepack pnpm install --frozen-lockfile && corepack pnpm web:check && corepack pnpm github:check
         env:
           COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
       - name: Test the Herdr adapter and the web view

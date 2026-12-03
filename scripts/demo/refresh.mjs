@@ -291,7 +291,7 @@ async function hooked(name, path, ready, hook, look) {
 const screen = (width, height) => page("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 1000 });
 const key = (name) => evaluate(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "${name}", bubbles: true, cancelable: true }))`);
 const refused = { error: "refused by the check" };
-const OPTION = 'document.querySelector(".drawer .opt[aria-disabled=false]")';
+const OPTION = 'document.querySelector(".drawer .opt:not([aria-disabled=true])")';
 const SAYS = 'document.getElementById("say")';
 
 await screen(390, 844);
@@ -309,21 +309,6 @@ await hooked("a next ask opens at its question with the bar hidden, and two taps
     return { shown, top: document.querySelector("#app .scroll").scrollTop, later: document.querySelector("#app .abar")?.hidden === false, armed: Boolean(document.querySelector("#app .armed")), posts };
   })()`);
   return found.shown || found.top || found.later || found.armed || found.posts.length ? found : true;
-});
-await hooked("on a phone, a refused answer from the answer sheet gives the bar's options button the focus", "/asks/1", 'document.querySelector("#app .opts")', { reply: refused }, async () => {
-  await sleep(1500);
-  await evaluate('document.querySelector("#app .scroll").scrollTop = 600');
-  await until('document.querySelector("#app .abar")?.hidden === false', "the answer bar");
-  await evaluate('document.querySelector("#app .abar .btn.secondary").click()');
-  await until('document.querySelector("#answer[open] .opt[aria-disabled=false]")', "the answer sheet");
-  await evaluate('document.querySelector("#answer .opt[aria-disabled=false]").click()');
-  await sleep(300);
-  await evaluate('document.querySelector("#answer .opt[aria-disabled=false]").click()');
-  await until("posts.length", "the answer");
-  const FOCUSED = 'document.activeElement.matches("#app .abar .btn.secondary")';
-  await until(FOCUSED, "the options button's focus").catch(() => {});
-  const found = await evaluate(`({ posts: posts.length, open: document.getElementById("answer").open, focus: ${FOCUSED}, on: document.activeElement.outerHTML.slice(0, 60), bar: document.querySelector("#app .abar")?.hidden })`);
-  return found.posts === 1 && !found.open && found.focus ? true : found;
 });
 await hooked("a rotation keeps the Say field, its focus and caret", "/tasks/1", SAYS, {}, async () => {
   await sleep(1000);

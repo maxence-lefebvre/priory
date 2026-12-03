@@ -111,7 +111,11 @@ edit past the cut still refuses an answer.
 
 Known limits:
 
-- Another runner's ask shows no plan here, since its plan is stored on that runner.
+- Another runner's open ask shows the plan that runner posted with it, the one its revision shows,
+  and its options wait the same way. That runner still checks the answer against the plan. A runner
+  older than this posts no plan: its ask then says the plan is on that runner's view. An ask
+  that was open when its runner was upgraded to schema 142 is posted again once, with its plan. The Herdr
+  Asks panel shows no plan for another runner's ask.
 - A retired task has no worktree to compare, so its stored plan is the one approved.
 - An edit after the answer is not checked.
 - An ask that was open when Priory was upgraded to schema 115 shows no plan and is answered

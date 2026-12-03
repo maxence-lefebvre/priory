@@ -99,10 +99,54 @@ Print and paste the script again after the kit or the factory's skills change.
    10 when unset, set `max` or `sessions` under `[cloud]`.
 6. Run `priory check`. It names any key a cloud agent or step cannot take.
 
+## Reach the gateway
+
+With `[cloud] gateway = true`, a cloud session calls `ask`, `wait` and `result` through the
+diocese's gateway. It needs the gateway on port 443 and a key it shares with the gateway.
+
+1. Make a key, and keep it out of every repository:
+
+   ```sh
+   openssl rand -hex 16
+   ```
+
+2. Set `PRIORY_CLOUD_KEY` to it on the gateway's machine, in the environment of `priory gateway`,
+   and restart the gateway. Set it for the daemon of each runner too, so the runner fails a push
+   that holds the key.
+3. In the cloud environment's settings at claude.ai/code, add the gateway's host to the allowed
+   hosts, and add the variable `PRIORY_CLOUD_KEY` with the key. Everyone who uses the environment
+   can read it.
+4. Commit a `.mcp.json` at the root of each repository with `cloud = true`, with the server named
+   `priory` at your `gateway_url`:
+
+   ```json
+   {
+     "mcpServers": {
+       "priory": {
+         "type": "http",
+         "url": "https://diocese.example/mcp",
+         "headers": {
+           "Authorization": "Bearer ${PRIORY_CLOUD_KEY}",
+           "X-Priory-Session": "${CLAUDE_CODE_REMOTE_SESSION_ID}"
+         }
+       }
+     }
+   }
+   ```
+
+   The file holds no secret: Claude Code fills in both variables inside the session.
+5. Set `gateway = true` and `gateway_url` under `[cloud]` in `factory.toml`, and run `priory check`.
+
 ## See the run
 
 - `priory runs` shows the cloud session's id in the `session` column. Its page is
   `https://claude.ai/code/<id>`.
-- When the session pushes, the task moves to `approve-pr`, and its result holds the commit.
+- When the session pushes a commit with the trailer `Priory-Result: pushed`, the task moves to
+  `approve-pr`, and its result holds the commit. The prompt asks the session to commit with
+  `git commit --trailer 'Priory-Result: pushed'`.
+- A push without that trailer is work in progress. `priory task <id> --json` shows its commit as
+  the run's `cloud_head`, and the step keeps running.
+- A session that never pushes the trailer ends `failed` at the step's `timeout`. The summary names
+  its last commit, which stays on the task's branch.
 - A step that ends `failed` says why in its summary, with the session's link.
 - Its tokens show as unknown in `priory costs`. Your Claude plan's usage page shows what it used.

@@ -26,24 +26,88 @@ each task starts a new session instead of resuming the shared one.
 
 Known limits:
 
-- A long conversation is compacted by Priory only when its agent sets `compactAt` or
-  `idleCompactAt`, or calls the `compact` tool. See Compacting a long session and Compacting an
-  idle session.
+- A long conversation is compacted by Priory at its agent's `contextGauge`, 85% of the model's
+  window by default for Claude Code, at `compactAt` or `idleCompactAt` when the agent sets them, or
+  when it calls the `compact` tool. See The context gauge, Compacting a long session and
+  Compacting an idle session.
 - Claude stores a session's transcript under its starting directory. Whether `--resume` finds it
   from another task's worktree depends on the Claude version. No test runs a real Claude.
 - Signals and tool calls name the harness session, not the process. The daemon kills a run's tmux
   session before admitting the next task, but a process that survived the kill could still report
   for the run that resumed its session.
 
+## The context gauge
+
+Claude Code compacts a conversation by itself when its window fills, wherever the agent is in its
+step. Models rarely compact on their own when a tool lets them, and one that compacts too early
+loses accuracy. So Priory tells a Claude Code agent how full its context is from a threshold, and
+compacts it between turns, before the window fills.
+
+An agent's `contextGauge` is a percent of its model's window, 85 by default. `0` turns the gauge
+off. The agent's `contextWindow` sets the window. Without it, the model the transcript names
+decides: an id of Claude's opus, sonnet, haiku, fable or mythos family has 1M tokens from version
+4.6 on, such as `claude-opus-5-5`, and 200k before, such as `claude-haiku-4-5`. Priory reads the
+family and version, not a list of models. The gauge stays silent for any other model. Codex and
+cloud agents have no gauge.
+
+Each tool call that reaches Priory's `PreToolUse` hook reads the last 256 KiB of the session's
+transcript. It takes the context of the last message, as `compactAt` does. At or past the
+threshold, the hook asks the daemon, which adds this line to the call's context:
+
+```
+Context at 87%. Finish the current step, then record what the next step needs in the journal or your handoff.
+```
+
+It adds it once per 5 points: at 85, again at 90 and at 95, and not at 87. Every run of the
+session shares those steps. A turn whose context reads below the threshold at its `Stop` starts
+them over: the hook says nothing below it, so it starts nothing over itself. A subagent's call,
+and a call when the daemon does not answer within a second, hear nothing. Each line is a
+`factory.context.warned` trace record.
+
+The same threshold compacts the conversation at the next boundary, as `compactAt` does (see
+Compacting a long session): at the turn's `Stop`, so before the task sleeps on an ask, a wait or
+a review. The daemon reads the window from the model of the same reading, so a step that just
+started knows it too. A session's first prompt after a resume is never the `/compact`. The
+daemon's `/compact` goes ahead of the prompts already queued, such as a `priory say` that came
+during the turn. They follow the compaction, after its continuation line. A result that carries
+the task into the next step on the same process compacts there before that step's prompt, and so
+does one a gate held at the `Stop`, once the gate lets it through. Its
+focus names what the task must keep:
+
+```
+/compact Keep what task 42 needs next. Goal: <goal>. Branch: <branch>. Pull request: <pull request>. Open findings: <keys>. Journal trigger: <trigger>. The full transcript stays at <path>: read it back for any detail you need.
+```
+
+The goal is the plan's goal, the progress goal, or the task's title, in that order. A part the task
+lacks is left out. Each part has its own limit, so a long goal never cuts the references after it:
+the goal stops at 300 characters, the branch, pull request and trigger at 120, each of at most 10
+finding keys at 40, and the transcript path at 300.
+
+The daemon never compacts a session less than 10 minutes after one of its compactions ended, nor
+while the agent is inside a tool call. A compaction ends at Claude's `SessionStart` with `source:
+compact`. When none comes within 5 minutes of the `/compact`, the daemon ends it anyway, delivers
+the held prompts and records it as timed out. A turn that started after the `/compact`, as when a
+person typed into the pane, keeps its run busy: the held prompts go out once it ends. Each compaction is a `factory.context.compacted`
+record, with the tokens before and, from the next turn, after. The task's page in the web view
+shows both kinds of record under their run.
+
+Known limits:
+
+- A transcript whose last message sits in a line longer than 256 KiB, such as a very large file
+  write, reads as no context, so that call hears nothing.
+- A compaction of a very large context can take more than 5 minutes. The daemon then types its held
+  prompts while Claude may still compact.
+
 ## Compacting a long session
 
 An agent's `compactAt` is a context size in tokens, such as `150000`. When a turn ends with the
 conversation's context at or past it, the daemon queues a `/compact`, as the `compact` tool does. It
 types it once the run is idle, then the same continuation line. [outbox.md](outbox.md) describes
-that path under Compact. Unset, Priory never compacts on its own.
+that path under Compact. Unset, Priory compacts a Claude Code session only at its
+`contextGauge` (see The context gauge).
 
-The context size is a count, not a fraction of the model's window: Priory does not know each
-model's window.
+The context size is a count, not a fraction of the model's window. For a fraction, use
+`contextGauge`.
 
 The daemon reads the size at the turn's `Stop` hook, from the session transcript that the hook names.
 It reads it at a resumed run's `SessionStart` too, so a session past `compactAt` is compacted after
@@ -52,6 +116,10 @@ It is the input, cached input, cache writes and output of the last message the m
 error message Claude writes itself, marked `<synthetic>`, does not count. So the size lags by
 one turn: a turn that passes `compactAt` is compacted after it ends, never during it. Claude can
 still compact a turn itself if it fills the window first.
+
+On Claude Code, a compaction at `compactAt` is a gauge compaction: it carries the focus, the
+10 minute and tool call rules and the 5 minute time out that The context gauge describes. On
+Codex, it is a bare `/compact`, as Codex's takes no focus, with none of those rules.
 
 It compacts once per crossing. After the daemon queues a `/compact`, it queues no other until a
 turn's context reads below `compactAt` again. Every run of the session shares that state, so a
@@ -209,6 +277,28 @@ command. It records that someone asked for a command that can type, not that a c
 what it typed: a printed command can run later or never, and tmux does not report a client's keys.
 Without a daemon it says `priory attach: not recorded: no priory daemon listens; attaching anyway`
 on stderr and attaches.
+
+### Waking an asleep task
+
+`priory attach TASK` on an asleep task with no live run wakes it, then attaches. It asks the daemon
+to wake the task, prints `priory attach: waking task 1` on stderr, and waits up to 120 seconds for
+the new run's pane. The new run resumes the agent's session in the same worktree, as an answer does.
+Its first prompt is `A person attached to your session to talk with you. Wait for what they type.`
+
+- The task's open asks, waits and consults stay open. The woken run takes them over, so an answer
+  or a report still reaches the agent, as a prompt in that run.
+- The woken run stays live at its turn ends while you talk to the agent. It sleeps again on its
+  open ask, wait or consult once it has sat idle for a minute and no client that can type has been
+  attached for a minute, so you can detach and come back within that minute.
+- A hold stops the woken run as it stops any run. If its agent exits, the run sleeps on its open
+  ask, wait or consult.
+- `--read-only` wakes nothing. It exits with 1 and says
+  `task 1 is asleep, with no live run; run priory attach 1 to wake it`.
+- A retired task is not woken, since its worktree is gone: attach refuses it as below. So is a task
+  whose wake starts no run, such as one at a step no agent runs, or one whose result a gate holds on
+  a person's answer.
+- A run that does not start in 120 seconds, as when it waits for room, exits with 1 and names the
+  task's state. The run still starts later, and a later attach finds it.
 
 A task with no live run, a run that ended, or an unknown id exits with 1 and names the state, such
 as `priory attach: task 1 is dropped, with no live run` or `run 3 ended as cancelled`. A session

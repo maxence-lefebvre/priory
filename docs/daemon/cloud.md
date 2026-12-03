@@ -85,17 +85,19 @@ start waits `command_timeout` at most for both together, past which a read under
 only then fails.
 
 The rules tell the session to push its work to the branch `claude/priory-<task>-<token>`, where
-the token is the first 8 characters of the run's harness session id. They tell it to open no pull
-request, and to write any open question in the last commit message under `Questions:`, since
-nobody answers during the session.
+the token is the first 8 characters of the run's harness session id. They tell it to commit its last
+commit with `git commit --trailer 'Priory-Result: pushed'`, to add commits on top of a pushed one
+rather than amend or force-push it, to open no pull request, and to write any open question in the
+last commit message under `Questions:`, since nobody answers during the session.
 
-The `claude/priory-<task>-*` branches stay on `origin` after the daemon takes the push, and after
-`open-pr` opens the pull request from `priory/<task>`. A session can push more than one, such as a
-copy with a suffix, and a copy can hold work the daemon did not take. Delete them by hand once the
-pull request merges.
+A session can push more than one `claude/priory-<task>-*` branch, such as a copy with a suffix, and
+a copy can hold work the daemon did not take. [Branch cleanup](#branch-cleanup) says which ones
+Priory deletes.
 
-A cloud run never carries into the next step. The next cloud step, or the same step again, is a new
-run with a new session, the whole prompt and a branch of its own.
+A cloud run never carries into the next step. The next cloud step is a new run with a new session,
+the whole prompt and a branch of its own, and so is the same step again before the task has an
+open pull request. The same step again while its pull request is open, as feedback brings it,
+reuses the session: see [A feedback round](#a-feedback-round).
 
 A start that made no session ends the step `failed`: a refused push, a failed clone, the trust
 dialog, or an error exit with a text Priory knows to mean that no session exists, such as `Not
@@ -120,10 +122,21 @@ Neither prompts. The daemon takes the commit only when all of these hold:
 - it descends from the commit the session started at;
 - the worktree is on the task's branch, at that same commit, with nothing uncommitted.
 
-Then, off the tick and after it read once more that the run has not ended, it moves the branch forward with `git merge --ff-only --no-overwrite-ignore`, so a local file
+The trailer `Priory-Result: pushed` in the commit's message is the session's end signal. A commit
+without it is work in progress: the daemon moves the worktree's branch forward to it and records it
+as the run's head, which `priory runs` shows as `cloud_head`, and the step goes on. The next push
+must descend from that commit. The trailer suits a session that cannot reach Priory: a quiet branch
+would end a session that runs a long test suite, and the gateway's `result` needs
+`[cloud] gateway = true`. Git reads the trailer only from the message's last paragraph, so the
+prompt names `--trailer`, which writes it there.
+
+A cloud run that was live when the daemon upgraded to this signal got no trailer rule in its
+prompt. The upgrade records each such run, and it ends on its first push, as before.
+
+Once a commit has the trailer, off the tick and after it read once more that the run has not ended, it moves the branch forward with `git merge --ff-only --no-overwrite-ignore`, so a local file
 that git ignores is never replaced by one the push tracks, and stores the run's result as the run
-would with the `result` tool: outcome `pushed`, the commit's subject as the summary, its body as the
-evidence, and its SHA as the commit. It ends the turn as a `Stop` hook does, so the task moves by
+would with the `result` tool: outcome `pushed`, the commit's subject as the summary, its body,
+trailer included, as the evidence, and its SHA as the commit. It ends the turn as a `Stop` hook does, so the task moves by
 the step's `next`, as after a local run.
 
 A branch still at the start commit counts as no push yet. A commit that does not descend from the
@@ -138,7 +151,9 @@ with a pull request like any other: its checks, review feedback and merge step a
 A run whose push has not been taken when the step's `timeout` passes, 2 hours when unset, ends
 `failed`, with the summary `cloud session <id> pushed no branch <branch> within <n>s. A cloud run
 cannot ask, so open the session to see why: https://claude.ai/code/<id>`, or with why it could not
-take the push. The step's `next.failed` routes the task. The deadline counts from the run's start,
+take the push. A run whose last push had no trailer names that commit instead: `cloud session <id>
+pushed <sha> ("<subject>") to <branch>, and no commit with `Priory-Result: pushed` within <n>s.`
+Its work stays on the task's branch. The step's `next.failed` routes the task. The deadline counts from the run's start,
 and the daemon looks once more after it, so a runner that slept while the session worked finds the
 branch. Only a look that finds no push ends the run at once. After an error, or a push the worktree
 cannot take, the daemon looks again every 15 seconds for as long as the `timeout`, counted from that
@@ -166,20 +181,85 @@ says so when that look failed or the run ended after it. A daemon that stops dur
 A cancel that the last check before `claude --cloud` sees starts none. The session itself goes on until a
 person archives it, and the branches it pushed stay on `origin`.
 
+## A feedback round
+
+Once `open-pr` opened the pull request, a review comment, a review that requests changes or a red
+check sends the task back to its cloud step, through the checks gate, as for a local run (see
+[waits.md](waits.md#feedback-on-a-pull-request)). When the pull request is open and the task's
+last run was a cloud run of that step and agent that ended with a result other than `failed`, the
+new run reuses its session. The
+daemon:
+
+1. records a new run, with a harness session id, so a branch `claude/priory-<task>-<token>`, of its
+   own, and the commit the task's branch is at as its start;
+2. makes it a grant, with `[cloud] gateway = true`, bound to the session's id once the message is
+   sent, as for a new session; the gateway hands it the session's earlier grant;
+3. pushes the task's branch to `origin`, as a start does;
+4. sends the session one message on the stdin of `claude -p --cloud SESSION`: the step's prompt,
+   everything queued for the task, which is the feedback, a line that names the commit to build on,
+   and the push rules with the new branch. It leaves out the agent's prompt and the task's event,
+   which the session read already. No new session starts, and the run does not count toward
+   `[cloud] sessions`.
+
+The run then ends as any cloud run does, and its push becomes the task's commit. The pull request
+does not change yet. The step's `next` routes the task, so a human step asks again, since an
+approval holds for one head commit. The pull request shows the new commit only once `open-pr` runs
+again: after that approval, and after the commit passes the `[private]` screen. To update the pull
+request without a person, route the cloud step's `pushed` straight to an `open-pr` step that has
+`autonomous = "<reason>"`.
+
+A send that fails or runs past `command_timeout` blocks the task as uncertain and names the session,
+as a start that may have made a session does. Its messages go back to the queue, so the next run
+reads them. That run starts a new session, since the last run has no result.
+
+## A silent session
+
+A session is silent when, for half the step's `timeout`, the daemon saw no push to its branch, it
+made no call through the gateway, and no message went to it. The daemon then sends it one nudge,
+which asks it to push its work and says when the step ends. It sends none while the run waits on an
+ask or a `wait`, or after its `result`. It stores the nudge before it sends it, so a run gets one at
+most, even across a restart. The deadline, the last look and the grace after it stay as above.
+
+## Branch cleanup
+
+After each cloud run of a task ends, while no other cloud run of the task is live and its pull
+request is open, the daemon looks at the task's `claude/priory-<task>-*` branches on `origin`, off
+the tick. When the run pushed, it waits until an `open-pr` after the run's result published the
+push, so a feedback push that waits on its approval keeps its branch until then. It deletes each branch whose tip `priory/<task>` on `origin` holds, with
+`git push --force-with-lease=refs/heads/<branch>:<tip> origin :refs/heads/<branch>`, so a push made
+meanwhile keeps the branch. It keeps every other branch. `priory task <id>` lists each one it kept
+and why, as does the `cloud_branches` field of `priory task <id> --json`.
+
+It looks once per cloud run, and not at all once the pull request merged or closed, since GitHub may
+have deleted `priory/<task>`. A look that fails, such as an `ls-remote` that times out, counts for
+nothing: the daemon looks again after 1 minute, then waits twice as long after each further failure,
+up to 1 hour. A restart looks again at once. Delete what it kept by hand once you have looked at it. With several
+runners, two tasks can have the same id, so the same branch prefix. A sweep still deletes only a
+branch whose tip its own task's branch holds.
+
 ## Through the gateway
 
 With `[cloud] gateway = true` in `factory.toml`, a cloud run also reaches `ask`, `wait` and
 `result`, through the [diocese's gateway](../design/diocese.md#an-mcp-call-from-a-cloud-session).
 With it false, the default, everything else on this page holds as written.
 
-- **The grant.** Right after it records the run, the daemon makes a run grant: a random token that
-  lasts twice the step's `timeout` and a minute, as long as the run may live with its grace. It publishes `priory.run.granted` with the token's SHA-256, the
-  task's key, the run and the runner, and keeps only the hash. The token reaches the CLI once, as
-  the `Authorization: Bearer` header of an HTTP MCP server named `priory` at `[cloud] gateway_url`,
-  in a file only the daemon's user reads, passed as `claude --mcp-config FILE --cloud DESCRIPTION`. The
-  file goes once the CLI exits, and a daemon that starts removes any such file a killed start left.
-  The token is in no prompt, argument, log line or trace. Nobody has yet checked that a real
-  `claude --cloud` passes `--mcp-config` on to the session.
+- **The server.** A cloud session loads the MCP servers of the repository's `.mcp.json` and nothing
+  from the runner: `claude --cloud` passes on no `--mcp-config`, setting or variable
+  ([checked on 2026-12-01](../design/diocese.md#what-a-cli-started-cloud-session-loads)). So the
+  repository declares a server named `priory` at `[cloud] gateway_url`, which sends the cloud key
+  and the session's id, as [How to run a step in the cloud](../running-a-step-in-the-cloud.md#reach-the-gateway)
+  shows. The cloud environment holds the key in `PRIORY_CLOUD_KEY`, and Claude Code sets
+  `CLAUDE_CODE_REMOTE_SESSION_ID` to the session's id, `cse_<id>`.
+- **The grant.** Once the session started, the daemon makes a run grant bound to it: the session
+  the CLI printed, `session_<id>`, which the session itself knows as `cse_<id>`. It lasts twice the
+  step's `timeout` and a minute, as long as the run may live with its grace. The daemon publishes
+  `priory.run.granted` with the session, the task's key, the run and the runner. The grant holds no
+  token, and the key is in no prompt, argument, log line or trace.
+- **Signing in.** The gateway holds the key in its own `PRIORY_CLOUD_KEY`, and compares the
+  SHA-256 of the key a request sends with it, in lower case on both sides. With the right key, a session may connect and list
+  the tools before its grant reaches the gateway. A tool call needs a live grant for its session:
+  a wrong key, an unknown session or a revoked or expired grant gets `401`. A session whose server
+  never loads still ends its step by its push.
 - **The rules.** The prompt still tells the session to push its branch, then to call `result`, and
   to call `ask` or `wait` and end its turn when it needs a person or an event.
 - **A call.** The gateway publishes `priory.run.called`. The runner that made the grant reads it on
@@ -189,19 +269,30 @@ With it false, the default, everything else on this page holds as written.
   same call, so a retry applies once.
 - **A wake.** Once an ask is answered, a wait fires or anything else is queued for the task after
   `ask` or `wait`, the daemon sends it on the stdin of `claude -p --cloud SESSION`, which
-  starts the session's next turn. A failed wake is logged, and the desk still shows the answer.
-- **The end.** `result` stores nothing yet: the daemon keeps it, looks for the push within 15
-  seconds, and ends the step with that outcome, summary and evidence. It takes the pushed commit
-  as above, or ends the step without one when a look that began after the result finds no new
-  commit. A step's `next` may
+  starts the session's next turn. Its outbox rows stay `attempted` until the command exits. They
+  become `confirmed` when it succeeded, and `uncertain` when it failed or ran past
+  `command_timeout`, so the desk shows them. A daemon that stops meanwhile marks them `uncertain`
+  at its next start.
+- **The end.** `result` is an end signal too, as the trailer is. It stores nothing yet: the
+  daemon keeps it, looks for the push within 15 seconds, and ends the step with that outcome,
+  summary and evidence. Only a look that began after the result can end the step this way: a push
+  that an earlier look takes is work in progress, and the next look takes the session's later
+  push. It takes the pushed commit as above, with or without the trailer, or, when
+  a look that began after the result finds no new commit, ends the step with the last commit it
+  took as work in progress, or without one. A step's `next` may
   name any outcome, and a `result` naming one the step lacks is refused at once.
-- **The token in a push.** Before it takes a push, the daemon hashes every run of 32 hex digits in
-  the pushed commits' messages, authors, committers and changes, and fails the step when one is the
-  grant's token. It reads each change in full: a merge's against each parent, binary files and
-  files marked `-diff` as text, and no diff driver or textconv of the repository. The summary never
-  holds the token. It misses the token written in another form, such as base64 or split across
-  lines; on another branch or tag the session pushed; in a commit a later push replaced; and in a
-  file Git LFS stores outside the repository.
+- **The key in a push.** Every session reads the key, so a push may hold it. A runner whose
+  `PRIORY_CLOUD_KEY` holds the key hashes every run of 32 hex digits in the pushed commits'
+  messages, authors, committers and changes before it takes a push, and fails the step when one is
+  the key. It reads each change in full: a merge's against each parent, binary files and files
+  marked `-diff` as text, and no diff driver or textconv of the repository. The summary never holds
+  the key. It misses the key written in another form, such as base64 or split across lines; on
+  another branch or tag the session pushed; in a commit a later push replaced; and in a file Git
+  LFS stores outside the repository. A runner with the key screens each push, with or without
+  `[cloud] gateway`. A runner without the key screens nothing. A daemon whose
+  `PRIORY_CLOUD_KEY` is not 32 hex digits does not start. Make a new key once one leaks: the
+  session's id alone signs no call in, but anyone with the key and a live session's id can call
+  for that run.
 - **The end of a grant.** The daemon publishes `priory.run.revoked` within a second of its run
   ending: by a result, a failure, a cancel, a move or a give. The gateway also refuses a call once
   the task's claim names another runner, so a task given away gets a new run with a new grant, and
@@ -260,7 +351,7 @@ local run.
 | direnv | None: the session reads no `.envrc` of the runner |
 | Private terms | The commits a start pushes are screened. What the session pushes is screened at `open-pr` only |
 | Approvals, `open-pr`, checks and merge | Apply: they act on the task's branch after the push |
-| Hooks, health checks and nudges | None: the deadline replaces them |
+| Hooks, health checks and nudges | No hooks or health checks: the deadline replaces them. One nudge to a [silent session](#a-silent-session) |
 | Tool guard and `permissions` | None: the cloud environment's own policy applies |
 | Staged triggers | A cloud step's task blocks before its push |
 | Step effects | `none` and `read` are refused by `priory check`: a start pushes the task's branch |
@@ -276,8 +367,9 @@ branch name is all that ties a push to its run: anyone who can push to the repos
 
 ## Secrets
 
-Priory passes the session its prompt and no environment variable. With `[cloud] gateway = true`
-it also passes the run grant's token, as [Through the gateway](#through-the-gateway) says. It pushes the task's
+Priory passes the session its prompt and no environment variable. With `[cloud] gateway = true`,
+the cloud environment holds the cloud key, which every session of that environment and everyone who
+uses the environment can read, as [Through the gateway](#through-the-gateway) says. It pushes the task's
 branch to GitHub before the session starts, so the branch's commits are there before a person
 approves `open-pr`. A workflow of the repository with `on: push` runs on that push, with the
 repository's secrets, before that approval too. A repository therefore opts in with `cloud = true`,

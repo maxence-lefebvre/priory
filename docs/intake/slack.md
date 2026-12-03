@@ -80,7 +80,7 @@ A channel's position is the `ts` of the newest message seen.
 | ---- | ----- |
 | Token | `SLACK_BOT_TOKEN`. The intake refuses to start without it when the factory has a Slack trigger |
 | Endpoint | `https://slack.com/api/<method>`, through `curl --get` |
-| On start | one `auth.test` call, to learn its own bot |
+| First poll | one `auth.test` call, to learn its own bot. When it fails, that Slack poll fails and the next poll asks again, while GitHub and Linear keep polling |
 | Calls per poll | one `conversations.history` per trigger channel, one `conversations.replies` per watched thread, and one per extra page; one `users.info` per reply author the process has not named yet |
 | Scopes | `channels:history`, and `groups:history` for a private channel. The bot must be a channel member. `users:read` lets a reply name its author; without it, replies carry the user id |
 

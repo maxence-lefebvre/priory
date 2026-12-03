@@ -742,6 +742,7 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
     for agent in factory.agents.values() {
         check_codex(factory, agent, &mut problems);
         check_shared(agent, &mut problems);
+        check_gauge(agent, &mut problems);
         check_cloud(agent, &mut problems);
         check_skills(factory, agent, &mut problems);
         check_connectors(agent, &mut problems);
@@ -1504,6 +1505,32 @@ fn check_connectors(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
     }
 }
 
+/// Refuses a `contextGauge` past 100, and the gauge's keys on a Codex agent, whose transcript
+/// Priory reads apart from Claude's. A cloud agent's are refused with its other keys.
+fn check_gauge(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
+    let value = &agent.value;
+    if let Some(percent) = value.context_gauge.filter(|percent| *percent > 100) {
+        let message = format!(
+            "`contextGauge` is a percent of the context window: {percent} is past 100. Set 0 to turn it off"
+        );
+        problems.push(problem(agent, agent.lines.field("contextGauge"), message));
+    }
+    if !matches!(value.harness, Harness::Codex) {
+        return;
+    }
+    for (field, set) in [
+        ("contextGauge", value.context_gauge.is_some()),
+        ("contextWindow", value.context_window.is_some()),
+    ] {
+        if set {
+            let message = format!(
+                "a codex agent cannot take `{field}`: the gauge reads Claude Code's transcript. Use `compactAt`"
+            );
+            problems.push(problem(agent, agent.lines.field(field), message));
+        }
+    }
+}
+
 /// Refuses the keys that only a shared session reads.
 fn check_shared(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
     let value = &agent.value;
@@ -1666,6 +1693,16 @@ fn check_cloud(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
         (
             "compactAt",
             value.compact_at.is_some(),
+            "Priory cannot read a cloud session's context",
+        ),
+        (
+            "contextGauge",
+            value.context_gauge.is_some(),
+            "Priory cannot read a cloud session's context",
+        ),
+        (
+            "contextWindow",
+            value.context_window.is_some(),
             "Priory cannot read a cloud session's context",
         ),
     ];
@@ -3017,6 +3054,17 @@ fn debate_problems(factory: &Factory, step: &Step, debate: &Debate) -> Vec<Strin
     }
     if step.timeout.is_none() {
         problems.push("a debate step needs a `timeout`: its cap cannot bound one turn".into());
+    }
+    for (name, role) in &debate.roles {
+        if !debate.agents.contains(name) {
+            problems.push(format!(
+                "`roles` names `{name}`, which is not one of the debate's agents"
+            ));
+        } else if role.trim().is_empty() || role.contains('\n') {
+            problems.push(format!(
+                "agent `{name}`'s role must be one line of text, not {role:?}"
+            ));
+        }
     }
     let mut named = BTreeSet::new();
     for name in &debate.agents {
