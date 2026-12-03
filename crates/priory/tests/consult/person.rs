@@ -36,8 +36,21 @@ fn stderr(output: &Exit) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
+/// Whether this test process runs inside a run, where `priory consult` refuses every consult, so a
+/// test of a person's own shell cannot pass and is skipped.
+fn skipped_in_a_run(test: &str) -> bool {
+    let Some(marker) = priory_runtime::runtime::run_marker() else {
+        return false;
+    };
+    eprintln!("{test}: skipped, since the test process runs inside a run ({marker})");
+    true
+}
+
 #[test]
 fn a_persons_consult_prints_the_investigators_report() {
+    if skipped_in_a_run("a_persons_consult_prints_the_investigators_report") {
+        return;
+    }
     let mut setup = consulting("consult-person-report", "");
     setup.memory(60);
     setup.calls(&[reported(
@@ -80,6 +93,11 @@ fn a_persons_consult_prints_the_investigators_report() {
 
 #[test]
 fn a_persons_consult_of_an_agent_that_is_no_investigator_is_refused_with_the_names() {
+    if skipped_in_a_run(
+        "a_persons_consult_of_an_agent_that_is_no_investigator_is_refused_with_the_names",
+    ) {
+        return;
+    }
     let setup = consulting("consult-person-unknown", "");
 
     for agent in ["implementer", "nobody"] {
@@ -98,6 +116,11 @@ fn a_persons_consult_of_an_agent_that_is_no_investigator_is_refused_with_the_nam
 
 #[test]
 fn a_persons_consult_with_no_report_by_its_deadline_prints_the_deadline_line_and_fails() {
+    if skipped_in_a_run(
+        "a_persons_consult_with_no_report_by_its_deadline_prints_the_deadline_line_and_fails",
+    ) {
+        return;
+    }
     let mut setup = consulting("consult-person-deadline", "deadline = \"2s\"\n");
     setup.start();
 
@@ -118,6 +141,11 @@ fn a_persons_consult_with_no_report_by_its_deadline_prints_the_deadline_line_and
 
 #[test]
 fn a_report_to_a_person_holding_a_secret_is_refused_until_the_investigator_answers_without_it() {
+    if skipped_in_a_run(
+        "a_report_to_a_person_holding_a_secret_is_refused_until_the_investigator_answers_without_it",
+    ) {
+        return;
+    }
     const SECRET: &str = "s3cret-serve-token-41";
     let mut setup = consulting("consult-person-secret", "");
     setup.memory(60);
@@ -229,6 +257,9 @@ fn a_consult_whose_parent_holds_a_runs_session_exits_2() {
 
 #[test]
 fn a_consult_inside_the_agents_slice_exits_2() {
+    if skipped_in_a_run("a_consult_inside_the_agents_slice_exits_2") {
+        return;
+    }
     let setup = consulting("consult-person-slice", "deadline = \"1s\"\n");
     let own = setup.dir.join("proc/self");
     fs::create_dir_all(&own).unwrap();
@@ -245,6 +276,77 @@ fn a_consult_inside_the_agents_slice_exits_2() {
         stderr(&output),
         "priory consult: a run consults with its consult tool, and this shell is a run's (it runs in priory-agents.slice)\n"
     );
+    assert_eq!(consults(&setup), 0);
+}
+
+/// Runs `priory consult ARGS` the way a run's shell would after hiding itself: through a shell that
+/// holds `PRIORY_SESSION`, with the variable unset and `PRIORY_PROC` naming no `/proc`.
+fn consult_hidden(setup: &Setup, args: &[&str]) -> Exit {
+    setup
+        .command("sh")
+        .env("PRIORY_SESSION", "s")
+        .arg("-c")
+        .arg("env -u PRIORY_SESSION PRIORY_PROC=/nonexistent \"$0\" consult \"$@\"; exit $?")
+        .arg(env!("CARGO_BIN_EXE_priory"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn a_runs_consult_that_hides_its_proc_exits_2_whatever_its_arguments() {
+    let setup = consulting("consult-person-hidden", "deadline = \"1s\"\n");
+    let factory = setup.dir.join("factory");
+    let factory = factory.to_str().unwrap();
+    let calls = [
+        vec![factory, "--repo", "owner/repo", "honeycomb", "--help"],
+        vec![
+            "--help",
+            "--repo",
+            "owner/repo",
+            factory,
+            "sentry",
+            QUESTION,
+        ],
+        vec![factory, "--repo", "owner/repo", "sentry", QUESTION],
+    ];
+
+    for args in calls {
+        let output = consult_hidden(&setup, &args);
+
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert_eq!(
+            stderr(&output),
+            "priory consult: a run consults with its consult tool, and this shell is a run's (a parent process sets PRIORY_SESSION)\n",
+            "{args:?}"
+        );
+    }
+    assert_eq!(consults(&setup), 0);
+    assert!(setup.rows("tasks").is_empty());
+}
+
+#[test]
+fn a_persons_consult_asking_for_help_prints_its_usage_and_stores_nothing() {
+    if skipped_in_a_run("a_persons_consult_asking_for_help_prints_its_usage_and_stores_nothing") {
+        return;
+    }
+    let setup = consulting("consult-person-help", "");
+    let factory = setup.dir.join("factory");
+    let factory = factory.to_str().unwrap();
+
+    for args in [
+        vec!["--help"],
+        vec![factory, "--repo", "owner/repo", "honeycomb", "-h"],
+    ] {
+        let output = setup.priory(&[&["consult"], args.as_slice()].concat());
+
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        assert_eq!(
+            stdout(&output),
+            "usage: priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION\n",
+            "{args:?}"
+        );
+    }
     assert_eq!(consults(&setup), 0);
 }
 

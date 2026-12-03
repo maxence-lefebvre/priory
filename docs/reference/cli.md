@@ -196,7 +196,9 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   that says why no report came. The investigator's task works in `--repo`, else in
   `triggers/cli.toml`'s `repo`. Any agent with `investigator = true` answers a person, and
   `[consult] deadline` and `cap` bound it. It exits 2 in a run's shell: where `PRIORY_SESSION`
-  is set, under a process that sets it, or inside the agents slice. A run consults with its
+  is set, under a process that sets it, or inside the agents slice, whatever its arguments. It
+  reads the real `/proc`, so `PRIORY_PROC` or `PRIORY_SLICE` cannot hide a run. `--help` or `-h`
+  prints the usage line and exits 0 outside a run. A run consults with its
   `consult` tool, and the `priory-outside` guard denies the command to it. See
   [tools.md](../daemon/tools.md#a-consult-from-a-person).
 - `priory snooze (ask | blocked | failed | prompt) ID (--for DURATION | --until TIME | --clear)`:

@@ -3050,20 +3050,28 @@ pub fn press(pane: &str, key: &str) -> Result<(), String> {
 
 /// What shows that this process runs inside a run, which may unset its own variables: its own
 /// `PRIORY_SESSION`, an ancestor's, which it cannot change, or the agents slice every run starts in.
+/// It reads `/proc` first, since a run can set `PRIORY_PROC` and `PRIORY_SLICE` to hide.
 pub fn run_marker() -> Option<String> {
     if std::env::var_os("PRIORY_SESSION").is_some() {
         return Some("PRIORY_SESSION is set".to_owned());
     }
-    if ancestor_has_session() {
-        return Some("a parent process sets PRIORY_SESSION".to_owned());
-    }
-    let slice = crate::slice::name();
-    crate::cgroup::inside(&slice).then(|| format!("it runs in {slice}"))
+    let real = PathBuf::from("/proc");
+    let stand_in = Some(crate::room::proc()).filter(|proc| *proc != real);
+    let slices = [crate::slice::name(), crate::slice::DEFAULT.to_owned()];
+    std::iter::once(real).chain(stand_in).find_map(|proc| {
+        if ancestor_has_session(&proc) {
+            return Some("a parent process sets PRIORY_SESSION".to_owned());
+        }
+        slices
+            .iter()
+            .find(|slice| crate::cgroup::inside_in(&proc, slice))
+            .map(|slice| format!("it runs in {slice}"))
+    })
 }
 
-/// Whether a process above this one, up to the first that cannot be read, holds `PRIORY_SESSION`.
-fn ancestor_has_session() -> bool {
-    let proc = crate::room::proc();
+/// Whether a process above this one in `proc`, up to the first that cannot be read, holds
+/// `PRIORY_SESSION`.
+fn ancestor_has_session(proc: &Path) -> bool {
     let parent = |process: &str| -> Option<u32> {
         let stat = fs::read_to_string(proc.join(process).join("stat")).ok()?;
         // The command name in parentheses may hold spaces, so the fields after it start at its last `)`.

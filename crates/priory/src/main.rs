@@ -4326,6 +4326,10 @@ fn consult(args: Vec<String>) -> ExitCode {
         );
         return ExitCode::from(2);
     }
+    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+        println!("usage: priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION");
+        return ExitCode::SUCCESS;
+    }
     let Some(ConsultArgs {
         dir,
         repo,
