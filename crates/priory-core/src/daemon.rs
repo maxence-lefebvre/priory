@@ -645,6 +645,9 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
         for tmux in tools::over_budget_in_turn(&mut db, &trace, &mut peeked, &watched)? {
             runtime::kill(&tmux);
         }
+        for tmux in tools::heard_all(&mut db, &trace)? {
+            runtime::kill(&tmux);
+        }
         if runtime::stopping() {
             continue;
         }

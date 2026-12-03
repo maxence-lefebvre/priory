@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 148;
+pub(crate) const VERSION: i64 = 149;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2665,6 +2665,13 @@ END;
 PRAGMA user_version = 148;
 ";
 
+// The text of each person's `say` a queued prompt carries, apart from what other prompts merged
+// into it, so a new generation reads only the say.
+const SCHEMA_149: &str = "
+ALTER TABLE outbox ADD COLUMN said TEXT;
+PRAGMA user_version = 149;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2685,7 +2692,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
-    SCHEMA_146, SCHEMA_147, SCHEMA_148,
+    SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149,
 ];
 
 /// What a migration does to the releases before it.
@@ -2744,6 +2751,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 148 adds a trigger on `tasks`, and a release before it would neither raise a woken task nor
     // end the raise on a move.
     Kind::Rebuild,
+    // 149 adds `outbox.said`, which a release before it leaves null.
+    Kind::Additive,
 ];
 
 /// The oldest schema that opens a file once the migrations `from` to `VERSION` ran on it, when
@@ -6985,16 +6994,26 @@ mod migrations {
     /// The other writers wait up to 5 seconds, which an additive migration must leave them.
     #[test]
     fn an_additive_migration_holds_the_write_lock_briefly_on_a_large_inbox() {
-        let additive = KINDS.iter().enumerate();
-        let mut sql: Vec<String> = additive
-            .filter(|(_, kind)| **kind == Kind::Additive)
-            .map(|(index, _)| MIGRATIONS[UNDECLARED + index].to_owned())
+        // Each migration runs once, in order, so one that adds a column finds the schema before it.
+        let mut sql: Vec<(String, bool)> = KINDS
+            .iter()
+            .enumerate()
+            .map(|(index, kind)| {
+                let sql = MIGRATIONS[UNDECLARED + index].to_owned();
+                (sql, *kind == Kind::Additive)
+            })
             .collect();
-        sql.push("CREATE TABLE sample_table (id INTEGER PRIMARY KEY, note TEXT)".to_owned());
-        sql.push("ALTER TABLE inbox ADD COLUMN sample TEXT DEFAULT 'x'".to_owned());
-        sql.push("CREATE INDEX sample_index ON inbox (json_extract(data, '$.repo'))".to_owned());
+        for sample in [
+            "CREATE TABLE sample_table (id INTEGER PRIMARY KEY, note TEXT)",
+            "ALTER TABLE inbox ADD COLUMN sample TEXT DEFAULT 'x'",
+            "CREATE INDEX sample_index ON inbox (json_extract(data, '$.repo'))",
+        ] {
+            sql.push((sample.to_owned(), true));
+        }
         let path = std::env::temp_dir().join(format!("priory-lock-{}.db", std::process::id()));
-        let mut db = open_at(&path).unwrap();
+        let mut db = connect(&path).unwrap();
+        db.execute_batch(&MIGRATIONS[..UNDECLARED].concat())
+            .unwrap();
         let data = serde_json::json!({ "repo": "owner/repo", "body": "x".repeat(700) }).to_string();
         db.execute(
             "WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < 30000)
@@ -7004,7 +7023,11 @@ mod migrations {
             [data],
         )
         .unwrap();
-        for sql in sql.iter().map(String::as_str) {
+        for (sql, timed) in &sql {
+            if !timed {
+                db.execute_batch(sql).unwrap();
+                continue;
+            }
             let tx = db
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .unwrap();

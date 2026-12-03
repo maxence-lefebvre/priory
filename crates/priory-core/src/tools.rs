@@ -2176,7 +2176,7 @@ fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite::Result<Fir
         )?;
         return Ok((false, None));
     }
-    // The run a person's `say` started ends at its next `Stop`, which judges the gate again.
+    // `heard_all` judges the gate again once the run a person's `say` started is out of its turn.
     if hearing(tx, task)? {
         tx.execute("UPDATE waits SET green = 1 WHERE id = ?1", [wait])?;
         return Ok((false, None));
@@ -2184,16 +2184,23 @@ fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite::Result<Fir
     done(tx, wait, task, check.seq, factory)
 }
 
-/// Whether the live run of `task` is in a turn, or a person's `say` waits to be typed into it.
+/// Whether a person's `say` to `task` waits to be typed into a run it has or starts, or a live run
+/// that a `say` was typed into is in a turn.
 fn hearing(tx: &Transaction, task: i64) -> rusqlite::Result<bool> {
     tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM runs WHERE task = ?1 AND ended IS NULL AND (idle = 0
-           OR EXISTS (SELECT 1 FROM outbox WHERE task = ?1 AND wakes
-             AND state IN ('queued', 'attempted'))))",
+        "SELECT EXISTS (SELECT 1 FROM outbox WHERE task = ?1 AND said IS NOT NULL AND (
+           state IN ('queued', 'attempted')
+             AND (SELECT state FROM tasks WHERE id = ?1) IN ('ready', 'running')
+           OR run IN (SELECT id FROM runs WHERE task = ?1 AND ended IS NULL AND idle = 0
+             AND debate IS NULL)))",
         [task],
         |row| row.get(0),
     )
 }
+
+/// The checks gates `hearing` held back on green: daemon waits, still open, judged green.
+const HELD_GREEN: &str = "daemon AND kind = 'checks' AND green = 1 AND after IS NULL
+  AND fired IS NULL AND withdrawn IS NULL";
 
 /// Judges again each checks gate of the run's task that went green during a turn a person's `say`
 /// started, once that turn ended with no result and no `say` left to type. Returns the tmux session
@@ -2203,18 +2210,50 @@ fn heard_out(
     run: &Run,
     trace: &Trace,
 ) -> rusqlite::Result<Option<Option<String>>> {
-    if run.debate.is_some() || sent(tx, run.id)? || hearing(tx, run.task)? {
+    if run.debate.is_some() || sent(tx, run.id)? {
+        return Ok(None);
+    }
+    judge_heard(tx, run.task, trace.factory)
+}
+
+/// Judges again the gates of every task whose `say` run ended or left its turn by any path, such
+/// as a crash, a timeout or a hold. Returns the tmux sessions to kill.
+pub(crate) fn heard_all(db: &mut Connection, trace: &Trace) -> rusqlite::Result<Vec<String>> {
+    let tx = db.transaction()?;
+    let tasks = tx
+        .prepare(&format!(
+            "SELECT DISTINCT task FROM waits WHERE {HELD_GREEN} ORDER BY task"
+        ))?
+        .query_map([], |row| row.get::<_, i64>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut kills = Vec::new();
+    for task in tasks {
+        if let Some(kill) = judge_heard(&tx, task, trace.factory)? {
+            kills.extend(kill);
+        }
+    }
+    tx.commit()?;
+    Ok(kills)
+}
+
+/// Judges again each gate of `task` that `hearing` held back, unless it still holds them.
+fn judge_heard(
+    tx: &Transaction,
+    task: i64,
+    factory: &Factory,
+) -> rusqlite::Result<Option<Option<String>>> {
+    // A stack's gates stay green until a person merges it, so judging them again changes nothing.
+    if hearing(tx, task)? || crate::stack::of(tx, task)?.len() > 1 {
         return Ok(None);
     }
     let deferred = tx
-        .prepare(
-            "SELECT id FROM waits WHERE task = ?1 AND daemon AND kind = 'checks' AND green = 1
-             AND after IS NULL AND fired IS NULL AND withdrawn IS NULL ORDER BY id",
-        )?
-        .query_map([run.task], |row| row.get::<_, i64>(0))?
+        .prepare(&format!(
+            "SELECT id FROM waits WHERE task = ?1 AND {HELD_GREEN} ORDER BY id"
+        ))?
+        .query_map([task], |row| row.get::<_, i64>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for wait in deferred {
-        let (fired, kill) = judge(tx, wait, trace.factory)?;
+        let (fired, kill) = judge(tx, wait, factory)?;
         if fired {
             return Ok(Some(kill));
         }
@@ -2671,7 +2710,8 @@ fn done(
         None => None,
     };
     let Some(after) = after else {
-        set(tx, task, "done", None, None)?;
+        let reason = stranded_say(tx, task)?;
+        set(tx, task, "done", None, reason.as_deref())?;
         let Some(from) = from else {
             return Ok((true, None));
         };
@@ -2689,6 +2729,24 @@ fn done(
         false,
     )?;
     Ok((true, kill))
+}
+
+/// The reason a task ends done with a person's `say` that no run read, such as at a merge. The say
+/// stays queued, so a reopen still carries it.
+fn stranded_say(tx: &Transaction, task: i64) -> rusqlite::Result<Option<String>> {
+    let said: Option<String> = tx
+        .query_row(
+            "SELECT said FROM outbox WHERE task = ?1 AND said IS NOT NULL
+         AND state IN ('queued', 'attempted') ORDER BY id LIMIT 1",
+            [task],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(said.map(|said| {
+        let said = one_line(&said);
+        let said = said.strip_prefix(SAYS).unwrap_or(&said);
+        format!("done with a say no run read: {said}")
+    }))
 }
 
 /// Whether `task` owns a pull request and every one of its stack merged.
@@ -3610,7 +3668,7 @@ fn keep_unread(tx: &Transaction, trace: &Trace, run: &Run) -> rusqlite::Result<(
         return Ok(());
     }
     let unread: i64 = tx.query_row(
-        "SELECT count(*) FROM outbox WHERE task = ?1 AND state = 'queued' AND wakes",
+        "SELECT count(*) FROM outbox WHERE task = ?1 AND state = 'queued' AND said IS NOT NULL",
         [run.task],
         |row| row.get(0),
     )?;
@@ -4123,10 +4181,11 @@ pub(crate) fn wake(tx: &Transaction, task: i64, text: &str) -> rusqlite::Result<
 /// after it: an event kept during the last turn must not reach the agent before its new instructions.
 pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::Result<i64> {
     let mut merged = text.to_owned();
+    let mut said: Option<String> = None;
     let mut queued = Vec::new();
     {
         let mut statement = tx.prepare(
-            "SELECT id, text FROM outbox WHERE task = ?1 AND state = 'queued' AND compact = 0
+            "SELECT id, text, said FROM outbox WHERE task = ?1 AND state = 'queued' AND compact = 0
              ORDER BY id",
         )?;
         let mut rows = statement.query([task])?;
@@ -4134,12 +4193,15 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
             queued.push(row.get::<_, i64>(0)?);
             merged.push('\n');
             merged.push_str(&row.get::<_, String>(1)?);
+            if let Some(text) = row.get::<_, Option<String>>(2)? {
+                said = Some(said.map_or(text.clone(), |said| format!("{said}\n{text}")));
+            }
         }
     }
     tx.execute(
-        "INSERT INTO outbox (task, text, wakes) VALUES (?1, ?2, (SELECT coalesce(max(wakes), 0)
+        "INSERT INTO outbox (task, text, said, wakes) VALUES (?1, ?2, ?3, (SELECT coalesce(max(wakes), 0)
            FROM outbox WHERE task = ?1 AND state = 'queued' AND compact = 0))",
-        params![task, merged],
+        params![task, merged, said],
     )?;
     let id = tx.last_insert_rowid();
     for old in queued {
@@ -5593,10 +5655,6 @@ fn wake_for_attach(
 /// The first words of a person's `say` text in the agent's prompt.
 pub(crate) const SAYS: &str = "A person says: ";
 
-/// Whether an outbox row carries a person's `say`, alone or merged after other prompts.
-const PERSON_SAYS: &str =
-    "(text LIKE 'A person says: %' OR instr(text, char(10) || 'A person says: ') > 0)";
-
 /// As `say`, but a task that waits on a step's ask, where no agent runs while a person decides,
 /// shows `text` on that ask and queues it for its next agent run.
 pub(crate) fn say_or_hold(
@@ -5608,7 +5666,7 @@ pub(crate) fn say_or_hold(
 ) -> rusqlite::Result<Result<String, String>> {
     if !["done", "failed", "dropped"].contains(&state) && tell_ask(tx, task, text)? {
         tx.execute(
-            "INSERT INTO outbox (task, text) VALUES (?1, ?2)",
+            "INSERT INTO outbox (task, text, said) VALUES (?1, ?2, ?2)",
             params![task, text],
         )?;
         let at: String = tx.query_row("SELECT step FROM tasks WHERE id = ?1", [task], |row| {
@@ -5618,7 +5676,7 @@ pub(crate) fn say_or_hold(
             "task {task} waits at step {at}: its ask shows it, and its next agent run reads it"
         )));
     }
-    say(tx, task, text, state, workflows)
+    queue_say(tx, task, text, state, workflows, true)
 }
 
 /// Reopens the done `task` with `text` as its first prompt on `wanted`, else its lowest open pull
@@ -5824,6 +5882,19 @@ pub(crate) fn say(
     state: &str,
     workflows: &Workflows,
 ) -> rusqlite::Result<Result<String, String>> {
+    queue_say(tx, task, text, state, workflows, false)
+}
+
+/// As `say`, and marks the queued `text` as a person's own when `person`.
+fn queue_say(
+    tx: &Transaction,
+    task: i64,
+    text: &str,
+    state: &str,
+    workflows: &Workflows,
+    person: bool,
+) -> rusqlite::Result<Result<String, String>> {
+    let said = person.then_some(text);
     if ["done", "failed", "dropped"].contains(&state) {
         return Ok(Err(format!("task {task} is {state}")));
     }
@@ -5853,15 +5924,18 @@ pub(crate) fn say(
     // A debater never reads it: the step after the debate does, with its first prompt.
     if crate::debate::open(tx, task)? {
         tx.execute(
-            "INSERT INTO outbox (task, text, state) VALUES (?1, ?2, 'held')",
-            params![task, text],
+            "INSERT INTO outbox (task, text, state, said) VALUES (?1, ?2, 'held', ?3)",
+            params![task, text, said],
         )?;
         return Ok(Ok(format!(
             "task {task} is in a debate at step {at}: the step after the debate reads it"
         )));
     }
     let prompt = wake(tx, task, text)?;
-    tx.execute("UPDATE outbox SET wakes = 1 WHERE id = ?1", [prompt])?;
+    tx.execute(
+        "UPDATE outbox SET wakes = 1, said = coalesce(said || char(10) || ?2, said, ?2) WHERE id = ?1",
+        params![prompt, said],
+    )?;
     let parked: Option<String> = tx
         .query_row(
             &format!(
@@ -6084,11 +6158,19 @@ fn regenerate(tx: &Transaction, task: i64, generation: i64) -> rusqlite::Result<
          AND fired IS NULL AND withdrawn IS NULL",
         [task],
     )?;
+    // A kept say carries none of the events or news that were merged into its row.
+    for table in ["inbox", "news", "subscription_deliveries"] {
+        tx.execute(
+            &format!(
+                "UPDATE {table} SET outbox = NULL WHERE outbox IN (SELECT id FROM outbox
+                 WHERE task = ?1 AND state IN ('queued', 'held') AND said IS NOT NULL)"
+            ),
+            [task],
+        )?;
+    }
     tx.execute(
-        &format!(
-            "UPDATE outbox SET state = CASE WHEN {PERSON_SAYS} THEN 'queued' ELSE 'withdrawn' END
-             WHERE task = ?1 AND state IN ('queued', 'held')"
-        ),
+        "UPDATE outbox SET state = iif(said IS NULL, 'withdrawn', 'queued'),
+           text = coalesce(said, text) WHERE task = ?1 AND state IN ('queued', 'held')",
         [task],
     )?;
     tx.execute(
@@ -7033,6 +7115,42 @@ mod tests {
         let tx = db.transaction().unwrap();
         let run = run(&tx, "s").unwrap().unwrap();
         says_first(&tx, &run, &trace).unwrap()
+    }
+
+    #[test]
+    fn only_a_run_in_a_turn_a_say_started_holds_green_checks() {
+        let mut db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks
+               (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered)
+             VALUES ('cli:a', 'build', 'implement', 'running', 'now', 'cli', 0, 'cli', 'a',
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+             INSERT INTO runs (task, step, agent, tmux, session, idle)
+             VALUES (1, 'implement', 'implementer', 'priory-1', 's', 0);
+             INSERT INTO outbox (task, run, text, state) VALUES (1, 1, 'Go on.', 'confirmed');",
+        )
+        .unwrap();
+        let held = |db: &mut Connection| {
+            let tx = db.transaction().unwrap();
+            hearing(&tx, 1).unwrap()
+        };
+
+        assert!(!held(&mut db), "a turn no say started");
+        db.execute(
+            "INSERT INTO outbox (task, run, text, said, state)
+             VALUES (1, 1, 'A person says: x', 'A person says: x', 'confirmed')",
+            [],
+        )
+        .unwrap();
+        assert!(held(&mut db), "a turn a say started");
+        db.execute("UPDATE runs SET idle = 1", []).unwrap();
+        assert!(!held(&mut db), "the said run is out of its turn");
+        db.execute(
+            "INSERT INTO outbox (task, text, said) VALUES (1, 'A person says: y', 'A person says: y')",
+            [],
+        )
+        .unwrap();
+        assert!(held(&mut db), "a say waits to be typed");
     }
 
     #[test]

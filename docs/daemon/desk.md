@@ -352,8 +352,10 @@ prompts.
 
 A TEXT the daemon accepted is never dropped. When a task ends before its run read TEXT, TEXT stays
 queued. A reopen or a revive starts the next generation with TEXT in its first prompt, after the
-line that says why the task came back. A task whose pull request merged never reopens, so its
-unread TEXT is never read.
+line that says why the task came back. That prompt carries only TEXT, not the event or wake lines
+that were queued with it. A task that ends done with TEXT unread shows
+`done with a say no run read: TEXT` as its reason. A task whose pull request merged never reopens,
+so that reason is the only place its unread TEXT shows.
 
 Otherwise it replies `task <id> will hear it`. It refuses a `failed` or `dropped` task, a
 task at a human or code step with no open ask, and a task that has neither a run nor a queued
