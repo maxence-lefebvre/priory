@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 139;
+pub(crate) const VERSION: i64 = 140;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2477,6 +2477,18 @@ CREATE TABLE IF NOT EXISTS run_watches (
 PRAGMA user_version = 139;
 ";
 
+// The reply to each line that came with a call id, so a line sent again after a lost reply, or
+// replayed from a spool, gets it instead of a second apply. A reply that is null marks a line taken
+// but not answered.
+const SCHEMA_140: &str = "
+CREATE TABLE IF NOT EXISTS replies (
+  call  TEXT PRIMARY KEY,
+  reply TEXT,
+  taken TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+PRAGMA user_version = 140;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2496,12 +2508,12 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_114, SCHEMA_115, SCHEMA_116, SCHEMA_117, SCHEMA_118, SCHEMA_119, SCHEMA_120, SCHEMA_121,
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
-    SCHEMA_138, SCHEMA_139,
+    SCHEMA_138, SCHEMA_139, SCHEMA_140,
 ];
 
 /// What a migration does to the releases before it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[cfg_attr(not(test), allow(dead_code))]
+#[allow(dead_code)]
 enum Kind {
     /// It adds tables, indexes, and columns that are null or have a default. The release before it
     /// also understands every value this one writes into the old columns.
@@ -2538,6 +2550,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Rebuild,
     // 139 keys `attach_prompts` by outbox id, which a release before it merges and deletes alone.
     Kind::Rebuild,
+    // 140 only adds `replies`, which no release before it reads.
+    Kind::Additive,
 ];
 
 /// The oldest schema that opens a file once the migrations `from` to `VERSION` ran on it, when

@@ -114,8 +114,9 @@ A tool call must also outlive the gap:
   2 seconds after it started.
 - When the connection resets after the line was sent, the line may or may not have been applied.
   Each line carries a call id, a UUID, so ids from different clients never collide. The daemon stores the reply in the transaction that applies the line,
-  and keeps it for an hour. The server sends the line again with the same id within that hour, and
-  gets the stored reply instead of a second apply.
+  and keeps it until its second start after the call, when no spool can still hold the line. The
+  server sends the line again with the same id within its 30 seconds, and gets the stored reply
+  instead of a second apply.
 
 ### The daemon hands over without ending runs
 
@@ -228,19 +229,24 @@ Each is useful alone, in this order:
 
 1. **The graceful stop.** `SIGTERM` lets the daemon finish the lines it accepted before it exits. Built:
    [home.md](../daemon/home.md#socket-spool-and-lock) says how. The verbs wait for a restart too.
-2. **Call ids.** A line resent after a reset is applied once, from the MCP server or a hook.
-3. **Hooks that keep their line**, with the spool race closed. The race is closed: a hook appends under a
+2. **Call ids.** A line resent after a reset is applied once, from the MCP server or a hook. Built,
+   with one limit: a daemon killed between noting the id and storing the reply answers that it may
+   have applied the call.
+3. **Hooks that keep their line**, with the spool race closed. Built: a hook spools its line, with
+   its id, when no reply comes. The race is closed: a hook appends under a
    lock on the spool, and starts over when the daemon has taken the file.
 4. **Only the daemon migrates**, with its lock taken first. Built.
-5. **`priory upgrade`.** Verify, back up, rehearse, install, hand over, check, and `--rollback`. The
+5. **Live runs in the quiet moment.** Built: a live run, a tool call or a memory grant no longer holds
+   an upgrade back, since its calls and hooks wait for the restart.
+6. **`priory upgrade`.** Verify, back up, rehearse, install, hand over, check, and `--rollback`. The
    daemon does this by itself with `[upgrade]` ([upgrades.md](../daemon/upgrades.md)), on a herdr-bus
    log and one machine. The verb for a person, and one runner after another on a Postgres log, are left.
    There, a runner would wait until each runner before it by name committed the version, and stop at
    the first rollback.
-6. **Split migrations.** A long backfill runs in batches from the daemon's loop.
-7. **Additive migrations.** Built: each migration declares whether it only adds, and an additive
+7. **Split migrations.** A long backfill runs in batches from the daemon's loop.
+8. **Additive migrations.** Built: each migration declares whether it only adds, and an additive
    one installs beside live runs ([upgrades.md](../daemon/upgrades.md#additive-migrations)).
-8. **Socket activation**, if the open question below says webhooks need it.
+9. **Socket activation**, if the open question below says webhooks need it.
 
 ## Open questions
 
