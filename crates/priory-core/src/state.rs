@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 147;
+pub(crate) const VERSION: i64 = 148;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2642,6 +2642,29 @@ CREATE TABLE IF NOT EXISTS replies (
 PRAGMA user_version = 147;
 ";
 
+// A workflow's `wake_band`, recorded at each factory load, and the own band of a task a wake
+// raised to it. Tables of their own for the same reason as `cloud_heads`. The task returns to its
+// own band when it next sleeps or ends, and takes its place there by queue order.
+const SCHEMA_148: &str = "
+CREATE TABLE IF NOT EXISTS wake_bands (
+  workflow TEXT PRIMARY KEY,
+  band     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS woken (
+  task INTEGER PRIMARY KEY,
+  band TEXT
+);
+CREATE TRIGGER IF NOT EXISTS woken_band_ends AFTER UPDATE OF state ON tasks
+  WHEN NEW.state IN ('asleep', 'done', 'failed', 'dropped')
+  AND EXISTS (SELECT 1 FROM woken WHERE task = NEW.id)
+BEGIN
+  UPDATE tasks SET band = (SELECT band FROM woken WHERE task = NEW.id), position = NULL
+    WHERE id = NEW.id;
+  DELETE FROM woken WHERE task = NEW.id;
+END;
+PRAGMA user_version = 148;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2662,7 +2685,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
-    SCHEMA_146, SCHEMA_147,
+    SCHEMA_146, SCHEMA_147, SCHEMA_148,
 ];
 
 /// What a migration does to the releases before it.
@@ -2718,6 +2741,9 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Rebuild,
     // 147 only adds `replies`, which no release before it reads.
     Kind::Additive,
+    // 148 adds a trigger on `tasks`, and a release before it would neither raise a woken task nor
+    // end the raise on a move.
+    Kind::Rebuild,
 ];
 
 /// The oldest schema that opens a file once the migrations `from` to `VERSION` ran on it, when
@@ -3918,6 +3944,24 @@ pub(crate) fn irreversible_asks(
                     params![name, step.id, lets],
                 )?;
             }
+        }
+    }
+    tx.commit()
+}
+
+/// Records each workflow's `wake_band`, so a wake reads it without the factory.
+pub(crate) fn wake_bands(
+    db: &mut Connection,
+    workflows: &BTreeMap<String, Loaded<Workflow>>,
+) -> rusqlite::Result<()> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.execute("DELETE FROM wake_bands", [])?;
+    for (name, workflow) in workflows {
+        if let Some(band) = &workflow.value.wake_band {
+            tx.execute(
+                "INSERT INTO wake_bands (workflow, band) VALUES (?1, ?2)",
+                params![name, band],
+            )?;
         }
     }
     tx.commit()
@@ -6004,6 +6048,9 @@ fn moved(
     if let Some(band) = band {
         check_band(tx, band)?;
     }
+    // A person's move ends a wake's raise: the task stays where they put it.
+    tx.execute("DELETE FROM woken WHERE task = ?1", [task])
+        .map_err(error)?;
     let other = match place {
         Some(Place::Before(other) | Place::After(other)) if other == task => {
             return Err(format!("task {task} cannot move next to itself"));

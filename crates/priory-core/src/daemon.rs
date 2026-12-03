@@ -230,6 +230,7 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
     state::bands(&mut db, &factory.bands(), factory.age())?;
     state::fairness(&db, factory.fair())?;
     state::irreversible_asks(&mut db, &factory.workflows)?;
+    state::wake_bands(&mut db, &factory.workflows)?;
     let embedder = factory.search().embedder().map(|spec| embed::name(&spec));
     search::configure(&db, embedder.as_deref())?;
     let mut counting = Counting {
@@ -507,6 +508,7 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
             state::bands(&mut db, &factory.bands(), factory.age())?;
             state::fairness(&db, factory.fair())?;
             state::irreversible_asks(&mut db, &factory.workflows)?;
+            state::wake_bands(&mut db, &factory.workflows)?;
             // A reload that jails a workflow probes as a start would.
             if !probed && factory.sandboxed() {
                 probed = true;

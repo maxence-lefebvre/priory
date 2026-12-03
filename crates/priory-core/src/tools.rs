@@ -2916,14 +2916,41 @@ pub(crate) const HELD: &str = "SELECT gates.ask FROM gates JOIN runs ON runs.id 
 /// Wakes the asleep `task`, unless a gate holds its result on a person's answer: the prompt then
 /// waits for the verdict, as it does while a gate grades.
 pub(crate) fn set_ready(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
-    tx.execute(
+    let woke = tx.execute(
         &format!(
             "UPDATE tasks SET state = 'ready', reason = NULL WHERE id = ?1 AND state = 'asleep'
              AND NOT EXISTS ({HELD})"
         ),
         [task],
-    )
-    .map(drop)
+    )?;
+    if woke == 0 {
+        return Ok(());
+    }
+    raise(tx, task)
+}
+
+/// Raises `task`, which a wake just took from asleep to ready, to its workflow's `wake_band` when
+/// that band is higher than its own, after the tasks a person ordered there. Every wake calls it:
+/// a fired wait, a say, an answer and a dismissal.
+fn raise(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
+    let raised = tx.execute(
+        "INSERT INTO woken (task, band)
+         SELECT tasks.id, tasks.band FROM tasks
+         JOIN wake_bands ON wake_bands.workflow = tasks.workflow
+         JOIN bands AS raised ON raised.name = wake_bands.band
+         WHERE tasks.id = ?1 AND NOT EXISTS (SELECT 1 FROM woken WHERE task = ?1)
+         AND raised.rank < coalesce((SELECT rank FROM bands WHERE name = tasks.band),
+           (SELECT count(*) FROM bands))",
+        [task],
+    )?;
+    if raised == 1 {
+        tx.execute(
+            "UPDATE tasks SET position = NULL,
+               band = (SELECT band FROM wake_bands WHERE workflow = tasks.workflow) WHERE id = ?1",
+            [task],
+        )?;
+    }
+    Ok(())
 }
 
 /// After a run's turn ends: moves its task by its result, or puts it to sleep on its open ask or wait.
@@ -4973,6 +5000,7 @@ pub(crate) fn answer_in(
         // An answer that beats the run's Stop leaves it running: the answer is its next prompt.
         if state == "asleep" {
             set(tx, task, "ready", None, None)?;
+            raise(tx, task)?;
         }
     }
     Ok(Ok(format!("ask {label} answered")))
@@ -5309,6 +5337,7 @@ pub(crate) fn dismiss_in_tx(
         )?;
         if ask.state == "asleep" {
             set(tx, task, "ready", None, None)?;
+            raise(tx, task)?;
         }
     }
     Ok(Ok(format!("ask {label} dismissed")))
@@ -6782,13 +6811,18 @@ fn answer_ran(
             ran.dir.display()
         ),
     )?;
-    tx.execute(
+    // The answer marked an asleep task running while its command runs, with no run of its own:
+    // its end wakes it.
+    let woke = tx.execute(
         "UPDATE tasks SET state = 'ready', reason = NULL WHERE id = ?1
          AND state IN ('running', 'asleep')
          AND NOT EXISTS (SELECT 1 FROM runs WHERE task = ?1 AND ended IS NULL)",
         [task],
-    )
-    .map(drop)
+    )?;
+    if woke == 1 {
+        raise(tx, task)?;
+    }
+    Ok(())
 }
 
 /// Records what the irreversible code step `at` of a staged task would have done, as an action

@@ -248,6 +248,30 @@ every listing carries. When the state's revision differs from it, the verb chang
 state is at revision <current>, not <REVISION>`, so a change made on a stale read never applies.
 Without the flag, the verb applies to the state as it is.
 
+### Wake band
+
+A task that sleeps on an `ask` or a `wait` keeps the band it was created with, so a review on its
+pull request queues it behind every younger task of a higher band. `wake_band` on a workflow gives
+the work a person waits on a higher band:
+
+```toml
+# workflows/implement.toml
+start = "implement"
+wake_band = "now"
+```
+
+When a fired wait, an answer, a `say` or any other wake makes one of its tasks `ready`, the task
+takes `wake_band` if that band is higher than its own. It starts after the tasks a person ordered
+in that band, then with the other tasks by age. Unlike aging, the raise changes the task's band:
+`priory tasks`, `priory queue` and an [urgent wake](room.md#urgent-wakes) read it, so a `wake_band`
+in `preempt` lets the woken task stop a run.
+
+The task returns to its own band when it next sleeps or ends. It takes its place there by queue
+order, as any task entering a band does: after the tasks a person ordered, then by age. A
+`priory move` while it is raised ends the raise: the task stays where the person put it. The daemon
+records each workflow's `wake_band` in the state file when it loads the factory, as it records the
+bands.
+
 ### Turns between lanes
 
 Inside a band, the queue starts the oldest task first, so 40 tasks in one lane hold every other

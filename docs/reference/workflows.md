@@ -17,6 +17,7 @@ Schema: [`config/workflow.json`](../schemas/config/workflow.json).
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `start` | string | yes | | The id of the first step | `"plan"` |
 | `band` | string | no | the last band | The band of its tasks when neither their request nor their trigger sets one | `"today"` |
+| `wake_band` | string | no | none: a woken task keeps its band | The band a sleeping task of the workflow takes when an event, an answer or a `say` wakes it, if higher than its own, until it next sleeps or ends (see [runs.md](../daemon/runs.md#wake-band)) | `"now"` |
 | `reopen` | string | no | the step that opened the pull request | The model step a done task goes back to when its open pull request gets feedback (see [routing.md](../daemon/routing.md#feedback-reopens-a-done-task)) | `"implement"` |
 | `max_prs` | integer, at least 1 | no | no cap | The most pull requests a task's stack may hold. `open-pr` fails with more branches (see [tools.md](../daemon/tools.md#code-steps)) | `3` |
 | `sandbox` | string | no | none: agents run as the person's whole user | A sandbox of [`[sandboxes]`](factory.md#sandboxesname) that every model step of the workflow, debate turns included, starts its agent in. `priory check` refuses it on a machine without `bwrap`. See [sandboxes.md](../daemon/sandboxes.md) | `"jail"` |
@@ -409,6 +410,7 @@ Errors about one step start with `` step `<id>`: `` and point at the step's line
 | `` `autonomous` needs a reason `` | `autonomous` is empty |
 | `irreversible, and a path from start reaches it with no human step that approves it` | An irreversible step without `autonomous` and without an approving human step on every path |
 | `` band `<band>` is not one of <bands> `` | `band` is not a band of the factory |
+| `` wake_band `<band>` is not one of <bands> `` | `wake_band` is not a band of the factory |
 | `` start `<id>` waits for a merge, and a task starts before it owns a pull request `` | The start step sets `after` |
 | `` reopen `<id>` is not a model step `` | `reopen` names a missing step, or a human or code step |
 | `"<text>" is not a duration such as 90s, 15m or 2h` | A bad `timeout` |

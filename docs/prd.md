@@ -448,6 +448,8 @@ until its run starts.
   only inside a time window, its `when`, with `max_running_outside` at other times. M1
   With `[queue] age`, a task that waits moves up one band in start order for each `age`, up to the
   highest band not in `[queue] preempt`, and never stops a run. M1
+  A workflow's `wake_band` raises a task an event, an answer or a `say` wakes to that band, if
+  higher than its own, until it next sleeps or ends. M1
   With `[queue] review_limit`, a lane's or a batch's new tasks wait to start while that many of its
   pull requests wait for a person, and the desk says so. M1
 - R4.5 A person can move a task to another band or position, from the CLI or a view. M1

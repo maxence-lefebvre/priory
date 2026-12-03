@@ -431,6 +431,13 @@
         "$ref": "#/definitions/Step"
       },
       "type": "array"
+    },
+    "wake_band": {
+      "description": "The band a sleeping task takes when an event, an answer or a `say` wakes it, if higher than\nits own, until it next sleeps or ends.",
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [

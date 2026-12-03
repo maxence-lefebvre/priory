@@ -1616,6 +1616,24 @@ fn a_trigger_or_workflow_naming_an_unknown_band_names_its_line() {
 }
 
 #[test]
+fn a_workflow_naming_an_unknown_wake_band_names_its_line() {
+    let workflow = WORKFLOW.replacen(
+        "start = \"implement\"\n",
+        "start = \"implement\"\nwake_band = \"urgent\"\n",
+        1,
+    );
+    let files = with("workflows/implement.toml", &workflow);
+
+    let outcome = check(&factory("unknown-wake-band", &files));
+
+    assert_eq!(outcome.code, 1);
+    assert_eq!(
+        outcome.stderr,
+        "workflows/implement.toml:3: wake_band `urgent` is not one of blocker, now, today, later\n"
+    );
+}
+
+#[test]
 fn factory_toml_renames_the_bands() {
     let trigger = format!("{TRIGGER}band = \"p1\"\n");
     let mut files = with("triggers/agent-label.toml", &trigger);

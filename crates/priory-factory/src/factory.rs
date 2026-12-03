@@ -2288,6 +2288,9 @@ pub struct Workflow {
     pub start: String,
     /// The band of its tasks when neither their request nor their trigger sets one.
     pub band: Option<String>,
+    /// The band a sleeping task takes when an event, an answer or a `say` wakes it, if higher than
+    /// its own, until it next sleeps or ends.
+    pub wake_band: Option<String>,
     /// The model step a done task goes back to when its open pull request gets feedback; by
     /// default, the step that opened the pull request.
     pub reopen: Option<String>,

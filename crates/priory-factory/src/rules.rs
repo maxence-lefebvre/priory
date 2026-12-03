@@ -590,6 +590,7 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
     for trigger in factory.triggers.values() {
         check_band(
             trigger,
+            "band",
             trigger.value.band.as_deref(),
             &bands,
             &mut problems,
@@ -763,7 +764,15 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
     for workflow in factory.workflows.values() {
         check_band(
             workflow,
+            "band",
             workflow.value.band.as_deref(),
+            &bands,
+            &mut problems,
+        );
+        check_band(
+            workflow,
+            "wake_band",
+            workflow.value.wake_band.as_deref(),
             &bands,
             &mut problems,
         );
@@ -1436,6 +1445,7 @@ fn check_lanes(lanes: &Loaded<Lanes>, problems: &mut Vec<Problem>) {
 
 fn check_band<T>(
     loaded: &Loaded<T>,
+    key: &str,
     band: Option<&str>,
     bands: &[&str],
     problems: &mut Vec<Problem>,
@@ -1443,8 +1453,8 @@ fn check_band<T>(
     if let Some(band) = band.filter(|band| !bands.contains(band)) {
         problems.push(problem(
             loaded,
-            loaded.lines.field("band"),
-            format!("band `{band}` is not one of {}", bands.join(", ")),
+            loaded.lines.field(key),
+            format!("{key} `{band}` is not one of {}", bands.join(", ")),
         ));
     }
 }
