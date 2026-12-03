@@ -177,6 +177,14 @@ pub(crate) fn handle(
                 ],
             )?;
             renew(tx, text("runner"), message.time)?;
+            // A build before held specs sends none: its key's hold stays unknown.
+            if let Some(spec) = message.data.get("spec") {
+                tx.execute(
+                    "INSERT INTO claim_holds (key, runner, spec) VALUES (?1, ?2, ?3)
+                     ON CONFLICT (key) DO UPDATE SET runner = excluded.runner, spec = excluded.spec",
+                    params![text("key"), text("runner"), spec.to_string()],
+                )?;
+            }
             if owner(tx, text("key"))?.is_some_and(|owner| owner.hold != Hold::Ended) {
                 unclaim(tx, text("key"), false)?;
                 kill.extend(settle(tx, me, trace, counter)?);
@@ -1040,6 +1048,20 @@ fn claimed(
             .collect());
     }
     let seq = crate::state::record(tx, message, None, "claimed", None)?;
+    // The hold its old runner last said the task has: the log gives it before the claim.
+    let carried: Option<Value> = match claim.from {
+        Some(from) => tx
+            .query_row(
+                "SELECT spec FROM claim_holds WHERE key = ?1 AND runner = ?2",
+                [key, from],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten()
+            .map(|spec| serde_json::from_str(&spec).unwrap_or(Value::Null)),
+        None => None,
+    };
+    tx.execute("DELETE FROM claim_holds WHERE key = ?1", [key])?;
     tx.execute(
         "INSERT INTO claims (key, runner, request, won, hold) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (key) DO UPDATE SET runner = excluded.runner, request = excluded.request,
@@ -1068,6 +1090,7 @@ fn claimed(
         .query_map([key, request], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     pending.insert(0, request.to_owned());
+    let request_id = request;
     let mut kill = Vec::new();
     // Any copy of the task here stops, so the key runs on one runner only.
     if runner != me
@@ -1096,10 +1119,20 @@ fn claimed(
         if id == request && (ended || crate::state::keyed(tx, Some(&key.to_owned()))?.is_some()) {
             continue;
         }
-        let Some(request) = stored(tx, id)? else {
+        let Some(mut request) = stored(tx, id)? else {
             continue;
         };
+        // A moved task keeps the hold it had, not the one its request first gave it.
+        let moved = carried.as_ref().filter(|_| id.as_str() == request_id);
+        if moved.is_some() {
+            request.data["hold"] = Value::Null;
+        }
         kill.extend(crate::state::route_in(tx, &request, trace, counter)?);
+        if let Some(spec) = moved.filter(|spec| spec.is_object())
+            && let Some(task) = crate::state::keyed(tx, Some(&key.to_owned()))?
+        {
+            crate::hold::carried(tx, task.id, spec)?;
+        }
     }
     if runner == me {
         let task = crate::state::keyed(tx, Some(&key.to_owned()))?.map(|task| task.id);
@@ -1352,7 +1385,8 @@ pub(crate) fn tick(
             "SELECT claims.key, tasks.state,
                EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id), claims.published,
                tasks.generation, claims.published_generation, tasks.id, claims.hold,
-               claims.generation IS claims.published_generation
+               claims.generation IS claims.published_generation,
+               (SELECT published FROM claim_holds WHERE claim_holds.key = claims.key)
              FROM claims JOIN tasks ON tasks.id =
                (SELECT max(id) FROM tasks WHERE tasks.key = claims.key)
              WHERE claims.runner = ?1",
@@ -1367,11 +1401,14 @@ pub(crate) fn tick(
                 row.get::<_, i64>(6)?,
                 row.get::<_, String>(7)?,
                 row.get::<_, bool>(8)?,
+                row.get::<_, Option<String>>(9)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     post(&tx, me, now)?;
-    for (key, hold, published, generation, said_generation, task, logged, current) in changed {
+    for (key, hold, published, generation, said_generation, task, logged, current, said_spec) in
+        changed
+    {
         // Nothing may follow a `waiting` that gives a kept key back before it is read.
         if logged == "kept" && published.as_deref() == Some("waiting") {
             continue;
@@ -1388,15 +1425,25 @@ pub(crate) fn tick(
             }
             _ => hold,
         };
-        if published.as_deref() == Some(hold.as_str()) && said_generation == Some(generation) {
+        let spec = crate::hold::spec(&tx, task)?.unwrap_or(Value::Null);
+        if published.as_deref() == Some(hold.as_str())
+            && said_generation == Some(generation)
+            && said_spec.as_deref() == Some(spec.to_string().as_str())
+        {
             continue;
         }
-        let held =
-            json!({ "key": key, "runner": me, "hold": hold.as_str(), "generation": generation });
+        let held = json!({
+            "key": key, "runner": me, "hold": hold.as_str(), "generation": generation, "spec": spec,
+        });
         send(&tx, &Message::new(HELD, held).subject(&key).time(now))?;
         tx.execute(
             "UPDATE claims SET published = ?2, published_generation = ?3 WHERE key = ?1",
             params![key, hold.as_str(), generation],
+        )?;
+        tx.execute(
+            "INSERT INTO claim_holds (key, published) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET published = excluded.published",
+            params![key, spec.to_string()],
         )?;
     }
     tx.commit()?;

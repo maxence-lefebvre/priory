@@ -255,7 +255,7 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   wins over `RUNNER:KEY`, when a runner is named like the key's first part. See
   [runners.md](../daemon/runners.md#placing-tasks-with-filters).
 - `priory give [DIR] KEY RUNNER [--force]`: moves a task to another runner, once its runner's lease
-  ended or with `--force`. See
+  ended or with `--force`. A held task stays held there, with its unmet conditions. See
   [runners.md](../daemon/runners.md#giving-a-task-to-another-runner).
 - `priory pause [REASON]`, `priory unpause`: stops new tasks from starting, then lets them start
   again. See [desk.md](../daemon/desk.md#pause).

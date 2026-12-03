@@ -1067,6 +1067,41 @@ pub struct TaskHeld {
     /// machine names it, so the owner refuses one meant for an earlier generation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub generation: Option<i64>,
+    /// The task's open hold, null when it has none. A runner given the task holds it so. A build
+    /// before it sends none, and the runner given its task then holds it as its request says.
+    pub spec: Option<HeldSpec>,
+}
+
+/// A task's open hold, as the runner it moves to takes it.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HeldSpec {
+    /// Why the task waits, shown to a person.
+    pub reason: String,
+    /// Its conditions not met yet. A batch entry's edge on another task stays with its runner, so a
+    /// hold left with none waits for a person.
+    pub conditions: Vec<HeldCondition>,
+}
+
+/// One condition of a held task.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HeldCondition {
+    /// `person`, `time`, `task`, `merge`, `blockers`, `issue` or `parked`.
+    pub kind: String,
+    /// For `time`: the instant it passes, RFC 3339.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
+    /// For `task`: the key of the task it waits on, met once no runner holds it unended.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// For `merge`, the pull request; for `blockers` and `issue`, the Linear issue; for `parked`,
+    /// the pull request that keys the task.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resource: Option<String>,
+    /// For `merge`: `release`, `drop` or `ask`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub if_closed: Option<String>,
 }
 
 /// A runner made a run grant: it binds a cloud run's session at the diocese's gateway. Published by a

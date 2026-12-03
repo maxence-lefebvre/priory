@@ -479,6 +479,8 @@ merged before the hold, is met at once. An issue or blockers condition met earli
 when a later message, or the daemon's read of the issue, shows it open again or a blocker back.
 The hold then waits for it again, and the intake keeps watching the issue until the hold releases.
 A task request with `hold` (see `docs/intake/task-requests.md`) creates its task held the same way.
+A task given to another runner keeps its hold there (see
+[Giving a task to another runner](runners.md#giving-a-task-to-another-runner)).
 
 A held task has the reason `held: <reason>, <condition> and <condition>`, which `priory tasks` and
 the desk show. For example: `held: needs the schema, until github:owner/repo#7 merges, and asks if it

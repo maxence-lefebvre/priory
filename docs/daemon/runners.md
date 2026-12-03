@@ -530,6 +530,13 @@ old owner ends its live run and drops its copy with the reason `given to runner 
 old runner was only cut off, its run went on until then, so `--force` trades that overlap for
 progress. A task can be given back to a runner that had it before.
 
+A held task stays held. Its owner publishes the task's open hold in each
+[`priory.task.held`](../reference/events.md#priorytaskheld), and again whenever the hold changes, so
+every runner reads it before the claim. The new owner holds the task with the same reason and the
+conditions not met yet. A time stays the same instant. A task the hold waits on is named by its key,
+and the condition is met once no runner holds that key unended. A hold a person made after the
+request replaces the request's own `hold`, and a task released on its old runner arrives unheld.
+
 `priory give` reads this machine's state file to find the owner. It refuses with
 `no runner holds <key>` for a key no runner holds or whose task ended, with
 `runner <runner> holds <key> already`, with `runner <runner> has no runner file in runners/`, and
@@ -546,6 +553,10 @@ Every runner also refuses a claim for a runner without a runner file.
   that arrives meanwhile goes to a runner that can read it.
 - A task that moves starts over at its workflow's start. Its old worktree, branch and sessions stay
   on the old runner.
+- A held batch entry's wait on another entry stays on its old runner. On the new runner, a hold left
+  with no other condition waits for a person.
+- A runner whose build publishes no hold gives its held tasks as their requests say: unheld, or
+  held by the request's own `hold`.
 - Each ask change adds one post to `factory.intake`.
 - Snoozes stay on their machine: another runner's ask cannot be snoozed here.
 - A machine without a runner file serves the asks and tasks only with `priory daemon --view-only`.

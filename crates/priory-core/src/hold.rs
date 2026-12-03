@@ -372,6 +372,124 @@ pub(crate) fn filed(
     .map(drop)
 }
 
+/// The open hold of `task` as the log carries it to another runner: its reason and unmet
+/// conditions, each task it waits on named by its key. A batch entry's edge on another task stays
+/// with its runner, and a hold with no condition left to carry waits for a person.
+pub(crate) fn spec(tx: &Transaction, task: i64) -> rusqlite::Result<Option<serde_json::Value>> {
+    let mut statement = tx.prepare(
+        "SELECT holds.reason, holds.kind, holds.until, holds.resource, holds.if_closed,
+           holds.met IS NOT NULL, target.key
+         FROM holds LEFT JOIN tasks AS target ON target.id = holds.target
+         WHERE holds.task = ?1 AND holds.released IS NULL ORDER BY holds.id",
+    )?;
+    let rows = statement
+        .query_map([task], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<String>>(4)?,
+                row.get::<_, bool>(5)?,
+                row.get::<_, Option<String>>(6)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let Some(reason) = rows.first().map(|row| row.0.clone()) else {
+        return Ok(None);
+    };
+    let mut conditions: Vec<serde_json::Value> = rows
+        .into_iter()
+        .filter(|row| !row.5)
+        .filter_map(|(_, kind, until, resource, if_closed, _, target)| {
+            Some(match kind.as_str() {
+                "person" => serde_json::json!({ "kind": kind }),
+                "time" => serde_json::json!({ "kind": kind, "until": until }),
+                "task" => serde_json::json!({ "kind": kind, "key": target.or(resource)? }),
+                "merge" => serde_json::json!({ "kind": kind, "resource": resource, "if_closed": if_closed }),
+                "blockers" | "issue" | "parked" => {
+                    serde_json::json!({ "kind": kind, "resource": resource })
+                }
+                _ => return None,
+            })
+        })
+        .collect();
+    if conditions.is_empty() {
+        conditions.push(serde_json::json!({ "kind": "person" }));
+    }
+    Ok(Some(
+        serde_json::json!({ "reason": reason, "conditions": conditions }),
+    ))
+}
+
+/// Holds the new `task` as `spec`, another runner's hold read from the log, says. A condition it
+/// does not know or that lacks its field leaves the hold to a person, so the task still waits.
+pub(crate) fn carried(
+    tx: &Transaction,
+    task: i64,
+    spec: &serde_json::Value,
+) -> rusqlite::Result<()> {
+    let state: String = tx.query_row("SELECT state FROM tasks WHERE id = ?1", [task], |row| {
+        row.get(0)
+    })?;
+    if !["queued", "ready"].contains(&state.as_str()) {
+        return Ok(());
+    }
+    let text = |value: &serde_json::Value, field: &str| value[field].as_str().map(str::to_owned);
+    let reason = text(spec, "reason").unwrap_or_else(|| "given held".to_owned());
+    let mut conditions: Vec<Condition> = spec["conditions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|condition| {
+            let kind = text(condition, "kind")?;
+            let mut read = Condition {
+                kind: kind.clone(),
+                ..Condition::default()
+            };
+            match kind.as_str() {
+                "person" => {}
+                "time" => read.until = Some(text(condition, "until")?),
+                "task" => read.resource = Some(text(condition, "key")?),
+                "merge" => {
+                    read.resource = Some(text(condition, "resource")?);
+                    read.if_closed = text(condition, "if_closed")
+                        .filter(|known| ["release", "drop", "ask"].contains(&known.as_str()));
+                    read.if_closed.get_or_insert_with(|| "ask".to_owned());
+                }
+                "blockers" | "issue" | "parked" => {
+                    read.resource = Some(text(condition, "resource")?)
+                }
+                _ => return None,
+            }
+            Some(read)
+        })
+        .collect();
+    if conditions.is_empty() {
+        conditions.push(Condition {
+            kind: "person".to_owned(),
+            ..Condition::default()
+        });
+    }
+    close(tx, task, "replaced by the hold it was given with")?;
+    for condition in &conditions {
+        tx.execute(
+            "INSERT INTO holds (task, reason, kind, until, resource, if_closed, resume)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                task,
+                reason,
+                condition.kind,
+                condition.until,
+                condition.resource,
+                condition.if_closed,
+                state
+            ],
+        )?;
+    }
+    park(tx, task).map(drop)
+}
+
 /// What releases a hold, as the holds table stores it, and how a person reads it.
 #[derive(Default)]
 struct Condition {
@@ -404,6 +522,7 @@ impl Condition {
                 "until {} is Done or Canceled",
                 resource.trim_start_matches("linear:")
             ),
+            "task" if self.target.is_none() => format!("until {resource} ends"),
             "task" => format!("until task {target} ends"),
             "merged" => format!("until task {target} merges"),
             "waiting" => format!("until task {target} waits on its pull request"),
@@ -619,13 +738,20 @@ pub(crate) fn due(tx: &Transaction) -> rusqlite::Result<()> {
 fn due_conditions(tx: &Transaction) -> rusqlite::Result<()> {
     let due: Vec<(i64, String)> = tx
         .prepare(
-            "SELECT holds.id, iif(holds.kind = 'time', holds.until || ' passed',
-               'task ' || target.id || ' is ' || target.state)
+            "SELECT holds.id, CASE WHEN holds.kind = 'time' THEN holds.until || ' passed'
+               WHEN holds.target IS NULL THEN holds.resource || ' ended'
+               ELSE 'task ' || target.id || ' is ' || target.state END
              FROM holds JOIN tasks ON tasks.id = holds.task
              LEFT JOIN tasks AS target ON target.id = holds.target
              WHERE holds.released IS NULL AND holds.met IS NULL AND tasks.state = 'held'
              AND ((holds.kind = 'time' AND holds.until <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-               OR (holds.kind = 'task' AND target.state IN ('done', 'failed', 'dropped')))
+               OR (holds.kind = 'task' AND target.state IN ('done', 'failed', 'dropped'))
+               -- A task another runner held after one of its own names that task by its key.
+               OR (holds.kind = 'task' AND holds.target IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM tasks AS other WHERE other.key = holds.resource
+                   AND other.state NOT IN ('done', 'failed', 'dropped'))
+                 AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.key = holds.resource
+                   AND claims.hold != 'ended')))
              ORDER BY holds.id",
         )?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -1168,6 +1294,9 @@ fn judge(tx: &Transaction, id: i64) -> rusqlite::Result<()> {
     }
     if kind == "parked" {
         return parked_closed(tx, task, &resource);
+    }
+    if kind == "task" {
+        return Ok(());
     }
     let merged = tx
         .query_row(

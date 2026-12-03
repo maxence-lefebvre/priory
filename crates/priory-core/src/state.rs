@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 148;
+pub(crate) const VERSION: i64 = 149;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2665,6 +2665,19 @@ END;
 PRAGMA user_version = 148;
 ";
 
+// The hold each runner last published for a key's task, read from the log, and the one this runner
+// sent for its own task, so a runner given a held task holds it as its old runner did. A table of its
+// own for the same reason as `cloud_heads`. A null `spec` is no open hold.
+const SCHEMA_149: &str = "
+CREATE TABLE IF NOT EXISTS claim_holds (
+  key       TEXT PRIMARY KEY,
+  runner    TEXT,
+  spec      TEXT,
+  published TEXT
+);
+PRAGMA user_version = 149;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2685,7 +2698,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
-    SCHEMA_146, SCHEMA_147, SCHEMA_148,
+    SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149,
 ];
 
 /// What a migration does to the releases before it.
@@ -2743,7 +2756,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 148 adds a trigger on `tasks`, and a release before it would neither raise a woken task nor
     // end the raise on a move.
-    Kind::Rebuild,
+    Kind::Rebuild, // 149 only adds `claim_holds`: a release before it gives a held task without its hold, as before.
+    Kind::Additive,
 ];
 
 /// The oldest schema that opens a file once the migrations `from` to `VERSION` ran on it, when
