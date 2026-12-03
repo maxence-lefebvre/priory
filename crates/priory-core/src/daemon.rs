@@ -338,6 +338,8 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
     let mut jailing = if probed { probe() } else { Ok(()) };
     state::uncertain(&db)?;
     priory_runtime::cloud::sweep_servers(&home);
+    // A key the push scan cannot find must stop the daemon, never leave pushes unscreened.
+    crate::diocese::cloud_key()?;
     crate::keyboard::adopt(&mut db, &trace)?;
     // No one watches a compaction a stopped daemon started, so it never types its `/compact`.
     for tmux in idle::tmux_sessions(&db)? {
@@ -647,6 +649,7 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
         lines.people(&mut db, &trace)?;
         ticks::phase("background work");
         compact_idle(&db, &trace, &home, &scope, fetched)?;
+        crate::gauge::time_out(&mut db, &trace)?;
         handle_stalls(&mut db, &trace, &home, &mut stalls)?;
         let counter = counting.get(&home);
         summarize(&mut db, &trace, &summaries, &mut summarizing, counter)?;
@@ -1306,6 +1309,7 @@ enum Input {
     Connector(crate::todo::ConnectorLine),
     Scoped(crate::scoped::Line),
     News(crate::news::Line),
+    Gauge(crate::gauge::Line),
     Todo(crate::todo::Line),
     Subscribe(subscribe::Line),
     Unsubscribe(subscribe::EndLine),
@@ -1581,6 +1585,9 @@ fn take(
         }
         Ok(Input::Scoped(line)) => Ok((replied(crate::scoped::sent(db, &line.scoped)?), None)),
         Ok(Input::News(line)) => Ok((replied(crate::news::asked(db, &line.news)?), None)),
+        Ok(Input::Gauge(line)) => {
+            Ok((replied(crate::gauge::warned(db, &line.gauge, trace)?), None))
+        }
         Ok(Input::Todo(line)) => Ok((
             replied(crate::todo::change(db, &line, trace.factory)?),
             None,
@@ -2027,6 +2034,9 @@ fn tend(
         if let Some(tmux) = tools::hold_idle(db, trace, &session)? {
             runtime::kill(&tmux);
         }
+    }
+    for tmux in tools::unwatched(db, &watched)? {
+        runtime::kill(&tmux);
     }
     for session in crate::preempt::idle(db)? {
         if let Some(tmux) = tools::preempt_idle(db, trace, &session, &watched)? {
@@ -3148,7 +3158,10 @@ fn start(
                 "a cloud run pushes {branch} to GitHub before a person approves it, so it needs [repos.\"{repo}\"] cloud = true in factory.toml"
             )));
         }
-        if let Some(reason) = crate::cloud::spent(db, factory, admission.task)? {
+        let reused = crate::cloud::reused(db, admission.task, &step.id, name)?;
+        if reused.is_none()
+            && let Some(reason) = crate::cloud::spent(db, factory, admission.task)?
+        {
             return Ok(Err(reason));
         }
         if let Some((sandbox, _)) = sandbox {
@@ -3233,13 +3246,6 @@ fn start(
                 None => Ok(()),
             }
         };
-        let mcp = {
-            let tx = db.transaction()?;
-            let seconds = crate::cloud::lifetime(step).as_secs();
-            let mcp = crate::grant::make(&tx, trace, run, admission.task, seconds)?;
-            tx.commit()?;
-            mcp
-        };
         let start = priory_runtime::cloud::Start {
             tmux: crate::cloud::tmux(admission.task),
             home: home.to_path_buf(),
@@ -3248,9 +3254,19 @@ fn start(
             branch,
             head,
             prompt: factory.prompt(&agent.value),
-            mcp,
+            session: reused,
         };
-        crate::cloud::dispatch(db, step, run, admission.task, &session, start, screen)?;
+        let gateway = factory.cloud_gateway().is_some();
+        crate::cloud::dispatch(
+            db,
+            step,
+            run,
+            admission.task,
+            &session,
+            start,
+            gateway,
+            screen,
+        )?;
         return Ok(Ok(()));
     }
     let turn = match &step.debate {
@@ -3396,6 +3412,7 @@ fn start(
         .into_iter()
         .chain(guard_env(factory))
         .chain(crate::todo::connectors_env(db)?)
+        .chain(crate::gauge::env(&agent.value))
         .chain(servers_env(&agent.value, &servers))
         .chain(
             checkout

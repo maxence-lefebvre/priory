@@ -66,6 +66,25 @@ test("each section shows when the task holds it, agent text escaped", (t) => {
   assert.match(html, />acme\/shop\/pull\/1<\/a>/);
 });
 
+test("a run's context lines say each gauge warning and compaction in plain text", (t) => {
+  const html = draw(t, {
+    runs: [{ id: 3, step: "implement", started: "2026-11-25T10:00:00Z", ended: "2026-11-25T10:05:00Z", end: "moved" }],
+    context: [
+      { run: "3", kind: "warned", percent: 86, time: "2026-11-25T10:01:00Z" },
+      { run: "3", kind: "compacted", before: 871204, after: 61530, time: "2026-11-25T10:02:00Z" },
+      { run: "3", kind: "compacted", before: 905000, timed_out: 1, time: "2026-11-25T10:04:00Z" },
+      { run: "9", kind: "warned", percent: 99, time: "2026-11-25T10:04:00Z" },
+    ],
+  });
+  assert.match(html, /<ol class="scores context" aria-label="Context of run 3">/);
+  assert.deepEqual([...html.matchAll(/<li><span(?: class="t-warn")?>([^<]+)<\/span>/g)].map(([, line]) => line), [
+    "Context at 86%: told the agent to finish its step",
+    "Compacted from 871k to 62k tokens",
+    "Compaction of 905k tokens timed out after 5 min: held prompts sent anyway",
+  ]);
+  assert.match(html, /<span class="t-warn">Compaction of 905k/);
+});
+
 test("a bare task draws no section", (t) => {
   assert.ok(!draw(t, {}).includes("<section"));
 });

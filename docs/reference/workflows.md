@@ -33,7 +33,7 @@ Schema: [`config/workflow.json`](../schemas/config/workflow.json).
 | `decides` | `code`, `model` or `human` | yes | | Who decides the outcome: a built-in action, an agent's run or a person | `"model"` |
 | `effect` | `none`, `read`, `reversible` or `irreversible` | yes | | What the step may change | `"reversible"` |
 | `agent` | string | model steps without `debate` | | The agent that runs the step, by folder name under `agents/` | `"implementer"` |
-| `debate` | table | no | none | Model steps only, in place of `agent`: two agents who debate the step's prompt. `agents`, exactly two different agents in speaking order; `rounds`, the rounds after the openings, 1 to 5; `cap`, the most the debate may cost, such as `"$3.00"`, priced from `prices.toml`. See [Debate steps](#debate-steps) | `{ agents = ["architect", "skeptic"], rounds = 3, cap = "$3.00" }` |
+| `debate` | table | no | none | Model steps only, in place of `agent`: two agents who debate the step's prompt. `agents`, exactly two different agents in speaking order; `rounds`, the rounds after the openings, 1 to 5; `cap`, the most the debate may cost, such as `"$3.00"`, priced from `prices.toml`; `roles`, optional, each agent's role, such as `{ architect = "propose", skeptic = "attack" }`. See [Debate steps](#debate-steps) | `{ agents = ["architect", "skeptic"], rounds = 3, cap = "$3.00" }` |
 | `prompt` | string | model steps | | What the step tells its agent | `"Implement the plan."` |
 | `timeout` | duration | no | none, or `command_timeout` for a command, or `"2h"` for a cloud step | How long one turn of a model step, a `run` action's command, or the command a human step's answer runs, may run before Priory ends it. A cloud step that pushed no branch by then ends `failed` | `"30m"` |
 | `budget` | string | no | none | Model steps only. The dollars the task may spend at this step, as an amount above zero. At each turn end, Priory prices the step's tokens with `prices.toml`, by the model the transcript names. A turn over it that sent a result moves the task and its `factory.step.ended` record carries `overrun`. Any other turn over it, or a turn whose cost is unknown, ends the run and fails the task. Inside a turn, the daemon reads the transcript at most once a minute and ends a run that passed the budget, unless it sent its result. See [health.md](../daemon/health.md#budget) | `"1.00"` |
@@ -329,6 +329,14 @@ A debate step needs a `timeout` and an effect of `none` or `read`, and takes no 
 `proof`. Each debater needs its own session and a model priced in `prices.toml`, so the cap counts
 every turn. Both harnesses, Claude Code and Codex, report token counts.
 
+`roles` gives a debater a role, one line of text. Each of that agent's turns gets one line,
+`Your role in this debate: <role>.`, and no agent sees the other's role. An agent with no role gets
+no line.
+
+```toml
+debate = { agents = ["architect", "skeptic"], rounds = 3, cap = "$3.00", roles = { architect = "propose", skeptic = "attack" } }
+```
+
 `priory check --explain` prints each debate's worst case in a last table, `workflow`, `step` and
 `debate`: `2 agents, up to 8 turns, cap $3.00`. It adds `both agents run <harness> with model
 <model>, so the debate mostly agrees with itself` when both agents share a harness and a model.
@@ -363,6 +371,8 @@ Errors about one step start with `` step `<id>`: `` and point at the step's line
 | `` a debate step's effect is `none` or `read`, not `<effect>`: debaters judge and change nothing `` | A debate step that may change something |
 | `` a debate step has no `proof`: debaters judge and change nothing `` | `proof` on a debate step |
 | `` a debate step needs a `timeout`: its cap cannot bound one turn `` | A debate step without `timeout` |
+| `` `roles` names `<name>`, which is not one of the debate's agents `` | A `roles` key that `agents` does not name |
+| `` agent `<name>`'s role must be one line of text, not "<role>" `` | A role that is blank or spans lines |
 | `` agent `<name>` keeps a shared session, and a debater needs its own `` | A debater with `session = "shared"` |
 | `` agent `<name>`'s model `<model>` has no price in prices.toml, so the debate's cap cannot count it `` | A debater whose model has no price |
 | `` agent `<name>` names no model, so prices.toml cannot price it for the debate's cap `` | A debater with no `model` |

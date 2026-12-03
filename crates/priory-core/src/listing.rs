@@ -1849,6 +1849,10 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
              FROM results WHERE task = ?1 ORDER BY run",
         ),
         (
+            "cloud_branches",
+            "SELECT branch, why FROM cloud_branches WHERE task = ?1 ORDER BY branch",
+        ),
+        (
             "subscriptions",
             "SELECT resource, created FROM subscriptions
              WHERE task = ?1 AND (SELECT state FROM tasks WHERE id = ?1) NOT IN ('failed', 'dropped')
@@ -1884,6 +1888,18 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
                FROM trace WHERE type = 'factory.run.scored'
                  AND json_extract(event, '$.data.task') = CAST(?1 AS TEXT))
              WHERE latest = 1 ORDER BY CAST(run AS INTEGER), scorer",
+        ),
+        (
+            "context",
+            "SELECT json_extract(event, '$.data.run') AS run,
+               substr(type, length('factory.context.') + 1) AS kind,
+               json_extract(event, '$.data.percent') AS percent,
+               json_extract(event, '$.data.before') AS before,
+               json_extract(event, '$.data.after') AS after,
+               json_extract(event, '$.data.timed_out') AS timed_out, time
+             FROM trace WHERE type IN ('factory.context.warned', 'factory.context.compacted')
+               AND json_extract(event, '$.data.task') = CAST(?1 AS TEXT)
+             ORDER BY seq",
         ),
         (
             "held_scores",

@@ -18,6 +18,7 @@ mod enter;
 pub mod evidence;
 mod findings;
 mod gates;
+pub mod gauge;
 pub mod grades;
 mod grant;
 mod guard;

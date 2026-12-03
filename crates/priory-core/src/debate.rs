@@ -153,7 +153,12 @@ pub(crate) fn turn(
     };
     let taken = positions(&tx, id)?;
     let (agent, round) = speaker(debate, taken.len());
-    let ending = ending(step);
+    let role = debate
+        .roles
+        .get(agent)
+        .map(|role| format!("Your role in this debate: {role}.\n"))
+        .unwrap_or_default();
+    let ending = format!("{role}{}", ending(step));
     let prompt = match taken.last().filter(|_| round > 0) {
         // Neither opening sees the other, so the first verdicts are independent.
         None => {
@@ -696,6 +701,7 @@ mod tests {
             agents: vec!["a".into(), "b".into()],
             rounds: 2,
             cap: 1.0,
+            roles: Default::default(),
         };
         let turns: Vec<_> = (0..6).map(|taken| speaker(&debate, taken)).collect();
         assert_eq!(
