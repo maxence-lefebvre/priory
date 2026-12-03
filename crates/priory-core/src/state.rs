@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-const VERSION: i64 = 146;
+pub(crate) const VERSION: i64 = 147;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2630,6 +2630,18 @@ CREATE TABLE IF NOT EXISTS staged_tasks (task INTEGER PRIMARY KEY);
 PRAGMA user_version = 146;
 ";
 
+// The reply to each line that came with a call id, so a line sent again after a lost reply, or
+// replayed from a spool, gets it instead of a second apply. A reply that is null marks a line taken
+// but not answered.
+const SCHEMA_147: &str = "
+CREATE TABLE IF NOT EXISTS replies (
+  call  TEXT PRIMARY KEY,
+  reply TEXT,
+  taken TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+PRAGMA user_version = 147;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2650,8 +2662,75 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
-    SCHEMA_146,
+    SCHEMA_146, SCHEMA_147,
 ];
+
+/// What a migration does to the releases before it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[allow(dead_code)]
+enum Kind {
+    /// It adds tables, indexes, and columns that are null or have a default. The release before it
+    /// also understands every value this one writes into the old columns.
+    Additive,
+    /// Anything else: no release before it may open the file.
+    Rebuild,
+}
+
+/// The last migration of the releases that know no `Kind`.
+const UNDECLARED: usize = 123;
+
+/// The kind of each migration after `UNDECLARED`, in order. One without it does not compile.
+const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
+    // 124 fills its table from the inbox once: a release before it would not keep it current.
+    Kind::Rebuild,
+    Kind::Additive,
+    // 126 swaps a column of `asks`, and writes a reason no release before it knows.
+    Kind::Rebuild,
+    Kind::Additive,
+    Kind::Additive,
+    Kind::Additive,
+    // 130, 132, 133 and 134 mirror the log: a release before them would leave them behind.
+    Kind::Rebuild,
+    Kind::Additive,
+    Kind::Rebuild,
+    Kind::Rebuild,
+    Kind::Rebuild,
+    // 135 adds triggers on `remote_asks`, which a release before it writes.
+    Kind::Rebuild,
+    Kind::Additive,
+    // 137 fills `report_writes` from `reports` once: a release before it would not keep it current.
+    Kind::Rebuild,
+    // 138 fills `cloud_firsts` from `runs` once, so a cloud run a release before it starts is missing.
+    Kind::Rebuild,
+    // 139 keys `attach_prompts` by outbox id, which a release before it merges and deletes alone.
+    Kind::Rebuild,
+    // 140 rebuilds `run_grants`.
+    Kind::Rebuild,
+    Kind::Additive,
+    // 142 records the branches a cloud sweep kept, which a release before it would not keep current.
+    Kind::Rebuild,
+    // 143 rewrites rows of `ask_versions` and `remote_asks`.
+    Kind::Rebuild,
+    // 144 rebuilds `consults`.
+    Kind::Rebuild,
+    Kind::Additive,
+    // 146 marks a trial task in `staged_tasks`, which a release before it would run as a real one.
+    Kind::Rebuild,
+    // 147 only adds `replies`, which no release before it reads.
+    Kind::Additive,
+];
+
+/// The oldest schema that opens a file once the migrations `from` to `VERSION` ran on it, when
+/// `floor` was the oldest before, or 0 for none.
+fn floor_after(from: i64, floor: i64) -> i64 {
+    let rebuilt = KINDS.iter().rposition(|kind| *kind == Kind::Rebuild);
+    let rebuilt = rebuilt.map_or(UNDECLARED, |at| UNDECLARED + at + 1) as i64;
+    match floor {
+        _ if from < rebuilt => rebuilt,
+        0 => from,
+        floor => floor,
+    }
+}
 
 /// A task's band rank, null for a band the factory no longer has.
 macro_rules! rank {
@@ -3004,8 +3083,6 @@ fn apply(db: &mut Connection, new: bool) -> Result<(), String> {
     if (1..133).contains(&found.version) {
         crate::journals::replay_clock(&tx).map_err(at)?;
     }
-    // No migration here declares a floor, so no older binary may open the result.
-    tx.pragma_update(None, "application_id", 0).map_err(at)?;
     let broken: i64 = tx
         .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
             row.get(0)
@@ -3016,6 +3093,9 @@ fn apply(db: &mut Connection, new: bool) -> Result<(), String> {
             "the migration to schema {VERSION} left {broken} broken references"
         ));
     }
+    let floor = floor_after(found.version, found.floor);
+    tx.pragma_update(None, "application_id", floor)
+        .map_err(at)?;
     tx.commit().map_err(at)
 }
 
@@ -6712,5 +6792,192 @@ mod ready_within {
             })
             .unwrap();
         assert_eq!(base, "clone");
+    }
+}
+
+#[cfg(test)]
+mod migrations {
+    use super::*;
+    use rusqlite::fallible_iterator::FallibleIterator as _;
+
+    /// Why `sql` is no additive change to the schema of `db`, which it is applied to.
+    fn not_additive(db: &Connection, sql: &str) -> Option<String> {
+        let names = |kind: &str| -> Vec<String> {
+            db.prepare("SELECT name FROM sqlite_schema WHERE type = ?1")
+                .unwrap()
+                .query_map([kind], |row| row.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        let old = names("table");
+        let mut batch = rusqlite::Batch::new(db, sql);
+        while let Some(mut statement) = batch.next().unwrap() {
+            let text = statement.expanded_sql().unwrap();
+            let words: Vec<_> = text.split_whitespace().map(str::to_uppercase).collect();
+            let words: Vec<_> = words.iter().map(String::as_str).collect();
+            let allowed = matches!(
+                words[..],
+                ["CREATE", "TABLE" | "INDEX" | "TRIGGER", ..]
+                    | ["ALTER", "TABLE", _, "ADD", "COLUMN", ..]
+                    | ["CREATE", "UNIQUE", "INDEX", ..]
+                    | ["PRAGMA", "USER_VERSION", ..]
+            );
+            if !allowed || text.to_uppercase().contains(" AS SELECT ") {
+                return Some(format!("it runs {text}"));
+            }
+            let before = writes(db, &old);
+            statement.raw_execute().unwrap();
+            let after = writes(db, &old);
+            if let Some(change) = after.iter().find(|fact| !before.contains(fact)) {
+                return Some(format!(
+                    "it runs {text}, which adds {change}: it changes writes to an old table"
+                ));
+            }
+        }
+        for table in names("table").iter().filter(|table| !old.contains(table)) {
+            let refers: Vec<String> = db
+                .prepare("SELECT \"table\" FROM pragma_foreign_key_list(?1)")
+                .unwrap()
+                .query_map([table], |row| row.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            if let Some(to) = refers.iter().find(|to| old.contains(to)) {
+                return Some(format!("its table {table} refers to {to}"));
+            }
+        }
+        None
+    }
+
+    /// What SQLite checks or runs on a write to one of the tables `old`: its unique indexes,
+    /// its triggers and the tables it refers to.
+    fn writes(db: &Connection, old: &[String]) -> Vec<String> {
+        let mut facts = Vec::new();
+        for table in old {
+            let mut statement = db
+                .prepare(
+                    "SELECT 'unique index ' || name FROM pragma_index_list(?1) WHERE \"unique\"
+                     UNION ALL SELECT 'trigger ' || name FROM sqlite_schema
+                       WHERE type = 'trigger' AND tbl_name = ?1
+                     UNION ALL SELECT 'a reference from ' || \"from\" || ' to ' || \"table\"
+                       FROM pragma_foreign_key_list(?1)",
+                )
+                .unwrap();
+            let rows = statement
+                .query_map([table], |row| row.get::<_, String>(0))
+                .unwrap();
+            facts.extend(rows.map(|fact| format!("{} on {table}", fact.unwrap())));
+        }
+        facts
+    }
+
+    fn at(version: usize) -> Connection {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(&MIGRATIONS[..version].concat()).unwrap();
+        db
+    }
+
+    #[test]
+    fn each_declared_additive_migration_only_adds() {
+        for (index, kind) in KINDS.iter().enumerate() {
+            let version = UNDECLARED + index;
+            if *kind == Kind::Additive {
+                let refused = not_additive(&at(version), MIGRATIONS[version]);
+                assert_eq!(refused, None, "schema {}", version + 1);
+            }
+        }
+    }
+
+    #[test]
+    fn the_check_of_an_additive_migration_refuses_every_other_change() {
+        for (sql, additive) in [
+            ("CREATE TABLE x (id INTEGER PRIMARY KEY)", true),
+            ("CREATE INDEX x ON tasks (key)", true),
+            ("ALTER TABLE inbox ADD COLUMN x TEXT", true),
+            ("ALTER TABLE inbox ADD COLUMN x INTEGER NOT NULL DEFAULT 0", true),
+            (
+                "CREATE TABLE x (id INTEGER); CREATE UNIQUE INDEX y ON x (id);
+                 CREATE TRIGGER z AFTER INSERT ON x BEGIN UPDATE revision SET value = value + 1; END",
+                true,
+            ),
+            ("CREATE UNIQUE INDEX x ON tasks (key)", false),
+            ("CREATE UNIQUE INDEX x ON \"tasks\" (workflow)", false),
+            ("CREATE UNIQUE INDEX main.x ON [tasks](workflow)", false),
+            ("CREATE TRIGGER x AFTER INSERT ON tasks BEGIN SELECT 1; END", false),
+            ("CREATE TRIGGER x AFTER INSERT ON `tasks` BEGIN SELECT 1; END", false),
+            (
+                "ALTER TABLE inbox ADD COLUMN x INTEGER CONSTRAINT y REFERENCES \"tasks\"",
+                false,
+            ),
+            ("CREATE TABLE x (task INTEGER REFERENCES tasks (id))", false),
+            ("ALTER TABLE inbox ADD COLUMN x INTEGER REFERENCES tasks (id)", false),
+            ("ALTER TABLE inbox RENAME COLUMN read TO seen", false),
+            ("ALTER TABLE inbox DROP COLUMN read", false),
+            ("DROP TABLE lapses", false),
+            ("CREATE TABLE x AS SELECT * FROM tasks", false),
+            ("CREATE VIEW x AS SELECT 1", false),
+            ("UPDATE inbox SET read = 1", false),
+            ("DELETE FROM inbox", false),
+        ] {
+            let refused = not_additive(&at(UNDECLARED), sql);
+            assert_eq!(refused.is_none(), additive, "{sql}: {refused:?}");
+        }
+    }
+
+    #[test]
+    fn a_migration_leaves_the_oldest_schema_that_may_open_the_file() {
+        let db = memory();
+        let found = schema(&db).unwrap();
+        assert_eq!(found.floor, floor_after(0, 0));
+        assert!(found.floor >= UNDECLARED as i64);
+        assert_eq!(floor_after(VERSION, 0), VERSION);
+        assert_eq!(floor_after(VERSION, 123), 123);
+    }
+
+    /// The other writers wait up to 5 seconds, which an additive migration must leave them.
+    #[test]
+    fn an_additive_migration_holds_the_write_lock_briefly_on_a_large_inbox() {
+        let additive = KINDS.iter().enumerate();
+        let mut sql: Vec<String> = additive
+            .filter(|(_, kind)| **kind == Kind::Additive)
+            .map(|(index, _)| MIGRATIONS[UNDECLARED + index].to_owned())
+            .collect();
+        sql.push("CREATE TABLE sample_table (id INTEGER PRIMARY KEY, note TEXT)".to_owned());
+        sql.push("ALTER TABLE inbox ADD COLUMN sample TEXT DEFAULT 'x'".to_owned());
+        sql.push("CREATE INDEX sample_index ON inbox (json_extract(data, '$.repo'))".to_owned());
+        let path = std::env::temp_dir().join(format!("priory-lock-{}.db", std::process::id()));
+        let mut db = open_at(&path).unwrap();
+        let data = serde_json::json!({ "repo": "owner/repo", "body": "x".repeat(700) }).to_string();
+        db.execute(
+            "WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < 30000)
+             INSERT INTO inbox (seq, id, type, subject, time, data, links, outcome)
+             SELECT n, 'm' || n, 'github.check_run.completed', 'owner/repo',
+               '2026-11-25T00:00:00Z', ?1, '[]', 'ignored' FROM n",
+            [data],
+        )
+        .unwrap();
+        for sql in sql.iter().map(String::as_str) {
+            let tx = db
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .unwrap();
+            let began = std::time::Instant::now();
+            tx.execute_batch(sql).unwrap();
+            tx.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |_| {
+                Ok(())
+            })
+            .unwrap();
+            tx.commit().unwrap();
+            let held = began.elapsed();
+            println!(
+                "held the write lock {held:?}: {}",
+                sql.lines().next().unwrap_or_default()
+            );
+            assert!(held < Duration::from_secs(5), "{held:?}: {sql}");
+        }
+        drop(db);
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+        }
     }
 }
