@@ -615,7 +615,7 @@ fn a_dismiss_beside_a_wait_withdraws_both_as_dismissed() {
 }
 
 #[test]
-fn an_event_beside_an_ask_wakes_the_task_and_a_late_answer_is_refused() {
+fn an_event_beside_an_ask_wakes_the_task_and_a_late_answer_still_reaches_it() {
     let mut setup = Setup::new("wait-and-ask");
     setup.calls(&[json!([wait(on_pull_7("pull_request")), ask()])]);
     setup.publish(&requested(42));
@@ -629,15 +629,51 @@ fn an_event_beside_an_ask_wakes_the_task_and_a_late_answer_is_refused() {
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     let answered = setup.priory(&["answer", "1", "sqlite", "--revision", "1"]);
 
-    assert!(!answered.status.success(), "{answered:?}");
+    assert!(answered.status.success(), "{answered:?}");
+    assert_eq!(withdrawn_reasons(&setup, "asks"), [serde_json::Value::Null]);
+    fs::remove_file(setup.dir.join("fake/hold-call")).unwrap();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
+    // The woken run ended its turn in text only, so its nudge comes before the answer.
     assert!(
-        String::from_utf8_lossy(&answered.stderr)
-            .contains("ask 1 was withdrawn when a wait of its run fired first"),
-        "{answered:?}"
+        setup.typed()[2].contains("\nAnswer to ask 1 (revision 1): sqlite\n"),
+        "{:?}",
+        setup.typed()
     );
-    assert_eq!(withdrawn_reasons(&setup, "asks"), ["sibling-fired"]);
-    assert_eq!(setup.rows("asks"), Vec::<Vec<String>>::new());
-    assert_eq!(setup.typed().len(), 2, "{:?}", setup.typed());
+}
+
+#[test]
+fn a_time_wait_beside_an_ask_fires_and_the_next_run_sleeps_on_the_ask_until_its_answer() {
+    let mut setup = Setup::new("ask-and-time");
+    let soon = json!({ "type": "time", "until": "4 seconds" });
+    setup.calls(&[json!([ask(), wait(soon)])]);
+    setup.publish(&requested(42));
+    setup.start();
+
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    let woken = &setup.typed()[1];
+    assert!(woken.starts_with("wait 1 fired: "), "{woken}");
+    assert!(
+        woken.contains(
+            "\nask 1 is still open: a person's answer comes as a later prompt; call ask again to replace it\n"
+        ),
+        "{woken}"
+    );
+    setup.until("runs", |rows| {
+        rows.iter().any(|row| row[0] == "2" && row[7] == "asleep")
+    });
+    let ask = &task_json(&setup, "1")["asks"][0];
+    assert_eq!(ask["run"], 2, "{ask}");
+    assert_eq!(ask["withdrawn_reason"], serde_json::Value::Null, "{ask}");
+
+    let answered = setup.priory(&["answer", "1", "sqlite", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
+    assert!(
+        setup.typed()[2].starts_with("Answer to ask 1 (revision 1): sqlite\n"),
+        "{:?}",
+        setup.typed()
+    );
 }
 
 #[test]

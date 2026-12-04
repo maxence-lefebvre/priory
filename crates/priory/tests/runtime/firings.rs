@@ -90,7 +90,7 @@ fn an_answer_before_the_waiting_run_stops_withdraws_its_wait_and_is_its_next_pro
 }
 
 #[test]
-fn a_wait_that_holds_at_once_withdraws_the_ask_its_run_took_over() {
+fn a_wait_that_holds_at_once_keeps_the_ask_its_run_took_over() {
     let mut setup = support_day("tick-wait-holds");
     let past = json!({ "type": "time", "until": "2020-01-01T00:00:00Z" });
     setup.calls(&[ask(), wait(past)]);
@@ -107,11 +107,12 @@ fn a_wait_that_holds_at_once_withdraws_the_ask_its_run_took_over() {
         setup
             .typed()
             .last()
-            .is_some_and(|typed| typed.starts_with("wait 1 fired")),
+            .is_some_and(|typed| typed.starts_with("wait 1 fired")
+                && typed.contains("\nask 1 is still open: ")),
         "{:?}",
         setup.typed()
     );
-    assert_eq!(withdrawn_reasons(&setup, "asks"), ["sibling-fired"]);
+    assert_eq!(withdrawn_reasons(&setup, "asks"), [serde_json::Value::Null]);
 }
 
 #[test]

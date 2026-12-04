@@ -244,7 +244,7 @@ pub(crate) fn call(
             None,
         ));
     }
-    // An ask and a wait may sit side by side: the first answer or event wins.
+    // An ask and a wait may sit side by side: an answer withdraws the wait, an event leaves the ask.
     // Until Stop takes an earlier run's open ask over, a call that ends the run would withdraw it.
     let open_ask = tx
         .query_row(
@@ -345,7 +345,7 @@ pub(crate) fn call(
     }
     // The run moves on from the asks and waits of earlier runs. A refused call rolls this back.
     // A wait does not move the task on: this run takes over the asks of earlier runs, before the
-    // wait can fire, so an answer withdraws its wait and its firing withdraws them.
+    // wait can fire, so an answer withdraws its wait and its firing wakes the task with them open.
     let asks = if call.tool == "wait" {
         "UPDATE asks SET run = ?2 WHERE task = ?1
          AND run IS NOT NULL AND run != ?2 AND answer IS NULL AND withdrawn IS NULL"
@@ -1865,7 +1865,7 @@ pub(crate) fn event(
         if !kept {
             // Another task kept the event and its prompt: this one gets the line in a prompt of its own.
             mark_fired(tx, wait, Some(seq))?;
-            wake_on(tx, task, &line, None)?;
+            wake_noting(tx, task, &line, None, open_asks(tx, wait)?.as_deref())?;
             return Ok((true, None));
         }
         fire(tx, wait, task, &line, Some(seq))?;
@@ -2917,13 +2917,30 @@ fn fire(
              AND (SELECT daemon FROM waits WHERE id = ?1)",
             params![wait, task],
         )?;
-        wake_on(tx, task, text, seq)?;
+        wake_noting(tx, task, text, seq, open_asks(tx, wait)?.as_deref())?;
     }
     Ok(())
 }
 
+/// A line for each ask of the run of `wait` that is still open, if any.
+fn open_asks(tx: &Transaction, wait: i64) -> rusqlite::Result<Option<String>> {
+    let open = tx
+        .prepare(
+            "SELECT coalesce(name, CAST(id AS TEXT)) FROM asks WHERE answer IS NULL
+             AND withdrawn IS NULL AND run = (SELECT run FROM waits WHERE id = ?1 AND NOT daemon)
+             ORDER BY id",
+        )?
+        .query_map([wait], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let lines: Vec<_> = open
+        .iter()
+        .map(|label| format!("ask {label} is still open: a person's answer comes as a later prompt; call ask again to replace it"))
+        .collect();
+    Ok((!lines.is_empty()).then(|| lines.join("\n")))
+}
+
 /// Marks `wait` fired on the event `seq`, unless it fired or was withdrawn already, and withdraws
-/// the other open waits and the open ask of its run. Says whether it fired now.
+/// the other open waits of its run. Its run's open ask stays open. Says whether it fired now.
 fn mark_fired(tx: &Transaction, wait: i64, seq: Option<i64>) -> rusqlite::Result<bool> {
     let fired = tx.execute(
         &format!(
@@ -2938,11 +2955,6 @@ fn mark_fired(tx: &Transaction, wait: i64, seq: Option<i64>) -> rusqlite::Result
         "UPDATE waits SET withdrawn = 1, withdrawn_reason = 'sibling-fired' WHERE id != ?1
          AND fired IS NULL AND withdrawn IS NULL AND NOT daemon
          AND run = (SELECT run FROM waits WHERE id = ?1 AND NOT daemon)",
-        [wait],
-    )?;
-    tx.execute(
-        "UPDATE asks SET withdrawn = 1, withdrawn_reason = 'sibling-fired' WHERE answer IS NULL
-         AND withdrawn IS NULL AND run = (SELECT run FROM waits WHERE id = ?1 AND NOT daemon)",
         [wait],
     )?;
     Ok(true)
@@ -2967,6 +2979,17 @@ pub(crate) fn wake_on(
     text: &str,
     seq: Option<i64>,
 ) -> rusqlite::Result<()> {
+    wake_noting(tx, task, text, seq, None)
+}
+
+/// Wakes `task` as `wake_on` does, with `note` after the event's line.
+fn wake_noting(
+    tx: &Transaction,
+    task: i64,
+    text: &str,
+    seq: Option<i64>,
+    note: Option<&str>,
+) -> rusqlite::Result<()> {
     let mut carried = Vec::new();
     let mut text = text.to_owned();
     if let Some(seq) = seq {
@@ -2986,13 +3009,20 @@ pub(crate) fn wake_on(
                 carried.push(seq);
             }
             // Another prompt carries the event already: only a wake reason of the daemon adds to it.
-            (Some(_), false) if text == line => return set_ready(tx, task),
+            (Some(_), false) if text == line && note.is_none() => return set_ready(tx, task),
+            (Some(_), false) if text == line => text.clear(),
             (Some(_), false) => {}
             (None, _) => carried.push(seq),
         }
         if carried.contains(&seq) && text != line {
             text = format!("{text}\n{line}");
         }
+    }
+    if let Some(note) = note {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(note);
     }
     let unread = crate::state::unread(tx, task, false, seq)?;
     for (seq, _, line) in &unread {
@@ -3880,8 +3910,9 @@ pub(crate) fn settle(
     {
         return Ok(None);
     }
-    // A person's `say` that beat the Stop is the run's next prompt, as an answer would be.
-    if said(tx, run.task)? {
+    // A person's `say` that beat the Stop, or a wait of this run that fired during its turn, is the
+    // run's next prompt, as an answer would be.
+    if said(tx, run.task)? || woken(tx, run)? {
         return Ok(None);
     }
     end(tx, run.id, "asleep")?;
@@ -5343,6 +5374,7 @@ fn open_ask(
     let (label, task) = (&ask.label, ask.task.unwrap_or_default());
     let refused = match withdrawn_reason.as_deref() {
         Some("dismissed") => Some(format!("ask {label} was dismissed")),
+        // Only asks withdrawn before a wait's firing kept them open have this reason.
         Some("sibling-fired") => Some(format!(
             "ask {label} was withdrawn when a wait of its run fired first"
         )),

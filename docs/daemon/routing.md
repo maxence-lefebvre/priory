@@ -510,7 +510,12 @@ ends its turn:
   is refused with `run <id> already waits on ask <n>`. The run ends its turn, and its `Stop` takes
   the ask over. With no such ask open, the call withdraws the agent waits of earlier runs.
 - If the run calls `wait`, it withdraws only the agent waits of earlier runs. It takes the open
-  asks over at once, so an answer withdraws its wait and its wait's firing withdraws them.
+  asks over at once, so an answer withdraws its wait. Its wait's firing leaves them open, and the
+  run it wakes takes them over in turn.
+
+So only a person's answer or dismiss, a later run's `ask`, `consult` or `position`, the task's end
+and a revive withdraw an open ask. A firing of any wait never does (see
+[waits.md](waits.md#an-ask-beside-a-wait)).
 
 When a firing finds the task in any other state, the inbox records it as `coalesced` and nothing is
 typed. That covers a running task, a task asleep at a human step, and a task asleep on the daemon's

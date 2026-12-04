@@ -509,7 +509,7 @@ pub(crate) fn tools() -> Value {
         },
         {
             "name": "ask",
-            "description": "Ask a person a question, then end your turn. Priory puts you to sleep; the answer arrives as your next prompt. You may also call wait in the same turn: the first answer or event wins and withdraws the other.",
+            "description": "Ask a person a question, then end your turn. Priory puts you to sleep; the answer arrives as your next prompt. You may also call wait in the same turn: an answer withdraws the wait, and an event wakes you with the ask still open.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -543,7 +543,7 @@ pub(crate) fn tools() -> Value {
         },
         {
             "name": "wait",
-            "description": "Sleep until a condition holds, then end your turn. Give one condition in on, or a list in any to wake on the first that holds. Priory stops this process and resumes the session with the event that satisfies the condition as your next prompt. A Linear state or pull request that already holds wakes you too. You may also call ask in the same turn: the first answer or event wins and withdraws the other. Waiting on a pull request makes its events yours.",
+            "description": "Sleep until a condition holds, then end your turn. Give one condition in on, or a list in any to wake on the first that holds. Priory stops this process and resumes the session with the event that satisfies the condition as your next prompt. A Linear state or pull request that already holds wakes you too. You may also call ask in the same turn: an answer withdraws the wait, and an event wakes you with the ask still open. Waiting on a pull request makes its events yours.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
