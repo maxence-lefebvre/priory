@@ -364,11 +364,17 @@ prompt, such as a `queued` one, since its first run builds the step's prompt the
 ## Pause
 
 `priory pause [REASON]` stops admissions: no `queued` task starts a run or its first code step
-until `priory unpause`. Everything else goes on. Live runs keep working, and an answer, a wait's
-event, `say`, `resume` and `revive` still wake their tasks, whose new runs start as usual. A resume
-that makes a task `queued`, because no run ever took its step's prompt, leaves it waiting too. A
-queued task at a model step waits with the reason `waits: priory is paused: <reason>`, which
-`priory tasks` shows. A lead's or an investigator's task still starts: it answers a task that
+until `priory unpause`. Live runs keep working, and an answer, a wait's event, `say` and `resume`
+still wake their tasks, whose new runs start as usual. A resume that makes a task `queued`, because
+no run ever took its step's prompt, leaves it waiting too.
+
+A pause also holds a task that a lifted hold or a revive made `ready` again, until its next run
+starts. A hold whose `--until` time passes, whose `--after` task ends, whose `--merge` pull request
+merges, or that a person releases, returns the task to its state, where it waits. A revive does the
+same, and its reply ends with `; waits: priory is paused: <reason>, until priory unpause`.
+
+A task the pause holds at a model step waits with the reason `waits: priory is paused: <reason>`,
+which `priory tasks` shows. A lead's or an investigator's task still starts: it answers a task that
 already ran (see [runs.md](runs.md#work-already-running)).
 
 The pause lives in the state file, so it survives a daemon restart, and `pause` and `unpause` work
@@ -392,7 +398,8 @@ transaction:
    after it was <state>: <reason>. The asks and waits of its earlier generation are withdrawn. Check
    the worktree, then continue.`
 
-It replies `task <id> is <state> at <step>, generation <n>`. It refuses a task in any other state, a
+It replies `task <id> is <state> at <step>, generation <n>`, and adds that the task waits while
+priory is paused (see Pause). It refuses a task in any other state, a
 step the task's workflow lacks, and a task whose key another active task holds, naming that task. A
 factory holds at most one active task per key. It also refuses a task that owns a resource, such as
 a pull request, that another active task owns too, naming that task and the resource: the revived

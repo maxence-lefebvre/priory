@@ -6115,11 +6115,18 @@ fn revive(
         );
         queue_first(tx, act.task, &text)?;
     }
+    crate::state::restart(tx, act.task)?;
     let now: String = tx.query_row("SELECT state FROM tasks WHERE id = ?1", [act.task], |row| {
         row.get(0)
     })?;
+    let paused = match crate::state::paused(tx)? {
+        Some(paused) if ["queued", "ready"].contains(&now.as_str()) => {
+            format!("; {paused}, until priory unpause")
+        }
+        _ => String::new(),
+    };
     Ok(Ok(format!(
-        "task {} is {now} at {target}, generation {generation}",
+        "task {} is {now} at {target}, generation {generation}{paused}",
         act.task
     )))
 }
