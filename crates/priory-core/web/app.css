@@ -49,7 +49,7 @@ kbd { font: 500 11.5px/1 var(--font-mono); min-width: 20px; height: 20px; paddin
 .tile .dot { animation: pulse 2s infinite; }
 @keyframes pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .tile .dot { animation: none; } }
-.t-live { color: var(--action-text); } .t-action { color: var(--action-text); } .t-warn { color: var(--warn-text); } .t-danger { color: var(--danger-text); } .t-ok { color: var(--ok-text); } .t-muted, .t-hold { color: var(--text-2); } .t-wait { color: var(--count); }
+.t-live { color: var(--action-text); } .t-action { color: var(--action-text); } .t-warn { color: var(--warn-text); } .t-danger { color: var(--danger-text); } .t-ok { color: var(--ok-text); } .t-muted, .t-hold { color: var(--text-2); } .t-wait { color: var(--count); } .t-dim { color: var(--text-3); }
 .sti { display: inline-flex; gap: 6px; align-items: center; font-weight: 500; }
 
 /* Buttons and inputs */
@@ -444,6 +444,12 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .abar[hidden] { display: none; }
 .pinned { flex: none; max-height: 50%; overflow-y: auto; overscroll-behavior: contain; border-bottom: 1px solid var(--line); }
 .drawer .pinned + .scroll .jump { border-top: 0; }
+.taskhead .ask { padding-bottom: 10px; }
+.taskhead .jump { position: static; border-bottom: 0; overflow-x: auto; scrollbar-width: none; }
+.taskhead .jump .num { opacity: 1; }
+#task-scroll .sect { scroll-margin-top: 0; }
+#task-scroll > .ask.task { padding-top: 14px; }
+@media (max-width: 599px) { .taskhead .question { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } }
 .preview .scroll { overflow: hidden; }
 .wide.no-drawer { grid-template-columns: var(--rail) minmax(0, 1fr); }
 /* A phone's frame and page draw in an element with no box: its children lay out as #app's own. */

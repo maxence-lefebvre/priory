@@ -12,7 +12,7 @@ Object.assign(globalThis, {
 });
 const { acts, draft, pressTask, disarmTask } = await import("../acts.js");
 const { client } = await import("../queries.js");
-const { TaskBody } = await import("./TaskPage.jsx");
+const { TaskBody, TaskHead, taskTabs } = await import("./TaskPage.jsx");
 
 const TASK = { id: 7, revision: 281, key: "ENG-7", state: "blocked", lane: "web", band: "now", tldr: "Fix <b>it</b>", reason: "waits on #3", repo: "acme/shop", asks: [], runs: [], inbox: [] };
 
@@ -23,10 +23,56 @@ function draw(t, task, { asks = [], tasks = [] } = {}) {
   return renderToStaticMarkup(<QueryClientProvider client={cache}><TaskBody task={{ ...TASK, ...task }} asks={asks} tasks={tasks} /></QueryClientProvider>);
 }
 
-test("a task's head, reason and actions", (t) => {
+function head(t, task, { open = 0, wide = true, lit = null } = {}) {
+  const cache = client({ api: async () => ({}) });
+  cache.setQueryData(["links"], [{ pattern: "#(\\d+)", url: "https://github.com/{repo}/issues/$1" }]);
+  t.after(() => cache.clear());
+  const full = { ...TASK, ...task };
+  return renderToStaticMarkup(<QueryClientProvider client={cache}><TaskHead task={full} tabs={taskTabs(full, [], open, wide)} lit={lit} /></QueryClientProvider>);
+}
+
+const tabsOf = (html) => [...html.matchAll(/<a href="#(\w+)"[^>]*>(\w+)(?:<span class="num ([\w-]+)">([^<]+)<\/span>)?<\/a>/g)].map(([, key, label, tone, count]) => [key, label, count ?? null, tone ?? null]);
+
+test("the pinned head holds the state, key and title, then a Task tab lit by default", (t) => {
+  const html = head(t, {});
+  assert.match(html, /^<div class="pinned taskhead"><div class="ask task"><p class="ctx"><span class="tile warn sm" role="img" aria-label="blocked">.*<span class="mono">ENG-7<\/span>/);
+  assert.match(html, /<h1 class="question">Fix &lt;b&gt;it&lt;\/b&gt;<\/h1><\/div><nav class="jump" aria-label="Task sections"><a href="#task" aria-current="true">Task<\/a><\/nav>/);
+});
+
+test("a tab shows for each part the task holds, with its count", (t) => {
+  const checks = [{ name: "test", conclusion: "success" }, { name: "lint", conclusion: "success" }, { name: "docs", conclusion: "skipped" }];
+  const task = {
+    asks: [{ id: 2, task: 7, state: "answered", title: "Go?", answer: "go", answerer: "person", at: "2026-11-25T10:00:00Z" }],
+    pull_request: { number: 9, title: "Fix", branch: "b", base: "main", head_sha: "abc1234", state: "open", checks },
+    inbox: [{ id: 1, type: "github.pr", subject: "opened", time: "2026-11-25T10:00:00Z" }, { id: 2, type: "github.pr", subject: "synced", time: "2026-11-25T11:00:00Z" }],
+    runs: [{ id: 3, step: "plan", started: "2026-11-25T10:00:00Z" }],
+  };
+  const html = head(t, task, { open: 1, lit: "pr" });
+  assert.deepEqual(tabsOf(html), [["task", "Task", null, null], ["asks", "Asks", "1", "t-wait"], ["pr", "PR", "2/2", "t-ok"], ["inbox", "Activity", "2", "t-dim"], ["trace", "Runs", "1", "t-dim"], ["terminal", "Terminal", null, null]]);
+  assert.match(html, /<a href="#pr" aria-label="PR, 2 of 2 checks passed" aria-current="true">/);
+  assert.match(html, /<a href="#task" aria-current="false">/);
+  const failing = head(t, { ...task, pull_request: { ...task.pull_request, checks: [...checks, { name: "e2e", conclusion: "failure" }] } }, { open: 0 });
+  assert.deepEqual(tabsOf(failing).slice(1, 3), [["asks", "Asks", null, null], ["pr", "PR", "2/3", "t-danger"]], "answered asks keep the tab with no count");
+  assert.deepEqual(tabsOf(head(t, task, { wide: false })).map(([key]) => key), ["task", "asks", "pr", "inbox", "trace"], "a phone has no Terminal tab");
+});
+
+test("a bare task has the Task tab only, and every tab lands on a part the page draws", (t) => {
+  assert.deepEqual(tabsOf(head(t, {}, { wide: false })).map(([key]) => key), ["task"]);
+  const task = {
+    pull_request: { number: 9, title: "Fix", branch: "b", base: "main", head_sha: "abc1234", state: "open", checks: [] },
+    inbox: [{ id: 1, type: "github.pr", subject: "opened", time: "2026-11-25T10:00:00Z" }],
+    runs: [{ id: 3, step: "plan", started: "2026-11-25T10:00:00Z", ended: "2026-11-25T10:05:00Z", end: "moved" }],
+  };
+  const asks = [{ id: 4, task: 7, state: "open", title: "Merge?", since: "2026-11-25T10:00:00Z" }];
+  const tabs = tabsOf(head(t, task, { open: 1, wide: false }));
+  assert.deepEqual(tabs.map(([key, , count]) => [key, count]), [["task", null], ["asks", "1"], ["pr", null], ["inbox", "1"], ["trace", "1"]], "a PR with no check has no count");
+  const body = draw(t, task, { asks });
+  for (const [key] of tabs) assert.match(body, new RegExp(`id="${key}"`));
+});
+
+test("a task's reason and actions", (t) => {
   const html = draw(t, {});
-  assert.match(html, /<p class="ctx"><span class="tile warn sm" role="img" aria-label="blocked">/);
-  assert.match(html, /<h1 class="question">Fix &lt;b&gt;it&lt;\/b&gt;<\/h1><p class="text t-warn">waits on <a class="autolink" href="https:\/\/github.com\/acme\/shop\/issues\/3"/);
+  assert.match(html, /^<div class="ask task" id="task"><p class="text t-warn">waits on <a class="autolink" href="https:\/\/github.com\/acme\/shop\/issues\/3"/);
   assert.deepEqual([...html.matchAll(/id="act-7-(\w+)"/g)].map(([, act]) => act), ["resume", "cancel"]);
 });
 

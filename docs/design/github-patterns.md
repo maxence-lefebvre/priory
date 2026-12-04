@@ -102,8 +102,8 @@ screenshots are in `~/shared/priory-gh-patterns/` on the author's machine: `gith
 Each slice is one pull request that changes `DESIGN.md` and the code together, after the lead
 reviews the boards.
 
-1. Task page, change 1: the pinned header and the section tabs, with no counters.
-2. Task page, change 1: the counters on the tabs, the PR one from slice 4's sum.
+1. Task page, change 1: the pinned header and the section tabs, with no counters. Built.
+2. Task page, change 1: the counters on the tabs, the PR one from slice 5's sum. Built.
 3. Rows, change 2: the daemon tells the tasks and asks listings which tasks changed since the
    person's visit.
 4. Rows, change 2: the dot, the semibold title and the Changed view on Tasks.
