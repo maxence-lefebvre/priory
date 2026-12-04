@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 156;
+pub(crate) const VERSION: i64 = 157;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2800,13 +2800,22 @@ const SCHEMA_155: &str = "CREATE TABLE IF NOT EXISTS pool_reads (
 PRAGMA user_version = 155;
 ";
 
+// The `result` tool looks up the pull request whose head an inbox event carried a commit as. Without
+// this it scans every entry inside the write transaction. `tools::other_pull_request_of_head` repeats
+// the expression.
+const SCHEMA_156: &str = "
+CREATE INDEX IF NOT EXISTS inbox_by_head ON inbox (json_extract(data, '$.head_sha'))
+  WHERE json_extract(data, '$.head_sha') IS NOT NULL;
+PRAGMA user_version = 156;
+";
+
 // Keep busy: the zone each picked item had, so a drop holds only until its zone changes. A table of
 // its own for the same reason as `cloud_heads`.
-const SCHEMA_156: &str = "CREATE TABLE IF NOT EXISTS pool_pick_zones (
+const SCHEMA_157: &str = "CREATE TABLE IF NOT EXISTS pool_pick_zones (
   pick TEXT PRIMARY KEY,
   zone TEXT NOT NULL
 );
-PRAGMA user_version = 156;
+PRAGMA user_version = 157;
 ";
 
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
@@ -2830,7 +2839,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
-    SCHEMA_154, SCHEMA_155, SCHEMA_156,
+    SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157,
 ];
 
 /// What a migration does to the releases before it.
@@ -2903,7 +2912,9 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 155 only adds `pool_reads`, which no release before it reads.
     Kind::Additive,
-    // 156 only adds `pool_pick_zones`, which no release before it reads.
+    // 156 only adds an inbox index.
+    Kind::Additive,
+    // 157 only adds `pool_pick_zones`, which no release before it reads.
     Kind::Additive,
 ];
 
@@ -6719,6 +6730,24 @@ mod inbox_lookups {
 
         assert!(ignored.contains("INDEX inbox_by_day "), "{ignored}");
         assert!(of_task.contains("INDEX inbox_by_task "), "{of_task}");
+    }
+
+    #[test]
+    fn a_result_looks_up_the_pull_request_a_commit_headed_by_head() {
+        let db = memory();
+        let plan: String = db
+            .prepare(&format!(
+                "EXPLAIN QUERY PLAN {}",
+                crate::tools::other_pull_request_of_head()
+            ))
+            .unwrap()
+            .raw_query()
+            .mapped(|row| row.get::<_, String>(3))
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+            .join("; ");
+
+        assert!(plan.contains("INDEX inbox_by_head "), "{plan}");
     }
 
     #[test]
