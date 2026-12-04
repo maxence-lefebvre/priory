@@ -184,10 +184,10 @@ fn a_say_that_another_runner_refuses_comes_back_with_its_reason_on_the_still_lis
         "look at the tests",
     ]);
 
-    assert!(
-        sent.status.success(),
-        "{}",
-        String::from_utf8_lossy(&sent.stderr)
+    assert!(!sent.status.success(), "{sent:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&sent.stderr),
+        "priory say: runner a refused it: task 1 has no run yet: say it once its agent started\n"
     );
     let refused = until_task(&address, ASKED_KEY, "a", |task| {
         task.is_some_and(|task| task["submissions"][0]["outcome"] == "refused")
@@ -582,5 +582,130 @@ fn view_only_refuses_a_machine_with_a_runner_file_and_a_factory_of_one_runner() 
         String::from_utf8_lossy(&on_one.stderr),
         "priory daemon: --view-only needs a factory of several runners: with one, its daemon \
          serves every task and posts no ask\n"
+    );
+}
+
+/// Runner `a` running task 1 of `ASKED_KEY` through `calls` until `ready` returns, and runner `b`
+/// on the same log once its copy of the claims holds the task's generation and whether it ended.
+fn ran_on_a(test: &str, calls: &[serde_json::Value], ready: impl FnOnce(&Setup)) -> (Setup, Setup) {
+    let mut a = runner(test, "a", None);
+    let mut b = runner(test, "b", Some(&a));
+    a.calls(calls);
+    a.publish(&requested(1));
+    let exe = Path::new(env!("CARGO_BIN_EXE_priory"));
+    a.start_with(exe, &[("PRIORY_NOW", T0)]);
+    // `a` claims the key first, so `b` never runs it.
+    a.until("tasks", |rows| rows.len() == 1);
+    b.start_with(exe, &[("PRIORY_NOW", T0)]);
+    ready(&a);
+    let ended = a.rows("tasks")[0][4] == "done";
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let claim = rusqlite::Connection::open(b.dir.join("priory.db")).and_then(|db| {
+            db.query_row(
+                "SELECT hold, generation FROM claims WHERE key = ?1 AND runner = 'a'",
+                [ASKED_KEY],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<i64>>(1)?)),
+            )
+        });
+        if let Ok((hold, Some(_))) = &claim
+            && (hold == "ended") == ended
+        {
+            return (a, b);
+        }
+        assert!(
+            Instant::now() < deadline,
+            "b's claim of {ASKED_KEY}: {claim:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// `priory say` from `b`'s command line, naming the task by `named` alone.
+fn say_from(b: &Setup, named: &str, text: &str) -> Exit {
+    let factory = b.dir.join("factory");
+    b.priory(&["say", factory.to_str().unwrap(), named, text])
+}
+
+#[test]
+fn a_say_by_key_reaches_another_runners_sleeping_task_and_wakes_it() {
+    let (a, b) = ran_on_a("say-key-asleep", &[wait(on_pull_7("review"))], |a| {
+        a.until("runs", |rows| {
+            rows.first().is_some_and(|run| run[7] == "asleep")
+        });
+    });
+
+    let said = say_from(&b, ASKED_KEY, "look at the tests");
+
+    assert!(said.status.success(), "{said:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&said.stdout),
+        format!("say of task a:{ASKED_KEY} applied by a\n")
+    );
+    a.until("runs", |rows| rows.len() == 2);
+}
+
+#[test]
+fn a_say_by_key_reopens_another_runners_done_task_whose_pull_request_is_open() {
+    let (a, b) = ran_on_a(
+        "say-key-reopen",
+        &[
+            wait(on_pull_7("review")),
+            passed_at("abc0000000000000000000000000000000000000"),
+        ],
+        |a| {
+            a.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+            a.publish(&reviewed());
+            a.until("runs", |rows| rows.len() == 2 && rows[1][7] != "-");
+            a.gone("priory-1");
+            a.publish(&check(1, 0));
+            a.until("tasks", |rows| rows[0][4] == "done");
+        },
+    );
+    std::thread::sleep(Duration::from_millis(1100));
+
+    let said = say_from(&b, ASKED_KEY, "fix the empty case");
+
+    assert!(said.status.success(), "{said:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&said.stdout),
+        format!("say of task a:{ASKED_KEY} applied by a\n")
+    );
+    a.until("runs", |rows| rows.len() == 3);
+    assert_ne!(a.rows("tasks")[0][4], "done");
+}
+
+#[test]
+fn a_say_by_key_to_another_runners_done_task_without_a_pull_request_fails_with_its_reason() {
+    let (a, b) = ran_on_a("say-key-done", &[result("passed")], |a| {
+        a.until("tasks", |rows| {
+            rows.first().is_some_and(|task| task[4] == "done")
+        });
+    });
+
+    let said = say_from(&b, ASKED_KEY, "one more thing");
+
+    assert!(!said.status.success(), "{said:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&said.stderr),
+        "priory say: runner a refused it: task 1 is done and owns no pull request\n"
+    );
+    assert_eq!(a.rows("runs").len(), 1);
+}
+
+#[test]
+fn a_say_by_key_that_no_runner_holds_names_the_key() {
+    let mut b = runner("say-key-unknown", "b", None);
+    b.start_with(
+        Path::new(env!("CARGO_BIN_EXE_priory")),
+        &[("PRIORY_NOW", T0)],
+    );
+
+    let said = say_from(&b, "github:owner/repo#9", "hello");
+
+    assert!(!said.status.success(), "{said:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&said.stderr),
+        "priory say: no task has key github:owner/repo#9 on any runner, and no runner is named github\n"
     );
 }

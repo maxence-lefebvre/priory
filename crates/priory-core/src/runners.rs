@@ -1831,6 +1831,48 @@ fn last_seen(db: &Connection, runner: &str) -> rusqlite::Result<Option<String>> 
         .map(|at| at.to_string()))
 }
 
+/// When runner `runner` was last seen, if its lease is over now: a write sent to it waits until it
+/// reads the log again.
+pub fn away(db: &Connection, runner: &str) -> Result<Option<String>, String> {
+    let alive = db
+        .query_row(
+            "SELECT alive FROM leases WHERE runner = ?1",
+            [runner],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()
+        .map_err(|error| error.to_string())?
+        .and_then(|second| Timestamp::from_second(second).ok());
+    let diocese = diocese(db).map_err(|error| error.to_string())?;
+    if !lapsed(alive, diocese, intake::now()?) {
+        return Ok(None);
+    }
+    Ok(Some(
+        alive.map_or_else(|| "never".to_owned(), |at| at.to_string()),
+    ))
+}
+
+/// What runner `runner` made of the action sent as `submission`, once this machine read it:
+/// `Ok(())` when it applied it, else its reason.
+pub fn act_outcome(
+    db: &Connection,
+    runner: &str,
+    submission: &str,
+) -> rusqlite::Result<Option<Result<(), String>>> {
+    Ok(db
+        .query_row(
+            "SELECT outcome, why FROM remote_task_submissions
+             WHERE submission = ?1 AND runner = ?2 AND outcome IS NOT NULL",
+            params![submission, runner],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+        )
+        .optional()?
+        .map(|(outcome, why)| match outcome.as_str() {
+            "applied" => Ok(()),
+            _ => Err(why.unwrap_or(outcome)),
+        }))
+}
+
 /// The title of the task request in the inbox row `request`, as a local task's: its TL;DR, else
 /// its source event's title, else that event's first line of text, cut to 120 characters, else null.
 fn request_title(request: &str) -> String {

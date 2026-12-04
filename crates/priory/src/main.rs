@@ -2,7 +2,7 @@ use priory_core::memory::{GAVE_UP, Gate};
 use priory_core::{
     autopilot, daemon, deliver, diocese, embed, evidence, grades, label, listing, post, progress,
     proof, relate, reload, report, risk, runners, search, sections, serve, snooze, state,
-    subscribe, todo, tools,
+    subscribe, targets, todo, tools,
 };
 use priory_factory::{explain, factory, plural, readiness, rules};
 use priory_intake::{intake, request};
@@ -302,7 +302,7 @@ fn main() -> ExitCode {
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: priory --version\n       priory check [DIR] [--explain [--json]]\n       priory check [DIR] --repo PATH [--json]\n       priory draw [DIR] WORKFLOW\n       priory intake [DIR] [--once]\n       priory intake pre [DIR] TRIGGER < EVENT.json    runs the trigger's pre script on one event, publishes nothing\n       priory daemon [DIR] [--once]    --once routes pending events, starts no task and exits\n       priory daemon --view-only [--diocese] [DIR]    mirrors every runner's asks and tasks and serves them, runs nothing; --diocese also publishes the heartbeat\n       priory batch add [DIR] ISSUE... [--repo <owner/name>] [--entries <workflow>] [--band <band>] [--lane <lane>]\n       priory batch show [BATCH] [--json]\n       priory batch edit BATCH --expected REVISION (--drop ENTRY [--with-successors] | --move ENTRY (--top | --before OTHER | --after OTHER) | --moment ENTRY OTHER MOMENT)\n       priory add [DIR] [--workflow <name>] [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... <text>\n       priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--hold <reason> [CONDITION]...] <text>\n       priory adopt [DIR] TRIGGER [PR...]\n       priory trigger try [DIR] NAME    polls the trigger once and requests one staged task\n       priory serve [DIR] [--listen ADDR]\n       priory inbox [--unrouted] [--since SEQ] [--json]\n       priory inbox read SEQ\n       priory post SOURCE LINE\n       priory tasks [--all] [--lane <lane>] [--grade red|yellow|green] [--json]\n       priory tasks --graph [TASK] [--mermaid]\n       priory queue [DIR] [--json]\n       priory schedules [DIR] [--json]\n       priory links [DIR] [--json]\n       priory flows [DIR] --json\n       priory views [DIR] --json\n       priory runs [--json]\n       priory outbox\n       priory asks [--all] [--band <band>[,<band>...]]... [--risk <risk>[,<risk>...]]... [--json]\n       priory waits\n       priory actions\n       priory attach (TASK | --run RUN) [--read-only] [--print]\n       priory screen [DIR] (TASK | --run RUN) [--history N] [--json]\n       priory desk [--all] [--json] [--person NAME]\n       priory seen [--person NAME] [--at TIME] [--task ID]\n       priory wait --since REV [--timeout D]\n       priory snooze (ask | blocked | failed | prompt) ID (--for DURATION | --until TIME | --clear)\n       priory todo add TEXT [--band B] [--due TIME]\n       priory todo done ID\n       priory todo list [--json]\n       priory trace\n       priory recap [--since <instant-or-duration>] [--max-bytes N]\n       priory report put TASK FILE|-\n       priory report show [TASK] [--json]\n       priory report list [--json]\n       priory report pick PICK OPTION --expected REVISION\n       priory report comment ROW --expected REVISION TEXT\n       priory report (reply COMMENT TEXT | resolve COMMENT | reopen COMMENT)\n       priory report [DIR] --workflow <name> [--since <instant-or-duration>] [--cost] [--by lane]\n       priory report risk [DIR] [--workflow <name>] [--since <instant-or-duration>] [--by lane] [--json]\n       priory report attention [--since <instant-or-duration>] [--by workflow|lane|kind] [--json]\n       priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane] [--json]\n       priory grades [--since <instant-or-duration>] [--by lane] [--json]\n       priory score [DIR] TASK [--scorer NAME] [--budget USD] [--json]\n       priory score [DIR] --calibrate SCORER --budget USD [--json]\n       priory calibrate triage [DIR] [--json]\n       priory bench capture [DIR] TASK --into FOLDER\n       priory bench replay [DIR] CASE --budget USD [--turn-timeout DURATION]\n       priory bench FILE --base REF --head REF --budget USD [--runs N] [--case NAME] [--turn-timeout DURATION] [--post OWNER/NAME#N]\n       priory move TASK [--band <band>] [--top | --before TASK | --after TASK] [--expected REVISION]\n       priory resume TASK\n       priory say TASK TEXT\n       priory pause [REASON]\n       priory unpause\n       priory autopilot on [DIR] [--until TIME | --for DURATION] [--level high|medium] [--lane LANE]...\n       priory autopilot off [DIR]\n       priory autopilot [status [--json]]\n       priory autopilot report [WINDOW] [--json]\n       priory cancel TASK [--expected REVISION]\n       priory revive TASK [--step STEP]\n       priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--now] [--expected REVISION]\n       priory release TASK [--expected REVISION]\n       priory (resume | cancel | release | revive [--step STEP]) [--generation N] [DIR] RUNNER:KEY\n       priory cancel [DIR] KEY\n       priory say [--generation N] [DIR] RUNNER:KEY TEXT\n       priory task TASK [--json]\n       priory label [DIR] TASK wrong (--evidence URL [--happened DATE] | --clear)\n       priory patterns [--all] [--json]\n       priory patterns find [DIR] [--since <instant-or-duration>]\n       priory patterns show ID [--json]\n       priory patterns (close | dismiss) [DIR] ID\n       priory patterns capture [DIR] ID --into FOLDER\n       priory relate TASK builds-on|fixes|takes-up|relates OTHER [--remove]\n       priory subscribe TASK RESOURCE [--expected REVISION]\n       priory unsubscribe TASK RESOURCE\n       priory tldr TASK TEXT\n       priory progress TASK JSON\n       priory search QUERY [--state STATE[,STATE...]] [--limit N]\n       priory gate\n       priory evidence add FILE --caption TEXT\n       priory evidence TASK [--json]\n       priory memory [(acquire | lease) [--gb N] [--timeout D] -- COMMAND...]\n       priory cloud setup-script [DIR] [--agent NAME]\n       priory log intake-role ROLE\n       priory log gateway-role ROLE\n       priory log copy [DIR] --from herdr-bus PATH [--dry-run]\n       priory log compact-role ROLE\n       priory log compact [DIR] [--dry-run]\n       priory gateway [DIR] [--listen ADDR]\n       priory gateway grant [DIR] --for DURATION\n       priory gateway revoke [DIR] GRANT\n       priory journal append --kind KIND [--trigger NAME] [BODY]\n       priory journal read [--last N] [--since TIME] [--kind KIND] [--json] [--trigger NAME | --from NAME]\n       priory journal put NAME [--trigger NAME] < BODY\n       priory journal get [NAME] [--json] [--trigger NAME | --from NAME]\n       priory journal prune [DIR] --trigger NAME\n       priory journal import [DIR] TRIGGER [--entries FILE [--kind KIND] [--skip N]] [--document NAME FILE]... [--again]\n       priory journal export TRIGGER --into FOLDER\n       priory memories [DIR] [--all] [--json]\n       priory memories (accept | drop) [DIR] CANDIDATE\n       priory answer [--revision N | --expected N] [--run] [--] [DIR] [RUNNER:]ASK OPTION-OR-TEXT\n       priory overturn ASK TEXT\n       priory give [DIR] KEY RUNNER [--force]\n       priory ask ID JSON\n       priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION\n       priory dismiss [--revision N | --expected N] [DIR] [RUNNER:]ASK\n       priory deliver ASK (--retry | --clear)\n       priory mcp --session ID [--debate] [--gives-up] [--consult | --investigator]\n       priory mcp --outside\n       priory mcp --eval LOG [--describe TOOL TEXT]\n       priory eval FILE --budget USD [--case NAME] [--runs N] [--model MODEL]\n       priory upgrade retry VERSION\n       priory upgrade resume\n       priory upgrade probe DIR\n       priory upgrade startable DIR [ADDR]\n       priory hook EVENT\n       priory hook PreToolUse --outside"
+        "usage: priory --version\n       priory check [DIR] [--explain [--json]]\n       priory check [DIR] --repo PATH [--json]\n       priory draw [DIR] WORKFLOW\n       priory intake [DIR] [--once]\n       priory intake pre [DIR] TRIGGER < EVENT.json    runs the trigger's pre script on one event, publishes nothing\n       priory daemon [DIR] [--once]    --once routes pending events, starts no task and exits\n       priory daemon --view-only [--diocese] [DIR]    mirrors every runner's asks and tasks and serves them, runs nothing; --diocese also publishes the heartbeat\n       priory batch add [DIR] ISSUE... [--repo <owner/name>] [--entries <workflow>] [--band <band>] [--lane <lane>]\n       priory batch show [BATCH] [--json]\n       priory batch edit BATCH --expected REVISION (--drop ENTRY [--with-successors] | --move ENTRY (--top | --before OTHER | --after OTHER) | --moment ENTRY OTHER MOMENT)\n       priory add [DIR] [--workflow <name>] [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... <text>\n       priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--hold <reason> [CONDITION]...] <text>\n       priory adopt [DIR] TRIGGER [PR...]\n       priory trigger try [DIR] NAME    polls the trigger once and requests one staged task\n       priory serve [DIR] [--listen ADDR]\n       priory inbox [--unrouted] [--since SEQ] [--json]\n       priory inbox read SEQ\n       priory post SOURCE LINE\n       priory tasks [--all] [--lane <lane>] [--grade red|yellow|green] [--json]\n       priory tasks --graph [TASK] [--mermaid]\n       priory queue [DIR] [--json]\n       priory schedules [DIR] [--json]\n       priory links [DIR] [--json]\n       priory flows [DIR] --json\n       priory views [DIR] --json\n       priory runs [--json]\n       priory outbox\n       priory asks [--all] [--band <band>[,<band>...]]... [--risk <risk>[,<risk>...]]... [--json]\n       priory waits\n       priory actions\n       priory attach (TASK | --run RUN) [--read-only] [--print]\n       priory screen [DIR] (TASK | --run RUN) [--history N] [--json]\n       priory desk [--all] [--json] [--person NAME]\n       priory seen [--person NAME] [--at TIME] [--task ID]\n       priory wait --since REV [--timeout D]\n       priory snooze (ask | blocked | failed | prompt) ID (--for DURATION | --until TIME | --clear)\n       priory todo add TEXT [--band B] [--due TIME]\n       priory todo done ID\n       priory todo list [--json]\n       priory trace\n       priory recap [--since <instant-or-duration>] [--max-bytes N]\n       priory report put TASK FILE|-\n       priory report show [TASK] [--json]\n       priory report list [--json]\n       priory report pick PICK OPTION --expected REVISION\n       priory report comment ROW --expected REVISION TEXT\n       priory report (reply COMMENT TEXT | resolve COMMENT | reopen COMMENT)\n       priory report [DIR] --workflow <name> [--since <instant-or-duration>] [--cost] [--by lane]\n       priory report risk [DIR] [--workflow <name>] [--since <instant-or-duration>] [--by lane] [--json]\n       priory report attention [--since <instant-or-duration>] [--by workflow|lane|kind] [--json]\n       priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane] [--json]\n       priory grades [--since <instant-or-duration>] [--by lane] [--json]\n       priory score [DIR] TASK [--scorer NAME] [--budget USD] [--json]\n       priory score [DIR] --calibrate SCORER --budget USD [--json]\n       priory calibrate triage [DIR] [--json]\n       priory bench capture [DIR] TASK --into FOLDER\n       priory bench replay [DIR] CASE --budget USD [--turn-timeout DURATION]\n       priory bench FILE --base REF --head REF --budget USD [--runs N] [--case NAME] [--turn-timeout DURATION] [--post OWNER/NAME#N]\n       priory move TASK [--band <band>] [--top | --before TASK | --after TASK] [--expected REVISION]\n       priory resume TASK\n       priory say TASK TEXT\n       priory pause [REASON]\n       priory unpause\n       priory autopilot on [DIR] [--until TIME | --for DURATION] [--level high|medium] [--lane LANE]...\n       priory autopilot off [DIR]\n       priory autopilot [status [--json]]\n       priory autopilot report [WINDOW] [--json]\n       priory cancel TASK [--expected REVISION]\n       priory revive TASK [--step STEP]\n       priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--now] [--expected REVISION]\n       priory release TASK [--expected REVISION]\n       priory (resume | cancel | release | revive [--step STEP]) [--generation N] [DIR] RUNNER:KEY\n       priory cancel [DIR] KEY\n       priory say [--generation N] [DIR] (KEY | RUNNER:KEY) TEXT\n       priory task TASK [--json]\n       priory label [DIR] TASK wrong (--evidence URL [--happened DATE] | --clear)\n       priory patterns [--all] [--json]\n       priory patterns find [DIR] [--since <instant-or-duration>]\n       priory patterns show ID [--json]\n       priory patterns (close | dismiss) [DIR] ID\n       priory patterns capture [DIR] ID --into FOLDER\n       priory relate TASK builds-on|fixes|takes-up|relates OTHER [--remove]\n       priory subscribe TASK RESOURCE [--expected REVISION]\n       priory unsubscribe TASK RESOURCE\n       priory tldr TASK TEXT\n       priory progress TASK JSON\n       priory search QUERY [--state STATE[,STATE...]] [--limit N]\n       priory gate\n       priory evidence add FILE --caption TEXT\n       priory evidence TASK [--json]\n       priory memory [(acquire | lease) [--gb N] [--timeout D] -- COMMAND...]\n       priory cloud setup-script [DIR] [--agent NAME]\n       priory log intake-role ROLE\n       priory log gateway-role ROLE\n       priory log copy [DIR] --from herdr-bus PATH [--dry-run]\n       priory log compact-role ROLE\n       priory log compact [DIR] [--dry-run]\n       priory gateway [DIR] [--listen ADDR]\n       priory gateway grant [DIR] --for DURATION\n       priory gateway revoke [DIR] GRANT\n       priory journal append --kind KIND [--trigger NAME] [BODY]\n       priory journal read [--last N] [--since TIME] [--kind KIND] [--json] [--trigger NAME | --from NAME]\n       priory journal put NAME [--trigger NAME] < BODY\n       priory journal get [NAME] [--json] [--trigger NAME | --from NAME]\n       priory journal prune [DIR] --trigger NAME\n       priory journal import [DIR] TRIGGER [--entries FILE [--kind KIND] [--skip N]] [--document NAME FILE]... [--again]\n       priory journal export TRIGGER --into FOLDER\n       priory memories [DIR] [--all] [--json]\n       priory memories (accept | drop) [DIR] CANDIDATE\n       priory answer [--revision N | --expected N] [--run] [--] [DIR] [RUNNER:]ASK OPTION-OR-TEXT\n       priory overturn ASK TEXT\n       priory give [DIR] KEY RUNNER [--force]\n       priory ask ID JSON\n       priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION\n       priory dismiss [--revision N | --expected N] [DIR] [RUNNER:]ASK\n       priory deliver ASK (--retry | --clear)\n       priory mcp --session ID [--debate] [--gives-up] [--consult | --investigator]\n       priory mcp --outside\n       priory mcp --eval LOG [--describe TOOL TEXT]\n       priory eval FILE --budget USD [--case NAME] [--runs N] [--model MODEL]\n       priory upgrade retry VERSION\n       priory upgrade resume\n       priory upgrade probe DIR\n       priory upgrade startable DIR [ADDR]\n       priory hook EVENT\n       priory hook PreToolUse --outside"
     );
     ExitCode::from(2)
 }
@@ -4957,6 +4957,32 @@ fn act(act: &str, mut args: Vec<String>, hold: Option<factory::Hold>, now: bool)
         _ => None,
     };
     if let Some((dir, task)) = remote.filter(|_| hold.is_none()) {
+        if act == "say" {
+            let Some(factory) = load(&factory::folder(dir)) else {
+                return ExitCode::FAILURE;
+            };
+            return match say_target(&factory, task) {
+                Ok(targets::Target::Local(_)) if generation.is_some() => usage(),
+                Ok(targets::Target::Local(task)) => {
+                    let line = serde_json::to_string(&tools::Act {
+                        act: act.to_owned(),
+                        task,
+                        step: None,
+                        hold: None,
+                        text,
+                        pull_request: None,
+                        expected: None,
+                        now,
+                    })
+                    .expect("an action serializes");
+                    send(act, &line)
+                }
+                Ok(targets::Target::Remote { runner, key }) => {
+                    say_remote(&factory, &runner, &key, generation, text.as_deref())
+                }
+                Err(error) => exit(act, Err(error)),
+            };
+        }
         let Some((runner, key)) = task.split_once(':') else {
             return usage();
         };
@@ -5024,6 +5050,83 @@ fn act(act: &str, mut args: Vec<String>, hold: Option<factory::Hold>, now: bool)
     })
     .expect("an action serializes");
     send(act, &line)
+}
+
+/// The task `priory say` names: a task key on any runner, else `RUNNER:KEY`. A machine whose state
+/// file does not open reads it as `RUNNER:KEY`.
+fn say_target(factory: &factory::Factory, task: &str) -> Result<targets::Target, String> {
+    let Some(db) = state::current() else {
+        let Some((runner, key)) = task.split_once(':') else {
+            return Err(format!("no task has key {task} on this machine"));
+        };
+        runners::known(factory, runner)?;
+        return Ok(targets::Target::Remote {
+            runner: runner.to_owned(),
+            key: key.to_owned(),
+        });
+    };
+    targets::resolve(&db, |runner| factory.runners.contains_key(runner), task)
+        .map_err(|error| error.to_string())?
+}
+
+/// How long `priory say` waits for another runner to apply or refuse what it sent.
+const SAY_WAIT: Duration = Duration::from_secs(15);
+
+/// Publishes a say for runner `runner`'s task of `key`, then waits a while for that runner's outcome,
+/// which this machine's daemon reads from the log. A refusal fails with the owner's reason.
+fn say_remote(
+    factory: &factory::Factory,
+    runner: &str,
+    key: &str,
+    generation: Option<i64>,
+    text: Option<&str>,
+) -> ExitCode {
+    let sent = remote_generation(runner, key, generation).and_then(|generation| {
+        let sent = runners::TaskAct {
+            act: "say",
+            runner,
+            key,
+            generation,
+            text,
+            step: None,
+            by: "cli",
+        };
+        runners::act(factory.log(), &sent).map_err(|why| why.said("task"))
+    });
+    let submission = match sent {
+        Ok(submission) => submission,
+        Err(error) => return exit("say", Err(error)),
+    };
+    let deadline = Instant::now() + SAY_WAIT;
+    while Instant::now() < deadline {
+        let outcome = state::current().and_then(|db| {
+            runners::act_outcome(&db, runner, &submission)
+                .ok()
+                .flatten()
+        });
+        match outcome {
+            Some(Ok(())) => {
+                return reply(
+                    "say",
+                    Ok(format!("say of task {runner}:{key} applied by {runner}")),
+                );
+            }
+            Some(Err(why)) => {
+                return exit("say", Err(format!("runner {runner} refused it: {why}")));
+            }
+            None => std::thread::sleep(Duration::from_millis(200)),
+        }
+    }
+    let away = state::current()
+        .and_then(|db| runners::away(&db, runner).ok().flatten())
+        .map(|seen| format!(", and runner {runner} is not alive: last seen {seen}"))
+        .unwrap_or_default();
+    reply(
+        "say",
+        Ok(format!(
+            "say of task {runner}:{key} sent to {runner} as submission {submission}: it applies when {runner} reads the log{away}"
+        )),
+    )
 }
 
 /// Drops the request of `key` that no runner claimed.

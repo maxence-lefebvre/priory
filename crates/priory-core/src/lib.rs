@@ -86,6 +86,7 @@ mod summary;
 pub mod swap;
 pub mod sweep;
 mod talk;
+pub mod targets;
 pub mod todo;
 pub mod tools;
 pub mod trace;

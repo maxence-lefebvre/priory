@@ -249,6 +249,10 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   reopens a done task whose pull request is open, and refuses any other ended task. A TEXT it
   accepts reaches the current run, or the first prompt of the task's next generation. See
   [desk.md](../daemon/desk.md#say).
+- `priory say [--generation N] [DIR] KEY TEXT`: says to the task of `KEY` on whichever runner holds
+  it. A key wins over `RUNNER:KEY`. For another runner's task, it waits up to 15 seconds for that
+  runner's outcome, and fails with its reason when it refuses. See
+  [runners.md](../daemon/runners.md#saying-to-a-task-by-its-key).
 - `priory cancel TASK [--expected REVISION]`: drops an active task and ends its run.
 - `priory revive TASK [--step STEP]`: restarts a failed or dropped task as a new generation. While
   priory is paused, the task waits for `priory unpause`. See [desk.md](../daemon/desk.md#revive).

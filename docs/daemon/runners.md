@@ -503,6 +503,31 @@ An ended task leaves the list, so a revive names its key from the person's notes
 `priory tasks` on its runner. This runner still holds the key's claim and generation, so the command
 needs no `--generation`.
 
+### Saying to a task by its key
+
+```sh
+priory say [--generation N] [DIR] <key> <text>
+```
+
+sends a say to the task of `<key>` on whichever runner holds it, done tasks included. The command
+looks the key up in this machine's copy of the claims, then in its own tasks. A key wins over the
+`<runner>:<key>` form, since a key's source, such as `cli`, can be a runner's name too. A task this
+runner holds gets a local say. Another runner's task gets the action above.
+
+For another runner's task, the command waits up to 15 seconds for that runner's outcome, which this
+machine's daemon reads from the log:
+
+- Applied: it prints `say of task a:<key> applied by a`. A say reopens a done task whose pull
+  request is open, as a local say does.
+- Refused: it fails with the runner's reason, such as
+  `runner a refused it: task 1 is done and owns no pull request`.
+- No outcome yet: it prints the submission line above. When the owner's lease is over, the line
+  ends with `and runner a is not alive: last seen <time>`. The say still applies when that runner
+  starts again.
+
+A key that no runner holds fails with
+`no task has key <key> on any runner, and no runner is named <source>`.
+
 ## Giving a task to another runner
 
 ```sh
