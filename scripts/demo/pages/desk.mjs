@@ -25,11 +25,11 @@ export async function check({ hooked, evaluate, until, sleep, change, screen }) 
     await sleep(1500);
     await evaluate('hook.fails = ["/api/desk", "/api/asks", "/api/views", "/api/queue", "/api/tasks"]');
     change();
-    await until('document.querySelector(".conn").innerText === "reconnecting"', "the session to fail");
+    await until('document.querySelector(".conn")?.innerText === "reconnecting"', "the session to fail");
     await sleep(1000);
     const found = await evaluate('({ capsule: document.querySelector("#app .capsule")?.innerText, off: document.querySelector("#app .capsule")?.classList.contains("off"), done: [...document.querySelectorAll("#app [id^=todo-row-]")].every((button) => button.getAttribute("aria-disabled") === "true") })');
     await evaluate("hook.fails = []");
-    await until('document.querySelector(".conn").innerText === "live"', "the session to reconnect");
+    await until('!document.querySelector(".conn")', "the session to reconnect");
     return /^Read \d+ asks, offline$/.test(found.capsule) && found.off && found.done ? true : found;
   });
   await screen(1440, 900);
