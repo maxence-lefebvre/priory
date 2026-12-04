@@ -2,12 +2,16 @@
 
 const ENDED = ["done", "failed", "dropped"];
 
-export const TASK_VIEWS = ["active", "blocked", "ended"];
+export const TASK_VIEWS = ["active", "changed", "blocked", "ended"];
 
-/** `/api/tasks` in start order as each saved view lists it: ended tasks newest first. @param {any[]} tasks */
+/**
+ * `/api/tasks` in start order as each saved view lists it: changed tasks newest change first, ended
+ * tasks newest first. @param {any[]} tasks
+ */
 export function taskViews(tasks) {
   return {
     active: tasks.filter((task) => !ENDED.includes(task.state)),
+    changed: tasks.filter((task) => task.changed).sort((a, b) => Date.parse(b.changed) - Date.parse(a.changed)),
     blocked: tasks.filter((task) => task.state === "blocked"),
     ended: tasks.filter((task) => ENDED.includes(task.state)).sort((a, b) => b.since.localeCompare(a.since)),
   };

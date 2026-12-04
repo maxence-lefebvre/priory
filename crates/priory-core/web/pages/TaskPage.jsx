@@ -1,6 +1,6 @@
 // The task page (DESIGN.md, Task detail): a pinned head of state, title and section tabs, then the
 // reason, asks, actions, a box to say something to its agent, its brief, plan, pull request, trace and terminal.
-import { memo, useEffect } from "react";
+import { memo, useEffect, useMemo } from "react";
 import { ENDED, acts, draft, writeTask } from "../acts.js";
 import { answeredAsks, askHeading, confidenceNote, courseNote, openAsksOf } from "../asks.js";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
@@ -12,8 +12,10 @@ import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { useLit } from "../hooks/useLit.js";
 import { TerminalPane, terminalRun } from "../components/TerminalPane.jsx";
 import { STATES, role } from "../icons.js";
-import { backTo } from "../pages.js";
+import { backTo, visitDue, visitSince } from "../pages.js";
 import { toHash } from "../router.js";
+import { post } from "../session.js";
+import { shown } from "../shown.js";
 import { checkState, checkSum } from "../stack.js";
 import { taskLabel, workStep } from "../tasks.js";
 import { listClass, usePlace } from "./place.js";
@@ -162,7 +164,9 @@ const NONE = [];
 export const TaskPage = memo(function TaskPage({ id }) {
   const { entry, href, size } = usePlace();
   const wide = size !== "compact";
-  const { data: task, error } = useTask(id);
+  // Opening the page reads the task again, so its visit follows what the person sees.
+  const { data: task, error, dataUpdatedAt } = useTask(id, { refetchOnMount: "always" });
+  const visible = useStore(shown);
   const asks = useAsks().data?.asks ?? NONE;
   const tasks = useTasks().data?.tasks;
   const [back, label] = backTo(entry.from ?? null);
@@ -172,6 +176,13 @@ export const TaskPage = memo(function TaskPage({ id }) {
   useEffect(() => {
     if (loaded && hash) toHash(hash, "auto");
   }, [loaded, hash]);
+  // Opening a task clears its changed mark, for this person on every device, once a read from after
+  // the page opened or the tab came back lands. One try, as the Desk.
+  const since = useMemo(() => visitSince(id, visible), [id, visible]);
+  const due = visitDue(since, dataUpdatedAt, visible);
+  useEffect(() => {
+    if (due) post("/api/seen", { at: new Date().toISOString(), task: Number(id) }).catch(() => {});
+  }, [due, id]);
   const scroll = useKeptScroll(href, loaded);
   const lit = useLit(scroll);
   const top = <div className="top"><a className="back" href={back}><Icon name="chevron-left" size="s22" />{label}</a></div>;

@@ -599,7 +599,8 @@ ask. Risk picks what answering risks, with its values in this order: `irreversib
 answer lets an irreversible step run or runs an agent's command; the task's merge risk `high`,
 `medium` or `low`; the task's grade `red`, `yellow` or `green`; then `none` for an ask with none of
 them. An ask can carry `irreversible`, a merge risk and a grade, and counts under each. Risk is a facet chip like Band, with the same tokens, and its values are words,
-so it adds no token. Each view shows these sections, in order, and leaves out an empty one:
+so it adds no token. An ask whose task changed since the person last looked has the changed dot and
+a semibold question, as a [task row](#task-row-and-run-row) does. Each view shows these sections, in order, and leaves out an empty one:
 
 | Section          | Open | Snoozed | Answered | All | Order        | Line 3                                       |
 | ---------------- | ---- | ------- | -------- | --- | ------------ | -------------------------------------------- |
@@ -972,6 +973,13 @@ open Priory window when there is one.
   task, asleep and stopped rows. The wide desk table puts it above the row's reason. A task with one
   pull request shows none.
 - States: default, pressed (`--raised`), selected (`--action-soft`, with no leading bar), new (fading `--action-soft`), focused (focus ring).
+- **Changed**: a task that changed since the person last looked has an 8 px `--radius-full` dot in
+  `--text`, centered in the row's left gutter, and a semibold (600) title. Amber stays for what waits on a
+  person. The dot takes no column, so changed and unchanged rows keep the same columns. A screen
+  reader hears "Changed." before the row. A change is a new step or state, an event routed to the
+  task, or a new ask; a run alone is not. Opening the task's page records a visit to it, for this
+  person on every device, which clears its dot until its next change. Another runner's task has
+  none. The Asks list marks an ask the same way, by its task.
 - A live run shows its duration counting up once per minute, not per second. Tapping a run opens
   its task's page, which holds the runs table and the terminal.
 - Tokens add up input, output and cache tokens: "640", "1.5k", "312k", "3.3M". The task page's
@@ -1012,8 +1020,11 @@ It adds no token: it reuses `.task-acts`, `.acts-note`, `.writeform`, `--action-
 
 ### Tasks panel
 
-Every task. Saved views: Active (not `done`, `failed` or `dropped`, in start order), Blocked, and
-Ended (newest first), each with a count. Facet chips: State, Lane and Workflow, each offering its
+Every task. Saved views: Active (not `done`, `failed` or `dropped`, in start order), Changed (each
+task that changed since the person last looked at the Desk, ended ones too, newest change first),
+Blocked, and Ended (newest first), each with a count. Changed opens with one line in `--text-3`:
+"Changed since you looked at 23:12, newest change first.", with the date when the visit was not
+today. Its empty text reads "No task changed since you looked." followed by what counts as a change. Facet chips: State, Lane and Workflow, each offering its
 values A to Z with counts; a task with no lane shows under `none`. Ended lists the last 7 days first
 and loads the older tasks once the person scrolls to its end, with or without a facet set; a set
 facet counts the loaded tasks only. The rows take the whole width, with no

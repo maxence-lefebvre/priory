@@ -442,8 +442,9 @@ DESIGN.md's "Tasks" section holds its visual rules; this section says how it wor
 - **Files.** `view.js`, a copy of the web view's `tasks.js`, splits the tasks into saved views and
   filters them by facet. `main.js` reads and draws.
 - **Reading.** The panel reads `priory tasks --json` and follows its revision with `priory wait`.
-- **Views.** Active lists the tasks not done, failed or dropped, in start order. Blocked lists the
-  blocked ones. Ended lists the done, failed and dropped ones, newest first. Each view's chip
+- **Views.** Active lists the tasks not done, failed or dropped, in start order. Changed lists the
+  tasks that changed since the person last looked, newest change first; its rows carry no dot here.
+  Blocked lists the blocked ones. Ended lists the done, failed and dropped ones, newest first. Each view's chip
   shows its count.
 - **Facets.** State, Lane and Workflow chips each open a menu of every task's values, A to Z, with
   counts, as the web's do. A picked chip shows its value, and pressing it again clears it. A task

@@ -34,7 +34,7 @@ export const useReport = (wanted) => useListing("report", wanted);
 export const useReports = () => useListing("reports");
 
 /** A task as `/api/tasks/{id}` serves it. Another task starts empty. */
-export const useTask = (id) => useQuery({ queryKey: ["task", id], enabled: useReads() });
+export const useTask = (id, options) => useQuery({ queryKey: ["task", id], enabled: useReads(), ...options });
 
 /** What the cache holds of a task and of the tasks list, read by no one for this. */
 export const useKeptTask = (id) => useQuery({ queryKey: ["task", id], enabled: false }).data;

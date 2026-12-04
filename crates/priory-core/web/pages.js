@@ -59,6 +59,17 @@ export function pageTitle(path, data) {
 }
 
 /**
+ * Whether a task page may record the person's visit: the tab is shown, and a read of the task
+ * landed at or after `since`, when the page opened or the tab was last shown. A read from the cache
+ * alone may be older than what the person is about to see.
+ * @param {number} since @param {number} updated the read's dataUpdatedAt @param {boolean} visible
+ */
+export const visitDue = (since, updated, visible) => visible && updated >= since;
+
+/** When a task page opened on task `id` or its tab was last shown: now, or never while hidden. */
+export const visitSince = (id, visible) => (id != null && visible ? Date.now() : Infinity);
+
+/**
  * The read of `/api/tasks/{id}` an ask's drawer or a task page draws from. A refresh marks the kept
  * read stale: it keeps its body on screen while the task is read again, so no repaint draws the page
  * without it. Another task starts empty. `read` says whether to start a new read.

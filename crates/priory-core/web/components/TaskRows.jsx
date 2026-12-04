@@ -49,6 +49,8 @@ const WorkStep = memo(function WorkStep({ task, query }) {
 });
 
 const title = (task) => task.title || task.tldr || "";
+// A changed row's dot and bold title come from CSS; a screen reader hears the word.
+const Changed = ({ task }) => (task.changed ? <span className="sr">Changed. </span> : null);
 // A title, or "No title yet" muted: never the key twice.
 const Title = memo(function Title({ task, query, className = "" }) {
   const text = title(task);
@@ -142,7 +144,7 @@ export const TaskListRow = memo(function TaskListRow({ task, stack = task.stack,
   if (elsewhere(task, ago)) return <RemoteListRow task={task} query={query} quiet={quiet} />;
   const line3 = reasonShown(task) ? <><span className={`t-${role(task.state)}`}>{task.reason}</span><BatchTag task={task} /></> : <><span><Hit text={task.lane || ""} query={query} /></span><span>{task.band || ""}</span><BatchTag task={task} /></>;
   return (
-    <div className="row" data-href={`/tasks/${task.id}`}><Tile state={task.state} />
+    <div className={task.changed ? "row changed" : "row"} data-href={`/tasks/${task.id}`}><Changed task={task} /><Tile state={task.state} />
       <span className="l1"><KeyLink id={task.id} label={taskLabel(task.key)} query={query} /><span><WorkStep task={task} query={query} /></span><span>{task.state}</span><PrsTag stack={stack} /><span className="age"><Time iso={task.since} /></span></span>
       <Title task={task} query={query} className="l2 r" /><span className="l3">{line3}</span><span className="chev"><Icon name="chevron-right" size="s15" /></span></div>
   );
@@ -152,7 +154,7 @@ export const TaskListRow = memo(function TaskListRow({ task, stack = task.stack,
 export const TaskTableRow = memo(function TaskTableRow({ task, query, quiet }) {
   if (elsewhere(task, ago)) return <RemoteTableRow task={task} query={query} quiet={quiet} />;
   return (
-    <tr data-href={`/tasks/${task.id}`}><td><StateWord state={task.state} /></td><td className="mono"><KeyLink id={task.id} label={taskLabel(task.key)} cell query={query} /></td>
+    <tr className={task.changed ? "changed" : undefined} data-href={`/tasks/${task.id}`}><td><Changed task={task} /><StateWord state={task.state} /></td><td className="mono"><KeyLink id={task.id} label={taskLabel(task.key)} cell query={query} /></td>
       <td className="q full"><span className="line"><Title task={task} query={query} /><BatchTag task={task} /></span>{reasonShown(task) ? <span className={`why t-${role(task.state)}`}>{task.reason}</span> : null}</td>
       <td><Hit text={task.workflow ?? ""} query={query} />{" "}<span className="t3"><Hit text={task.step} query={query} /></span></td><td><Hit text={task.lane || ""} query={query} /></td><td>{task.band || ""}</td><td className="r"><Time iso={task.since} /></td>
       <td className="go"><Icon name="chevron-right" size="s15" /></td></tr>
