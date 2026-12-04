@@ -5,6 +5,10 @@ tasks under another model or configuration." M4 is done when "a configuration ch
 replayed tasks before it merges". It builds nothing. It holds the model, the first code slice with
 its tests, the slices after it, and the open questions with a recommendation for each.
 
+Status: built. Scorers, `priory score`, judges, gates, held scorers and `priory bench` with its
+capture, replay, comparison and `--post` are all on main, as [score.md](../daemon/score.md),
+[bench.md](../daemon/bench.md) and [scorers.md](../reference/scorers.md) describe.
+
 ## What existed when this note was written
 
 - The PRD lists `scorers/` and `benchmarks/` among the factory's files. Nothing reads them.
@@ -346,6 +350,8 @@ What keeps it from running by itself:
 The comparison informs the merge. It never merges, and its status never approves a pull request.
 
 ## The first slice: the start commit, and code scorers on demand
+
+Built. See [score.md](../daemon/score.md) and [scorers.md](../reference/scorers.md).
 
 The smallest change that is useful alone, and that every later slice needs:
 

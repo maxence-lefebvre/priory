@@ -5,15 +5,15 @@ recommendation, when the agent states a confidence and a person set the level th
 builds nothing. It holds the model, the first code slice with its tests, the slices after it, and
 the open questions with a recommendation for each.
 
-The first slice is built, with every open question's recommendation taken:
-[waits.md](../daemon/waits.md#answered-by-auto) describes it. It differs from this note in four
+Status: partly built. The first slice and later slice 2, `priory overturn`, are built, with every
+open question's recommendation taken: [waits.md](../daemon/waits.md#answered-by-auto) describes
+both. Later slices 1, 3, 4 and 5 are not built. The first slice differs from this note in four
 ways. A desk item of an ask carries `confidence` and `rationale` too, so the desk can show them
 beside the recommendation. `priory asks` prints no new columns: the JSON carries the fields. A
 batch's entries take their planning task's level, as they take its `intervention`. The daemon
-drops the push its insert of an auto-answered ask queued, in the same transaction. Later slice 2,
-`priory overturn`, is built too: [waits.md](../daemon/waits.md#answered-by-auto) describes it. It
-overturns only an `auto` answer, at most once per ask, on this machine's asks, and adds no web
-control. The other later slices are not built.
+drops the push its insert of an auto-answered ask queued, in the same transaction.
+`priory overturn` overturns only an `auto` answer, at most once per ask, on this machine's asks,
+and adds no web control.
 
 The task page display is built too, from a reviewed design: the web view's task page lists every
 answered ask with who answered it, and an auto answer's confidence, rationale and trade-off. The
@@ -140,7 +140,8 @@ input to queue order or routing.
 
 ## The first slice: fields, level and the auto-answer
 
-This slice is built. See the top of this page for how it differs.
+Built. See the top of this page for how it differs, and
+[waits.md](../daemon/waits.md#answered-by-auto).
 
 1. `ask` takes and stores `confidence` and `rationale`, and the listings and the task page's API
    carry them.
@@ -177,17 +178,19 @@ Tests, through the CLI and the MCP bridge as `crates/priory/tests/` does for ask
 
 ## Later slices
 
-1. `result` takes `confidence` and `rationale` on a grading step. Under `intervention = "plan"`, a
-   green plan at or above the level moves on with no ask, when the grade leads to a reversible
-   step. The plan and its rationale stay on the task page.
+1. Not built. `result` takes `confidence` and `rationale` on a grading step. Under
+   `intervention = "plan"`, a green plan at or above the level moves on with no ask, when the grade
+   leads to a reversible step. The plan and its rationale stay on the task page.
 2. Built. `priory overturn ASK TEXT`, a person verb in the `priory-person` guard. It appends
-   `factory.ask.overturned` and sends the text to the task as `priory say` does.
-3. `priory report asks`: per trigger and level, the auto-answered count, the overturned count and
-   the share, with counts beside every rate.
-4. An audit sample: one eligible ask in N goes to the desk anyway, with the confidence hidden
-   until the person answers. The share where the person picked another option is the unbiased
+   `factory.ask.overturned` and sends the text to the task as `priory say` does. See
+   [waits.md](../daemon/waits.md#answered-by-auto).
+3. Not built. `priory report asks`: per trigger and level, the auto-answered count, the overturned
+   count and the share, with counts beside every rate.
+4. Not built. An audit sample: one eligible ask in N goes to the desk anyway, with the confidence
+   hidden until the person answers. The share where the person picked another option is the unbiased
    error rate. See open question 2.
-5. The web and Herdr Desks show confidence and rationale on an open ask, from a reviewed design.
+5. Not built. The web and Herdr Desks show confidence and rationale on an open ask, from a reviewed
+   design.
 
 ## Open questions
 

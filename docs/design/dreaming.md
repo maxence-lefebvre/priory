@@ -7,6 +7,11 @@ of skills and instructions serves as the factory's kit, and receives those memor
 nothing. It holds the model, the first code slice with its tests, the slices after it, and the open
 questions with a recommendation for each.
 
+Status: partly built. The first slice, the nightly dream behind the existing gate, is on main
+([setting-up-a-nightly-dream.md](../setting-up-a-nightly-dream.md)), and so is later slice 1, the
+budget inside a turn ([health.md](../daemon/health.md#inside-a-turn)). Later slices 2 to 6 are not
+built.
+
 ## What existed when this note was written
 
 - An agent saves a fact with `remember(name, description, text)` and removes one with
@@ -370,8 +375,8 @@ Tests, through the CLI, with the fake `claude`:
 
 ## Later slices
 
-1. The budget inside a turn: the daemon reads a live run's transcript on its tick, once a minute,
-   for a step with a `budget`, and ends the run when it passes. This slice is built:
+1. Built. The budget inside a turn: the daemon reads a live run's transcript on its tick, once a
+   minute, for a step with a `budget`, and ends the run when it passes.
    [health.md](../daemon/health.md#inside-a-turn) describes it. It differs in three ways. The
    daemon's tick runs every second, so it reads at the first tick after the transcript grows, then
    at most once a minute. The read counts nothing, since a later read may split a message Claude
@@ -379,22 +384,22 @@ Tests, through the CLI, with the fake `claude`:
    whose gate holds it, is left to its turn end, where an overrun stands. So is a run that no one
    may stop, as for a spend cap: one at an irreversible step, one whose keyboard a person holds, one
    in a shared session, or one a person watches in tmux.
-2. The kit takes over a name once it holds an accepted candidate's text, so a later edit in the
-   kit reaches runs. [skills.md](../daemon/skills.md#limits) lists this as not built. Removing that
-   one candidate is not enough: an older accepted candidate of the same name would show again. So
-   each name records the accept up to which the kit has taken over, and every candidate and forget
-   of the name up to it stops overriding the kit. The candidates stay in the state as history,
-   which the repeat rule reads.
-3. An index for interactive sessions: `[kit] index = "claude/MEMORY.md"` names a file that
-   `open-memories-pr` writes with the pull request, one line per memory with its name and
+2. Not built. The kit takes over a name once it holds an accepted candidate's text, so a later edit
+   in the kit reaches runs. [skills.md](../daemon/skills.md#limits) lists this as not built.
+   Removing that one candidate is not enough: an older accepted candidate of the same name would
+   show again. So each name records the accept up to which the kit has taken over, and every
+   candidate and forget of the name up to it stops overriding the kit. The candidates stay in the
+   state as history, which the repeat rule reads.
+3. Not built. An index for interactive sessions: `[kit] index = "claude/MEMORY.md"` names a file
+   that `open-memories-pr` writes with the pull request, one line per memory with its name and
    description, as the index runs get. The person's `CLAUDE.md` imports it.
-4. A kit checkout of the three paths `[kit]` names. It copies fewer files, and it does not hide
-   the rest: the bare mirror under Priory home still holds the whole repository, and a run with a
-   shell can read it.
-5. A code step before the dream that runs `priory recap` and ends the task when the day is empty,
-   so a quiet night starts no model. See open question 1.
-6. A weekly dream over the memories themselves, which proposes `forget` for a memory no result
-   used and a merge of two that say the same.
+4. Not built. A kit checkout of the three paths `[kit]` names. It copies fewer files, and it does
+   not hide the rest: the bare mirror under Priory home still holds the whole repository, and a run
+   with a shell can read it.
+5. Not built. A code step before the dream that runs `priory recap` and ends the task when the day
+   is empty, so a quiet night starts no model. See open question 1.
+6. Not built. A weekly dream over the memories themselves, which proposes `forget` for a memory no
+   result used and a merge of two that say the same.
 
 ## Open questions
 

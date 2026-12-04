@@ -7,6 +7,10 @@ first slice as built, and
 [ADR 0005](../adr/0005-a-cloud-run-reports-by-pushing-a-branch-the-daemon-polls.md) records how a
 cloud run reports.
 
+Status: partly built. The first slice, the feedback round, branch cleanup and the silent-session
+nudge are on main ([cloud.md](../daemon/cloud.md)). Asks work only through the gateway, and drift
+has the overlap hold but no merge check. The other later slices are not built.
+
 ## What the CLI allows
 
 Checked against Claude Code 2.1.331 and its docs on 2026-11-24
@@ -58,7 +62,7 @@ belongs to the agent, as `claude-code` and `codex` do, so one workflow mixes loc
 
 ## The first slice
 
-On `main` with this note:
+Built. On `main` with this note:
 
 1. `harness = "claude-cloud"`, and `priory check` rules: a cloud agent takes no `model`,
    `effort`, `session = "shared"`, `mcpServers`, `connectors`, `permissions`, `memory`, `disk` or
@@ -105,25 +109,32 @@ the new run, for the same runner and task only.
 
 ## Later slices
 
-1. **Asks through messages.** Turn `Questions:` in the pushed commit into the human step's ask
-   text, and send a person's answer back with `claude -p MSG --cloud ID`, then wait for a new push.
-2. **Feedback.** Built, as [A feedback round reuses the session](#a-feedback-round-reuses-the-session)
-   says. It differs from the sketch: the feedback is a new run of the step, not a message to the run
-   that pushed, since that run ended when its push was taken. A send that may have failed blocks
-   the task instead of waiting for the deadline.
-3. **A merge gate.** The session holds the person's GitHub access. Before a dispatch, check that the
-   default branch's rules refuse a merge without a status Priory sets.
-4. **Drift.** Record the pushed branch's files for the overlap hold, and check that it merges into
-   the default branch before the human step.
+1. **Asks through messages.** Partly built. With `[cloud] gateway = true`, a session calls `ask`
+   and the answer wakes it through `claude -p --cloud`
+   ([cloud.md](../daemon/cloud.md#through-the-gateway)). Without the gateway, `Questions:` in the
+   commit is only the result's evidence. The sketch was to turn `Questions:` in the pushed commit
+   into the human step's ask text, and send a person's answer back with
+   `claude -p MSG --cloud ID`, then wait for a new push.
+2. **Feedback.** Built. [A feedback round reuses the session](#a-feedback-round-reuses-the-session)
+   says how, and [cloud.md](../daemon/cloud.md#a-feedback-round) explains it. It differs from the sketch:
+   the feedback is a new run of the step, not a message to the run that pushed, since that run
+   ended when its push was taken. A send that may have failed blocks the task instead of waiting
+   for the deadline.
+3. **A merge gate.** Not built. The session holds the person's GitHub access. Before a dispatch,
+   check that the default branch's rules refuse a merge without a status Priory sets.
+4. **Drift.** Partly built. The check that the branch merges into the default branch is missing.
+   Record the pushed branch's files for the overlap hold, and check that it merges into the default
+   branch before the human step. The overlap hold sees a cloud run's files once its push is taken
+   ([cloud.md](../daemon/cloud.md#what-still-applies-and-what-a-cloud-run-gives-up)).
 5. **Branch cleanup.** Built. It deletes a branch only when `priory/<task>` on `origin` holds its
    tip, and keeps and names the others, so it runs after each cloud run of a task with an open pull
-   request, not once after `open-pr`.
-6. **A silent session.** Built: one nudge at half the step's `timeout`, never while the run waits
-   on an ask or a `wait`.
-7. **Several repositories and the kit.** A session with the kit repository beside the task's, once
-   the CLI can start one. Until then the setup script carries the kit.
-8. **Usage.** Tokens per session, once the CLI or an API reports them.
-9. **An authenticated push.** More than the branch name that ties a push to its run.
+   request, not once after `open-pr` ([cloud.md](../daemon/cloud.md#branch-cleanup)).
+6. **A silent session.** Built. One nudge at half the step's `timeout`, never while the run waits
+   on an ask or a `wait` ([cloud.md](../daemon/cloud.md#a-silent-session)).
+7. **Several repositories and the kit.** Not built. A session with the kit repository beside the
+   task's, once the CLI can start one. Until then the setup script carries the kit.
+8. **Usage.** Not built. Tokens per session, once the CLI or an API reports them.
+9. **An authenticated push.** Not built. More than the branch name that ties a push to its run.
 
 ## Open questions
 

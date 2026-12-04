@@ -1,20 +1,19 @@
 # Herdr from view files
 
 This page explains how R8.6 could work: "A second view host, such as a Herdr layout, renders the
-same view files as an adapter." It builds nothing. It holds the model, the first code slice with
-its tests, the slices after it, and the open questions with a recommendation for each.
+same view files as an adapter." It holds the model, the first code slice with its tests, the slices
+after it, and the open questions with a recommendation for each.
 
-The first slice is built, with each recommendation taken: [herdr.md](../reference/herdr-panels.md#the-layout)
-describes it. Its placement differs from the tables below: a map in `layout.js` puts narrow panels in
-asides and wide ones in center tabs, and a view's nesting only orders them. It also differs here: `adapters/herdr/layout` prints the layout, and only
-`install` writes it.
-
-The later slices are built too, each with its open question's recommendation taken:
-[herdr.md](../installing-the-herdr-adapter.md#1-install-the-mods-and-layouts) describes one layout per view, and
-[When the views change](../installing-the-herdr-adapter.md#when-the-views-change) the Priory bar's offer to
-regenerate. They differ here: `default` keeps `priory.json`, not `priory-default.json`, so its
-layout name and `keys.json` bindings stay. The Priory bar regenerates with Herdr's file API and the
-installed `priory.json` as the frame, since a copied mod has no `install` to run.
+Status: built. The first slice and all three later slices are on main, each with its open
+question's recommendation taken: [herdr-panels.md](../reference/herdr-panels.md#the-layout)
+describes the layout, [installing-the-herdr-adapter.md](../installing-the-herdr-adapter.md#1-install-the-mods-and-layouts)
+the layout per view, and [When the views change](../installing-the-herdr-adapter.md#when-the-views-change)
+the Priory bar's offer to regenerate. The first slice differs from the
+tables below: a map in `layout.js` puts narrow panels in asides and wide ones in center tabs, and a
+view's nesting only orders them. `adapters/herdr/layout` prints the layout, and only `install`
+writes it. The later slices differ too: `default` keeps `priory.json`, not `priory-default.json`,
+so its layout name and `keys.json` bindings stay. The Priory bar regenerates with Herdr's file API
+and the installed `priory.json` as the frame, since a copied mod has no `install` to run.
 
 ## What existed when this note was written
 
@@ -112,6 +111,8 @@ today selects `asks` in the side stack, selects that block in its stack instead.
 
 ## The first slice: generate the layout from `default`
 
+Built.
+
 1. `priory views [DIR] --json` prints `{ "factory", "views" }`, the same object as `/api/views`.
 2. `adapters/herdr/lib/layout.js` exports `layout(view, frame)`: it takes one view's tree and the
    frame, which is today's `priory.json` with `work-body` emptied, and returns Herdr's layout. It
@@ -146,12 +147,14 @@ Tests:
 
 ## Later slices
 
-1. Mods for `tasks`, `runs` and `inbox`, each from a design board first, as AGENTS.md asks for UI
-   work. Each one replaces a `priory-elsewhere` block.
-2. Every view, not only `default`: one layout per view, `priory-<view>.json`, so Herdr's layout
-   picker offers each.
-3. Regenerate when the views change: `priory-tabs` compares the views' JSON with the one it
-   generated from at start, and offers to regenerate.
+1. Built. Mods for `tasks`, `runs` and `inbox`, each from a design board first, as AGENTS.md asks
+   for UI work. Each one replaces a `priory-elsewhere` block
+   ([herdr-panels.md](../reference/herdr-panels.md#the-tasks-panel)).
+2. Built. Every view, not only `default`: one layout per view, `priory-<view>.json`, so Herdr's
+   layout picker offers each ([installing-the-herdr-adapter.md](../installing-the-herdr-adapter.md#installing)).
+3. Built. Regenerate when the views change: `priory-tabs` compares the views' JSON with the one it
+   generated from at start, and offers to regenerate
+   ([installing-the-herdr-adapter.md](../installing-the-herdr-adapter.md#when-the-views-change)).
 
 ## Open questions
 

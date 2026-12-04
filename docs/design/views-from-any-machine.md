@@ -1,8 +1,12 @@
 # Views from any machine
 
 This page explains how R8.5 could work: "Any machine of the factory can serve the views and act on
-the factory's state." It builds nothing. It holds the model, the first code slice with its tests,
-the slices after it, and the open questions with a recommendation for each.
+the factory's state." It holds the model, the first code slice with its tests, the slices after
+it, and the open questions with a recommendation for each.
+
+Status: partly built. The first slice and later slices 1 to 3 are built:
+[runners.md](../daemon/runners.md#every-runners-asks) describes every runner's asks, tasks, remote
+actions and `priory daemon --view-only`. Later slice 4, a task's detail across machines, is not.
 
 ## What existed when this note was written
 
@@ -53,8 +57,9 @@ the new tables too. So `/api/events` and `priory wait` wake every view when anot
 changes, with nothing new in the views.
 
 Only asks cross in full. Tasks cross as their owner and hold only, from tables that exist already.
-A task's detail, its runs and its terminal stay on its runner: the view links to that runner's own
-web view for them, and R5.6's attach needs a shell on that machine anyway.
+A task's detail, its runs and its terminal stay on its runner: a person opens that runner's own
+web view for them, since no runner knows another's view address, and R5.6's attach needs a shell on
+that machine anyway.
 
 Two other ways were weighed:
 
@@ -131,6 +136,8 @@ mirrors. Its serve routes every answer and dismiss through the log.
 
 ## The first slice: every runner's asks on every desk
 
+Built. See [runners.md](../daemon/runners.md#every-runners-asks).
+
 The asks are what a person must answer from anywhere, and the M3 done-when line is about answers.
 So the first slice mirrors asks and routes answers, and nothing else:
 
@@ -173,18 +180,19 @@ Tests, on two daemons that share one herdr-bus file, as the runner tests already
 
 ## Later slices
 
-1. Built: tasks of every runner in `/api/tasks`, `priory tasks` and the web Tasks panel, from
+1. Built. Tasks of every runner in `/api/tasks`, `priory tasks` and the web Tasks panel, from
    `claims` and `leases`, each with its runner, hold and the owner's last alive time. No new
    message. See [runners.md](../daemon/runners.md#every-runners-tasks).
-2. Built: resume, revive, cancel, release and say on another runner's task, each naming the key
+2. Built. Resume, revive, cancel, release and say on another runner's task, each naming the key
    and the generation, refused by the owner when either moved, with `priory.task.applied` as for
    answers. The owner publishes the generation in `priory.task.held`. The web and Herdr Tasks
    panels open a remote row in place with the actions its hold allows. See
    [runners.md](../daemon/runners.md#acting-on-another-runners-task).
-3. Built: `priory daemon --view-only`, for a machine with no runner file. It reads the log as
+3. Built. `priory daemon --view-only`, for a machine with no runner file. It reads the log as
    `priory.view.<hostname>`, keeps the mirrors, serves them, and sends only answers, dismisses and
    task actions through the log. See [runners.md](../daemon/runners.md#a-machine-that-only-views).
-4. A task's detail and runs across machines, if linking to the owner's web view proves too thin.
+4. Not built. A task's detail and runs across machines, if linking to the owner's web view
+   proves too thin. A remote row links to no other machine's view yet either.
 
 ## Open questions
 
@@ -198,7 +206,7 @@ Tests, on two daemons that share one herdr-bus file, as the runner tests already
    owner, which the person cannot see from here. Recommendation: allow it, with `run: true` as
    today, and show the owner's name in the confirm step, "Runs on desktop".
 4. **Do asks cost too much log space?** One post per ask change, and an ask changes a few times.
-   Recommendation: no limit in the first slice. Measure the log's growth on Max's factory for a
+   Recommendation: no limit in the first slice. Measure the log's growth on a person's factory for a
    week before adding one.
 5. **Should `serve` on a runner be reachable from the other machines?** Not needed: each machine
    serves its own mirror. Recommendation: keep `listen` on loopback, and keep `tailscale serve` as

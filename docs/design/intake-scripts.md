@@ -2,9 +2,12 @@
 
 This page explains how a trigger could name two scripts of the factory. `pre` runs before an
 event becomes a task request, and can drop the request or change it. `post` runs when the task
-ends, to notify, move an issue or label a pull request, with no change to the workflow. It builds
-nothing. It holds the model, two code slices with their tests, the slices after them, and the
-open questions with a recommendation for each.
+ends, to notify, move an issue or label a pull request, with no change to the workflow. It holds
+the model, two code slices with their tests, the slices after them, and the open questions with a
+recommendation for each.
+
+Status: partly built. The first slice, `pre`, is built, as [pre.md](../intake/pre.md) describes.
+The second slice, `post`, and the later slices are not built.
 
 Both scripts are code a person wrote and merged into the factory. That is Principle 2 of the
 [PRD](../prd.md#principles): code decides what code can decide. A filter on a Sentry level needs
@@ -274,7 +277,7 @@ its own record. `priory inbox` shows a dropped request beside its source event, 
 
 ## The first slice: `pre`
 
-This slice is built, with every open question's recommendation taken, which Max approved on
+Built, with every open question's recommendation taken, which a person approved on
 2026-11-22. [pre.md](../intake/pre.md) describes it, and
 [How to filter and enrich events with a script](../filtering-and-enriching-events.md) shows how to
 write one. It differs from this note in these ways:
@@ -353,6 +356,8 @@ Tests, through the CLI and the intake's own tests, with scripts written into a s
 
 ## The second slice: `post`
 
+Not built.
+
 1. `[post]` on a trigger, with `argv`, `timeout`, `env` and the required `autonomous`, and its
    check rules.
 2. The action stored when a task ends, its run, and the `uncertain` end after a restart.
@@ -384,17 +389,17 @@ Tests, through the CLI:
 
 ## Later slices
 
-1. `pre` for `priory add` and `priory request`, through `triggers/cli.toml`, with the drop and
-   its reason printed to the person.
-2. Declared secrets in `env`, from [agent-credentials.md](agent-credentials.md).
-3. `priory report intake`, with counts beside every rate.
-4. A `pre` that asks: exit 3 publishes the request held, with an ask to the person. It would give
-   a script a third answer between pass and drop.
-5. Scripts that run beside the poll, so one slow script does not delay other triggers.
+1. Not built. `pre` for `priory add` and `priory request`, through `triggers/cli.toml`, with the
+   drop and its reason printed to the person.
+2. Not built. Declared secrets in `env`, from [agent-credentials.md](agent-credentials.md).
+3. Not built. `priory report intake`, with counts beside every rate.
+4. Not built. A `pre` that asks: exit 3 publishes the request held, with an ask to the person. It
+   would give a script a third answer between pass and drop.
+5. Not built. Scripts that run beside the poll, so one slow script does not delay other triggers.
 
 ## Open questions
 
-Max approved every recommendation below on 2026-11-22.
+A person approved every recommendation below on 2026-11-22.
 
 1. **Does every non-zero exit drop the request?** The request for this note says a non-zero exit
    drops it. A

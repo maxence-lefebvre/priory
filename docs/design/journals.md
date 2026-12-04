@@ -2,9 +2,14 @@
 
 This note designs journals: the state a scheduled automation keeps from one run to the next, kept
 on the log every runner shares. With it, any runner can run any automation and start from where the
-last run stopped. The note builds nothing. It holds what exists, the model, storage, security, how
-an automation moves over, failure modes, five slices that each ship alone, and the open questions
-with a recommendation each.
+last run stopped. It holds what exists, the model, storage, security, how an automation moves
+over, failure modes, five slices that each ship alone, and the open questions with a recommendation
+each.
+
+Status: built. All five slices are on main: the journal tools and commands, import, retention and
+reads across triggers ([triggers.md](../reference/triggers.md#journal)), log compaction, and the web
+view with export. [How to move an automation's files onto its journal](../journals.md) shows how
+to use them.
 
 ## What exists today
 

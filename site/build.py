@@ -57,7 +57,7 @@ GROUPS = [
     ]),
     ("Decisions", None, ["docs/prd.md"]),
     ("Architecture decisions", "docs/adr", []),
-    ("Design notes", "docs/design", []),
+    ("Design notes", "docs/design", ["docs/design/README.md"]),
 ]
 EXTRA_REFERENCE = ["docs/trace-schema.md"]
 # The top bar's tabs, one per Diátaxis type. A group takes its own title's tab, or else Explanation.

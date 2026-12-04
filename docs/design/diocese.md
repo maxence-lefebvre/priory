@@ -7,6 +7,13 @@ HTTP MCP server, with a run grant as their bearer token. Two runners, the deskto
 note builds nothing. It holds what exists, the target, its security and failure modes, the VM's
 size and cost, the open questions with a recommendation each, and six slices that each ship alone.
 
+Status: built. The code of all six slices is on main: the log copy, the intake's role and watches
+([watches.md](../intake/watches.md#where-the-list-comes-from)), the diocese heartbeat
+([runners.md](../daemon/runners.md#a-log-outage-with-a-diocese)), Web Push from the hub
+([serve.md](../daemon/serve.md#several-runners)), and the gateway that cloud runs call
+([cloud.md](../daemon/cloud.md#through-the-gateway)). Renting and running the VM is a person's
+work, and slice 4's optional task detail from another runner is not built.
+
 ## What exists today
 
 - **Runners own tasks through the log.** Each runner reads every message of the log, and the first
@@ -43,8 +50,9 @@ size and cost, the open questions with a recommendation each, and six slices tha
   stdio process that sends each tool call to the daemon's Unix socket. `priory mcp --outside`
   serves the desk to a person's own session ([tools.md](../daemon/tools.md)).
 - **A cloud run reports only by a branch push.** A Claude cloud session cannot reach the socket, so
-  it has no `ask`, `wait` or `result`. The daemon polls `origin` for the run's branch and stores the
-  outcome `pushed`. The branch name is all that ties a push to its run
+  it has no `ask`, `wait` or `result`, unless slice 6's gateway is on. The daemon polls `origin`
+  for the run's branch and stores the outcome `pushed`. The branch name is all that ties a push to
+  its run
   ([cloud.md](../daemon/cloud.md), [cloud-runs.md](cloud-runs.md),
   [ADR 0005](../adr/0005-a-cloud-run-reports-by-pushing-a-branch-the-daemon-polls.md)).
 - **Local runs load no connector.** Priory starts each Claude Code run with `--strict-mcp-config`,

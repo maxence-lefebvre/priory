@@ -4,6 +4,11 @@ This page explains what an upgrade of the `priory` binary does to a running fact
 Priory could swap its binary and restart its processes without breaking a live run. The measurements
 below are from before the first slice. [Later slices](#later-slices) says which slices are built.
 
+Status: partly built. The first slice and later slices 1 to 5 and 8 are built:
+[tools.md](../daemon/tools.md#the-mcp-server), [home.md](../daemon/home.md#socket-spool-and-lock)
+and [upgrades.md](../daemon/upgrades.md) describe them. Slice 6 is partly built, and slices 7 and 9
+are not built.
+
 ## Why
 
 Installing 1.1.0 moved the state from schema 100 to 106. The live Bonjour run kept the `priory mcp`
@@ -227,26 +232,28 @@ before keeps its old server, so the first install of this slice still follows th
 
 Each is useful alone, in this order:
 
-1. **The graceful stop.** `SIGTERM` lets the daemon finish the lines it accepted before it exits. Built:
-   [home.md](../daemon/home.md#socket-spool-and-lock) says how. The verbs wait for a restart too.
-2. **Call ids.** A line resent after a reset is applied once, from the MCP server or a hook. Built,
+1. **The graceful stop.** Built. `SIGTERM` lets the daemon finish the lines it accepted before it
+   exits: [home.md](../daemon/home.md#socket-spool-and-lock) says how. The verbs wait for a restart
+   too.
+2. **Call ids.** Built. A line resent after a reset is applied once, from the MCP server or a hook,
    with one limit: a daemon killed between noting the id and storing the reply answers that it may
    have applied the call.
-3. **Hooks that keep their line**, with the spool race closed. Built: a hook spools its line, with
+3. **Hooks that keep their line.** Built, with the spool race closed. A hook spools its line, with
    its id, when no reply comes. The race is closed: a hook appends under a
    lock on the spool, and starts over when the daemon has taken the file.
-4. **Only the daemon migrates**, with its lock taken first. Built.
-5. **Live runs in the quiet moment.** Built: a live run, a tool call or a memory grant no longer holds
-   an upgrade back, since its calls and hooks wait for the restart.
-6. **`priory upgrade`.** Verify, back up, rehearse, install, hand over, check, and `--rollback`. The
-   daemon does this by itself with `[upgrade]` ([upgrades.md](../daemon/upgrades.md)), on a herdr-bus
-   log and one machine. The verb for a person, and one runner after another on a Postgres log, are left.
-   There, a runner would wait until each runner before it by name committed the version, and stop at
-   the first rollback.
-7. **Split migrations.** A long backfill runs in batches from the daemon's loop.
-8. **Additive migrations.** Built: each migration declares whether it only adds, and an additive
+4. **Only the daemon migrates.** Built. It takes its lock first. See
+   [upgrades.md](../daemon/upgrades.md).
+5. **Live runs in the quiet moment.** Built. A live run, a tool call or a memory grant no longer
+   holds an upgrade back, since its calls and hooks wait for the restart.
+6. **`priory upgrade`.** Partly built. Verify, back up, rehearse, install, hand over, check, and
+   `--rollback`. The daemon does this by itself with `[upgrade]`
+   ([upgrades.md](../daemon/upgrades.md)), on a herdr-bus log and one machine. The verb for a
+   person, and one runner after another on a Postgres log, are left. There, a runner would wait
+   until each runner before it by name committed the version, and stop at the first rollback.
+7. **Split migrations.** Not built. A long backfill runs in batches from the daemon's loop.
+8. **Additive migrations.** Built. Each migration declares whether it only adds, and an additive
    one installs beside live runs ([upgrades.md](../daemon/upgrades.md#additive-migrations)).
-9. **Socket activation**, if the open question below says webhooks need it.
+9. **Socket activation.** Not built. Build it if the open question below says webhooks need it.
 
 ## Open questions
 

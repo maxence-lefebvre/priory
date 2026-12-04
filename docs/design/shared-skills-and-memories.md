@@ -4,6 +4,10 @@ This page explains how R11.1 could work: "Skills, instructions and memories live
 to every runner." It builds nothing. It holds the model, the first code slice with its tests, the
 slices after it, and the open questions with a recommendation for each.
 
+Status: built. Factory skills and instructions, reviewed memories, a kit repository, memories that
+agents write, their daily pull request, Codex skills, skills by path and a memories repository are
+all on main, as [skills.md](../daemon/skills.md) describes.
+
 ## What existed when this note was written
 
 - The PRD lists `skills/<name>/SKILL.md` in the factory's files, but nothing reads that folder yet.
@@ -25,7 +29,7 @@ slices after it, and the open questions with a recommendation for each.
   write memories on the log (later slice 3), and a daily pull request moves accepted memories into
   the kit (later slice 4).
 
-Max keeps his own kit, `maxence-lefebvre/abbey`, in a private repository: `claude/` (a `CLAUDE.md`
+A person keeps their own kit, `owner/abbey`, in a private repository: `claude/` (a `CLAUDE.md`
 and the docs it points to), `codex/AGENTS.md` and a `skills/` folder. It is the natural first
 source.
 
@@ -53,7 +57,7 @@ Two sources, read in this order, the later winning on a name both hold:
 
    ```toml
    [kit]
-   repo = "git@github.com:maxence-lefebvre/abbey.git"
+   repo = "git@github.com:owner/abbey.git"
    ref = "main"                        # a branch, a tag or a commit
    skills = "skills"                   # folders inside the repository; each optional
    instructions = "claude/CLAUDE.md"
@@ -164,10 +168,11 @@ does, with a deploy key that reads the kit repository.
 
 ## The first slice: factory skills and instructions reach every run
 
-The smallest change that delivers part of R11.1 uses files every runner already has: the factory's
-own `skills/` and `instructions.md`. It adds no fetch, no new message and no new credential.
+Built. The smallest change that delivers part of R11.1 uses files every runner already has: the
+factory's own `skills/` and `instructions.md`. It adds no fetch, no new message and no new
+credential.
 
-This slice is built. [skills.md](../daemon/skills.md) describes it. It differs from this section in
+[skills.md](../daemon/skills.md) describes it. It differs from this section in
 three ways: the plugin folder lives in Priory home, `$PRIORY_HOME/kit/<hash>/plugin/`, beside the
 prompt files, rather than beside the state file; `priory check` also refuses a skill whose `name`
 differs from its folder; and the Codex limit, 8192 bytes, counts the instructions and the agent's
@@ -202,59 +207,58 @@ Tests:
 
 ## Later slices
 
-1. Reviewed memories from git: the factory's `memories/`, read-only, as an index in the
+1. Built. Reviewed memories from git: the factory's `memories/`, read-only, as an index in the
    instructions and the files in the run's snapshot. No tool writes them yet, so a memory changes
    only through a pull request. This shares memories with no new message and no new risk.
-   This slice is built: [skills.md](../daemon/skills.md#memories) describes it. The snapshot is
+   [skills.md](../daemon/skills.md#memories) describes it. The snapshot is
    `$PRIORY_HOME/kit/<hash>/memories/`, named by a hash of the memories, and a Claude Code run gets
    `--add-dir` on it. `priory check` refuses a memory over 4096 bytes, and counts the index toward a
    Codex agent's 8192-byte limit.
-2. `[kit]`: fetch at start and on the tick, the per-commit checkout, the desk banner on a failed
-   fetch, and the run's recorded commit. Tests run against a local bare repository.
-   This slice is built: [skills.md](../daemon/skills.md#a-kit-repository) describes it. It differs
+2. Built. `[kit]`: fetch at start and on the tick, the per-commit checkout, the desk banner on a
+   failed fetch, and the run's recorded commit. Tests run against a local bare repository.
+   [skills.md](../daemon/skills.md#a-kit-repository) describes it. It differs
    from this note in four ways: the mirror and checkouts live in Priory home, under
    `$PRIORY_HOME/kit/`; the kit's instructions come before the factory's rather than giving way to
    them; a kit commit that `priory check` would refuse is refused whole, as a failed fetch is; and
    the daemon's log, not `priory check`, names a factory skill that hides a kit skill, since check
    cannot see the kit.
-3. Memories on the log: `remember`, `forget` and `memory`, candidates and acceptance, and the
-   `priory.memory.written` and `priory.memory.accepted` schemas. Tests run two runners on one
+3. Built. Memories on the log: `remember`, `forget` and `memory`, candidates and acceptance, and
+   the `priory.memory.written` and `priory.memory.accepted` schemas. Tests run two runners on one
    herdr-bus file, as the runner tests do, and cover an overwrite after an accept and a forget of a
    name the kit holds.
-   This slice is built: [skills.md](../daemon/skills.md#memories-agents-write) describes it. It
+   [skills.md](../daemon/skills.md#memories-agents-write) describes it. It
    differs from this note in four ways: a person's drop is a third message,
    `priory.memory.dropped`, which also takes the candidate from its own task's runs; an accepted
    candidate overrides the factory's memory of its name too, not only the kit's; the desk item
    lists every candidate that waits, not only the day's; and the `memory` tool reads the memory as
    the task sees it at the call, while the run's snapshot keeps what it saw at its start. A
    person's drop of an accepted candidate retires it, so a wrong accept is not kept for good.
-4. The daily pull request of accepted memories to the kit repository.
-   This slice is built:
+4. Built. The daily pull request of accepted memories to the kit repository.
    [skills.md](../daemon/skills.md#accepted-memories-move-into-the-kit) describes it. A schedule
    trigger starts a workflow whose code step runs the `open-memories-pr` action, as open question 3
    recommends. It differs from this note in three ways: any runner that can win the schedule's
    claim needs push rights, since no trigger names a runner; the pull request opens on the
    trigger's `repo`, the kit's GitHub owner/name, since a kit's `repo` can be any git URL; and a
    runner does not yet drop a candidate once the kit commit it fetched holds the candidate's result.
-5. Codex skills, as open question 4 answers. This slice is built:
+5. Built. Codex skills, as open question 4 answers.
    [skills.md](../daemon/skills.md#a-codex-run) describes it. A Codex run gets the same sealed
    plugin folder as a Claude Code run, and an index of its skills in `developer_instructions`,
    after the memory index: the folder, then each skill's `SKILL.md` path and description.
    `priory check` counts the index toward the 8192-byte limit. Since both harnesses now get the
    skills, their runs record the same `kit_hash`.
-6. Skills and memories by path: a `paths` glob in a skill's or memory's frontmatter, so the
+6. Built. Skills and memories by path: a `paths` glob in a skill's or memory's frontmatter, so the
    `PreToolUse` hook adds the file to a run's context when it reads, edits or creates a matching
-   path, once per run, with no reliance on the model picking it from the index. This slice is
-   built: [skills.md](../daemon/skills.md#skills-and-memories-by-path) describes it. Only Claude
+   path, once per run, with no reliance on the model picking it from the index.
+   [skills.md](../daemon/skills.md#skills-and-memories-by-path) describes it. Only Claude
    Code runs get it, through the hook's `additionalContext` on the file tools. The daemon records
    each file a run got in its state file, and the hook counts every match as new when no daemon
    answers.
-7. A memories repository, apart from the kit. A person may keep skills in one repository and
+7. Built. A memories repository, apart from the kit. A person may keep skills in one repository and
    memories in another, so the frequent commits of accepted memories stay out of the skills'
    history and the two can be shared differently. `[memories]` names it, with `repo`, `ref`, `path`
    and `every`. Each runner fetches it as it fetches the kit, a run gets its memories after the
    kit's and before the factory's, and each run records its `memories_commit`. The daily pull
-   request goes to it in place of the kit. This slice is built:
+   request goes to it in place of the kit.
    [skills.md](../daemon/skills.md#a-memories-repository) describes it.
 
 ## Open questions
@@ -281,4 +285,4 @@ Tests:
    `.agents/skills` into the task's worktree would work, but the agent could commit it. So a run
    gets the index, as recommended.
 5. **Per person or per factory?** Recommendation: per factory, as above. A person who wants their
-   own kit in runs names it as the factory's kit, which is Max's case with abbey.
+   own kit in runs names it as the factory's kit, which is the case for a person with a private kit.

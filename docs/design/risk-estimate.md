@@ -5,6 +5,10 @@ irreversible step. Its labels (rejected approval, red CI after merge, revert), e
 assumptions are specified before it ships." It builds nothing. It holds the model, the first code
 slice with its tests, the slices after it, and the open questions with a recommendation for each.
 
+Status: built. `priory report risk`, `priory label TASK wrong`, the ask's `risk_estimate`, the
+columns of `priory check --explain` and `--by lane` are all on main, as
+[trace.md](../daemon/trace.md#risk) and [label.md](../reference/label.md) describe.
+
 ## What existed when this note was written
 
 - Every step end appends a `factory.step.ended` record with its workflow, step, decider, effect and
@@ -239,6 +243,8 @@ no gate and no `caught`.
   "tasks through this step", never "this change".
 
 ## The first slice: `priory report risk`
+
+Built. See [trace.md](../daemon/trace.md#risk).
 
 The smallest change that delivers the estimate reads the labels that exist. It adds one field and
 no label.
