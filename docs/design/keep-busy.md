@@ -122,6 +122,7 @@ A pick's request already takes `labels` (`docs/schemas/report.json`). Two things
    change, and their lanes. The triage reads them with
    `priory tasks --label focus=<date> --json`: each task's `lane`, and the `branch` of each pull
    request in its `stack`. A focus task with no pull request yet adds only its lane.
+   A focus task on another runner adds only its lane.
 
 A focus task that waits on an ask or a review does not block the pools. The picker looks only for
 a startable task, and an asleep task is not one.

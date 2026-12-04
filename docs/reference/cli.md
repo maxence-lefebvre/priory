@@ -467,8 +467,8 @@ position, generation, the retirement time of a retired task (see
 [sweep.md](../daemon/sweep.md#retiring-asleep-tasks)), grade and the grade's reason. In a factory of
 several runners, three more follow: runner, hold and when that runner was last alive. The position is the task's queue place, from
 1, when it is `queued` or `ready`. `--lane L` prints only the tasks in lane `L`. `--label KEY=VALUE`
-prints only the tasks that carry that label, another runner's tasks included. Repeated, it prints
-the tasks that carry every one, so `priory tasks --label focus=2026-12-04` lists the day's focus
+prints only the tasks that carry that label, another runner's tasks included unless `--lane` or
+`--grade` is given. Repeated, it prints the tasks that carry every one, so `priory tasks --label focus=2026-12-04` lists the day's focus
 (see [keep-busy.md](../design/keep-busy.md#focus)).
 
 `priory runs` prints each run: id, task, step, tmux session, harness session (a Codex run's
