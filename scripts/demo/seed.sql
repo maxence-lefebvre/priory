@@ -261,5 +261,5 @@ INSERT INTO journal_documents (trigger,name,id,body,task,runner,written,seq) VAL
 ('daily-report','seeds','jd2','"# Seeds\n\nThe report reads these sections in order: payments, search, infra."','',NULL,strftime('%Y-%m-%dT%H:%M:%SZ','now','-2 days'),9009),
 ('weekly-retro','transcripts','jd3','"' || hex(zeroblob(3700000)) || '"','ENG-219','desktop',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 days'),9010);
 -- Changed since you looked: the visit half an hour ago, each task last changed when its state did
-UPDATE tasks SET touched = changed;
+INSERT OR REPLACE INTO task_touches SELECT id, changed FROM tasks;
 INSERT INTO visits (person, seen) VALUES ('me', strftime('%Y-%m-%dT%H:%M:%SZ','now','-30 minutes'));
