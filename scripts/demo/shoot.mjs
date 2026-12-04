@@ -1,13 +1,17 @@
 // Retakes the web view's screenshots from the demo `serve.sh` serves.
 // Usage: PLAYWRIGHT=/path/to/playwright-core/index.mjs node scripts/demo/shoot.mjs OUT_DIR
-import { mkdirSync } from "node:fs";
+// $SHOTS, a JSON list of the rows below, replaces the list. A row's last field can be a CSS selector
+// to scroll into view. With $WEB set to crates/priory-core/web, the page loads that folder's bundle
+// and app.css in place of the server's, as refresh.mjs does.
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 const { chromium } = await import(process.env.PLAYWRIGHT ?? "playwright");
 const out = process.argv[2] ?? "docs/images";
 mkdirSync(out, { recursive: true });
 
 // name, path, width, height, mode, pixels to scroll
-const shots = [
+const shots = process.env.SHOTS ? JSON.parse(process.env.SHOTS) : [
   ["web-view-desk-ask-1440-light", "/asks/1", 1440, 900, "light", 0],
   ["web-view-desk-ask-1440-dark", "/asks/1", 1440, 900, "dark", 0],
   ["web-view-ask-390-light", "/asks/1", 390, 844, "light", 0],
@@ -46,10 +50,20 @@ for (const [name, path, width, height, mode, scroll] of shots) {
     localStorage.setItem("priory.token", "demo-token");
     localStorage.setItem("priory.mode", mode);
   }, mode);
+  const web = process.env.WEB;
+  if (web) {
+    await context.route(/\/app\.(js|css)$/, (route) => {
+      const css = route.request().url().endsWith(".css");
+      route.fulfill({ contentType: css ? "text/css" : "text/javascript", body: readFileSync(join(web, css ? "app.css" : "dist/app.js")) });
+    });
+  }
   const page = await context.newPage();
   await page.goto(`http://127.0.0.1:7391${path}`, { waitUntil: "load" });
   await page.waitForTimeout(2500);
-  if (scroll) {
+  if (typeof scroll === "string") {
+    await page.evaluate((selector) => document.querySelector(selector).scrollIntoView({ block: "center" }), scroll);
+    await page.waitForTimeout(800);
+  } else if (scroll) {
     await page.mouse.move(width / 2, height / 2);
     await page.mouse.wheel(0, scroll);
     await page.waitForTimeout(800);

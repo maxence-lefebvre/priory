@@ -5,9 +5,10 @@ import { progressView } from "../desk.js";
 import { role } from "../icons.js";
 import { eventWords, handled } from "../inbox.js";
 import { tokenText } from "../runs.js";
-import { checkState, prStack, stateWords } from "../stack.js";
+import { prStack, stateWords } from "../stack.js";
 import { taskLabel, triageWords } from "../tasks.js";
 import { useMinute } from "../hooks/useScreen.js";
+import { Checks } from "./Checks.jsx";
 import { Icon, Tile } from "./Icon.jsx";
 import { CommentedPart, Resolved } from "./PlanComments.jsx";
 import { Linked, Markdown, Time } from "./Text.jsx";
@@ -120,9 +121,7 @@ const PullRequest = memo(function PullRequest({ task, stack }) {
     return (
       <Section id="pr" icon="workflow" title={`#${pr.number} ${pr.title || ""}`} meta={stateWords(pr.review)}>
         <p className="meta">{`${pr.branch} into ${pr.base}, head `}<span className="mono">{String(pr.head_sha).slice(0, 7)}</span>{`, ${pr.state}`}</p>
-        <ol className="hist pair">{pr.checks.map((check) => (
-          <li key={check.name}><Tile state={checkState(check.conclusion)} size="sm" /><span>{check.name}</span><span>{check.conclusion ? stateWords(check.conclusion) : "running"}</span></li>
-        ))}</ol>
+        <Checks key={pr.number} checks={pr.checks} />
         <Stack stack={task.stack} latest={pr} /><Triage triage={task.triage} />
       </Section>
     );

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkState, prStack, stateWords } from "./stack.js";
+import { checkState, checkSum, prStack, stateWords } from "./stack.js";
 
 const pull = (number, branch, base, state) => ({ pull_request: `github:acme/app#${number}`, number, branch, base, state });
 const latest = { number: 59, checks: [{ name: "test", conclusion: "success" }, { name: "clippy", conclusion: "success" }] };
@@ -55,4 +55,44 @@ test("one passing check reads in the singular", () => {
   const stack = [pull(57, "a", "main", "open"), pull(58, "b", "a", "open")];
 
   assert.equal(prStack(stack, { number: 58, checks: [{ name: "test", conclusion: "success" }] }).entries[1].checks, "1 check passes");
+});
+
+const run = (name, conclusion) => ({ name, conclusion });
+
+test("checkSum heads with the failing count, keeps the failing and running checks open and folds the rest", () => {
+  const checks = [run("e2e", "skipped"), run("lint", "success"), run("test", "success"), run("typecheck", "timed_out"), run("build", null)];
+
+  assert.deepEqual(checkSum(checks), {
+    state: "failed",
+    head: "1 check failing",
+    rest: "1 running, 2 passed, 1 skipped",
+    open: [run("typecheck", "timed_out"), run("build", null)],
+    folded: [run("lint", "success"), run("test", "success"), run("e2e", "skipped")],
+    show: "2 passed and 1 skipped",
+  });
+});
+
+test("checkSum reads every check passed when none failed or runs, with nothing open", () => {
+  const sum = checkSum([run("lint", "success"), run("test", "success")]);
+
+  assert.deepEqual([sum.state, sum.head, sum.rest, sum.open, sum.show], ["passed", "2 checks passed", "", [], "2 passed"]);
+});
+
+test("checkSum reads skipped when every check was skipped or neutral", () => {
+  const sum = checkSum([run("e2e", "skipped"), run("docs", "neutral")]);
+
+  assert.deepEqual([sum.state, sum.head, sum.rest, sum.open.length, sum.show], ["skipped", "2 checks skipped", "", 0, "2 skipped"]);
+});
+
+test("checkSum heads with the running count when none failed", () => {
+  const sum = checkSum([run("test", null), run("lint", "success")]);
+
+  assert.deepEqual([sum.state, sum.head, sum.rest, sum.open, sum.show], ["running", "1 check running", "1 passed", [run("test", null)], "1 passed"]);
+});
+
+test("checkSum reads one check in the singular and no checks as nothing to draw", () => {
+  assert.equal(checkSum([run("test", "failure")]).head, "1 check failing");
+  assert.deepEqual(checkSum([run("test", "failure")]).folded, []);
+  assert.equal(checkSum([]), null);
+  assert.equal(checkSum(undefined), null);
 });

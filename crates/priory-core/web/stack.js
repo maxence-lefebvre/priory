@@ -1,6 +1,31 @@
 import { plural } from "./desk.js";
 
-// The same `prStack` as adapters/herdr/lib/priory.js; a test there keeps the two the same.
+/**
+ * A pull request's checks summed up (DESIGN.md, Pull request summary): the worst state, its count
+ * as the head ("1 check failing"), the other counts as the rest ("2 passed, 1 skipped"), the failing
+ * and running checks to keep open, and the passed and skipped ones to fold behind Show.
+ * @param {{ name: string, conclusion: string | null }[] | null | undefined} checks
+ */
+export function checkSum(checks) {
+  if (!checks?.length) return null;
+  const of = (/** @type {string} */ state) => checks.filter((check) => checkState(check.conclusion) === state);
+  const by = { failed: of("failed"), running: of("running"), passed: of("passed"), skipped: of("skipped") };
+  const words = { failed: "failing", running: "running", passed: "passed", skipped: "skipped" };
+  const order = /** @type {(keyof typeof by)[]} */ (["failed", "running", "passed", "skipped"]);
+  const state = order.find((name) => by[name].length) ?? "skipped";
+  const others = order.filter((name) => name !== state && by[name].length).map((name) => `${by[name].length} ${words[name]}`);
+  const folded = /** @type {(keyof typeof by)[]} */ (["passed", "skipped"]).filter((name) => by[name].length);
+  return {
+    state,
+    head: `${plural(by[state].length, "check")} ${words[state]}`,
+    rest: others.join(", "),
+    open: [...by.failed, ...by.running],
+    folded: [...by.passed, ...by.skipped],
+    show: folded.map((name) => `${by[name].length} ${words[name]}`).join(" and "),
+  };
+}
+
+// From here down, the same as adapters/herdr/lib/priory.js; a test there keeps the two the same.
 
 /** The tile a check draws by its conclusion: one with none has not finished (DESIGN.md, Pull request summary). @param {string | null} conclusion */
 export function checkState(conclusion) {
