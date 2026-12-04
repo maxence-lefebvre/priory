@@ -1074,11 +1074,13 @@ struct CommentBody {
 #[serde(deny_unknown_fields)]
 struct Empty {}
 
-/// `POST /api/seen`'s body: when the page read the desk it drew, as `priory seen --at`.
+/// `POST /api/seen`'s body: when the page read the desk it drew, as `priory seen --at`, or the
+/// task it opened, as `--task`.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SeenBody {
     at: jiff::Timestamp,
+    task: Option<i64>,
 }
 
 /// `POST /api/subscribe`'s body: `revision` as `--expected`.
@@ -1179,7 +1181,7 @@ fn write(
             let mut body = serde_json::json!({ "ok": done });
             // The stored ask, so the client shows it without reading a listing again.
             if let Sent::Ask(id, _) = sent
-                && let Ok(Some(ask)) = listing::ask(db, id)
+                && let Ok(Some(ask)) = listing::listed_ask(db, id)
             {
                 body["ask"] = ask;
             }
@@ -1853,9 +1855,12 @@ fn write_line(
         }
         Write::Seen => {
             let body: SeenBody = serde_json::from_slice(body).map_err(bad)?;
+            // A browser clock ahead would hide the changes until it, so a visit is now at most.
+            let at = body.at.min(jiff::Timestamp::now());
             let seen = state::Visit {
                 person: listing::ME.to_owned(),
-                at: body.at,
+                at,
+                task: body.task,
             };
             Ok((line(&state::SeenLine { seen }), Sent::Nothing))
         }
@@ -1931,7 +1936,7 @@ fn refusal(db: &Connection, sent: Sent, refused: &str) -> Reply {
         }
         Sent::Nothing => return Reply::error(422, refused),
     };
-    match listing::ask(db, id) {
+    match listing::listed_ask(db, id) {
         Ok(None) => Reply::error(404, refused),
         Ok(Some(ask)) if ask["state"] != "open" || ask["revision"] != sent => Reply::json(
             409,

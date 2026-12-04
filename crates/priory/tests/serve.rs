@@ -1015,7 +1015,7 @@ fn seen_through_its_endpoint_records_the_visit_as_the_cli_verb_does() {
     let mut setup = Setup::new("web-seen", SERVE);
     setup.seed();
     let address = setup.start(&["daemon", &setup.factory()]);
-    let body = r#"{"at": "2998-01-01T00:00:00.250+01:00"}"#;
+    let body = r#"{"at": "2000-01-01T00:00:00.250+01:00"}"#;
 
     let foreign = post(
         &address,
@@ -1039,8 +1039,67 @@ fn seen_through_its_endpoint_records_the_visit_as_the_cli_verb_does() {
     assert_eq!(seen.0, 200, "{}", seen.1);
     assert_eq!(
         json_of(&setup, "desk")["last_visit"],
-        "2997-12-31T23:00:00Z"
+        "1999-12-31T23:00:00Z"
     );
+}
+
+#[test]
+fn seen_of_a_task_through_its_endpoint_clears_only_that_tasks_changed_mark() {
+    let mut setup = Setup::new("web-seen-task", SERVE);
+    let address = setup.start(&["daemon", &setup.factory()]);
+    // Blocked tasks wait on a person, so only this test changes them.
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute_batch(
+        "INSERT INTO tasks (id, key, workflow, step, state, lane, trigger, source) VALUES
+           (1, 'issue-1', 'implement', 'work', 'blocked', 'default', 'cli', 'cli-1'),
+           (2, 'issue-2', 'implement', 'work', 'blocked', 'default', 'cli', 'cli-2');",
+    )
+    .unwrap();
+    let changed = || {
+        let tasks = api(&address, "/api/tasks");
+        let tasks = tasks["tasks"].as_array().unwrap().iter();
+        tasks
+            .map(|task| (task["id"].as_i64().unwrap(), task["changed"].is_string()))
+            .collect::<Vec<_>>()
+    };
+
+    let seen = post(
+        &address,
+        "/api/seen",
+        "",
+        r#"{"at": "2000-01-01T00:00:00Z"}"#,
+    );
+    assert_eq!(seen.0, 200, "{}", seen.1);
+    assert_eq!(
+        api(&address, "/api/tasks")["last_visit"],
+        "2000-01-01T00:00:00Z"
+    );
+    assert_eq!(changed(), [(1, true), (2, true)]);
+    // A visit counts changes from its own second on, so it comes a second after the inserts.
+    std::thread::sleep(Duration::from_millis(1100));
+    // A clock ahead is taken as now, so the task's next change still shows.
+    let task = r#"{"at": "2998-01-01T00:00:00Z", "task": 1}"#;
+    let seen = post(&address, "/api/seen", "", task);
+    assert_eq!(seen.0, 200, "{}", seen.1);
+
+    assert_eq!(changed(), [(1, false), (2, true)]);
+    std::thread::sleep(Duration::from_millis(1100));
+    db.execute("UPDATE tasks SET step = 'review' WHERE id = 1", [])
+        .unwrap();
+    assert_eq!(changed(), [(1, true), (2, true)]);
+
+    // A desk visit from a clock ahead is taken as now too.
+    std::thread::sleep(Duration::from_millis(1100));
+    let desk = r#"{"at": "2998-01-01T00:00:00Z"}"#;
+    let seen = post(&address, "/api/seen", "", desk);
+    assert_eq!(seen.0, 200, "{}", seen.1);
+    let visit = api(&address, "/api/tasks")["last_visit"].clone();
+    assert!(visit.as_str().unwrap() < "2998", "{visit}");
+    assert_eq!(changed(), [(1, false), (2, false)]);
+    std::thread::sleep(Duration::from_millis(1100));
+    db.execute("UPDATE tasks SET step = 'review' WHERE id = 2", [])
+        .unwrap();
+    assert_eq!(changed(), [(1, false), (2, true)]);
 }
 
 #[test]

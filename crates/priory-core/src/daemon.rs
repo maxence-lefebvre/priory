@@ -170,9 +170,7 @@ fn view(factory: &Factory, diocese: bool) -> Result<(), Error> {
 /// its own and the rest is refused.
 fn seen(db: &mut Connection, factory: &Factory, line: Line) -> Result<(), Error> {
     let reply = match serde_json::from_str::<Input>(&calls::inner(&line.text)) {
-        Ok(Input::Seen(line)) => {
-            state::seen(db, &line.seen.person, line.seen.at).map_err(|error| error.to_string())
-        }
+        Ok(Input::Seen(line)) => state::seen(db, &line.seen).map_err(|error| error.to_string()),
         Ok(Input::AutopilotOff(_)) => autopilot_off(db, factory, room::hostname().as_deref()),
         Ok(Input::Push(line)) => push::change(db, &line)?,
         _ => Err(VIEW_ONLY.to_owned()),
@@ -1816,10 +1814,7 @@ fn take_line(
             replied(crate::post::read(db, line.read).map(|()| format!("{} read", line.read))),
             None,
         )),
-        Ok(Input::Seen(line)) => Ok((
-            replied(Ok(state::seen(db, &line.seen.person, line.seen.at)?)),
-            None,
-        )),
+        Ok(Input::Seen(line)) => Ok((replied(Ok(state::seen(db, &line.seen)?)), None)),
         Ok(Input::AutopilotOff(_)) => Ok((
             replied(autopilot_off(db, trace.factory, trace.machine.as_deref())),
             None,

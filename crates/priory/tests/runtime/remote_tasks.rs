@@ -45,6 +45,25 @@ fn another_runners_task_is_listed_with_its_runner_hold_and_last_alive_time() {
 }
 
 #[test]
+fn another_runners_task_and_ask_carry_a_null_changed_mark_after_a_visit() {
+    let (_a, _b, ask, address) = asked_on_a("remote-changed");
+    let (status, seen) = runner_http(
+        &address,
+        "POST",
+        "/api/seen",
+        r#"{"at": "2000-01-01T00:00:00Z"}"#,
+    );
+    assert_eq!(status, 200, "{seen}");
+
+    let task = until_task(&address, "github:owner/repo#1", "a", |task| task.is_some()).unwrap();
+    let listed = until_ask(&address, &format!("a:{ask}"), |_| true);
+
+    // Present and null: the owner keeps the task's changes, so this runner draws no dot.
+    assert_eq!(task.get("changed"), Some(&json!(null)), "{task}");
+    assert_eq!(listed.get("changed"), Some(&json!(null)), "{listed}");
+}
+
+#[test]
 fn another_runners_task_leaves_the_listing_once_it_ends() {
     let (a, _b, ask, address) = asked_on_a("remote-task-ends");
     let key = "github:owner/repo#1";

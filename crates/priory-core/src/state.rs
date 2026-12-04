@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 151;
+pub(crate) const VERSION: i64 = 152;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2700,6 +2700,39 @@ CREATE TABLE IF NOT EXISTS claim_holds (
 PRAGMA user_version = 151;
 ";
 
+// When a task last changed for a person's eyes: a new task, step or state. A wake, a run or a
+// preemption only moves it among asleep, ready and running, which leaves it. `task_visits` holds
+// each person's visit to one task, which clears its changed mark until the next change. Tables of
+// their own for the same reason as `cloud_heads`.
+const SCHEMA_152: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS task_touches (
+  task    INTEGER PRIMARY KEY,
+  touched TEXT NOT NULL
+);
+INSERT OR IGNORE INTO task_touches SELECT id, changed FROM tasks WHERE changed IS NOT NULL;
+CREATE TRIGGER IF NOT EXISTS task_touched_insert AFTER INSERT ON tasks
+BEGIN
+  INSERT OR REPLACE INTO task_touches VALUES (NEW.id, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
+END;
+CREATE TRIGGER IF NOT EXISTS task_touched AFTER UPDATE OF state, step ON tasks
+  WHEN NEW.step IS NOT OLD.step OR (NEW.state IS NOT OLD.state
+    AND NOT (OLD.state IN ('asleep', 'ready', 'running')
+      AND NEW.state IN ('asleep', 'ready', 'running')))
+BEGIN
+  INSERT OR REPLACE INTO task_touches VALUES (NEW.id, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
+END;
+CREATE TABLE IF NOT EXISTS task_visits (
+  person TEXT NOT NULL,
+  task   INTEGER NOT NULL,
+  seen   TEXT NOT NULL,
+  PRIMARY KEY (person, task)
+);
+",
+    bumps!("task_visits"),
+    "PRAGMA user_version = 152;
+"
+);
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2720,7 +2753,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
-    SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151,
+    SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152,
 ];
 
 /// What a migration does to the releases before it.
@@ -2785,6 +2818,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 151 only adds `claim_holds`: a release before it gives a held task without its hold, as before.
     Kind::Additive,
+    // 152 adds triggers on `tasks` that fill `task_touches`, and fills it once.
+    Kind::Rebuild,
 ];
 
 /// The oldest schema that opens a file once the migrations `from` to `VERSION` ran on it, when
@@ -4818,19 +4853,33 @@ pub struct SeenLine {
 pub struct Visit {
     pub person: String,
     pub at: jiff::Timestamp,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<i64>,
 }
 
-/// Records that `person` looked at the desk at `at`, so its Since you looked starts there. Whole
-/// seconds, as inbox times are: the desk lists events from the visit's second on, so an event in
-/// that second shows again rather than never.
-pub fn seen(db: &Connection, person: &str, at: jiff::Timestamp) -> rusqlite::Result<String> {
-    let at = at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
+/// Records that `person` looked at the desk at `at`, so its Since you looked starts there, or at
+/// task `task`, which clears that task's changed mark. Whole seconds, as inbox times are: the desk
+/// lists events from the visit's second on, so an event in that second shows again rather than
+/// never.
+pub fn seen(db: &Connection, visit: &Visit) -> rusqlite::Result<String> {
+    let (person, at) = (
+        &visit.person,
+        visit.at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
+    );
+    let Some(task) = visit.task else {
+        db.execute(
+            "INSERT INTO visits (person, seen) VALUES (?1, ?2)
+             ON CONFLICT (person) DO UPDATE SET seen = ?2",
+            [person, &at],
+        )?;
+        return Ok(format!("{person} looked at {at}"));
+    };
     db.execute(
-        "INSERT INTO visits (person, seen) VALUES (?1, ?2)
-         ON CONFLICT (person) DO UPDATE SET seen = ?2",
-        [person, &at],
+        "INSERT INTO task_visits (person, task, seen) VALUES (?1, ?2, ?3)
+         ON CONFLICT (person, task) DO UPDATE SET seen = ?3",
+        params![person, task, at],
     )?;
-    Ok(format!("{person} looked at {at}"))
+    Ok(format!("{person} looked at task {task} at {at}"))
 }
 
 /// The desk's line while admissions are paused: `paused since <since>[: <reason>]`.

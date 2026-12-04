@@ -748,25 +748,63 @@ fn checked(kind: &str, data: &Value) -> Option<String> {
 }
 
 /// Every task in start order but parked ones, or every task with `all`, or the tasks of one lane,
-/// of one grade, or both.
+/// of one grade, or both, as `tasks`, with the person's `last_visit`.
 pub fn tasks(
     db: &Connection,
     lane: Option<&str>,
     grade: Option<&str>,
     all: bool,
 ) -> rusqlite::Result<Value> {
-    tasks_since(db, lane, grade, None, all)
+    Ok(json!({
+        "tasks": tasks_since(db, lane, grade, None, all)?,
+        "last_visit": visit(db, ME)?,
+    }))
 }
 
 /// The tasks still going and those that ended since `since`, or every task without it, in start
-/// order, as `tasks`, with the number of tasks left out as `older`.
+/// order, as `tasks`, with the number of tasks left out as `older` and the person's `last_visit`.
 pub fn recent_tasks(db: &Connection, since: Option<&str>) -> rusqlite::Result<Value> {
     let older: i64 = db.query_row(
         "SELECT count(*) FROM tasks WHERE state IN ('done', 'failed', 'dropped') AND changed < ?1",
         [since],
         |row| row.get(0),
     )?;
-    Ok(json!({ "tasks": tasks_since(db, None, None, since, false)?, "older": older }))
+    Ok(json!({
+        "tasks": tasks_since(db, None, None, since, false)?,
+        "older": older,
+        "last_visit": visit(db, ME)?,
+    }))
+}
+
+/// When `person` last looked at the desk, if they did.
+fn visit(db: &Connection, person: &str) -> rusqlite::Result<Option<String>> {
+    db.query_row(
+        "SELECT seen FROM visits WHERE person = ?1",
+        [person],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+/// The time of each task's newest change since `person` last looked, and since they opened the
+/// task: a new task, step or state, an event routed to it or a new ask. None without a visit.
+fn changes(db: &Connection, person: &str) -> rusqlite::Result<BTreeMap<i64, String>> {
+    db.prepare_cached(
+        "WITH visit AS (SELECT julianday(seen) AS at FROM visits WHERE person = ?1),
+         changes (task, time) AS (
+           SELECT task, touched FROM task_touches WHERE julianday(touched) >= (SELECT at FROM visit)
+           UNION ALL SELECT task, time FROM inbox
+             WHERE task IS NOT NULL AND outcome IS NOT 'ignored'
+               AND julianday(time) >= (SELECT at FROM visit)
+           UNION ALL SELECT task, created FROM asks
+             WHERE task IS NOT NULL AND julianday(created) >= (SELECT at FROM visit))
+         SELECT task, time, max(julianday(time)) FROM changes
+         WHERE julianday(time) >= coalesce((SELECT julianday(seen) FROM task_visits
+           WHERE person = ?1 AND task_visits.task = changes.task), 0)
+         GROUP BY task",
+    )?
+    .query_map([person], |row| Ok((row.get(0)?, row.get(1)?)))?
+    .collect()
 }
 
 /// The runs live or started since `since`, or every run without it, newest first, each with its
@@ -862,6 +900,8 @@ fn tasks_since(
     if lane.is_none() && grade.is_none() {
         crate::runners::with_remote_tasks(db, &mut tasks)?;
     }
+    // Another runner's task has no id here, so it gets a null `changed`.
+    mark_changed(db, &mut tasks, "id")?;
     Ok(tasks)
 }
 
@@ -977,7 +1017,8 @@ pub fn check_risk(risk: &str) -> Result<(), String> {
 /// one of `bands` with one of `risks`, beside the factory's bands highest first.
 pub fn asks(db: &Connection, bands: &[&str], risks: &[&str]) -> rusqlite::Result<Value> {
     let asks = asks_in(db, bands, risks, None)?;
-    Ok(json!({ "asks": asks, "bands": state::band_names(db)? }))
+    let bands = state::band_names(db)?;
+    Ok(json!({ "asks": asks, "bands": bands, "last_visit": visit(db, ME)? }))
 }
 
 /// As `asks`, with only the open asks and those closed since `since` when it is given, and the
@@ -1024,7 +1065,18 @@ pub fn recent_asks(
         "asks": asks_in(db, bands, risks, since)?,
         "bands": state::band_names(db)?,
         "older": { "answered": answered, "withdrawn": withdrawn },
+        "last_visit": visit(db, ME)?,
     }))
+}
+
+/// Sets `changed` on each row whose task, named by its `key` field, changed since the visit.
+fn mark_changed(db: &Connection, rows: &mut Value, key: &str) -> rusqlite::Result<()> {
+    let changes = changes(db, ME)?;
+    for row in rows.as_array_mut().into_iter().flatten() {
+        let time = row[key].as_i64().and_then(|task| changes.get(&task));
+        row["changed"] = time.map_or(Value::Null, |time| time.as_str().into());
+    }
+    Ok(())
 }
 
 fn asks_in(
@@ -1034,7 +1086,13 @@ fn asks_in(
     since: Option<&str>,
 ) -> rusqlite::Result<Value> {
     let mut asks = asks_of(db, None, None, since)?;
+    // Another runner's ask names that runner's task, so only this runner's asks are marked.
+    mark_changed(db, &mut asks, "task")?;
+    let local = asks.as_array().map_or(0, Vec::len);
     crate::runners::with_remote_asks(db, &mut asks, since)?;
+    for ask in asks.as_array_mut().into_iter().flatten().skip(local) {
+        ask["changed"] = Value::Null;
+    }
     if let (Some(asks), false) = (asks.as_array_mut(), bands.is_empty()) {
         asks.retain(|ask| {
             ask["band"]
@@ -1052,6 +1110,13 @@ fn asks_in(
         });
     }
     Ok(asks)
+}
+
+/// Ask `id` as `asks` lists it to the person, with `changed`, if there is one.
+pub fn listed_ask(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
+    let mut asks = asks_of(db, None, Some(id), None)?;
+    mark_changed(db, &mut asks, "task")?;
+    Ok(asks.as_array().and_then(|asks| asks.first()).cloned())
 }
 
 /// Ask `id` as `asks` lists it, if there is one.
@@ -1793,9 +1858,7 @@ pub fn desk(
         "items": items,
         "next": ranked.first(),
         "ranked": ranked,
-        "last_visit": db
-            .query_row("SELECT seen FROM visits WHERE person = ?1", [person], |row| row.get::<_, String>(0))
-            .optional()?,
+        "last_visit": visit(db, person)?,
         "since_you_looked": since_you_looked(db, person)?,
     }))
 }
