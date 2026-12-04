@@ -62,6 +62,18 @@ pub(crate) fn forget(db: &Connection, started: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// Forgets the calls taken over `KEEP` ago, except those a spooled line still carries: a running
+/// daemon's spools are replayed only at the next start.
+pub(crate) fn forget_unspooled(db: &Connection, spooled: &[String]) -> rusqlite::Result<()> {
+    let kept: Vec<String> = spooled.iter().filter_map(|line| parts(line).0).collect();
+    db.execute(
+        "DELETE FROM replies WHERE taken < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1)
+         AND call NOT IN (SELECT value FROM json_each(?2))",
+        params![KEEP, serde_json::to_string(&kept).expect("strings encode")],
+    )?;
+    Ok(())
+}
+
 pub(crate) fn answered(db: &Connection, call: &str, reply: &str) -> rusqlite::Result<()> {
     db.execute(
         "UPDATE replies SET reply = ?2 WHERE call = ?1",
@@ -104,6 +116,24 @@ mod tests {
         forget(&db, &now(&db).unwrap()).unwrap();
 
         assert_eq!(stored(&db, "old").unwrap(), None);
+        assert_eq!(stored(&db, "recent").unwrap(), Some(None));
+    }
+
+    #[test]
+    fn a_running_daemon_keeps_an_old_call_a_spool_still_carries() {
+        let db = crate::state::memory();
+        taken_ago(&db, "old", "-61 minutes");
+        taken_ago(&db, "spooled", "-61 minutes");
+        taken_ago(&db, "recent", "-1 minute");
+        let spool = [
+            r#"{"call":"spooled","line":"{}"}"#.to_owned(),
+            "a plain line".to_owned(),
+        ];
+
+        forget_unspooled(&db, &spool).unwrap();
+
+        assert_eq!(stored(&db, "old").unwrap(), None);
+        assert_eq!(stored(&db, "spooled").unwrap(), Some(None));
         assert_eq!(stored(&db, "recent").unwrap(), Some(None));
     }
 }

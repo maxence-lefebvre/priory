@@ -718,3 +718,21 @@ fn an_answer_before_the_stop_of_a_run_beside_a_wait_keeps_the_run_going() {
     );
     assert_eq!(setup.rows("runs").len(), 1);
 }
+
+#[test]
+fn a_pull_request_wait_whose_first_read_fails_reads_again_and_wakes_the_task() {
+    let mut setup = Setup::new("pull-read-again");
+    setup.calls(&[wait(on_pull_7("pull_request"))]);
+    fs::write(setup.dir.join("fake/pr-state"), "MERGED\n").unwrap();
+    fs::write(setup.dir.join("fake/pr-view-fail"), "").unwrap();
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.within(120, "outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    assert!(
+        setup.typed()[1].starts_with("wait 1 fired: github:owner/repo#7 is already merged\n"),
+        "{:?}",
+        setup.typed()
+    );
+}

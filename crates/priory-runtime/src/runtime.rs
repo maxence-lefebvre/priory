@@ -1179,11 +1179,18 @@ pub fn revision(dir: &Path) -> Option<String> {
 
 /// The URL of an open pull request of `repo` whose title, body or branch names `term`, if one
 /// does. GitHub's search reads titles and bodies; the branches come from the 200 newest open ones.
+/// Both reads share the daemon loop's timeout.
 pub fn pull_request_naming(repo: &str, term: &str) -> Result<Option<String>, String> {
+    as_one(|| naming(repo, term))
+}
+
+fn naming(repo: &str, term: &str) -> Result<Option<String>, String> {
     let list = |extra: &[&str]| -> Result<Vec<serde_json::Value>, String> {
-        let open = run(Command::new("gh")
-            .args(["pr", "list", "-R", repo, "--state", "open"])
-            .args(extra))?;
+        let open = soon(
+            Command::new("gh")
+                .args(["pr", "list", "-R", repo, "--state", "open"])
+                .args(extra),
+        )?;
         serde_json::from_str(&open).map_err(|error| format!("gh pr list printed {open:?}: {error}"))
     };
     let url = |pull: &serde_json::Value| match pull["url"].as_str() {
@@ -3429,6 +3436,21 @@ pub fn replay(
         drain(&dir, &mut apply)?;
     }
     Ok(())
+}
+
+/// The lines the spools of `home` hold, read without taking them.
+pub fn spooled(home: &Path) -> Vec<String> {
+    let runs = fs::read_dir(home.join("spools"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path());
+    std::iter::once(home.to_owned())
+        .chain(runs)
+        .flat_map(|dir| [spool(&dir), dir.join("signals.spool.taken")])
+        .filter_map(|file| fs::read_to_string(file).ok())
+        .flat_map(|text| text.lines().map(str::to_owned).collect::<Vec<_>>())
+        .collect()
 }
 
 /// Applies and removes the spool in `dir`.

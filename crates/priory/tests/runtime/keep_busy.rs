@@ -501,3 +501,49 @@ fn a_pool_pinned_to_one_runner_of_two_fills_and_picks_only_there() {
     assert_eq!(backlog_outcomes(&b)[0], "pooled");
     a.keys_stay(&[]);
 }
+
+#[test]
+fn a_pick_whose_key_another_runner_holds_frees_its_depth() {
+    let mut a = runner("pool-held-elsewhere", "a", None);
+    let mut b = runner("pool-held-elsewhere", "b", Some(&a));
+    pinned_pool(&a, "b");
+    pinned_pool(&b, "b");
+    b.calls(&[result("passed")]);
+    let mut held = requested(42);
+    held.data["key"] = json!("linear:ENG-5");
+    held.data["hold"] = json!({ "reason": "waits for a person" });
+    a.publish(&held);
+    a.start();
+    a.until_keys(|keys| keys == ["linear:ENG-5"]);
+    logged(
+        &a,
+        "priory.task.claimed",
+        json!({ "key": "linear:ENG-5", "runner": "a" }),
+    );
+    b.start();
+
+    a.enter("ENG-5", &["zone:yellow"], json!({}));
+    a.enter("ENG-6", &["zone:yellow"], json!({}));
+
+    b.until_keys(|keys| keys == ["linear:ENG-6"]);
+}
+
+#[test]
+fn a_hung_pull_request_lookup_holds_the_loop_no_longer_than_the_loop_timeout() {
+    let mut setup = Setup::pooled("pool-lookup-hangs");
+    fs::write(setup.dir.join("fake/pr-list-hang"), "").unwrap();
+    setup.enter("ENG-5", &["zone:yellow"], json!({}));
+    setup.start();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while setup.dir.join("fake/pr-list-hang").exists() {
+        assert!(
+            Instant::now() < deadline,
+            "the picker never looked up ENG-5"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    setup.publish(&requested(42));
+
+    setup.until_keys(|keys| keys.iter().any(|key| key.ends_with("#42")));
+}
