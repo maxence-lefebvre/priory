@@ -15,12 +15,11 @@ export function activityOf(task) {
 }
 
 /**
- * The rows with each stretch of more than 5 routine rows cut to its newest 3, then a fold
- * `{ kind: "fold", key, rows }` of the rest. Answered asks never fold, nor does the newest run,
- * which the Runs tab jumps to.
+ * The rows with each stretch of more than 5 events cut to its newest 3, then a fold
+ * `{ kind: "fold", key, rows }` of the rest. Only events fold: an answered ask or a run, failed
+ * or running, ends a stretch.
  */
 export function foldActivity(rows) {
-  const newestRun = rows.find((row) => row.kind === "run");
   const parts = [];
   let stretch = [];
   const close = () => {
@@ -29,7 +28,7 @@ export function foldActivity(rows) {
     stretch = [];
   };
   for (const row of rows) {
-    if (row.kind === "ask" || row === newestRun) {
+    if (row.kind !== "event") {
       close();
       parts.push(row);
     } else stretch.push(row);

@@ -1,6 +1,6 @@
 // The task page's Activity timeline: answered asks, inbox events and runs on one rail, newest first,
 // with long stretches of routine rows folded (DESIGN.md, Task detail).
-import { memo, useState } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 import { ENDED } from "../acts.js";
 import { activityOf, foldActivity } from "../activity.js";
 import { confidenceNote, courseNote } from "../asks.js";
@@ -58,6 +58,16 @@ const Row = memo(function Row({ row, task, nameOf, anchors }) {
 /** `askAnchor`: the newest answered ask takes the Asks tab's jump, when the task has no open ask. */
 export const Activity = memo(function Activity({ task, tasks, askAnchor }) {
   const [opened, setOpened] = useState(() => new Set());
+  const list = useRef(null);
+  // An opened fold's button goes away: its first row takes the focus, so the keyboard keeps its place.
+  const focusAt = useRef(-1);
+  useLayoutEffect(() => {
+    const row = list.current?.children[focusAt.current];
+    focusAt.current = -1;
+    if (!row) return;
+    row.tabIndex = -1;
+    row.focus();
+  });
   const rows = activityOf(task);
   if (!rows.length) return null;
   const nameOf = taskNamer(tasks);
@@ -66,11 +76,14 @@ export const Activity = memo(function Activity({ task, tasks, askAnchor }) {
   const row = (each) => <Row key={each.key} row={each} task={task} nameOf={nameOf} anchors={anchors} />;
   return (
     <Section id="activity" icon="history" title="Activity" meta="newest first">
-      <ol className="hist activity" aria-label="Answered asks, events and runs of this task, newest first">{foldActivity(rows).map((part) => {
+      <ol ref={list} className="hist activity" aria-label="Answered asks, events and runs of this task, newest first">{foldActivity(rows).map((part) => {
         if (part.kind !== "fold") return row(part);
         if (opened.has(part.key)) return part.rows.map(row);
         return (
-          <li key={part.key} className="fold"><button type="button" className="ghost" aria-expanded="false" onClick={() => setOpened(new Set(opened).add(part.key))}>
+          <li key={part.key} className="fold"><button type="button" className="ghost" onClick={(event) => {
+            focusAt.current = [...list.current.children].indexOf(event.currentTarget.parentElement);
+            setOpened(new Set(opened).add(part.key));
+          }}>
             <Icon name="chevron-down" size="s15" />{`${part.rows.length} older events`}
           </button></li>
         );

@@ -125,9 +125,9 @@ test("the Activity timeline draws every answered ask, event and run, newest firs
   };
   const html = draw(t, task);
   assert.match(html, /<section class="sect" id="activity"><div class="sh">.*Activity<span class="meta">newest first<\/span><\/div><ol class="hist activity"/);
-  assert.match(html, /<button type="button" class="ghost" aria-expanded="false">.*15 older events<\/button>/);
+  assert.match(html, /<button type="button" class="ghost">.*13 older events<\/button>/);
   const drawn = [...html.matchAll(/check (\d+)/g)].map(([, index]) => Number(index));
-  assert.deepEqual(drawn, [23, 22, 21, 20, 19, 18, 17, 16, 15, 14], "3 events, the newest run, 4 events, the ask, then 3 of 18 routine rows");
+  assert.deepEqual(drawn, [23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 0], "3 events, a run, 4 events, the ask, 3 of 16 events, the older run, then the last event");
   assert.ok(html.indexOf("check 21") < html.indexOf("<b>implement</b>") && html.indexOf("<b>implement</b>") < html.indexOf("check 20"), "the newest run sits at its time");
   assert.ok(html.indexOf("check 17") < html.indexOf("Pick the retry schedule") && html.indexOf("Pick the retry schedule") < html.indexOf("check 16"), "the answered ask sits at its time");
   assert.ok(!html.includes('id="answered-head"') && !html.includes('id="inbox"') && !html.includes('id="trace"'), "the three lists are gone");

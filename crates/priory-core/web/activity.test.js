@@ -26,22 +26,24 @@ test("every inbox event the task holds is on the timeline, past the old cap of 2
 
 const keys = (parts) => parts.map((part) => (part.kind === "fold" ? `fold ${part.rows.length}` : part.key));
 
-test("more than 5 routine rows in a row fold behind their newest 3", () => {
+test("more than 5 events in a row fold behind their newest 3", () => {
   const inbox = Array.from({ length: 8 }, (_, index) => event(`e${index}`, index));
   assert.deepEqual(keys(foldActivity(activityOf({ id: 7, inbox }))), ["event e7", "event e6", "event e5", "fold 5"]);
   const five = inbox.slice(0, 5);
   assert.deepEqual(keys(foldActivity(activityOf({ id: 7, inbox: five }))), ["event e4", "event e3", "event e2", "event e1", "event e0"], "5 in a row do not fold");
 });
 
-test("an answered ask never folds and splits a run of routine rows", () => {
+test("an answered ask never folds and splits a stretch of events", () => {
   const inbox = [...Array.from({ length: 6 }, (_, index) => event(`a${index}`, 40 + index)), ...Array.from({ length: 3 }, (_, index) => event(`b${index}`, index))];
   const parts = foldActivity(activityOf({ id: 7, inbox, asks: [ask(1, 20)] }));
   assert.deepEqual(keys(parts), ["event a5", "event a4", "event a3", "fold 3", "ask 1", "event b2", "event b1", "event b0"]);
   assert.deepEqual(parts[3].rows.map((row) => row.key), ["event a2", "event a1", "event a0"]);
 });
 
-test("the newest run stays out of a fold, since the Runs tab jumps to it", () => {
-  const inbox = Array.from({ length: 10 }, (_, index) => event(`e${index}`, index * 2));
-  const parts = foldActivity(activityOf({ id: 7, inbox, runs: [run(101, 1), run(102, 5)] }));
-  assert.deepEqual(keys(parts), ["event e9", "event e8", "event e7", "fold 4", "run 102", "event e2", "event e1", "run 101", "event e0"]);
+test("a run never folds, a failed older one included: it ends a stretch of events", () => {
+  const inbox = Array.from({ length: 8 }, (_, index) => event(`e${index}`, 10 + index));
+  const runs = [{ ...run(1, 5), ended: at(8), end: "failed" }, run(2, 20)];
+  const parts = foldActivity(activityOf({ id: 7, inbox, runs }));
+  assert.deepEqual(keys(parts), ["run 2", "event e7", "event e6", "event e5", "fold 5", "run 1"]);
+  assert.ok(parts[4].rows.every((row) => row.kind === "event"), "the fold holds events only");
 });
