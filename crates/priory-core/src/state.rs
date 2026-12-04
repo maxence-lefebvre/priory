@@ -2756,7 +2756,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 148 adds a trigger on `tasks`, and a release before it would neither raise a woken task nor
     // end the raise on a move.
-    Kind::Rebuild, // 149 only adds `claim_holds`: a release before it gives a held task without its hold, as before.
+    Kind::Rebuild,
+    // 149 only adds `claim_holds`: a release before it gives a held task without its hold, as before.
     Kind::Additive,
 ];
 

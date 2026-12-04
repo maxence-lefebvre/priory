@@ -1072,7 +1072,13 @@ fn claimed(
             runner,
             request,
             seq,
-            if ended { "ended" } else { "waiting" }
+            // A person's gift stays with its runner until that runner says its own hold, even
+            // while that runner is away: else the next alive message of the old one takes it back.
+            match (ended, given) {
+                (true, _) => "ended",
+                (false, true) => "kept",
+                (false, false) => "waiting",
+            }
         ],
     )?;
     // The request, then each later one of the key that no task here took, and each one no filter
@@ -1425,13 +1431,20 @@ pub(crate) fn tick(
             }
             _ => hold,
         };
-        let spec = crate::hold::spec(&tx, task)?.unwrap_or(Value::Null);
+        // An ended task has no hold to carry, and a claim from before held specs needs none.
+        let spec = match hold {
+            Hold::Ended => None,
+            _ => Some(crate::hold::spec(&tx, task)?.unwrap_or(Value::Null)),
+        };
         if published.as_deref() == Some(hold.as_str())
             && said_generation == Some(generation)
-            && said_spec.as_deref() == Some(spec.to_string().as_str())
+            && spec
+                .as_ref()
+                .is_none_or(|spec| said_spec.as_deref() == Some(spec.to_string().as_str()))
         {
             continue;
         }
+        let spec = spec.unwrap_or(Value::Null);
         let held = json!({
             "key": key, "runner": me, "hold": hold.as_str(), "generation": generation, "spec": spec,
         });

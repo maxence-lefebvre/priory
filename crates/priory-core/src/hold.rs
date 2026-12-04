@@ -745,13 +745,19 @@ fn due_conditions(tx: &Transaction) -> rusqlite::Result<()> {
              LEFT JOIN tasks AS target ON target.id = holds.target
              WHERE holds.released IS NULL AND holds.met IS NULL AND tasks.state = 'held'
              AND ((holds.kind = 'time' AND holds.until <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-               OR (holds.kind = 'task' AND target.state IN ('done', 'failed', 'dropped'))
-               -- A task another runner held after one of its own names that task by its key.
+               OR (holds.kind = 'task' AND target.state IN ('done', 'failed', 'dropped')
+                 -- A task given to another runner goes on there, so its key decides.
+                 AND NOT (target.state = 'dropped' AND EXISTS (SELECT 1 FROM claims
+                   WHERE claims.key = target.key AND claims.hold != 'ended'
+                   AND NOT EXISTS (SELECT 1 FROM tasks AS mine WHERE mine.key = claims.key
+                     AND mine.state NOT IN ('done', 'failed', 'dropped')))))
+               -- A task another runner held after one of its own names that task by its key: met
+               -- once the log says that key ended, never on a key it knows nothing of.
                OR (holds.kind = 'task' AND holds.target IS NULL
                  AND NOT EXISTS (SELECT 1 FROM tasks AS other WHERE other.key = holds.resource
                    AND other.state NOT IN ('done', 'failed', 'dropped'))
-                 AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.key = holds.resource
-                   AND claims.hold != 'ended')))
+                 AND EXISTS (SELECT 1 FROM claims WHERE claims.key = holds.resource
+                   AND claims.hold = 'ended')))
              ORDER BY holds.id",
         )?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?

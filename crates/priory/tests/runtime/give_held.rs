@@ -136,3 +136,113 @@ fn give_held_a_queued_task_moves_queued() {
     assert_eq!(own(&b)[0], "queued");
     dropped_on_a(&a);
 }
+
+#[test]
+fn give_held_a_task_given_to_a_runner_never_alive_stays_given_when_its_old_runner_restarts() {
+    let mut a = runner("give-away", "a", None);
+    let mut b = runner("give-away", "b", Some(&a));
+    a.publish(&requested(1));
+    a.memory(0);
+    b.memory(0);
+    let exe = Path::new(env!("CARGO_BIN_EXE_priory"));
+    a.start_with(exe, &[("PRIORY_NOW", T0)]);
+    a.until_own_tasks(|rows| rows.len() == 1);
+    person(&a, "hold", &["1", "--reason", "later"]);
+    logged(
+        &a,
+        "priory.task.held",
+        json!({ "key": KEY, "runner": "a", "hold": "kept" }),
+    );
+
+    let factory = a.dir.join("factory");
+    let given = a.priory(&["give", factory.to_str().unwrap(), KEY, "b", "--force"]);
+    assert!(
+        given.status.success(),
+        "{}",
+        String::from_utf8_lossy(&given.stderr)
+    );
+    a.until_own_tasks(|rows| rows[0][4] == "dropped");
+    // b has sent no alive message yet, so it holds no lease when a restarts and says it is alive.
+    a.crash();
+    a.start_with(exe, &[("PRIORY_NOW", "2026-11-21T10:02:00Z")]);
+    a.until("inbox", |rows| {
+        rows.iter()
+            .filter(|row| row[1] == "priory.runner.alive" && row[2] == "a")
+            .count()
+            == 2
+    });
+    dropped_on_a(&a);
+    let taken_back = a
+        .bus()
+        .messages(&herdr_bus::MessageQuery {
+            output: Some(OUTPUT.into()),
+            limit: 1000,
+            ..herdr_bus::MessageQuery::default()
+        })
+        .unwrap()
+        .into_iter()
+        .filter(|stored| {
+            stored.message.kind == "priory.task.claimed" && stored.message.data["runner"] == "a"
+        })
+        .count();
+    assert_eq!(
+        taken_back, 1,
+        "a claimed the key once, when it was requested"
+    );
+
+    b.start_with(exe, &[("PRIORY_NOW", "2026-11-21T10:03:00Z")]);
+    b.until_own_tasks(|rows| rows.iter().any(|row| row[1] == KEY && row[4] == "held"));
+    assert_eq!(own(&b), ["held", "held: later, until a person releases it"]);
+}
+
+#[test]
+fn give_held_a_task_held_after_a_task_given_away_waits_until_that_task_ends_on_its_new_runner() {
+    let (a, b) = queued_on_a("give-before", &[1, 2]);
+    person(&a, "hold", &["1", "--reason", "later"]);
+    person(&a, "hold", &["2", "--reason", "after 1", "--after", "1"]);
+    logged(
+        &a,
+        "priory.task.held",
+        json!({ "key": KEY, "runner": "a", "hold": "kept" }),
+    );
+
+    give_to_b(&b);
+
+    b.until_own_tasks(|rows| rows.iter().any(|row| row[1] == KEY && row[4] == "held"));
+    dropped_on_a(&a);
+    let second = |a: &Setup| -> String {
+        let rows = a.own_tasks();
+        let row = rows.iter().find(|row| row[1] == "github:owner/repo#2");
+        row.unwrap()[4].clone()
+    };
+    assert_eq!(second(&a), "held", "task 1 goes on, on b");
+
+    person(&b, "cancel", &["1"]);
+    a.until_own_tasks(|rows| {
+        rows.iter()
+            .any(|row| row[1] == "github:owner/repo#2" && row[4] == "queued")
+    });
+}
+
+#[test]
+fn give_held_a_task_held_after_a_key_its_new_runner_never_saw_end_stays_held() {
+    let (a, b) = queued_on_a("give-unknown", &[1]);
+    person(&a, "hold", &["1", "--reason", "later"]);
+    logged(
+        &a,
+        "priory.task.held",
+        json!({ "key": KEY, "runner": "a", "hold": "kept",
+                "spec": { "reason": "later", "conditions": [{ "kind": "person" }] } }),
+    );
+    let unknown = json!({ "key": KEY, "runner": "a", "hold": "kept", "generation": 1,
+        "spec": { "reason": "later",
+                  "conditions": [{ "kind": "task", "key": "github:owner/repo#9" }] } });
+    a.publish(&Message::new("priory.task.held", unknown).subject(KEY));
+
+    give_to_b(&b);
+
+    let reason = "held: later, until github:owner/repo#9 ends";
+    b.until_own_tasks(|rows| rows.iter().any(|row| row[1] == KEY && row[4] == "held"));
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(own(&b), ["held", reason], "no runner said #9 ended");
+}
