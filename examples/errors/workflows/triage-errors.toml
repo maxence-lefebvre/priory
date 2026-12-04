@@ -1,0 +1,36 @@
+#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/workflow.json
+start = "triage"
+band = "today"
+
+# It reads both trackers and writes to neither: the guard denies every tracker write here.
+[[steps]]
+id = "triage"
+decides = "model"
+agent = "triager"
+prompt = "Triage the error tracker's new issues against today's focus and the pull requests merged in the last 7 days. Run bin/filed on each candidate and drop each one it finds. End with matches and the list to file, or none."
+effect = "read"
+timeout = "30m"
+next = { matches = "approve-filing", none = "done", failed = "stop" }
+
+[[steps]]
+id = "approve-filing"
+decides = "human"
+effect = "none"
+question = "File the matched errors as issues?"
+approves = ["file"]
+options = ["file", "skip"]
+next = { file = "file", skip = "done" }
+
+# A filed issue notifies its team and fills the errors pool. The guard lets through 3 tracker
+# writes per run and 10 per day across this trigger's runs, and denies the rest.
+[[steps]]
+id = "file"
+decides = "model"
+agent = "triager"
+prompt = "File each approved match as one ENG issue with its evidence, the label found-by:errors and the label zone:yellow. Run bin/filed again first and skip a match it finds. End with filed, and list what you held back."
+effect = "irreversible"
+guard = { allow = ["linear-write", "mcp-write"] }
+max_per_run = 3
+max_per_day = 10
+timeout = "15m"
+next = { filed = "done", failed = "stop" }

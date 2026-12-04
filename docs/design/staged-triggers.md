@@ -31,6 +31,8 @@ Built. See [Staged tasks in tools.md](../daemon/tools.md#staged-tasks).
    the guard's records, on the desk next to the preview.
 4. Write caps per step and per task, such as one pull request and three comments, beside the
    workflow's `max_prs`. The guard counts each irreversible call and denies the one past the cap.
+   Partly built: a step's `max_per_run` and `max_per_day` cap the calls its own `guard.allow`
+   grants ([guard.md](../daemon/guard.md#write-caps)). Caps per guard are not built.
 5. The preview on the web and Herdr Desks, from a design a person reviewed.
 
 ## Open questions

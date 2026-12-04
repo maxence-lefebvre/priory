@@ -2409,6 +2409,13 @@ pub struct Step {
     /// The guarded calls an irreversible step may make while it is approved or autonomous.
     #[serde(default)]
     pub guard: GuardAllow,
+    /// Irreversible steps only: the most guarded calls the step's own `guard.allow` grants one
+    /// task. The guard denies the call past it. No cap when unset.
+    pub max_per_run: Option<std::num::NonZeroUsize>,
+    /// Irreversible steps only: the most guarded calls the step's own `guard.allow` grants the
+    /// tasks of one trigger since local midnight. The guard denies the call past it. No cap when
+    /// unset.
+    pub max_per_day: Option<std::num::NonZeroUsize>,
     /// How long one turn of a model step, a `run` action's command, or the command a human step's
     /// answer runs, may run before Priory ends it.
     #[serde(default, deserialize_with = "duration")]

@@ -47,6 +47,75 @@ fn the_ship_and_watch_example_watches_a_merged_change_and_announces_it_once_appr
 }
 
 #[test]
+fn the_errors_example_files_one_issue_only_in_its_filing_step() {
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/errors");
+
+    let played = Play::run("ci", &examples, &examples.join("e2e/files-once.toml"));
+
+    played.check();
+}
+
+/// Runs the errors example's `bin/filed` on `ACME-APP-1A` with a fake `curl` that prints
+/// `answer` as Linear's reply, and returns its exit code, what it printed and the query it sent.
+fn filed(name: &str, answer: &str) -> (Option<i32>, String, String) {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("filed")
+        .join(name);
+    let _ = fs::remove_dir_all(&dir);
+    write(&dir.join("answer"), answer);
+    let curl = dir.join("bin/curl");
+    write(
+        &curl,
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > {}\ncat {}\n",
+            shell_quote(&dir.join("args").display().to_string()),
+            shell_quote(&dir.join("answer").display().to_string())
+        ),
+    );
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).unwrap();
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/errors/bin/filed");
+    let path = format!(
+        "{}:{}",
+        dir.join("bin").display(),
+        std::env::var("PATH").unwrap()
+    );
+    let output = harness::command(&script)
+        .arg("ACME-APP-1A")
+        .env("PATH", path)
+        .env("LINEAR_API_KEY", "test")
+        .output()
+        .unwrap();
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        fs::read_to_string(dir.join("args")).unwrap_or_default(),
+    )
+}
+
+#[test]
+fn a_closed_issue_that_names_an_error_stops_its_refiling() {
+    let closed =
+        r#"{"data":{"issues":{"nodes":[{"identifier":"ENG-12","state":{"name":"Canceled"}}]}}}"#;
+
+    let (code, printed, sent) = filed("closed", closed);
+
+    assert_eq!(code, Some(0), "{printed}");
+    assert_eq!(printed, "ENG-12 Canceled\n");
+    assert!(sent.contains("\"id\":\"ACME-APP-1A\""), "{sent}");
+    assert!(sent.contains("includeArchived: true"), "{sent}");
+    assert!(!sent.contains("mutation"), "{sent}");
+}
+
+#[test]
+fn an_error_no_issue_names_is_filed() {
+    let none = r#"{"data":{"issues":{"nodes":[]}}}"#;
+
+    let (code, printed, _) = filed("none", none);
+
+    assert_eq!((code, printed.as_str()), (Some(1), ""));
+}
+
+#[test]
 fn a_factory_with_a_web_view_plays_without_it() {
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/groom");
     let factory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("served-groom");
