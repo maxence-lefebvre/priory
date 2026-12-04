@@ -138,7 +138,7 @@ optional. See [Recipes](../daemon/runs.md#recipes) for when each runs and what a
 | `cloud` | boolean | no | `false` | Whether a task of the repository may start Claude cloud sessions, which push its branch before a person approves `open-pr`. Without it, the task blocks. See [cloud.md](../daemon/cloud.md#secrets) | `true` |
 | `cloud_setup` | path | no | none | A script in the repository that installs what its checks need in a Claude cloud session. `priory cloud setup-script` copies it, from the default branch of Priory's clone, into the cloud environment's setup script. It holds no secret. See [cloud.md](../daemon/cloud.md#instructions-and-skills) | `"scripts/cloud-setup.sh"` |
 
-Each recipe is a table with exactly one of `argv` and `shell`:
+Each recipe, `setup`, `resume` or `teardown`, is a table with exactly one of `argv` and `shell`:
 
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |

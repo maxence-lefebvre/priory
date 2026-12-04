@@ -325,7 +325,22 @@ the factory names a `deliver` command, the daemon then delivers the answer or th
 `session`, as [asks.md](../daemon/asks.md) describes.
 
 The `ask` tool of `priory mcp --outside` stores the same ask from a person's own session, with the
-session named the same way (see [The outside server](../daemon/tools.md#the-outside-server)).
+session named the same way.
+
+### Tools of `priory mcp --outside`
+
+`priory mcp --outside` serves these seven tools to a session Priory did not start. [The outside
+server](../daemon/tools.md#the-outside-server) explains how it reaches the daemon.
+
+| Tool | Does | Same as |
+| ---- | ---- | ------- |
+| `desk()` | lists what waits on the person | `priory desk --json` |
+| `asks(all?)` | lists the open asks, or every ask with `all` true | `priory asks --json` |
+| `task(id)` | one task in detail | `priory task ID --json` |
+| `ask(id, question, options, recommendation, tradeoff, confidence?, rationale?, title?, text?, whatWaits?, nextAction?)` | stores an outside ask under `id`. It takes the run's `ask` arguments but `command` | `priory ask ID JSON` |
+| `add(text, workflow?, band?, lane?, repo?)` | asks for a task | `priory add` |
+| `answer(ask, revision, answer)` | answers an ask a lead could answer, as this session | `priory answer --expected REVISION ASK ANSWER` |
+| `dismiss(ask, revision)` | dismisses an ask a lead could answer, as this session | `priory dismiss --expected REVISION ASK` |
 
 ### `answer(ask, revision, answer)` and `dismiss(ask, revision)`
 
@@ -774,3 +789,15 @@ priory progress 7 '{"nextAction": "Wait for CI"}'
 task's report and keeps the choices already made. It does not end the turn. A pick or a comment on
 a row arrives as the next prompt; the agent answers a comment with `priory report reply`. See
 [reports.md](../daemon/reports.md).
+
+## Tools of the gateway
+
+`priory gateway` serves these tools at `POST /mcp` to a cloud run's session. [Through the
+gateway](../daemon/cloud.md#through-the-gateway) explains how a call reaches the runner.
+
+| Tool | Does |
+| ---- | ---- |
+| `whoami` | names the session's grant and when it ends, and acts on nothing |
+| `ask` | as the run's `ask`, without `command` |
+| `wait` | as the run's `wait`, on `time`, or on `pull_request`, `checks` or `review` in the task's own repository |
+| `result` | as the run's `result`, without `batch` or `branches` |

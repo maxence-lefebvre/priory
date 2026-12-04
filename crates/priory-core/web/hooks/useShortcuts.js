@@ -3,11 +3,10 @@ import { openAdd } from "../components/AddSheet.jsx";
 import { keysOn, openKeys } from "../components/KeysSheet.jsx";
 import { first } from "../registry.js";
 import { go } from "../router.js";
-import { shortcut } from "../shortcuts.js";
+import { rowsOf, shortcut } from "../shortcuts.js";
 
 // The asks the list draws.
-const drawnRows = () => [...document.querySelectorAll(".list [href^='/asks/'], .list tr[data-href^='/asks/']")]
-  .map((row) => ({ href: row.getAttribute("href") || row.dataset.href, current: row.getAttribute("aria-current") === "true" }));
+const drawnRows = () => rowsOf([...document.querySelectorAll(".list [href^='/asks/'], .list tr[data-href^='/asks/']")]);
 
 // Focuses the list's search box, if the page draws one.
 function find() {
