@@ -1,21 +1,26 @@
 # How to run a step in the cloud
 
 This guide shows how to run one model step of a workflow in a Claude cloud session, so its builds
-and tests run on Anthropic's machines instead of your desktop. It assumes a factory that already
-runs a workflow with an `open-pr` step on a GitHub repository. [cloud.md](daemon/cloud.md) explains
-how a cloud run works and what it gives up.
+and tests run on Anthropic's machines instead of your desktop.
 
-## Connect Claude to the repository
+## Before you start
 
-1. Sign in to Claude Code with your Claude account: `claude auth login`. A cloud session needs a
-   Claude subscription, not an API key.
+- A factory that already runs a workflow with an `open-pr` step on a GitHub repository.
+- A Claude subscription. A cloud session does not take an API key.
+- The rights to install a GitHub App on the repository and to protect its default branch.
+- [cloud.md](daemon/cloud.md), which explains how a cloud run works and what it gives up.
+- For [step 4](#4-reach-the-gateway) only: a gateway on port 443.
+
+## 1. Connect Claude to the repository
+
+1. Sign in to Claude Code with your Claude account: `claude auth login`.
 2. Install the Claude GitHub App on the repository from claude.ai/code, so a session clones it from
    GitHub. `/web-setup` alone gives a session your `gh` login's access, and Claude Code still uploads
    the clone it starts from: see [Secrets](daemon/cloud.md#secrets) for what that clone holds.
 3. Protect the repository's default branch, so a session cannot push to it. A session can push any
    other branch.
-4. Check it by hand from a new clone, since without the App the command uploads every branch of the
-   clone it runs in:
+4. Check the access by hand from a new clone, since without the App the command uploads every
+   branch of the clone it runs in:
 
    ```sh
    git clone --single-branch https://github.com/owner/name.git access-check && cd access-check
@@ -27,7 +32,7 @@ how a cloud run works and what it gives up.
    repository still starts, from an uploaded copy with no `origin`, and its push fails. Then delete
    the branch, and archive the session on claude.ai/code.
 
-## Give cloud sessions your instructions and skills
+## 2. Give cloud sessions your instructions and skills
 
 1. If the repository needs tools that a cloud session lacks, add a script to it that installs
    them, such as `scripts/cloud-setup.sh`, and name it in `factory.toml`:
@@ -51,7 +56,7 @@ how a cloud run works and what it gives up.
 
 Print and paste the script again after the kit or the factory's skills change.
 
-## Mark the step's agent
+## 3. Mark the step's agent
 
 1. Give the step its own agent, with the cloud harness and no local settings:
 
@@ -99,10 +104,11 @@ Print and paste the script again after the kit or the factory's skills change.
    10 when unset, set `max` or `sessions` under `[cloud]`.
 6. Run `priory check`. It names any key a cloud agent or step cannot take.
 
-## Reach the gateway
+## 4. Reach the gateway
 
 With `[cloud] gateway = true`, a cloud session calls `ask`, `wait` and `result` through the
-diocese's gateway. It needs the gateway on port 443 and a key it shares with the gateway.
+diocese's gateway. It needs the gateway on port 443 and a key it shares with the gateway. Skip
+this step without a gateway.
 
 1. Make a key, and keep it out of every repository:
 
@@ -137,7 +143,10 @@ diocese's gateway. It needs the gateway on port 443 and a key it shares with the
    The file holds no secret: Claude Code fills in both variables inside the session.
 5. Set `gateway = true` and `gateway_url` under `[cloud]` in `factory.toml`, and run `priory check`.
 
-## See the run
+## 5. Check the run
+
+Once a task reaches the cloud step:
+
 
 - `priory runs` shows the cloud session's id in the `session` column. Its page is
   `https://claude.ai/code/<id>`.

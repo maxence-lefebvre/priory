@@ -1,15 +1,16 @@
 # How to send metrics to an OpenTelemetry backend
 
 This guide shows how to turn on Priory's metrics, send them to an OpenTelemetry Collector on
-127.0.0.1 or to a hosted backend, check that they arrive, and set the first alerts. It assumes a
-factory that runs. [metrics.md](daemon/metrics.md) explains how each process samples and sends its
-metrics, and [the metrics reference](reference/metrics.md) lists every metric.
+127.0.0.1 or to a hosted backend, and check that they arrive. It ends with the first alerts to set.
 
-The local collector recipe was run with `otelcol` 0.139.0 and a daemon of the `triage` starter, and
-its output is quoted below. The Honeycomb recipe is configuration only: nobody ran it against a real
-account.
+## Before you start
 
-## Turn the groups on
+- A factory that runs, and Priory processes you can restart.
+- [metrics.md](daemon/metrics.md), which explains how each process samples and sends its metrics.
+  [The metrics reference](reference/metrics.md) lists every metric.
+- For the local collector: `otelcol`, or Docker. For Honeycomb: an account.
+
+## 1. Turn the groups on
 
 Metrics go to the endpoint your spans use, at `<otlp>/v1/metrics`, with the same headers. Name the
 groups to send in `[telemetry]` of `factory.toml`:
@@ -37,7 +38,13 @@ Restart each process after a change. The daemon, the intake and `priory serve` e
 groups, as [metrics.md](daemon/metrics.md#which-process-sends-what) lists. `--once` sends no
 metrics.
 
-## Send to a local OpenTelemetry Collector
+## 2. Send to your backend
+
+The local collector recipe was run with `otelcol` 0.139.0 and a daemon of the `triage` starter, and
+its output is quoted below. The Honeycomb recipe is configuration only: nobody ran it against a
+real account.
+
+### A local OpenTelemetry Collector
 
 An [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) with a debug exporter prints
 each request it takes. Use it to see the metrics before you pick a backend, or keep it and add an
@@ -81,7 +88,7 @@ docker run --rm -p 127.0.0.1:4318:4318 \
   otel/opentelemetry-collector:0.139.0 --config=/etc/otelcol/config.yaml
 ```
 
-## Send to a hosted backend
+### A hosted backend
 
 Honeycomb takes OTLP/HTTP with a JSON body, which is how Priory sends. Its key goes in a header
 that the daemon reads from an environment variable. The key never goes in `factory.toml`.
@@ -106,7 +113,7 @@ that the daemon reads from an environment variable. The key never goes in `facto
 The same headers go with spans. Check
 [docs.honeycomb.io/send-data/opentelemetry](https://docs.honeycomb.io/send-data/opentelemetry/)
 for whether your environment files spans by `service.name` or by the dataset header.
-[Give the daemon the backend's key](sending-traces-to-opentelemetry.md#give-the-daemon-the-backends-key)
+[Give the daemon the backend's key](sending-traces-to-opentelemetry.md#1-give-the-daemon-the-backends-key)
 explains the header form: commas between headers, URL-encoded values, and a process that refuses to
 start when the variable is unset or malformed. Every process that sends metrics reads the variable,
 so the intake and `priory serve` need it too.
@@ -116,7 +123,7 @@ and put its key in the variable. A backend that takes only protobuf or gRPC need
 between, as in [Put a collector in between instead](sending-traces-to-opentelemetry.md#put-a-collector-in-between-instead),
 with a `metrics` pipeline beside the `traces` one.
 
-## Check that points arrive
+## 3. Check that points arrive
 
 1. Wait one `metrics_every` after the daemon starts.
 2. Read the daemon's log. A request the endpoint refused, or that got no answer, logs one line per
