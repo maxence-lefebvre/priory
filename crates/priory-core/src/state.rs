@@ -2801,8 +2801,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 150 only adds `says`, which a release before it leaves empty.
     Kind::Additive,
-    // 151 adds `task_touches`, kept by triggers under any release, and `task_visits`.
-    Kind::Additive,
+    // 151 adds triggers on `tasks` that fill `task_touches`, and fills it once.
+    Kind::Rebuild,
 ];
 
 /// The oldest schema that opens a file once the migrations `from` to `VERSION` ran on it, when
