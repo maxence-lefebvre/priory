@@ -14,6 +14,7 @@ import { TerminalPane, terminalRun } from "../components/TerminalPane.jsx";
 import { STATES, role } from "../icons.js";
 import { backTo } from "../pages.js";
 import { toHash } from "../router.js";
+import { post } from "../session.js";
 import { checkState, checkSum } from "../stack.js";
 import { taskLabel, workStep } from "../tasks.js";
 import { listClass, usePlace } from "./place.js";
@@ -172,6 +173,10 @@ export const TaskPage = memo(function TaskPage({ id }) {
   useEffect(() => {
     if (loaded && hash) toHash(hash, "auto");
   }, [loaded, hash]);
+  // Opening a task clears its changed mark, for this person on every device. One try, as the Desk.
+  useEffect(() => {
+    if (loaded) post("/api/seen", { at: new Date().toISOString(), task: Number(id) }).catch(() => {});
+  }, [loaded, id]);
   const scroll = useKeptScroll(href, loaded);
   const lit = useLit(scroll);
   const top = <div className="top"><a className="back" href={back}><Icon name="chevron-left" size="s22" />{label}</a></div>;

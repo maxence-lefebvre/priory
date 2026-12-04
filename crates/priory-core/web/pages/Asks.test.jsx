@@ -13,7 +13,7 @@ Object.assign(globalThis, {
   matchMedia: () => ({ matches: false, addEventListener() {} }),
 });
 const { client, keyOf } = await import("../queries.js");
-const { AskDrawer, AskPage, AsksList, answered, answers, listedOpen } = await import("./Asks.jsx");
+const { AskDrawer, AskPage, AsksList, AsksPage, answered, answers, listedOpen } = await import("./Asks.jsx");
 const { Place } = await import("./place.js");
 
 const LINKS = [{ pattern: String.raw`\b([A-Z]{2,5}-\d+)\b`, url: "https://linear.app/acme/issue/$1" }];
@@ -24,11 +24,11 @@ const ask = (id, more = {}) => ({
 const ASKS = [ask(3, { tradeoff: "<b>older</b> index" }), ask(5, { since: "2026-11-25T11:00:00Z" }), ask(7, { state: "answered", answer: "skip", answered_at: "2026-11-25T09:00:00Z", answered_by: "serve" })];
 const TASK = { id: 3, key: "ENG-3", repo: "acme/shop", brief: { request: "Run the search tests." }, runs: [{ id: 9, step: "implement", started: "2026-11-25T09:00:00Z" }] };
 
-function draw(t, Part, { size = "wide", ask: at = null, list = "asks", props = {}, task = TASK } = {}) {
+function draw(t, Part, { size = "wide", ask: at = null, list = "asks", props = {}, task = TASK, asks = ASKS } = {}) {
   const cache = client({ api: async () => ({}) });
   cache.setQueryData(keyOf("links"), LINKS);
   cache.setQueryData(keyOf("desk"), { revision: 4, items: ASKS.filter((each) => each.state === "open").map((each) => ({ kind: "ask", id: each.id, what: each.question })), counts: {} });
-  cache.setQueryData(keyOf("asks"), { asks: ASKS, bands: [], older: { answered: 0, withdrawn: 0 } });
+  cache.setQueryData(keyOf("asks"), { asks, bands: [], older: { answered: 0, withdrawn: 0 } });
   cache.setQueryData(keyOf("tasks"), { tasks: [], older: 0 });
   cache.setQueryData(["task", 3], task);
   t.after(() => cache.clear());
@@ -42,6 +42,12 @@ test("the asks list draws its views, a table of groups and the selected row", (t
   assert.match(html, /<tr class="grp"><td colSpan="6">Open<span>2, oldest first<\/span><\/td><\/tr><tr data-href="\/asks\/3" aria-current="false">.*<tr data-href="\/asks\/5" aria-current="true">/);
   assert.doesNotMatch(html, /\/asks\/7/, "an answered ask stays in its own view");
   assert.match(html, /<div class="keys">/);
+});
+
+test("an ask whose task changed since the visit has a dot and a bold question, in the table and on a phone", (t) => {
+  const asks = ASKS.map((one) => ({ ...one, changed: one.id === 5 ? "2026-11-25T11:00:00Z" : null }));
+  assert.match(draw(t, AsksList, { asks }), /<tr data-href="\/asks\/3" aria-current="false">.*<tr class="changed" data-href="\/asks\/5" aria-current="false" ?><td><span class="sr">Changed\. <\/span>/);
+  assert.match(draw(t, AsksPage, { size: "compact", asks }), /<a class="row  changed" href="\/asks\/5"[^>]*><span class="tile[^"]*"[^>]*>.*?<\/span><span class="sr">Changed\. <\/span>/);
 });
 
 test("an ask reads top to bottom: title, recommendation, options, the action row with Snooze, chips, then sections", (t) => {

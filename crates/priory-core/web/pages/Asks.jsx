@@ -114,8 +114,8 @@ export const AskRow = memo(function AskRow({ ask, current }) {
           : ask.recommendation ? <span>Recommends <b>{ask.recommendation}</b></span> : <span>{plural(options.length, "option")}</span>;
   const away = ask.state === "open" && !sentNote(ask) && seenAgo(ask, now(), age);
   return (
-    <a className={`row ${ask.state !== "open" ? "past" : ""}`} href={`/asks/${ask.id}`} aria-current={current ? "true" : "false"}>
-      <Tile state={ask.state === "open" ? "ask" : ask.state} />
+    <a className={`row ${ask.state !== "open" ? "past" : ""}${ask.changed ? " changed" : ""}`} href={`/asks/${ask.id}`} aria-current={current ? "true" : "false"}>
+      <Tile state={ask.state === "open" ? "ask" : ask.state} />{ask.changed ? <span className="sr">Changed. </span> : null}
       <span className="l1"><span className="mono">{taskLabel(ask.key)}</span><span>{ask.step}</span>{ask.command ? <span className="tag">Command</span> : null}<RunnerTag ask={ask} full={false} /><RoutedTag ask={ask} /><span className="age"><Time iso={ask.state === "answered" && ask.answered_at ? ask.answered_at : ask.since} /></span></span>
       <span className="l2">{askHeading(ask)}</span>
       <span className="l3">{away ? <span className="t-warn">{`${runnerOf(ask)} ${away}`}</span> : null}{line3}</span>
@@ -136,8 +136,8 @@ export const AskTableRow = memo(function AskTableRow({ ask, selected }) {
   const status = answered ? `${ask.answer}${byLine(ask)}` : ask.state === "withdrawn" ? ask.withdrawn_why || "" : snoozed(ask, now()) ? snoozedUntil(ask) : sentNote(ask) ? <SentLine ask={ask} /> : null;
   const folded = status ?? (ask.recommendation ? <>Recommends <b>{ask.recommendation}</b></> : "");
   return (
-    <tr data-href={`/asks/${ask.id}`} aria-current={String(ask.id) === selected ? "true" : "false"} onClick={openRow}>
-      <td><StateWord state={ask.state === "open" ? "ask" : ask.state} /></td><td className="mono">{taskLabel(ask.key)}</td><td>{ask.step}</td><td className="q"><span>{askHeading(ask)}</span><RunnerTag ask={ask} /><RoutedTag ask={ask} /><Fold>{folded}</Fold></td>
+    <tr className={ask.changed ? "changed" : undefined} data-href={`/asks/${ask.id}`} aria-current={String(ask.id) === selected ? "true" : "false"} onClick={openRow}>
+      <td>{ask.changed ? <span className="sr">Changed. </span> : null}<StateWord state={ask.state === "open" ? "ask" : ask.state} /></td><td className="mono">{taskLabel(ask.key)}</td><td>{ask.step}</td><td className="q"><span>{askHeading(ask)}</span><RunnerTag ask={ask} /><RoutedTag ask={ask} /><Fold>{folded}</Fold></td>
       <td className="recw">{status ?? ask.recommendation ?? ""}</td><td className="r"><Time iso={answered && ask.answered_at ? ask.answered_at : ask.since} /></td></tr>
   );
 });

@@ -4,7 +4,7 @@ import { TASK_VIEWS, filtered, olderPart, remoteId, runnerLine, searched, taskFa
 import { askFor, asked } from "../data.js";
 import { searchOf } from "../frame.js";
 import { replace } from "../router.js";
-import { ago } from "../times.js";
+import { ago, clock, date, today } from "../times.js";
 import { Facets, OlderRow, PageLoading, RowsList, RowsPage, facetPicks, facetQuery, listView } from "../components/Lists.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { SavedViews } from "../components/SavedViews.jsx";
@@ -14,11 +14,13 @@ import { usePlace } from "./place.js";
 
 const EMPTY = {
   active: <>No active tasks. Add one with the + button, or run <code>priory add</code>.</>,
+  changed: "No task changed since you looked. A task shows here when its step or state changes, an event reaches it or it asks.",
   blocked: "No blocked tasks. A task shows here when it needs a person to go on.",
   ended: "No task ended in the last 7 days. A task shows here once it is done, failed or dropped.",
 };
 const keyOf = (task) => task.id ?? remoteId(task);
 const searchPart = (query) => (query ? `&q=${encodeURIComponent(query)}` : "");
+const visitLine = (visit) => (visit ? `Changed since you looked at ${today(visit) ? clock(visit) : date(visit)}, newest change first.` : null);
 
 // The tasks listing, with its ended tasks older than 7 days once the person scrolled to them.
 function useTaskList() {
@@ -89,6 +91,7 @@ function body({ data, href, current }, wide) {
   const { counted, unloaded } = olderPart({ view: current, history: "ended", older: data.older, picked: picks.size > 0 || Boolean(query) });
   const chips = [
     { key: "active", label: "Active", count: views.active.length, on: current === "active" },
+    { key: "changed", label: "Changed", count: views.changed.length, on: current === "changed" },
     { key: "blocked", label: "Blocked", count: views.blocked.length, on: current === "blocked" },
     { key: "ended", label: "Ended", count: views.ended.length + counted, on: current === "ended" },
   ];
@@ -99,7 +102,8 @@ function body({ data, href, current }, wide) {
   const list = views[current];
   if (!list.length && !unloaded) return { head, rows: <p className="empty">{query ? `No task matches “${query}”.` : EMPTY[current]}</p> };
   const said = runnerLine(list, ago);
-  const line = said ? <p className="note runners">{said}</p> : null;
+  const visit = current === "changed" ? visitLine(data.last_visit) : null;
+  const line = <>{visit ? <p className="note runners">{visit}</p> : null}{said ? <p className="note runners">{said}</p> : null}</>;
   const rows = wide
     ? <>{line}<table className="tbl tasks"><thead><tr><th>State</th><th>Task</th><th>Title</th><th>Workflow and step</th><th>Lane</th><th>Band</th><th className="r">Age</th><th className="go"><span className="sr">Open</span></th></tr></thead><tbody>{list.map((task) => <TaskTableRow key={keyOf(task)} task={task} query={query} quiet={Boolean(said)} />)}<OlderRow listing="tasks" count={unloaded} wide columns={8} /></tbody></table></>
     : <>{line}{list.map((task) => <TaskListRow key={keyOf(task)} task={task} query={query} quiet={Boolean(said)} />)}<OlderRow listing="tasks" count={unloaded} /></>;

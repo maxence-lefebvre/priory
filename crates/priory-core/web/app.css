@@ -140,6 +140,12 @@ a.facet[aria-current="true"] { background: var(--action-soft); color: var(--acti
 .row.one { grid-template-columns: var(--tile) 1fr auto 14px; align-items: center; }
 .row.one .tile, .row.one .chev { grid-row: auto; grid-column: auto; margin: 0; }
 .row.past .l2 { color: var(--text-2); font-weight: 400; }
+/* A task that changed since the person looked: a --text dot in the gutter and a semibold title. */
+.row.changed, .tbl tr.changed td:first-child { position: relative; overflow: visible; }
+.row.changed::before, .tbl tr.changed td:first-child::before { content: ""; position: absolute; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--text); }
+.row.changed::before { left: calc(var(--gutter, 16px) / 2 - 4px); top: 19px; }
+.tbl tr.changed td:first-child::before { left: -14px; top: calc(50% - 4px); }
+.row.changed .l2, .tbl tr.changed td.q > span:first-child { font-weight: 600; }
 .empty { padding: var(--space-8) var(--gutter); color: var(--text-2); font: 400 var(--type-small) var(--font-ui); max-width: 52ch; }
 .sec + .empty { padding: 2px var(--gutter) 12px; }
 .sec + .empty + .open { display: inline-flex; align-items: center; min-height: 44px; margin: -12px var(--gutter) 0; color: var(--action-text); font: 500 var(--type-small) var(--font-ui); }

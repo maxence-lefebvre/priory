@@ -14,11 +14,17 @@ const tasks = [
 const ids = (list) => list.map((task) => task.id);
 
 test("the saved views split the tasks into active in start order, blocked, and ended newest first", () => {
-  assert.deepEqual(TASK_VIEWS, ["active", "blocked", "ended"]);
+  assert.deepEqual(TASK_VIEWS, ["active", "changed", "blocked", "ended"]);
   const views = taskViews(tasks);
   assert.deepEqual(ids(views.active), [3, 12, 7]);
+  assert.deepEqual(ids(views.changed), []);
   assert.deepEqual(ids(views.blocked), [3]);
   assert.deepEqual(ids(views.ended), [6, 5, 10]);
+});
+
+test("the Changed view lists the tasks that changed since the visit, newest change first, ended ones too", () => {
+  const changed = tasks.map((task) => ({ ...task, changed: { 3: "2026-11-21T09:00:00Z", 6: "2026-11-21T09:30:00Z", 7: "2026-11-21T08:00:00.5Z" }[task.id] ?? null }));
+  assert.deepEqual(ids(taskViews(changed).changed), [6, 3, 7]);
 });
 
 test("the facets filter by state, lane and workflow, and a task with no lane counts under none", () => {
@@ -114,13 +120,13 @@ test("a query finds its letters in order, in any case, a whole word first, else 
 test("a search keeps each view's order and matches key, title, lane, workflow or step", () => {
   const titled = tasks.map((task) => ({ ...task, title: task.id === 12 ? "Refund a card twice" : null, tldr: task.id === 7 ? "Pay by link" : null }));
   const in_ = (query) => Object.fromEntries(Object.entries(taskViews(searched(titled, query))).map(([view, list]) => [view, ids(list)]));
-  assert.deepEqual(in_("pymnts"), { active: [12, 7], blocked: [], ended: [6, 5] }, "lane");
-  assert.deepEqual(in_("eng23"), { active: [7], blocked: [], ended: [6] }, "key without its source");
-  assert.deepEqual(in_("RFND"), { active: [12], blocked: [], ended: [] }, "title");
-  assert.deepEqual(in_("paylink"), { active: [7], blocked: [], ended: [] }, "a local task matches the TL;DR it shows");
-  assert.deepEqual(in_("plnbtch"), { active: [], blocked: [], ended: [6] }, "workflow");
-  assert.deepEqual(in_("revw"), { active: [12], blocked: [], ended: [] }, "step");
-  assert.deepEqual(in_("zzz"), { active: [], blocked: [], ended: [] });
+  assert.deepEqual(in_("pymnts"), { active: [12, 7], changed: [], blocked: [], ended: [6, 5] }, "lane");
+  assert.deepEqual(in_("eng23"), { active: [7], changed: [], blocked: [], ended: [6] }, "key without its source");
+  assert.deepEqual(in_("RFND"), { active: [12], changed: [], blocked: [], ended: [] }, "title");
+  assert.deepEqual(in_("paylink"), { active: [7], changed: [], blocked: [], ended: [] }, "a local task matches the TL;DR it shows");
+  assert.deepEqual(in_("plnbtch"), { active: [], changed: [], blocked: [], ended: [6] }, "workflow");
+  assert.deepEqual(in_("revw"), { active: [12], changed: [], blocked: [], ended: [] }, "step");
+  assert.deepEqual(in_("zzz"), { active: [], changed: [], blocked: [], ended: [] });
   assert.equal(searched(titled, ""), titled);
 });
 
