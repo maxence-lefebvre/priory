@@ -896,11 +896,12 @@ fn tasks_since(
         task["stack"] = crate::stack::json(db, id)?;
         task["relations"] = crate::relate::json(db, id)?;
     }
-    mark_changed(db, &mut tasks, "id")?;
     // Another runner's task carries no lane or grade of its own, so a filter keeps this runner's.
     if lane.is_none() && grade.is_none() {
         crate::runners::with_remote_tasks(db, &mut tasks)?;
     }
+    // Another runner's task has no id here, so it gets a null `changed`.
+    mark_changed(db, &mut tasks, "id")?;
     Ok(tasks)
 }
 
@@ -1087,7 +1088,11 @@ fn asks_in(
     let mut asks = asks_of(db, None, None, since)?;
     // Another runner's ask names that runner's task, so only this runner's asks are marked.
     mark_changed(db, &mut asks, "task")?;
+    let local = asks.as_array().map_or(0, Vec::len);
     crate::runners::with_remote_asks(db, &mut asks, since)?;
+    for ask in asks.as_array_mut().into_iter().flatten().skip(local) {
+        ask["changed"] = Value::Null;
+    }
     if let (Some(asks), false) = (asks.as_array_mut(), bands.is_empty()) {
         asks.retain(|ask| {
             ask["band"]

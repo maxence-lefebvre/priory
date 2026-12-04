@@ -239,6 +239,29 @@ fn changed_marks_a_new_state_step_routed_event_or_ask_and_not_a_lone_run_or_igno
 }
 
 #[test]
+fn changed_leaves_a_wake_through_ready_and_a_preempted_rerun() {
+    let setup = Setup::new("changed-ready");
+    setup.tasks(&[1, 2]);
+    next_second();
+    setup.stdout(&["seen"]);
+    next_second();
+
+    setup
+        .db()
+        .execute_batch(
+            "UPDATE tasks SET state = 'ready' WHERE id = 1;
+             UPDATE tasks SET state = 'running' WHERE id = 1;
+             UPDATE tasks SET state = 'ready' WHERE id = 1;
+             UPDATE tasks SET state = 'running' WHERE id = 1;
+             UPDATE tasks SET state = 'asleep' WHERE id = 1;
+             UPDATE tasks SET state = 'held' WHERE id = 2;",
+        )
+        .unwrap();
+
+    assert_eq!(setup.changed(), [(1, false), (2, true)]);
+}
+
+#[test]
 fn changed_is_null_on_every_task_without_a_visit() {
     let setup = Setup::new("changed-unvisited");
     setup.tasks(&[1, 2]);

@@ -2687,8 +2687,8 @@ CREATE TABLE IF NOT EXISTS says (
 PRAGMA user_version = 150;
 ";
 
-// When a task last changed for a person's eyes: a new task, step or state. A run that only moves
-// it between asleep and running leaves it. Each person's visit to one task, which clears its
+// When a task last changed for a person's eyes: a new task, step or state. A wake, a run or a
+// preemption only moves it among asleep, ready and running, which leaves it. Each person's visit to one task, which clears its
 // changed mark until the next change. Tables of their own for the same reason as `cloud_heads`.
 const SCHEMA_151: &str = concat!(
     "CREATE TABLE IF NOT EXISTS task_touches (
@@ -2702,7 +2702,8 @@ BEGIN
 END;
 CREATE TRIGGER IF NOT EXISTS task_touched AFTER UPDATE OF state, step ON tasks
   WHEN NEW.step IS NOT OLD.step OR (NEW.state IS NOT OLD.state
-    AND NOT (OLD.state IN ('asleep', 'running') AND NEW.state IN ('asleep', 'running')))
+    AND NOT (OLD.state IN ('asleep', 'ready', 'running')
+      AND NEW.state IN ('asleep', 'ready', 'running')))
 BEGIN
   INSERT OR REPLACE INTO task_touches VALUES (NEW.id, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
 END;
