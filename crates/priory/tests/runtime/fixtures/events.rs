@@ -108,10 +108,22 @@ impl Setup {
         self.git(&self.clone(), &["branch", "--list", "priory/*"])
     }
 
-    /// Waits until the worktree of `task` is gone.
+    /// Waits until the worktree of `task` and its entry in the clone's `.git/worktrees` are gone. The
+    /// sweep moves the folder first, and a git that lists the entries while it renames one fails.
     pub(crate) fn removed(&self, task: u64) {
         let deadline = Instant::now() + Duration::from_secs(60);
-        while self.worktree(task).exists() {
+        let entries = self.clone().join(".git/worktrees");
+        let entry = |name: String| {
+            name == task.to_string() || name.starts_with(&format!("removed-{task}-"))
+        };
+        let listed = || {
+            fs::read_dir(&entries).is_ok_and(|mut found| {
+                found.any(|item| {
+                    item.is_ok_and(|item| entry(item.file_name().to_string_lossy().into_owned()))
+                })
+            })
+        };
+        while self.worktree(task).exists() || listed() {
             assert!(
                 Instant::now() < deadline,
                 "worktree {task} stays\n{:?}\ndaemon: {}",
