@@ -139,8 +139,8 @@ may consult with a fifth, [`consult`](../reference/tools.md#consultagent-questio
 result, or an open ask, an open wait or both. A `result` after an open ask or wait is refused, as
 is a second `ask` or a second `wait`. A run woken by a firing cannot end with `result`, `compact`
 or `hand_over` while an earlier run's ask is open (see [Schedule firings](routing.md#schedule-firings)).
-An ask and a wait side by side wake the task on the first answer or event (see An ask beside a wait
-in [waits.md](waits.md)).
+An ask and a wait side by side wake the task on the first answer or event, and the ask stays open
+after an event (see An ask beside a wait in [waits.md](waits.md)).
 [`hand_over`](../reference/tools.md#hand_overtask-summary) ends the turn and the run: it drops the
 task in favour of another (see [Two tasks on the same work](routing.md#two-tasks-on-the-same-work)).
 

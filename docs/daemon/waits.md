@@ -231,12 +231,17 @@ fires at any time. The intake publishes no bot's comment (see [pull-requests.md]
 ### An ask beside a wait
 
 An agent can call `ask` and `wait` in the same turn, in either order. The task sleeps until the
-answer or a condition comes, and the first one wins:
+answer or a condition comes:
 
 - An answer or a dismiss withdraws the run's open waits.
-- A wait that fires withdraws the run's open ask. A later `priory answer` is refused with
-  `ask <id> was withdrawn when a wait of its run fired first`, and `priory asks --all` shows the
-  ask as withdrawn for that reason.
+- A wait that fires withdraws the run's other waits and wakes the task, but the ask stays open.
+  The woken prompt adds `ask <id> is still open: a person's answer comes as a later prompt; call
+  ask again to replace it`. The woken run takes the ask over when it calls `wait` or ends its turn,
+  so a later `priory answer` wakes the task again.
+
+Only these events withdraw an open ask: a person's answer or dismiss, a later run's `ask`,
+`consult` or `position`, the task's end, and a revive. A run's `result`, `hand_over` or `compact`
+is refused while the ask is open.
 
 While an answer or a fired wait of the run sits in a queued prompt, a new `ask` or `wait` is
 refused: the agent ends its turn and reads it first.
@@ -252,7 +257,7 @@ from their withdrawal log, and left it null for older waits, which have none. Th
 | ------ | -- | ---------------- |
 | `dismissed` | ask, wait | A person dismissed the ask. Its run's open waits go with it |
 | `answered-elsewhere` | wait | A person answered the ask of the wait's run |
-| `sibling-fired` | ask, wait | Another wait of the same run fired first, or another gate of the stack fired |
+| `sibling-fired` | ask, wait | Another wait of the same run fired first, or another gate of the stack fired. Asks get it only on rows from before a firing kept the ask open |
 | `moved-on` | ask, wait | A later run of the task called `ask`, `consult` or `position`, which withdraw earlier asks and agent waits, or `result`, `hand_over` or `compact`, which withdraw earlier agent waits and are refused while an earlier ask is open, or `wait`, which withdraws earlier agent waits and takes the earlier asks over. No other tool withdraws either |
 | `task-ended` | ask | The task was dropped, done or failed. Schema 126 also withdraws the open asks of tasks that ended before it |
 | `revived` | ask, wait | A person revived the task, or feedback reopened it, as its next generation. Since schema 126 only waits get it: an ask closes as `task-ended` when its task ends |

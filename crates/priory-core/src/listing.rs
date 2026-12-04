@@ -316,6 +316,7 @@ const DESK: &str = concat!(
                FROM tasks JOIN queue USING (id)"
 );
 
+// No ask is withdrawn as `sibling-fired` any more: its label names old rows.
 fn asks_query() -> String {
     format!(
         "SELECT {ASK_ID} AS id, asks.task,
