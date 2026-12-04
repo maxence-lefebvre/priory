@@ -514,16 +514,23 @@ looks the key up in this machine's copy of the claims, then in its own tasks. A 
 `<runner>:<key>` form, since a key's source, such as `cli`, can be a runner's name too. A task this
 runner holds gets a local say. Another runner's task gets the action above.
 
-For another runner's task, the command waits up to 15 seconds for that runner's outcome, which this
-machine's daemon reads from the log:
+For this runner's task, `--generation N` is checked against the task's generation now. A task that
+moved on fails with `task <n> is at generation <now>, not <N>`, and nothing is sent. `priory say
+--generation N TASK` checks a task number the same way.
+
+When the owner's lease is over, the command prints the submission line at once, ending with
+`runner a is not alive (last seen <time>); the say applies when it starts again`, and exits 0. The
+say waits on the log, and the owner applies it when it starts again.
+
+Otherwise, the command waits up to 15 seconds for that runner's outcome, which this machine's daemon
+reads from the log:
 
 - Applied: it prints `say of task a:<key> applied by a`. A say reopens a done task whose pull
   request is open, as a local say does.
 - Refused: it fails with the runner's reason, such as
   `runner a refused it: task 1 is done and owns no pull request`.
-- No outcome yet: it prints the submission line above. When the owner's lease is over, the line
-  ends with `and runner a is not alive: last seen <time>`. The say still applies when that runner
-  starts again.
+- No outcome yet: it prints the submission line above. The say still applies when that runner
+  reads the log.
 
 A key that no runner holds fails with
 `no task has key <key> on any runner, and no runner is named <source>`.

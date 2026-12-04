@@ -76,6 +76,26 @@ fn local(db: &Connection, key: &str) -> rusqlite::Result<Option<i64>> {
     .optional()
 }
 
+/// Whether this machine's `task` is at generation `sent`, or the refusal that says where it is.
+pub fn at_generation(
+    db: &Connection,
+    task: i64,
+    sent: i64,
+) -> rusqlite::Result<Result<(), String>> {
+    let now: Option<i64> = db
+        .query_row(
+            "SELECT generation FROM tasks WHERE id = ?1",
+            [task],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(match now {
+        None => Err(format!("no task {task}")),
+        Some(now) if now != sent => Err(format!("task {task} is at generation {now}, not {sent}")),
+        Some(_) => Ok(()),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
