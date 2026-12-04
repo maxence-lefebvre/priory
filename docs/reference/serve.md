@@ -227,7 +227,7 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 | `POST /api/push/unsubscribe` | `endpoint`, a string |
 | `POST /api/todos` | `text`, one line, then optionally `band`, one of the factory's bands, and `due`, an RFC 3339 time, as `priory todo add`. The reply's `ok` is the new to-do's id |
 | `POST /api/todos/{id}/done` | `{}`, as `priory todo done`. A to-do already done gets `422` |
-| `POST /api/seen` | `at`, an RFC 3339 time: the visit to the desk to record for `me`, as `priory seen --at` records it, to the second. With `task`, an integer, the visit to that task instead, as `priory seen --task` |
+| `POST /api/seen` | `at`, an RFC 3339 time: the visit to the desk to record for `me`, as `priory seen --at` records it, to the second. With `task`, an integer, the visit to that task instead, as `priory seen --task`, at `at` or now, whichever is earlier |
 | `POST /api/autopilot/off` | `{}`. Ends [autopilot](../daemon/waits.md#autopilot) here first, then tells the other runners, as `priory autopilot off` does. A view-only machine takes it too. The reply's `ok` is what the CLI prints, and `untold` is null, or why no other runner was told, such as a log it cannot reach |
 
 In `/api/asks/{id}`, `{id}` is the ask's `id` as `/api/asks` lists it: its number, an outside
@@ -527,7 +527,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `risk_estimate` | object or null | Null when the trace cannot be read. Only on a step's ask whose answer lets an irreversible step run: that step's own row in [`priory report risk`](../daemon/trace.md#risk), over its default window. `workflow`, `step`, `trials`, `shown` (false under 20 trials), `judged_wrong` and `landed_wrong` (each `k`, `p05`, `median` and `p95`), and `line`, the History line the ask shows, such as `History: 17 of 53 tasks through this step were judged wrong within 30 days, 3 after the merge. 95 % posterior upper bounds: 43.4 % and 13.7 %.` A non-breaking space joins each number to its `%`. Under 20 trials, `line` ends `Too few to estimate.` It changes no value of `risk`. `/api/desk` items of kind `ask` carry it too |
 | `merge_risk` | object or null | The task's latest [merge risk](tools.md#merge-risk): `verdict`, then the lines `ask`, `blast_radius`, `verification`, `rollback` and `detection`. Null before a risk step ends |
 | `run` | integer or null | The run that asked |
-| `changed` | string or null | When the ask's task last [changed since `me` looked](../daemon/desk.md#changed-since-you-looked), as in [Tasks](#tasks). Null for an outside ask |
+| `changed` | string or null | When the ask's task last [changed since `me` looked](../daemon/desk.md#changed-since-you-looked), as in [Tasks](#tasks). Null for an outside ask and for another runner's ask, which get no mark yet |
 | `state` | string | `open`, `answered` or `withdrawn` |
 | `withdrawn_reason` | string or null | Why a withdrawn ask closed, one of the [withdrawal reasons](../daemon/waits.md#why-an-ask-or-wait-was-withdrawn): `dismissed`, `sibling-fired`, `moved-on`, `task-ended`, `revived` or `predecessor-revived` |
 | `withdrawn_at` | string or null | When the ask was withdrawn, in UTC. Null for an ask withdrawn before Priory kept the time, with no withdrawal on record |
@@ -601,6 +601,7 @@ The list then adds, after this runner's tasks, each task another runner holds wh
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `id`, `state`, `step` | null | The task's number, state and step stay on its runner |
+| `changed` | null | Another runner's task gets no changed mark yet |
 | `key` | string | The task's key |
 | `runner` | string | The runner that holds it |
 | `hold` | string | `waiting` or `kept`, as that runner last published it |
