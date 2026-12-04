@@ -222,7 +222,7 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
     check_zones(factory, keep_busy, &mut problems);
     let bands = factory.bands();
     let mut seen = BTreeSet::new();
-    for pool in &keep_busy.value.pools {
+    for (index, pool) in keep_busy.value.pools.iter().enumerate() {
         if !seen.insert(pool.name.as_str()) {
             problems.push(problem(
                 keep_busy,
@@ -245,7 +245,7 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
         if pool.cooldown() < MIN_COOLDOWN {
             problems.push(problem(
                 keep_busy,
-                keep_busy.lines.field("pools"),
+                keep_busy.lines.pool_field(index, "cooldown"),
                 format!(
                     "pool `{}` has a `cooldown` below 1h: a failing item would loop",
                     pool.name

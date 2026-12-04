@@ -223,7 +223,21 @@ fn a_pool_check_refuses_a_cooldown_below_an_hour() {
         (refused.code, refused.stderr.as_str()),
         (
             1,
-            "keep-busy.toml:3: pool `backlog` has a `cooldown` below 1h: a failing item would loop\n"
+            "keep-busy.toml:6: pool `backlog` has a `cooldown` below 1h: a failing item would loop\n"
+        )
+    );
+
+    // The second pool's `cooldown` line, not the first pool's.
+    let second = pooled(
+        "pool-cooldown-second",
+        POOL_TRIGGER,
+        &format!("{KEEP_BUSY}\n[[pools]]\nname = \"errors\"\ncooldown = \"10m\"\n"),
+    );
+    assert_eq!(
+        (second.code, second.stderr.as_str()),
+        (
+            1,
+            "keep-busy.toml:9: pool `errors` has a `cooldown` below 1h: a failing item would loop\n"
         )
     );
 

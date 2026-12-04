@@ -157,3 +157,28 @@ fn a_dropped_item_is_picked_again_after_a_zone_change() {
     setup.until_keys(|keys| keys == ["linear:ENG-5", "linear:ENG-5"]);
     assert_eq!(zone_fields(&setup)[1][2], "hands-off");
 }
+
+#[test]
+fn a_drop_with_no_recorded_zone_holds_until_unskip() {
+    let mut setup = zoned("walk-drop-unzoned", "[zones.green]\nworkflow = \"ship\"\n");
+    set_by(&setup, "zone:green", "person");
+    setup.calls(&[result("passed")]);
+    let held = json!({ "hold": { "reason": "waits for a person" } });
+    setup.enter("ENG-5", &["zone:yellow"], held);
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+    setup.until_keys(|keys| keys.len() == 1);
+    assert!(setup.priory(&["cancel", "1"]).status.success());
+    // A pick from before the picker recorded zones: its task's label still says `zone=yellow`.
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(10)).unwrap();
+    db.execute("UPDATE pool_picks SET zone = NULL", []).unwrap();
+
+    setup.enter("ENG-5", &["zone:green"], json!({}));
+
+    let items = setup.until_items(|items| items.len() == 1 && items[0].1 != "-");
+    assert_eq!(
+        items[0].1,
+        "a person dropped task 1: `priory pools unskip linear:ENG-5` or a zone change puts it back"
+    );
+    setup.keys_stay(&["linear:ENG-5"]);
+}

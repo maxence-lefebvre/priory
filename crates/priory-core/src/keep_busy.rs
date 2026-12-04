@@ -251,10 +251,12 @@ fn skipped(
         )));
     }
     // A drop holds while the item keeps the zone it was picked in: a person who moves the issue to
-    // another zone has reconsidered it.
+    // another zone has reconsidered it. A drop with no recorded zone, made before picks kept their
+    // zone, holds until unskip: the task's `zone` label is the zone it was picked as, not the
+    // item's.
     let dropped: Option<(i64, Option<String>)> = db
         .query_row(
-            "SELECT tasks.id, coalesce(pool_picks.zone, json_extract(tasks.labels, '$.zone'))
+            "SELECT tasks.id, pool_picks.zone
              FROM tasks LEFT JOIN pool_picks ON pool_picks.task = tasks.id
              WHERE tasks.key = ?1 AND tasks.state = 'dropped'
                AND (tasks.reason LIKE 'cancelled from the desk%'

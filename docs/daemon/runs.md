@@ -452,7 +452,7 @@ an item when:
 - a task with its key failed within the pool's `cooldown`, 7 days by default;
 - a person dropped a task with its key, with `priory cancel` or a hold's drop, until
   `priory pools unskip KEY`, or until the item enters its pool in another zone than the one it was
-  picked in;
+  picked in. A drop from before Priory recorded the pick's zone holds until the unskip;
 - the read of who set its green label failed within the hour.
 
 Only a person makes an item green. Before it takes a green item, the picker asks Linear who added
