@@ -95,10 +95,25 @@ jobs:
           cargo test -p priory --features postgres --test check
           cargo test -p priory --features postgres --test runtime partition::
 
+  # A live run across an upgrade from main's build to this branch plus an additive migration,
+  # and a rollback to main's build.
+  live-upgrade:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install tmux for the runtime tests
+        run: command -v tmux || (sudo apt-get update && sudo apt-get install -y tmux)
+      - run: scripts/live-upgrade.sh
+
   # The required status check: it fails when any job above failed or was cancelled.
   check:
     if: always()
-    needs: [lint, test, postgres]
+    needs: [lint, test, postgres, live-upgrade]
     runs-on: ubuntu-latest
     steps:
       - run: test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" = false
