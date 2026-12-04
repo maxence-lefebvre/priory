@@ -60,7 +60,8 @@ See [runs.md](../daemon/runs.md#overlapping-files) for how the overlap hold work
 [runs.md](../daemon/runs.md#turns-between-lanes) for how `fair` orders a band, and
 [runs.md](../daemon/runs.md#review-limit) for how `review_limit` holds new starts. A lane's cap on
 running tasks, and the hours it holds in, live in [`lanes.toml`](lanes.md#lane-keys). The pools a
-picker fills an idle queue from live in [`keep-busy.toml`](keep-busy.md).
+picker fills an idle queue from, and the zones that set how each picked task runs, live in
+[`keep-busy.toml`](keep-busy.md).
 
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |

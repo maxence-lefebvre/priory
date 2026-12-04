@@ -1,5 +1,5 @@
-//! Keep busy, slice 1: a pool trigger's events fill a pool, and the picker requests one yellow
-//! item's task while the queue is idle and the factory has headroom (docs/daemon/runs.md#keep-busy).
+//! Keep busy: a pool trigger's events fill a pool, and the picker requests one item's task while
+//! the queue is idle and the factory has headroom (docs/daemon/runs.md#keep-busy).
 
 use super::*;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -35,11 +35,14 @@ impl Setup {
     /// Publishes Linear issue `issue` entering the view with `labels`, and the request its pool
     /// trigger makes, with `extra` fields.
     fn enter(&self, issue: &str, labels: &[&str], extra: serde_json::Value) {
-        let source = linear_event(
-            "linear.issue.entered",
-            issue,
-            json!({ "labels": labels, "view": "Backlog" }),
-        );
+        self.enter_with(issue, json!({ "labels": labels }), extra);
+    }
+
+    /// Publishes Linear issue `issue` entering the view with the event fields `fields`, and the
+    /// request its pool trigger makes, with `extra` fields.
+    fn enter_with(&self, issue: &str, mut fields: serde_json::Value, extra: serde_json::Value) {
+        fields["view"] = json!("Backlog");
+        let source = linear_event("linear.issue.entered", issue, fields);
         let key = format!("linear:{issue}");
         let mut data = json!({
             "workflow": "implement",
@@ -500,4 +503,193 @@ fn a_pool_pinned_to_one_runner_of_two_fills_and_picks_only_there() {
     assert_eq!(backlog_outcomes(&a), ["pooled elsewhere", "elsewhere"]);
     assert_eq!(backlog_outcomes(&b)[0], "pooled");
     a.keys_stay(&[]);
+}
+
+/// A pool whose `[zones]` is `zones`, whose trigger names a lead and whose green workflow is `ship`.
+fn zoned(name: &str, zones: &str) -> Setup {
+    let setup = Setup::pooled(name);
+    for (path, content) in [
+        (
+            "factory/triggers/backlog.toml",
+            format!("{POOL_TRIGGER}lead = \"lead\"\n"),
+        ),
+        ("factory/keep-busy.toml", format!("{KEEP_BUSY}\n{zones}")),
+        ("factory/workflows/ship.toml", WORKFLOW.to_owned()),
+        ("factory/agents/lead/agent.md", LEAD.to_owned()),
+    ] {
+        fs::create_dir_all(setup.dir.join(path).parent().unwrap()).unwrap();
+        fs::write(setup.dir.join(path), content).unwrap();
+    }
+    setup
+}
+
+/// Linear's answer to who set the label `label`: `actor` added it, after the issue's creation.
+fn set_by(setup: &Setup, label: &str, actor: &str) {
+    let answer = json!({ "data": {
+        "viewer": { "id": "factory" },
+        "issue": {
+            "creator": { "id": "person" },
+            "labels": { "nodes": [{ "id": "l-1", "name": label }] },
+            "history": { "nodes": [
+                { "createdAt": "2026-12-01T00:00:00Z", "actor": { "id": actor }, "addedLabelIds": ["l-1"] },
+            ] },
+        },
+    } });
+    fs::write(setup.dir.join("fake/linear"), answer.to_string()).unwrap();
+}
+
+/// Each task's key, workflow, intervention and labels, in task order.
+fn zone_fields(setup: &Setup) -> Vec<[String; 4]> {
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(10)).unwrap();
+    db.prepare(
+        "SELECT key, workflow, coalesce(intervention, '-'), coalesce(labels, '-')
+         FROM tasks ORDER BY id",
+    )
+    .unwrap()
+    .query_map([], |row| {
+        Ok([row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?])
+    })
+    .unwrap()
+    .collect::<rusqlite::Result<_>>()
+    .unwrap()
+}
+
+fn linear_key() -> [(&'static str, &'static str); 1] {
+    [("LINEAR_API_KEY", "lin_api_test")]
+}
+
+#[test]
+fn each_zone_picks_with_its_intervention_workflow_and_label_and_a_person_makes_green() {
+    let mut setup = zoned(
+        "zones-fields",
+        "[zones]\nprefix = \"agent:\"\n\n[zones.green]\nworkflow = \"ship\"\n",
+    );
+    set_by(&setup, "agent:green", "person");
+    setup.calls(&[result("passed"), result("passed")]);
+    setup.enter("ENG-1", &["agent:green"], json!({}));
+    setup.enter("ENG-2", &["agent:yellow"], json!({}));
+    setup.enter("ENG-3", &["zone:yellow"], json!({}));
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+
+    setup.until_keys(|keys| keys.len() == 2);
+
+    assert_eq!(
+        zone_fields(&setup),
+        [
+            [
+                "linear:ENG-1",
+                "ship",
+                "hands-off",
+                r#"{"pool":"backlog","zone":"green"}"#
+            ],
+            [
+                "linear:ENG-2",
+                "implement",
+                "plan",
+                r#"{"pool":"backlog","zone":"yellow"}"#
+            ],
+        ]
+        .map(|row| row.map(str::to_owned))
+    );
+    let items = setup.until_items(|items| items.len() == 1);
+    assert_eq!(items[0].1, "zone red: never picked");
+}
+
+#[test]
+fn a_green_label_the_factorys_own_login_set_last_is_picked_as_yellow() {
+    let mut setup = zoned(
+        "zones-factory-green",
+        "[zones.green]\nworkflow = \"ship\"\n",
+    );
+    set_by(&setup, "zone:green", "factory");
+    setup.calls(&[result("passed")]);
+    setup.enter("ENG-1", &["zone:green"], json!({}));
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+
+    setup.until_keys(|keys| keys.len() == 1);
+
+    assert_eq!(
+        zone_fields(&setup)[0],
+        [
+            "linear:ENG-1",
+            "implement",
+            "plan",
+            r#"{"pool":"backlog","zone":"yellow"}"#
+        ]
+        .map(str::to_owned)
+    );
+}
+
+#[test]
+fn a_failed_read_of_who_set_green_keeps_the_item_out() {
+    let mut setup = zoned("zones-read-failed", "[zones.green]\nworkflow = \"ship\"\n");
+    fs::write(
+        setup.dir.join("fake/linear"),
+        r#"{"errors":[{"message":"rate limited"}]}"#,
+    )
+    .unwrap();
+    setup.enter("ENG-1", &["zone:green"], json!({}));
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+
+    let items = setup.until_items(|items| items.len() == 1 && items[0].1 != "-");
+
+    assert_eq!(
+        items[0].1,
+        "the read of who set its zone failed: it is tried again within the hour"
+    );
+    setup.keys_stay(&[]);
+}
+
+#[test]
+fn a_zone_from_a_field_picks_yellow_and_a_green_field_as_yellow() {
+    let mut setup = zoned(
+        "zones-field",
+        "[zones]\nfrom = \"field\"\nfield = \"zone\"\n\n[zones.green]\nintervention = \"plan\"\nworkflow = \"ship\"\n",
+    );
+    setup.calls(&[result("passed")]);
+    setup.enter_with("ENG-1", json!({ "zone": "green" }), json!({}));
+    setup.enter_with("ENG-2", json!({ "zone": "red" }), json!({}));
+    setup.enter("ENG-3", &["zone:yellow"], json!({}));
+    setup.start();
+
+    setup.until_keys(|keys| keys.len() == 1);
+
+    assert_eq!(
+        zone_fields(&setup)[0],
+        [
+            "linear:ENG-1",
+            "implement",
+            "plan",
+            r#"{"pool":"backlog","zone":"yellow"}"#
+        ]
+        .map(str::to_owned)
+    );
+    let items = setup.until_items(|items| items.len() == 2);
+    assert_eq!(
+        items,
+        [
+            ("linear:ENG-2", "zone red: never picked"),
+            ("linear:ENG-3", "zone red: never picked"),
+        ]
+        .map(|(key, skip)| (key.to_owned(), skip.to_owned()))
+    );
+    setup.keys_stay(&["linear:ENG-1"]);
+}
+
+#[test]
+fn a_zone_change_after_the_pick_changes_no_task() {
+    let mut setup = Setup::pooled("zones-change");
+    let held = json!({ "hold": { "reason": "waits for a person" } });
+    setup.enter("ENG-5", &["zone:yellow"], held);
+    setup.start();
+    setup.until_keys(|keys| keys.len() == 1);
+    let picked = zone_fields(&setup);
+
+    setup.enter("ENG-5", &["zone:red"], json!({}));
+
+    let items = setup.until_items(|items| items.len() == 1);
+    assert_eq!(items[0].1, "zone red: never picked");
+    assert_eq!(zone_fields(&setup), picked);
+    assert_eq!(picked[0][2], "plan");
 }
