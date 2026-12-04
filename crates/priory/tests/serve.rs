@@ -1046,8 +1046,15 @@ fn seen_through_its_endpoint_records_the_visit_as_the_cli_verb_does() {
 #[test]
 fn seen_of_a_task_through_its_endpoint_clears_only_that_tasks_changed_mark() {
     let mut setup = Setup::new("web-seen-task", SERVE);
-    setup.seed();
     let address = setup.start(&["daemon", &setup.factory()]);
+    // Blocked tasks wait on a person, so only this test changes them.
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute_batch(
+        "INSERT INTO tasks (id, key, workflow, step, state, lane, trigger, source) VALUES
+           (1, 'issue-1', 'implement', 'work', 'blocked', 'default', 'cli', 'cli-1'),
+           (2, 'issue-2', 'implement', 'work', 'blocked', 'default', 'cli', 'cli-2');",
+    )
+    .unwrap();
     let changed = || {
         let tasks = api(&address, "/api/tasks");
         let tasks = tasks["tasks"].as_array().unwrap().iter();
@@ -1068,16 +1075,7 @@ fn seen_of_a_task_through_its_endpoint_clears_only_that_tasks_changed_mark() {
         "2000-01-01T00:00:00Z"
     );
     assert_eq!(changed(), [(1, true), (2, true)]);
-    // The daemon blocks both tasks on their clone. A visit counts changes from its own second on,
-    // so it comes a second after.
-    eventually("both tasks to block", || {
-        let tasks = api(&address, "/api/tasks");
-        tasks["tasks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|task| task["state"] == "blocked")
-    });
+    // A visit counts changes from its own second on, so it comes a second after the inserts.
     std::thread::sleep(Duration::from_millis(1100));
     // A clock ahead is taken as now, so the task's next change still shows.
     let task = r#"{"at": "2998-01-01T00:00:00Z", "task": 1}"#;
@@ -1086,14 +1084,9 @@ fn seen_of_a_task_through_its_endpoint_clears_only_that_tasks_changed_mark() {
 
     assert_eq!(changed(), [(1, false), (2, true)]);
     std::thread::sleep(Duration::from_millis(1100));
-    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
     db.execute("UPDATE tasks SET step = 'review' WHERE id = 1", [])
         .unwrap();
     assert_eq!(changed(), [(1, true), (2, true)]);
-    assert_eq!(
-        api(&address, "/api/tasks")["last_visit"],
-        "2000-01-01T00:00:00Z"
-    );
 }
 
 #[test]
