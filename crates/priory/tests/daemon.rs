@@ -562,7 +562,7 @@ fn tasks_filtered_by_lane_lists_only_that_lane() {
     assert!(!setup.priory(&["tasks", "--lane"]).status.success());
 }
 
-/// A review request event for pull request 42 of `owner/repo`, reviewed by `max`.
+/// A review request event for pull request 42 of `owner/repo`, reviewed by `sam`.
 fn review_event(kind: &str) -> Message {
     Message::new(
         kind,
@@ -608,14 +608,14 @@ filter = { author = "sam" }
 workflow = "implement"
 "#;
 
-/// A setup whose factory also starts a task for a comment on one of max's pull requests.
+/// A setup whose factory also starts a task for a comment on one of sam's pull requests.
 fn with_my_prs(name: &str) -> Setup {
     let setup = Setup::new(name);
     fs::write(setup.dir.join("factory/triggers/my-prs.toml"), MY_PRS).unwrap();
     setup
 }
 
-/// A comment by ana on max's pull request `number`, which the `my-prs` trigger matched.
+/// A comment by ana on sam's pull request `number`, which the `my-prs` trigger matched.
 fn pull_comment(number: u64, id: u64) -> Message {
     Message::new(
         "github.pull_request.comment",

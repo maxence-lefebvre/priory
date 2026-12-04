@@ -392,7 +392,7 @@ mod tests {
         }
     }
 
-    /// A delivery of `event` on pull request 3 of `o/r`, which `max` opened, with `extra` merged in.
+    /// A delivery of `event` on pull request 3 of `o/r`, which `sam` opened, with `extra` merged in.
     fn on_pull(event: &str, extra: &Value) -> Observed {
         let mut payload = json!({
             "action": if event == "pull_request_review" { "submitted" } else { "created" },

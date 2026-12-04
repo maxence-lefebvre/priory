@@ -2039,7 +2039,7 @@ fn pull_comment(id: u64, login: &str, kind: &str, association: &str) -> serde_js
     })
 }
 
-/// A comment by `max`, the login `gh` runs as, that holds the agent comment marker.
+/// A comment by `sam`, the login `gh` runs as, that holds the agent comment marker.
 fn agent_comment(id: u64) -> serde_json::Value {
     let mut comment = pull_comment(id, "sam", "User", "OWNER");
     comment["body"] = json!("Fixed in abc123.\n\n<!-- agent-comment -->");
@@ -2215,7 +2215,7 @@ fn a_bot_review_starts_a_task_only_when_the_commenter_filter_names_the_bot() {
     assert_eq!(bot.message.data["triggers"], json!(["bot-reviews"]));
 }
 
-/// A COMMENTED review by `max`, the login `gh` runs as, written when `review_comment` is.
+/// A COMMENTED review by `sam`, the login `gh` runs as, written when `review_comment` is.
 fn own_review(id: u64, body: &str) -> serde_json::Value {
     json!({
         "databaseId": id,
@@ -2229,7 +2229,7 @@ fn own_review(id: u64, body: &str) -> serde_json::Value {
     })
 }
 
-/// A thread reply by `max`, with the agent comment marker when `marked`.
+/// A thread reply by `sam`, with the agent comment marker when `marked`.
 fn own_reply(id: u64, marked: bool) -> serde_json::Value {
     let mut reply = review_comment(id, Some(801), "sam", "User");
     if marked {
@@ -2238,7 +2238,7 @@ fn own_reply(id: u64, marked: bool) -> serde_json::Value {
     reply
 }
 
-/// Pull request 43 by `max` with `reviews`, the newest thread comments `delivered`, and what GitHub
+/// Pull request 43 by `sam` with `reviews`, the newest thread comments `delivered`, and what GitHub
 /// answers for the comments of each review in `threads`.
 fn answer_reviews(
     setup: &Setup,
@@ -2262,7 +2262,7 @@ fn answer_reviews(
     setup.answer(&answers);
 }
 
-/// A trigger on the reviews `max` submits.
+/// A trigger on the reviews `sam` submits.
 fn own_review_setup(name: &str) -> Setup {
     let setup = Setup::baseline(name);
     pr_trigger(
@@ -4153,7 +4153,7 @@ const REVIEW_SEARCH: &str =
     "search/issues?q=is%3Apr+is%3Aopen+user-review-requested%3Asam&per_page=100";
 
 impl Setup {
-    /// A factory with only the review request trigger for `max`, whose first poll found `pulls`.
+    /// A factory with only the review request trigger for `sam`, whose first poll found `pulls`.
     fn reviews(name: &str, pulls: &[(&str, u64)]) -> Self {
         let setup = Setup::new(name, &[]);
         fs::remove_file(setup.dir.join("factory/triggers/agent-label.toml")).unwrap();
@@ -4167,12 +4167,12 @@ impl Setup {
     }
 
     /// Makes the fake `gh` answer the review request search with `pulls`, and the reviews query
-    /// with no review from `max`.
+    /// with no review from `sam`.
     fn requested(&self, pulls: &[(&str, u64)]) {
         self.requested_after(pulls, &[]);
     }
 
-    /// As `requested`, with `max`'s reviews submitted at `submitted`.
+    /// As `requested`, with `sam`'s reviews submitted at `submitted`.
     fn requested_after(&self, pulls: &[(&str, u64)], submitted: &[&str]) {
         let items: Vec<serde_json::Value> = pulls
             .iter()

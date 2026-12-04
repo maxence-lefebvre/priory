@@ -252,7 +252,7 @@ fn a_comment_written_before_the_done_gate_wakes_nothing_and_a_later_one_wakes_th
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
     assert!(
-        typed[2].starts_with("wait 2 fired: max commented"),
+        typed[2].starts_with("wait 2 fired: sam commented"),
         "{typed:?}"
     );
 }

@@ -3000,7 +3000,7 @@ fn a_failed_gh_api_user_is_asked_again_on_the_next_delivery() {
     assert_eq!(owns, [Value::Null, json!(false)]);
 }
 
-/// A `pull_request_review` delivery by `max`, the login `gh` runs as.
+/// A `pull_request_review` delivery by `sam`, the login `gh` runs as.
 fn own_review(id: u64, body: &str) -> String {
     json!({
         "action": "submitted",

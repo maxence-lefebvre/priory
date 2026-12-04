@@ -50,7 +50,7 @@ const EVENTS_PATH: &str = "repos/owner/repo/issues/events?per_page=100&page=1";
 
 const OPEN_PULLS: &str = "graphql -F";
 
-/// A trigger on the comments people write on `max`'s pull requests.
+/// A trigger on the comments people write on `sam`'s pull requests.
 const COMMENTS: &str = r#"
 source = "github"
 repo = "owner/repo"
@@ -60,7 +60,7 @@ workflow = "file"
 key = "pull_request.number"
 "#;
 
-/// A trigger on the reviews `max` submits on his own pull requests.
+/// A trigger on the reviews `sam` submits on their own pull requests.
 const REVIEWS: &str = r#"
 source = "github"
 repo = "owner/repo"
@@ -127,7 +127,7 @@ impl Setup {
         fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    /// Makes the fake `gh` answer as `max`, with pull request 43 by `max` as the only open one,
+    /// Makes the fake `gh` answer as `sam`, with pull request 43 by `sam` as the only open one,
     /// and the comments of each review in `threads`.
     fn answer_pull(&self, pull: Value, threads: &[(u64, Value)]) {
         let paths: Vec<String> = threads
@@ -385,7 +385,7 @@ fn try_refuses_an_unknown_trigger_and_a_schedule_trigger() {
     );
 }
 
-/// Open pull request 43 by `max`, with `comments` and `reviews` as the GraphQL query returns them.
+/// Open pull request 43 by `sam`, with `comments` and `reviews` as the GraphQL query returns them.
 fn pull(comments: Value, reviews: Value) -> Value {
     json!({
         "number": 43,
@@ -416,7 +416,7 @@ fn comment(id: u64, at: &str) -> Value {
     })
 }
 
-/// A COMMENTED review by `max`, the login `gh` runs as, submitted at `at`.
+/// A COMMENTED review by `sam`, the login `gh` runs as, submitted at `at`.
 fn review(id: u64, body: &str, at: &str) -> Value {
     json!({
         "databaseId": id,
@@ -430,7 +430,7 @@ fn review(id: u64, body: &str, at: &str) -> Value {
     })
 }
 
-/// A thread reply by `max` that holds the agent comment marker.
+/// A thread reply by `sam` that holds the agent comment marker.
 fn agent_reply(id: u64) -> Value {
     json!({
         "id": id,

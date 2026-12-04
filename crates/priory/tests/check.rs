@@ -1556,7 +1556,7 @@ fn comment_and_review_triggers_load_in_a_factory_of_several_runners() {
 #[test]
 fn a_review_request_trigger_names_a_reviewer_and_no_repository() {
     let good = "source = \"github\"\non = \"pull_request.review_requested\"\nreviewer = \"octo-cat\"\nworkflow = \"implement\"\n";
-    let wrong = "source = \"github\"\non = \"pull_request.review_requested\"\nreviewer = \"max:x\"\nrepo = \"owner/name\"\nworkflow = \"implement\"\nkey = \"pull_request.number\"\n";
+    let wrong = "source = \"github\"\non = \"pull_request.review_requested\"\nreviewer = \"sam:x\"\nrepo = \"owner/name\"\nworkflow = \"implement\"\nkey = \"pull_request.number\"\n";
     let stray = "source = \"github\"\nrepo = \"owner/name\"\non = \"issues.opened\"\nreviewer = \"sam\"\nworkflow = \"implement\"\n";
     let mut files = with("triggers/agent-label.toml", good);
     files.push(("triggers/wrong.toml", wrong));
@@ -2323,7 +2323,7 @@ fn a_slack_shortcut_needs_users_with_slack_ids() {
     let ok = check(&factory("shortcut-ok", &with("factory.toml", good)));
     let none = good.replace("\"U0123ABCD\", \"W0456\"", "");
     let empty = check(&factory("shortcut-empty", &with("factory.toml", &none)));
-    let malformed = good.replace("W0456", "max");
+    let malformed = good.replace("W0456", "sam");
     let bad = check(&factory("shortcut-bad", &with("factory.toml", &malformed)));
 
     assert_eq!((ok.code, ok.stderr.as_str()), (0, ""));
@@ -2338,7 +2338,7 @@ fn a_slack_shortcut_needs_users_with_slack_ids() {
         (bad.code, bad.stderr.as_str()),
         (
             1,
-            "factory.toml:3: `[slack.shortcut] users` `max` is not a Slack user id such as U0123ABCD\n"
+            "factory.toml:3: `[slack.shortcut] users` `sam` is not a Slack user id such as U0123ABCD\n"
         )
     );
 }
@@ -5740,7 +5740,7 @@ fn trigger_labels_and_runner_filters_pass_and_each_bad_one_names_its_line() {
 
 #[test]
 fn github_tokens_maps_github_owners_to_variable_names() {
-    let settings = "name = \"demo\"\n\n[intake]\ngithub_tokens = { acme = \"GH_TOKEN_ACME\", \"-bad\" = \"GH_TOKEN_BAD\", other = \"1-TOKEN\" }\ngithub_login = \"max/x\"\nhost = \"-runner\"\n";
+    let settings = "name = \"demo\"\n\n[intake]\ngithub_tokens = { acme = \"GH_TOKEN_ACME\", \"-bad\" = \"GH_TOKEN_BAD\", other = \"1-TOKEN\" }\ngithub_login = \"sam/x\"\nhost = \"-runner\"\n";
 
     let outcome = check(&factory(
         "github-tokens-refused",
@@ -5751,7 +5751,7 @@ fn github_tokens_maps_github_owners_to_variable_names() {
     for problem in [
         "`[intake] github_tokens` names `-bad`: a GitHub owner, such as `acme`\n",
         "`[intake] github_tokens.other` is `1-TOKEN`: an environment variable name, such as `GH_TOKEN_ACME`\n",
-        "`[intake] github_login` is `max/x`: a GitHub login, such as `octocat`\n",
+        "`[intake] github_login` is `sam/x`: a GitHub login, such as `octocat`\n",
         "`[intake] host` is `-runner`: a host name, such as `diocese`\n",
     ] {
         assert!(outcome.stderr.contains(problem), "{}", outcome.stderr);
