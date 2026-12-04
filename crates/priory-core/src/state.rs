@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 148;
+pub(crate) const VERSION: i64 = 149;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2665,6 +2665,17 @@ END;
 PRAGMA user_version = 148;
 ";
 
+// The tasks a lifted hold or a revive made ready again, with the last run each had then. A pause
+// holds such a task until a run after `after` starts. A table of its own for the same reason as
+// `cloud_heads`.
+const SCHEMA_149: &str = "
+CREATE TABLE IF NOT EXISTS restarted (
+  task  INTEGER PRIMARY KEY,
+  after INTEGER NOT NULL
+);
+PRAGMA user_version = 149;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2685,7 +2696,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
-    SCHEMA_146, SCHEMA_147, SCHEMA_148,
+    SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149,
 ];
 
 /// What a migration does to the releases before it.
@@ -2744,6 +2755,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 148 adds a trigger on `tasks`, and a release before it would neither raise a woken task nor
     // end the raise on a move.
     Kind::Rebuild,
+    // 149 only adds `restarted`, which no release before it reads.
+    Kind::Additive,
 ];
 
 /// The oldest schema that opens a file once the migrations `from` to `VERSION` ran on it, when
@@ -4410,6 +4423,8 @@ pub(crate) struct Admission {
     pub lane: Option<String>,
     /// From `priory trigger try`: no irreversible step runs, whatever the trigger says.
     pub staged: bool,
+    /// Ready again after a lifted hold or a revive, with no run since.
+    pub restarted: bool,
 }
 
 /// One pass over the queue.
@@ -4436,7 +4451,10 @@ pub(crate) fn admissible<'r>(
     crate::milestones::place(db)?;
     let mut statement = db.prepare(&format!(
         "SELECT id, workflow, step, trigger, state = 'queued', repo, preempted, lane,
-           EXISTS (SELECT 1 FROM staged_tasks WHERE staged_tasks.task = tasks.id) FROM tasks
+           EXISTS (SELECT 1 FROM staged_tasks WHERE staged_tasks.task = tasks.id),
+           EXISTS (SELECT 1 FROM restarted WHERE restarted.task = tasks.id
+             AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id
+               AND runs.id > restarted.after)) FROM tasks
              WHERE state IN ('queued', 'ready')
              -- A task marked to be held while it ran is held on the next tick.
              AND NOT EXISTS (SELECT 1 FROM holds WHERE holds.task = tasks.id
@@ -4465,6 +4483,7 @@ pub(crate) fn admissible<'r>(
                 preempted: row.get(6)?,
                 lane: row.get(7)?,
                 staged: row.get(8)?,
+                restarted: row.get(9)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -4508,8 +4527,9 @@ pub(crate) fn admissible<'r>(
         // A lead's or an investigator's task finishes a task that already ran, so no hold for new
         // work applies to it.
         let new_work = admission.fresh && !helper;
-        // A pause holds only new tasks: a woken, resumed or revived one is `ready` and goes on.
-        let busy = busy.or_else(|| paused.clone().filter(|_| new_work));
+        // A pause holds new and restarted tasks: a woken or resumed one is `ready` and goes on.
+        let restarted = admission.restarted && !helper;
+        let busy = busy.or_else(|| paused.clone().filter(|_| new_work || restarted));
         let busy = match busy {
             Some(reason) => Some(reason),
             None => filtered(db, factory, runner, admission.task)?,
@@ -4738,8 +4758,18 @@ pub fn unpause(db: &Connection) -> rusqlite::Result<String> {
     })
 }
 
+/// Marks `task` ready again after a lifted hold or a revive, so a pause holds it until its next run.
+pub(crate) fn restart(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
+    tx.execute(
+        "INSERT OR REPLACE INTO restarted (task, after)
+         SELECT ?1, coalesce(max(id), 0) FROM runs WHERE task = ?1",
+        [task],
+    )
+    .map(drop)
+}
+
 /// Why a queued task waits while admissions are paused: `waits: priory is paused[: <reason>]`.
-fn paused(db: &Connection) -> rusqlite::Result<Option<String>> {
+pub(crate) fn paused(db: &Connection) -> rusqlite::Result<Option<String>> {
     db.query_row(
         "SELECT 'waits: priory is paused' || coalesce(': ' || reason, '') FROM pause",
         [],
