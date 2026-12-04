@@ -718,3 +718,49 @@ fn an_answer_before_the_stop_of_a_run_beside_a_wait_keeps_the_run_going() {
     );
     assert_eq!(setup.rows("runs").len(), 1);
 }
+
+#[test]
+fn a_pull_request_wait_whose_first_read_fails_reads_again_and_wakes_the_task() {
+    let mut setup = Setup::new("pull-read-again");
+    setup.calls(&[wait(on_pull_7("pull_request"))]);
+    fs::write(setup.dir.join("fake/pr-state"), "MERGED\n").unwrap();
+    fs::write(setup.dir.join("fake/pr-view-fail"), "").unwrap();
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.within(120, "outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    assert!(
+        setup.typed()[1].starts_with("wait 1 fired: github:owner/repo#7 is already merged\n"),
+        "{:?}",
+        setup.typed()
+    );
+}
+
+#[test]
+fn a_pull_request_wait_whose_read_fails_then_hangs_starts_no_third_read() {
+    let mut setup = Setup::new("pull-read-hangs");
+    setup.calls(&[wait(on_pull_7("pull_request"))]);
+    fs::write(setup.dir.join("fake/pr-view-fail"), "").unwrap();
+    fs::write(setup.dir.join("fake/pr-view-hang"), "").unwrap();
+    setup.publish(&requested(42));
+    let log = setup.dir.join("fake/gh.log");
+    let views = || {
+        fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .filter(|line| line.starts_with(r#"["pr","view""#))
+            .count()
+    };
+
+    setup.start();
+
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while views() < 2 {
+        assert!(Instant::now() < deadline, "no read again after the failure");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // The retry hangs, so the next 30 s retry window must start no third read.
+    std::thread::sleep(Duration::from_secs(40));
+    assert_eq!(views(), 2);
+}

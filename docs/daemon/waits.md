@@ -310,7 +310,9 @@ read never holds the daemon's loop or the tool call:
 So a wait on a Linear blocker that is already Done wakes the task within a second or two of the
 call, and a person's answer or another condition that came first still wins. A read that fails
 leaves the wait open and logs `cannot read the current state of wait <id>` on the daemon's stderr.
-The daemon reads each open wait once per start, so a restart reads them again. The other conditions
+The daemon reads that wait again 30 seconds after the failed read started, until a read succeeds
+or the wait ends. It starts no new read of a wait while one still runs. It reads each other open
+wait once per start. The other conditions
 are events, such as a comment or a review, with no current state to read. The run then does not sleep: the
 event is typed after its `Stop`. A disk wait is checked at the next tick. Each tick measures the disk
 with the room's reading, `df` on `PRIORY_HOME`, only while a disk wait is open.

@@ -149,7 +149,8 @@ call id. The next daemon applies them first, and each once. A hook can spool a s
 running daemon already applied, and a spool can wait days for the next start. So a start forgets
 an id only after it replayed the spools, and only when the id is over an hour older than that
 start. A client stops sending a line again after 30 seconds, and a hook writes its spool within a
-minute, so no line can carry the id any more.
+minute, so no line can carry the id any more. A running daemon also forgets, once a minute, each id
+over an hour old that no spool holds, so the ids of a daemon that runs for days do not pile up.
 
 `daemon.lock` allows one daemon per home. A second daemon waits up to 5 seconds for the lock, then
 refuses to start.

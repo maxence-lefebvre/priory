@@ -8,6 +8,14 @@ use serde_json::Value;
 /// The most handler calls one run gets.
 pub(crate) const CALLS: i64 = 3;
 
+/// The most handler restarts one step of a task gets before its next result.
+const RESTARTS: i64 = 2;
+
+/// Restarts of the step that `run` runs since its task's last result: each one is a new run.
+const RESTARTED: &str = "SELECT count(*) FROM runs AS r JOIN runs AS this ON this.id = ?1
+  WHERE r.task = this.task AND r.step = this.step AND r.ended_as = 'restarted'
+  AND r.id > coalesce((SELECT max(run) FROM results WHERE task = this.task), 0)";
+
 /// The model of a handler agent that names none.
 pub(crate) const MODEL: &str = "haiku";
 
@@ -298,6 +306,10 @@ pub(crate) fn answered(
         Some("the run moved on")
     } else if blocked && matches!(answer.choice, Choice::Nudge { .. }) {
         Some("an earlier prompt still waits for its confirmation")
+    } else if matches!(answer.choice, Choice::Restart { .. })
+        && tx.query_row(RESTARTED, [run], |row| row.get::<_, i64>(0))? >= RESTARTS
+    {
+        Some("the handler already restarted this step twice")
     } else {
         None
     };

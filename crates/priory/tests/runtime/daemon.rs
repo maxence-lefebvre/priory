@@ -411,3 +411,34 @@ fn socket_in_dir(dir: &Path) -> bool {
             .any(|entry| entry.is_ok_and(|entry| entry.path().extension() == Some("sock".as_ref())))
     })
 }
+
+#[test]
+fn a_running_daemon_forgets_call_ids_older_than_an_hour() {
+    let mut setup = Setup::new("forget-calls");
+    setup.memory(0);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("tasks", |rows| rows.len() == 1);
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(10)).unwrap();
+    db.execute(
+        "INSERT INTO replies (call, reply, taken)
+         VALUES ('old', 'ok', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-2 hours'))",
+        [],
+    )
+    .unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(90);
+    let left = || -> i64 {
+        db.query_row(
+            "SELECT count(*) FROM replies WHERE call = 'old'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+    };
+    while left() == 1 {
+        assert!(Instant::now() < deadline, "the old call id is still kept");
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
