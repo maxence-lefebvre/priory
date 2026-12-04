@@ -78,7 +78,7 @@ export const Frame = memo(function Frame({ shell, size, views, open, onRetry, on
   return (
     <>
       {strip}{compact ? null : <TopBar factory={views.factory} onAdd={onAdd} />}
-      <div className={compact ? "flat" : shell.grid}>{wide ? <Nav rail layout={layout} current={shell.nav} open={open} /> : null}{children}</div>
+      <main className={compact ? "flat" : shell.grid}>{wide ? <Nav rail layout={layout} current={shell.nav} open={open} /> : null}{children}</main>
       {wide || (compact && !shell.nav) ? null : <Nav layout={layout} current={shell.nav} open={open} />}
     </>
   );
