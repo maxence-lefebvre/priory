@@ -264,7 +264,9 @@ and the rubric red `--count`.
   wide, against the rail. The Tasks, Runs and Queue tables keep the full width.
 - **Back link**: its chevron lines up with the context line under it.
 - **Key hint bar** at the bottom of the Desk, Asks and Inbox lists, 40 px: `J` `K` move, `Enter`
-  open, `Esc` close, `N` add. It sits at `--gutter`, as the list's rows do.
+  open, `Esc` close, `N` add, `?` all keys. It sits at `--gutter`, as the list's rows do. "? all
+  keys" is a button that opens the shortcuts sheet, so the sheet's setting stays reachable while
+  single-key shortcuts are off.
 
 ## Iconography
 
@@ -1538,8 +1540,15 @@ run.
 - Every control works by keyboard. Desktop shortcuts: `j` and `k` move, `Enter` opens, `1` to
   `9` pick an option of the open ask (twice for a command), `n` adds a task, `Esc` closes. `s`
   snoozes the open ask for 1 h when it is open, not snoozed, belongs to a task on this runner, and
-  the page is online with no answer sending. Single-key shortcuts never fire inside an input or an
-  open sheet, and a setting turns them off. That setting is not built yet (see Open questions).
+  the page is online with no answer sending. `/` searches the list. `g` then a letter opens a
+  panel: `d` Desk, `a` Asks, `t` Tasks, `r` Runs, `i` Inbox, `q` Queue. The chord waits 1.5 s for
+  its letter. Single-key shortcuts never fire inside an input or an open sheet.
+- **Shortcuts sheet.** `?` opens it at any width. It is a modal `dialog` over `--scrim`, like Add's:
+  the title "Keyboard shortcuts", a Close button, then three groups of name and `kbd` rows: Go to,
+  This list, An open ask. The groups sit in two columns at 600 px and wider, one below. Its last
+  row is the checkbox "Single-key shortcuts on this device", on by default and kept in this
+  browser. Off, no letter, digit or symbol key acts (WCAG 2.2, 2.1.4); `Enter` and `Esc` still
+  do.
 - The sheet over `--scrim` is a modal `dialog`: focus moves into it, stays there, and returns to
   the answer bar when it closes. The section chips are a `nav` of in-page links.
 - Each panel is a `region` labelled by its title. The tab bar is a `nav`.
@@ -1888,9 +1897,7 @@ The web's [Runs panel](#runs-panel), as a tab in the center stack.
   as the Desk's first row and in the Asks panel. Max will tweak this next week.
 - **Not built in the web view.** These were drawn and are not on `main`: the wide top bar's
   command bar (`Ctrl K`) and runner name, the phone top bar's filter and search buttons, the query
-  bar, the shortcuts sheet (`?`), and the `w` and `[` `]` keys. Build
-  each with its rule here, or leave it out. The setting that turns single-key shortcuts off is
-  missing too; WCAG 2.2 (2.1.4, Character Key Shortcuts) needs it, so build it.
+  bar, and the `w` and `[` `]` keys. Build each with its rule here, or leave it out.
 - **Herdr asides.** An aside is a bare column, while the frame's main pane and the `cockpit-fleet`
   panels take a card: ground, 1 px border, 10 px radius and a small shadow. Decide whether asides
   take the same card. Asides open at 360 px with a 280 px floor, under `--pane-narrow` (420 px),

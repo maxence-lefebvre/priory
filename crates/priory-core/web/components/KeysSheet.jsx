@@ -1,0 +1,45 @@
+// The shortcuts sheet (DESIGN.md, Accessibility): every key the view answers, and the setting that
+// turns single-key shortcuts off on this device (WCAG 2.1.4).
+import { memo, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { GO } from "../shortcuts.js";
+import { Icon } from "./Icon.jsx";
+
+const sheet = () => document.getElementById("shortcuts");
+export const openKeys = () => sheet().open || sheet().showModal();
+
+const SETTING = "priory.keys";
+/** Whether single-key shortcuts are on: they are unless the person turned them off. */
+export const keysOn = () => localStorage.getItem(SETTING) !== "off";
+
+const Keys = ({ keys }) => <span>{keys.map((key) => <kbd key={key}>{key}</kbd>)}</span>;
+const Row = ({ name, keys }) => <><dt>{name}</dt><dd><Keys keys={keys} /></dd></>;
+
+export const KeysSheet = memo(function KeysSheet() {
+  const [on, setOn] = useState(keysOn);
+  // A tap on the scrim, outside the sheet's box, closes it.
+  useEffect(() => {
+    const dialog = sheet();
+    const outside = (event) => { if (event.target === dialog) dialog.close(); };
+    dialog.addEventListener("click", outside);
+    return () => {
+      dialog.removeEventListener("click", outside);
+      if (dialog.open) dialog.close();
+    };
+  }, []);
+  const choose = (value) => {
+    if (value) localStorage.removeItem(SETTING);
+    else localStorage.setItem(SETTING, "off");
+    setOn(value);
+  };
+  return createPortal(<>
+    <div className="shead"><h2 id="shortcuts-title">Keyboard shortcuts</h2><button type="button" className="iconbtn" data-action="keys-close" aria-label="Close" onClick={() => sheet().close()}><Icon name="x" size="s20" /></button></div>
+    <div className="keymap">
+      <section><h3>Go to</h3><dl>{Object.entries(GO).map(([letter, [, name]]) => <Row key={letter} name={name} keys={["g", letter]} />)}</dl></section>
+      <section><h3>This list</h3><dl><Row name="Next, previous" keys={["j", "k"]} /><Row name="Open" keys={["Enter"]} /><Row name="Close" keys={["Esc"]} /><Row name="Search" keys={["/"]} /><Row name="Add a task" keys={["n"]} /><Row name="This sheet" keys={["?"]} /></dl></section>
+      <section className="span"><h3>An open ask</h3><dl><dt>Arm an option, then press it again to send</dt><dd><span><kbd>1</kbd>to<kbd>9</kbd></span></dd><Row name="Snooze 1 h" keys={["s"]} /></dl></section>
+    </div>
+    <label className="keyset"><input type="checkbox" id="keys-on" checked={on} onChange={(event) => choose(event.target.checked)} /><span>Single-key shortcuts on this device</span></label>
+  </>, sheet());
+});
+

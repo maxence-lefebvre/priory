@@ -17,6 +17,7 @@ import { filtered, taskLabel } from "../tasks.js";
 import { age, ago, clock, date, today } from "../times.js";
 import { AskOption, Busy } from "../components/AskOption.jsx";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
+import { openKeys } from "../components/KeysSheet.jsx";
 import { NotReady } from "../components/NotReady.jsx";
 import { PageTop, Panel } from "../components/PhonePage.jsx";
 import { SavedViews } from "../components/SavedViews.jsx";
@@ -156,7 +157,8 @@ export const OlderRow = memo(function OlderRow({ listing, count, wide, columns =
   return wide ? <tr className="grp" data-older={listing} ref={row}><td colSpan={columns}>{text}</td></tr> : <p className="empty" data-older={listing} ref={row}>{text}</p>;
 });
 
-export const KeyHints = () => <div className="keys"><span><kbd>J</kbd><kbd>K</kbd>move</span><span><kbd>Enter</kbd>open</span><span><kbd>Esc</kbd>close</span><span><kbd>N</kbd>add</span></div>;
+/** The key hint bar of a wide list. "? all keys" is a button too, so the sheet and its setting stay reachable with the keys off. */
+export const KeyHints = () => <div className="keys"><span><kbd>J</kbd><kbd>K</kbd>move</span><span><kbd>Enter</kbd>open</span><span><kbd>Esc</kbd>close</span><span><kbd>N</kbd>add</span><button type="button" data-action="keys-open" aria-haspopup="dialog" aria-keyshortcuts="?" onClick={openKeys}><kbd>?</kbd>all keys</button></div>;
 
 const EMPTY_WORDS = { open: "No open asks. Agents ask here when they need you.", snoozed: "No snoozed asks. A snoozed ask waits here until its time.", answered: "No answered asks yet. An ask moves here once someone answers it.", all: "No asks yet. Agents ask here when they need you." };
 

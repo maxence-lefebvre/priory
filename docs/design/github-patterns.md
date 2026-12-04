@@ -94,8 +94,8 @@ screenshots are in `~/shared/priory-gh-patterns/` on the author's machine: `gith
    or a new ask. A new run alone does not count.
 4. **Is the visit per person or per device?** The daemon stores it per person through
    `POST /api/seen`. Recommendation: per person, so the phone clears what the laptop saw.
-5. **Does a tablet with a keyboard get the `?` sheet?** That needs a check on the pointer, not on
-   the width.
+5. **Does a tablet with a keyboard get the `?` sheet?** Decided: yes. The sheet opens on any
+   press of `?`, whatever the width.
 
 ## Later slices
 
@@ -109,7 +109,8 @@ reviews the boards.
 4. Rows, change 2: the dot, the semibold title and the Changed view on Tasks. Built.
 5. Pull request summary, change 3: the sum line, failures first, the rest behind Show. Built.
 6. Keyboard, change 4: the `?` sheet and the `g` chords, and "? all keys" in the key hint bar.
-7. Keyboard, change 4: the setting that turns single-key shortcuts off.
+   Built.
+7. Keyboard, change 4: the setting that turns single-key shortcuts off. Built.
 8. Task page, change 5: the Activity timeline, newest first, with the three lists merged.
 9. Task page, change 5: long runs of events folded behind "12 older events".
 10. Desk and Asks, change 6: the snooze swipe, once open question 1 is settled.
