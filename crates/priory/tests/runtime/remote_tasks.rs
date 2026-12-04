@@ -177,12 +177,15 @@ fn a_say_that_another_runner_refuses_comes_back_with_its_reason_on_the_still_lis
     });
     let factory = b.dir.join("factory");
 
-    let sent = b.priory(&[
-        "say",
-        factory.to_str().unwrap(),
-        &format!("a:{ASKED_KEY}"),
-        "look at the tests",
-    ]);
+    let sent = say_at(
+        &b,
+        T0,
+        &[
+            factory.to_str().unwrap(),
+            &format!("a:{ASKED_KEY}"),
+            "look at the tests",
+        ],
+    );
 
     assert!(!sent.status.success(), "{sent:?}");
     assert_eq!(
@@ -621,10 +624,20 @@ fn ran_on_a(test: &str, calls: &[serde_json::Value], ready: impl FnOnce(&Setup))
     }
 }
 
-/// `priory say` from `b`'s command line, naming the task by `named` alone.
+/// `priory say <args>` from `b`'s command line at `now`, the clock that reads runner leases.
+fn say_at(b: &Setup, now: &str, args: &[&str]) -> Exit {
+    b.command(env!("CARGO_BIN_EXE_priory"))
+        .env("PRIORY_NOW", now)
+        .arg("say")
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// `priory say` from `b`'s command line at the runners' clock, naming the task by `named` alone.
 fn say_from(b: &Setup, named: &str, text: &str) -> Exit {
     let factory = b.dir.join("factory");
-    b.priory(&["say", factory.to_str().unwrap(), named, text])
+    say_at(b, T0, &[factory.to_str().unwrap(), named, text])
 }
 
 #[test]
@@ -656,17 +669,11 @@ fn a_say_by_key_to_a_runner_that_is_not_alive_answers_at_once_that_it_waits_on_t
     let factory = b.dir.join("factory");
     let started = Instant::now();
 
-    let said = b
-        .command(env!("CARGO_BIN_EXE_priory"))
-        .env("PRIORY_NOW", AN_HOUR_LATER)
-        .args([
-            "say",
-            factory.to_str().unwrap(),
-            ASKED_KEY,
-            "look at the tests",
-        ])
-        .output()
-        .unwrap();
+    let said = say_at(
+        &b,
+        AN_HOUR_LATER,
+        &[factory.to_str().unwrap(), ASKED_KEY, "look at the tests"],
+    );
 
     assert!(started.elapsed() < Duration::from_secs(5), "{said:?}");
     assert!(said.status.success(), "{said:?}");
@@ -682,6 +689,12 @@ fn a_say_by_key_to_a_runner_that_is_not_alive_answers_at_once_that_it_waits_on_t
             && line.ends_with("); the say applies when it starts again\n"),
         "{line}"
     );
+    a.start_with(
+        Path::new(env!("CARGO_BIN_EXE_priory")),
+        &[("PRIORY_NOW", T0)],
+    );
+    a.until("runs", |rows| rows.len() == 2);
+    assert_eq!(on_log(&a, "priory.task.applied").len(), 1);
 }
 
 #[test]
