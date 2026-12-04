@@ -73,7 +73,7 @@ test("a changed task has a dot and a bold title in both rows, and the Changed vi
   assert.match(wide, /<tbody><tr class="changed" data-href="\/tasks\/2"><td><span class="sr">Changed\. <\/span><span class="sti/);
   assert.ok(!wide.includes('data-href="/tasks/1"'), "an unchanged task stays out of the view");
   const phone = draw(t, TasksPage, { size: "compact", data: { [K("tasks")]: changed } });
-  assert.match(phone, /<div class="row changed" data-href="\/tasks\/2"><span class="tile [a-z]+ " role="img" aria-label="blocked">.*?<\/span><span class="sr">Changed\. <\/span>/);
+  assert.match(phone, /<div class="row changed" data-href="\/tasks\/2"><span class="sr">Changed\. <\/span><span class="tile [a-z]+ " role="img" aria-label="blocked">/);
   assert.match(phone, /<div class="row" data-href="\/tasks\/1">/);
 });
 

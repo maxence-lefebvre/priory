@@ -47,7 +47,7 @@ test("the asks list draws its views, a table of groups and the selected row", (t
 test("an ask whose task changed since the visit has a dot and a bold question, in the table and on a phone", (t) => {
   const asks = ASKS.map((one) => ({ ...one, changed: one.id === 5 ? "2026-11-25T11:00:00Z" : null }));
   assert.match(draw(t, AsksList, { asks }), /<tr data-href="\/asks\/3" aria-current="false">.*<tr class="changed" data-href="\/asks\/5" aria-current="false" ?><td><span class="sr">Changed\. <\/span>/);
-  assert.match(draw(t, AsksPage, { size: "compact", asks }), /<a class="row  changed" href="\/asks\/5"[^>]*><span class="tile[^"]*"[^>]*>.*?<\/span><span class="sr">Changed\. <\/span>/);
+  assert.match(draw(t, AsksPage, { size: "compact", asks }), /<a class="row  changed" href="\/asks\/5"[^>]*><span class="sr">Changed\. <\/span><span class="tile/);
 });
 
 test("an ask reads top to bottom: title, recommendation, options, the action row with Snooze, chips, then sections", (t) => {

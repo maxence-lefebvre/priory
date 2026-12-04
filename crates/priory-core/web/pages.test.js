@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { backTo, pageTitle, taskRead } from "./pages.js";
+import { backTo, pageTitle, taskRead, visitDue } from "./pages.js";
 
 test("a detail page's back link names the list the person came from", () => {
   assert.deepEqual(backTo("/"), ["/", "Desk"]);
@@ -69,4 +69,12 @@ test("another ask or task page starts empty", () => {
 
 test("an ask's title survives an address that does not decode", () => {
   assert.equal(pageTitle("/asks/%E0%A4%A", { tasks: [] }), "Ask #%E0%A4%A · Priory");
+});
+
+test("a task page records its visit once a read from after it opened lands on a shown tab", () => {
+  const since = 1000;
+  assert.equal(visitDue(since, 400, true), false, "a read from the cache, older than the page");
+  assert.equal(visitDue(since, 0, true), false, "no read yet");
+  assert.equal(visitDue(since, 1200, false), false, "a hidden tab waits until it is shown");
+  assert.equal(visitDue(since, 1200, true), true, "a fresh read on a shown tab");
 });

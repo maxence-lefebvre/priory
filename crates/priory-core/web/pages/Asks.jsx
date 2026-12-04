@@ -115,7 +115,7 @@ export const AskRow = memo(function AskRow({ ask, current }) {
   const away = ask.state === "open" && !sentNote(ask) && seenAgo(ask, now(), age);
   return (
     <a className={`row ${ask.state !== "open" ? "past" : ""}${ask.changed ? " changed" : ""}`} href={`/asks/${ask.id}`} aria-current={current ? "true" : "false"}>
-      <Tile state={ask.state === "open" ? "ask" : ask.state} />{ask.changed ? <span className="sr">Changed. </span> : null}
+      {ask.changed ? <span className="sr">Changed. </span> : null}<Tile state={ask.state === "open" ? "ask" : ask.state} />
       <span className="l1"><span className="mono">{taskLabel(ask.key)}</span><span>{ask.step}</span>{ask.command ? <span className="tag">Command</span> : null}<RunnerTag ask={ask} full={false} /><RoutedTag ask={ask} /><span className="age"><Time iso={ask.state === "answered" && ask.answered_at ? ask.answered_at : ask.since} /></span></span>
       <span className="l2">{askHeading(ask)}</span>
       <span className="l3">{away ? <span className="t-warn">{`${runnerOf(ask)} ${away}`}</span> : null}{line3}</span>

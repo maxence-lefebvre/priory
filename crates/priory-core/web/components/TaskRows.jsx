@@ -144,7 +144,7 @@ export const TaskListRow = memo(function TaskListRow({ task, stack = task.stack,
   if (elsewhere(task, ago)) return <RemoteListRow task={task} query={query} quiet={quiet} />;
   const line3 = reasonShown(task) ? <><span className={`t-${role(task.state)}`}>{task.reason}</span><BatchTag task={task} /></> : <><span><Hit text={task.lane || ""} query={query} /></span><span>{task.band || ""}</span><BatchTag task={task} /></>;
   return (
-    <div className={task.changed ? "row changed" : "row"} data-href={`/tasks/${task.id}`}><Tile state={task.state} /><Changed task={task} />
+    <div className={task.changed ? "row changed" : "row"} data-href={`/tasks/${task.id}`}><Changed task={task} /><Tile state={task.state} />
       <span className="l1"><KeyLink id={task.id} label={taskLabel(task.key)} query={query} /><span><WorkStep task={task} query={query} /></span><span>{task.state}</span><PrsTag stack={stack} /><span className="age"><Time iso={task.since} /></span></span>
       <Title task={task} query={query} className="l2 r" /><span className="l3">{line3}</span><span className="chev"><Icon name="chevron-right" size="s15" /></span></div>
   );
