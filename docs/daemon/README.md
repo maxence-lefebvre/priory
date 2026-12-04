@@ -136,7 +136,8 @@ The keys of `factory.toml`, workflows and agents are in [docs/reference/](../ref
   `PRIORY_METRICS`, the per-minute cap and what a failed send loses. To send them to a collector
   or a backend and set alerts, follow [How to send metrics to an OpenTelemetry backend](../sending-metrics.md).
 - [spend.md](spend.md): spend caps per task, day and week on the factory, a trigger or a lane,
-  the ask to raise a cap or stop a task, and the new runs a reached cap holds.
+  the ask to raise a cap or stop a task, the new runs a reached cap holds, and usage caps on the
+  Claude plan's percent.
 - [score.md](score.md): `priory score`, which grades a task's finished runs with the factory's
   scorers, the intent scorer, which asks a decision model about the trigger's intent and no-op
   cases, and `priory score --calibrate`, which measures a judge scorer against a person's labels.

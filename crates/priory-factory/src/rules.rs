@@ -1,5 +1,5 @@
 use crate::factory::{
-    ASK_SHAPE, Agent, Backend, Benchmark, CODEX_PROMPT_LIMIT, Checkout, Confidence, Debate,
+    ASK_SHAPE, Agent, Backend, Benchmark, CODEX_PROMPT_LIMIT, Caps, Checkout, Confidence, Debate,
     Decider, Effect, Factory, FilterValue, HELD_SIGNALS, Harness, INSTRUCTIONS, Intervention,
     Loaded, Moment, OPEN_MEMORIES_PR, OnChange, PermissionMode, Problem, Proof, Recipe, ScoreKind,
     ScoreOn, Scorer, Session, Step, Trigger, Until, Workflow, join_instructions,
@@ -1228,6 +1228,7 @@ pub fn warnings(factory: &Factory) -> Vec<Problem> {
         }
     }
     warnings.extend(caps_warnings(factory));
+    warnings.extend(usage_warnings(factory));
     warnings.extend(cloud_warnings(factory));
     if let Some(settings) = &factory.settings {
         for (owner, variable) in &settings.value.intake.github_tokens {
@@ -1322,7 +1323,11 @@ fn check_caps(factory: &Factory, problems: &mut Vec<Problem>) {
         return;
     }
     if let Some(settings) = &factory.settings
-        && settings.value.caps.is_some()
+        && settings
+            .value
+            .caps
+            .as_ref()
+            .is_some_and(Caps::counts_dollars)
     {
         let message = format!("`[caps]` {CAPS_PRICED}");
         problems.push(problem(settings, settings.lines.field("caps"), message));
@@ -1339,14 +1344,16 @@ fn check_caps(factory: &Factory, problems: &mut Vec<Problem>) {
 /// price. A Claude Code alias is let through, since Claude's transcript names the full model; Codex
 /// names the model it was given. Only for a factory with a cap and a price table.
 fn caps_warnings(factory: &Factory) -> Vec<Problem> {
-    let capped = factory
-        .settings
-        .as_ref()
-        .is_some_and(|settings| settings.value.caps.is_some())
-        || factory
-            .triggers
-            .values()
-            .any(|trigger| trigger.value.caps.is_some());
+    let capped = factory.settings.as_ref().is_some_and(|settings| {
+        settings
+            .value
+            .caps
+            .as_ref()
+            .is_some_and(Caps::counts_dollars)
+    }) || factory
+        .triggers
+        .values()
+        .any(|trigger| trigger.value.caps.is_some());
     if !capped || factory.prices.is_empty() {
         return Vec::new();
     }
@@ -1383,6 +1390,33 @@ fn caps_warnings(factory: &Factory) -> Vec<Problem> {
         ));
     }
     warnings
+}
+
+/// A usage cap reads the Claude plan, so it holds nothing in a factory with no Claude agent.
+fn usage_warnings(factory: &Factory) -> Vec<Problem> {
+    let Some(settings) = &factory.settings else {
+        return Vec::new();
+    };
+    let capped = settings
+        .value
+        .caps
+        .as_ref()
+        .is_some_and(|caps| !caps.usage.is_empty());
+    let claude = factory.agents.values().any(|agent| {
+        matches!(
+            agent.value.harness,
+            Harness::ClaudeCode | Harness::ClaudeCloud
+        )
+    });
+    if !capped || claude {
+        return Vec::new();
+    }
+    vec![problem(
+        settings,
+        settings.lines.field("caps"),
+        "`[caps.usage]` holds no run: the factory has no Claude Code agent, whose plan it reads"
+            .to_owned(),
+    )]
 }
 
 fn not_a_lane(lane: &str) -> String {

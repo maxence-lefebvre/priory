@@ -3,7 +3,7 @@
 This page explains how a factory could cap its work by Claude plan usage in percent, and pace that
 work to a target such as "we are at 12% now; work until 40% by tomorrow 08:00". It holds the model,
 the source of the reading, what several factories on one account can enforce, and the slices.
-None of it is on `main` yet.
+Slice 1 is on `main`: [Usage caps](../daemon/spend.md#usage-caps) explains it.
 
 A Claude subscription has no dollar bill per run. It has windows that fill up: a five-hour window
 and a seven-day window. Several factories on one Claude account, the person's own interactive
@@ -236,7 +236,11 @@ pace = "even"                 # "even" (default with `by`) or "none"
 burst = 5                     # points above the pace line a start may go
 max_age = "10m"               # how old a reading may be
 bands = { later = 30 }        # optional ceilings per band
+when = { days = ["mon", "tue", "wed", "thu", "fri"], hours = "08:00-18:00" }   # optional
 ```
+
+`when` takes the window of a lane's `max_running` ([lanes.md](../reference/lanes.md)). Outside it,
+the cap holds nothing.
 
 `priory check` refuses:
 
@@ -283,9 +287,10 @@ Removing the cap's keys from `factory.toml` turns off slices 1 to 6, which hold 
 files. Slice 7 records a target on the log, which outlives the keys until its deadline, so it is
 turned off by clearing the target with slice 7's command, or by a revert of slice 7.
 
-1. **A fixed ceiling from the snapshot.** Read `~/.cache/over9k/usage/claude.json`, accept
+1. **A fixed ceiling from the snapshot.** Built. Read `~/.cache/over9k/usage/claude.json`, accept
    `[caps.usage.<window>] ceiling` and `max_age`, make new runs wait past the ceiling or on a stale
-   reading, and show the wait reason and the desk line. Tests: CLI tests with a snapshot file in a
+   reading, and show the wait reason and the desk line. It also takes `when`, so a ceiling can
+   hold on weekdays only. Tests: CLI tests with a snapshot file in a
    temporary home (below, at, above, stale, reset passed, `api`, malformed), a `proptest` over the
    file's parser, and the `priory check` rules.
 2. **Readings from Priory's runs.** Add the `statusLine` command to each run's settings and the

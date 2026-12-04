@@ -12,6 +12,7 @@ pub mod private;
 pub mod publish;
 pub mod readiness;
 pub mod rules;
+pub mod usage;
 
 /// A count and its noun, such as `1 task` or `2 tasks`; `many` covers irregular plurals.
 pub fn plural(count: usize, one: &str, many: &str) -> String {

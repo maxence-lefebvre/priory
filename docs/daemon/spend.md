@@ -38,7 +38,7 @@ records the window holds, from the start of the local day or Monday 00:00 local 
 current steps of the active tasks the cap covers.
 
 A model with no price counts nothing toward a cap. Price every model your agents use, or its spend
-goes unseen. `priory check` refuses a cap in a factory with no `prices.toml`. It warns for the agent
+goes unseen. `priory check` refuses a dollar cap in a factory with no `prices.toml`. It warns for the agent
 of a model step whose `model` has no price, unless that model is a Claude Code alias such as
 `sonnet` on a Claude Code agent.
 
@@ -105,13 +105,66 @@ let it pass. It would spend past the cap, and the task it answers could not use 
 that task's next run waits for the same cap. A consult whose deadline passes in the wait wakes its
 task with no report. See [runs.md](runs.md#work-already-running).
 
+## Usage caps
+
+A Claude subscription has no dollar bill per run. It has windows that fill up, a five-hour one and
+a seven-day one, which every session on the account fills: the factory's, other factories' and the
+person's own. A usage cap is a ceiling on one window's reading, in percent:
+
+```toml
+# factory.toml
+[caps.usage.seven_day]
+ceiling = 40          # new runs wait from 40% of the window
+max_age = "10m"       # how old a reading may be
+when = { days = ["mon", "tue", "wed", "thu", "fri"], hours = "08:00-18:00" }   # optional
+```
+
+See [`[caps.usage.<window>]`](../reference/factory.md#capsusagewindow) for the keys, and
+[the design note](../design/usage-caps.md) for the slices still to come.
+
+### Where the reading comes from
+
+The daemon reads `~/.cache/over9k/usage/claude.json` in its own `HOME` each time it checks:
+`{"at": 1796224222, "five_hour": null, "seven_day": {"used_percentage": 12, "resets_at":
+1796706000}}`. A Claude Code status line command writes it, such as Over9k's status line script,
+or a person's own command that copies `rate_limits` from the status line's input. Only a session
+that draws a status line writes the file, and it holds the reading of whichever session drew it
+last. The file names no account, so a runner whose agents use two Claude accounts reads one
+reading for both.
+
+### When new runs wait
+
+A queued or ready task at a model step of a Claude Code or Claude cloud agent does not start while
+a usage cap holds. It waits with no ask, as for a [`day` cap](#new-runs-wait), and `priory tasks`
+shows why. A cap holds when:
+
+| The snapshot | `priory tasks` shows |
+| ------------ | -------------------- |
+| At the ceiling or above | `waits: usage cap: seven_day at 41% of its ceiling of 40%` |
+| Older than `max_age` | `waits: usage cap: no seven_day reading since 14:02` |
+| Past the window's `resets_at` | `waits: usage cap: no seven_day reading since its reset at 06:00` |
+| `null` or without the window | `waits: usage cap: no seven_day reading` |
+| Missing or not a snapshot | `waits: usage cap: no seven_day reading: ~/.cache/over9k/usage/claude.json is missing` |
+
+A usage cap fails closed: with no fresh reading, new runs wait. A cap exists to keep part of the
+plan for the person, and an open failure would spend it. A `null` window is no reading, never 0%.
+After a reset the reading is unknown until a new one arrives.
+
+Outside its `when`, a cap holds nothing. A running task always carries on, and a Codex run never
+waits for a usage cap: it uses another plan. A snapshot of an account billed by use,
+`{"at": ..., "api": "API"}`, has no plan windows, so the cap holds nothing and the desk says so.
+
+Both kinds of cap apply. A task starts only while every cap that covers it allows it.
+
 ## What a person sees
 
 - A browser [subscribed to notifications](serve.md#notifications) gets one when a `day` or `week`
-  cap is first reached, with the desk's line for it.
+  cap is first reached, or a usage cap first holds new runs, with the desk's line for it.
 - `priory desk` prints one line per `day` or `week` cap reached, after the pause line:
   `spend cap reached: lane core/intake spent $12.40 of its day cap of $10.00; its new runs wait for
-  the next day`. `priory desk --json` carries the lines as `caps`.
+  the next day`. It prints one line per usage cap that holds new runs, too: `usage cap: seven_day
+  at 41% of its ceiling of 40%; new runs wait for the reset on Tue 06:00`, or `...; new runs wait
+  for a new one` on a stale reading. `priory desk --json` carries the lines as `caps`.
 - A held task shows as a `held` row and an `ask` row, as any hold with an ask does.
 - `priory costs` ends with a table of every cap, its limit and what it spent. A `task` cap shows the
   most an active task under it spent, and which task. `--json` and `GET /api/costs` carry the same

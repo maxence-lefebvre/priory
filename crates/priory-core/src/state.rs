@@ -4553,6 +4553,7 @@ pub(crate) fn admissible<'r>(
     let promised = promised(db, factory)?;
     let paused = paused(db)?;
     let book = crate::spend::Book::new(factory);
+    let usage = crate::plan_usage::verdicts(factory);
     // The first task that waits for room: no task behind it starts, so it is never starved.
     let mut head = None;
     let mut waiting = BTreeMap::new();
@@ -4601,6 +4602,8 @@ pub(crate) fn admissible<'r>(
             Some(reason) => Some(reason),
             None => crate::spend::waits(db, &book, admission.task)?,
         };
+        let busy = busy
+            .or_else(|| crate::plan_usage::waits(&usage, agent.map(|(_, agent)| &agent.harness)));
         let busy = busy.or_else(|| checking(&admission));
         // The review limit, as a pause, holds only a task's first run.
         let busy = match busy {

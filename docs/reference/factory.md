@@ -38,7 +38,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `links` | table of strings | no | the built-in `#n` link | Autolinks, each a regex and a URL template. See [`[links]`](#links) | |
 | `request` | table | no | `priory add` needs `--workflow` | The defaults of `priory add` and `POST /api/request`. See [`[request]`](#request) | |
 | `batch` | table | no | `priory batch add` is refused | How `priory batch add` plans batches. See [`[batch]`](#batch) | |
-| `caps` | table | no | no cap | Spend caps in dollars for every task and each lane. See [`[caps]`](#caps) | |
+| `caps` | table | no | no cap | Spend caps in dollars for every task and each lane, and usage caps in percent of the Claude plan. See [`[caps]`](#caps) | |
 | `cloud` | table | no | 4 cloud runs at once, 10 sessions per task | The bounds of cloud runs. See [`[cloud]`](#cloud) | |
 | `decisions` | table | no | no decision model | A decision model for each decision point. See [`[decisions.triage]`](#decisionstriage) | |
 | `consult` | table | no | no agent consults | Who may consult which investigator, and the bounds of one consult. See [`[consult]`](#consult) | |
@@ -559,9 +559,10 @@ Spend caps in dollars, priced from `prices.toml`. See [spend.md](../daemon/spend
 | `day` | number | no | no cap | Dollars the factory may spend in a local day. Past it, a running task is held with an ask, and new runs wait | `50.0` |
 | `week` | number | no | no cap | Dollars the factory may spend in a week from Monday 00:00 local time, as `day` | `200.0` |
 | `lanes` | table of tables | no | no lane cap | Each lane's `task`, `day` and `week` caps, by its `<team>/<theme>` name. A lane's `day` or `week` cap only holds new runs | `{ "core/intake" = { day = 10.0 } }` |
+| `usage` | table of tables | no | no usage cap | Usage caps on the Claude plan, by window. See [`[caps.usage.<window>]`](#capsusagewindow) | |
 
-Each cap is a number above zero. A run can overshoot a cap by one turn. A factory with a cap needs
-`prices.toml` beside `factory.toml`, which prices each model the transcripts name (see
+Each dollar cap is a number above zero. A run can overshoot a cap by one turn. A factory with a
+dollar cap needs `prices.toml` beside `factory.toml`, which prices each model the transcripts name (see
 [trace.md](../daemon/trace.md#costs)):
 
 <!-- example: factory/prices.toml -->
@@ -579,6 +580,27 @@ output = 5.0
 cache_read = 0.1
 cache_write = 1.25
 ```
+
+### `[caps.usage.<window>]`
+
+A ceiling on the Claude plan's usage, in percent of one window: `five_hour` or `seven_day`. New
+Claude runs wait while the reading is at the ceiling or above, or stale. See
+[Usage caps](../daemon/spend.md#usage-caps).
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `ceiling` | number | yes | | The percent of the window at which new runs wait, 1 to 100 | `40` |
+| `max_age` | duration | no | `"10m"` | How old a reading may be. Past it, new runs wait for a new one. `1m` at least | `"15m"` |
+| `when` | table | no | always | When the cap holds. It takes the `days`, `hours` and `timezone` of a runner filter's [`when`](runners.md), in the runner's own time zone without `timezone`. Outside it, the cap holds nothing | `{ days = ["mon", "tue", "wed", "thu", "fri"], hours = "08:00-18:00" }` |
+
+```toml
+[caps.usage.seven_day]
+ceiling = 40
+max_age = "10m"
+when = { days = ["mon", "tue", "wed", "thu", "fri"], hours = "08:00-18:00" }
+```
+
+A usage cap needs no `prices.toml`.
 
 ## `[consult]`
 
@@ -827,12 +849,15 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `[request] band` `<band>` is not one of <bands> `` | `[request] band` names a band the factory lacks |
 | `<n> is not a spend cap: give dollars above zero` | A `[caps]` value of zero or less, or not finite |
 | `` `[caps.lanes]` `<lane>` is not a lane such as `team/theme` `` | A `[caps.lanes]` key that is not `<team>/<theme>` |
+| ``unknown variant `<window>`, expected `five_hour` or `seven_day` `` | A `[caps.usage]` window that is neither |
+| `<n> is not a usage ceiling: give a percent from 1 to 100` | A usage cap's `ceiling` below 1 or above 100 |
+| `` `max_age` is below 1m: give a reading at least a minute `` | A usage cap's `max_age` under one minute |
 | `` `[decisions.triage] key_env` names the environment variable that holds the model's key, such as TYPESAFE_API_KEY, never the key itself `` | `key_env` is not a variable name, such as a pasted key |
 | `` `[decisions.triage] <key>` is <n>: give a share from 0.5 to 1, such as 0.9 `` | `agreement` or `threshold` is under 0.5 or over 1 |
 | `` `[decisions.triage] timeout` is <n>s: give at most 30s `` | `timeout` is over 30 seconds |
 | `` `[decisions.triage] daily_calls` is 0: give at least 1 `` | `daily_calls = 0` |
 | `` `[decisions.triage] evaluation` <file>: <why> `` | The labeled cases cannot be read, or hold fewer than 10 cases or fewer than 3 of a class |
-| `` `[caps]` needs prices.toml, which turns the steps' tokens into dollars `` | `[caps]` in a factory without `prices.toml` |
+| `` `[caps]` needs prices.toml, which turns the steps' tokens into dollars `` | A dollar cap in `[caps]` in a factory without `prices.toml` |
 | `<rate> is not a price: give dollars per million tokens, zero or more` | A price in `prices.toml` that is negative or not a finite number |
 | `` `[consult.allow]` names `<name>`, which is no agent `` | An asking agent with no folder under `agents/` |
 | `` `[consult.allow]` names investigator `<name>` as an asker: an investigator cannot consult, so a consult is one hop `` | An investigator as a key of `[consult.allow]` |
@@ -853,3 +878,7 @@ where `<why>` is `` prices.toml has no price for its model `<model>` ``. A Claud
 alias such as `sonnet` never warns: the transcript names the full model, which `priory check`
 cannot know. A Codex agent's `model` always needs its price, since Codex names the model it was
 given.
+
+In a factory with a usage cap and no Claude Code or Claude cloud agent, `priory check` warns, and
+passes: `` warning: factory.toml:<line>: `[caps.usage]` holds no run: the factory has no Claude Code
+agent, whose plan it reads ``.
