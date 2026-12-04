@@ -9,6 +9,10 @@ use priory_factory::usage::{PlanWindow, UsageCap};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::time::Duration;
+
+/// How far ahead of this machine's clock a reading's time may be before it is not trusted.
+const SKEW: Duration = Duration::from_secs(60);
 
 /// The snapshot file under `$HOME` that a Claude Code status line command writes.
 pub const SNAPSHOT: &str = ".cache/over9k/usage/claude.json";
@@ -87,8 +91,8 @@ pub enum Verdict {
     Open,
     /// New runs wait: `reason` for `priory tasks`, `desk` for `priory desk`.
     Holds { reason: String, desk: String },
-    /// The account is billed by use, so the cap holds nothing; the desk says so.
-    Unbilled { desk: String },
+    /// The account is billed by use, so the cap holds nothing; `notice` says so, once.
+    Unbilled { notice: String },
 }
 
 /// The verdict of the cap on `window` at `now`, with times shown in `zone`.
@@ -110,7 +114,7 @@ pub fn verdict(
         Err(cause) => return stale(format!("usage cap: no {window} reading: {cause}")),
         Ok(Snapshot::Api) => {
             return Verdict::Unbilled {
-                desk: format!(
+                notice: format!(
                     "usage cap: {window} holds nothing: the account is billed by use, with no plan windows"
                 ),
             };
@@ -124,6 +128,12 @@ pub fn verdict(
         let since = filters::when(reset, now, zone);
         return stale(format!(
             "usage cap: no {window} reading since its reset at {since}"
+        ));
+    }
+    if at.duration_since(now).unsigned_abs() > SKEW && at > now {
+        let ahead = filters::when(at, now, zone);
+        return stale(format!(
+            "usage cap: no {window} reading: its time {ahead} is ahead of this machine's clock"
         ));
     }
     let age = now.duration_since(at).unsigned_abs();
@@ -251,6 +261,16 @@ mod tests {
         assert_eq!(reason(five_hour), "usage cap: no five_hour reading");
         let malformed = Err(parse("{").unwrap_err());
         assert!(reason(of(&cap, &malformed)).starts_with("usage cap: no seven_day reading: "));
+    }
+
+    #[test]
+    fn plan_usage_holds_on_a_reading_stamped_ahead_of_the_clock() {
+        let cap = cap(r#"{"ceiling": 40}"#);
+        assert_eq!(
+            reason(of(&cap, &snapshot(12.0, -3600, 7200))),
+            "usage cap: no seven_day reading: its time 11:00 is ahead of this machine's clock"
+        );
+        assert_eq!(of(&cap, &snapshot(12.0, -60, 7200)), Verdict::Open);
     }
 
     #[test]
