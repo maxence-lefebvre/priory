@@ -1647,6 +1647,9 @@ fn read_states(db: &mut Connection, reads: &mut Reads) -> Result<(), Error> {
             continue;
         }
         reads.started.insert((reader, id), Instant::now());
+        if reader == Reader::Wait {
+            reads.failed.remove(&id);
+        }
         reads.done.push(std::thread::spawn(move || {
             (reader, id, current_state(&kind, &resource))
         }));
