@@ -382,7 +382,7 @@ whatever the count. An incident fix does not wait for an unrelated review. Lower
 A lead's or an investigator's task starts whatever the count too (see
 [Work already running](#work-already-running)).
 
-The limit holds only a task's first run, as a pause does. A `ready` task, woken by an answer, a
+The limit holds only a task's first run. A `ready` task, woken by an answer, a
 fired wait or a `say`, or resumed, revived or stopped for room, starts whatever the count, since it
 works on a pull request that already exists. A running task carries on.
 
@@ -481,6 +481,9 @@ The hold then waits for it again, and the intake keeps watching the issue until 
 A task request with `hold` (see `docs/intake/task-requests.md`) creates its task held the same way.
 A task given to another runner keeps its hold there (see
 [Giving a task to another runner](runners.md#giving-a-task-to-another-runner)).
+
+While priory is paused, a task whose hold releases goes back to its state and waits there until
+`priory unpause` (see [desk.md](desk.md#pause)).
 
 A held task has the reason `held: <reason>, <condition> and <condition>`, which `priory tasks` and
 the desk show. For example: `held: needs the schema, until github:owner/repo#7 merges, and asks if it

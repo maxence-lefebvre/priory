@@ -1025,6 +1025,16 @@ pub struct IntakeDropped {
     pub failed: Option<String>,
 }
 
+/// The intake polled its sources, once per tick on a Postgres log. Each runner records it as its
+/// intake's health, which the desk's intake banner shows.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IntakePolled {
+    /// Each source the tick polled, `github`, `linear` or `slack`, and its error; null when the
+    /// poll succeeded.
+    pub sources: std::collections::BTreeMap<String, Option<String>>,
+}
+
 /// A runner claims a task's key: for a request no runner holds, to take over a waiting task of a
 /// runner whose lease ended, or because a person gave it the task with `priory give`. The first
 /// claim in log order that wins a key makes its runner the owner. Published by daemons of a factory

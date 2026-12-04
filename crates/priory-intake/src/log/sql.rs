@@ -25,6 +25,7 @@ pub const INTAKE_TYPES: &[&str] = &[
     "cloudwatch.alarm.state_changed",
     "factory.intake.baseline",
     "factory.intake.dropped",
+    "factory.intake.polled",
     "factory.task.requested",
     "figma.file.comment_created",
     "github.check_run.completed",

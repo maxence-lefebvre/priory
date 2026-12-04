@@ -45,7 +45,9 @@ does and the page that describes it.
 - `priory log intake-role ROLE`: prints the SQL that creates the intake's Postgres role, `ROLE`,
   on a Postgres log. Pipe it into `psql` as the tables' owner, connected to the log's database
   with its `search_path` on the log's schema. Running it again brings a role an older version made
-  to the current rights, and otherwise changes nothing. It sets no
+  to the current rights, and otherwise changes nothing. Run it again after an upgrade that adds a
+  type the intake publishes, such as `factory.intake.polled`: until then, the log refuses that type
+  and the intake prints the error and keeps polling. It sets no
   password: set one with `ALTER ROLE ROLE PASSWORD`. The role holds at most 3 connections.
   `ROLE` is lowercase letters, digits and
   underscores, at most 49 bytes, so the policy names stay under Postgres's 63. See [factory.md](factory.md#the-intakes-role).
@@ -240,14 +242,14 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   task is held at the end of its turn, or at once with `--now`. See
   [runs.md](../daemon/runs.md#holds).
 - `priory release TASK [--expected REVISION]`: lets a held task go, or keeps a running task from
-  being held after its turn.
+  being held after its turn. While priory is paused, a released task waits for `priory unpause`.
 - `priory resume TASK`: resumes a blocked task. See [desk.md](../daemon/desk.md#resume).
 - `priory say TASK TEXT`: sends a task's agent a message, and wakes it if it sleeps. It
   reopens a done task whose pull request is open, and refuses any other ended task. See
   [desk.md](../daemon/desk.md#say).
 - `priory cancel TASK [--expected REVISION]`: drops an active task and ends its run.
-- `priory revive TASK [--step STEP]`: restarts a failed or dropped task as a new generation. See
-  [desk.md](../daemon/desk.md#revive).
+- `priory revive TASK [--step STEP]`: restarts a failed or dropped task as a new generation. While
+  priory is paused, the task waits for `priory unpause`. See [desk.md](../daemon/desk.md#revive).
 - `priory (resume | cancel | release | revive [--step STEP]) [--generation N] [DIR] RUNNER:KEY`,
   `priory say [--generation N] [DIR] RUNNER:KEY TEXT`: sends the action to another runner's task.
   See [runners.md](../daemon/runners.md#acting-on-another-runners-task).
@@ -257,8 +259,8 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory give [DIR] KEY RUNNER [--force]`: moves a task to another runner, once its runner's lease
   ended or with `--force`. A held task stays held there, with its unmet conditions. See
   [runners.md](../daemon/runners.md#giving-a-task-to-another-runner).
-- `priory pause [REASON]`, `priory unpause`: stops new tasks from starting, then lets them start
-  again. See [desk.md](../daemon/desk.md#pause).
+- `priory pause [REASON]`, `priory unpause`: stops new, revived and released tasks from starting,
+  then lets them start again. See [desk.md](../daemon/desk.md#pause).
 - `priory autopilot on [DIR] [--until TIME | --for DURATION] [--level high|medium] [--lane LANE]...`:
   lets the daemon answer eligible asks with their recommendation until it ends by itself. `TIME` is
   the next `HH:MM` in [`[autopilot] timezone`](factory.md#autopilot), or an RFC 3339 instant. Without

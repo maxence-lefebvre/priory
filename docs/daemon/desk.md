@@ -206,6 +206,13 @@ Each watched unit adds `OnFailure=priory-notice@%n.service`, so `%i` is the fail
 The intake records each poll of each source it polls, `github`, `linear` or `slack`, in the state.
 A tick that polls no Linear or Slack source records only `github`.
 
+On a Postgres log the intake may run on another machine, such as the diocese, and write another
+state. It then also publishes each tick's outcomes as
+[`factory.intake.polled`](../reference/events.md#factoryintakepolled), and each daemon that reads
+the log records them in its own state, as if its own intake had polled. The banner on every runner
+then shows the health of the intake that feeds it. A poll older than the one a source last recorded
+changes nothing.
+
 - When a source's poll fails, the desk shows the banner `the intake retries <source> since <time>:
   <error>`. It posts no report yet, so nothing ranks as an alarm and no notification goes out. A
   single failed poll, such as a GitHub 504, clears on the next good poll.
@@ -228,7 +235,10 @@ A tick that polls no Linear or Slack source records only `github`.
 - `priory desk` prints one banner per failing source, joined by `; `.
 - When no source polled in the last 5 minutes, the banner is instead `the intake has not polled
   since <time>: waits on GitHub, Linear and Slack cannot fire`. A factory whose intake never ran
-  shows no banner.
+  shows no banner. On a Postgres log, this is also what a runner shows when its remote intake
+  stopped, or when this runner cannot read its polls from the log.
+- A source last recorded more than 5 minutes before the newest one is one no intake polls any more,
+  such as a source of an intake that moved to another machine. The banner leaves it out.
 
 While the daemon cannot reach its log, the banner starts with
 `the log is unreachable since <time>: <error>; <n> messages wait to publish`, joined to the
@@ -347,11 +357,17 @@ prompt, such as a `queued` one, since its first run builds the step's prompt the
 ## Pause
 
 `priory pause [REASON]` stops admissions: no `queued` task starts a run or its first code step
-until `priory unpause`. Everything else goes on. Live runs keep working, and an answer, a wait's
-event, `say`, `resume` and `revive` still wake their tasks, whose new runs start as usual. A resume
-that makes a task `queued`, because no run ever took its step's prompt, leaves it waiting too. A
-queued task at a model step waits with the reason `waits: priory is paused: <reason>`, which
-`priory tasks` shows. A lead's or an investigator's task still starts: it answers a task that
+until `priory unpause`. Live runs keep working, and an answer, a wait's event, `say` and `resume`
+still wake their tasks, whose new runs start as usual. A resume that makes a task `queued`, because
+no run ever took its step's prompt, leaves it waiting too.
+
+A pause also holds a task that a lifted hold or a revive made `ready` again, until its next run
+starts. A hold whose `--until` time passes, whose `--after` task ends, whose `--merge` pull request
+merges, or that a person releases, returns the task to its state, where it waits. A revive does the
+same, and its reply ends with `; waits: priory is paused: <reason>, until priory unpause`.
+
+A task the pause holds at a model step waits with the reason `waits: priory is paused: <reason>`,
+which `priory tasks` shows. A lead's or an investigator's task still starts: it answers a task that
 already ran (see [runs.md](runs.md#work-already-running)).
 
 The pause lives in the state file, so it survives a daemon restart, and `pause` and `unpause` work
@@ -375,7 +391,8 @@ transaction:
    after it was <state>: <reason>. The asks and waits of its earlier generation are withdrawn. Check
    the worktree, then continue.`
 
-It replies `task <id> is <state> at <step>, generation <n>`. It refuses a task in any other state, a
+It replies `task <id> is <state> at <step>, generation <n>`, and adds that the task waits while
+priory is paused (see Pause). It refuses a task in any other state, a
 step the task's workflow lacks, and a task whose key another active task holds, naming that task. A
 factory holds at most one active task per key. It also refuses a task that owns a resource, such as
 a pull request, that another active task owns too, naming that task and the resource: the revived

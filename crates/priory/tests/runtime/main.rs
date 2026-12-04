@@ -84,6 +84,7 @@ mod news;
 mod outside_asks;
 mod outside_tools;
 mod overlap;
+mod paused_holds;
 mod picks;
 mod private_terms;
 mod prompts;
