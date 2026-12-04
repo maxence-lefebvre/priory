@@ -85,7 +85,7 @@ does and the page that describes it.
   messages and bytes per trigger and type, and how many it kept because removing them would change
   the journal clock: a large `kept` count in a `--dry-run` shows that case. Each backend deletes in one
   transaction. `--dry-run` prints the same and deletes nothing. A run's shell cannot run it. See
-  [journals.md](../journals.md#7-compact-the-log).
+  [journals.md](../journals.md#compact-the-log).
 - `priory gateway grant [DIR] --for DURATION`: makes a run grant that lasts `DURATION`, such as
   `30m`, from when the log takes it. It publishes `priory.run.granted` with the token's SHA-256, and
   prints `{ "grant", "token" }`. The token is printed once and reaches nothing else.

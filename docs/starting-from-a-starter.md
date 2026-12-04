@@ -1,10 +1,17 @@
 # How to start from a starter factory
 
 This guide shows how to start your factory from one of the ready-made factories in the repository's
-`examples/` folder. It assumes you built Priory and have a clone of the repository.
+`examples/` folder.
 
-The `examples/` folder holds these starters. Each one passes `priory check`, and
-its `README.md` says what it needs and which steps ask you first.
+## Before you start
+
+- Priory, built as [Getting started](../GETTING_STARTED.md#1-build-priory) shows.
+- A clone of this repository.
+
+## 1. Pick a starter
+
+Each starter passes `priory check`. Its `README.md` says what it needs and which steps ask you
+first.
 
 | Starter | What it does |
 | ------- | ------------ |
@@ -23,14 +30,27 @@ its `README.md` says what it needs and which steps ask you first.
 | [`ship-and-watch`](../examples/ship-and-watch/README.md) | A `ship` label starts a task. After you merge its pull request, the agent watches the release for an hour, then drafts an announcement that posts once you approve it |
 | [`design-debate`](../examples/design-debate/README.md) | A `design-debate` label starts a task. A Claude Code agent and a Codex agent debate the linked design for up to three rounds, and a split asks you |
 
-Copy one into your working folder, then check it:
+## 2. Copy it into your working folder
 
 ```sh
 cp -r <your clone>/examples/review my-factory
+```
+
+## 3. Fill in the placeholders
+
+Replace the placeholders `owner/repo` and `your-login` in its `triggers/` files. Rename
+`runners/my-machine.toml` after your machine's Tailscale hostname.
+
+## 4. Check it and run it
+
+```sh
 priory check my-factory
 ```
 
-Replace the placeholders `owner/repo` and `your-login` in its `triggers/` files, and rename
-`runners/my-machine.toml` after your machine's Tailscale hostname. Then run it as [Getting started](../GETTING_STARTED.md#4-run-it) runs its
-`example` folder: use `my-factory` in place of `example`, and the starter's workflow, the file name
-under its `workflows/`, in place of `implement`.
+It prints a line that starts with `ok:` and counts the factory's agents, triggers, workflows and
+runners. When a file has a problem, it prints the file, the line and what is wrong, and exits 1, as
+[Getting started](../GETTING_STARTED.md#3-check-and-draw-it) shows.
+
+Then run it as [Getting started](../GETTING_STARTED.md#4-run-it) runs its `example` folder. Use
+`my-factory` in place of `example`, and the starter's workflow, the file name under its
+`workflows/`, in place of `implement`.

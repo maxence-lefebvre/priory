@@ -1,13 +1,17 @@
 # How to install the Herdr adapter
 
 This guide shows how to install Priory's panels into Herdr, keep their layouts in step with the
-factory's views, and use Herdr on another machine. It assumes a clone of this repository and
-Node.js on the machine that runs `install`. [How the Herdr adapter
-works](adapters/herdr.md) explains what the install sets up.
+factory's views, and use Herdr on another machine. [How the Herdr adapter works](adapters/herdr.md)
+explains what the install sets up.
 
-## Installing
+## Before you start
 
-Installing needs Node.js. Pipe the views into `install` on the machine Herdr runs on:
+- A clone of this repository on the machine Herdr runs on, and Node.js there to run `install`.
+- `priory` on that machine, or on one you reach with `ssh`.
+
+## 1. Install the mods and layouts
+
+Pipe the views into `install` on the machine Herdr runs on:
 
 ```sh
 priory views --json | adapters/herdr/install
@@ -55,23 +59,21 @@ its machine has another hash than the factory's views. A layout on another machi
 - `install` writes the layout beside its target and renames it over the target, so a failed write
   keeps the old layout.
 
-## When the views change
+## 2. Copy the mods for a Herdr on another machine
 
-When it starts, the Priory bar runs `priory views --json` and compares its hash with the one in the
-shown layout's root id. When they differ, it posts one notice, "The view files changed". Clicking it
-runs `priory-tabs.regenerate`, which takes the same steps as `install` for the layouts, in the
-layouts folder of the Herdr that shows the bar: it writes every view's layout and removes its own
-layout of a view that is gone. It never regenerates without that click.
+Skip this step when Herdr and Priory run on the same machine.
 
-- It uses the installed `layouts/priory.json` as the frame, so a frame change in a newer adapter
-  still needs `install`.
-- It refuses, before writing anything, a layout file it did not write, and says which in an error
-  notice. Move that file away, then regenerate again.
-- It does not update the mods. Run `install` for those.
+The mods run on the machine that runs Herdr, and `priory` runs where the `priory` object of
+`settings.json` says: its `machine` is the Herdr machine that runs the program, such as `"desktop"`.
+Copy the mods with `install --copy` on the machine whose folder Syncthing shares, and set `machine`
+in `settings.json`, which Herdr reads from the same folder, to the machine that runs Priory. Without
+`machine`, a mod runs `priory` on the machine Herdr's window runs on, which is the Windows machine
+and has no Priory.
 
-## Opening runs in Herdr when they start
+## 3. Open runs in Herdr when they start
 
-To have the runs of a step open in Herdr by themselves, on the machine that runs the daemon:
+This step is optional. To have the runs of a step open in Herdr by themselves, do this on the
+machine that runs the daemon:
 
 1. Put the adapter in the factory folder: copy `adapters/herdr/`, or link it with
    `mkdir -p adapters && ln -s ~/src/priory/adapters/herdr adapters/herdr` from the factory folder.
@@ -93,11 +95,22 @@ The next run of a flagged step opens a kept hc terminal that runs
 [Opening runs in Herdr](adapters/herdr.md#opening-runs-in-herdr)
 says what the script does and how it fails.
 
-## Installing for a Herdr on another machine
+## 4. Check the install
 
-The mods run on the machine that runs Herdr, and `priory` runs where the `priory` object of
-`settings.json` says: its `machine` is the Herdr machine that runs the program, such as `"desktop"`.
-Copy the mods with `install --copy` on the machine whose folder Syncthing shares, and set `machine`
-in `settings.json`, which Herdr reads from the same folder, to the machine that runs Priory. Without
-`machine`, a mod runs `priory` on the machine Herdr's window runs on, which is the Windows machine
-and has no Priory.
+Open Herdr's layout picker: it offers `priory`, and `priory-NAME` for each other view. Run
+`install` again: it prints `layout is up to date with the view files`. On the machine that holds
+Herdr's folder, `priory check` passes with no warning about the layout's hash.
+
+## When the views change
+
+When it starts, the Priory bar runs `priory views --json` and compares its hash with the one in the
+shown layout's root id. When they differ, it posts one notice, "The view files changed". Clicking it
+runs `priory-tabs.regenerate`, which takes the same steps as `install` for the layouts, in the
+layouts folder of the Herdr that shows the bar: it writes every view's layout and removes its own
+layout of a view that is gone. It never regenerates without that click.
+
+- It uses the installed `layouts/priory.json` as the frame, so a frame change in a newer adapter
+  still needs `install`.
+- It refuses, before writing anything, a layout file it did not write, and says which in an error
+  notice. Move that file away, then regenerate again.
+- It does not update the mods. Run `install` for those.

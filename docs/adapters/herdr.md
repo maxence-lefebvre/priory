@@ -40,7 +40,7 @@ The adapter lives in `adapters/herdr/` at the repository root, outside the Cargo
 - `adapters/herdr/layout`: reads `priory views --json` on its standard input and prints every
   view's layout as one JSON object, keyed by its file name.
 - `adapters/herdr/install`: links the mods into Herdr's folder and writes the layout. See
-  [Installing](../installing-the-herdr-adapter.md#installing).
+  [Installing](../installing-the-herdr-adapter.md#1-install-the-mods-and-layouts).
 - `adapters/herdr/test/`: `node --test` tests for the module and the install script, run against a
   fake `priory`. CI runs them with `node --test adapters/herdr/test/*.test.js`. `test/kit.js`
   stands in for Herdr's `gpui-kit`, `gpui-base` and `herdr` modules, so a test can load a panel's

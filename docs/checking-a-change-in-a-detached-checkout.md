@@ -1,31 +1,48 @@
 # How to check a change in a detached checkout
 
 This guide shows how to let a review step build and test the candidate change itself, in a
-checkout of its own that cannot change the task's branch. It assumes a workflow with a step that
-writes the change and a model step after it that reviews it.
+checkout of its own that cannot change the task's branch.
 
-## Mark the review step
+## Before you start
 
-1. Add `checkout = "detached"` to the review step in the workflow's file:
+- A workflow with a step that writes the change and a model step after it that reviews it.
 
-   ```toml
-   [[steps]]
-   id = "review"
-   decides = "model"
-   agent = "reviewer"
-   prompt = "Review the change against the brief. Run the checks you need. End with clean, or with fix and each finding in your summary."
-   effect = "read"
-   checkout = "detached"
-   next = { clean = "done", fix = "stop" }
-   ```
+## 1. Mark the review step
 
-2. Run `priory check` on the factory. It refuses the key on a human, code or debate step, and on a
-   step whose agent runs in the cloud.
+Add `checkout = "detached"` to the review step in the workflow's file:
+
+```toml
+[[steps]]
+id = "review"
+decides = "model"
+agent = "reviewer"
+prompt = "Review the change against the brief. Run the checks you need. End with clean, or with fix and each finding in your summary."
+effect = "read"
+checkout = "detached"
+next = { clean = "done", fix = "stop" }
+```
 
 Each run of the step now starts in `PRIORY_HOME/checkouts/<session>`: a clone of Priory's clone,
 detached at the head of the task's branch, with no remote. It borrows the clone's objects, so it
-copies nothing but the checked-out files. The run passes the same room check, `max_running` and
-band rules as any run, and heavy commands in it still go through `priory memory acquire`.
+copies only the checked-out files. The run passes the same room check, `max_running` and band
+rules as any run, and heavy commands in it still go through `priory memory acquire`.
+
+## 2. Give the reviewer what its builds need
+
+A detached checkout gets no `.envrc` from direnv. Name in the reviewer's agent file what its builds
+need instead. Claude asks to trust each new folder unless the factory's `trust_worktrees` is on, or
+you trusted `PRIORY_HOME/checkouts` once.
+
+## 3. Run `priory check`
+
+Run `priory check` on the factory. It refuses the key on a human, code or debate step, and on a
+step whose agent runs in the cloud.
+
+## 4. Check that the step runs in a checkout
+
+While a run of the review step is live, `ls "$PRIORY_HOME/checkouts"` shows its folder, and
+`git -C "$PRIORY_HOME/checkouts/<session>" remote` prints nothing. Once the run ends, the daemon
+removes the folder on its next pass.
 
 ## What the reviewer reads
 
@@ -59,10 +76,5 @@ worktree.
 
 The checkout is not a jail. Unless the workflow names a `sandbox`, the agent and every script it
 runs in the checkout run as your user, so they can read and write elsewhere on the machine, the
-task's worktree included. To close that, jail the workflow too (see
-[How to jail a workflow's agents](jailing-a-workflow.md)): a jailed detached run binds its checkout
-and reads the clone's objects, and never sees the task's worktree.
-
-A detached checkout gets no `.envrc` from direnv. Name in the reviewer's agent file what its builds
-need instead. Claude asks to trust each new folder unless the factory's `trust_worktrees` is on, or
-you trusted `PRIORY_HOME/checkouts` once.
+task's worktree included. A jailed detached run binds its checkout, reads the clone's objects, and
+never sees the task's worktree (see [How to jail a workflow's agents](jailing-a-workflow.md)).

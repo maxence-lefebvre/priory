@@ -1,11 +1,20 @@
 # How to install Priory
 
 This guide shows how to install `priory` without a clone: the release binary with `install.sh`,
-or a build with Nix. It assumes Linux on x86_64 or aarch64, or macOS on Apple silicon. Each release builds the macOS binary and checks that it installs and
-prints its version. The test suite runs on Linux only. To build from a clone instead, see
+or a build with Nix. To build from a clone instead, see
 [Getting started](../GETTING_STARTED.md#1-build-priory).
 
-## With the install script
+## Before you start
+
+- Linux on x86_64 or aarch64, or macOS on Apple silicon. Each release builds the macOS binary and
+  checks that it installs and prints its version. The test suite runs on Linux only.
+- For the install script: `curl`. To verify the build's origin, [gh](https://cli.github.com/)
+  signed in.
+- For the Nix build: Nix with flakes.
+
+## 1. Install the binary
+
+### With the install script
 
 `install.sh` installs the binary of the latest
 [release](https://github.com/maxence-lefebvre/priory/releases) to `~/.local/bin`:
@@ -22,7 +31,7 @@ it in your shell's profile, such as `~/.bashrc`, to run `priory` by name, then o
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-### What the script checks
+#### What the script checks
 
 The script takes the binary for Linux x86_64, Linux aarch64 or macOS on Apple silicon, and checks
 it against its `.sha256`. The `.sha256` sits beside the binary in the same release, so it only
@@ -34,18 +43,7 @@ Run `sh install.sh --prefix /usr/local` from a clone to install to `/usr/local/b
 [cargo-binstall](https://github.com/cargo-bins/cargo-binstall),
 `cargo binstall --git https://github.com/maxence-lefebvre/priory priory` downloads the same binary.
 
-### What a release holds
-
-Each release also holds `priory-herdr.tar.gz`, the [Herdr adapter](adapters/herdr.md),
-`priory-github-extension.zip`, the [GitHub extension](adapters/github.md), and
-`priory-claude-plugin.tar.gz`, the [Claude Code plugin](adapters/claude-plugin.md).
-
-The release binaries leave out the cargo features. A build from source can add them: the
-in-process embedding model for search with `--features model`, and the Postgres event log, which
-lets several machines share one log, with `--features postgres` (see
-[`[log]`](reference/factory.md#log)).
-
-## With Nix
+### With Nix
 
 The repository is a Nix flake. Its default package builds `priory` from source with nixpkgs' Rust
 toolchain, so the first install compiles it. The flake also holds a development
@@ -88,6 +86,22 @@ input and use its package or its overlay:
 }
 ```
 
-The flake builds the default cargo features only, like the release binaries. To run Priory as
+## 2. Check the version
+
+Run `priory --version`, or `~/.local/bin/priory --version` before `~/.local/bin` is on your `PATH`.
+It prints the version you installed.
+
+## What a release holds
+
+Each release also holds `priory-herdr.tar.gz`, the [Herdr adapter](adapters/herdr.md),
+`priory-github-extension.zip`, the [GitHub extension](adapters/github.md), and
+`priory-claude-plugin.tar.gz`, the [Claude Code plugin](adapters/claude-plugin.md).
+
+The release binaries leave out the cargo features. A build from source can add them: the
+in-process embedding model for search with `--features model`, and the Postgres event log, which
+lets several machines share one log, with `--features postgres` (see
+[`[log]`](reference/factory.md#log)).
+
+The Nix flake builds the default cargo features only, like the release binaries. To run Priory as
 services, see [How to run Priory as services](running-as-services.md) and point `ExecStart` at the
 `priory` of your profile.

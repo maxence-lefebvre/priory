@@ -1,13 +1,17 @@
 # How to upgrade Priory automatically
 
-This guide shows how to let the daemon install newer releases by itself. It assumes the daemon and
-the intake run as systemd user services (see
-[How to run Priory as services](running-as-services.md)) from a release binary, on Linux x86_64 or
-aarch64, with `curl` on their `PATH`.
+This guide shows how to let the daemon install newer releases by itself. Automatic upgrades are off
+until you turn them on.
 
-It is off until you turn it on. Keep upgrading by hand on macOS, without systemd, with a Nix
-install, with a build that has the `model` feature, or with a Postgres log, so on several runners
-that share one.
+## Before you start
+
+- The daemon and the intake running as systemd user services, as
+  [How to run Priory as services](running-as-services.md) describes.
+- A release binary, on Linux x86_64 or aarch64.
+- `curl` on the services' `PATH`.
+
+Keep upgrading by hand on macOS, without systemd, with a Nix install, with a build that has the
+`model` feature, or with a Postgres log, so on several runners that share one.
 
 ## 1. Check the install
 
@@ -44,18 +48,20 @@ restart.
 To leave one machine out, set `upgrade = false` in its
 [runner file](reference/runners.md#keys).
 
-Check: `priory check` passes, and within an hour the desk shows no line that starts with
+## 3. Check it worked
+
+Run `priory check`: it passes. Within an hour, `priory desk` shows no line that starts with
 `priory cannot upgrade itself here`.
 
-## 3. Read what it did
-
-Each upgrade, rollback and put-off writes one report on the desk and one record in the trace:
+Each upgrade, rollback and put-off then writes one report on the desk and one record in the trace:
 
 ```sh
 priory desk
 priory trace | grep factory.upgrade
 journalctl --user -u 'priory-upgrade-*'
 ```
+
+## Try a version again
 
 A version that failed by its own fault is never tried again. Priory takes the next one. A version
 that this machine got in the way of is put off, for 1 hour first and for up to a day later. To try
@@ -68,9 +74,9 @@ priory upgrade retry 1.4.0
 ## Go back by hand
 
 An upgrade that changed the schema is not rolled back once it was committed, since that would lose
-what happened after it. Expect to lose every event, answer and run the factory recorded since the upgrade: the copies are
-from before it. The `factory.upgrade.installed` record names the old binary in `kept` and
-the two copies in `backups`:
+what happened after it. Expect to lose every event, answer and run the factory recorded since the
+upgrade: the copies are from before it. The `factory.upgrade.installed` record names the old binary
+in `kept` and the two copies in `backups`:
 
 ```sh
 systemctl --user stop priory-daemon priory-intake

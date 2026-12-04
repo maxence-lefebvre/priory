@@ -10,7 +10,7 @@ asides and wide ones in center tabs, and a view's nesting only orders them. It a
 `install` writes it.
 
 The later slices are built too, each with its open question's recommendation taken:
-[herdr.md](../installing-the-herdr-adapter.md#installing) describes one layout per view, and
+[herdr.md](../installing-the-herdr-adapter.md#1-install-the-mods-and-layouts) describes one layout per view, and
 [When the views change](../installing-the-herdr-adapter.md#when-the-views-change) the Priory bar's offer to
 regenerate. They differ here: `default` keeps `priory.json`, not `priory-default.json`, so its
 layout name and `keys.json` bindings stay. The Priory bar regenerates with Herdr's file API and the
