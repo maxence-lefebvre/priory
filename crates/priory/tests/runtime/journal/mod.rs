@@ -651,17 +651,32 @@ fn a_new_runner_replays_a_compacted_log_into_the_journals_of_runs_a_prune_and_a_
     let pruned = a.priory(&["journal", "prune", factory, "--trigger", "agent-label"]);
     assert!(pruned.status.success(), "{pruned:?}");
     write(&a, 0, "journal_append", json!({ "kind": "run", "body": 4 }));
-    // A task of another trigger whose Linear issue moves to another team, whose run then writes.
+    // A task of another trigger writes, then its Linear issue moves to another team.
     // compact leaves that trigger's journal whole and still compacts agent-label's.
     let mut moving = linear_requested("ENG-7", "source");
     moving.data["trigger"] = json!("nightly");
     a.publish(&moving);
     a.asleep(1);
-    a.publish(&team_moved("ENG-7", "OPS-3"));
-    let _ = a.tool(
+    // Runners may disagree on a write after the move, so the run writes before it.
+    write(
+        &a,
         1,
-        journal("journal_append", json!({ "kind": "run", "body": "moved" })),
+        "journal_append",
+        json!({ "kind": "run", "body": "moved" }),
     );
+    // Until the log hands a's write back, both runners agree on the journals without it.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !journal_tables(&a)
+        .iter()
+        .any(|row| row.contains(r#""nightly","run","\"moved\"""#))
+    {
+        assert!(Instant::now() < deadline, "{:#?}", journal_tables(&a));
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    a.publish(&team_moved("ENG-7", "OPS-3"));
+    a.until("tasks", |rows| {
+        rows.iter().flatten().any(|cell| cell == "linear:OPS-3")
+    });
 
     b.start_as(exe);
     let before = same_journals(&a, &b);
