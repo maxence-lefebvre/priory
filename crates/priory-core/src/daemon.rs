@@ -1686,6 +1686,13 @@ fn take(
     kit: crate::kit::Current<'_>,
 ) -> Result<(String, Option<String>), Error> {
     let (call, line) = calls::parts(line);
+    // A hook tells no one its signal was lost, so the signal commits with its call id.
+    if let (Some(call), Ok(Input::Signal(signal))) = (&call, serde_json::from_str(&line)) {
+        return replied_once(db, call, |db| {
+            let kill = state::signal(db, &signal, Some(call), trace, &watched)?;
+            Ok(("ok".to_owned(), kill))
+        });
+    }
     once(db, call.as_deref(), |db| {
         take_line(db, &line, trace, counter, kit)
     })
@@ -1700,12 +1707,24 @@ fn once(
     let Some(call) = call else {
         return apply(db);
     };
+    replied_once(db, call, |db| {
+        calls::take(db, call)?;
+        apply(db)
+    })
+}
+
+/// Runs `take_and_apply`, which takes the call id `call`, unless a daemon took it before: that call
+/// gets the reply it had, and no kill.
+fn replied_once(
+    db: &mut Connection,
+    call: &str,
+    take_and_apply: impl FnOnce(&mut Connection) -> Result<(String, Option<String>), Error>,
+) -> Result<(String, Option<String>), Error> {
     if let Some(reply) = calls::stored(db, call)? {
         let unanswered = || serde_json::to_string(&Err::<String, _>(calls::UNANSWERED));
         return Ok((reply.map_or_else(unanswered, Ok)?, None));
     }
-    calls::take(db, call)?;
-    let (reply, kill) = apply(db)?;
+    let (reply, kill) = take_and_apply(db)?;
     calls::answered(db, call, &reply)?;
     Ok((reply, kill))
 }
@@ -1813,7 +1832,7 @@ fn take_line(
         }
         Ok(Input::Signal(signal)) => Ok((
             "ok".to_owned(),
-            state::signal(db, &signal, trace, &watched)?,
+            state::signal(db, &signal, None, trace, &watched)?,
         )),
         Ok(Input::Call(call))
             if let Some(refused) =
@@ -4445,6 +4464,52 @@ mod tests {
 
         assert_eq!(applied.get(), 1);
         let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_stop_a_killed_daemon_took_but_never_committed_applies_from_the_spool() {
+        let dir = std::env::temp_dir().join(format!("priory-killed-stop-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("factory/workflows")).unwrap();
+        fs::write(dir.join("factory/factory.toml"), "name = \"t\"\n").unwrap();
+        fs::write(dir.join("factory/workflows/w.toml"), workflow(&["a"])).unwrap();
+        let factory = priory_factory::rules::validated(&dir.join("factory")).unwrap();
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        let mut db = state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks
+               (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered, branch)
+             VALUES ('cli:a', 'w', 'a', 'running', 'now', 'cli', 0, 'cli', 'a',
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'priory/1');
+             INSERT INTO runs (task, step, agent, tmux, session, idle)
+             VALUES (1, 'a', 'a', 'priory-1', 's', 0);
+             CREATE TEMP TRIGGER killed BEFORE UPDATE OF signaled ON runs
+             BEGIN SELECT RAISE(ABORT, 'killed'); END;",
+        )
+        .unwrap();
+        let kit = crate::kit::Current::default();
+        let sent = r#"{"call":"stop-1","line":"{\"event\":\"Stop\",\"session\":\"s\"}"}"#;
+        // The daemon is killed before the signal commits, so the hook's reply is lost.
+        assert!(take(&mut db, sent, &trace, None, kit).is_err());
+        db.execute_batch("DROP TRIGGER killed").unwrap();
+
+        fs::write(dir.join("signals.spool"), format!("{sent}\n")).unwrap();
+        replay_spools(&mut db, &dir, |db, line| {
+            take(db, line, &trace, None, kit).map(drop)
+        })
+        .unwrap();
+
+        let idle: bool = db
+            .query_row("SELECT idle FROM runs WHERE id = 1", [], |row| row.get(0))
+            .unwrap();
+        assert!(idle, "the spooled Stop was not applied");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
