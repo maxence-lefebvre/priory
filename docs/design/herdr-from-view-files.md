@@ -151,7 +151,7 @@ Tests:
    for UI work. Each one replaces a `priory-elsewhere` block
    ([herdr-panels.md](../reference/herdr-panels.md#the-tasks-panel)).
 2. Built. Every view, not only `default`: one layout per view, `priory-<view>.json`, so Herdr's
-   layout picker offers each ([installing-the-herdr-adapter.md](../installing-the-herdr-adapter.md#installing)).
+   layout picker offers each ([installing-the-herdr-adapter.md](../installing-the-herdr-adapter.md#1-install-the-mods-and-layouts)).
 3. Built. Regenerate when the views change: `priory-tabs` compares the views' JSON with the one it
    generated from at start, and offers to regenerate
    ([installing-the-herdr-adapter.md](../installing-the-herdr-adapter.md#when-the-views-change)).
