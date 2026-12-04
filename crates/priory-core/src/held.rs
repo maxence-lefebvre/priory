@@ -76,13 +76,20 @@ pub(crate) fn tick(db: &mut Connection, trace: &Trace, now: Timestamp) -> rusqli
                 (deadline <= now).then_some((*name, *scorer, &after.text, deadline))
             })
             .collect();
-        if due.is_empty() {
+        // A task every due scorer graded takes no write lock.
+        let mut left = Vec::new();
+        for due in due {
+            if !graded(db, task, due.0)? {
+                left.push(due);
+            }
+        }
+        if left.is_empty() {
             continue;
         }
         // A deferred transaction that reads first cannot wait for another writer: it fails at once.
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let signals = signals(&tx, task)?;
-        for (name, scorer, after, deadline) in due {
+        for (name, scorer, after, deadline) in left {
             if graded(&tx, task, name)? {
                 continue;
             }
@@ -120,8 +127,8 @@ fn merges(db: &Connection) -> rusqlite::Result<Vec<(i64, String)>> {
 }
 
 /// Whether `scorer` already graded `task`.
-fn graded(tx: &Transaction, task: i64, scorer: &str) -> rusqlite::Result<bool> {
-    tx.query_row(
+fn graded(db: &Connection, task: i64, scorer: &str) -> rusqlite::Result<bool> {
+    db.query_row(
         "SELECT EXISTS (SELECT 1 FROM trace WHERE type = 'factory.step.labeled'
            AND json_extract(event, '$.data.task') = ?1 AND json_extract(event, '$.data.label') = ?2
            AND json_extract(event, '$.data.scorer') = ?3)",
@@ -205,6 +212,59 @@ mod tests {
                 "reverted https://github.com/o/r/pull/9".to_owned()
             )
         );
+    }
+
+    #[test]
+    fn a_tick_with_every_merged_task_graded_takes_no_write_lock() {
+        let dir = std::env::temp_dir().join(format!("priory-held-{}", uuid::Uuid::new_v4()));
+        for (path, content) in [
+            ("factory/factory.toml", "name = \"demo\"\n"),
+            (
+                "factory/scorers/held.toml",
+                "description = \"Held.\"\non = \"merge\"\nkind = \"held\"\nafter = \"merged + 7d\"\nfails = [\"reverted\"]\n",
+            ),
+        ] {
+            let file = dir.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, content).unwrap();
+        }
+        let factory = priory_factory::factory::load(&dir.join("factory")).0;
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        let path = dir.join("priory.db");
+        let mut db = crate::state::open_at(&path).unwrap();
+        db.execute_batch(
+            "INSERT INTO tasks
+               (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered, branch)
+             VALUES ('cli:a', 'build', 'done', 'done', 'now', 'cli', 0, 'cli', 'a',
+               '2026-11-01T00:00:00Z', 'priory/1-fix');
+             INSERT INTO owns (task, resource) VALUES (1, 'github:owner/repo@priory/1-fix');",
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO inbox (id, type, time, data, links, outcome)
+             VALUES ('m', ?1, '2026-11-01T00:00:00Z', ?2, '[]', 'noted')",
+            rusqlite::params![
+                PR_CLOSED,
+                r#"{"repo":"owner/repo","pull_request":7,"head_branch":"priory/1-fix","merged":true}"#
+            ],
+        )
+        .unwrap();
+        let now: Timestamp = "2026-11-21T00:00:00Z".parse().unwrap();
+        assert_eq!(tick(&mut db, &trace, now), Ok(1));
+
+        let writer = crate::state::open_at(&path).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        db.busy_timeout(std::time::Duration::ZERO).unwrap();
+
+        assert_eq!(tick(&mut db, &trace, now), Ok(0));
+        writer.execute_batch("ROLLBACK").unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

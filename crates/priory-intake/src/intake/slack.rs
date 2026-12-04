@@ -465,6 +465,13 @@ fn call(token: &str, method: &str, query: &[(&str, String)]) -> Result<Value, St
         )
     };
     if !output.status.success() {
+        // Slack answers a rate limit with HTTP 429 and a JSON body, which curl fails on.
+        if let Some(error) = serde_json::from_str::<Value>(&stdout)
+            .ok()
+            .and_then(|body| body["error"].as_str().map(str::to_owned))
+        {
+            return Err(failed(&error));
+        }
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(failed(&format!("{} {}", stderr.trim(), stdout.trim())));
     }
