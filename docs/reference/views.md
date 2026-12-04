@@ -13,7 +13,7 @@ Schema: [`config/view.json`](../schemas/config/view.json).
 | --- | ---- | -------- | ------- | ------- |
 | `layout` | node | yes | The tree's root | `{ tabs = [{ panel = "desk" }] }` |
 
-A node is a table with exactly one of these keys:
+`layout` and each node under it is a table with exactly one of these keys:
 
 | Key | Value | Meaning |
 | --- | ----- | ------- |

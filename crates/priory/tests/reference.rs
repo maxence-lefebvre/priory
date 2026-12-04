@@ -619,61 +619,268 @@ fn key_paths(schema: &serde_json::Value) -> BTreeSet<Vec<String>> {
     found
 }
 
-/// A key as a page writes it, without brackets and placeholders: `spent[].model` and
-/// `[caps.usage.<window>]` become `spent.model` and `caps.usage`.
-fn bare_key(span: &str) -> String {
-    let mut bare = String::new();
-    let mut placeholder = false;
-    for c in span.chars() {
-        match c {
-            '<' => placeholder = true,
-            '>' => placeholder = false,
-            '[' | ']' => {}
-            _ if !placeholder => bare.push(c),
-            _ => {}
-        }
-    }
-    bare.replace("..", ".").trim_matches('.').to_owned()
+/// A key as a page writes it, split at its dots, with `*` for a placeholder: `spent[].model` and
+/// `[caps.usage.<window>]` become `spent.model` and `caps.usage.*`.
+fn key_pattern(span: &str) -> Vec<String> {
+    span.split('.')
+        .map(|part| part.replace(['[', ']'], ""))
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            if part.contains('<') {
+                "*".to_owned()
+            } else {
+                part
+            }
+        })
+        .collect()
 }
 
-/// A page's entries: each table row's first-cell keys with its other cells, and each heading's
-/// keys with the text of its section.
-fn key_entries(page: &str) -> Vec<(Vec<String>, String)> {
-    let spans = |text: &str| text.split('`').skip(1).step_by(2).map(bare_key).collect();
-    let mut entries: Vec<(Vec<String>, String)> = Vec::new();
-    let mut section = None;
+/// Whether `pattern` names the key at `path`. A `*` stands for one key or, over a map, none.
+fn names_key(pattern: &[String], path: &[String]) -> bool {
+    match (pattern.split_first(), path.split_first()) {
+        (None, None) => true,
+        (Some((star, rest)), _) if star == "*" => {
+            names_key(rest, path)
+                || path
+                    .split_first()
+                    .is_some_and(|(_, tail)| names_key(rest, tail))
+        }
+        (Some((part, rest)), Some((key, tail))) => part == key && names_key(rest, tail),
+        _ => false,
+    }
+}
+
+/// Whether `pattern`, or a key above it, names the key at `path`.
+fn names_key_or_under(pattern: &[String], path: &[String]) -> bool {
+    (1..=pattern.len()).any(|end| names_key(&pattern[..end], path))
+}
+
+/// A heading's anchor, as the docs website writes it: `[sandboxes.<name>]` gives `sandboxesname`.
+fn anchor(heading: &str) -> String {
+    heading
+        .trim_start_matches('#')
+        .trim()
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+        .map(|c| if c == ' ' { '-' } else { c })
+        .collect()
+}
+
+/// A row of a key table: the keys of its first cell and its other cells.
+struct Row {
+    keys: Vec<Vec<String>>,
+    text: String,
+}
+
+/// A key table, with the heading it sits under and the paragraph and header row just before it.
+struct Table {
+    section: usize,
+    intro: String,
+    rows: Vec<Row>,
+}
+
+/// A heading's keys, its anchor and the text of its section outside tables.
+struct Section {
+    keys: Vec<Vec<String>>,
+    anchor: String,
+    text: String,
+}
+
+fn spans(text: &str) -> impl Iterator<Item = &str> {
+    text.split('`').skip(1).step_by(2)
+}
+
+/// The sections and key tables of `page`, outside fenced code. A key table's header starts with
+/// `Key`; other tables, such as error messages, count as their section's text.
+fn page_parts(page: &str) -> (Vec<Section>, Vec<Table>) {
+    let mut sections = vec![Section {
+        keys: Vec::new(),
+        anchor: String::new(),
+        text: String::new(),
+    }];
+    let mut tables: Vec<Table> = Vec::new();
+    let (mut fenced, mut in_table, mut key_table, mut paragraph_ended) =
+        (false, false, false, false);
+    let mut paragraph = String::new();
     for line in page.lines() {
+        if line.starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            continue;
+        }
         if line.starts_with('#') {
-            entries.push((spans(line), String::new()));
-            section = Some(entries.len() - 1);
-        } else if let Some(row) = line.strip_prefix("| `") {
+            sections.push(Section {
+                keys: spans(line).map(key_pattern).collect(),
+                anchor: anchor(line),
+                text: String::new(),
+            });
+            (in_table, paragraph) = (false, String::new());
+            continue;
+        }
+        let section = sections.last_mut().unwrap();
+        if !line.starts_with('|') {
+            section.text.push_str(line);
+            section.text.push('\n');
+            if line.trim().is_empty() {
+                paragraph_ended = true;
+            } else {
+                if in_table || paragraph_ended {
+                    paragraph.clear();
+                }
+                (in_table, paragraph_ended) = (false, false);
+                paragraph.push_str(line);
+                paragraph.push('\n');
+            }
+        } else if !in_table {
+            in_table = true;
+            key_table = line.trim_start_matches(['|', ' ']).starts_with("Key");
+            if key_table {
+                tables.push(Table {
+                    section: sections.len() - 1,
+                    intro: format!("{paragraph}{line}"),
+                    rows: Vec::new(),
+                });
+            }
+        } else if let Some(row) = line.strip_prefix("| `").filter(|_| key_table) {
             let (first, rest) = row.split_once('|').unwrap_or((row, ""));
-            entries.push((spans(&format!("`{first}")), rest.to_owned()));
-        } else if let Some(index) = section {
-            entries[index].1.push_str(line);
-            entries[index].1.push('\n');
+            tables.last_mut().unwrap().rows.push(Row {
+                keys: spans(&format!("`{first}")).map(key_pattern).collect(),
+                text: rest.to_owned(),
+            });
+        } else if !key_table {
+            section.text.push_str(line);
+            section.text.push('\n');
         }
     }
-    entries
+    (sections, tables)
+}
+
+/// Each table's scopes, the keys its bare rows sit under. The first rule that names a key with keys
+/// under it wins: the keys on the paragraph or header row before the table, under the heading's
+/// key; the heading's key; the key of a row that links to the table's section or says "see below"
+/// just before it; the root.
+fn scopes(
+    sections: &[Section],
+    tables: &[Table],
+    paths: &BTreeSet<Vec<String>>,
+) -> Vec<Vec<Vec<String>>> {
+    let holds_keys = |pattern: &[String]| {
+        paths
+            .iter()
+            .any(|path| (1..path.len()).any(|end| names_key(pattern, &path[..end])))
+    };
+    let fixed: Vec<Option<Vec<Vec<String>>>> = tables
+        .iter()
+        .map(|table| {
+            let heading = sections[table.section]
+                .keys
+                .iter()
+                .find(|key| holds_keys(key))
+                .cloned();
+            let base = heading.clone().unwrap_or_default();
+            let named: Vec<_> = spans(&table.intro)
+                .map(|span| [base.clone(), key_pattern(span)].concat())
+                .filter(|key| key.len() > base.len() && holds_keys(key))
+                .collect();
+            if named.is_empty() {
+                heading.map(|key| vec![key])
+            } else {
+                Some(named)
+            }
+        })
+        .collect();
+    let root = vec![Vec::new()];
+    let mut scopes: Vec<_> = fixed
+        .iter()
+        .map(|scope| scope.clone().unwrap_or_else(|| root.clone()))
+        .collect();
+    for _ in 0..tables.len() {
+        let mut next = scopes.clone();
+        for (target, table) in tables
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| fixed[*at].is_none())
+        {
+            let link = &format!("(#{})", sections[table.section].anchor);
+            let parents: Vec<_> = tables
+                .iter()
+                .enumerate()
+                .filter(|(at, _)| *at != target)
+                .flat_map(|(at, above)| {
+                    let below = (at + 1..tables.len()).find(|later| fixed[*later].is_none());
+                    let scopes = &scopes[at];
+                    above
+                        .rows
+                        .iter()
+                        .filter(move |row| {
+                            row.text.contains(link)
+                                || (below == Some(target)
+                                    && row.text.to_lowercase().contains("see below"))
+                        })
+                        .flat_map(move |row| {
+                            scopes.iter().map(|scope| qualify(scope, &row.keys[0]))
+                        })
+                })
+                .collect();
+            next[target] = if parents.is_empty() {
+                root.clone()
+            } else {
+                parents
+            };
+        }
+        if next == scopes {
+            break;
+        }
+        scopes = next;
+    }
+    scopes
+}
+
+/// The key `name` names in a table scoped to `scope`.
+fn qualify(scope: &[String], name: &[String]) -> Vec<String> {
+    if name.starts_with(scope) {
+        name.to_vec()
+    } else {
+        [scope, name].concat()
+    }
+}
+
+/// A page's entries: each row's keys, qualified by its table's scope, with its other cells, and
+/// each heading's keys with the text of its section.
+fn key_entries(page: &str, paths: &BTreeSet<Vec<String>>) -> Vec<(Vec<Vec<String>>, String)> {
+    let (sections, tables) = page_parts(page);
+    let scopes = scopes(&sections, &tables, paths);
+    let rows = tables.iter().zip(&scopes).flat_map(|(table, scopes)| {
+        table.rows.iter().map(|row| {
+            let keys = scopes
+                .iter()
+                .flat_map(|scope| row.keys.iter().map(|key| qualify(scope, key)))
+                .collect();
+            (keys, row.text.clone())
+        })
+    });
+    let headings = sections
+        .iter()
+        .map(|section| (section.keys.clone(), section.text.clone()));
+    rows.chain(headings).collect()
 }
 
 /// Whether `page` gives the key at `path`: as a row or heading of its own, as a dotted row
 /// under it, or named in its parent's row or section.
-fn gives_key(page: &str, entries: &[(Vec<String>, String)], path: &[String]) -> bool {
+fn gives_key(page: &str, entries: &[(Vec<Vec<String>>, String)], path: &[String]) -> bool {
     let key = path.last().unwrap();
-    let full = path.join(".");
-    let names = |name: &str, key: &str| name == key || name.ends_with(&format!(".{key}"));
-    let own = entries.iter().flat_map(|(keys, _)| keys).any(|name| {
-        names(name, key)
-            || name == &full
-            || name.starts_with(&format!("{key}."))
-            || name.starts_with(&format!("{full}."))
-    });
+    let own = entries
+        .iter()
+        .flat_map(|(keys, _)| keys)
+        .any(|name| names_key_or_under(name, path));
     let quoted = format!("`{key}`");
     match path {
-        [.., parent, _] => {
-            own || entries.iter().any(|(keys, rest)| {
-                keys.iter().any(|name| names(name, parent)) && rest.contains(&quoted)
+        [parent @ .., _] if !parent.is_empty() => {
+            own || entries.iter().any(|(keys, text)| {
+                keys.iter().any(|name| names_key(name, parent)) && text.contains(&quoted)
             })
         }
         _ => own || page.contains(&format!("`[{key}]`")) || page.contains(&format!("`[[{key}]]`")),
@@ -681,15 +888,40 @@ fn gives_key(page: &str, entries: &[(Vec<String>, String)], path: &[String]) -> 
 }
 
 #[test]
+fn every_config_schema_has_a_reference_page() {
+    let folder = reference().join("../schemas/config");
+    let found: BTreeSet<String> = fs::read_dir(&folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .map(|path| path.file_stem().unwrap().to_string_lossy().into_owned())
+        .collect();
+    let listed: BTreeSet<String> = KEY_PAGES
+        .iter()
+        .map(|(schema, _)| schema.to_string())
+        .collect();
+    assert_eq!(
+        found, listed,
+        "KEY_PAGES must name each schema in docs/schemas/config/ with its reference page"
+    );
+}
+
+#[test]
 fn each_reference_page_gives_every_key_its_schema_accepts() {
+    let read_schema = |schema: &str| -> serde_json::Value {
+        let path = reference().join(format!("../schemas/config/{schema}.json"));
+        serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+    };
     let mut missing = Vec::new();
     for (schema, page) in KEY_PAGES {
-        let path = reference().join(format!("../schemas/config/{schema}.json"));
-        let schema_value: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+        let on_page: BTreeSet<Vec<String>> = KEY_PAGES
+            .iter()
+            .filter(|(_, other)| *other == page)
+            .flat_map(|(other, _)| key_paths(&read_schema(other)))
+            .collect();
         let text = fs::read_to_string(reference().join(page)).unwrap();
-        let entries = key_entries(&text);
-        for key in key_paths(&schema_value) {
+        let entries = key_entries(&text, &on_page);
+        for key in key_paths(&read_schema(schema)) {
             if !gives_key(&text, &entries, &key) {
                 missing.push(format!(
                     "{page} misses `{}` of {schema}.json",
@@ -698,5 +930,9 @@ fn each_reference_page_gives_every_key_its_schema_accepts() {
             }
         }
     }
-    assert!(missing.is_empty(), "{missing:#?}");
+    assert!(
+        missing.is_empty(),
+        "{missing:#?}\nA bare row counts under its table's key: the heading's, one on the line \
+         before the table, or that of a row that links to the table's section or says see below."
+    );
 }
