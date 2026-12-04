@@ -5,3 +5,10 @@ depth = 1                      # picked tasks that have not started, at most
 name = "backlog"               # the name a trigger's `pool` gives
 band = "later"                 # the band of its picked tasks; the default
 runner = "laptop"              # the runner that fills and picks it; needed with several runners
+
+[zones]
+prefix = "zone:"               # zone labels are zone:green, zone:yellow and zone:red; the default
+
+[zones.yellow]
+intervention = "plan"          # a person approves the graded plan; the default
+workflow = "implement"         # the pool trigger's workflow when unset

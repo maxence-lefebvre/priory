@@ -3,8 +3,8 @@
 This page explains how a factory could keep working while its person is away. Whenever the factory
 has headroom, a picker takes the next item from an ordered list of sources, requests a task for it,
 and stops when the headroom is gone. It holds what exists, the model, the config and its checks,
-what a person sees, the open questions with a recommendation for each, and the slices. Slice 1 is on
-`main`: [Keep busy](../daemon/runs.md#keep-busy) explains it.
+what a person sees, the open questions with a recommendation for each, and the slices. Slices 1
+and 2 are on `main`: [Keep busy](../daemon/runs.md#keep-busy) explains them.
 
 Today every task starts from something that happened: a trigger's event, a request a person typed, a
 batch, or a report pick. Nothing asks "the factory has room, what should it do next?". A person who
@@ -131,7 +131,7 @@ into three zones:
 
 | Zone | Meaning | How the task runs |
 | ---- | ------- | ----------------- |
-| green | An agent may take it end to end | `intervention = "hands-off"`: the lead answers the asks |
+| green | An agent may take it end to end | `intervention = "hands-off"`: the pool trigger's `lead` answers the asks |
 | yellow | An agent may build it; a person approves the plan or the pull request | `intervention = "plan"`: a person approves the graded plan |
 | red | A person drives it | Never picked |
 
@@ -141,9 +141,10 @@ through `gh` always needs one ([guard.md](../daemon/guard.md#what-the-guard-deni
 wants green items to open their pull requests unattended routes them to a workflow whose `open-pr`
 step is `autonomous` with a reason a person wrote. The zone picks the workflow. It never edits one.
 
-A pool reads the zone from a label by default: `zone:green`, `zone:yellow` or `zone:red`. A pool may
-name another prefix, or an issue tracker field. An item with no zone, two zones or an unknown zone
-is red.
+The picker reads the zone from a label by default: `zone:green`, `zone:yellow` or `zone:red`.
+`[zones]` in `keep-busy.toml` may name another prefix, or an issue tracker field, for every pool.
+An item with no zone, two zones or an unknown zone is red. A green read from a field counts as
+yellow, since who set a field cannot be read.
 
 Only a person makes an item green. The picker reads the issue's history for who set the zone last.
 A zone that the factory's own login set counts as yellow at most, so a triage that files an issue
@@ -324,6 +325,8 @@ today.
 - a `depth` below 1;
 - a `[zones.red]` table, or a zone other than `green` and `yellow`;
 - a zone `intervention` other than `plan` or `hands-off`, or a zone `workflow` the factory lacks;
+- a `hands-off` zone while a pool trigger has no `lead`;
+- `from = "field"` without `field`, or with `prefix`, and `field` without `from = "field"`;
 - a `when` that a lane's `when` would refuse;
 - a step `max_per_run` or `max_per_day` below 1, or either key on a step that is not
   `irreversible`.
@@ -388,7 +391,7 @@ and the pools' items are dropped.
    `priory check` refuses an unpinned pool with several runners. Built.
 2. **Green and the zone table.** `[zones]` with its prefix or field, green's intervention, and each
    zone's `workflow`. Tests: each zone's request fields; a green label that the factory's own login
-   set last is picked as yellow; a zone change after the pick changes no task.
+   set last is picked as yellow; a zone change after the pick changes no task. Built.
 3. **The walk past a full lane, cooldown and drops.** A lower pool's item starts while a higher
    pool's items wait on their own lane, and `cooldown`. Tests: a full lane lets a lower pool's item
    start; a factory cap stops the walk; a failed item waits out its cooldown; a dropped item is

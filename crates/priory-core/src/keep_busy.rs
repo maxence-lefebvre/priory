@@ -1,5 +1,5 @@
 //! Keep busy: triggers with `pool` fill pools instead of requesting tasks, and the picker requests
-//! one yellow item's task while the queue is idle and the factory has headroom. See
+//! one item's task while the queue is idle and the factory has headroom. See
 //! `docs/daemon/runs.md#keep-busy`.
 
 use crate::route::TASK_REQUESTED;
@@ -7,7 +7,7 @@ use crate::starts::{Checks, Start, Who};
 use herdr_bus::Message;
 use priory_factory::factory::{Agent, Factory};
 use priory_factory::filters::Labels;
-use priory_factory::keep_busy::{Pool, Zone};
+use priory_factory::keep_busy::{Pool, Run, Zone, ZoneFrom, Zones};
 use priory_factory::lanes::Subject;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
@@ -45,6 +45,10 @@ pub(crate) fn fill(
     let Some(key) = message.data["key"].as_str() else {
         return Ok(false);
     };
+    let Some(keep_busy) = &factory.keep_busy else {
+        return Ok(false);
+    };
+    let zones = &keep_busy.value.zones;
     if factory.runners.len() > 1 {
         match pool.runner.as_deref() {
             // `priory check` refuses an unpinned pool here: the request claims a runner as before.
@@ -75,7 +79,9 @@ pub(crate) fn fill(
             .and_then(|data| serde_json::from_str(&data).ok())
             .unwrap_or_default();
         let labels = source["labels"].as_array().into_iter().flatten();
-        let zone = Zone::of(labels.filter_map(Value::as_str));
+        let zone = zones.of(labels.filter_map(Value::as_str), |field| {
+            source[field].as_str()
+        });
         tx.execute(
             "INSERT OR REPLACE INTO pool_items (pool, key, id, request, title, url, zone)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -137,12 +143,18 @@ struct Item {
     request: Value,
     title: Option<String>,
     zone: String,
+    /// The zone a green item is picked in, once the picker read who set its label.
+    read_zone: Option<String>,
+    /// Whether that read failed within the hour.
+    read_failed: bool,
 }
 
 fn items(db: &Connection, pool: &str) -> rusqlite::Result<Vec<Item>> {
-    db.prepare(
-        "SELECT pool, key, id, request, title, zone FROM pool_items WHERE pool = ?1 ORDER BY rowid",
-    )?
+    db.prepare(&format!(
+        "SELECT pool, key, id, request, title, zone, read_zone,
+           coalesce(read_failed > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '{RECHECK}'), 0)
+         FROM pool_items WHERE pool = ?1 ORDER BY rowid"
+    ))?
     .query_map([pool], |row| {
         Ok(Item {
             pool: row.get(0)?,
@@ -151,15 +163,22 @@ fn items(db: &Connection, pool: &str) -> rusqlite::Result<Vec<Item>> {
             request: serde_json::from_str(&row.get::<_, String>(3)?).unwrap_or_default(),
             title: row.get(4)?,
             zone: row.get(5)?,
+            read_zone: row.get(6)?,
+            read_failed: row.get(7)?,
         })
     })?
     .collect()
 }
 
 /// Why the picker passes over `item`, if it does.
-fn skipped(db: &Connection, item: &Item) -> rusqlite::Result<Option<String>> {
-    if item.zone != Zone::Yellow.as_str() {
+fn skipped(db: &Connection, zones: &Zones, item: &Item) -> rusqlite::Result<Option<String>> {
+    if zones.run(Zone::named(Some(&item.zone))).is_none() {
         return Ok(Some(format!("zone {}: never picked", item.zone)));
+    }
+    if item.read_failed {
+        return Ok(Some(
+            "the read of who set its zone failed: it is tried again within the hour".into(),
+        ));
     }
     let active: Option<i64> = db
         .query_row(
@@ -236,8 +255,46 @@ fn unstarted(db: &Connection) -> rusqlite::Result<u32> {
     )
 }
 
-/// What the picker would request for `item` of a pool whose band is `band`.
-fn request(factory: &Factory, item: &Item, band: &str) -> Value {
+/// The zone the picker takes `item` in. Only a person makes an item green: a green label that the
+/// factory's own login set, or whose setter cannot be read, counts as yellow. None when the read
+/// failed, which keeps the item out for an hour.
+fn picked_zone(db: &Connection, zones: &Zones, item: &Item) -> rusqlite::Result<Option<Zone>> {
+    let zone = Zone::named(Some(&item.zone));
+    if zone != Zone::Green {
+        return Ok(Some(zone));
+    }
+    if let Some(read) = &item.read_zone {
+        return Ok(Some(Zone::named(Some(read))));
+    }
+    let read = match (zones.from, item.key.strip_prefix("linear:")) {
+        (ZoneFrom::Label, Some(issue)) => priory_intake::intake::linear_zone_set_by_a_person(
+            issue,
+            &format!("{}{}", zones.prefix(), Zone::Green.as_str()),
+        ),
+        _ => None,
+    };
+    let zone = match read {
+        Some(Ok(true)) => Zone::Green,
+        Some(Ok(false)) | None => Zone::Yellow,
+        Some(Err(error)) => {
+            eprintln!("priory daemon: keep busy: {}: {error}", item.key);
+            db.execute(
+                "UPDATE pool_items SET read_failed = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                 WHERE pool = ?1 AND key = ?2",
+                params![item.pool, item.key],
+            )?;
+            return Ok(None);
+        }
+    };
+    db.execute(
+        "UPDATE pool_items SET read_zone = ?3 WHERE pool = ?1 AND key = ?2",
+        params![item.pool, item.key, zone.as_str()],
+    )?;
+    Ok(Some(zone))
+}
+
+/// What the picker would request for `item` of a pool whose band is `band`, picked in `zone`.
+fn request(factory: &Factory, item: &Item, band: &str, zone: Zone, run: Run) -> Value {
     let mut data = item.request.clone();
     if data["lane"].is_null() {
         let lane = factory.lanes().lane(&Subject {
@@ -250,10 +307,13 @@ fn request(factory: &Factory, item: &Item, band: &str) -> Value {
     }
     let mut labels: Labels = serde_json::from_value(data["labels"].clone()).unwrap_or_default();
     labels.insert("pool".into(), item.pool.clone());
-    labels.insert("zone".into(), item.zone.clone());
+    labels.insert("zone".into(), zone.as_str().into());
     data["labels"] = json!(labels);
     data["band"] = json!(band);
-    data["intervention"] = json!("plan");
+    data["intervention"] = json!(run.intervention.as_str());
+    if let Some(workflow) = run.workflow {
+        data["workflow"] = json!(workflow);
+    }
     data["picked"] = json!(true);
     data
 }
@@ -284,6 +344,7 @@ pub(crate) fn pick(
     if checks.usage_holds().is_some() {
         return Ok(None);
     }
+    let zones = &keep_busy.value.zones;
     for pool in keep_busy
         .value
         .pools
@@ -291,10 +352,16 @@ pub(crate) fn pick(
         .filter(|pool| mine(factory, pool, runner))
     {
         for item in items(db, &pool.name)? {
-            if skipped(db, &item)?.is_some() {
+            if skipped(db, zones, &item)?.is_some() {
                 continue;
             }
-            let mut data = request(factory, &item, pool.band());
+            let Some(zone) = picked_zone(db, zones, &item)? else {
+                return Ok(None);
+            };
+            let Some(run) = zones.run(zone) else {
+                continue;
+            };
+            let mut data = request(factory, &item, pool.band(), zone, run);
             // Only the runner that picked it claims it, so its own checks are the ones that held.
             if factory.runners.len() > 1 {
                 data["runner"] = json!(pool.runner);
@@ -382,7 +449,7 @@ pub fn listing(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
     for pool in &keep_busy.value.pools {
         let mut rows = Vec::new();
         for item in items(db, &pool.name)? {
-            let skip = skipped(db, &item)?;
+            let skip = skipped(db, &keep_busy.value.zones, &item)?;
             if skip.is_none() && next.is_none() {
                 next = Some(json!({ "pool": pool.name, "key": item.key }));
             }
@@ -390,6 +457,7 @@ pub fn listing(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
                 "key": item.key,
                 "title": item.title,
                 "zone": item.zone,
+                "picked_as": item.read_zone,
                 "skipped": skip,
             }));
         }
