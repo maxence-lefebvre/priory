@@ -35,7 +35,7 @@ Read from the web view's code and DESIGN.md on `main`:
 | Agents grouped by stage, question inline | Ask rows carry their question; Tasks facets by state and workflow ([Tasks panel](../../DESIGN.md#tasks-panel)) | A grouping by step | Low: the Desk already ranks by what waits on a person | Low |
 | Answer in place in a chat view of one agent, turns folded | The task page's open asks, Activity timeline with folding, terminal pane and Say ([Task detail](../../DESIGN.md#task-detail-and-workflow-grid)) | Answering an open ask on the task page: its row links to the ask | Medium | Low, once the next card's options exist |
 | Recap for a returning person | Since you looked, one group per task; a task's Progress has the latest change and next action; the pull request summary has the file count | What each task did and waits for, in the group's head | High: it saves a tap per task every morning | Medium: the desk listing gains each task's progress and wait |
-| Plan usage bars at the top of the rail | Readings the usage cap keeps per account and window | An endpoint and a place in the frame | Medium: a person sees a cap coming before runs hold | Low |
+| Plan usage bars at the top of the rail | Readings the usage cap keeps per account and window, and the cap itself ([usage-caps.md](usage-caps.md)) | An endpoint, the meters, and their detail | Medium: a person sees how far work runs before new runs wait | Medium: an endpoint and a component |
 | Review comments collected and sent as one message | Comments on a plan's lines ([plan-comments.md](plan-comments.md)); a pull request's review reaches the agent as one event | Nothing for a factory: diffs are reviewed on GitHub | Low | High |
 | Notes on a page element with selector, source and screenshot | Nothing | Everything: it needs a browser beside the agent | Low for an unattended factory | High |
 | Next agent waiting key, prompt queue, resume after a restart | Ask detail moves to the next ask after an answer; Say queues until the run is idle ([outbox.md](../daemon/outbox.md)); a restarted daemon resumes a lost run itself ([runs.md](../daemon/runs.md)) | A key from any page to the ask that ranks first; a list of the prompts still queued | Medium for the key, low for the queue | Low |
@@ -54,7 +54,7 @@ project, fewer taps to an answer, and a faster read after time away.
 | 4 | Desk | Since you looked opens each task's group with what it did, its state and what it waits for, and folds its events. | Desk | 2 |
 | 5 | Every page, wide | A Needs you column of open asks, answered in place, beside any page. | Frame on a wide screen | 1 |
 | 6 | Every page, wide | A palette, `Ctrl+P`, that finds a task, an open ask, a runbook, a panel or an action. | Accessibility | 2 |
-| 7 | Rail | The plan usage bars, 5 h and 7 d per account, at the top of the rail. | Frame on a wide screen | 2 |
+| 7 | Rail, More | Plan usage meters: per account and window, the reading against the factory's cap and the pace, with when it resets and how fresh it is. | Frame on a wide screen; Costs panel | 4 |
 | 8 | Task page | The Say box lists the prompts still queued for the agent. | Task detail | 1 |
 
 Dropped: element notes and the side panel need a browser and a diff beside the agent, which an
@@ -62,7 +62,7 @@ unattended factory does not watch. Line-by-line review stays on GitHub, where th
 reads it. Resume after a restart is already the daemon's. Grouping by stage adds little to a Desk
 that ranks by what waits on a person.
 
-Changes 1, 2 and 4 are drawn at 390 px, and changes 1, 5, 6 and 7 wide, in light and dark, in the
+Changes 1, 2, 4 and 7 are drawn at 390 px, and changes 1, 5, 6 and 7 wide, in light and dark, in the
 [cockpit patterns boards artifact](https://claude.ai/artifact/CNtJps7zKipzrqEBkuJbbh). The
 artifact is private until its owner shares it. Screenshots of the source pages, the owner's
 reference for the Runbooks page and the boards are in `~/shared/priory-cockpit-patterns/` on the
@@ -212,6 +212,78 @@ turns every single key off, and the `?` sheet lists them in a Runbook group.
 - `Ctrl+P` and `Cmd+P` open the palette (change 6) on every page, in place of the browser's print.
   They are not single keys, so the setting leaves them on.
 
+## The plan usage meters
+
+A person who sees "7d 51%" learns nothing: 51% of what, against which limit, and is it a problem?
+The meters answer how far the factory can run before new runs wait, and when the window resets.
+
+### Today
+
+- The usage cap reads each account's windows, holds new runs past a `ceiling`, can hold on
+  weekdays only with `when`, and fails closed on a reading older than `max_age`, 10 minutes by
+  default ([usage-caps.md](usage-caps.md#the-source-of-truth)).
+- The web view shows none of it. The Herdr [usage line](../../DESIGN.md#usage-line) shows Claude's
+  7-day percent and, in its popup, a bar with when it resets.
+- The [Costs panel](../../DESIGN.md#costs-panel) shows what the factory spent, not the plan's
+  windows.
+
+### One meter
+
+On a wide screen the meters sit at the top of the rail, above Desk, inside its 72 px.
+
+- **One block per account.** Its name in `--text-3`, 11 px, cut with an ellipsis. Under it, one
+  meter per window that has a reading or a cap: `5h`, then `7d`.
+- **One line per window.** The window at the left and the percent at the right, both 11 px, the
+  percent in tabular figures. Under them, a 4 px bar on `--raised`.
+- **The cap** is a 2 px line in `--text` across the bar, 2 px taller than it, at the ceiling of the
+  cap that applies now. The part of the bar past it takes a hatch in `--control-line`: new runs
+  wait there. A window with no cap, or a cap whose `when` does not hold now, has no line and no
+  hatch.
+- **The pace** is a small tick under the bar in `--text-3`: where the reading would be if the
+  window were spent evenly, which is the share of the window gone since its last reset. Once the cap
+  has a deadline (usage-caps slice 4), the tick is the cap's pace line, since that line holds runs.
+
+### Color
+
+The fill and the percent take their color from the distance to the cap. No meter is colored by
+default, and none takes `--count`, which marks only what waits on a person.
+
+| State | When | Fill | Percent |
+| ----- | ---- | ---- | ------- |
+| Under | below the cap by more than 10 points, and at or behind pace | `--text-2` | `--text-2` |
+| Near | within 10 points of the cap, or ahead of pace | `--tile-warn` | `--warn-text` |
+| At | at or past the cap | `--tile-danger` | `--danger-text` |
+| No cap | the window has no cap now | `--text-2` | `--text-2`; ahead of pace still turns it Near |
+
+### Stale and missing
+
+- **Stale**, older than `max_age`: a `clock` icon before the percent, and the fill at 35% opacity.
+  The clock and percent take `--text-3`, or `--warn-text` when a cap applies, since the cap then
+  holds new runs. The detail says "as of 40 min ago" and, with a cap, "New runs wait for a fresh
+  reading."
+- **None**: "none" in `--text-3` and a dashed track with no fill. The detail says "Not reported
+  yet" and why, such as "no Codex run has read its window".
+- **Billed by use**: an account the status line marks `api` shows "api" and no bar, as the cap
+  does not apply to it.
+
+### The detail
+
+Hover or focus on the meters, or a tap, opens a 320 px popover on `--surface`, as the Herdr usage
+line's popup does. Per account: its full name and "as of 2 min ago"; per window, its name ("7-day
+window"), the percent in 17 px, an 8 px bar with the same cap, hatch and pace, then one sentence of
+state and one of reset:
+
+- "8 points ahead of an even spend. 9 points left before new runs wait at the cap of 60%
+  (weekdays)."
+- "Resets in 2 h 10 min." under a day, "Resets Mon 09:00." beyond.
+
+A legend under the windows names the cap line, the pace tick and the hatch. The popover ends with
+"Open Costs for spend and usage", which opens the Costs panel's Plan usage section (slice 21).
+
+On a phone the rail is the tab bar, so the same detail heads the More tab as a Plan usage
+section, above Reports, Flows, Costs, Journals and Settings. Each meter's accessible name says it
+whole: "Claude, 7-day window, 51%, cap 60%, ahead of pace, resets Monday 09:00."
+
 ## What each pattern borrows
 
 1. **The runbook.** cockpit lists the steps left to ship a ticket, each with its pull request,
@@ -270,9 +342,12 @@ turns every single key off, and the `?` sheet lists them in a Runbook group.
    otherwise the card keeps Answer… only.
 7. **Does the palette run actions, or only open pages?** Recommendation: it opens pages, asks and
    runbooks, and starts Add. An action such as Pause opens its own confirmation.
-8. **Which usage does the rail show with several accounts?** Recommendation: one pair of bars per
-   account a run used in the last 7 days, each named by the account's label, with a bar in
-   `--tile-warn` from 80% and `--tile-danger` at the cap's ceiling.
+8. **How are several accounts named in the rail?** A reading is keyed by the account's id, which
+   means nothing to a person. Recommendation: the label of the agent's configuration folder the
+   factory names, cut to the rail's width with the full name in the detail; "Claude" or "Codex"
+   alone when the runner has one account of that kind.
+9. **Does a reading past `max_age` with no cap say anything?** Recommendation: yes, the clock and
+   "as of 40 min ago" in `--text-3`; only a cap that would fail closed turns it `--warn-text`.
 
 ## Later slices
 
@@ -303,6 +378,11 @@ reviews the boards. Smallest first within each change; change 1 first.
 16. Keyboard, change 6: the palette over tasks, asks, runbooks and panels, on `Ctrl+P`.
 17. Keyboard, change 6: Add and the confirming actions in the palette, once open question 7 is
     settled.
-18. Rail, change 7: an endpoint for the usage readings per account and window.
-19. Rail, change 7: the bars at the top of the rail.
-20. Task page, change 8: the Say box lists the queued prompts.
+18. Rail, change 7: `GET /api/usage`: each account's windows with the reading, its time, `resets_at`,
+    the cap's ceiling and `when`, the pace, and the state (fresh, stale, none, api).
+19. Rail, change 7: the meters at the top of the rail, with their four colors and the stale and
+    missing states.
+20. Rail, change 7: the detail on hover, focus or tap, and the Plan usage section at the top of More
+    on a phone.
+21. Costs, change 7: a Plan usage section in the Costs panel, which the detail links to.
+22. Task page, change 8: the Say box lists the queued prompts.
