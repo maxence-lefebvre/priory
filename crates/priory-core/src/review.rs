@@ -1,7 +1,7 @@
 //! The review limit: a lane's or a batch's new tasks wait to start while `[queue] review_limit` of
 //! its pull requests wait for a person.
 
-use rusqlite::{Connection, ToSql, params};
+use rusqlite::{Connection, ToSql};
 use std::num::NonZeroU32;
 
 /// The start of the reason of a task the review limit holds.
@@ -23,24 +23,20 @@ fn waiting(db: &Connection, scope: &str, value: &dyn ToSql) -> rusqlite::Result<
     )
 }
 
-/// Why the review limit holds `task`, a task whose first run has not started, if it does: its
-/// batch's pull requests count first, then its lane's. A task of `first_band` never waits.
+/// Why the review limit holds a task of `lane`, `batch` and `band` whose first run has not
+/// started, if it does: its batch's pull requests count first, then its lane's. A task of
+/// `first_band` never waits.
 pub(crate) fn waits(
     db: &Connection,
     limit: Option<NonZeroU32>,
     first_band: Option<&str>,
-    task: i64,
+    (lane, batch, band): (Option<&str>, Option<i64>, Option<&str>),
 ) -> rusqlite::Result<Option<String>> {
     let Some(limit) = limit else {
         return Ok(None);
     };
-    let (lane, batch, band): (Option<String>, Option<i64>, Option<String>) = db.query_row(
-        "SELECT lane, batch, band FROM tasks WHERE id = ?1",
-        params![task],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-    )?;
     // An incident fix does not wait for unrelated reviews.
-    if band.is_some() && band.as_deref() == first_band {
+    if band.is_some() && band == first_band {
         return Ok(None);
     }
     if let Some(batch) = batch {
@@ -53,7 +49,7 @@ pub(crate) fn waits(
     if count < limit.get() {
         return Ok(None);
     }
-    let scope = match &lane {
+    let scope = match lane {
         Some(lane) => format!("lane {lane} has"),
         None => "the tasks with no lane have".to_owned(),
     };

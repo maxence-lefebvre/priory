@@ -1,0 +1,121 @@
+//! The start checks a new task waits on, which a queued task and a task the picker would request
+//! share: the pause, the runner's filters, spend caps, usage caps, the review limit and
+//! `max_running`.
+
+use crate::plan_usage::Verdict;
+use crate::spend::Book;
+use priory_factory::factory::{Factory, Harness};
+use priory_factory::filters::Labels;
+use priory_factory::usage::PlanWindow;
+use rusqlite::Connection;
+
+/// The factory-wide state the checks read once per pass.
+pub(crate) struct Checks<'f> {
+    factory: &'f Factory,
+    runner: Option<&'f str>,
+    paused: Option<String>,
+    book: Book,
+    usage: Vec<(PlanWindow, Verdict)>,
+}
+
+/// Which task a check is for.
+pub(crate) enum Who<'a> {
+    /// A queued or ready task.
+    Queued(i64),
+    /// A task the picker would request, with its labels.
+    Picked(&'a Labels),
+}
+
+/// A task about to start.
+pub(crate) struct Start<'a> {
+    pub who: Who<'a>,
+    pub trigger: &'a str,
+    pub lane: Option<&'a str>,
+    pub band: Option<&'a str>,
+    pub batch: Option<i64>,
+    pub harness: Option<&'a Harness>,
+    /// Its first run: the pause and the review limit hold only that one.
+    pub new_work: bool,
+    /// Ready again after a lifted hold or a revive, which the pause holds too.
+    pub restarted: bool,
+    /// A lead's or an investigator's task, which no lane or trigger cap holds.
+    pub helper: bool,
+}
+
+impl<'f> Checks<'f> {
+    pub(crate) fn new(
+        db: &Connection,
+        factory: &'f Factory,
+        runner: Option<&'f str>,
+    ) -> rusqlite::Result<Self> {
+        Ok(Checks {
+            factory,
+            runner,
+            paused: crate::state::paused(db)?,
+            book: Book::new(factory),
+            usage: crate::plan_usage::verdicts(factory),
+        })
+    }
+
+    /// Why `start` waits, if it does. `checking` runs between the caps and the limits, as the
+    /// queue's own probes do.
+    pub(crate) fn waits(
+        &self,
+        db: &Connection,
+        start: &Start,
+        checking: impl FnOnce() -> Option<String>,
+    ) -> rusqlite::Result<Option<String>> {
+        let factory = self.factory;
+        if let Some(paused) = self
+            .paused
+            .clone()
+            .filter(|_| start.new_work || start.restarted)
+        {
+            return Ok(Some(paused));
+        }
+        let filtered = match start.who {
+            Who::Queued(task) => crate::state::filtered(db, factory, self.runner, task)?,
+            Who::Picked(labels) => crate::state::refused(factory, self.runner, labels),
+        };
+        if filtered.is_some() {
+            return Ok(filtered);
+        }
+        let task = match start.who {
+            Who::Queued(task) => Some(task),
+            Who::Picked(_) => None,
+        };
+        if let Some(reason) =
+            crate::spend::waits(db, &self.book, task, (start.trigger, start.lane))?
+        {
+            return Ok(Some(reason));
+        }
+        if let Some(reason) = crate::plan_usage::waits(&self.usage, start.harness) {
+            return Ok(Some(reason));
+        }
+        if let Some(reason) = checking() {
+            return Ok(Some(reason));
+        }
+        if start.new_work {
+            let first_band = factory.bands().first().copied();
+            let scope = (start.lane, start.batch, start.band);
+            if let Some(reason) =
+                crate::review::waits(db, factory.review_limit(), first_band, scope)?
+            {
+                return Ok(Some(reason));
+            }
+        }
+        if start.helper {
+            return Ok(None);
+        }
+        crate::state::crowded(db, factory, start.trigger, start.lane)
+    }
+
+    /// Why a usage cap holds any new run now, whatever its agent: the picker reads a stale or
+    /// missing reading as no headroom.
+    pub(crate) fn usage_holds(&self) -> Option<String> {
+        self.usage.iter().find_map(|(_, verdict)| match verdict {
+            Verdict::Holds { reason, .. } => Some(format!("waits: {reason}")),
+            _ => None,
+        })
+    }
+}

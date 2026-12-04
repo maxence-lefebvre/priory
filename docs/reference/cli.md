@@ -238,6 +238,11 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   brief, plan, pull request, runs, asks and consults. See [routing.md](../daemon/routing.md#the-tasks-inbox).
 - `priory queue [DIR] [--json]`: prints the waiting tasks in start order, then the held ones. See
   [runs.md](../daemon/runs.md#queue).
+- `priory pools [DIR] [--json]`: prints each pool's items in pick order, with each item's zone
+  and why the picker passes over it, then the item it takes next. See
+  [runs.md](../daemon/runs.md#keep-busy).
+- `priory pools unskip KEY`: lets the picker take the item of `KEY` again after a person dropped
+  its task. See [runs.md](../daemon/runs.md#keep-busy).
 - `priory move TASK [--band <band>] [--top | --before TASK | --after TASK] [--expected REVISION]`:
   moves a task to another band or place in the queue.
 - `priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--now] [--expected REVISION]`:

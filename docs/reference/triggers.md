@@ -49,6 +49,7 @@ cannot tell which keys a source refuses; `priory check` does.
 | `staged` | boolean | no | `false` | Whether its tasks are a trial: model steps run, and each task blocks before its first irreversible step with what that step would have done. See [Staged tasks](../daemon/tools.md#staged-tasks) | `true` |
 | `intent` | string | no | | One sentence, on one line, on the outcome the trigger exists for. See [`intent` and `noop`](#intent-and-noop) | `"Fix each labeled bug with a reviewed pull request."` |
 | `noop` | list of strings | no | `[]` | The cases that must create no ask and no write. See [`intent` and `noop`](#intent-and-noop) | `["The issue is a question, not a bug."]` |
+| `pool` | string | no | | The pool of [`keep-busy.toml`](keep-busy.md) its matching events fill. Each event's item waits there until the picker requests its task. Needs `key` | `"backlog"` |
 | `journal` | table | no | `keep = "90d"`, no `reads` | How long its journal keeps entries, and which other triggers' journals its runs may read. See [`journal`](#journal) | `{ keep = 500, reads = ["daily-report"] }` |
 
 Without a `repo`, a Linear, Sentry, Honeycomb, Intercom or Slack trigger's tasks block before their first run.

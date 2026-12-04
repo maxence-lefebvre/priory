@@ -228,6 +228,7 @@ fn every_example_config_matches_its_schema() {
         let schema = match file.split('/').next().unwrap() {
             "factory.toml" => "factory",
             "lanes.toml" => "lanes",
+            "keep-busy.toml" => "keep-busy",
             "agents" => "agent",
             "triggers" => "trigger",
             "workflows" => "workflow",

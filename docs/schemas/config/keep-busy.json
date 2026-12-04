@@ -1,0 +1,47 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/keep-busy.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Pool": {
+      "additionalProperties": false,
+      "description": "`[[pools]]`: one named, ordered list of items that a trigger with `pool` fills.",
+      "properties": {
+        "band": {
+          "description": "The band of the tasks the picker requests from it; `later` when unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "The name a trigger's `pool` gives.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "`keep-busy.toml`: the pools in the person's order, and how many picked tasks may wait to start.",
+  "properties": {
+    "depth": {
+      "default": 1,
+      "description": "The most picked tasks that have not started yet; 1 when unset.",
+      "format": "uint32",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "pools": {
+      "description": "The pools, in the order the picker walks them.",
+      "items": {
+        "$ref": "#/definitions/Pool"
+      },
+      "type": "array"
+    }
+  },
+  "title": "keep-busy",
+  "type": "object"
+}

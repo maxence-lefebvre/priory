@@ -669,8 +669,14 @@ pub(crate) fn answered(tx: &Transaction, id: i64, answer: &str) -> rusqlite::Res
     Ok(true)
 }
 
-/// Why a day or week cap holds the queued or ready `task` from starting, if one does.
-pub(crate) fn waits(db: &Connection, book: &Book, task: i64) -> rusqlite::Result<Option<String>> {
+/// Why a day or week cap holds a task of `trigger` and `lane` from starting, if one does. A queued
+/// `task` may have its limit raised; a task not requested yet has none.
+pub(crate) fn waits(
+    db: &Connection,
+    book: &Book,
+    task: Option<i64>,
+    (trigger, lane): (&str, Option<&str>),
+) -> rusqlite::Result<Option<String>> {
     let reached: Vec<String> = db
         .prepare("SELECT cap FROM spend_reached")?
         .query_map([], |row| row.get(0))?
@@ -678,20 +684,19 @@ pub(crate) fn waits(db: &Connection, book: &Book, task: i64) -> rusqlite::Result
     if reached.is_empty() {
         return Ok(None);
     }
-    let (trigger, lane): (String, Option<String>) = db.query_row(
-        "SELECT trigger, lane FROM tasks WHERE id = ?1",
-        [task],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
     let now = db.query_row(&format!("SELECT {NOW}"), [], |row| row.get::<_, String>(0))?;
     for cap in book
         .caps
         .iter()
-        .filter(|cap| cap.period != Period::Task && cap.covers(&trigger, lane.as_deref()))
+        .filter(|cap| cap.period != Period::Task && cap.covers(trigger, lane))
         .filter(|cap| reached.contains(&cap.id()))
     {
         let spent = spent_in(db, book, cap, &now)?;
-        if spent >= limit(db, task, cap)? {
+        let limit = match task {
+            Some(task) => limit(db, task, cap)?,
+            None => cap.usd,
+        };
+        if spent >= limit {
             return Ok(Some(format!("waits: {}", reached_line(cap, spent))));
         }
     }

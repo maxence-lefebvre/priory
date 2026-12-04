@@ -1,0 +1,8 @@
+#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/trigger.json
+source = "linear.view"
+view = "6b3c2f9a1d4e"          # a saved view sorted in the order to pick
+on = "issue.entered"
+repo = "owner/name"
+workflow = "implement"
+key = "issue.identifier"       # a pool trigger needs a key
+pool = "backlog"               # fill the pool instead of requesting a task at once

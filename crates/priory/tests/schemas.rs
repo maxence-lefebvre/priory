@@ -2,6 +2,7 @@ use priory_factory::case::{Answers, Case, GhAnswer};
 use priory_factory::factory::{
     Agent, Benchmark, MemoryFrontmatter, Runner, Scorer, Settings, Trigger, View, Workflow,
 };
+use priory_factory::keep_busy::KeepBusy;
 use priory_factory::labels::{Labels, TriageCases};
 use priory_factory::lanes::Lanes;
 use priory_intake::events::*;
@@ -49,6 +50,7 @@ fn generated() -> Vec<(String, Value)> {
         config::<Trigger>("trigger"),
         config::<Runner>("runner"),
         config::<Lanes>("lanes"),
+        config::<KeepBusy>("keep-busy"),
         config::<View>("view"),
         config::<Scorer>("scorer"),
         config::<Labels>("judge-cases"),

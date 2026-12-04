@@ -1972,6 +1972,8 @@ pub struct Trigger {
     pub noop: Vec<String>,
     /// How long its journal keeps entries, and which other triggers' journals its runs may read.
     pub journal: Option<TriggerJournal>,
+    /// The pool of `keep-busy.toml` its matching events fill, in place of requesting a task at once.
+    pub pool: Option<String>,
 }
 
 impl Trigger {
@@ -2855,6 +2857,8 @@ pub struct Factory {
     /// `prices.toml`: each model's price.
     pub prices: BTreeMap<String, Price>,
     pub lanes: Option<Loaded<Lanes>>,
+    /// `keep-busy.toml`: the pools the picker takes items from while the factory has headroom.
+    pub keep_busy: Option<Loaded<crate::keep_busy::KeepBusy>>,
     pub settings: Option<Loaded<Settings>>,
     /// The text of the file `writing` names, as it is on disk.
     pub writing: Option<String>,
@@ -3696,6 +3700,18 @@ pub fn load(dir: &Path) -> (Factory, Vec<Problem>) {
         }
     }
     factory.lanes = lanes.remove("lanes");
+
+    let mut keep_busy = BTreeMap::new();
+    for file in ["keep-busy.toml", "keep-busy.yaml", "keep-busy.yml"].map(|name| dir.join(name)) {
+        if let Some((value, lines)) = file
+            .is_file()
+            .then(|| found.parse::<crate::keep_busy::KeepBusy>(&file))
+            .flatten()
+        {
+            found.define(&mut keep_busy, "keep-busy".into(), &file, value, lines);
+        }
+    }
+    factory.keep_busy = keep_busy.remove("keep-busy");
 
     factory.settings = settings.remove("factory");
     if let Some(settings) = &factory.settings

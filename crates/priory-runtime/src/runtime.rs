@@ -1177,6 +1177,30 @@ pub fn revision(dir: &Path) -> Option<String> {
         .filter(|commit| !commit.is_empty())
 }
 
+/// The URL of an open pull request of `repo` whose title or body names `term`, if one does.
+pub fn pull_request_naming(repo: &str, term: &str) -> Result<Option<String>, String> {
+    let open = run(Command::new("gh").args([
+        "pr",
+        "list",
+        "-R",
+        repo,
+        "--state",
+        "open",
+        "--search",
+        term,
+        "--json",
+        "number,url",
+        "--limit",
+        "1",
+    ]))?;
+    let open: Vec<serde_json::Value> = serde_json::from_str(&open)
+        .map_err(|error| format!("gh pr list printed {open:?}: {error}"))?;
+    Ok(open.first().map(|pull| match pull["url"].as_str() {
+        Some(url) => url.to_owned(),
+        None => format!("{repo}#{}", pull["number"]),
+    }))
+}
+
 /// Pushes `commit` to `branch` on the origin of `worktree`, then returns the open pull request from
 /// `branch` and its base: the one `gh pr list` finds, which must be on `base` when given, else one
 /// it creates on `base`, or on the default branch with no `base`.

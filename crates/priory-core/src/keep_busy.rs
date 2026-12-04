@@ -1,0 +1,395 @@
+//! Keep busy: triggers with `pool` fill pools instead of requesting tasks, and the picker requests
+//! one yellow item's task while the queue is idle and the factory has headroom. See
+//! `docs/daemon/runs.md#keep-busy`.
+
+use crate::route::TASK_REQUESTED;
+use crate::starts::{Checks, Start, Who};
+use herdr_bus::Message;
+use priory_factory::factory::{Agent, Factory};
+use priory_factory::filters::Labels;
+use priory_factory::keep_busy::Zone;
+use priory_factory::lanes::Subject;
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use serde_json::{Value, json};
+
+/// The outcome the inbox records for a request a pool keeps.
+pub(crate) const POOLED: &str = "pooled";
+
+/// How long a found open pull request, or a failed look for one, keeps an item out.
+const RECHECK: &str = "-1 hours";
+
+/// Keeps a trigger's task request as an item of its pool, if its trigger fills one. A request the
+/// picker published, or a trial, routes as any other.
+pub(crate) fn fill(
+    tx: &Transaction,
+    factory: &Factory,
+    message: &Message,
+) -> rusqlite::Result<bool> {
+    if message.kind != TASK_REQUESTED
+        || message.data["picked"] == true
+        || message.data["staged"] == true
+    {
+        return Ok(false);
+    }
+    let Some(pool) = pool_of(
+        factory,
+        message.data["trigger"].as_str().unwrap_or_default(),
+    ) else {
+        return Ok(false);
+    };
+    let Some(key) = message.data["key"].as_str() else {
+        return Ok(false);
+    };
+    // A request routed again, as on a replay, does not bring back an item the picker took.
+    let seen: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM inbox WHERE id = ?1)",
+        [message.id.to_string()],
+        |row| row.get(0),
+    )?;
+    if !seen {
+        let source: Option<String> = tx
+            .query_row(
+                "SELECT data FROM inbox WHERE id = ?1",
+                [message.data["source"].as_str().unwrap_or_default()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let source: Value = source
+            .and_then(|data| serde_json::from_str(&data).ok())
+            .unwrap_or_default();
+        let labels = source["labels"].as_array().into_iter().flatten();
+        let zone = Zone::of(labels.filter_map(Value::as_str));
+        tx.execute(
+            "INSERT OR REPLACE INTO pool_items (pool, key, id, request, title, url, zone)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                pool,
+                key,
+                message.id.to_string(),
+                message.data.to_string(),
+                source["title"].as_str(),
+                source["url"].as_str(),
+                zone.as_str()
+            ],
+        )?;
+    }
+    crate::state::record(tx, message, None, POOLED, None)?;
+    Ok(true)
+}
+
+/// The pool a trigger fills, when `keep-busy.toml` has it.
+fn pool_of<'f>(factory: &'f Factory, trigger: &str) -> Option<&'f str> {
+    let pool = factory.triggers.get(trigger)?.value.pool.as_deref()?;
+    let keep_busy = &factory.keep_busy.as_ref()?.value;
+    keep_busy
+        .pools
+        .iter()
+        .any(|known| known.name == pool)
+        .then_some(pool)
+}
+
+/// Takes the item of `resource` out of every pool: its issue left the view.
+pub(crate) fn left(tx: &Transaction, resource: &str) -> rusqlite::Result<()> {
+    tx.execute("DELETE FROM pool_items WHERE key = ?1", [resource])
+        .map(drop)
+}
+
+/// Marks the pick a picked request came from as routed, with the task it created, if any.
+pub(crate) fn routed(
+    tx: &Transaction,
+    message: &Message,
+    task: Option<i64>,
+) -> rusqlite::Result<()> {
+    if message.kind != TASK_REQUESTED || message.data["picked"] != true {
+        return Ok(());
+    }
+    tx.execute(
+        "UPDATE pool_picks SET routed = 1, task = ?2 WHERE id = ?1",
+        params![message.id.to_string(), task],
+    )
+    .map(drop)
+}
+
+/// One item of a pool.
+struct Item {
+    pool: String,
+    key: String,
+    /// The id of the request that filled it.
+    id: String,
+    request: Value,
+    title: Option<String>,
+    zone: String,
+}
+
+fn items(db: &Connection, pool: &str) -> rusqlite::Result<Vec<Item>> {
+    db.prepare(
+        "SELECT pool, key, id, request, title, zone FROM pool_items WHERE pool = ?1 ORDER BY rowid",
+    )?
+    .query_map([pool], |row| {
+        Ok(Item {
+            pool: row.get(0)?,
+            key: row.get(1)?,
+            id: row.get(2)?,
+            request: serde_json::from_str(&row.get::<_, String>(3)?).unwrap_or_default(),
+            title: row.get(4)?,
+            zone: row.get(5)?,
+        })
+    })?
+    .collect()
+}
+
+/// Why the picker passes over `item`, if it does.
+fn skipped(db: &Connection, item: &Item) -> rusqlite::Result<Option<String>> {
+    if item.zone != Zone::Yellow.as_str() {
+        return Ok(Some(format!("zone {}: never picked", item.zone)));
+    }
+    let active: Option<i64> = db
+        .query_row(
+            "SELECT id FROM tasks WHERE key = ?1 AND state NOT IN ('done', 'failed', 'dropped')
+             ORDER BY id LIMIT 1",
+            [&item.key],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(task) = active {
+        return Ok(Some(format!("task {task} has its key")));
+    }
+    let open: Option<String> = db
+        .query_row(
+            "SELECT pull_requests.resource FROM pull_requests
+             JOIN tasks ON tasks.id = pull_requests.task
+             WHERE pull_requests.state = 'open' AND tasks.key = ?1 LIMIT 1",
+            [&item.key],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(open) = open {
+        return Ok(Some(format!("pull request {open} is open")));
+    }
+    let checked: Option<Option<String>> = db
+        .query_row(
+            &format!(
+                "SELECT pull_request FROM pool_items WHERE pool = ?1 AND key = ?2
+                 AND checked > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '{RECHECK}')"
+            ),
+            params![item.pool, item.key],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match checked {
+        Some(Some(open)) => return Ok(Some(format!("pull request {open} is open"))),
+        Some(None) => {
+            return Ok(Some(
+                "the look for an open pull request failed: it is tried again within the hour"
+                    .into(),
+            ));
+        }
+        None => {}
+    }
+    let dropped: Option<i64> = db
+        .query_row(
+            "SELECT max(id) FROM tasks WHERE key = ?1 AND state = 'dropped'
+               AND (reason LIKE 'cancelled from the desk%' OR reason LIKE 'dropped by a person%')
+               AND id > coalesce((SELECT max(task) FROM pool_unskips WHERE key = ?1), 0)",
+            [&item.key],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten();
+    if let Some(task) = dropped {
+        return Ok(Some(format!(
+            "a person dropped task {task}: `priory pools unskip {}` puts it back",
+            item.key
+        )));
+    }
+    Ok(None)
+}
+
+/// Picked tasks that have not started: picks the log has not routed yet, and the active tasks
+/// they created that never ran, such as a held one.
+fn unstarted(db: &Connection) -> rusqlite::Result<u32> {
+    db.query_row(
+        "SELECT count(*) FROM pool_picks LEFT JOIN tasks ON tasks.id = pool_picks.task
+         WHERE pool_picks.routed = 0
+           OR (tasks.state NOT IN ('done', 'failed', 'dropped')
+             AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id))",
+        [],
+        |row| row.get(0),
+    )
+}
+
+/// What the picker would request for `item` of a pool whose band is `band`.
+fn request(factory: &Factory, item: &Item, band: &str) -> Value {
+    let mut data = item.request.clone();
+    if data["lane"].is_null() {
+        let lane = factory.lanes().lane(&Subject {
+            key: &item.key,
+            team: data["team"].as_str(),
+            project: data["project"].as_str(),
+            branch: None,
+        });
+        data["lane"] = json!(lane);
+    }
+    let mut labels: Labels = serde_json::from_value(data["labels"].clone()).unwrap_or_default();
+    labels.insert("pool".into(), item.pool.clone());
+    labels.insert("zone".into(), item.zone.clone());
+    data["labels"] = json!(labels);
+    data["band"] = json!(band);
+    data["intervention"] = json!("plan");
+    data["picked"] = json!(true);
+    data
+}
+
+/// The agent a request's workflow starts with.
+fn agent<'f>(factory: &'f Factory, request: &Value) -> Option<&'f Agent> {
+    let workflow = &factory.workflows.get(request["workflow"].as_str()?)?.value;
+    let name = workflow.step(&workflow.start)?.agent.as_ref()?;
+    Some(&factory.agents.get(name)?.value)
+}
+
+/// Requests one picked task while the queue is idle, if the factory has headroom for it. `room`
+/// says why an agent would wait for the machine's room. Only a factory of one runner picks.
+pub(crate) fn pick(
+    db: &mut Connection,
+    factory: &Factory,
+    runner: Option<&str>,
+    room: &dyn Fn(Option<&Agent>) -> Option<String>,
+) -> Result<Option<String>, Box<dyn std::error::Error>> {
+    let Some(keep_busy) = &factory.keep_busy else {
+        return Ok(None);
+    };
+    if factory.runners.len() > 1 || unstarted(db)? >= keep_busy.value.depth.get() {
+        return Ok(None);
+    }
+    let checks = Checks::new(db, factory, runner)?;
+    if checks.usage_holds().is_some() {
+        return Ok(None);
+    }
+    for pool in &keep_busy.value.pools {
+        for item in items(db, &pool.name)? {
+            if skipped(db, &item)?.is_some() {
+                continue;
+            }
+            let data = request(factory, &item, pool.band());
+            let labels: Labels = serde_json::from_value(data["labels"].clone()).unwrap_or_default();
+            let agent = agent(factory, &data);
+            let trigger = data["trigger"].as_str().unwrap_or_default();
+            let start = Start {
+                who: Who::Picked(&labels),
+                trigger,
+                lane: data["lane"].as_str(),
+                band: Some(pool.band()),
+                batch: None,
+                harness: agent.map(|agent| &agent.harness),
+                new_work: true,
+                restarted: false,
+                helper: false,
+            };
+            // The walk is strict: the first pool whose next item cannot start stops it.
+            if checks.waits(db, &start, || None)?.is_some() || room(agent).is_some() {
+                return Ok(None);
+            }
+            let repo = data["repo"].as_str().or_else(|| {
+                factory
+                    .triggers
+                    .get(trigger)
+                    .and_then(|trigger| trigger.value.repo.as_deref())
+            });
+            if let Some(repo) = repo {
+                let term = item.key.rsplit(':').next().unwrap_or(&item.key);
+                let found = priory_runtime::runtime::pull_request_naming(repo, term);
+                if let Err(error) = &found {
+                    eprintln!("priory daemon: keep busy: {}: {error}", item.key);
+                }
+                if !matches!(found, Ok(None)) {
+                    db.execute(
+                        "UPDATE pool_items SET pull_request = ?3,
+                           checked = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                         WHERE pool = ?1 AND key = ?2",
+                        params![
+                            item.pool,
+                            item.key,
+                            found.as_ref().ok().and_then(Option::as_deref)
+                        ],
+                    )?;
+                }
+                match found {
+                    Ok(None) => {}
+                    Ok(Some(_)) => continue,
+                    Err(_) => return Ok(None),
+                }
+            }
+            // One pick per filling request: a restart or a retry publishes the same id again.
+            let name = format!("keep-busy:{}:{}", item.pool, item.id);
+            let id = uuid::Uuid::new_v5(&IDS, name.as_bytes());
+            let message = Message::new(TASK_REQUESTED, data)
+                .id(id)
+                .subject(item.key.clone());
+            let tx = db.transaction()?;
+            tx.execute(
+                "INSERT OR IGNORE INTO pool_picks (id, pool, key) VALUES (?1, ?2, ?3)",
+                params![id.to_string(), item.pool, item.key],
+            )?;
+            tx.execute(
+                "DELETE FROM pool_items WHERE pool = ?1 AND key = ?2",
+                params![item.pool, item.key],
+            )?;
+            crate::runners::send(&tx, &message)?;
+            tx.commit()?;
+            return Ok(Some(item.key));
+        }
+    }
+    Ok(None)
+}
+
+const IDS: uuid::Uuid = uuid::Uuid::from_u128(0x5e0d_8a1c_37f2_4b9e_a6c4_19d2_7f30_b8e5);
+
+/// `priory pools`: each pool's items in pick order, each one's skip reason, and the next pick.
+pub fn listing(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
+    let Some(keep_busy) = &factory.keep_busy else {
+        return Ok(json!({ "pools": [], "next": null }));
+    };
+    let mut next = None;
+    let mut pools = Vec::new();
+    for pool in &keep_busy.value.pools {
+        let mut rows = Vec::new();
+        for item in items(db, &pool.name)? {
+            let skip = skipped(db, &item)?;
+            if skip.is_none() && next.is_none() {
+                next = Some(json!({ "pool": pool.name, "key": item.key }));
+            }
+            rows.push(json!({
+                "key": item.key,
+                "title": item.title,
+                "zone": item.zone,
+                "skipped": skip,
+            }));
+        }
+        pools.push(json!({ "name": pool.name, "band": pool.band(), "items": rows }));
+    }
+    Ok(json!({
+        "depth": keep_busy.value.depth.get(),
+        "unstarted": unstarted(db)?,
+        "pools": pools,
+        "next": next,
+    }))
+}
+
+/// `priory pools unskip KEY`: lets the picker take an item whose task a person dropped.
+pub fn unskip(db: &Connection, key: &str) -> rusqlite::Result<String> {
+    let task: Option<i64> = db.query_row(
+        "SELECT max(id) FROM tasks WHERE key = ?1 AND state = 'dropped'",
+        [key],
+        |row| row.get(0),
+    )?;
+    let Some(task) = task else {
+        return Ok(format!("no dropped task has key {key}: nothing to unskip"));
+    };
+    db.execute(
+        "INSERT INTO pool_unskips (key, task) VALUES (?1, ?2)",
+        params![key, task],
+    )?;
+    Ok(format!(
+        "{key} unskipped: the picker may take it again once it is in a pool"
+    ))
+}
