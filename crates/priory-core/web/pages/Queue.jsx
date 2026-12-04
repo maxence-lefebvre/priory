@@ -146,8 +146,7 @@ function body(queue, current, wide) {
   const strip = <><UpNext runs={queue.up_next} /><LaneCaps lanes={queue.lanes} /></>;
   if (!bands.length) return { views, rows: <>{strip}<p className="empty">The queue is empty. A task waits here for its turn once it is added.</p></> };
   if (wide) {
-    // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the Move column has no title, as before React
-    return { views, rows: <>{strip}<table className="tbl q"><thead><tr><th className="r">#</th><th>State</th><th>Task</th><th>Title and why it waits</th><th /></tr></thead><tbody>{bands.map((group) => (
+    return { views, rows: <>{strip}<table className="tbl q"><thead><tr><th className="r">#</th><th>State</th><th>Task</th><th>Title and why it waits</th><th><span className="sr">Move</span></th></tr></thead><tbody>{bands.map((group) => (
       <Fragment key={group.band}><tr className="grp"><td colSpan={5}>{`Band ${group.band}`}<span>{group.tasks.length}</span></td></tr>{group.tasks.map((task) => <QueueTableRow key={task.id} task={task} bands={bands} queue={queue} />)}</Fragment>
     ))}</tbody></table></> };
   }

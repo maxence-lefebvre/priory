@@ -32,16 +32,7 @@ been applied. Hooks and verbs do not retry: with no daemon listening, they fail 
 `priory mcp --outside` is a stdio MCP server for a session Priory did not start, such as a person's
 own Claude Code session. The [Claude Code plugin](../adapters/claude-plugin.md) starts it. It
 serves seven tools, and none that ends a step or acts on a task:
-
-| Tool | Does | Same as |
-| ---- | ---- | ------- |
-| `desk()` | lists what waits on the person | `priory desk --json` |
-| `asks(all?)` | lists the open asks, or every ask with `all` true | `priory asks --json` |
-| `task(id)` | one task in detail | `priory task ID --json` |
-| `ask(id, question, options, recommendation, tradeoff, ...)` | stores an outside ask under `id` | `priory ask ID JSON` |
-| `add(text, workflow?, band?, lane?, repo?)` | asks for a task | `priory add` |
-| `answer(ask, revision, answer)` | answers an ask a lead could answer, as this session | `priory answer --expected REVISION ASK ANSWER` |
-| `dismiss(ask, revision)` | dismisses an ask a lead could answer, as this session | `priory dismiss --expected REVISION ASK` |
+[Tools of `priory mcp --outside`](../reference/tools.md#tools-of-priory-mcp---outside) lists them.
 
 A call to any other tool, such as `result` or `cancel`, is a JSON-RPC error, `unknown tool
 result`, and stores nothing. The server sends each call to the daemon as `{"outside": {"tool": ..., "session": ...,

@@ -45,14 +45,21 @@ pub fn usage() -> ExitCode {
     ExitCode::from(2)
 }
 
-/// Answers `priory help`, `--help`, `-h` and an unknown command; `None` for the rest.
+/// Answers `priory help`, `--help`, `-h` and an unknown command; `None` for the rest. Words after
+/// `help VERB`, such as `put` in `help report put`, print VERB's page.
 pub fn intercept(words: &[String]) -> Option<ExitCode> {
     let (first, rest) = words.split_first()?;
     if matches!(first.as_str(), "help" | "--help" | "-h") {
         return Some(match rest {
             [] => printed(overview()),
-            [verb] => page(verb).map_or_else(|| unknown(verb), printed),
-            _ => usage(),
+            [verb, ..] => {
+                let verb = if matches!(verb.as_str(), "--help" | "-h") {
+                    "help"
+                } else {
+                    verb
+                };
+                page(verb).map_or_else(|| unknown(verb), printed)
+            }
         });
     }
     if first == "-V" {

@@ -11,6 +11,11 @@ export const GO = { d: ["/", "Desk"], a: ["/asks", "Asks"], t: ["/tasks", "Tasks
 export const CHORD_MS = 1500;
 let chordAt = -Infinity;
 
+/** The asks the list draws, as `rows`, from its elements in page order. A link inside a wide row is that row's, not another. */
+export const rowsOf = (elements) => elements
+  .filter((row) => (row.closest("tr") ?? row) === row)
+  .map((row) => ({ href: row.getAttribute("href") || row.dataset.href, current: row.getAttribute("aria-current") === "true" }));
+
 export function shortcut(event, { at, rows, onBody, go, add, find, help, keys, on = true, now = Date.now() }) {
   if (event.target?.closest?.("input, textarea, select, [contenteditable]")) return;
   // WCAG 2.1.4: the setting turns off every character key; Enter and Esc are not character keys.

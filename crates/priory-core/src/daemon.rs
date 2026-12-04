@@ -40,6 +40,10 @@ const SWEEP: Duration = Duration::from_secs(600);
 const AFTER: Duration = Duration::from_secs(1800);
 /// How often the daemon looks for merged tasks a `held` scorer is due to grade.
 const HELD: Duration = Duration::from_secs(60);
+/// How often a running daemon forgets the call ids no client can send again.
+const FORGET: Duration = Duration::from_secs(60);
+/// How often the daemon deletes old heartbeats from the inbox.
+const BEATS_PRUNED: Duration = Duration::from_secs(3600);
 /// How long a sweep script may run when it sets no `timeout`.
 const SCRIPT_TIMEOUT: Duration = Duration::from_secs(300);
 /// How long the daemon waits to publish a pick's pending request again after a publish failed.
@@ -474,6 +478,8 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
     let mut sweeping = sweep::Sweeping::default();
     let mut reclaiming = sweep::Reclaim::default();
     let mut held: Option<Instant> = None;
+    let mut forgot = Instant::now();
+    let mut beats: Option<Instant> = None;
     let mut alive = None;
     let mut aged = None;
     let mut link = Link::default();
@@ -698,6 +704,14 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         if held.is_none_or(|at| at.elapsed() >= HELD) {
             held = Some(Instant::now());
             crate::held::tick(&mut db, &trace, intake::now()?)?;
+        }
+        if forgot.elapsed() >= FORGET {
+            forgot = Instant::now();
+            calls::forget_unspooled(&db, &runtime::spooled(&home))?;
+        }
+        if beats.is_none_or(|at| at.elapsed() >= BEATS_PRUNED) {
+            beats = Some(Instant::now());
+            runners::prune(&db)?;
         }
         if runtime::stopping() {
             continue;
@@ -1591,11 +1605,16 @@ fn added(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
 #[derive(Default)]
 struct Reads {
     started: std::collections::HashMap<(Reader, i64), Instant>,
+    /// The waits whose last read failed.
+    failed: std::collections::HashSet<i64>,
     done: Vec<std::thread::JoinHandle<(Reader, i64, Option<Read>)>>,
 }
 
 /// How often the daemon reads the state of a hold's unmet Linear issue again, as the intake polls.
 const HOLD_READ_EVERY: Duration = Duration::from_secs(60);
+
+/// How long after a failed read the daemon reads a wait's state again.
+const WAIT_READ_AGAIN: Duration = Duration::from_secs(30);
 
 /// Whose condition a read is for: a wait's or a hold's.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -1615,16 +1634,29 @@ fn read_states(db: &mut Connection, reads: &mut Reads) -> Result<(), Error> {
     let readable = tools::readable(db)?
         .into_iter()
         .map(|(wait, kind, resource)| (Reader::Wait, wait, kind, resource))
-        .chain(holds.map(|(id, resource)| (Reader::Hold, id, "linear_state".to_owned(), resource)));
+        .chain(holds.map(|(id, resource)| (Reader::Hold, id, "linear_state".to_owned(), resource)))
+        .collect::<Vec<_>>();
+    let open: std::collections::HashSet<(Reader, i64)> = readable
+        .iter()
+        .map(|(reader, id, ..)| (*reader, *id))
+        .collect();
+    reads.started.retain(|key, _| open.contains(key));
+    reads
+        .failed
+        .retain(|id| open.contains(&(Reader::Wait, *id)));
     for (reader, id, kind, resource) in readable {
         let due = match reads.started.get(&(reader, id)) {
             None => true,
-            Some(at) => reader == Reader::Hold && at.elapsed() >= HOLD_READ_EVERY,
+            Some(at) if reader == Reader::Hold => at.elapsed() >= HOLD_READ_EVERY,
+            Some(at) => reads.failed.contains(&id) && at.elapsed() >= WAIT_READ_AGAIN,
         };
         if !due {
             continue;
         }
         reads.started.insert((reader, id), Instant::now());
+        if reader == Reader::Wait {
+            reads.failed.remove(&id);
+        }
         reads.done.push(std::thread::spawn(move || {
             (reader, id, current_state(&kind, &resource))
         }));
@@ -1635,9 +1667,13 @@ fn read_states(db: &mut Connection, reads: &mut Reads) -> Result<(), Error> {
     reads.done = running;
     for read in finished {
         match read.join().expect("a state read does not panic") {
-            (Reader::Wait, wait, Some(Ok(state))) => tools::read(db, wait, &state)?,
+            (Reader::Wait, wait, Some(Ok(state))) => {
+                reads.failed.remove(&wait);
+                tools::read(db, wait, &state)?
+            }
             (Reader::Hold, id, Some(Ok(state))) => hold::read(db, id, &state)?,
             (Reader::Wait, id, Some(Err(error))) => {
+                reads.failed.insert(id);
                 eprintln!("priory daemon: cannot read the current state of wait {id}: {error}")
             }
             (Reader::Hold, id, Some(Err(error))) => eprintln!(

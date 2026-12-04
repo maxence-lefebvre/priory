@@ -307,6 +307,46 @@ fn a_thread_the_intake_cannot_read_fails_the_poll_and_reaches_the_desk_banner() 
 }
 
 #[test]
+fn a_thread_read_slack_refuses_with_http_429_waits_for_the_next_poll_without_failing() {
+    let setup = asleep_on(
+        "slack-thread-429",
+        json!({ "type": "slack_reply", "channel": "C0123", "thread_ts": THREAD }),
+    );
+    let bin = setup.dir.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let auth = json!({ "ok": true, "user_id": "U0BOT", "bot_id": "B0BOT" });
+    // As Slack and `curl --fail-with-body` do: the body on stdout, the status on stderr, exit 22.
+    let script = format!(
+        "#!/bin/sh\ncat > /dev/null\ncase \"$*\" in\n  *auth.test*) echo '{auth}' ;;\n  \
+         *conversations.replies*) echo '{{\"ok\":false,\"error\":\"ratelimited\"}}'\n    \
+         echo 'curl: (22) The requested URL returned error: 429' >&2; exit 22 ;;\nesac\n"
+    );
+    fs::write(bin.join("curl"), script).unwrap();
+    fs::set_permissions(bin.join("curl"), fs::Permissions::from_mode(0o755)).unwrap();
+
+    let output = setup.poll(&[]);
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("Slack conversations.replies failed: ratelimited\n"),
+        "{stderr}"
+    );
+    let desk: serde_json::Value =
+        serde_json::from_slice(&setup.priory(&["desk", "--json"]).stdout).unwrap();
+    assert!(
+        desk["intake"].as_str().unwrap_or_default().is_empty(),
+        "{desk}"
+    );
+
+    let now = herdr_bus::Timestamp::now();
+    setup.answer_slack(&[slack_message(&ts(now), "U0PERSON")]);
+    setup.intake();
+
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+}
+
+#[test]
 fn the_intake_still_polls_a_dropped_slack_tasks_own_thread() {
     let mut setup = Setup::new("slack-key-dropped");
     setup.calls(&[result("failed")]);

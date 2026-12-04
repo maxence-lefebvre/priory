@@ -209,6 +209,10 @@ Each daemon publishes `priory.runner.alive` once a minute. A runner's lease ends
 its last alive message. Lease times compare message times in log order, never a reader's clock, so
 every runner agrees on which lease ended at which message.
 
+Leases live in their own table. The inbox keeps each alive and diocese heartbeat only for a day
+after the newest one, so it does not grow by thousands of rows a day. Once an hour the daemon
+deletes the older ones.
+
 On Postgres, an alive, claim or held message takes the time the database stored it, so the leases
 compare one clock. On herdr-bus, each message keeps its sender's time, so a takeover compares two
 machines' clocks. Keep the runners' clocks synchronized, with NTP, or a runner whose clock runs

@@ -466,13 +466,13 @@ mod tests {
             on_pull("issue_comment", &comment)
         };
         let ana = on_pull("issue_comment", &comment_by("ana", "User"));
-        let max = on_pull("issue_comment", &comment_by("sam", "User"));
+        let sam = on_pull("issue_comment", &comment_by("sam", "User"));
         let mut closed = on_pull("pull_request_review_comment", &comment_by("ana", "User"));
         closed.data["open"] = json!(false);
 
         assert_eq!(matched(&ana, Some("sam")), json!(["mine"]));
         // The person shares the agents' login: only the marker makes a comment an agent's.
-        assert_eq!(matched(&max, Some("sam")), json!(["mine"]));
+        assert_eq!(matched(&sam, Some("sam")), json!(["mine"]));
         assert_eq!(matched(&marked("sam"), Some("sam")), json!([]));
         assert_eq!(matched(&marked("ana"), Some("sam")), json!(["mine"]));
         assert_eq!(matched(&closed, None), json!([]));
