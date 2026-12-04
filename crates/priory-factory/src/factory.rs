@@ -1175,6 +1175,10 @@ pub struct IntakeSettings {
     /// The GitHub login the runners' `gh` posts as, which marks a comment or review `own`; the
     /// login of the intake's own `gh` when unset. Set it when the intake reads as a GitHub App.
     pub github_login: Option<String>,
+    /// The host name of the one machine that runs `priory intake`, such as the diocese's. When
+    /// unset, the intake runs on any machine.
+    #[schemars(regex(pattern = r"^[A-Za-z0-9][A-Za-z0-9.-]*$"))]
+    pub host: Option<String>,
 }
 
 /// `[cloud]`: the bounds of cloud runs, which take no room and whose cost Priory cannot read.
@@ -3045,6 +3049,13 @@ impl Factory {
             .as_ref()
             .and_then(|settings| settings.value.command_timeout)
             .unwrap_or(Duration::from_secs(300))
+    }
+
+    /// The machine `[intake] host` names when it is not `here`, the host name of this machine: the
+    /// intake must not run here.
+    pub fn intake_elsewhere(&self, here: Option<&str>) -> Option<&str> {
+        let host = self.settings.as_ref()?.value.intake.host.as_deref()?;
+        (here != Some(host)).then_some(host)
     }
 
     /// How long a source's polls fail before the intake reports it; 15 minutes when unset.

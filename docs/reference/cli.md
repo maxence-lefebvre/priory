@@ -125,7 +125,9 @@ does and the page that describes it.
   [the diocese](../design/diocese.md#sign-in-and-tokens).
 
 - `priory intake [DIR] [--once]`: polls the sources and publishes events. `--once` polls once and
-  exits. See [the intake](../intake/README.md).
+  exits. On a machine that is not [`[intake] host`](factory.md#intake), it refuses to start with
+  `the factory runs the intake on <host> ([intake] host), and this machine is <name>: stop this
+  machine's intake, such as its priory-intake unit`. See [the intake](../intake/README.md).
 - `priory intake pre [DIR] TRIGGER < EVENT.json`: runs the trigger's `pre` script on one source
   event, read on stdin as the log holds it, and prints `{ "outcome", "failed", "message" }`:
   `published` or `dropped`, how the script failed or null, and the message the intake would

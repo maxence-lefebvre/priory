@@ -1030,6 +1030,10 @@ pub struct IntakeDropped {
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IntakePolled {
+    /// The host name of the machine whose intake polled. A message without it, from an intake before
+    /// 1.3.26, records under `?`.
+    #[serde(default)]
+    pub host: Option<String>,
     /// Each source the tick polled, `github`, `linear` or `slack`, and its error; null when the
     /// poll succeeded.
     pub sources: std::collections::BTreeMap<String, Option<String>>,

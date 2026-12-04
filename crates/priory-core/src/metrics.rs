@@ -1320,8 +1320,8 @@ fn work_state(db: &Connection, after: i64) -> rusqlite::Result<WorkState> {
 /// since it started failing while it fails.
 fn poll_ages(db: &Connection) -> rusqlite::Result<Vec<(String, u64)>> {
     db.prepare(
-        "SELECT source, CAST((julianday('now') - julianday(coalesce(failing_since, polled))) * 86400
-           AS INTEGER) FROM intake_sources ORDER BY source",
+        "SELECT source, min(CAST((julianday('now') - julianday(coalesce(failing_since, polled)))
+           * 86400 AS INTEGER)) FROM intake_sources GROUP BY source ORDER BY source",
     )?
     .query_map([], |row| {
         Ok((
@@ -1829,9 +1829,9 @@ mod tests {
     fn a_source_s_poll_age_runs_from_its_last_poll_or_from_when_it_started_failing() {
         let db = crate::state::memory();
         db.execute_batch(
-            "INSERT INTO intake_sources (source, polled, error, failing_since)
-             VALUES ('github', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 seconds'), NULL, NULL),
-               ('linear', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 seconds'), 'timed out after 300s',
+            "INSERT INTO intake_sources (host, source, polled, error, failing_since)
+             VALUES ('a', 'github', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 seconds'), NULL, NULL),
+               ('a', 'linear', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 seconds'), 'timed out after 300s',
                  strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-3600 seconds'));",
         )
         .unwrap();

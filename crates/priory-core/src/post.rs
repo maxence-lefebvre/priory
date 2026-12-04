@@ -63,11 +63,12 @@ pub(crate) fn report(db: &Connection, source: &str, line: &str) -> Result<(), St
     Ok(())
 }
 
-/// Records a poll of intake `source` at `at`. Once the source has failed for `alarm_after`, its
-/// error posts one report, and a changed error posts another; the next good poll marks it read.
-/// Until then the failure shows only on the banner.
+/// Records a poll of intake `source` by the intake on `host` at `at`. Once the source has failed for
+/// `alarm_after`, its error posts one report, and a changed error posts another; the next good poll
+/// marks it read. Until then the failure shows only on the banner.
 pub fn polled(
     db: &mut Connection,
+    host: &str,
     source: &str,
     error: Option<&str>,
     at: &str,
@@ -77,7 +78,7 @@ pub fn polled(
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| error.to_string())?;
-    record(&tx, source, error, at, alarm_after)?;
+    record(&tx, host, source, error, at, alarm_after)?;
     tx.commit().map_err(|error| error.to_string())
 }
 
@@ -93,10 +94,12 @@ pub(crate) fn heard(
     }
     crate::state::record(tx, message, None, "noted", None)?;
     let at = message.time.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let host = message.data["host"].as_str().unwrap_or("?");
     let sources = message.data["sources"].as_object().into_iter().flatten();
     for (source, error) in sources {
         record(
             tx,
+            host,
             source,
             error.as_str(),
             &at,
@@ -111,6 +114,7 @@ pub(crate) fn heard(
 /// both apply, in the order they arrive: times have one-second precision, so neither is older.
 fn record(
     tx: &Transaction,
+    host: &str,
     source: &str,
     error: Option<&str>,
     at: &str,
@@ -119,8 +123,9 @@ fn record(
     type Row = (Option<String>, Option<i64>, Option<String>, String);
     let row: Option<Row> = tx
         .query_row(
-            "SELECT error, report, failing_since, polled FROM intake_sources WHERE source = ?1",
-            [source],
+            "SELECT error, report, failing_since, polled FROM intake_sources
+             WHERE host = ?1 AND source = ?2",
+            [host, source],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .optional()
@@ -143,7 +148,7 @@ fn record(
     let report = match error {
         Some(_) if report.is_some_and(|_| !changed) => report,
         Some(error) if report.is_some() || due() => {
-            self::report(tx, INTAKE, &format!("{source}: {error}"))?;
+            self::report(tx, INTAKE, &format!("{source} on {host}: {error}"))?;
             let posted = tx.last_insert_rowid();
             if !changed {
                 // The same error turned into an alarm: only `error` moves the revision by itself.
@@ -155,11 +160,25 @@ fn record(
         _ => None,
     };
     tx.execute(
-        "INSERT INTO intake_sources (source, polled, error, failing_since, report)
-         VALUES (?1, ?2, ?3, CASE WHEN ?3 IS NOT NULL THEN ?2 END, ?4)
-         ON CONFLICT (source) DO UPDATE SET polled = ?2, error = ?3, report = ?4,
+        "INSERT INTO intake_sources (host, source, polled, error, failing_since, report)
+         VALUES (?5, ?1, ?2, ?3, CASE WHEN ?3 IS NOT NULL THEN ?2 END, ?4)
+         ON CONFLICT (host, source) DO UPDATE SET polled = ?2, error = ?3, report = ?4,
            failing_since = CASE WHEN ?3 IS NULL THEN NULL ELSE coalesce(failing_since, ?2) END",
-        params![source, at, error, report],
+        params![source, at, error, report, host],
+    )
+    .map_err(|error| error.to_string())?;
+    // An intake 5 minutes behind this poll stopped: its report leaves the desk with its banner line.
+    tx.execute(
+        "UPDATE inbox SET read = coalesce(read, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+         WHERE seq IN (SELECT report FROM intake_sources
+           WHERE host != ?1 AND polled < strftime('%Y-%m-%dT%H:%M:%SZ', ?2, '-5 minutes'))",
+        params![host, at],
+    )
+    .map_err(|error| error.to_string())?;
+    tx.execute(
+        "UPDATE intake_sources SET report = NULL
+         WHERE host != ?1 AND polled < strftime('%Y-%m-%dT%H:%M:%SZ', ?2, '-5 minutes')",
+        params![host, at],
     )
     .map_err(|error| error.to_string())?;
     Ok(())
@@ -210,16 +229,16 @@ pub fn pre_ran(db: &mut Connection, trigger: &str, failure: Option<&str>) -> Res
     tx.commit().map_err(|error| error.to_string())
 }
 
-/// The intake's banner: when no source polled in the last 5 minutes, or else which fail and why. A
-/// source that has not reported yet reads `the intake retries`. A tick records every source it
-/// polls, so a source 5 minutes behind the newest is one no intake polls any more, and is left out.
+/// The intake's banner: when no source polled in the last 5 minutes, or else which fail, on which
+/// host and why. A source that has not reported yet reads `retries`. A tick records every source it
+/// polls, so a row 5 minutes behind the newest is one no intake polls any more, and is left out.
 pub fn intake_banner(db: &Connection) -> rusqlite::Result<Option<String>> {
     db.query_row(
         "SELECT CASE WHEN newest < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 minutes')
            THEN 'the intake has not polled since ' || newest
              || ': waits on GitHub, Linear and Slack cannot fire'
-           ELSE (SELECT group_concat(CASE WHEN report IS NULL THEN 'the intake retries '
-               ELSE 'the intake fails to poll ' END || source || ' since ' || failing_since
+           ELSE (SELECT group_concat('the intake on ' || host || CASE WHEN report IS NULL
+               THEN ' retries ' ELSE ' fails to poll ' END || source || ' since ' || failing_since
                || ': ' || error, '; ') FROM intake_sources WHERE error IS NOT NULL
                AND polled >= strftime('%Y-%m-%dT%H:%M:%SZ', newest, '-5 minutes'))
            END
@@ -255,37 +274,41 @@ pub fn read(db: &Connection, seq: i64) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    /// The error and poll time recorded for `github`, and how many reports it posted.
+    /// The error and poll time recorded for `github` by the intake on `a`, and how many reports
+    /// were posted.
     fn github(db: &Connection) -> (Option<String>, String, i64) {
         db.query_row(
             "SELECT error, polled, (SELECT count(*) FROM inbox WHERE type = ?1)
-             FROM intake_sources WHERE source = 'github'",
+             FROM intake_sources WHERE host = 'a' AND source = 'github'",
             [REPORT],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .unwrap()
     }
 
+    /// The unread reports' lines.
+    fn unread(db: &Connection) -> Vec<String> {
+        let mut statement = db
+            .prepare(
+                "SELECT json_extract(data, '$.line') FROM inbox WHERE type = ?1 AND read IS NULL",
+            )
+            .unwrap();
+        statement
+            .query_map([REPORT], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
     #[test]
     fn a_poll_older_than_the_recorded_one_changes_nothing() {
         let mut db = crate::state::memory();
-        polled(
-            &mut db,
-            "github",
-            None,
-            "2026-12-03T08:00:10Z",
-            Duration::ZERO,
-        )
-        .unwrap();
+        let poll = |db: &mut Connection, error, at| {
+            polled(db, "a", "github", error, at, Duration::ZERO).unwrap();
+        };
+        poll(&mut db, None, "2026-12-03T08:00:10Z");
 
-        polled(
-            &mut db,
-            "github",
-            Some("HTTP 502"),
-            "2026-12-03T08:00:05Z",
-            Duration::ZERO,
-        )
-        .unwrap();
+        poll(&mut db, Some("HTTP 502"), "2026-12-03T08:00:05Z");
 
         assert_eq!(github(&db), (None, "2026-12-03T08:00:10Z".to_owned(), 0));
     }
@@ -294,36 +317,130 @@ mod tests {
     fn two_polls_in_the_same_second_both_apply_in_their_order() {
         let mut db = crate::state::memory();
         let at = "2026-12-03T08:00:10Z";
-        polled(&mut db, "github", Some("HTTP 502"), at, Duration::ZERO).unwrap();
+        polled(&mut db, "a", "github", Some("HTTP 502"), at, Duration::ZERO).unwrap();
         assert_eq!(github(&db), (Some("HTTP 502".to_owned()), at.to_owned(), 1));
 
-        polled(&mut db, "github", None, at, Duration::ZERO).unwrap();
+        polled(&mut db, "a", "github", None, at, Duration::ZERO).unwrap();
 
         assert_eq!(github(&db), (None, at.to_owned(), 1));
-        let unread: i64 = db
+        assert!(
+            unread(&db).is_empty(),
+            "the clean poll marks the report read"
+        );
+    }
+
+    #[test]
+    fn two_hosts_polling_one_source_keep_their_own_health_and_the_banner_names_the_failing_one() {
+        let mut db = crate::state::memory();
+        let now = Timestamp::now();
+        let at = |seconds: i64| {
+            (now - jiff::SignedDuration::from_secs(seconds))
+                .strftime("%Y-%m-%dT%H:%M:%SZ")
+                .to_string()
+        };
+        let alarm = Duration::from_secs(15 * 60);
+        // The two intakes poll in turn, as a runner's stray intake and the diocese's do.
+        for seconds in [1200, 900, 600, 300, 60] {
+            polled(
+                &mut db,
+                "runner",
+                "github",
+                Some("HTTP 401"),
+                &at(seconds),
+                alarm,
+            )
+            .unwrap();
+            polled(&mut db, "diocese", "github", None, &at(seconds - 1), alarm).unwrap();
+        }
+
+        assert_eq!(
+            intake_banner(&db).unwrap().as_deref(),
+            Some(
+                format!(
+                    "the intake on runner fails to poll github since {}: HTTP 401",
+                    at(1200)
+                )
+                .as_str()
+            ),
+            "the good polls of another host neither clear the failure nor reset its start"
+        );
+        assert_eq!(unread(&db), ["github on runner: HTTP 401"]);
+    }
+
+    #[test]
+    fn a_stopped_intake_s_failure_leaves_the_desk_5_minutes_after_another_intake_polls() {
+        let mut db = crate::state::memory();
+        polled(
+            &mut db,
+            "runner",
+            "github",
+            Some("HTTP 401"),
+            "2026-12-03T08:00:00Z",
+            Duration::ZERO,
+        )
+        .unwrap();
+        polled(
+            &mut db,
+            "diocese",
+            "github",
+            None,
+            "2026-12-03T08:04:59Z",
+            Duration::ZERO,
+        )
+        .unwrap();
+        assert_eq!(unread(&db), ["github on runner: HTTP 401"]);
+
+        polled(
+            &mut db,
+            "diocese",
+            "github",
+            None,
+            "2026-12-03T08:05:01Z",
+            Duration::ZERO,
+        )
+        .unwrap();
+
+        assert!(unread(&db).is_empty(), "{:?}", unread(&db));
+    }
+
+    #[test]
+    fn a_polled_message_without_a_host_records_under_a_question_mark() {
+        let mut db = crate::state::memory();
+        let factory = priory_factory::factory::Factory::default();
+        let message = Message::new(
+            POLLED,
+            serde_json::json!({ "sources": { "github": "HTTP 502" } }),
+        )
+        .subject("intake")
+        .time("2026-12-03T08:00:00Z".parse().unwrap());
+        let tx = db.transaction().unwrap();
+
+        assert!(heard(&tx, &message, &factory).unwrap());
+
+        let host: String = tx
             .query_row(
-                "SELECT count(*) FROM inbox WHERE type = ?1 AND read IS NULL",
-                [REPORT],
+                "SELECT host FROM intake_sources WHERE source = 'github'",
+                [],
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(unread, 0, "the clean poll marks the report read");
+        assert_eq!(host, "?");
     }
 
     #[test]
     fn the_banner_leaves_out_a_source_no_intake_polls_any_more() {
         let db = crate::state::memory();
         db.execute_batch(
-            "INSERT INTO intake_sources (source, polled, error, failing_since)
-             VALUES ('github', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 seconds'), 'HTTP 502',
+            "INSERT INTO intake_sources (host, source, polled, error, failing_since)
+             VALUES ('a', 'github', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 seconds'), 'HTTP 502',
                  '2026-12-03T07:00:00Z'),
-               ('slack', '2026-12-02T08:11:27Z', 'not_authed', '2026-12-02T08:00:00Z');",
+               ('a', 'slack', '2026-12-02T08:11:27Z', 'not_authed', '2026-12-02T08:00:00Z');",
         )
         .unwrap();
 
         assert_eq!(
             intake_banner(&db).unwrap().as_deref(),
-            Some("the intake retries github since 2026-12-03T07:00:00Z: HTTP 502")
+            Some("the intake on a retries github since 2026-12-03T07:00:00Z: HTTP 502")
         );
     }
 }
