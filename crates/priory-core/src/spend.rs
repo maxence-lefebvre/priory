@@ -9,6 +9,9 @@ use std::collections::BTreeMap;
 
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
 
+/// The suffix of a usage cap's row whose account is billed by use, such as `usage.seven_day.api`.
+const UNBILLED: &str = "api";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Period {
     Task,
@@ -354,14 +357,15 @@ pub(crate) fn tick(
         .filter(|cap| cap.period != Period::Task)
         .map(|cap| Ok((cap.clone(), spent_in(db, &book, cap, now)?)))
         .collect::<rusqlite::Result<_>>()?;
-    let usage: Vec<(String, String, bool)> = crate::plan_usage::verdicts(factory)
+    // A notice of an account billed by use gets one push and no desk line: it holds nothing.
+    let usage: Vec<(String, String)> = crate::plan_usage::verdicts(factory)
         .into_iter()
         .filter_map(|(window, verdict)| match verdict {
             crate::plan_usage::Verdict::Holds { desk, .. } => {
-                Some((format!("usage.{window}"), desk, true))
+                Some((format!("usage.{window}"), desk))
             }
-            crate::plan_usage::Verdict::Unbilled { desk } => {
-                Some((format!("usage.{window}"), desk, false))
+            crate::plan_usage::Verdict::Unbilled { notice } => {
+                Some((format!("usage.{window}.{UNBILLED}"), notice))
             }
             crate::plan_usage::Verdict::Open => None,
         })
@@ -372,7 +376,7 @@ pub(crate) fn tick(
             .iter()
             .filter(|(cap, spent)| *spent >= cap.usd)
             .map(|(cap, _)| cap.id())
-            .chain(usage.iter().map(|(id, _, _)| id.clone()))
+            .chain(usage.iter().map(|(id, _)| id.clone()))
             .collect();
         tx.execute(
             "DELETE FROM spend_reached WHERE cap NOT IN (SELECT value FROM json_each(?1))",
@@ -394,9 +398,9 @@ pub(crate) fn tick(
                     cap.period.name(),
                     usd(cap.usd)
                 );
-                (cap.id(), line, true)
+                (cap.id(), line)
             });
-        for (id, line, alarm) in spend.chain(usage) {
+        for (id, line) in spend.chain(usage) {
             let first = tx
                 .query_row("SELECT 1 FROM spend_reached WHERE cap = ?1", [&id], |_| {
                     Ok(())
@@ -409,7 +413,7 @@ pub(crate) fn tick(
                 params![id, line],
             )?;
             // The row keeps its rowid while the cap stays reached, so the push names it.
-            if first && alarm {
+            if first {
                 tx.execute(
                     "INSERT INTO push_queue (kind, item, state)
                      SELECT 'alarm', rowid, 'cap' FROM spend_reached
@@ -694,10 +698,10 @@ pub(crate) fn waits(db: &Connection, book: &Book, task: i64) -> rusqlite::Result
     Ok(None)
 }
 
-/// The desk's lines for the day and week caps reached now.
+/// The desk's lines for the day and week caps reached and the usage caps that hold now.
 pub fn desk_lines(db: &Connection) -> rusqlite::Result<Vec<String>> {
-    db.prepare("SELECT line FROM spend_reached ORDER BY cap")?
-        .query_map([], |row| row.get(0))?
+    db.prepare("SELECT line FROM spend_reached WHERE cap NOT LIKE '%.' || ?1 ORDER BY cap")?
+        .query_map([UNBILLED], |row| row.get(0))?
         .collect()
 }
 

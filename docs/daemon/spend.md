@@ -142,6 +142,7 @@ shows why. A cap holds when:
 | ------------ | -------------------- |
 | At the ceiling or above | `waits: usage cap: seven_day at 41% of its ceiling of 40%` |
 | Older than `max_age` | `waits: usage cap: no seven_day reading since 14:02` |
+| Stamped more than a minute ahead of the runner's clock | `waits: usage cap: no seven_day reading: its time 15:30 is ahead of this machine's clock` |
 | Past the window's `resets_at` | `waits: usage cap: no seven_day reading since its reset at 06:00` |
 | `null` or without the window | `waits: usage cap: no seven_day reading` |
 | Missing or not a snapshot | `waits: usage cap: no seven_day reading: ~/.cache/over9k/usage/claude.json is missing` |
@@ -152,7 +153,9 @@ After a reset the reading is unknown until a new one arrives.
 
 Outside its `when`, a cap holds nothing. A running task always carries on, and a Codex run never
 waits for a usage cap: it uses another plan. A snapshot of an account billed by use,
-`{"at": ..., "api": "API"}`, has no plan windows, so the cap holds nothing and the desk says so.
+`{"at": ..., "api": "API"}`, has no plan windows, so the cap holds nothing. A browser subscribed
+to notifications gets one notification that says so when the snapshot first shows it, and the desk
+shows no line for it.
 
 Both kinds of cap apply. A task starts only while every cap that covers it allows it.
 

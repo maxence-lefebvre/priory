@@ -21,7 +21,7 @@ fn plan(used: f64, ago: u64, resets_in: i64) -> String {
 }
 
 /// Starts a daemon whose factory caps the seven-day window with `cap`, in a HOME whose snapshot
-/// file holds `snapshot`, with task 42 requested.
+/// file holds `snapshot`, or with no snapshot file when `snapshot` is empty, with task 42 requested.
 fn capped(name: &str, cap: &str, snapshot: &str) -> Setup {
     let mut setup = Setup::new(name);
     fs::write(
@@ -32,7 +32,9 @@ fn capped(name: &str, cap: &str, snapshot: &str) -> Setup {
     let home = setup.dir.join("home");
     let file = home.join(".cache/over9k/usage/claude.json");
     fs::create_dir_all(file.parent().unwrap()).unwrap();
-    fs::write(&file, snapshot).unwrap();
+    if !snapshot.is_empty() {
+        fs::write(&file, snapshot).unwrap();
+    }
     setup.calls(&[result("passed")]);
     setup.publish(&requested(42));
     let exe = Path::new(env!("CARGO_BIN_EXE_priory"));
@@ -143,13 +145,21 @@ fn usage_cap_on_a_malformed_snapshot_makes_a_new_run_wait() {
 }
 
 #[test]
-fn usage_cap_holds_nothing_for_an_account_billed_by_use_and_the_desk_says_so() {
+fn usage_cap_holds_nothing_for_an_account_billed_by_use_and_keeps_the_desk_clear() {
     let snapshot = format!(r#"{{"at": {}, "api": "API"}}"#, now());
     let setup = capped("usage-api", "ceiling = 40\n", &snapshot);
     done(&setup);
+    let desk = setup.priory(&["desk"]);
+    let desk = String::from_utf8(desk.stdout).unwrap();
+    assert!(!desk.contains("usage cap"), "{desk}");
+}
+
+#[test]
+fn usage_cap_with_no_snapshot_file_makes_a_new_run_wait() {
+    let setup = capped("usage-missing", "ceiling = 40\n", "");
     assert_eq!(
-        desk_line(&setup),
-        "usage cap: seven_day holds nothing: the account is billed by use, with no plan windows"
+        waits(&setup),
+        format!("waits: usage cap: no seven_day reading: {SNAPSHOT} is missing")
     );
 }
 
