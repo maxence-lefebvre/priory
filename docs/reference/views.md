@@ -44,8 +44,9 @@ answer. The desk's batch row opens the batch page, with each entry's state and w
 
 ![The same ask scrolled to its pull request, checks and inbox events in dark mode. The header has shrunk to the question over "ENG-212, approve-pr, revision 1", and the answer bar is fixed at the bottom: "2 options" and "open, Recommended".](../images/web-view-answer-bar-390-dark.png)
 
-The web view's Tasks panel lists every task, with the saved views Active, Blocked and Ended and
-filters by state, lane and workflow; each row opens the task's page, and a batch's entries link to
+The web view's Tasks panel lists every task, with the saved views Active, Changed, Blocked and Ended
+and filters by state, lane and workflow. Changed lists the tasks that [changed since you
+looked](../daemon/desk.md#changed-since-you-looked), and their rows carry a dot and a bold title; each row opens the task's page, and a batch's entries link to
 the batch. The Runs panel lists the runs of the last 7 days with their agent, model, outcome,
 duration and tokens, filtered by outcome, agent or step. `priory tasks` and `priory runs` print the
 same tasks and runs, and the Herdr Tasks and Runs panels show them too. In a factory of several

@@ -26,7 +26,7 @@ test("Active lists the tasks not ended, each with its key, title, step and lane,
 
   assert.deepEqual(herdr.argv[0], ["tasks", "--json"]);
   const shown = text(drawn());
-  assert.match(shown, /Active 3 Blocked 1 Ended 2/);
+  assert.match(shown, /Active 3 Changed 0 Blocked 1 Ended 2/);
   assert.match(shown, /ENG-244 implement review running 18 min Rate-limit the checkout webhook payments · now/);
   assert.match(shown, /ENG-239 implement implement held 4 h Export invoices as CSV waits for ENG-201 to merge · batch 1/);
   assert.doesNotMatch(shown, /Add invoice numbers|ENG-199/);
@@ -48,7 +48,7 @@ test("a facet value keeps the tasks that have it, and pressing the chip again cl
   assert.match(text(drawn()), /Lane none 1 payments 4 /, "values A to Z, counted over every task");
 
   press(drawn(), "pick-lane-none");
-  assert.match(text(drawn()), /Active 1 Blocked 1 Ended 0/, "the views count the filtered tasks");
+  assert.match(text(drawn()), /Active 1 Changed 0 Blocked 1 Ended 0/, "the views count the filtered tasks");
   assert.match(text(drawn()), /ENG-250/);
   assert.doesNotMatch(text(drawn()), /ENG-244/);
 
@@ -80,7 +80,7 @@ test("another runner's task shows in Active with its hold and runner, and opens 
 
   const drawn = draw(view, cx);
   const shown = text(drawn);
-  assert.match(shown, /Active 4 Blocked 1 Ended 2/);
+  assert.match(shown, /Active 4 Changed 0 Blocked 1 Ended 2/);
   assert.match(shown, /ENG-300 implement kept 1 h Move the queue On runner a, last seen 12 min ago$/);
   assert.equal(find(drawn, "task-null"), null, "its page stays on its runner");
   assert.match(text(drawn), /State blocked 1 done 1 elsewhere 1/);
@@ -98,7 +98,7 @@ test("in a factory of several runners a Runner facet marks this runner (here)", 
 
   assert.match(text(draw(view, cx)), /Runner a 1 b \(here\) 5 /);
   press(draw(view, cx), "pick-runner-a");
-  assert.match(text(draw(view, cx)), /Active 1 Blocked 0 Ended 0/);
+  assert.match(text(draw(view, cx)), /Active 1 Changed 0 Blocked 0 Ended 0/);
 });
 
 test("another runner's task with no workflow, last seen days ago, still draws, under the workflow none", async () => {

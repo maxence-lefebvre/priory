@@ -12,9 +12,10 @@ const ARM_MS = 4000;
 const ACTS = /** @type {Record<string, string>} */ ({ resume: "Resume", cancel: "Cancel", release: "Release" });
 const TONES = /** @type {Record<string, string>} */ ({ action: "action-text", warn: "warn-text", quiet: "text-3" });
 const ICON = (/** @type {string} */ name) => `mods/priory-tasks/icons/${name}.svg`;
-const LABELS = /** @type {Record<string, string>} */ ({ active: "Active", blocked: "Blocked", ended: "Ended" });
+const LABELS = /** @type {Record<string, string>} */ ({ active: "Active", changed: "Changed", blocked: "Blocked", ended: "Ended" });
 const EMPTY = /** @type {Record<string, string>} */ ({
   active: "No task is running or waiting. Add one from the Desk or the Queue.",
+  changed: "No task changed since you looked.",
   blocked: "No task is blocked.",
   ended: "No task has ended yet.",
 });
