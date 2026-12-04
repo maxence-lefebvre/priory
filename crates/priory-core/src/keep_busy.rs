@@ -246,11 +246,13 @@ fn skipped(db: &Connection, zones: &Zones, item: &Item) -> rusqlite::Result<Opti
 }
 
 /// Picked tasks that have not started: picks the log has not routed yet, and the active tasks
-/// they created that never ran, such as a held one.
+/// they created that never ran, such as a held one. A pick whose key another runner holds never
+/// routes here.
 fn unstarted(db: &Connection) -> rusqlite::Result<u32> {
     db.query_row(
         "SELECT count(*) FROM pool_picks LEFT JOIN tasks ON tasks.id = pool_picks.task
-         WHERE pool_picks.routed = 0
+         WHERE (pool_picks.routed = 0 AND NOT EXISTS (SELECT 1 FROM inbox
+             WHERE inbox.id = pool_picks.id AND inbox.outcome = 'elsewhere'))
            OR (tasks.state NOT IN ('done', 'failed', 'dropped')
              AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id))",
         [],
