@@ -169,7 +169,7 @@ the report follows the stall at once. With one, it follows once the handler can 
 the stall: its answer was `leave`, its call failed or was not applied, or the run used its 3 calls.
 A stall has one report. It is marked read when the stall ends, at the next hook event, pane change
 or the run's end, and a later stall posts a new one. The desk ranks it as an alarm, titled `a run
-stalled`, as it ranks a failing intake (see [desk.md](desk.md#ranking)).
+stalled`, as it ranks a failing intake (see [desk.md](desk.md#the-next-thing)).
 
 The handler is opt-in. `handler` in `factory.toml` names the agent whose model it uses, which needs
 `harness = "claude-code"`. Without it, no handler runs, as no sweeper runs without `[sweep] agent`,
