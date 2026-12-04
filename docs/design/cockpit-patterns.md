@@ -18,7 +18,7 @@ Read from the web view's code and DESIGN.md on `main`:
 
 | Question | Today |
 | -------- | ----- |
-| Places that list the steps left to ship an issue | None. A [batch page](../../DESIGN.md#batch-page-and-lane-graph) lists a batch's entries, and each task page has its own workflow grid and pull request. A deploy, a backfill or a flag lives in the person's head or an issue comment. |
+| Places that walk a project's stacks and the steps between them | None. A [batch page](../../DESIGN.md#batch-page-and-lane-graph) draws a batch's entries and their edges, and each task page has its own pull request. Which stack to review next, and a migration or an apply between two stacks, live in the person's head. |
 | Taps from the Desk to an answer | 3: the next card's Answer… or the phone's Answer capsule, then arm, then send. |
 | Keys from any page to the next ask | 4: `g a`, `j`, `Enter`. No key opens the ask that ranks first. |
 | Panels a key reaches | 6 of 13 through `g` chords: Desk, Asks, Tasks, Runs, Inbox and Queue. |
@@ -29,7 +29,7 @@ Read from the web view's code and DESIGN.md on `main`:
 
 | Idea | The web view has | Missing | Value | Cost |
 | ---- | ---------------- | ------- | ----- | ---- |
-| Runbook: the steps left to ship, each linked to its PR or deploy | Batches, the workflow grid, the [pull request summary](../../DESIGN.md#pull-request-summary) per task | One list per issue across tasks, repos and manual steps | High: it is what a person checks before saying an issue is shipped | High: a page, log messages, a CLI |
+| Runbook: the steps left to ship, each linked to its PR or deploy | Batches with ordered entries and stacks ([daemon/batches.md](../daemon/batches.md)), the [pull request summary](../../DESIGN.md#pull-request-summary) per task | One ordered list per project of its stacks, the operational steps between them, and the gates, with a reminder when a step is ready | High: it is how a person ships a project of several stacks | High: a page, log messages, a plan field, a desk item, a CLI |
 | The next move, with its choices as buttons | The Desk's next thing card, with the question, why and the recommendation ([DESIGN.md, Desk](../../DESIGN.md#desk)) | The options: one button, Answer…, opens the ask | High | Low: the ask detail's options, arm then send |
 | A "Needs you" rail of asks answered in place | The Desk's Asks section; the ask drawer beside a list on wide screens ([Ask detail](../../DESIGN.md#ask-detail)) | Open asks beside any page | Medium: wide screens only | Medium: a third column in the frame |
 | Agents grouped by stage, question inline | Ask rows carry their question; Tasks facets by state and workflow ([Tasks panel](../../DESIGN.md#tasks-panel)) | A grouping by step | Low: the Desk already ranks by what waits on a person | Low |
@@ -44,11 +44,11 @@ Read from the web view's code and DESIGN.md on `main`:
 ## The ranked changes
 
 Ranked by value to a person who supervises from a phone and a laptop: a clear path to a shipped
-issue, fewer taps to an answer, and a faster read after time away.
+project, fewer taps to an answer, and a faster read after time away.
 
 | # | Page | Change | DESIGN.md section | Slices |
 | - | ---- | ------ | ----------------- | ------ |
-| 1 | Runbooks, new | One runbook per issue or epic: its steps from tasks and pull requests, plus manual steps, with Run and Done. | A new Runbooks panel | 7 |
+| 1 | Runbooks, new; Desk | One runbook per batch: its PR stacks, operational steps and gates in order, proposed by the planning agent and edited by a person, with Run, Done and a reminder when a step is ready. | A new Runbooks panel; Desk | 9 |
 | 2 | Desk, task page | The next thing card, and each open ask's row on the task page, show the ask's options. Each arms first and sends on a second tap. | Desk; Task detail | 2 |
 | 3 | Every page, wide | The `g n` chord opens the ask that ranks first. | Accessibility | 1 |
 | 4 | Desk | Since you looked opens each task's group with what it did, its state and what it waits for, and folds its events. | Desk | 2 |
@@ -70,81 +70,131 @@ author's machine.
 
 ## The Runbooks page
 
-### The page
+A runbook walks a person through one project: an initiative of many issues, shipped as several
+pull request stacks that must be reviewed and merged in order, with operational steps between
+them, such as a `terraform apply` or a database migration. It answers which stack to review next,
+what to run in between, and what is blocked on what.
 
-- **Tabs**, one per runbook with steps left, each with its key and "6 to do". `[` and `]` move
-  between them. A runbook with nothing left leaves the tabs and stays in Every runbook.
-- **Header**: the issue's key in mono and its title, "2 of 8 done, updated 16:35", a progress bar
-  in `--text-2` on `--raised`, and three actions in `.btn secondary`: Refresh, Talk and Delete.
-- **Filter**: a box that keeps the steps whose title, link or command holds the query, as the
-  Tasks search does. Every runbook searches the steps of all runbooks, ended ones too.
-- **Steps**: numbered rows of number, status, title and link. A step with a command shows it in
-  mono under its title. Add a step ends the list.
-- **Notes**: under the steps, the runbook's notes, such as "Deploy api before web: the banner reads
-  the new quota fields." A note is plain text. It orders nothing by itself.
-- **Step detail**: on a wide screen, a 340 px panel at the right with the picked step's title,
-  status, environment, its command in a copyable block, Copy and Edit, who added it and when, and
-  Run… and Done at its foot. On a phone the step opens as a page, with Done and Run… in a sticky bar
-  like the answer bar.
-- **Where it lives**: a rail entry and a tab in More on a phone, the `g b` chord, and a "Runbook"
-  link in the context line of each task that belongs to one.
+### A runbook belongs to a batch
+
+Of Priory's concepts, a batch is the closest to a project. It already holds many issues, one
+planning agent orders them into tasks, `merged` and `waiting` edges say what starts after what,
+and a `waiting` edge makes a stack across two tasks
+([daemon/batches.md](../daemon/batches.md#the-waiting-condition-and-stacked-entries)).
+
+- A lane is a routing class that outlives any project, and holds unrelated work.
+- An issue-tracker project or a label lives outside Priory. It is a good way in, not a home:
+  a later slice can start a batch from a Linear project or a GitHub label, as `priory batch add`
+  starts one from a list of issues.
+
+So each batch has one runbook, keyed by the batch's key, such as `batch:2026-11-21-1`.
 
 ### Steps
 
-A step is one of two kinds.
+A runbook is an ordered list of steps of three kinds, with gates between them.
 
-- **A task step** comes from the runbook's tasks, one step per pull request, or one per task with
-  none. It is never stored: each read builds it from the tasks listing, which already lists the
-  tasks other runners hold. Its status is the task's and its pull request's live state, in plain
-  words: "merged yesterday", "approved, CI green", "CI running", "lint failing", "waits on you",
-  "to do". Its link is `repo#number` with the pull request's state, and opens the task page.
-- **A manual step** is one a person adds: a command to run, a deploy, a flag to turn on, something
-  to watch. It has a title, an optional environment tag such as `prod` or `logs`, an optional
-  command, its place in the list, and its status: to do, or done by whom and when. A deploy step
-  reads "live" with the version the person typed when they marked it done.
+- **A stack step** is one chain of the batch's entries joined by `waiting` edges, with every pull
+  request of their tasks, bottom first. A task's own stack, up to its workflow's `max_prs`, sits in
+  the same step. Its status is read on each draw from the pull requests' review state and checks,
+  as the [pull request summary](../../DESIGN.md#pull-request-summary) reads them: "in progress",
+  "CI running", "lint failing", "ready to review", "changes requested", "ready to merge", "merged".
+  It is never stored. A batch whose entries never stack has one stack step per entry.
+- **An operational step** is work no entry does: a command, an infrastructure apply, a migration, a
+  flag to turn on, a deploy, or something to watch. It has a title, a kind, an optional
+  environment tag such as `prod`, `infra` or `logs`, an optional command, and its status: to do,
+  ready, running (a task Run made works on it), or done by whom and when, with an optional version
+  for a deploy.
+- **A note** is free text under the steps, for what no gate says.
 
-Each status takes a state's stroke icon and word in its role's text color, in a `--radius-sm` tag
-with a `--line` edge. No status fills a shape, and only "waits on you" takes `--count`.
+**A gate** says one step waits on another: "step 4 after step 2", or "stack C merges after step 4".
+A gate before a stack holds its merge. Priory merges nothing itself, so the gate holds the stack's
+"ready to merge" reminder and shows "waits on step 4" on its row. When a gate's stack has an entry
+that has not started, the gate also holds its start, as a `merged` edge does.
+
+### Who writes the steps
+
+The planning agent that orders the batch proposes the runbook. Its `result(batch)` gains a `runbook`
+field: the operational steps, the order of every step, and the gates. The daemon checks it as it
+checks the plan: a gate to a step that does not exist, or a loop, is refused with the reason. A
+person edits the runbook at any time, before and after the go: add, edit, move or remove an
+operational step, add or remove a gate, and write notes. A stack step can move but not be removed,
+since it is the batch's own work. Each step keeps who wrote it: the planning agent or a person.
+
+### Ready, and the reminder
+
+A step is **ready** when every gate before it is met and:
+
+- a stack step's pull requests are green and wait on review ("ready to review"), or approved and
+  green ("ready to merge");
+- an operational step is not done.
+
+When a step becomes ready, the runbook says so where an ask would: a **ready step** item in the
+Desk's Needs me view, counted in the line under the count ("Also 1 runbook step ready"), and a
+push to every device that turned notifications on, as a new ask sends. The item shows the batch,
+the step, why it is ready ("Ready: step 2 is done. Stack C merges after it.") and, for an
+operational step, Run… and Done; for a stack, the link to review its bottom pull request. It can be
+snoozed like an ask. It leaves the Desk when the step is done, merged, or no longer ready. It never
+blocks an agent: it is not an ask.
+
+Only the runner that holds the batch sends the push, so two runners never send it twice. Every
+runner shows the item.
+
+### The page
+
+- **Tabs**, one per batch with steps left, each with its title and "5 to do". `[` and `]` move
+  between them.
+- **Header**: the batch's title and key, "2 of 7 done, updated 16:35", who proposed and edited it,
+  a progress bar in `--text-2` on `--raised`, and Refresh, Talk and Delete in `.btn secondary`.
+  Talk opens Say to the planning task, or Add with the runbook as context once it has ended.
+- **Filter**: a box that keeps the steps whose title, pull request or command holds the query.
+  Every runbook searches all runbooks, ended ones too.
+- **Steps**: numbered rows of status, title and link. A stack step lists its pull requests with
+  each one's review state and checks' sum. An operational step shows its command in mono and its
+  environment tag. A gate is a row of its own between the steps it joins, with the `lock` icon in
+  `--warn-text` while it holds, `--text-3` once met. A ready step has a 2 px `--count` edge and a
+  "ready" status in `--count`, since it waits on the person.
+- **Step detail**: on a wide screen, a 340 px panel at the right with the picked step's title,
+  status, kind and environment, its command in a copyable block, Copy and Edit, its gates, who
+  wrote it, and Run… and Done at its foot. On a phone it opens as a page, with Done and Run… in a
+  sticky bar like the answer bar.
+- **Where it lives**: a rail entry and a tab in More on a phone, the `g b` chord, a Runbook link on
+  the batch page, and "batch 4" on each of its task pages.
 
 ### Run and Done
 
-**Run never runs a command from the browser.** Run… arms first, as Cancel does, and the second tap
-hands the step to an agent:
+**Run never runs a command from the browser, and the daemon never runs a step's command itself.**
+Run… arms first, as Cancel does. The second tap requests a task for the step, keyed on the batch
+and the step, in the batch's lane, under the factory's usual workflow and approvals, with the step
+as its brief. The agent runs the command under its own permissions, and a step with an environment
+tag reaches the person as a command ask, which needs a second, deliberate tap (principle 8). The
+step shows "running" and links that task; the task's `done` marks the step done.
 
-1. When the runbook's issue has an active task, Run says to it: "Run step 3 of the ENG-410 runbook:
-   `bin/rails quotas:backfill` in prod." The agent runs it under its own permissions. A command
-   step with an environment tag reaches the person as a command ask, which needs a second,
-   deliberate tap (principle 8).
-2. Otherwise Run requests a new task for the issue, with the step as its brief, under the
-   factory's usual workflow and approvals.
-
-The step then shows the task or the say it made, and its status follows that task. A step with no
-command has no Run.
-
-**Done** marks a manual step done, with who and when, and arms first. A task step has no Done: its
-status comes from the task.
+**Done** marks an operational step done, with who and when, and arms first. A stack step has no
+Done: its status comes from its pull requests.
 
 ### Where a runbook is stored
 
 On the log, so every runner and the diocese's view read the same runbook
-([diocese.md](diocese.md)). A runbook's own data is small and a person writes it, so each change is
-one message, as a hold is ([runners.md](../daemon/runners.md)):
+([diocese.md](diocese.md)). Stack steps are never stored. The rest is small and a person or the
+planning agent writes it, so each change is one message, as a hold is
+([runners.md](../daemon/runners.md)):
 
 | Message | Carries |
 | ------- | ------- |
-| `priory.runbook.created` | the issue or epic key, its title, who |
-| `priory.runbook.step` | the issue, the step id, title, environment, command, its place, who; a second one with the same id replaces the step |
-| `priory.runbook.done` | the issue, the step id, who, when, and an optional version |
-| `priory.runbook.note` | the issue, the note id and its text, or none to remove it |
-| `priory.runbook.deleted` | the issue and who |
+| `priory.runbook.step` | the batch, the step id, kind, title, environment, command, its place, who; a second one with the same id replaces the step, and one with no title removes it |
+| `priory.runbook.gate` | the batch, the step that waits, the step it waits on, `start` or `merge`, who; or its removal |
+| `priory.runbook.done` | the batch, the step id, who, when, and an optional version |
+| `priory.runbook.note` | the batch, the note id and its text, or none to remove it |
+| `priory.runbook.order` | the batch, every step id in order, who |
 
-Each runner folds these messages into its state on its tick, as it does claims. Task steps are
-never stored. Delete removes the runbook's manual steps and notes and leaves its tasks alone.
-Every write has a `priory runbook` command and an endpoint under `/api/runbooks`, and the view
-writes through the endpoint, as Say does.
+The daemon publishes the planning agent's proposal as these messages, with `by` the planning task.
+Each runner folds them into its state on its tick, as it does claims. Deleting a runbook publishes
+the removal of its operational steps, gates and notes; the batch and its tasks stay. Every write
+has a `priory runbook` command and an endpoint under `/api/runbooks`, and the view writes through
+the endpoint, as Say does.
 
-A step's command is text a person typed. The daemon never runs it, and the agent that gets it
-through Run treats it as a request, under its permissions.
+A step's command is text a person or the planning agent wrote. The agent that gets it through Run
+treats it as a request, under its permissions.
 
 ### Keys
 
@@ -153,18 +203,19 @@ The key hint bar reads `j k` move, `[ ]` runbooks, `Enter` main action, `v` pick
 GitHub patterns round: a single key never fires in a field or an open sheet, the device setting
 turns every single key off, and the `?` sheet lists them in a Runbook group.
 
-- `Enter` opens the picked step's detail on a phone-width layout and focuses Run… on a wide one.
-  Nothing runs from one key press: Run… and Done arm on the first press and send on the second.
-- `v` picks the step under the cursor for the detail panel; `e` edits a manual step; `a` adds a
-  step after it; `m` opens the step's menu (Copy, Edit, Move, Remove).
-- `R` refreshes, `t` opens Talk and `D` arms Delete. `r` and `x` arm Run… and Done.
+- `Enter` opens the picked step's detail on a phone-width layout, focuses Run… on a wide one, and
+  opens the bottom pull request of a stack step.
+- Nothing runs from one key press: `r` and `x` arm Run… and Done, and a second press sends.
+- `v` picks the step under the cursor for the detail panel; `e` edits an operational step; `a` adds
+  a step after it; `m` opens the step's menu (Copy, Edit, Move, Add a gate, Remove).
+- `R` refreshes, `t` opens Talk and `D` arms Delete.
 - `Ctrl+P` and `Cmd+P` open the palette (change 6) on every page, in place of the browser's print.
   They are not single keys, so the setting leaves them on.
 
 ## What each pattern borrows
 
 1. **The runbook.** cockpit lists the steps left to ship a ticket, each with its pull request,
-   deploy or command, kept current as they move.
+   deploy or command, kept current as they move. Priory widens it from a ticket to a project.
 2. **The next move.** cockpit's Home puts the one prioritised question first, with its answers as
    numbered buttons. The Desk already picks the one next thing; it stops one tap short of the
    answer.
@@ -183,8 +234,10 @@ turns every single key off, and the `?` sheet lists them in a Runbook group.
 
 - **Patterns, not the look.** No icon, color, wording or layout comes from cockpit. Every board
   uses Graphite's tokens and Priory's terms.
-- **A runbook is per issue or epic, not per task.** An issue's work spans tasks, repositories and
-  steps no agent does. The task page keeps its workflow grid, and links to the runbook.
+- **A runbook belongs to a batch.** A project spans issues, stacks, repositories and steps no
+  agent does. A batch already orders issues and stacks them; the runbook adds the steps between.
+- **A ready step is a desk item, not an ask.** It reaches the person as an ask does, on the Desk
+  and as a push, but blocks no agent.
 - **Run hands work to an agent.** The browser never runs a command, and the daemon never runs a
   step's command itself. Every command passes through an agent's permissions and, for a tagged
   environment, a command ask.
@@ -199,21 +252,25 @@ turns every single key off, and the `?` sheet lists them in a Runbook group.
 
 ## Open questions
 
-1. **Which tasks belong to a runbook?** Recommendation: the tasks whose key is the issue, the
-   entries of a batch that holds it, and the tasks related to one of them with `builds-on` or
-   `fixes` ([relations.md](../daemon/relations.md)). A person can add or drop a task by hand.
-2. **When does a runbook appear?** Recommendation: when a person creates one, and by itself for
-   each batch, keyed by the batch. An issue with one task gets none until asked.
-3. **Where does "live v2026.10.22" come from?** Priory reads no deploy. Recommendation: from the
+1. **Which concept holds a project?** Recommendation: the batch, as above. A later slice starts a
+   batch from a Linear project or a GitHub label.
+2. **May a project grow after the go?** A batch's plan is fixed once it went. Recommendation: let a
+   person add issues to a going batch as a new plan revision that keeps the entries already
+   started, in its own design note; until then, a runbook can hold operational steps for work
+   outside the batch.
+3. **Does a merge gate block a workflow's own merge step?** Priory merges nothing itself, but a
+   workflow can have a merge step. Recommendation: yes, the step waits while the gate holds, with
+   the reason `waits: runbook gate: step 4 of batch 4`.
+4. **Where does "live v2026.10.22" come from?** Priory reads no deploy. Recommendation: from the
    version a person types when they mark a deploy step done; a later slice can read GitHub's
    deployment status through the intake.
-4. **May Run say to a task that is asleep or blocked?** Recommendation: a say to a sleeping task is
-   kept until it wakes, as today; a blocked task gets a new task instead.
-5. **How many options fit on the next card?** Recommendation: up to 4, each on one line at 390 px;
+5. **Is "ready to review" a reminder too?** Recommendation: yes, once per stack, since which stack to
+   review next is the runbook's first question; "ready to merge" is a second one.
+6. **How many options fit on the next card?** Recommendation: up to 4, each on one line at 390 px;
    otherwise the card keeps Answer… only.
-6. **Does the palette run actions, or only open pages?** Recommendation: it opens pages, asks and
+7. **Does the palette run actions, or only open pages?** Recommendation: it opens pages, asks and
    runbooks, and starts Add. An action such as Pause opens its own confirmation.
-7. **Which usage does the rail show with several accounts?** Recommendation: one pair of bars per
+8. **Which usage does the rail show with several accounts?** Recommendation: one pair of bars per
    account a run used in the last 7 days, each named by the account's label, with a bar in
    `--tile-warn` from 80% and `--tile-danger` at the cap's ceiling.
 
@@ -222,27 +279,30 @@ turns every single key off, and the `?` sheet lists them in a Runbook group.
 Each slice is one pull request that changes `DESIGN.md` and the code together, after the lead
 reviews the boards. Smallest first within each change; change 1 first.
 
-1. Runbooks, change 1: a read-only Runbooks page, one tab per batch, with its task steps, statuses,
-   links, header, progress bar and filter. It reads `GET /api/runbooks`, built from the tasks
-   listing.
-2. Runbooks, change 1: the `priory.runbook.*` messages, their fold into each runner's state, the
-   `priory runbook` command, and runbooks for an issue.
-3. Runbooks, change 1: manual steps and notes in the view: Add a step, Edit, Done, Delete, and the
-   step detail with Copy.
-4. Runbooks, change 1: Run…, which says to the issue's task or requests a task, and shows what it
-   made.
-5. Runbooks, change 1: the keys and the key hint bar, and the Runbook group in the `?` sheet.
-6. Runbooks, change 1: Every runbook and Refresh, which polls the runbook's pull requests at once.
-7. Runbooks, change 1: deploy status from GitHub, once open question 3 is settled.
-8. Keyboard, change 3: the `g n` chord to the ask that ranks first, in the `?` sheet.
-9. Desk, change 2: the next card's options, arm then send, for a non-command ask of up to 4 options.
-10. Task page, change 2: the same options on each open ask's row.
-11. Desk, change 4: the desk listing carries each task's latest progress change and wait.
-12. Desk, change 4: the group head and the folded events in Since you looked.
-13. Frame, change 5: the Needs you column on wide screens.
-14. Keyboard, change 6: the palette over tasks, asks, runbooks and panels, on `Ctrl+P`.
-15. Keyboard, change 6: Add and the confirming actions in the palette, once open question 6 is
+1. Runbooks, change 1: a read-only Runbooks page, one tab per going batch, with its stack steps,
+   their pull requests, review states and checks, the header, progress bar and filter. It reads
+   `GET /api/runbooks`, built from the batches and tasks listings.
+2. Runbooks, change 1: the `priory.runbook.*` messages, their fold into each runner's state, and the
+   `priory runbook` command for operational steps, gates, notes, order and done.
+3. Runbooks, change 1: operational steps, gates and notes in the view: Add a step, Edit, Move, Add a
+   gate, Done, Delete, and the step detail with Copy.
+4. Runbooks, change 1: ready steps: the desk item, its count in the line, the push, and snooze.
+5. Runbooks, change 1: the planning agent's `runbook` field in `result(batch)`, its checks, and its
+   proposal published as messages.
+6. Runbooks, change 1: Run…, which requests a task for the step and marks it done with that task.
+7. Runbooks, change 1: merge gates hold a workflow's merge step, once open question 3 is settled.
+8. Runbooks, change 1: the keys and the key hint bar, the `g b` chord, and the Runbook group in the
+   `?` sheet.
+9. Runbooks, change 1: Every runbook and Refresh, which polls the runbook's pull requests at once.
+10. Keyboard, change 3: the `g n` chord to the ask that ranks first, in the `?` sheet.
+11. Desk, change 2: the next card's options, arm then send, for a non-command ask of up to 4 options.
+12. Task page, change 2: the same options on each open ask's row.
+13. Desk, change 4: the desk listing carries each task's latest progress change and wait.
+14. Desk, change 4: the group head and the folded events in Since you looked.
+15. Frame, change 5: the Needs you column on wide screens.
+16. Keyboard, change 6: the palette over tasks, asks, runbooks and panels, on `Ctrl+P`.
+17. Keyboard, change 6: Add and the confirming actions in the palette, once open question 7 is
     settled.
-16. Rail, change 7: an endpoint for the usage readings per account and window.
-17. Rail, change 7: the bars at the top of the rail.
-18. Task page, change 8: the Say box lists the queued prompts.
+18. Rail, change 7: an endpoint for the usage readings per account and window.
+19. Rail, change 7: the bars at the top of the rail.
+20. Task page, change 8: the Say box lists the queued prompts.
