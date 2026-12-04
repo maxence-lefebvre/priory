@@ -2689,19 +2689,22 @@ PRAGMA user_version = 150;
 
 // When a task last changed for a person's eyes: a new task, step or state. A run that only moves
 // it between asleep and running leaves it. Each person's visit to one task, which clears its
-// changed mark until the next change.
+// changed mark until the next change. Tables of their own for the same reason as `cloud_heads`.
 const SCHEMA_151: &str = concat!(
-    "ALTER TABLE tasks ADD COLUMN touched TEXT;
-UPDATE tasks SET touched = changed;
+    "CREATE TABLE IF NOT EXISTS task_touches (
+  task    INTEGER PRIMARY KEY,
+  touched TEXT NOT NULL
+);
+INSERT OR IGNORE INTO task_touches SELECT id, changed FROM tasks WHERE changed IS NOT NULL;
 CREATE TRIGGER IF NOT EXISTS task_touched_insert AFTER INSERT ON tasks
 BEGIN
-  UPDATE tasks SET touched = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = NEW.id;
+  INSERT OR REPLACE INTO task_touches VALUES (NEW.id, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
 END;
 CREATE TRIGGER IF NOT EXISTS task_touched AFTER UPDATE OF state, step ON tasks
   WHEN NEW.step IS NOT OLD.step OR (NEW.state IS NOT OLD.state
     AND NOT (OLD.state IN ('asleep', 'running') AND NEW.state IN ('asleep', 'running')))
 BEGIN
-  UPDATE tasks SET touched = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = NEW.id;
+  INSERT OR REPLACE INTO task_touches VALUES (NEW.id, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
 END;
 CREATE TABLE IF NOT EXISTS task_visits (
   person TEXT NOT NULL,
@@ -2798,7 +2801,7 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 150 only adds `says`, which a release before it leaves empty.
     Kind::Additive,
-    // 151 adds `tasks.touched`, kept by triggers under any release, and `task_visits`.
+    // 151 adds `task_touches`, kept by triggers under any release, and `task_visits`.
     Kind::Additive,
 ];
 
