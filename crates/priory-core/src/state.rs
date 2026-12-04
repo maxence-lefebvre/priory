@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 150;
+pub(crate) const VERSION: i64 = 151;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2676,10 +2676,21 @@ CREATE TABLE IF NOT EXISTS restarted (
 PRAGMA user_version = 149;
 ";
 
+// The text of each person's `say` a queued prompt carries, apart from what other prompts merged
+// into it, so a new generation reads only the say. A table of its own for the same reason as
+// `cloud_heads`.
+const SCHEMA_150: &str = "
+CREATE TABLE IF NOT EXISTS says (
+  outbox INTEGER PRIMARY KEY,
+  said   TEXT NOT NULL
+);
+PRAGMA user_version = 150;
+";
+
 // When a task last changed for a person's eyes: a new task, step or state. A run that only moves
 // it between asleep and running leaves it. Each person's visit to one task, which clears its
 // changed mark until the next change.
-const SCHEMA_150: &str = concat!(
+const SCHEMA_151: &str = concat!(
     "ALTER TABLE tasks ADD COLUMN touched TEXT;
 UPDATE tasks SET touched = changed;
 CREATE TRIGGER IF NOT EXISTS task_touched_insert AFTER INSERT ON tasks
@@ -2700,7 +2711,7 @@ CREATE TABLE IF NOT EXISTS task_visits (
 );
 ",
     bumps!("task_visits"),
-    "PRAGMA user_version = 150;
+    "PRAGMA user_version = 151;
 "
 );
 
@@ -2724,7 +2735,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
-    SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150,
+    SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151,
 ];
 
 /// What a migration does to the releases before it.
@@ -2785,7 +2796,9 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Rebuild,
     // 149 only adds `restarted`, which no release before it reads.
     Kind::Additive,
-    // 150 adds `tasks.touched`, kept by triggers under any release, and `task_visits`.
+    // 150 only adds `says`, which a release before it leaves empty.
+    Kind::Additive,
+    // 151 adds `tasks.touched`, kept by triggers under any release, and `task_visits`.
     Kind::Additive,
 ];
 
