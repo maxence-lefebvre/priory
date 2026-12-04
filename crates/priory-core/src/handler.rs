@@ -410,6 +410,28 @@ pub(crate) fn stall_reports(db: &Connection) -> rusqlite::Result<Vec<(i64, i64)>
         .collect())
 }
 
+/// The unread reports of an Esc on a panel, by inbox sequence number, run and age in seconds.
+pub(crate) fn dismissals(db: &Connection) -> rusqlite::Result<Vec<(i64, i64, i64)>> {
+    let mut statement = db.prepare(
+        "SELECT seq, json_extract(data, '$.line'), unixepoch('now') - unixepoch(time) FROM inbox
+         WHERE type = ?1 AND subject = ?2 AND read IS NULL",
+    )?;
+    let rows = statement
+        .query_map(params![crate::post::REPORT, STALL], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get(2)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(seq, line, age)| {
+            let rest = line.strip_prefix("Priory pressed Esc ")?;
+            let (_, run) = rest.rsplit_once(" in run ")?;
+            let (run, _) = run.split_once(" of task ")?;
+            Some((seq, run.parse().ok()?, age))
+        })
+        .collect())
+}
+
 fn task(db: &Connection, run: i64) -> Result<i64, String> {
     db.query_row("SELECT task FROM runs WHERE id = ?1", [run], |row| {
         row.get(0)

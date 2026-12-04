@@ -160,8 +160,10 @@ On a stall, the daemon first looks for a Claude Code panel that holds the sessio
 closes it. A screen that shows `Teach auto mode about your environment?` or `Background update
 waiting while this panel is open` gets one Esc in the agent pane, a line in the daemon's log and
 the desk report `stall: Priory pressed Esc on Claude Code's panel "<panel>" in run <id> of task
-<task>, since it held the session`. A screen that still shows the panel after the Esc gets no
-second one, and goes on as any other stall.
+<task>, since it held the session`. That report is marked read at the run's next hook event, such
+as the turn the released notification starts, or when the run ends or sleeps on an ask or a wait.
+A screen that still shows the panel after the Esc gets no second one, and goes on as any other
+stall.
 
 Any other stall reaches the desk as the report `stall: run <id> of task <task> sent no hook event
 and its screen did not change for <duration>; its screen ends with: <line>`. Without a handler,

@@ -1128,7 +1128,8 @@ fn handle_stalls(
 }
 
 /// Posts one report for each run in `stuck` that has none unread, and marks read the report of a
-/// run whose stall ended: it left `quiet`, sent a hook event, or its screen changed since.
+/// run whose stall ended: it left `quiet`, sent a hook event, or its screen changed since. Marks
+/// read the report of an Esc once its run sent a hook event, ended or sleeps.
 fn report_stalls(
     db: &Connection,
     quiet: &[handler::Quiet],
@@ -1164,6 +1165,13 @@ fn report_stalls(
     for (run, (seconds, screen)) in stuck {
         handler::stalled(db, run, seconds, &screen)?;
         reported.insert(run, screen);
+    }
+    // An Esc's report stays until the run's next hook event, or until the run ends or sleeps.
+    for (seq, run, age) in handler::dismissals(db)? {
+        let silent = quiet.iter().find(|quiet| quiet.run == run);
+        if silent.is_none_or(|quiet| quiet.silent < age) {
+            crate::post::read(db, seq)?;
+        }
     }
     Ok(())
 }

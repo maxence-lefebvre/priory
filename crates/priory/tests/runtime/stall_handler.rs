@@ -400,6 +400,23 @@ fn a_run_stalled_on_a_known_claude_panel_gets_one_esc_and_a_desk_report() {
     assert_eq!(pressed(), expected, "one Esc per panel");
     let keys = fs::read_to_string(setup.dir.join("fake/keys.log")).unwrap();
     assert_eq!(keys, "escape\n");
+
+    let said = setup.priory(&["say", "1", "Go on."]);
+    assert!(said.status.success(), "{said:?}");
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !pressed().is_empty() {
+        assert!(
+            Instant::now() < deadline,
+            "the Esc's report stays after the next turn started"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert!(
+        setup.typed().iter().any(|typed| typed.contains("Go on.")),
+        "{:?}",
+        setup.typed()
+    );
 }
 
 #[test]
