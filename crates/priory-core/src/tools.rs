@@ -2667,6 +2667,7 @@ pub(crate) fn tell_stacked(
             let generation = reenter(tx, trace, task, &workflow, &step, generation, &bottom)?;
             let text = format!("This done task reopened as generation {generation}: {text}");
             wake_on(tx, task, &text, seq)?;
+            crate::state::restart(tx, task)?;
             trace::reopened(tx, trace, task, &bottom, Some(&bottom))?;
         }
         (None, "failed" | "dropped") => {}
@@ -5723,6 +5724,7 @@ fn say_reopens(
         "{text}\nThis reopened your done task as generation {generation}: {resource} is still open. Check the worktree, then continue."
     );
     wake_on(tx, task, &prompt, None)?;
+    crate::state::restart(tx, task)?;
     trace::reopened(tx, trace, task, &resource, Some(&resource))?;
     Ok(Ok(format!(
         "task {task} reopened at {target}, generation {generation}"
@@ -6327,6 +6329,7 @@ pub(crate) fn reopen(tx: &Transaction, trace: &Trace, task: i64, seq: i64) -> ru
     let said = reopened_by(&resource, place.as_deref(), &kind, &data);
     let text = format!("Feedback reopened this done task as generation {generation}: {said}");
     wake_on(tx, task, &text, Some(seq))?;
+    crate::state::restart(tx, task)?;
     let pull_request = FEEDBACK
         .contains(&kind.as_str())
         .then_some(resource.as_str());

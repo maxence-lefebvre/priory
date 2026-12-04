@@ -261,8 +261,8 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory give [DIR] KEY RUNNER [--force]`: moves a task to another runner, once its runner's lease
   ended or with `--force`. A held task stays held there, with its unmet conditions. See
   [runners.md](../daemon/runners.md#giving-a-task-to-another-runner).
-- `priory pause [REASON]`, `priory unpause`: stops new, revived and released tasks from starting,
-  then lets them start again. See [desk.md](../daemon/desk.md#pause).
+- `priory pause [REASON]`, `priory unpause`: stops new, revived, released and reopened tasks
+  from starting, then lets them start again. See [desk.md](../daemon/desk.md#pause).
 - `priory autopilot on [DIR] [--until TIME | --for DURATION] [--level high|medium] [--lane LANE]...`:
   lets the daemon answer eligible asks with their recommendation until it ends by itself. `TIME` is
   the next `HH:MM` in [`[autopilot] timezone`](factory.md#autopilot), or an RFC 3339 instant. Without

@@ -368,10 +368,13 @@ until `priory unpause`. Live runs keep working, and an answer, a wait's event, `
 still wake their tasks, whose new runs start as usual. A resume that makes a task `queued`, because
 no run ever took its step's prompt, leaves it waiting too.
 
-A pause also holds a task that a lifted hold or a revive made `ready` again, until its next run
-starts. A hold whose `--until` time passes, whose `--after` task ends, whose `--merge` pull request
-merges, or that a person releases, returns the task to its state, where it waits. A revive does the
-same, and its reply ends with `; waits: priory is paused: <reason>, until priory unpause`.
+A pause also holds a task that a lifted hold, a revive or a reopen made `ready` again, until its
+next run starts. A hold whose `--until` time passes, whose `--after` task ends, whose `--merge` pull
+request merges, or that a person releases, returns the task to its state, where it waits. A revive
+does the same, and its reply ends with `; waits: priory is paused: <reason>, until priory unpause`.
+A done task that feedback, a merged pull request below it in its stack, or a person's `say` reopens
+waits too. A hold or a revive that leaves the task `asleep` holds nothing: the answer or event that
+wakes it later starts its run as usual.
 
 A task the pause holds at a model step waits with the reason `waits: priory is paused: <reason>`,
 which `priory tasks` shows. A lead's or an investigator's task still starts: it answers a task that

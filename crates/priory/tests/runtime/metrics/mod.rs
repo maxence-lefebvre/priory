@@ -8,6 +8,8 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
+mod startup;
+
 /// An OTLP/HTTP endpoint on 127.0.0.1 that records each request as `{path, body}` and answers
 /// with the next queued status, 200 once none is queued.
 pub(super) struct Collector {

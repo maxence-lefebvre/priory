@@ -1,5 +1,5 @@
-//! A pause holds a task whose hold lifts, or that a person revives, until `priory unpause`
-//! (docs/daemon/desk.md#pause).
+//! A pause holds a task whose hold lifts, that a person revives or that feedback reopens, until
+//! `priory unpause` (docs/daemon/desk.md#pause).
 
 use super::*;
 
@@ -82,5 +82,53 @@ fn paused_holds_a_revived_task_until_unpause() {
         revived,
         "task 1 is ready at plan, generation 2; waits: priory is paused: budget, until priory unpause\n"
     );
+    waits_for_unpause(&setup);
+}
+
+#[test]
+fn a_revive_onto_a_human_step_leaves_the_answer_free_to_start_the_task_while_paused() {
+    let mut setup = Setup::with_workflow("paused-revive-asleep", STEPS);
+    setup.calls(&[result("hopeless"), result("passed")]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "dropped")
+    });
+    setup.gone("priory-1");
+    person(&setup, "pause", &["budget"]);
+
+    person(&setup, "revive", &["1", "--step", "approve"]);
+    let asks = setup.until("asks", |rows| rows.len() == 1);
+    assert_eq!(held_as(&setup, "1")[0], "asleep");
+    person(
+        &setup,
+        "answer",
+        &[&asks[0][0], "approved", "--revision", "1"],
+    );
+
+    setup.until("runs", |rows| rows.len() == 2);
+}
+
+#[test]
+fn paused_holds_a_done_task_that_feedback_reopens_until_unpause() {
+    let mut setup = Setup::new("paused-reopen");
+    setup.calls(&[result("passed")]);
+    setup.publish(&requested(42).subject("github:owner/repo#42"));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
+    person(&setup, "pause", &["budget"]);
+    // The comment comes after the task was done, to the second.
+    std::thread::sleep(Duration::from_millis(1100));
+
+    let comment = Message::new(
+        "github.issues.comment",
+        json!({ "repo": "owner/repo", "issue": 42, "actor": "ana", "body": "Still broken.",
+                "url": "u", "github_id": 901 }),
+    )
+    .subject("owner/repo#42");
+    setup.publish(&comment.time(herdr_bus::Timestamp::now()));
+
     waits_for_unpause(&setup);
 }

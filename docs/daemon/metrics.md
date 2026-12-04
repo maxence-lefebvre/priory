@@ -36,8 +36,9 @@ priory daemon: PRIORY_METRICS names `nope`, which is not a metrics group: the gr
 ## Which process sends what
 
 The daemon, the intake and `priory serve` each send their own requests, from a thread of their own.
-Each sends its first request when it starts, then one every `metrics_every`. `--once` sends no
-metrics. `priory daemon --view-only` sends as `daemon`. A daemon with `[serve]` runs its server
+Each sends its first request when it starts, then one every `metrics_every`. The daemon starts
+sending once it migrated the state, so no request reads the state before its migration. `--once`
+sends no metrics. `priory daemon --view-only` sends as `daemon`. A daemon with `[serve]` runs its server
 inside itself, so its server requests count in the daemon's tick.
 
 Each process sends only the groups it owns. All three send `process`, about themselves. Only the

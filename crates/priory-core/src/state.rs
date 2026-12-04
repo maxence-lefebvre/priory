@@ -4821,11 +4821,14 @@ pub fn unpause(db: &Connection) -> rusqlite::Result<String> {
     })
 }
 
-/// Marks `task` ready again after a lifted hold or a revive, so a pause holds it until its next run.
+/// Marks `task` ready again after a lifted hold, a revive or a reopen, so a pause holds it until its
+/// next run. A task left asleep is not marked: an event that wakes it later is no restart.
 pub(crate) fn restart(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
+    tx.execute("DELETE FROM restarted WHERE task = ?1", [task])?;
     tx.execute(
-        "INSERT OR REPLACE INTO restarted (task, after)
-         SELECT ?1, coalesce(max(id), 0) FROM runs WHERE task = ?1",
+        "INSERT INTO restarted (task, after)
+         SELECT ?1, coalesce((SELECT max(id) FROM runs WHERE task = ?1), 0)
+         FROM tasks WHERE id = ?1 AND state IN ('ready', 'running')",
         [task],
     )
     .map(drop)

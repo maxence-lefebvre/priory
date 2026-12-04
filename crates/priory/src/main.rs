@@ -54,7 +54,7 @@ fn main() -> ExitCode {
             serve(
                 "daemon",
                 &dir,
-                |factory, _| daemon::view_only(factory, diocese),
+                |factory, _, metrics| daemon::view_only(factory, diocese, metrics),
                 false,
             )
         }
@@ -400,7 +400,12 @@ fn health(
 /// Runs the intake until stopped, or once. A validated edit of the factory starts this binary again
 /// with the same arguments, and the new intake resumes from its cursors on the log. An edit that
 /// fails `priory check` prints each problem once and keeps the last good factory.
-fn intake_run(factory: &factory::Factory, once: bool) -> Result<(), String> {
+fn intake_run(
+    factory: &factory::Factory,
+    once: bool,
+    metrics: priory_core::metrics::Pending,
+) -> Result<(), String> {
+    metrics.start()?;
     let mut watch = reload::Watch::new(factory);
     let mut reloaded = false;
     let mut edited = || match watch.poll() {
@@ -501,17 +506,20 @@ fn intake_pre(args: Vec<String>) -> ExitCode {
 fn serve(
     verb: &str,
     dir: &Path,
-    run: impl Fn(&factory::Factory, bool) -> Result<(), String>,
+    run: impl Fn(&factory::Factory, bool, priory_core::metrics::Pending) -> Result<(), String>,
     once: bool,
 ) -> ExitCode {
     let Some(factory) = load(dir) else {
         return ExitCode::FAILURE;
     };
-    if let Err(error) = metrics(&factory, verb, once) {
-        eprintln!("priory {verb}: {error}");
-        return ExitCode::FAILURE;
-    }
-    match run(&factory, once) {
+    let metrics = match metrics(&factory, verb, once) {
+        Ok(metrics) => metrics,
+        Err(error) => {
+            eprintln!("priory {verb}: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match run(&factory, once, metrics) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("priory {verb}: {error}");
@@ -541,14 +549,18 @@ fn upgrade_startable(dir: &Path, bound: Option<&str>) -> Result<(), String> {
     serve::startable(&factory, bound)
 }
 
-/// Starts sending this process's metrics as `service`, unless `once`. Refuses a `PRIORY_METRICS`
-/// that names an unknown group, even with `once`.
-fn metrics(factory: &factory::Factory, service: &str, once: bool) -> Result<(), String> {
+/// This process's metrics as `service`, to start once it may read the state, and none with `once`.
+/// Refuses a `PRIORY_METRICS` that names an unknown group, even with `once`.
+fn metrics(
+    factory: &factory::Factory,
+    service: &str,
+    once: bool,
+) -> Result<priory_core::metrics::Pending, String> {
     let groups = priory_core::metrics::groups(factory)?;
     if once {
-        return Ok(());
+        return Ok(priory_core::metrics::Pending::default());
     }
-    priory_core::metrics::start(factory, service, groups)
+    priory_core::metrics::prepare(factory, service, groups)
 }
 
 /// Attaches this terminal to the tmux session of a task's live run, or of one run, or prints the
@@ -2636,7 +2648,7 @@ fn serve_http(args: Vec<String>) -> ExitCode {
             Err("factory.toml has no [serve] table, so nothing listens".to_owned()),
         );
     };
-    if let Err(error) = metrics(&factory, "serve", false) {
+    if let Err(error) = metrics(&factory, "serve", false).and_then(|metrics| metrics.start()) {
         return exit("serve", Err(error));
     }
     // A worker keeps the log it opened, or failed to open, at its start.
