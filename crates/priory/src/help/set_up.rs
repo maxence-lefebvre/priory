@@ -1,0 +1,96 @@
+use super::Command;
+
+pub const COMMANDS: &[Command] = &[
+    Command {
+        verb: "--version",
+        summary: "Prints the version",
+        usage: &["priory --version"],
+        about: "Prints the version of this binary. -V is the same.",
+        flags: &[("--version", "prints the version")],
+    },
+    Command {
+        verb: "help",
+        summary: "Prints the commands, or one command's usage and flags",
+        usage: &["priory help [COMMAND]"],
+        about: "Without COMMAND, prints the commands grouped by job. With one, prints its usage lines, what it does and its flags. --help or -h after any command, before a --, does the same. Both exit 0.",
+        flags: &[],
+    },
+    Command {
+        verb: "check",
+        summary: "Checks the factory's files, or a repository's readiness",
+        usage: &[
+            "priory check [DIR] [--explain [--json]]",
+            "priory check [DIR] --repo PATH [--json]",
+        ],
+        about: "Checks the factory's files and prints each problem with its file and line. With --repo, scores what an unattended agent needs from the repository at PATH and prints each missing criterion with its fix; it only reads.",
+        flags: &[
+            (
+                "--explain",
+                "lists each irreversible step with what approves it, and the outcomes the daemon verifies",
+            ),
+            ("--json", "prints the explanation or the score as JSON"),
+            ("--repo PATH", "scores the repository at PATH instead"),
+        ],
+    },
+    Command {
+        verb: "draw",
+        summary: "Prints a workflow as a Mermaid flowchart",
+        usage: &["priory draw [DIR] WORKFLOW"],
+        about: "Prints the workflow WORKFLOW of the factory in DIR as a Mermaid flowchart.",
+        flags: &[],
+    },
+    Command {
+        verb: "links",
+        summary: "Prints the factory's link rules",
+        usage: &["priory links [DIR] [--json]"],
+        about: "Prints the factory's link rules.",
+        flags: &[("--json", "prints them as JSON")],
+    },
+    Command {
+        verb: "schedules",
+        summary: "Prints each schedule trigger with its next firing",
+        usage: &["priory schedules [DIR] [--json]"],
+        about: "Prints each schedule trigger with its next firing.",
+        flags: &[("--json", "prints them as JSON")],
+    },
+    Command {
+        verb: "flows",
+        summary: "Prints every workflow as the Flows panels draw it",
+        usage: &["priory flows [DIR] --json"],
+        about: "Prints every workflow as the web view's Flows panels draw it.",
+        flags: &[("--json", "prints JSON, the only form")],
+    },
+    Command {
+        verb: "views",
+        summary: "Prints the resolved views",
+        usage: &["priory views [DIR] --json"],
+        about: "Prints the factory's views, resolved.",
+        flags: &[("--json", "prints JSON, the only form")],
+    },
+    Command {
+        verb: "cloud",
+        summary: "Prints a setup script for a cloud environment",
+        usage: &["priory cloud setup-script [DIR] [--agent NAME]"],
+        about: "Prints a bash script for a Claude cloud environment's setup script. It writes the factory's instructions and skills under ~/.claude, then runs each [repos] cloud_setup script. It refuses a script over 64 KB.",
+        flags: &[("--agent NAME", "keeps the skills that agent gets")],
+    },
+    Command {
+        verb: "log",
+        summary: "Sets up, copies or compacts a Postgres log",
+        usage: &[
+            "priory log intake-role ROLE",
+            "priory log gateway-role ROLE",
+            "priory log copy [DIR] --from herdr-bus PATH [--dry-run]",
+            "priory log compact-role ROLE",
+            "priory log compact [DIR] [--dry-run]",
+        ],
+        about: "intake-role, gateway-role and compact-role print the SQL that creates that Postgres role on the log; pipe it into psql as the tables' owner. copy moves a herdr-bus file into the factory's Postgres log in one transaction, keeping each message's seq and each cursor. compact deletes the journal messages every reader passed and no journal keeps.",
+        flags: &[
+            ("--from herdr-bus PATH", "the herdr-bus file to copy"),
+            (
+                "--dry-run",
+                "prints what it would copy or delete, and changes nothing",
+            ),
+        ],
+    },
+];
