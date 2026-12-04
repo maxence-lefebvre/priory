@@ -443,18 +443,25 @@ one task when:
 It walks the pools in their order, and each pool's items in the order they entered. It passes over
 an item when:
 
-- its zone is not yellow: red, green, none, two zones or an unknown zone;
+- its zone is red, none, two zones or an unknown zone, or green without `[zones.green]`;
 - an active task has its key;
 - an open pull request of a task with its key exists, or one whose title, body or branch names
   the issue. Before each pick, the picker asks `gh pr list --search` for titles and bodies, and
   reads the branches of the 200 newest open pull requests. A found pull request or a failed look
   keeps the item out for an hour;
 - a person dropped a task with its key, with `priory cancel` or a hold's drop, until
-  `priory pools unskip KEY`.
+  `priory pools unskip KEY`;
+- the read of who set its green label failed within the hour.
+
+Only a person makes an item green. Before it takes a green item, the picker asks Linear who added
+the label last, once per item. A green label that the factory's own login set, or whose setter it
+cannot read, counts as yellow ([keep-busy.md](../reference/keep-busy.md#zones) lists each case).
 
 The walk is strict: the first item it would take whose task cannot start stops it, and no lower
-pool gets a task. The picked task has the pool's `band`, `intervention = "plan"` and the labels
-`pool=<name>` and `zone=yellow`, besides the trigger's. Its item leaves the pool. A done task's
+pool gets a task. The picked task has the pool's `band`, its zone's `intervention` and `workflow`
+from `[zones]`, and the labels `pool=<name>` and `zone=<zone>`, besides the trigger's. A green task
+is `hands-off` by default, and its pool trigger's `lead` answers its asks. The task keeps the zone it
+was picked in when the issue's zone changes later. Its item leaves the pool. A done task's
 item comes back only when its issue enters the view again.
 
 In a factory of several runners, each pool names the one `runner` that fills and picks it, since

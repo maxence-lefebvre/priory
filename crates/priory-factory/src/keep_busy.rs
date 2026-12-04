@@ -1,7 +1,7 @@
 //! `keep-busy.toml`: the pools a picker takes items from while the factory has headroom. See
 //! `docs/reference/keep-busy.md`.
 
-use crate::factory::{Factory, Loaded, Problem};
+use crate::factory::{Factory, Intervention, Loaded, Problem};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -19,7 +19,98 @@ pub struct KeepBusy {
     /// The pools, in the order the picker walks them.
     #[serde(default)]
     pub pools: Vec<Pool>,
+    /// Where an item's zone comes from, and how each zone's task runs.
+    #[serde(default)]
+    pub zones: Zones,
 }
+
+/// `[zones]`: where an item's zone comes from, and how the picked task of each zone runs. Red has
+/// no table: a red item is never picked.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Zones {
+    /// Whether the zone is a label with `prefix` or the value of the issue's `field`.
+    #[serde(default)]
+    pub from: ZoneFrom,
+    /// The prefix of a zone label; `zone:` when unset. With `from = "label"` only.
+    pub prefix: Option<String>,
+    /// The issue field whose value names the zone. With `from = "field"` only.
+    pub field: Option<String>,
+    /// How a green item's task runs. Without it, a green item is never picked.
+    pub green: Option<ZoneRule>,
+    /// How a yellow item's task runs; `intervention = "plan"` when unset.
+    pub yellow: Option<ZoneRule>,
+}
+
+/// Where an item's zone comes from.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ZoneFrom {
+    #[default]
+    Label,
+    Field,
+}
+
+/// `[zones.green]` or `[zones.yellow]`: how the picked task of a zone runs.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ZoneRule {
+    /// Who answers the task's asks; `hands-off` for green and `plan` for yellow when unset.
+    pub intervention: Option<Intervention>,
+    /// The workflow of the task; the pool trigger's when unset.
+    pub workflow: Option<String>,
+}
+
+/// How the picked task of a zone runs, defaults applied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Run<'a> {
+    pub intervention: Intervention,
+    pub workflow: Option<&'a str>,
+}
+
+impl Zones {
+    /// The zone of an issue with `labels`, whose field `field` holds `value`.
+    pub fn of<'a>(
+        &self,
+        labels: impl IntoIterator<Item = &'a str>,
+        value: impl FnOnce(&str) -> Option<&'a str>,
+    ) -> Zone {
+        match (self.from, &self.field) {
+            (ZoneFrom::Field, Some(field)) => Zone::named(value(field)),
+            (ZoneFrom::Field, None) => Zone::Red,
+            (ZoneFrom::Label, _) => Zone::of(labels, self.prefix()),
+        }
+    }
+
+    /// The prefix of a zone label.
+    pub fn prefix(&self) -> &str {
+        self.prefix.as_deref().unwrap_or("zone:")
+    }
+
+    /// How the picked task of `zone` runs; none for a zone that is never picked.
+    pub fn run(&self, zone: Zone) -> Option<Run<'_>> {
+        let (rule, intervention) = match zone {
+            Zone::Green => (self.green.as_ref()?, Intervention::HandsOff),
+            Zone::Yellow => (self.yellow.as_ref().unwrap_or(&NO_RULE), Intervention::Plan),
+            Zone::Red => return None,
+        };
+        Some(Run {
+            intervention: rule.intervention.unwrap_or(intervention),
+            workflow: rule.workflow.as_deref(),
+        })
+    }
+
+    fn rules(&self) -> impl Iterator<Item = (&'static str, &ZoneRule)> {
+        [("green", &self.green), ("yellow", &self.yellow)]
+            .into_iter()
+            .filter_map(|(name, rule)| Some((name, rule.as_ref()?)))
+    }
+}
+
+const NO_RULE: ZoneRule = ZoneRule {
+    intervention: None,
+    workflow: None,
+};
 
 fn one() -> NonZeroU32 {
     NonZeroU32::MIN
@@ -62,17 +153,25 @@ impl Zone {
         }
     }
 
-    /// The zone the labels `zone:green`, `zone:yellow` or `zone:red` give. An item with no zone,
-    /// two zones or an unknown zone is red.
-    pub fn of<'a>(labels: impl IntoIterator<Item = &'a str>) -> Zone {
+    /// The zone the labels `<prefix>green`, `<prefix>yellow` or `<prefix>red` give. An item with no
+    /// zone, two zones or an unknown zone is red.
+    pub fn of<'a>(labels: impl IntoIterator<Item = &'a str>, prefix: &str) -> Zone {
         let mut zones = labels
             .into_iter()
-            .filter_map(|label| label.strip_prefix("zone:"))
+            .filter_map(|label| label.strip_prefix(prefix))
             .collect::<BTreeSet<_>>()
             .into_iter();
         match (zones.next(), zones.next()) {
-            (Some("green"), None) => Zone::Green,
-            (Some("yellow"), None) => Zone::Yellow,
+            (zone, None) => Zone::named(zone),
+            _ => Zone::Red,
+        }
+    }
+
+    /// The zone `green` or `yellow` names; anything else is red.
+    pub fn named(name: Option<&str>) -> Zone {
+        match name {
+            Some("green") => Zone::Green,
+            Some("yellow") => Zone::Yellow,
             _ => Zone::Red,
         }
     }
@@ -104,6 +203,7 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
     let Some(keep_busy) = &factory.keep_busy else {
         return problems;
     };
+    check_zones(factory, keep_busy, &mut problems);
     let bands = factory.bands();
     let mut seen = BTreeSet::new();
     for pool in &keep_busy.value.pools {
@@ -148,6 +248,48 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
         }
     }
     problems
+}
+
+/// The `[zones]` table: one source of the zone, workflows that exist, and a lead for hands-off.
+fn check_zones(factory: &Factory, keep_busy: &Loaded<KeepBusy>, problems: &mut Vec<Problem>) {
+    let zones = &keep_busy.value.zones;
+    let at = keep_busy.lines.field("zones");
+    let mut refuse = |message: String| problems.push(problem(keep_busy, at, message));
+    match (zones.from, &zones.field, &zones.prefix) {
+        (ZoneFrom::Field, None, _) => {
+            refuse("`[zones]` has `from = \"field\"` and needs `field`: the issue field that names the zone".into())
+        }
+        (ZoneFrom::Field, _, Some(_)) => {
+            refuse("`[zones]` has `from = \"field\"`, which takes no `prefix`".into())
+        }
+        (ZoneFrom::Label, Some(_), _) => {
+            refuse("`[zones]` has `field`, which needs `from = \"field\"`".into())
+        }
+        _ => {}
+    }
+    for (name, rule) in zones.rules() {
+        if let Some(workflow) = &rule.workflow
+            && !factory.workflows.contains_key(workflow)
+        {
+            refuse(format!(
+                "`[zones.{name}]` names workflow `{workflow}`, which does not exist"
+            ));
+        }
+    }
+    let hands_off = [Zone::Green, Zone::Yellow].into_iter().filter(|zone| {
+        zones.run(*zone).map(|run| run.intervention) == Some(Intervention::HandsOff)
+    });
+    for zone in hands_off {
+        for (name, trigger) in &factory.triggers {
+            if trigger.value.pool.is_some() && trigger.value.lead.is_none() {
+                refuse(format!(
+                    "`[zones.{}]` is `hands-off`, so trigger `{name}`, which fills pool `{}`, needs a `lead`: the agent that answers asks in the person's place",
+                    zone.as_str(),
+                    trigger.value.pool.as_deref().unwrap_or_default()
+                ));
+            }
+        }
+    }
 }
 
 /// What `priory check` warns of: a pool no trigger fills, and a pool trigger whose tasks are staged.
@@ -223,8 +365,43 @@ mod tests {
             (vec!["zone:blue"], Zone::Red),
             (vec!["zone:Yellow"], Zone::Red),
         ] {
-            assert_eq!(Zone::of(labels.iter().copied()), zone, "{labels:?}");
+            assert_eq!(
+                Zone::of(labels.iter().copied(), "zone:"),
+                zone,
+                "{labels:?}"
+            );
         }
+    }
+
+    #[test]
+    fn the_zone_table_reads_a_prefix_or_a_field_and_runs_each_zone() {
+        let zones: Zones =
+            toml::from_str("prefix = \"agent:\"\n[green]\nworkflow = \"ship\"\n").unwrap();
+        assert_eq!(
+            zones.of(["agent:green", "zone:yellow"], |_| None),
+            Zone::Green
+        );
+        assert_eq!(
+            zones.run(Zone::Green),
+            Some(Run {
+                intervention: Intervention::HandsOff,
+                workflow: Some("ship")
+            })
+        );
+        assert_eq!(
+            zones.run(Zone::Yellow),
+            Some(Run {
+                intervention: Intervention::Plan,
+                workflow: None
+            })
+        );
+        assert_eq!(zones.run(Zone::Red), None);
+        assert_eq!(Zones::default().run(Zone::Green), None);
+
+        let field: Zones = toml::from_str("from = \"field\"\nfield = \"zone\"\n").unwrap();
+        let value = |name: &str| (name == "zone").then_some("yellow");
+        assert_eq!(field.of(["zone:green"], value), Zone::Yellow);
+        assert_eq!(field.of(["zone:green"], |_| None), Zone::Red);
     }
 
     proptest! {
@@ -237,7 +414,7 @@ mod tests {
                 ".{0,12}",
             ], 0..6),
         ) {
-            let zone = Zone::of(labels.iter().map(String::as_str));
+            let zone = Zone::of(labels.iter().map(String::as_str), "zone:");
             let zones: BTreeSet<_> = labels.iter().filter_map(|label| label.strip_prefix("zone:")).collect();
             prop_assert_eq!(zone == Zone::Yellow, zones.len() == 1 && zones.contains("yellow"));
         }

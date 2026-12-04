@@ -10,6 +10,7 @@ mod intercom;
 mod issues;
 mod linear;
 mod linear_webhook;
+mod linear_zone;
 mod pulls;
 mod reviews;
 pub mod schedule;
@@ -26,6 +27,7 @@ pub use honeycomb::HoneycombWebhook;
 pub use intercom::IntercomWebhook;
 pub use linear::state as linear_state;
 pub use linear_webhook::LinearWebhook;
+pub use linear_zone::set_by_a_person as linear_zone_set_by_a_person;
 pub use sentry::SentryWebhook;
 pub use webhook::Github;
 
