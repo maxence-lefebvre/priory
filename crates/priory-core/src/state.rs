@@ -2787,10 +2787,16 @@ CREATE TABLE IF NOT EXISTS pool_unskips (
 PRAGMA user_version = 154;
 ";
 
-// Keep busy: the zone a green item is picked in once the picker read who set its label, and when
-// that read last failed.
-const SCHEMA_155: &str = "ALTER TABLE pool_items ADD COLUMN read_zone TEXT;
-ALTER TABLE pool_items ADD COLUMN read_failed TEXT;
+// Keep busy: the zone a green item is picked in once the picker read who set its label, or when
+// that read last failed, for the request that filled the item.
+const SCHEMA_155: &str = "CREATE TABLE IF NOT EXISTS pool_reads (
+  pool   TEXT NOT NULL,
+  key    TEXT NOT NULL,
+  id     TEXT NOT NULL,
+  zone   TEXT,
+  failed TEXT,
+  PRIMARY KEY (pool, key)
+);
 PRAGMA user_version = 155;
 ";
 
@@ -2886,7 +2892,7 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Rebuild,
     // 154 only adds the pools' tables, which no release before it reads.
     Kind::Additive,
-    // 155 only adds two columns of `pool_items`, which no release before it reads.
+    // 155 only adds `pool_reads`, which no release before it reads.
     Kind::Additive,
 ];
 

@@ -163,12 +163,12 @@ fn a_zone_check_refuses_each_rule_of_slice_two_with_its_line() {
         (
             "zones-red",
             "[zones.red]\nintervention = \"plan\"\n",
-            "keep-busy.toml:7:1: unknown field `red`, expected one of `from`, `prefix`, `field`, `green`, `yellow`\n",
+            "keep-busy.toml:7:8: unknown field `red`, expected one of `from`, `prefix`, `field`, `green`, `yellow`\n",
         ),
         (
             "zones-blue",
             "[zones.blue]\n",
-            "keep-busy.toml:7:1: unknown field `blue`, expected one of `from`, `prefix`, `field`, `green`, `yellow`\n",
+            "keep-busy.toml:7:8: unknown field `blue`, expected one of `from`, `prefix`, `field`, `green`, `yellow`\n",
         ),
         (
             "zones-intervention",

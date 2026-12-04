@@ -114,6 +114,7 @@ fn mine(factory: &Factory, pool: &Pool, runner: Option<&str>) -> bool {
 
 /// Takes the item of `resource` out of every pool: its issue left the view.
 pub(crate) fn left(tx: &Transaction, resource: &str) -> rusqlite::Result<()> {
+    tx.execute("DELETE FROM pool_reads WHERE key = ?1", [resource])?;
     tx.execute("DELETE FROM pool_items WHERE key = ?1", [resource])
         .map(drop)
 }
@@ -151,9 +152,11 @@ struct Item {
 
 fn items(db: &Connection, pool: &str) -> rusqlite::Result<Vec<Item>> {
     db.prepare(&format!(
-        "SELECT pool, key, id, request, title, zone, read_zone,
-           coalesce(read_failed > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '{RECHECK}'), 0)
-         FROM pool_items WHERE pool = ?1 ORDER BY rowid"
+        "SELECT items.pool, items.key, items.id, request, title, items.zone, reads.zone,
+           coalesce(reads.failed > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '{RECHECK}'), 0)
+         FROM pool_items AS items LEFT JOIN pool_reads AS reads
+           ON reads.pool = items.pool AND reads.key = items.key AND reads.id = items.id
+         WHERE items.pool = ?1 ORDER BY items.rowid"
     ))?
     .query_map([pool], |row| {
         Ok(Item {
@@ -278,19 +281,24 @@ fn picked_zone(db: &Connection, zones: &Zones, item: &Item) -> rusqlite::Result<
         Some(Ok(false)) | None => Zone::Yellow,
         Some(Err(error)) => {
             eprintln!("priory daemon: keep busy: {}: {error}", item.key);
-            db.execute(
-                "UPDATE pool_items SET read_failed = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-                 WHERE pool = ?1 AND key = ?2",
-                params![item.pool, item.key],
-            )?;
+            record_read(db, item, None)?;
             return Ok(None);
         }
     };
-    db.execute(
-        "UPDATE pool_items SET read_zone = ?3 WHERE pool = ?1 AND key = ?2",
-        params![item.pool, item.key, zone.as_str()],
-    )?;
+    record_read(db, item, Some(zone))?;
     Ok(Some(zone))
+}
+
+/// Records the zone the read of who set `item`'s label gave, or its failure without one.
+fn record_read(db: &Connection, item: &Item, zone: Option<Zone>) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO pool_reads (pool, key, id, zone, failed)
+         VALUES (?1, ?2, ?3, ?4, CASE WHEN ?4 IS NULL THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END)
+         ON CONFLICT (pool, key) DO UPDATE SET id = excluded.id, zone = excluded.zone,
+           failed = excluded.failed",
+        params![item.pool, item.key, item.id, zone.map(Zone::as_str)],
+    )
+    .map(drop)
 }
 
 /// What the picker would request for `item` of a pool whose band is `band`, picked in `zone`.
@@ -425,10 +433,12 @@ pub(crate) fn pick(
                 "INSERT OR IGNORE INTO pool_picks (id, pool, key) VALUES (?1, ?2, ?3)",
                 params![id.to_string(), item.pool, item.key],
             )?;
-            tx.execute(
-                "DELETE FROM pool_items WHERE pool = ?1 AND key = ?2",
-                params![item.pool, item.key],
-            )?;
+            for table in ["pool_items", "pool_reads"] {
+                tx.execute(
+                    &format!("DELETE FROM {table} WHERE pool = ?1 AND key = ?2"),
+                    params![item.pool, item.key],
+                )?;
+            }
             crate::runners::send(&tx, &message)?;
             tx.commit()?;
             return Ok(Some(item.key));

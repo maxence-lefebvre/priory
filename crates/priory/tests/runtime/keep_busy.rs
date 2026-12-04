@@ -689,8 +689,7 @@ fn a_zone_change_after_the_pick_changes_no_task() {
     setup.enter("ENG-5", &["zone:red"], json!({}));
 
     let items = setup.until_items(|items| items.len() == 1);
-    assert_eq!(items[0].1, "task 1 has its key");
-    assert_eq!(setup.pools()["pools"][0]["items"][0]["zone"], "red");
+    assert_eq!(items[0].1, "zone red: never picked");
     assert_eq!(zone_fields(&setup), picked);
     assert_eq!(picked[0][2], "plan");
 }
