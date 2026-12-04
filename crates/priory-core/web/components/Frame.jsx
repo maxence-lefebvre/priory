@@ -10,10 +10,14 @@ import { useStore } from "../hooks/useData.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { Icon } from "./Icon.jsx";
 
+/** The connection state, shown only while it is lost: a live connection shows nothing. */
 export const Connection = memo(function Connection() {
   const off = Boolean(useStore(session).failed);
-  return <span className={`conn ${off ? "off" : ""}`}>{off ? "reconnecting" : "live"}</span>;
+  return off ? <span className="conn off">reconnecting</span> : null;
 });
+
+/** "Priory" in the display role, with the factory's name in its title. */
+export const Brand = ({ factory }) => <span className="fac" title={factory ? `Factory: ${factory}` : undefined}>Priory</span>;
 
 // What a page says when one of its listings could not be read again, while answers still go.
 function useUnread(cache) {
@@ -43,7 +47,7 @@ export const StaleStrip = memo(function StaleStrip({ onRetry }) {
 const TopBar = memo(function TopBar({ factory, onAdd }) {
   return (
     <header className="wtop">
-      <span className="fac">{factory}</span><Connection /><span className="sp" />
+      <Brand factory={factory} /><Connection /><span className="sp" />
       <button type="button" className="addtop" data-action="add-open" aria-label="Add a task" aria-keyshortcuts="N" aria-haspopup="dialog" onClick={onAdd}><Icon name="plus" size="s20" />Add</button>
     </header>
   );

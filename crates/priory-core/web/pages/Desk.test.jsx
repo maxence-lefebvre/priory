@@ -61,7 +61,7 @@ test("a wide Desk draws a table whose keys link their task or batch, and each ac
 
 test("a phone's Desk lists its rows and ends with the Answer capsule beside Add", (t) => {
   const html = draw(t, DeskPage, { size: "compact" });
-  assert.match(html, /^<div class="flat"><div class="top"><span class="fac">shop<\/span><span class="conn ">live<\/span><\/div><div class="panel" role="region" aria-label="Desk"><h1 class="sr" tabindex="-1">Desk<\/h1><div class="scroll desk-end">/);
+  assert.match(html, /^<div class="flat"><div class="top"><span class="fac" title="Factory: shop">Priory<\/span><\/div><div class="panel" role="region" aria-label="Desk"><h1 class="sr" tabindex="-1">Desk<\/h1><div class="scroll desk-end">/);
   assert.match(html, /<div class="sec">Asks<span>oldest first<\/span><\/div><a class="row " href="\/asks\/3" aria-current="false">/);
   assert.match(html, /<a class="mono" href="\/tasks\/7" title="task 7">ENG-7<\/a>/);
   assert.match(html, /<a class="capsule " href="\/asks\/3"><svg[^>]*>.*<\/svg>Answer 1 ask<\/a><button type="button" class="fab" data-action="add-open"/);

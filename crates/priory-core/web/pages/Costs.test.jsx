@@ -53,7 +53,7 @@ test("a wide screen shows the spend beside the attention, with no saved views", 
 
 test("a phone shows one of the two by its saved view", (t) => {
   const html = draw(t, { size: "compact", href: "/costs?view=attention" });
-  assert.match(html, /^<div class="flat"><div class="top"><h1>Costs<\/h1><span class="sp"><\/span><span class="conn ">live<\/span><\/div><div class="panel" role="region" aria-label="Costs" data-costs=""><nav class="views" aria-label="Saved views"><a href="\/costs\?view=costs" aria-current="false">Costs<\/a><a href="\/costs\?view=attention" aria-current="true">Attention<\/a><\/nav><div class="scroll"><section class="sect" aria-labelledby="attention-head">/);
+  assert.match(html, /^<div class="flat"><div class="top"><h1>Costs<\/h1><span class="sp"><\/span><\/div><div class="panel" role="region" aria-label="Costs" data-costs=""><nav class="views" aria-label="Saved views"><a href="\/costs\?view=costs" aria-current="false">Costs<\/a><a href="\/costs\?view=attention" aria-current="true">Attention<\/a><\/nav><div class="scroll"><section class="sect" aria-labelledby="attention-head">/);
   assert.ok(!html.includes("costs-week"));
 });
 

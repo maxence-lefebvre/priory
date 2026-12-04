@@ -25,7 +25,7 @@ export async function check({ hooked, evaluate, until, sleep, change, screen }) 
     await sleep(1500);
     await evaluate('hook.fails = ["/api/desk", "/api/asks", "/api/views", "/api/flows"]; reads.length = 0');
     change();
-    await until('document.querySelector(".conn").innerText === "reconnecting"', "the session to fail");
+    await until('document.querySelector(".conn")?.innerText === "reconnecting"', "the session to fail");
     await sleep(6000);
     const offline = await evaluate('({ read: reads.includes("/api/flows"), alerts: document.querySelectorAll("#app [role=alert]").length })');
     await evaluate("hook.fails = []");

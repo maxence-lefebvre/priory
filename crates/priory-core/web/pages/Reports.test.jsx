@@ -81,6 +81,6 @@ test("offline, nothing can be picked, changed or sent", (t) => {
 });
 
 test("a phone draws the page's top, and no report says how one is written", (t) => {
-  assert.match(draw(t, { size: "compact" }), /^<div class="flat"><div class="top"><h1>Reports<\/h1><span class="sp"><\/span><span class="conn ">live<\/span><\/div><div class="panel report"/);
+  assert.match(draw(t, { size: "compact" }), /^<div class="flat"><div class="top"><h1>Reports<\/h1><span class="sp"><\/span><\/div><div class="panel report"/);
   assert.match(draw(t, { read: null }), /<div class="panel" role="region" aria-label="Reports"><p class="empty">No report yet\. A workflow writes one with the <code>report<\/code> tool or <code>priory report put<\/code>\.<\/p><\/div><\/div>$/);
 });

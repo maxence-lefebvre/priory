@@ -34,11 +34,11 @@ export async function check({ hooked, evaluate, until, sleep, change, screen }) 
     await sleep(1500);
     await evaluate(`globalThis.held = ${HELD}; hook.fails = ["/api/desk", "/api/asks", "/api/views", "/api/runs"]`);
     change();
-    await until('document.querySelector(".conn").innerText === "reconnecting"', "the session to fail");
+    await until('document.querySelector(".conn")?.innerText === "reconnecting"', "the session to fail");
     await sleep(1000);
     const found = await evaluate(`({ same: ${HELD}.row === held.row, stale: document.querySelector(".stale")?.innerText ?? "" })`);
     await evaluate("hook.fails = []");
-    await until('document.querySelector(".conn").innerText === "live"', "the session to heal");
+    await until('!document.querySelector(".conn")', "the session to heal");
     return found.same && found.stale.startsWith("Reconnecting") ? true : found;
   });
 }

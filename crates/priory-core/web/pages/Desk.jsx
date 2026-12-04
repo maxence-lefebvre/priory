@@ -13,7 +13,7 @@ import { store } from "../store.js";
 import { taskLabel, workStep } from "../tasks.js";
 import { age, ago, clock, date, today } from "../times.js";
 import { openAdd } from "../components/AddSheet.jsx";
-import { Connection } from "../components/Frame.jsx";
+import { Brand, Connection } from "../components/Frame.jsx";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
 import { NotReady } from "../components/NotReady.jsx";
 import { SavedViews } from "../components/SavedViews.jsx";
@@ -461,7 +461,7 @@ const DeskPhone = memo(function DeskPhone({ read, preview }) {
   const { model } = read;
   return (
     <>
-      <div className="top"><span className="fac">{factory}</span><Connection /></div>
+      <div className="top"><Brand factory={factory} /><Connection /></div>
       <div className="panel" role="region" aria-label="Desk"><h1 className="sr" tabIndex={-1}>Desk</h1><div className={`scroll ${preview ? "" : "desk-end"}`} ref={scroll}>
         <div className={`count ${countHead(model.open.length).n ? "" : "quiet"}`}><Head model={model} /></div>
         <NextCard model={model} data={read.data} />{views}{banner}{rows}</div>{preview ? null : <Capsule model={model} current={current} />}</div>
