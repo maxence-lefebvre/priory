@@ -9,6 +9,10 @@ does and the page that describes it.
   first two: `screen` then hides only the default secrets, and `queue` lists no schedule firing.
 - When `priory` cannot read a command's arguments, it prints this usage and exits 2. A value it
   cannot parse, such as a time, prints its own error and exits 1.
+- `--help` or `-h` after a command, before any `--`, prints that command's help, as
+  `priory help COMMAND` does, and exits 0. So a free-text argument that is exactly `-h` prints help.
+- An unknown command prints `unknown command`, the closest command when it is at most two edits
+  away, and a line that points to `priory help`, then exits 2.
 - Most commands read `PRIORY_DB`, the daemon's state file (see
   [the daemon](../daemon/README.md#state)). A command that acts on a task, such as `priory resume 1`,
   sends the daemon a line on its socket instead.
@@ -20,6 +24,8 @@ does and the page that describes it.
 ## The factory
 
 - `priory --version`: prints the version.
+- `priory help [COMMAND]`: prints the commands grouped by job, one line each. With `COMMAND`, prints
+  its usage lines, what it does and its flags. It exits 0, on stdout.
 - `priory check [DIR] [--explain [--json]]`: checks the factory's files and prints each problem with
   its file and line. `--explain` lists each irreversible step with what approves it, and the
   outcomes the daemon verifies. See [workflows.md](workflows.md#irreversible-steps-and-their-gates).
