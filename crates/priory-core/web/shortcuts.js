@@ -1,12 +1,35 @@
-// The desktop shortcuts of every page: J and K move, Enter opens, Esc closes, N adds, / searches.
-// Never inside a field or under a sheet. `keys` are the entries' own, `at` the place on screen, and
-// `rows` the asks the list draws, each { href, current }, `onBody` whether no control has the focus,
-// and `find` focuses the list's search box, false when it has none.
-export function shortcut(event, { at, rows, onBody, go, add, find, keys }) {
+// The desktop shortcuts of every page: J and K move, Enter opens, Esc closes, N adds, / searches,
+// ? lists every key, and G then a letter opens a panel. Never inside a field or under a sheet.
+// `keys` are the entries' own, `at` the place on screen, and `rows` the asks the list draws, each
+// { href, current }, `onBody` whether no control has the focus, `find` focuses the list's search
+// box, false when it has none, `help` opens the shortcuts sheet, `on` whether single-key shortcuts
+// are on, and `now` the time of the press in ms.
+
+/** G then one of these letters opens its panel: [address, name]. */
+export const GO = { d: ["/", "Desk"], a: ["/asks", "Asks"], t: ["/tasks", "Tasks"], r: ["/runs", "Runs"], i: ["/inbox", "Inbox"], q: ["/queue", "Queue"] };
+/** How long G waits for its letter, in ms. */
+export const CHORD_MS = 1500;
+let chordAt = -Infinity;
+
+export function shortcut(event, { at, rows, onBody, go, add, find, help, keys, on = true, now = Date.now() }) {
   if (event.target?.closest?.("input, textarea, select, [contenteditable]")) return;
+  // WCAG 2.1.4: the setting turns off every character key; Enter and Esc are not character keys.
+  if (!on && event.key.length === 1) return;
+  // A key that is no chord's letter ends the chord and acts as itself.
+  const chord = now - chordAt < CHORD_MS;
+  chordAt = -Infinity;
+  if (chord && GO[event.key]) {
+    event.preventDefault();
+    go(GO[event.key][0]);
+    return;
+  }
   const move = (to) => to && go(to.href);
   const current = rows.findIndex((row) => row.current);
-  if (event.key === "/") {
+  if (event.key === "g") chordAt = now;
+  else if (event.key === "?") {
+    event.preventDefault();
+    help();
+  } else if (event.key === "/") {
     if (find()) event.preventDefault();
   } else if (event.key === "n" || event.key === "N") {
     event.preventDefault();

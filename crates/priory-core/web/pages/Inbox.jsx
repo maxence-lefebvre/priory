@@ -15,6 +15,7 @@ import { Time } from "../components/Text.jsx";
 import { useInbox } from "../hooks/useInbox.js";
 import { useStore } from "../hooks/useData.js";
 import { addOpen, adding, changeAdd, keepDraft, openAdd, readAddDefaults } from "../components/AddSheet.jsx";
+import { KeyHints } from "./Asks.jsx";
 import { usePlace } from "./place.js";
 
 // The resource whose subscribe is in flight, and each resource's last note. A phone's rotation swaps
@@ -168,8 +169,6 @@ const Views = memo(function Views({ data }) {
   const count = data ? data.unrouted.owned.reduce((sum, group) => sum + group.events.length, 0) : null;
   return <SavedViews views={[{ key: "unrouted", label: "Unrouted", count, on: true }]} base="/inbox" />;
 });
-
-const KeyHints = () => <div className="keys"><span><kbd>J</kbd><kbd>K</kbd>move</span><span><kbd>Enter</kbd>open</span><span><kbd>Esc</kbd>close</span><span><kbd>N</kbd>add</span></div>;
 
 /** The Inbox beside other panels. */
 export const InboxList = memo(function InboxList() {

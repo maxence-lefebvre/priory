@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { openAdd } from "../components/AddSheet.jsx";
+import { keysOn, openKeys } from "../components/KeysSheet.jsx";
 import { first } from "../registry.js";
 import { go } from "../router.js";
 import { shortcut } from "../shortcuts.js";
@@ -20,7 +21,7 @@ export function useShortcuts({ ask }, listUrl) {
   useEffect(() => {
     const press = (event) => {
       if (document.querySelector("dialog[open]") || event.metaKey || event.ctrlKey || event.altKey) return;
-      shortcut(event, { at: { ask, listUrl }, rows: drawnRows(), onBody: document.activeElement === document.body, go, add: openAdd, find, keys: (pressed) => first("key", pressed) });
+      shortcut(event, { at: { ask, listUrl }, rows: drawnRows(), onBody: document.activeElement === document.body, go, add: openAdd, find, help: openKeys, on: keysOn(), keys: (pressed) => first("key", pressed) });
     };
     document.addEventListener("keydown", press);
     return () => document.removeEventListener("keydown", press);

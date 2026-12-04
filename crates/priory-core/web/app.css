@@ -389,6 +389,8 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .tbl td.q span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .keys { display: flex; gap: 18px; align-items: center; font: 400 12.5px/1 var(--font-ui); color: var(--text-3); padding: 0 var(--gutter); height: 40px; border-top: 1px solid var(--line); flex: none; }
 .keys span { display: inline-flex; gap: 6px; align-items: center; }
+.keys button { display: inline-flex; gap: 6px; align-items: center; height: 32px; padding: 0 6px; margin-left: -6px; font: inherit; color: inherit; background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
+.keys button:hover { color: var(--text-2); }
 .drawer { background: var(--surface); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .drawer .jump { background: var(--surface); }
 .drawer .question { font: var(--display-weight) var(--type-question-wide) var(--font-display); font-stretch: var(--display-stretch); }
@@ -562,6 +564,13 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .sheet .added .line { font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
 .sheet .added .l1 .mono { white-space: nowrap; }
 .sheet .added .row { padding: 11px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); grid-template-columns: var(--tile) minmax(0, 1fr); }
+.keymap { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px 24px; padding: 8px 0 16px; font: 400 var(--type-small) var(--font-ui); }
+.keymap .span { grid-column: 1 / -1; }
+.keymap h3 { padding-bottom: 6px; font: 600 var(--type-small) var(--font-ui); color: var(--text-2); }
+.keymap dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; }
+.keymap dd span { display: inline-flex; gap: 4px; align-items: center; color: var(--text-3); }
+.sheet .keyset { display: flex; gap: 12px; align-items: center; min-height: var(--control); padding-top: 12px; border-top: 1px solid var(--line); cursor: pointer; }
+.sheet .keyset input { width: 20px; height: 20px; padding: 0; flex: none; accent-color: var(--action); }
 @media (min-width: 600px) {
   .sheet { margin: 12vh auto auto; width: min(560px, calc(100% - 32px)); padding: 12px 20px 20px; border-radius: var(--radius-card); }
   .sheet[open] { animation: none; }

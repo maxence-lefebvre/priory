@@ -8,9 +8,46 @@ function press(key, part = {}, field = null) {
   const done = [];
   const target = { closest: (selector) => (field && selector.split(", ").includes(field) ? {} : null) };
   const event = { key, target, preventDefault: () => done.push("prevented") };
-  shortcut(event, { at: { ask: "2", listUrl: "/?view=needs" }, rows, onBody: true, go: (href) => done.push(href), add: () => done.push("add"), find: () => done.push("find") > 0, keys: () => false, ...part });
+  shortcut(event, { at: { ask: "2", listUrl: "/?view=needs" }, rows, onBody: true, go: (href) => done.push(href), add: () => done.push("add"), find: () => done.push("find") > 0, help: () => done.push("help"), keys: () => false, now: clock, ...part });
   return done;
 }
+// Each press is a minute after the last, unless a test moves the clock less.
+let clock = 0;
+const later = (ms = 60_000) => (clock += ms);
+
+test("? opens the shortcuts sheet", () => {
+  later();
+  assert.deepEqual(press("?"), ["prevented", "help"]);
+});
+
+test("G then a letter opens its panel, and G then any other key acts as that key", () => {
+  for (const [letter, href] of [["d", "/"], ["a", "/asks"], ["t", "/tasks"], ["r", "/runs"], ["i", "/inbox"], ["q", "/queue"]]) {
+    later();
+    assert.deepEqual([press("g"), (later(200), press(letter))], [[], ["prevented", href]], letter);
+  }
+  later();
+  assert.deepEqual([press("g"), (later(200), press("x")), (later(200), press("t"))], [[], [], []]);
+  for (const [key, done] of [["Escape", ["/?view=needs"]], ["Enter", ["/asks/2"]], ["n", ["prevented", "add"]], ["j", ["/asks/3"]]]) {
+    later();
+    assert.deepEqual([press("g"), (later(200), press(key))], [[], done], key);
+  }
+});
+
+test("G waits 1.5 s for its letter, then the letter is its own key again", () => {
+  later();
+  assert.deepEqual([press("g"), (later(1500), press("j"))], [[], ["/asks/3"]]);
+});
+
+test("with single-key shortcuts off, no character key acts, and Enter and Esc still do", () => {
+  const off = { on: false, keys: () => assert.fail("a page key ran") };
+  for (const key of ["j", "k", "n", "/", "?", "g", "1", "s"]) {
+    later();
+    assert.deepEqual(press(key, off), [], key);
+  }
+  later();
+  assert.deepEqual([press("g", off), (later(200), press("t", off))], [[], []]);
+  assert.deepEqual([press("Escape", { on: false }), press("Enter", { on: false })], [["/?view=needs"], ["/asks/2"]]);
+});
 
 test("J and K move along the rows, and stop at each end", () => {
   assert.deepEqual([press("j"), press("k")], [["/asks/3"], ["/asks/1"]]);
@@ -40,6 +77,7 @@ test("/ goes to the list's search box, and types a slash where there is none", (
 
 test("no key is a shortcut while the person types in a field, such as the Say box", () => {
   for (const field of ["textarea", "input", "select", "[contenteditable]"]) {
-    assert.deepEqual([press("/", {}, field), press("n", {}, field), press("j", {}, field)], [[], [], []], field);
+    later();
+    assert.deepEqual([press("/", {}, field), press("n", {}, field), press("j", {}, field), press("?", {}, field), press("g", {}, field), press("t", {}, field)], [[], [], [], [], [], []], field);
   }
 });

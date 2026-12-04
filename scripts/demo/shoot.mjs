@@ -1,7 +1,7 @@
 // Retakes the web view's screenshots from the demo `serve.sh` serves.
 // Usage: PLAYWRIGHT=/path/to/playwright-core/index.mjs node scripts/demo/shoot.mjs OUT_DIR
 // $SHOTS, a JSON list of the rows below, replaces the list. A row's last field can be a CSS selector
-// to scroll into view. With $WEB set to crates/priory-core/web, the page loads that folder's bundle
+// to scroll into view. An optional seventh field lists keys to press before the shot, such as ["?"]. With $WEB set to crates/priory-core/web, the page loads that folder's bundle
 // and app.css in place of the server's, as refresh.mjs does.
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,7 +10,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT ?? "playwright");
 const out = process.argv[2] ?? "docs/images";
 mkdirSync(out, { recursive: true });
 
-// name, path, width, height, mode, pixels to scroll
+// name, path, width, height, mode, pixels to scroll[, keys to press]
 const shots = process.env.SHOTS ? JSON.parse(process.env.SHOTS) : [
   ["web-view-desk-ask-1440-light", "/asks/1", 1440, 900, "light", 0],
   ["web-view-desk-ask-1440-dark", "/asks/1", 1440, 900, "dark", 0],
@@ -37,7 +37,7 @@ const shots = process.env.SHOTS ? JSON.parse(process.env.SHOTS) : [
 ];
 
 const browser = await chromium.launch();
-for (const [name, path, width, height, mode, scroll] of shots) {
+for (const [name, path, width, height, mode, scroll, keys = []] of shots) {
   const phone = width < 600;
   const context = await browser.newContext({
     viewport: { width, height },
@@ -68,6 +68,8 @@ for (const [name, path, width, height, mode, scroll] of shots) {
     await page.mouse.wheel(0, scroll);
     await page.waitForTimeout(800);
   }
+  for (const key of keys) await page.keyboard.press(key);
+  if (keys.length) await page.waitForTimeout(500);
   await page.screenshot({ path: `${out}/${name}.png` });
   await context.close();
 }
