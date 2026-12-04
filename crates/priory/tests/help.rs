@@ -91,7 +91,7 @@ fn help_tasks_and_tasks_help_print_the_same_page() {
     assert_eq!(stdout(&help), stdout(&short));
     assert_eq!(
         stdout(&help),
-        "usage: priory tasks [--all] [--lane <lane>] [--grade red|yellow|green] [--json]\n       \
+        "usage: priory tasks [--all] [--lane <lane>] [--grade red|yellow|green] [--label KEY=VALUE]... [--json]\n       \
          priory tasks --graph [TASK] [--mermaid]\n\n\
          Lists tasks in start order. A task parked by priory adopt shows only with --all. --graph draws how\n\
          tasks relate, as a tree or a Mermaid flowchart.\n\n\
@@ -99,6 +99,7 @@ fn help_tasks_and_tasks_help_print_the_same_page() {
          --all                     includes ended and parked tasks\n  \
          --lane <lane>             only this lane's tasks\n  \
          --grade red|yellow|green  only tasks with this grade\n  \
+         --label KEY=VALUE         only tasks that carry this label; repeat for all\n  \
          --json                    prints JSON\n  \
          --graph                   draws the relations, of TASK or of every task\n  \
          --mermaid                 draws them as a Mermaid flowchart\n"

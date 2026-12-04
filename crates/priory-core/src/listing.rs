@@ -751,17 +751,24 @@ fn checked(kind: &str, data: &Value) -> Option<String> {
 }
 
 /// Every task in start order but parked ones, or every task with `all`, or the tasks of one lane,
-/// of one grade, or both, as `tasks`, with the person's `last_visit`.
+/// of one grade, or both, that carry every label of `labels`, as `tasks`, with the person's
+/// `last_visit`.
 pub fn tasks(
     db: &Connection,
     lane: Option<&str>,
     grade: Option<&str>,
+    labels: &[(String, String)],
     all: bool,
 ) -> rusqlite::Result<Value> {
-    Ok(json!({
-        "tasks": tasks_since(db, lane, grade, None, all)?,
-        "last_visit": visit(db, ME)?,
-    }))
+    let mut tasks = tasks_since(db, lane, grade, None, all)?;
+    if let Some(list) = tasks.as_array_mut() {
+        list.retain(|task| {
+            labels
+                .iter()
+                .all(|(key, value)| task["labels"][key].as_str() == Some(value))
+        });
+    }
+    Ok(json!({ "tasks": tasks, "last_visit": visit(db, ME)? }))
 }
 
 /// The tasks still going and those that ended since `since`, or every task without it, in start
