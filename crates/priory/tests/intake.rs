@@ -354,6 +354,14 @@ fn reports(desk: &serde_json::Value) -> Vec<String> {
         .collect()
 }
 
+/// This machine's host name, which names its intake on the desk.
+fn host() -> String {
+    fs::read_to_string("/proc/sys/kernel/hostname")
+        .unwrap()
+        .trim()
+        .to_owned()
+}
+
 /// `PRIORY_NOW` for a poll `minutes` before the real time, so the desk's 5-minute check still sees
 /// the last poll as recent.
 fn minutes_ago(minutes: i64) -> String {
@@ -375,11 +383,16 @@ fn a_failing_poll_reports_once_past_15_minutes_and_a_good_poll_clears_the_report
     setup.intake_at(&minutes_ago(0));
 
     let desk = setup.desk();
-    assert_eq!(reports(&desk), [format!("intake: github: {error}")]);
+    assert_eq!(
+        reports(&desk),
+        [format!("intake: github on {}: {error}", host())]
+    );
     let banner = desk["intake"].as_str().unwrap();
     assert!(
-        banner.starts_with("the intake fails to poll github since ")
-            && banner.ends_with(&format!(": {error}")),
+        banner.starts_with(&format!(
+            "the intake on {} fails to poll github since ",
+            host()
+        )) && banner.ends_with(&format!(": {error}")),
         "{banner}"
     );
     setup.answer(&[]);
@@ -407,7 +420,10 @@ fn a_poll_failing_for_less_than_15_minutes_posts_no_alarm_and_shows_a_calm_banne
     assert_eq!(desk["next"], serde_json::Value::Null, "{desk}");
     assert_eq!(
         desk["intake"],
-        format!("the intake retries github since {since}: {error}")
+        format!(
+            "the intake on {} retries github since {since}: {error}",
+            host()
+        )
     );
     setup.answer(&[]);
     succeeded(&setup.intake());
@@ -433,7 +449,38 @@ fn intake_alarm_after_sets_how_long_a_poll_fails_before_it_reports() {
     let alarmed = setup.desk()["revision"].as_i64().unwrap();
     assert!(alarmed > calm, "{alarmed} after {calm}");
     let error = format!("gh api {EVENTS_PATH} failed: HTTP 401: Bad credentials");
-    assert_eq!(reports(&setup.desk()), [format!("intake: github: {error}")]);
+    assert_eq!(
+        reports(&setup.desk()),
+        [format!("intake: github on {}: {error}", host())]
+    );
+}
+
+#[test]
+fn an_intake_on_a_machine_the_factory_does_not_name_refuses_to_start_and_publishes_nothing() {
+    let setup = Setup::new("intake-elsewhere", &[]);
+    write(
+        &setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[intake]\nhost = \"diocese-elsewhere\"\n",
+    );
+
+    let output = setup.intake();
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!(
+            "priory intake: the factory runs the intake on `diocese-elsewhere` ([intake] host), \
+             and this machine is `{}`: stop this machine's intake, such as its priory-intake unit\n",
+            host()
+        )
+    );
+    assert!(setup.output().is_empty());
+
+    write(
+        &setup.dir.join("factory/factory.toml"),
+        &format!("name = \"demo\"\n\n[intake]\nhost = \"{}\"\n", host()),
+    );
+    succeeded(&setup.intake());
 }
 
 impl Setup {
@@ -759,8 +806,8 @@ impl Setup {
         rusqlite::Connection::open(setup.dir.join("priory.db"))
             .unwrap()
             .execute(
-                "INSERT INTO intake_sources (source, polled, error, failing_since)
-                 VALUES ('slack', '2026-12-02T08:11:27Z', 'not_authed', '2026-12-02T08:00:00Z')",
+                "INSERT INTO intake_sources (host, source, polled, error, failing_since)
+                 VALUES ('runner', 'slack', '2026-12-02T08:11:27Z', 'not_authed', '2026-12-02T08:00:00Z')",
                 [],
             )
             .unwrap();
@@ -776,9 +823,12 @@ impl Setup {
     fn remote_polled(&self, ago: jiff::SignedDuration, sources: serde_json::Value) -> String {
         let at = jiff::Timestamp::now() - ago;
         let second = at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
-        let polled = Message::new("factory.intake.polled", json!({ "sources": sources }))
-            .subject("intake")
-            .time(second.parse().unwrap());
+        let polled = Message::new(
+            "factory.intake.polled",
+            json!({ "host": "diocese", "sources": sources }),
+        )
+        .subject("intake")
+        .time(second.parse().unwrap());
         conform::conforms(&serde_json::to_value(&polled).unwrap());
         Bus::open(&self.dir.join("bus.db"))
             .unwrap()
@@ -837,7 +887,7 @@ fn a_remote_intake_failing_to_poll_github_shows_a_banner() {
 
     assert_eq!(
         setup.desk()["intake"],
-        format!("the intake retries github since {at}: HTTP 502: Bad Gateway")
+        format!("the intake on diocese retries github since {at}: HTTP 502: Bad Gateway")
     );
 }
 
@@ -3124,9 +3174,12 @@ fn a_linear_trigger_without_the_key_fails_and_publishes_nothing() {
     assert!(setup.output().is_empty());
     let banner = setup.desk()["intake"].clone();
     assert!(
-        banner.as_str().is_some_and(|banner| banner
-            .starts_with("the intake fails to poll linear since ")
-            && banner.ends_with(
+        banner
+            .as_str()
+            .is_some_and(|banner| banner.starts_with(&format!(
+                "the intake on {} fails to poll linear since ",
+                host()
+            )) && banner.ends_with(
                 ": LINEAR_API_KEY is not set: the Linear triggers and waits need a Linear API key"
             )),
         "{banner}"

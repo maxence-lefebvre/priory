@@ -301,7 +301,7 @@ fn a_thread_the_intake_cannot_read_fails_the_poll_and_reaches_the_desk_banner() 
         serde_json::from_slice(&setup.priory(&["desk", "--json"]).stdout).unwrap();
     let banner = desk["intake"].as_str().unwrap_or_default();
     assert!(
-        banner.starts_with("the intake retries slack since ") && banner.contains("not_in_channel"),
+        banner.contains(" retries slack since ") && banner.contains("not_in_channel"),
         "{desk}"
     );
 }

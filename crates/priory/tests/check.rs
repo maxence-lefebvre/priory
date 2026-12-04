@@ -5739,7 +5739,7 @@ fn trigger_labels_and_runner_filters_pass_and_each_bad_one_names_its_line() {
 
 #[test]
 fn github_tokens_maps_github_owners_to_variable_names() {
-    let settings = "name = \"demo\"\n\n[intake]\ngithub_tokens = { acme = \"GH_TOKEN_ACME\", \"-bad\" = \"GH_TOKEN_BAD\", other = \"1-TOKEN\" }\ngithub_login = \"max/x\"\n";
+    let settings = "name = \"demo\"\n\n[intake]\ngithub_tokens = { acme = \"GH_TOKEN_ACME\", \"-bad\" = \"GH_TOKEN_BAD\", other = \"1-TOKEN\" }\ngithub_login = \"max/x\"\nhost = \"-runner\"\n";
 
     let outcome = check(&factory(
         "github-tokens-refused",
@@ -5751,6 +5751,7 @@ fn github_tokens_maps_github_owners_to_variable_names() {
         "`[intake] github_tokens` names `-bad`: a GitHub owner, such as `acme`\n",
         "`[intake] github_tokens.other` is `1-TOKEN`: an environment variable name, such as `GH_TOKEN_ACME`\n",
         "`[intake] github_login` is `max/x`: a GitHub login, such as `octocat`\n",
+        "`[intake] host` is `-runner`: a host name, such as `diocese`\n",
     ] {
         assert!(outcome.stderr.contains(problem), "{}", outcome.stderr);
     }
@@ -5781,4 +5782,17 @@ fn an_unset_github_token_variable_is_a_warning() {
         .unwrap();
     assert!(set.status.success());
     assert_eq!(String::from_utf8_lossy(&set.stderr), "");
+}
+
+#[test]
+fn a_machine_the_factory_does_not_name_as_the_intake_host_gets_no_token_warning() {
+    let settings = "name = \"demo\"\n\n[intake]\nhost = \"diocese-elsewhere\"\ngithub_tokens = { acme = \"GH_TOKEN_TEST_UNSET\" }\n";
+
+    let outcome = check(&factory(
+        "github-tokens-elsewhere",
+        &with("factory.toml", settings),
+    ));
+
+    assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    assert_eq!(outcome.stderr, "");
 }

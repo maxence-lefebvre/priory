@@ -390,8 +390,9 @@ fn health(
     }
     let mut db = state::open()?;
     let at = at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let host = priory_runtime::room::hostname().unwrap_or_else(|| "?".to_owned());
     for (source, error) in outcomes {
-        post::polled(&mut db, source, error.as_deref(), &at, alarm_after)
+        post::polled(&mut db, &host, source, error.as_deref(), &at, alarm_after)
             .map_err(|error| format!("record the {source} poll: {error}"))?;
     }
     Ok(())
@@ -405,6 +406,14 @@ fn intake_run(
     once: bool,
     metrics: priory_core::metrics::Pending,
 ) -> Result<(), String> {
+    let here = priory_runtime::room::hostname();
+    if let Some(host) = factory.intake_elsewhere(here.as_deref()) {
+        return Err(format!(
+            "the factory runs the intake on `{host}` ([intake] host), and this machine is `{}`: \
+             stop this machine's intake, such as its priory-intake unit",
+            here.as_deref().unwrap_or("?")
+        ));
+    }
     metrics.start()?;
     let mut watch = reload::Watch::new(factory);
     let mut reloaded = false;
@@ -5251,7 +5260,8 @@ fn check(args: Vec<OsString>) -> ExitCode {
         return ExitCode::FAILURE;
     }
     warn_of_stale_herdr_layout(&factory, &dir);
-    for warning in priory_factory::rules::warnings(&factory) {
+    let host = priory_runtime::room::hostname();
+    for warning in priory_factory::rules::warnings(&factory, host.as_deref()) {
         eprintln!("warning: {warning}");
     }
     if explain {

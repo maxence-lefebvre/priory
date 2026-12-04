@@ -1193,7 +1193,7 @@ fn check_judge(factory: &Factory, scorer: &Loaded<Scorer>, problems: &mut Vec<Pr
 
 /// The warnings `priory check` prints and does not refuse: a judge whose model is also an agent's,
 /// since a model tends to prefer its own work.
-pub fn warnings(factory: &Factory) -> Vec<Problem> {
+pub fn warnings(factory: &Factory, host: Option<&str>) -> Vec<Problem> {
     let mut warnings = Vec::new();
     for scorer in factory.scorers.values() {
         let Some(model) = scorer.value.model.as_deref() else {
@@ -1230,7 +1230,9 @@ pub fn warnings(factory: &Factory) -> Vec<Problem> {
     warnings.extend(caps_warnings(factory));
     warnings.extend(usage_warnings(factory));
     warnings.extend(cloud_warnings(factory));
-    if let Some(settings) = &factory.settings {
+    if let Some(settings) = &factory.settings
+        && factory.intake_elsewhere(host).is_none()
+    {
         for (owner, variable) in &settings.value.intake.github_tokens {
             if variable_name(variable)
                 && std::env::var_os(variable).is_none_or(|value| value.is_empty())
@@ -2243,6 +2245,15 @@ fn check_github_tokens(factory: &Factory, problems: &mut Vec<Problem>) {
         };
         problems.push(problem(settings, settings.lines.field("intake"), message));
     }
+    if let Some(host) = &settings.value.intake.host
+        && !host_name(host)
+    {
+        problems.push(problem(
+            settings,
+            settings.lines.field("intake"),
+            format!("`[intake] host` is `{host}`: a host name, such as `diocese`"),
+        ));
+    }
     if let Some(login) = &settings.value.intake.github_login
         && !owner_name(&format!("{login}/x"))
     {
@@ -2252,6 +2263,16 @@ fn check_github_tokens(factory: &Factory, problems: &mut Vec<Problem>) {
             format!("`[intake] github_login` is `{login}`: a GitHub login, such as `octocat`"),
         ));
     }
+}
+
+/// Whether `name` is a host name: a letter or digit, then letters, digits, `.` or `-`.
+fn host_name(name: &str) -> bool {
+    name.chars()
+        .next()
+        .is_some_and(|first| first.is_ascii_alphanumeric())
+        && name
+            .chars()
+            .all(|char| char.is_ascii_alphanumeric() || char == '.' || char == '-')
 }
 
 /// Whether `name` is an environment variable name: a letter or `_`, then letters, digits or `_`.

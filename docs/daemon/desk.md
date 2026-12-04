@@ -203,8 +203,11 @@ Each watched unit adds `OnFailure=priory-notice@%n.service`, so `%i` is the fail
 
 ## Intake banner
 
-The intake records each poll of each source it polls, `github`, `linear` or `slack`, in the state.
-A tick that polls no Linear or Slack source records only `github`.
+The intake records each poll of each source it polls, `github`, `linear` or `slack`, in the state,
+under its machine's host name. A tick that polls no Linear or Slack source records only `github`.
+Two intakes that poll one source keep a row each, so the good polls of one never hide the failures
+of the other. [`[intake] host`](../reference/factory.md#intake) names the one machine that may run
+the intake, and `priory intake` refuses to start on any other.
 
 On a Postgres log the intake may run on another machine, such as the diocese, and write another
 state. It then also publishes each tick's outcomes as
@@ -213,13 +216,13 @@ the log records them in its own state, as if its own intake had polled. The bann
 then shows the health of the intake that feeds it. A poll older than the one a source last recorded
 changes nothing.
 
-- When a source's poll fails, the desk shows the banner `the intake retries <source> since <time>:
-  <error>`. It posts no report yet, so nothing ranks as an alarm and no notification goes out. A
+- When a source's poll fails, the desk shows the banner `the intake on <host> retries <source> since
+  <time>: <error>`. It posts no report yet, so nothing ranks as an alarm and no notification goes out. A
   single failed poll, such as a GitHub 504, clears on the next good poll.
 - When the source's polls have failed for [`[intake] alarm_after`](../reference/factory.md#intake),
-  15 minutes by default, the intake posts one report from `intake`, `<source>: <error>`, as
-  `priory post` stores it. The banner then reads `the intake fails to poll <source> since <time>:
-  <error>`. The intake posts again only when the error's text changes.
+  15 minutes by default, the intake posts one report from `intake`, `<source> on <host>: <error>`,
+  as `priory post` stores it. The banner then reads `the intake on <host> fails to poll <source>
+  since <time>: <error>`. The intake posts again only when the error's text changes.
 - When that source's next poll succeeds, its report is marked read, so it leaves the desk, and the
   banner clears.
 - When a trigger's `pre` script fails, the process that ran it posts one report from `intake`,
@@ -238,7 +241,9 @@ changes nothing.
   shows no banner. On a Postgres log, this is also what a runner shows when its remote intake
   stopped, or when this runner cannot read its polls from the log.
 - A source last recorded more than 5 minutes before the newest one is one no intake polls any more,
-  such as a source of an intake that moved to another machine. The banner leaves it out.
+  such as a source of an intake that moved to another machine or stopped. The banner leaves it out,
+  and the next poll of another intake marks its report read. So a stopped intake's failure leaves
+  the desk 5 minutes after its last poll, as long as another intake polls.
 
 While the daemon cannot reach its log, the banner starts with
 `the log is unreachable since <time>: <error>; <n> messages wait to publish`, joined to the

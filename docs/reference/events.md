@@ -1516,11 +1516,12 @@ Schema: [`factory.intake.baseline.json`](../schemas/events/factory.intake.baseli
 The intake polled its sources: one per tick, on a Postgres log only. Each daemon that reads it
 records it as its intake's health, which the desk's
 [intake banner](../daemon/desk.md#intake-banner) shows. Subject: `intake`. Id: the UUIDv5 of
-`factory.intake.polled:<time>`, with the tick's time to the second.
+`factory.intake.polled:<host>:<time>`, with the tick's time to the second.
 Schema: [`factory.intake.polled.json`](../schemas/events/factory.intake.polled.json).
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
+| `host` | string, optional | The host name of the machine whose intake polled. A message without it, from a release before 1.3.26, records under `?` |
 | `sources` | object | Each source the tick polled, `github`, `linear` or `slack`, and its error; null when its poll succeeded |
 
 <!-- example: events/factory.intake.polled.json -->
@@ -1531,6 +1532,7 @@ Schema: [`factory.intake.polled.json`](../schemas/events/factory.intake.polled.j
   "subject": "intake",
   "time": "2026-12-03T07:55:38Z",
   "data": {
+    "host": "diocese",
     "sources": { "github": null, "slack": "not_authed" }
   },
   "links": []

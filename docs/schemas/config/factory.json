@@ -451,6 +451,14 @@
           "default": {},
           "description": "The environment variable that holds the GitHub token for each repository owner, such as\n`{ acme = \"GH_TOKEN_ACME\" }`. A value of `@<path>` in the variable names a file read at each\ncall. An owner not listed uses `GH_TOKEN`.",
           "type": "object"
+        },
+        "host": {
+          "description": "The host name of the one machine that runs `priory intake`, such as the diocese's. When\nunset, the intake runs on any machine.",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9.-]*$",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "type": "object"

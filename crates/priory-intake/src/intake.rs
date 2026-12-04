@@ -1243,8 +1243,9 @@ fn announce(bus: &dyn Log, factory: &Factory, outcomes: &Outcomes, at: Timestamp
         .map(|(source, error)| ((*source).to_owned(), json!(error)))
         .collect();
     let second = at.strftime("%Y-%m-%dT%H:%M:%SZ");
-    let message = Message::new(POLLED, json!({ "sources": sources }))
-        .id(id(&format!("{POLLED}:{second}")))
+    let host = priory_runtime::room::hostname().unwrap_or_else(|| "?".to_owned());
+    let message = Message::new(POLLED, json!({ "host": host, "sources": sources }))
+        .id(id(&format!("{POLLED}:{host}:{second}")))
         .subject("intake")
         .time(at);
     // An intake role made before this type refuses it, and the intake still polls.
@@ -1409,7 +1410,10 @@ mod tests {
         assert_eq!(published[0].message.time, at);
         assert_eq!(
             published[0].message.data,
-            json!({ "sources": { "github": null, "slack": "not_authed" } })
+            json!({
+                "host": priory_runtime::room::hostname().unwrap_or_else(|| "?".to_owned()),
+                "sources": { "github": null, "slack": "not_authed" },
+            })
         );
     }
 

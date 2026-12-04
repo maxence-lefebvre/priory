@@ -7,6 +7,13 @@
       "additionalProperties": false,
       "description": "The intake polled its sources, once per tick on a Postgres log. Each runner records it as its\nintake's health, which the desk's intake banner shows.",
       "properties": {
+        "host": {
+          "description": "The host name of the machine whose intake polled. A message without it, from an intake before\n1.3.26, records under `?`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "sources": {
           "additionalProperties": {
             "type": [

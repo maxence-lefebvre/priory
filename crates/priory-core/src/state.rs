@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 152;
+pub(crate) const VERSION: i64 = 153;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2733,6 +2733,29 @@ CREATE TABLE IF NOT EXISTS task_visits (
 "
 );
 
+// Keys each intake source's health by the machine whose intake polled it, so two intakes on one
+// log no longer overwrite each other's row. Rows from before it record under the host `?`.
+const SCHEMA_153: &str = "CREATE TABLE intake_hosts (
+  host          TEXT NOT NULL,
+  source        TEXT NOT NULL,
+  polled        TEXT NOT NULL,
+  error         TEXT,
+  failing_since TEXT,
+  report        INTEGER,
+  PRIMARY KEY (host, source)
+);
+INSERT INTO intake_hosts SELECT '?', source, polled, error, failing_since, report FROM intake_sources;
+DROP TABLE intake_sources;
+ALTER TABLE intake_hosts RENAME TO intake_sources;
+CREATE TRIGGER revision_intake_sources_insert AFTER INSERT ON intake_sources
+  BEGIN UPDATE revision SET value = value + 1; END;
+CREATE TRIGGER revision_intake_sources_error AFTER UPDATE OF error ON intake_sources
+  WHEN NEW.error IS NOT OLD.error BEGIN UPDATE revision SET value = value + 1; END;
+CREATE TRIGGER revision_intake_sources_delete AFTER DELETE ON intake_sources
+  BEGIN UPDATE revision SET value = value + 1; END;
+PRAGMA user_version = 153;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2753,7 +2776,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
-    SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152,
+    SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
 ];
 
 /// What a migration does to the releases before it.
@@ -2819,6 +2842,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 151 only adds `claim_holds`: a release before it gives a held task without its hold, as before.
     Kind::Additive,
     // 152 adds triggers on `tasks` that fill `task_touches`, and fills it once.
+    Kind::Rebuild,
+    // 153 keys `intake_sources` by host, which a release before it cannot write.
     Kind::Rebuild,
 ];
 
@@ -6774,6 +6799,40 @@ mod inbox_lookups {
             )
             .unwrap();
         assert_eq!(written, 4);
+    }
+
+    #[test]
+    fn an_upgrade_from_152_keeps_each_intake_source_under_the_host_question_mark() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(&MIGRATIONS[..152].concat()).unwrap();
+        db.execute_batch(
+            "INSERT INTO intake_sources (source, polled, error, failing_since, report)
+               VALUES ('github', '2026-12-03T08:00:00Z', 'HTTP 502', '2026-12-03T07:00:00Z', 7);",
+        )
+        .unwrap();
+
+        apply(&mut db, false).unwrap();
+
+        let row: (String, String, String, i64) = db
+            .query_row(
+                "SELECT host, source, error, report FROM intake_sources",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(row, ("?".into(), "github".into(), "HTTP 502".into(), 7));
+        let before: i64 = db
+            .query_row("SELECT value FROM revision", [], |row| row.get(0))
+            .unwrap();
+        db.execute(
+            "INSERT INTO intake_sources (host, source, polled) VALUES ('a', 'github', 'now')",
+            [],
+        )
+        .unwrap();
+        let after: i64 = db
+            .query_row("SELECT value FROM revision", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(after, before + 1, "the revision triggers follow the table");
     }
 
     #[test]

@@ -75,7 +75,7 @@ notifies for every runner's asks, and the runners then leave asks to it
 
 A new ask now shows its title on the phone, or its task and step, and tapping it opens the ask. A
 task that turns blocked or failed shows `task <key> <state>`, and an intake that has failed to poll a
-source for 15 minutes shows `the intake fails to poll <source>`. A snoozed item sends nothing.
+source for 15 minutes shows `the intake fails to poll <source> on <host>`. A snoozed item sends nothing.
 
 Check the kinds this device gets on the same screen, such as Asks alone on a phone. Landed wrong and
 Queue stalls are off until you check them. [The reference](reference/serve.md#notifications) lists
