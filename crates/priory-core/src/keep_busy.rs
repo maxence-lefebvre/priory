@@ -7,7 +7,7 @@ use crate::starts::{Checks, Start, Who};
 use herdr_bus::Message;
 use priory_factory::factory::{Agent, Factory};
 use priory_factory::filters::Labels;
-use priory_factory::keep_busy::Zone;
+use priory_factory::keep_busy::{Pool, Zone};
 use priory_factory::lanes::Subject;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
@@ -15,14 +15,19 @@ use serde_json::{Value, json};
 /// The outcome the inbox records for a request a pool keeps.
 pub(crate) const POOLED: &str = "pooled";
 
+/// The outcome on a runner other than the one a pool names, which keeps the item.
+const POOLED_ELSEWHERE: &str = "pooled elsewhere";
+
 /// How long a found open pull request, or a failed look for one, keeps an item out.
 const RECHECK: &str = "-1 hours";
 
 /// Keeps a trigger's task request as an item of its pool, if its trigger fills one. A request the
-/// picker published, or a trial, routes as any other.
+/// picker published, or a trial, routes as any other. With several runners, only the runner the
+/// pool names keeps the item, and the others record the request as pooled elsewhere.
 pub(crate) fn fill(
     tx: &Transaction,
     factory: &Factory,
+    runner: Option<&str>,
     message: &Message,
 ) -> rusqlite::Result<bool> {
     if message.kind != TASK_REQUESTED
@@ -40,6 +45,18 @@ pub(crate) fn fill(
     let Some(key) = message.data["key"].as_str() else {
         return Ok(false);
     };
+    if factory.runners.len() > 1 {
+        match pool.runner.as_deref() {
+            // `priory check` refuses an unpinned pool here: the request claims a runner as before.
+            None => return Ok(false),
+            Some(pinned) if Some(pinned) != runner => {
+                crate::state::record(tx, message, None, POOLED_ELSEWHERE, None)?;
+                return Ok(true);
+            }
+            Some(_) => {}
+        }
+    }
+    let pool = pool.name.as_str();
     // A request routed again, as on a replay, does not bring back an item the picker took.
     let seen: bool = tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM inbox WHERE id = ?1)",
@@ -78,14 +95,15 @@ pub(crate) fn fill(
 }
 
 /// The pool a trigger fills, when `keep-busy.toml` has it.
-fn pool_of<'f>(factory: &'f Factory, trigger: &str) -> Option<&'f str> {
+fn pool_of<'f>(factory: &'f Factory, trigger: &str) -> Option<&'f Pool> {
     let pool = factory.triggers.get(trigger)?.value.pool.as_deref()?;
     let keep_busy = &factory.keep_busy.as_ref()?.value;
-    keep_busy
-        .pools
-        .iter()
-        .any(|known| known.name == pool)
-        .then_some(pool)
+    keep_busy.pools.iter().find(|known| known.name == pool)
+}
+
+/// Whether this runner fills and picks `pool`: the one runner of a factory, or the one it names.
+fn mine(factory: &Factory, pool: &Pool, runner: Option<&str>) -> bool {
+    factory.runners.len() < 2 || pool.runner.is_some() && pool.runner.as_deref() == runner
 }
 
 /// Takes the item of `resource` out of every pool: its issue left the view.
@@ -248,7 +266,8 @@ fn agent<'f>(factory: &'f Factory, request: &Value) -> Option<&'f Agent> {
 }
 
 /// Requests one picked task while the queue is idle, if the factory has headroom for it. `room`
-/// says why an agent would wait for the machine's room. Only a factory of one runner picks.
+/// says why an agent would wait for the machine's room. With several runners, each runner picks
+/// only from the pools that name it.
 pub(crate) fn pick(
     db: &mut Connection,
     factory: &Factory,
@@ -258,19 +277,28 @@ pub(crate) fn pick(
     let Some(keep_busy) = &factory.keep_busy else {
         return Ok(None);
     };
-    if factory.runners.len() > 1 || unstarted(db)? >= keep_busy.value.depth.get() {
+    if unstarted(db)? >= keep_busy.value.depth.get() {
         return Ok(None);
     }
     let checks = Checks::new(db, factory, runner)?;
     if checks.usage_holds().is_some() {
         return Ok(None);
     }
-    for pool in &keep_busy.value.pools {
+    for pool in keep_busy
+        .value
+        .pools
+        .iter()
+        .filter(|pool| mine(factory, pool, runner))
+    {
         for item in items(db, &pool.name)? {
             if skipped(db, &item)?.is_some() {
                 continue;
             }
-            let data = request(factory, &item, pool.band());
+            let mut data = request(factory, &item, pool.band());
+            // Only the runner that picked it claims it, so its own checks are the ones that held.
+            if factory.runners.len() > 1 {
+                data["runner"] = json!(pool.runner);
+            }
             let labels: Labels = serde_json::from_value(data["labels"].clone()).unwrap_or_default();
             let agent = agent(factory, &data);
             let trigger = data["trigger"].as_str().unwrap_or_default();
@@ -365,7 +393,12 @@ pub fn listing(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
                 "skipped": skip,
             }));
         }
-        pools.push(json!({ "name": pool.name, "band": pool.band(), "items": rows }));
+        pools.push(json!({
+            "name": pool.name,
+            "band": pool.band(),
+            "runner": pool.runner,
+            "items": rows,
+        }));
     }
     Ok(json!({
         "depth": keep_busy.value.depth.get(),

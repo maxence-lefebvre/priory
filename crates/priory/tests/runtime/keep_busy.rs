@@ -432,3 +432,72 @@ fn a_persons_drop_keeps_the_item_out_until_a_person_unskips_it() {
     );
     setup.until_keys(|keys| keys == ["linear:ENG-5", "linear:ENG-5"]);
 }
+
+#[test]
+fn an_open_pull_request_whose_branch_names_the_issue_skips_its_item() {
+    let mut setup = Setup::pooled("pool-branch");
+    fs::write(
+        setup.dir.join("fake/branches"),
+        r#"[{"number":11,"url":"https://github.com/owner/repo/pull/11","headRefName":"fix/eng-6-login"}]"#,
+    )
+    .unwrap();
+    setup.enter("ENG-6", &["zone:yellow"], json!({}));
+    setup.start();
+
+    let items = setup.until_items(|items| items.len() == 1 && items[0].1 != "-");
+
+    assert_eq!(
+        items[0].1,
+        "pull request https://github.com/owner/repo/pull/11 is open"
+    );
+    setup.keys_stay(&[]);
+}
+
+/// Gives runner `setup` the backlog trigger and a pool that `pinned` fills and picks.
+fn pinned_pool(setup: &Setup, pinned: &str) {
+    let keep_busy = format!("{KEEP_BUSY}runner = \"{pinned}\"\n");
+    for (path, content) in [
+        ("factory/triggers/backlog.toml", POOL_TRIGGER),
+        ("factory/keep-busy.toml", keep_busy.as_str()),
+    ] {
+        fs::write(setup.dir.join(path), content).unwrap();
+    }
+}
+
+/// The inbox outcomes of the backlog trigger's requests, in log order.
+fn backlog_outcomes(setup: &Setup) -> Vec<String> {
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(10)).unwrap();
+    db.prepare(
+        "SELECT outcome FROM inbox WHERE type = 'factory.task.requested'
+           AND json_extract(data, '$.trigger') = 'backlog' ORDER BY seq",
+    )
+    .unwrap()
+    .query_map([], |row| row.get(0))
+    .unwrap()
+    .collect::<rusqlite::Result<_>>()
+    .unwrap()
+}
+
+#[test]
+fn a_pool_pinned_to_one_runner_of_two_fills_and_picks_only_there() {
+    let mut a = runner("pool-pinned", "a", None);
+    let mut b = runner("pool-pinned", "b", Some(&a));
+    pinned_pool(&a, "b");
+    pinned_pool(&b, "b");
+    b.calls(&[result("passed")]);
+    a.enter("ENG-5", &["zone:yellow"], json!({}));
+    a.start();
+    b.start();
+
+    b.until_keys(|keys| keys == ["linear:ENG-5"]);
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while backlog_outcomes(&a).len() < 2 {
+        assert!(Instant::now() < deadline, "{:?}", backlog_outcomes(&a));
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(backlog_outcomes(&a), ["pooled elsewhere", "elsewhere"]);
+    assert_eq!(backlog_outcomes(&b)[0], "pooled");
+    a.keys_stay(&[]);
+}

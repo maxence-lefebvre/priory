@@ -445,9 +445,10 @@ an item when:
 
 - its zone is not yellow: red, green, none, two zones or an unknown zone;
 - an active task has its key;
-- an open pull request of a task with its key, or one whose title or body names the issue, exists.
-  The picker asks `gh pr list --search` before each pick, and a found pull request or a failed
-  look keeps the item out for an hour;
+- an open pull request of a task with its key exists, or one whose title, body or branch names
+  the issue. Before each pick, the picker asks `gh pr list --search` for titles and bodies, and
+  reads the branches of the 200 newest open pull requests. A found pull request or a failed look
+  keeps the item out for an hour;
 - a person dropped a task with its key, with `priory cancel` or a hold's drop, until
   `priory pools unskip KEY`.
 
@@ -456,7 +457,9 @@ pool gets a task. The picked task has the pool's `band`, `intervention = "plan"`
 `pool=<name>` and `zone=yellow`, besides the trigger's. Its item leaves the pool. A done task's
 item comes back only when its issue enters the view again.
 
-The picker runs only in a factory of one runner, since two runners would each pick the same item.
+In a factory of several runners, each pool names the one `runner` that fills and picks it, since
+two runners would each pick the same item. The other runners record the trigger's requests as
+`pooled elsewhere`, and only the picking runner claims a picked task.
 `priory pools` lists each pool's items, why the picker passes over each one, and the next pick.
 
 ## Holds

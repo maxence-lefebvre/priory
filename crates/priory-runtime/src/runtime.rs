@@ -1177,28 +1177,33 @@ pub fn revision(dir: &Path) -> Option<String> {
         .filter(|commit| !commit.is_empty())
 }
 
-/// The URL of an open pull request of `repo` whose title or body names `term`, if one does.
+/// The URL of an open pull request of `repo` whose title, body or branch names `term`, if one
+/// does. GitHub's search reads titles and bodies; the branches come from the 200 newest open ones.
 pub fn pull_request_naming(repo: &str, term: &str) -> Result<Option<String>, String> {
-    let open = run(Command::new("gh").args([
-        "pr",
-        "list",
-        "-R",
-        repo,
-        "--state",
-        "open",
-        "--search",
-        term,
-        "--json",
-        "number,url",
-        "--limit",
-        "1",
-    ]))?;
-    let open: Vec<serde_json::Value> = serde_json::from_str(&open)
-        .map_err(|error| format!("gh pr list printed {open:?}: {error}"))?;
-    Ok(open.first().map(|pull| match pull["url"].as_str() {
+    let list = |extra: &[&str]| -> Result<Vec<serde_json::Value>, String> {
+        let open = run(Command::new("gh")
+            .args(["pr", "list", "-R", repo, "--state", "open"])
+            .args(extra))?;
+        serde_json::from_str(&open).map_err(|error| format!("gh pr list printed {open:?}: {error}"))
+    };
+    let url = |pull: &serde_json::Value| match pull["url"].as_str() {
         Some(url) => url.to_owned(),
         None => format!("{repo}#{}", pull["number"]),
-    }))
+    };
+    let searched = list(&["--search", term, "--json", "number,url", "--limit", "1"])?;
+    if let Some(pull) = searched.first() {
+        return Ok(Some(url(pull)));
+    }
+    let term = term.to_lowercase();
+    let branches = list(&["--json", "number,url,headRefName", "--limit", "200"])?;
+    Ok(branches
+        .iter()
+        .find(|pull| {
+            pull["headRefName"]
+                .as_str()
+                .is_some_and(|branch| branch.to_lowercase().contains(&term))
+        })
+        .map(url))
 }
 
 /// Pushes `commit` to `branch` on the origin of `worktree`, then returns the open pull request from

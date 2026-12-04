@@ -377,14 +377,15 @@ and the pools' items are dropped.
    zone label is read, and only `zone:yellow` items are picked, with `intervention = "plan"`. Red,
    missing, double and unknown zones are never picked. The walk is strict: the first pool whose
    item cannot start stops it. A person's drop keeps the item out until `priory pools unskip`, and
-   any usage cap that holds, a stale or missing reading included, stops the picker. Only a factory
-   of one runner picks. Tests: CLI tests where a pool event makes no task; an idle queue
+   any usage cap that holds, a stale or missing reading included, stops the picker. In a factory of
+   several runners, each pool names the one `runner` that fills and picks it. Tests: CLI tests where a pool event makes no task; an idle queue
    picks one yellow item; a red, an unzoned and a green item are not picked; a startable queued
    task, the pause, a review limit or a spend cap picks none; `depth` bounds unstarted picks; an
    active key and an open pull request skip an item; a picked item leaves its pool and a done
    task's item returns only on a new `issue.entered`; `issue.left` removes it; and the `priory
    check` rules; a missing or stale usage reading picks nothing; a dropped item is picked again
-   only after `unskip`. Built.
+   only after `unskip`; a pool pinned to one of two runners fills and picks only there, and
+   `priory check` refuses an unpinned pool with several runners. Built.
 2. **Green and the zone table.** `[zones]` with its prefix or field, green's intervention, and each
    zone's `workflow`. Tests: each zone's request fields; a green label that the factory's own login
    set last is picked as yellow; a zone change after the pick changes no task.
@@ -392,7 +393,8 @@ and the pools' items are dropped.
    pool's items wait on their own lane, and `cooldown`. Tests: a full lane lets a lower pool's item
    start; a factory cap stops the walk; a failed item waits out its cooldown; a dropped item is
    picked again after a zone change.
-4. **The desk.** The `keep_busy` line, `skip`, `off` and `on`, from a web view design a
+4. **The desk.** The `keep_busy` line, `skip`, `off` and `on`, the report a reload posts for a bad
+   `keep-busy.toml`, from a web view design a
    person reviewed. Tests: CLI tests on each verb and the line's reasons.
 5. **Focus.** `priory tasks --label KEY=VALUE`, and the errors triage's read of the focus tasks.
    Tests: a pick's task with `focus=<date>` lists under the filter, and another date's does not.

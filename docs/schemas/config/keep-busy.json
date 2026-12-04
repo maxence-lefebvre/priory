@@ -17,6 +17,13 @@
         "name": {
           "description": "The name a trigger's `pool` gives.",
           "type": "string"
+        },
+        "runner": {
+          "description": "The runner that fills and picks it, which a factory of several runners needs until runners\nclaim pool items on the log.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

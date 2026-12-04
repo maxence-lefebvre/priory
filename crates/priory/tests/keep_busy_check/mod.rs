@@ -68,7 +68,7 @@ fn a_pool_check_refuses_each_rule_of_slice_one_with_its_line() {
             "pool-later-key",
             POOL_TRIGGER.to_owned(),
             format!("{KEEP_BUSY}cooldown = \"7d\"\n"),
-            "keep-busy.toml:6:1: unknown field `cooldown`, expected `name` or `band`\n",
+            "keep-busy.toml:6:1: unknown field `cooldown`, expected one of `name`, `band`, `runner`\n",
         ),
     ];
     for (name, trigger, keep_busy, refused) in cases {
@@ -109,4 +109,39 @@ fn a_pool_check_warns_of_a_pool_no_trigger_fills_and_of_a_staged_pool_trigger() 
             "warning: triggers/backlog.toml:8: trigger `backlog` fills pool `backlog` with `staged = true`: its picked tasks stop before writing\n"
         )
     );
+}
+
+#[test]
+fn a_pool_check_refuses_an_unpinned_pool_or_an_unknown_runner_in_a_factory_of_two_runners() {
+    let two = |name: &str, keep_busy: &str| {
+        let mut files = valid();
+        files.push(("runners/server.toml", RUNNER));
+        files.push(("triggers/backlog.toml", POOL_TRIGGER));
+        files.push(("keep-busy.toml", keep_busy));
+        check(&factory(name, &files))
+    };
+
+    let unpinned = two("pool-unpinned", KEEP_BUSY);
+    assert_eq!(
+        (unpinned.code, unpinned.stderr.as_str()),
+        (
+            1,
+            "keep-busy.toml:3: pool `backlog` needs `runner` in a factory of 2 runners: name the one runner that fills and picks it\n"
+        )
+    );
+
+    let unknown = two(
+        "pool-unknown-runner",
+        &format!("{KEEP_BUSY}runner = \"laptop\"\n"),
+    );
+    assert_eq!(
+        (unknown.code, unknown.stderr.as_str()),
+        (
+            1,
+            "keep-busy.toml:3: pool `backlog` names runner `laptop`, which has no file in runners/\n"
+        )
+    );
+
+    let pinned = two("pool-pinned", &format!("{KEEP_BUSY}runner = \"server\"\n"));
+    assert_eq!((pinned.code, pinned.stderr.as_str()), (0, ""));
 }

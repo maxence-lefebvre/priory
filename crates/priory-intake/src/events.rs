@@ -958,6 +958,10 @@ pub struct TaskRequested {
     /// the task instead of keeping the request in the pool again. Absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picked: Option<bool>,
+    /// The runner whose pool the picker took the item from, in a factory of several runners. Only
+    /// that runner claims the task. Picked requests only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runner: Option<String>,
 }
 
 /// What a trigger's `pre` script did to a request: its name alone when it changed nothing.

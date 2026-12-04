@@ -3438,13 +3438,14 @@ pub(crate) fn route_in(
     if crate::grant::called(tx, message)? || crate::post::heard(tx, message, factory)? {
         return Ok(Vec::new());
     }
+    // Before the runners' claims: a pool keeps its trigger's request on the runner it names.
+    if crate::keep_busy::fill(tx, factory, trace.runner.as_deref(), message)? {
+        return Ok(Vec::new());
+    }
     if let Some(me) = trace.runner.as_deref()
         && let Some(kill) = crate::runners::handle(tx, message, me, trace, counter)?
     {
         return Ok(kill);
-    }
-    if crate::keep_busy::fill(tx, factory, message)? {
-        return Ok(Vec::new());
     }
     let resources = route::resources(message);
     renamed(tx, message, resources.first())?;

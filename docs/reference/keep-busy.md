@@ -23,6 +23,7 @@ Schema: [`config/keep-busy.json`](../schemas/config/keep-busy.json).
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `name` | string | yes | | The name a trigger's `pool` gives | `"backlog"` |
 | `band` | string | no | `"later"` | The band of the tasks the picker requests from the pool | `"today"` |
+| `runner` | string | with several runners | the one runner | The runner that fills and picks the pool. On every other runner, the pool trigger's requests are recorded as `pooled elsewhere` and make no task. A factory of several runners needs it until runners claim pool items on the log | `"server"` |
 
 ## Zones
 
@@ -45,6 +46,7 @@ depth = 1                      # picked tasks that have not started, at most
 [[pools]]                      # walked top to bottom
 name = "backlog"               # the name a trigger's `pool` gives
 band = "later"                 # the band of its picked tasks; the default
+runner = "laptop"              # the runner that fills and picks it; needed with several runners
 ```
 
 A `linear.view` trigger that fills the pool:
@@ -70,6 +72,7 @@ pool = "backlog"               # fill the pool instead of requesting a task at o
 - two pools with one name;
 - a pool `band` the factory lacks;
 - a `depth` below 1;
+- a pool without `runner` in a factory of several runners, or a `runner` with no file in `runners/`;
 - a key this page does not list, such as `cooldown` or `[zones]`, which later slices of
   [the design](../design/keep-busy.md#slices) add.
 

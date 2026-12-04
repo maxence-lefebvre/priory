@@ -562,6 +562,13 @@
             "null"
           ]
         },
+        "runner": {
+          "description": "The runner whose pool the picker took the item from, in a factory of several runners. Only\nthat runner claims the task. Picked requests only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "scheduled": {
           "description": "When the firing was due. Schedule sources only.",
           "format": "date-time",

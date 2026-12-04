@@ -33,6 +33,9 @@ pub struct Pool {
     pub name: String,
     /// The band of the tasks the picker requests from it; `later` when unset.
     pub band: Option<String>,
+    /// The runner that fills and picks it, which a factory of several runners needs until runners
+    /// claim pool items on the log.
+    pub runner: Option<String>,
 }
 
 impl Pool {
@@ -122,6 +125,26 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
                     bands.join(", ")
                 ),
             ));
+        }
+        match &pool.runner {
+            Some(runner) if !factory.runners.contains_key(runner) => problems.push(problem(
+                keep_busy,
+                keep_busy.lines.field("pools"),
+                format!(
+                    "pool `{}` names runner `{runner}`, which has no file in runners/",
+                    pool.name
+                ),
+            )),
+            None if factory.runners.len() > 1 => problems.push(problem(
+                keep_busy,
+                keep_busy.lines.field("pools"),
+                format!(
+                    "pool `{}` needs `runner` in a factory of {} runners: name the one runner that fills and picks it",
+                    pool.name,
+                    factory.runners.len()
+                ),
+            )),
+            _ => {}
         }
     }
     problems
