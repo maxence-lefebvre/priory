@@ -249,16 +249,15 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   reopens a done task whose pull request is open, and refuses any other ended task. A TEXT it
   accepts reaches the current run, or the first prompt of the task's next generation. See
   [desk.md](../daemon/desk.md#say).
-- `priory say [--generation N] [DIR] KEY TEXT`: says to the task of `KEY` on whichever runner holds
-  it. A key wins over `RUNNER:KEY`. For another runner's task, it waits up to 15 seconds for that
-  runner's outcome, and fails with its reason when it refuses. See
-  [runners.md](../daemon/runners.md#saying-to-a-task-by-its-key).
 - `priory cancel TASK [--expected REVISION]`: drops an active task and ends its run.
 - `priory revive TASK [--step STEP]`: restarts a failed or dropped task as a new generation. While
   priory is paused, the task waits for `priory unpause`. See [desk.md](../daemon/desk.md#revive).
 - `priory (resume | cancel | release | revive [--step STEP]) [--generation N] [DIR] RUNNER:KEY`,
-  `priory say [--generation N] [DIR] RUNNER:KEY TEXT`: sends the action to another runner's task.
-  See [runners.md](../daemon/runners.md#acting-on-another-runners-task).
+  `priory say [--generation N] [DIR] (KEY | RUNNER:KEY) TEXT`: sends the action to another runner's task.
+  See [runners.md](../daemon/runners.md#acting-on-another-runners-task). `say` also takes a task's
+  `KEY` alone, on whichever runner holds it, and a key wins over `RUNNER:KEY`. For another
+  runner's task, it waits up to 15 seconds for that runner's outcome, and fails with its reason
+  when it refuses. See [runners.md](../daemon/runners.md#saying-to-a-task-by-its-key).
 - `priory cancel [DIR] KEY`: drops the requests of a key that no runner claimed. A key that waits here
   wins over `RUNNER:KEY`, when a runner is named like the key's first part. See
   [runners.md](../daemon/runners.md#placing-tasks-with-filters).
