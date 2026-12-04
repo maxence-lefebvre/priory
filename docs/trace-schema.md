@@ -395,16 +395,16 @@ It shares `factory`, `factory_revision`, `workflow`, `task`, `key`, `generation`
 | `resource`     | yes      | The pull request, issue, Linear issue or Slack thread whose feedback reopened the task, or the open pull request of one a `priory say` reopened |
 | `pull_request` | no       | The pull request whose feedback reopened the task, or the open pull request of one a `priory say` reopened; absent for other feedback |
 
-## `factory.say.withdrawn`
+## `factory.say.kept`
 
-A gate's answer let a held result end the task while `priory say` prompts waited for its next run,
-so the daemon withdrew them unread (see [desk.md](daemon/desk.md#say)). It shares the fields of
-`factory.context.compacted`, without `before` and `after`. `step` and `run` are those of the run
-that slept on the gate's ask.
+A gate's answer let a held result end the task while `priory say` prompts waited for its next run.
+The prompts stay queued, so the first prompt of the task's next generation carries them (see
+[desk.md](daemon/desk.md#say)). It shares the fields of `factory.context.compacted`, without
+`before` and `after`. `step` and `run` are those of the run that slept on the gate's ask.
 
-| Field     | Required | Meaning                                    |
-| --------- | -------- | ------------------------------------------ |
-| `prompts` | yes      | How many queued prompts the daemon withdrew |
+| Field     | Required | Meaning                                  |
+| --------- | -------- | ---------------------------------------- |
+| `prompts` | yes      | How many queued prompts wait for that run |
 
 ## `factory.tool.denied`
 
