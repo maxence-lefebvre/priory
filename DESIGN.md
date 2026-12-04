@@ -1101,18 +1101,18 @@ What starts next and why. Saved views: Waiting, Held and Last day, each with a c
 - **Section tabs**: the ask detail's section chips, as in-page links: Task, Asks, PR, Activity, Runs
   and Terminal. A tab jumps to its section and marks the one in view. The task keeps one address,
   `/tasks/<id>`. Task always shows. Each other tab shows only when its section does, and Terminal
-  only on a wide screen. Activity jumps to the Inbox until the Activity timeline lands.
+  only on a wide screen. Runs jumps to the newest run in the Activity timeline. With no open ask,
+  Asks jumps to the newest answered ask there.
 - A tab's counter follows its label in 400 weight. Asks counts open asks in `--count`, with no
   counter at 0. PR reads passed of the checks that ran, "2/2", in the checks' sum state color, and a
-  screen reader hears "PR, 2 of 2 checks passed". Activity counts inbox events and Runs counts runs,
+  screen reader hears "PR, 2 of 2 checks passed". Activity counts its rows and Runs counts runs,
   both in `--text-3`. Task and Terminal have no counter.
 - **Open asks**, before the actions: one bordered row per open ask of the task, snoozed ones too,
   oldest first. Each shows the ask tile, its title, its age and a primary "Answer…" link to
   `/asks/<id>`, so a person who follows the Desk's "Open task" can still answer.
 - The context line ends with "Answers asks itself at **high**" when the task has an `auto_answer`
   level.
-- **Answered asks**, after Say: a `--type-body` heading with the count, "3, newest first", then
-  one bordered card of rows split by hairlines, newest answer first. Each row has a 16 px icon for
+- **Answered asks** are rows of the Activity timeline (below). Each has a 16 px icon for
   who answered (`cog` for auto, autopilot or a lead agent, `terminal` for a session, `user` for a person),
   the ask's title, "Answered **40** by a person. Recommended 50." with the recommendation only when
   another option won, and the age at the right. A session reads "by session `7f3c2a`" in mono.
@@ -1146,19 +1146,24 @@ What starts next and why. Saved views: Waiting, Held and Last day, each with a c
   history row with its link and its class in plain words: "trivial", "nothing to do" or "your call".
   On wide screens each check's result and each item's class sit beside its name, in one column,
   not at the row's right edge.
-- **Inbox**, after the pull request: the events routed to the task, newest first, at most 20, as
-  history rows. Each shows a tile for its prompt (`done` delivered, `queued` still queued, `running`
+- **Activity**, after the pull request: one timeline of the task's answered asks, the events
+  routed to it and its runs, as history rows, newest first. The section's meta reads "newest
+  first". More than 5 routine rows in a row (events and runs) show their newest 3, then a ghost
+  button with a `chevron-down` icon, "10 older events", which opens the rest in place. Answered asks
+  never fold, nor does the newest run, which the Runs tab jumps to. The ask detail keeps its own
+  Inbox and Trace sections.
+- An **event** row shows a tile for its prompt (`done` delivered, `queued` still queued, `running`
   being typed, `prompt` unconfirmed, `dropped` withdrawn, `asleep` kept for the next run, `ready`
   otherwise), the type
   in plain words in bold, as in the Inbox panel, and the subject, then what it did under them in `--text-2`, worded as `priory task ID`
-  prints it: "kept, still queued" or "woke, delivered as prompt, fired wait 3". Past 20, a note
-  says "Latest 20 of 57. `priory task 7` lists every event."
-- Then the runs table and the terminal of the selected run. Under each run, one row per scorer
+  prints it: "kept, still queued" or "woke, delivered as prompt, fired wait 3".
+- A **run** row shows its step in bold, its id in mono, its minutes, outcome and tokens. Under it, one row per scorer
   with the run's latest score: its verdict tile, the scorer in mono, the verdict word in its role's
   text color, and the reason under them in `--text-2`. A run with no score shows no row.
   After them, one plain text row per context record, with no tile and its time in mono: "Context
   at 86%: told the agent to finish its step", "Compacted from 871k to 62k tokens", or, in
   `--warn-text`, "Compaction of 905k tokens timed out after 5 min: held prompts sent anyway".
+- The terminal of the selected run follows the Activity.
 - The full workflow diagram (steps as nodes, outcome edges) keeps the same encodings, top to
   bottom on compact and left to right on wide, with pinch, drag and a "Fit" button.
 

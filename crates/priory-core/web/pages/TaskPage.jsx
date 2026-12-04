@@ -1,8 +1,10 @@
 // The task page (DESIGN.md, Task detail): a pinned head of state, title and section tabs, then the
-// reason, asks, actions, a box to say something to its agent, its brief, plan, pull request, trace and terminal.
+// reason, asks, actions, a box to say something to its agent, its brief, plan, pull request, activity and terminal.
 import { memo, useEffect, useMemo } from "react";
 import { ENDED, acts, draft, writeTask } from "../acts.js";
-import { answeredAsks, askHeading, confidenceNote, courseNote, openAsksOf } from "../asks.js";
+import { activityOf } from "../activity.js";
+import { answeredAsks, askHeading, openAsksOf } from "../asks.js";
+import { Activity } from "../components/Activity.jsx";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
 import { TaskActs } from "../components/TaskActs.jsx";
 import { Section, TaskSections, sectionsOf } from "../components/TaskSections.jsx";
@@ -27,56 +29,6 @@ const OpenAsks = memo(function OpenAsks({ asks }) {
     <ul className="taskasks" id="asks" aria-label="Open asks">{asks.map((ask) => (
       <li key={ask.id}><Tile state="ask" size="sm" /><span>{askHeading(ask)}<span className="age"><Time iso={ask.since} /></span></span><a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>Answer…</a></li>
     ))}</ul>
-  );
-});
-
-// Who answered, as the answered row's icon and what a screen reader reads of it.
-const ANSWERERS = { auto: ["cog", "Answered by auto"], autopilot: ["cog", "Answered by autopilot"], agent: ["cog", "Answered by an agent"], session: ["terminal", "Answered from a session"], person: ["user", "Answered by a person"] };
-
-const Confidence = memo(function Confidence({ level, bars }) {
-  return <span className="bars" role="img" aria-label={`Confidence ${level}`}>{[1, 2, 3].map((n) => <i key={n} className={n <= bars ? "on" : undefined} />)}</span>;
-});
-
-const By = memo(function By({ ask }) {
-  if (!ask.by) return null;
-  if (ask.answerer === "session") return <> by session <span className="mono">{ask.by.slice(8)}</span></>;
-  return ask.answerer === "person" ? ` by ${ask.by}` : <> by <b>{ask.by}</b></>;
-});
-
-// An auto answer opens to its confidence, rationale and trade-off, and says how to change course.
-const Answered = memo(function Answered({ ask, live, level }) {
-  const [name, label] = ANSWERERS[ask.answerer] || ["check", "Answered"];
-  const alone = ask.answerer === "auto" || ask.answerer === "autopilot";
-  const head = <><p className="aq">{ask.title}</p><p className="said">Answered <b>{ask.answer}</b><By ask={ask} />{ask.recommended == null ? "" : `. Recommended ${ask.recommended}.`}</p></>;
-  if (!alone) {
-    return (
-      <li><Icon name={name} size="who" label={label} />
-        <div>{head}{ask.confidence ? <p className="sure dim"><Confidence level={ask.confidence} bars={ask.bars} />{`${ask.confidence}${ask.rationale ? `: ${ask.rationale}` : ""}`}</p> : null}</div><Time iso={ask.at} /></li>
-    );
-  }
-  const why = [["Why", ask.rationale], ["Autopilot", ask.why], ["Trade-off", ask.tradeoff], ["The ask", ask.question !== ask.title ? ask.question : null]].filter(([, text]) => text);
-  return (
-    <li className="auto"><Icon name={name} size="who" label={label} />
-      <div>{head}
-        {ask.confidence ? <p className="sure"><Confidence level={ask.confidence} bars={ask.bars} /><span><b>{ask.confidence}</b> {confidenceNote(ask.answerer === "auto" ? level : null)}</span></p> : null}
-        {why.length ? <dl className="why">{why.map(([term, text]) => <Reason key={term} term={term} text={text} />)}</dl> : null}
-        <p className="course"><span>{courseNote(ask.answerer, ask.confidence)}</span>{live ? <a href="#say">Say to the agent</a> : null}<a href={`/asks/${encodeURIComponent(ask.id)}`}>{`Open ask ${ask.id}`}</a></p></div><Time iso={ask.at} /></li>
-  );
-});
-
-const Reason = memo(function Reason({ term, text }) {
-  return <><dt>{term}</dt><dd>{text}</dd></>;
-});
-
-// The task's answered asks, newest first, each with who answered.
-const AnsweredAsks = memo(function AnsweredAsks({ task, first }) {
-  const rows = answeredAsks(task.asks || [], task.id);
-  if (!rows.length) return null;
-  return (
-    <section className="answered" id={first ? "asks" : undefined} aria-labelledby="answered-head">
-      <div className="ah"><h2 id="answered-head">Answered asks</h2><span className="meta">{`${rows.length}${rows.length > 1 ? ", newest first" : ""}`}</span></div>
-      <ol className="arows">{rows.map((ask) => <Answered key={ask.id} ask={ask} live={!ENDED.includes(task.state)} level={task.auto_answer} />)}</ol>
-    </section>
   );
 });
 
@@ -110,7 +62,8 @@ const Terminal = memo(function Terminal({ task }) {
 
 /**
  * The task page's section tabs, each [key, label, count, tone, name]: the Task tab, then one per
- * part the page draws. Asks counts open asks, PR its passed checks of those that ran.
+ * part the page draws. Asks counts open asks, PR its passed checks of those that ran, Activity its rows.
+ * Runs jumps to the newest run in the Activity timeline, and Asks to the newest answered ask when none is open.
  * `name` is what a screen reader reads when the count alone says too little.
  */
 export function taskTabs(task, tasks, open, wide) {
@@ -118,12 +71,13 @@ export function taskTabs(task, tasks, open, wide) {
   const sum = checkSum(task.pull_request?.checks);
   const ran = (task.pull_request?.checks || []).filter((check) => checkState(check.conclusion) !== "skipped");
   const passed = ran.filter((check) => checkState(check.conclusion) === "passed").length;
+  const activity = activityOf(task).length;
   return [
     ["task", "Task"],
     (open || answeredAsks(task.asks || [], task.id).length) && ["asks", "Asks", open || null, "t-wait"],
     pr && ["pr", pr[1], ran.length ? `${passed}/${ran.length}` : null, sum && `t-${STATES[sum.state][0]}`, ran.length ? `${pr[1]}, ${passed} of ${ran.length} checks passed` : null],
-    task.inbox?.length > 0 && ["inbox", "Activity", task.inbox.length, "t-dim"],
-    task.runs?.length > 0 && ["trace", "Runs", task.runs.length, "t-dim"],
+    activity > 0 && ["activity", "Activity", activity, "t-dim"],
+    task.runs?.length > 0 && ["runs", "Runs", task.runs.length, "t-dim"],
     wide && terminalRun(task) && ["terminal", "Terminal"],
   ].filter(Boolean);
 }
@@ -143,6 +97,9 @@ export const TaskHead = memo(function TaskHead({ task, tabs, lit }) {
   );
 });
 
+// The task page draws its inbox and runs in the Activity timeline; the ask detail keeps them apart.
+const PARTS = ["brief", "progress", "plan", "pr"];
+
 export const TaskBody = memo(function TaskBody({ task, asks, tasks }) {
   const open = openAsksOf(asks, task);
   return (
@@ -152,9 +109,9 @@ export const TaskBody = memo(function TaskBody({ task, asks, tasks }) {
         <OpenAsks asks={open} />
         <TaskActs task={task.id} state={task.state} revision={task.revision} />
         {ENDED.includes(task.state) ? null : <Say task={task.id} />}
-        <AnsweredAsks task={task} first={!open.length} />
       </div>
-      <TaskSections task={task} tasks={tasks} />
+      <TaskSections task={task} tasks={tasks} only={PARTS} />
+      <Activity task={task} tasks={tasks} askAnchor={!open.length} />
     </>
   );
 });

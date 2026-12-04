@@ -111,8 +111,8 @@ reviews the boards.
 6. Keyboard, change 4: the `?` sheet and the `g` chords, and "? all keys" in the key hint bar.
    Built.
 7. Keyboard, change 4: the setting that turns single-key shortcuts off. Built.
-8. Task page, change 5: the Activity timeline, newest first, with the three lists merged.
-9. Task page, change 5: long runs of events folded behind "12 older events".
+8. Task page, change 5: the Activity timeline, newest first, with the three lists merged. Built.
+9. Task page, change 5: long runs of events folded behind "12 older events". Built.
 10. Desk and Asks, change 6: the snooze swipe, once open question 1 is settled.
 11. Lists, change 7: a named saved view, kept on this device.
 12. Lists, change 8: qualifiers parsed from the search box into facet chips.

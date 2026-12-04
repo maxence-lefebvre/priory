@@ -1,0 +1,47 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { activityOf, foldActivity } from "./activity.js";
+
+const at = (minute) => `2026-12-04T10:${String(minute).padStart(2, "0")}:00Z`;
+const event = (id, minute) => ({ id, type: "github.check_run.completed", subject: "acme/shop#212", time: at(minute), outcome: "routed", task: 7 });
+const run = (id, minute) => ({ id, step: "implement", started: at(minute) });
+const ask = (id, minute, fields) => ({ id, task: 7, state: "answered", question: `Ask ${id}?`, answer: "yes", answered_by: "serve", answered_at: at(minute), ...fields });
+
+test("the timeline merges answered asks, inbox events and runs, newest first", () => {
+  const task = {
+    id: 7,
+    asks: [ask(1, 30), ask(2, 50, { state: "open" }), ask(3, 10, { task: 8 })],
+    inbox: [event("e1", 5), event("e2", 40)],
+    runs: [run(101, 20), run(102, 45)],
+  };
+  assert.deepEqual(activityOf(task).map((row) => row.key), ["run 102", "event e2", "ask 1", "run 101", "event e1"]);
+  assert.deepEqual(activityOf(task).map((row) => row.kind), ["run", "event", "ask", "run", "event"]);
+  assert.deepEqual(activityOf({ id: 7 }), [], "a bare task has no activity");
+});
+
+test("every inbox event the task holds is on the timeline, past the old cap of 20", () => {
+  const inbox = Array.from({ length: 25 }, (_, index) => event(`e${index}`, index));
+  assert.equal(activityOf({ id: 7, inbox }).length, 25);
+});
+
+const keys = (parts) => parts.map((part) => (part.kind === "fold" ? `fold ${part.rows.length}` : part.key));
+
+test("more than 5 routine rows in a row fold behind their newest 3", () => {
+  const inbox = Array.from({ length: 8 }, (_, index) => event(`e${index}`, index));
+  assert.deepEqual(keys(foldActivity(activityOf({ id: 7, inbox }))), ["event e7", "event e6", "event e5", "fold 5"]);
+  const five = inbox.slice(0, 5);
+  assert.deepEqual(keys(foldActivity(activityOf({ id: 7, inbox: five }))), ["event e4", "event e3", "event e2", "event e1", "event e0"], "5 in a row do not fold");
+});
+
+test("an answered ask never folds and splits a run of routine rows", () => {
+  const inbox = [...Array.from({ length: 6 }, (_, index) => event(`a${index}`, 40 + index)), ...Array.from({ length: 3 }, (_, index) => event(`b${index}`, index))];
+  const parts = foldActivity(activityOf({ id: 7, inbox, asks: [ask(1, 20)] }));
+  assert.deepEqual(keys(parts), ["event a5", "event a4", "event a3", "fold 3", "ask 1", "event b2", "event b1", "event b0"]);
+  assert.deepEqual(parts[3].rows.map((row) => row.key), ["event a2", "event a1", "event a0"]);
+});
+
+test("the newest run stays out of a fold, since the Runs tab jumps to it", () => {
+  const inbox = Array.from({ length: 10 }, (_, index) => event(`e${index}`, index * 2));
+  const parts = foldActivity(activityOf({ id: 7, inbox, runs: [run(101, 1), run(102, 5)] }));
+  assert.deepEqual(keys(parts), ["event e9", "event e8", "event e7", "fold 4", "run 102", "event e2", "event e1", "run 101", "event e0"]);
+});

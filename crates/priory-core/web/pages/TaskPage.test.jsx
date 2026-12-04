@@ -48,12 +48,12 @@ test("a tab shows for each part the task holds, with its count", (t) => {
     runs: [{ id: 3, step: "plan", started: "2026-11-25T10:00:00Z" }],
   };
   const html = head(t, task, { open: 1, lit: "pr" });
-  assert.deepEqual(tabsOf(html), [["task", "Task", null, null], ["asks", "Asks", "1", "t-wait"], ["pr", "PR", "2/2", "t-ok"], ["inbox", "Activity", "2", "t-dim"], ["trace", "Runs", "1", "t-dim"], ["terminal", "Terminal", null, null]]);
+  assert.deepEqual(tabsOf(html), [["task", "Task", null, null], ["asks", "Asks", "1", "t-wait"], ["pr", "PR", "2/2", "t-ok"], ["activity", "Activity", "4", "t-dim"], ["runs", "Runs", "1", "t-dim"], ["terminal", "Terminal", null, null]]);
   assert.match(html, /<a href="#pr" aria-label="PR, 2 of 2 checks passed" aria-current="true">/);
   assert.match(html, /<a href="#task" aria-current="false">/);
   const failing = head(t, { ...task, pull_request: { ...task.pull_request, checks: [...checks, { name: "e2e", conclusion: "failure" }] } }, { open: 0 });
   assert.deepEqual(tabsOf(failing).slice(1, 3), [["asks", "Asks", null, null], ["pr", "PR", "2/3", "t-danger"]], "answered asks keep the tab with no count");
-  assert.deepEqual(tabsOf(head(t, task, { wide: false })).map(([key]) => key), ["task", "asks", "pr", "inbox", "trace"], "a phone has no Terminal tab");
+  assert.deepEqual(tabsOf(head(t, task, { wide: false })).map(([key]) => key), ["task", "asks", "pr", "activity", "runs"], "a phone has no Terminal tab");
 });
 
 test("a bare task has the Task tab only, and every tab lands on a part the page draws", (t) => {
@@ -65,9 +65,12 @@ test("a bare task has the Task tab only, and every tab lands on a part the page 
   };
   const asks = [{ id: 4, task: 7, state: "open", title: "Merge?", since: "2026-11-25T10:00:00Z" }];
   const tabs = tabsOf(head(t, task, { open: 1, wide: false }));
-  assert.deepEqual(tabs.map(([key, , count]) => [key, count]), [["task", null], ["asks", "1"], ["pr", null], ["inbox", "1"], ["trace", "1"]], "a PR with no check has no count");
+  assert.deepEqual(tabs.map(([key, , count]) => [key, count]), [["task", null], ["asks", "1"], ["pr", null], ["activity", "2"], ["runs", "1"]], "a PR with no check has no count");
   const body = draw(t, task, { asks });
   for (const [key] of tabs) assert.match(body, new RegExp(`id="${key}"`));
+  assert.match(body, /<li id="runs"><span class="tile/, "Runs lands on the newest run in the timeline");
+  const answered = draw(t, { ...task, asks: [{ id: 5, task: 7, state: "answered", title: "Go?", answer: "go", answered_by: "serve", answered_at: "2026-11-25T10:01:00Z" }] });
+  assert.match(answered, /<li id="asks" class="arow">/, "with no open ask, Asks lands on the newest answered ask");
 });
 
 test("a task's reason and actions", (t) => {
@@ -105,11 +108,29 @@ test("each section shows when the task holds it, agent text escaped", (t) => {
     runs: [{ id: 3, step: "plan", started: "2026-11-25T10:00:00Z", ended: "2026-11-25T10:05:00Z", end: "moved", outcome: "planned" }],
     scores: [{ run: "3", scorer: "brief", verdict: "pass", reason: "clear" }],
   });
-  assert.deepEqual([...html.matchAll(/<section class="sect" id="(\w+)"/g)].map(([, id]) => id), ["brief", "progress", "plan", "pr", "inbox", "trace"]);
+  assert.deepEqual([...html.matchAll(/<section class="sect" id="(\w+)"/g)].map(([, id]) => id), ["brief", "progress", "plan", "pr", "activity"]);
   assert.match(html, /Do <strong>this<\/strong> &#60;script&#62;/);
   assert.match(html, /<b>plan<\/b>, run <span class="mono">3<\/span>, 5 min, planned/);
   assert.match(html, /<ol class="scores" aria-label="Scores of run 3">/);
   assert.match(html, />acme\/shop\/pull\/1<\/a>/);
+});
+
+test("the Activity timeline draws every answered ask, event and run, newest first, and folds a long stretch", (t) => {
+  const at = (minute) => `2026-11-25T10:${String(minute).padStart(2, "0")}:00Z`;
+  const inbox = Array.from({ length: 24 }, (_, index) => ({ id: index, type: "github.check_run.completed", subject: `check ${index}`, time: at(index * 2) }));
+  const task = {
+    inbox,
+    runs: [{ id: 3, step: "plan", started: at(1), ended: at(3), end: "moved" }, { id: 4, step: "implement", started: at(41), ended: at(45), end: "moved" }],
+    asks: [{ id: 5, task: 7, state: "answered", title: "Pick the retry schedule", answer: "1, 5 and 30 minutes", answered_by: "serve", answered_at: at(33) }],
+  };
+  const html = draw(t, task);
+  assert.match(html, /<section class="sect" id="activity"><div class="sh">.*Activity<span class="meta">newest first<\/span><\/div><ol class="hist activity"/);
+  assert.match(html, /<button type="button" class="ghost" aria-expanded="false">.*15 older events<\/button>/);
+  const drawn = [...html.matchAll(/check (\d+)/g)].map(([, index]) => Number(index));
+  assert.deepEqual(drawn, [23, 22, 21, 20, 19, 18, 17, 16, 15, 14], "3 events, the newest run, 4 events, the ask, then 3 of 18 routine rows");
+  assert.ok(html.indexOf("check 21") < html.indexOf("<b>implement</b>") && html.indexOf("<b>implement</b>") < html.indexOf("check 20"), "the newest run sits at its time");
+  assert.ok(html.indexOf("check 17") < html.indexOf("Pick the retry schedule") && html.indexOf("Pick the retry schedule") < html.indexOf("check 16"), "the answered ask sits at its time");
+  assert.ok(!html.includes('id="answered-head"') && !html.includes('id="inbox"') && !html.includes('id="trace"'), "the three lists are gone");
 });
 
 test("a run's context lines say each gauge warning and compaction in plain text", (t) => {

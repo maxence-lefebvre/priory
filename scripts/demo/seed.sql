@@ -263,3 +263,10 @@ INSERT INTO journal_documents (trigger,name,id,body,task,runner,written,seq) VAL
 -- Changed since you looked: the visit half an hour ago, each task last changed when its state did
 INSERT OR REPLACE INTO task_touches SELECT id, changed FROM tasks;
 INSERT INTO visits (person, seen) VALUES ('me', strftime('%Y-%m-%dT%H:%M:%SZ','now','-30 minutes'));
+-- the Activity timeline of task 1: an answered ask between routine events, and a run of 10 checks it folds
+INSERT INTO asks (id,task,step,kind,revision,question,options,recommendation,answer,answered,answered_by,title,created) VALUES
+(61,1,'implement','agent',1,'Should a failed email retry after 1, 5 and 30 minutes, or back off without a cap?','["1, 5 and 30 minutes","no cap"]','1, 5 and 30 minutes','1, 5 and 30 minutes',strftime('%Y-%m-%dT%H:%M:%SZ','now','-170 minutes'),'me','Pick the retry schedule',strftime('%Y-%m-%dT%H:%M:%SZ','now','-175 minutes'));
+WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c WHERE n < 10)
+INSERT INTO inbox (id,type,subject,time,data,links,outcome,task)
+SELECT printf('pc%d',n),'github.check_run.completed','acme/shop#212',strftime('%Y-%m-%dT%H:%M:%SZ','now',printf('-%d minutes',185+n*5)),
+ json_object('repo','acme/shop','pull_request',212,'head_sha','a1f3c9e5b2d4','name',printf('test (shard %d)',n),'conclusion','success'),'[]','routed',1 FROM c;
