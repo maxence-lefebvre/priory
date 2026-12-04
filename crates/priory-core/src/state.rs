@@ -2801,7 +2801,7 @@ PRAGMA user_version = 155;
 ";
 
 // The `result` tool looks up the pull request whose head an inbox event carried a commit as. Without
-// this it scans every entry inside the write transaction. `tools::on_another_pull_request` repeats
+// this it scans every entry inside the write transaction. `tools::other_pull_request_of_head` repeats
 // the expression.
 const SCHEMA_156: &str = "
 CREATE INDEX IF NOT EXISTS inbox_by_head ON inbox (json_extract(data, '$.head_sha'))
@@ -6717,6 +6717,24 @@ mod inbox_lookups {
 
         assert!(ignored.contains("INDEX inbox_by_day "), "{ignored}");
         assert!(of_task.contains("INDEX inbox_by_task "), "{of_task}");
+    }
+
+    #[test]
+    fn a_result_looks_up_the_pull_request_a_commit_headed_by_head() {
+        let db = memory();
+        let plan: String = db
+            .prepare(&format!(
+                "EXPLAIN QUERY PLAN {}",
+                crate::tools::other_pull_request_of_head()
+            ))
+            .unwrap()
+            .raw_query()
+            .mapped(|row| row.get::<_, String>(3))
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+            .join("; ");
+
+        assert!(plan.contains("INDEX inbox_by_head "), "{plan}");
     }
 
     #[test]

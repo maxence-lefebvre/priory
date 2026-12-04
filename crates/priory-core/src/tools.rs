@@ -607,6 +607,21 @@ fn result(
     )))
 }
 
+// `inbox_by_pull` indexes this expression.
+const PULL: &str = "'github:' || json_extract(data, '$.repo') || '#'
+  || coalesce(json_extract(data, '$.pull_request'), json_extract(data, '$.issue'))";
+const SEEN: &str =
+    "outcome IN ('kept', 'ignored', 'woke') AND json_extract(data, '$.pull_request') IS NOT NULL";
+
+/// The latest pull request other than `?1` whose head an inbox event carried `?2` as.
+/// `inbox_by_head` indexes the head, and a state test checks the plan uses it.
+pub(crate) fn other_pull_request_of_head() -> String {
+    format!(
+        "SELECT {PULL} FROM inbox WHERE {SEEN} AND json_extract(data, '$.head_sha') = ?2
+         AND {PULL} != ?1 ORDER BY seq DESC LIMIT 1"
+    )
+}
+
 /// Why `commit` cannot be the head of `resource`, when the inbox knows another head for it, never saw
 /// `commit` on it, and saw `commit` as the head of another pull request. A commit the inbox never
 /// saw passes, since the intake may not have heard the push yet.
@@ -615,10 +630,6 @@ fn on_another_pull_request(
     resource: &str,
     commit: &str,
 ) -> rusqlite::Result<Option<String>> {
-    // `inbox_by_pull` indexes this expression.
-    const PULL: &str = "'github:' || json_extract(data, '$.repo') || '#'
-      || coalesce(json_extract(data, '$.pull_request'), json_extract(data, '$.issue'))";
-    const SEEN: &str = "outcome IN ('kept', 'ignored', 'woke') AND json_extract(data, '$.pull_request') IS NOT NULL";
     let head: Option<String> = tx
         .query_row(
             &format!(
@@ -643,16 +654,10 @@ fn on_another_pull_request(
     if ours {
         return Ok(None);
     }
-    // `inbox_by_head` indexes the head.
     let other: Option<String> = tx
-        .query_row(
-            &format!(
-                "SELECT {PULL} FROM inbox WHERE {SEEN} AND json_extract(data, '$.head_sha') = ?2
-                 AND {PULL} != ?1 ORDER BY seq DESC LIMIT 1"
-            ),
-            [resource, commit],
-            |row| row.get(0),
-        )
+        .query_row(&other_pull_request_of_head(), [resource, commit], |row| {
+            row.get(0)
+        })
         .optional()?;
     Ok(other.map(|other| {
         format!(
