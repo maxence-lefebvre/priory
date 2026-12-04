@@ -918,12 +918,15 @@ pub(crate) fn meet(tx: &Transaction, id: i64, how: &str) -> rusqlite::Result<()>
         ),
         [task],
     )?;
-    tx.execute(
+    let lifted = tx.execute(
         "UPDATE tasks SET state = (SELECT resume FROM holds WHERE id = ?2), reason = NULL
          WHERE id = ?1 AND state = 'held'",
         [task, id],
-    )
-    .map(drop)
+    )?;
+    if lifted > 0 {
+        crate::state::restart(tx, task)?;
+    }
+    Ok(())
 }
 
 /// The pull request `merge` names, `owner/name#42` or `42` in `repo`, as a resource.

@@ -242,14 +242,14 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   task is held at the end of its turn, or at once with `--now`. See
   [runs.md](../daemon/runs.md#holds).
 - `priory release TASK [--expected REVISION]`: lets a held task go, or keeps a running task from
-  being held after its turn.
+  being held after its turn. While priory is paused, a released task waits for `priory unpause`.
 - `priory resume TASK`: resumes a blocked task. See [desk.md](../daemon/desk.md#resume).
 - `priory say TASK TEXT`: sends a task's agent a message, and wakes it if it sleeps. It
   reopens a done task whose pull request is open, and refuses any other ended task. See
   [desk.md](../daemon/desk.md#say).
 - `priory cancel TASK [--expected REVISION]`: drops an active task and ends its run.
-- `priory revive TASK [--step STEP]`: restarts a failed or dropped task as a new generation. See
-  [desk.md](../daemon/desk.md#revive).
+- `priory revive TASK [--step STEP]`: restarts a failed or dropped task as a new generation. While
+  priory is paused, the task waits for `priory unpause`. See [desk.md](../daemon/desk.md#revive).
 - `priory (resume | cancel | release | revive [--step STEP]) [--generation N] [DIR] RUNNER:KEY`,
   `priory say [--generation N] [DIR] RUNNER:KEY TEXT`: sends the action to another runner's task.
   See [runners.md](../daemon/runners.md#acting-on-another-runners-task).
@@ -259,8 +259,8 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory give [DIR] KEY RUNNER [--force]`: moves a task to another runner, once its runner's lease
   ended or with `--force`. See
   [runners.md](../daemon/runners.md#giving-a-task-to-another-runner).
-- `priory pause [REASON]`, `priory unpause`: stops new tasks from starting, then lets them start
-  again. See [desk.md](../daemon/desk.md#pause).
+- `priory pause [REASON]`, `priory unpause`: stops new, revived and released tasks from starting,
+  then lets them start again. See [desk.md](../daemon/desk.md#pause).
 - `priory autopilot on [DIR] [--until TIME | --for DURATION] [--level high|medium] [--lane LANE]...`:
   lets the daemon answer eligible asks with their recommendation until it ends by itself. `TIME` is
   the next `HH:MM` in [`[autopilot] timezone`](factory.md#autopilot), or an RFC 3339 instant. Without
