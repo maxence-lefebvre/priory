@@ -88,8 +88,8 @@ type Error = Box<dyn std::error::Error>;
 
 /// Handles every message on `factory.intake` past the daemon's cursor. With `once`, stops there.
 /// Otherwise it also runs agents: it starts runs, types their prompts and takes their signals.
-pub fn run(factory: &Factory, once: bool) -> Result<(), String> {
-    serve(factory, once).map_err(|error| error.to_string())
+pub fn run(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(), String> {
+    serve(factory, once, metrics).map_err(|error| error.to_string())
 }
 
 /// Why a view-only machine refuses a write on its socket.
@@ -101,17 +101,22 @@ pub const VIEW_ONLY: &str = "this machine is view-only: it runs no task and chan
 /// factory has `[serve]`. It claims, runs and publishes nothing: a person's answer, dismiss or task
 /// action goes to its runner through the log, from the server or the command line. As the
 /// `diocese`, it also publishes the heartbeat that keeps leases from running across a log outage.
-pub fn view_only(factory: &Factory, diocese: bool) -> Result<(), String> {
-    view(factory, diocese).map_err(|error| error.to_string())
+pub fn view_only(
+    factory: &Factory,
+    diocese: bool,
+    metrics: metrics::Pending,
+) -> Result<(), String> {
+    view(factory, diocese, metrics).map_err(|error| error.to_string())
 }
 
-fn view(factory: &Factory, diocese: bool) -> Result<(), Error> {
+fn view(factory: &Factory, diocese: bool, metrics: metrics::Pending) -> Result<(), Error> {
     let watch = reload::Watch::new(factory);
     let machine = room::hostname();
     let viewer = runners::viewer(factory, machine.as_deref())?;
     // The lock keeps a second daemon of this `PRIORY_HOME` off the state, and off its migration.
     let lock = runtime::lock(&runtime::home())?;
     let mut db = state::migrate()?;
+    metrics.start()?;
     let bus = log::open(factory.log())?;
     let trace = Trace {
         factory,
@@ -208,7 +213,7 @@ fn view_drain(
     })
 }
 
-fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
+fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(), Error> {
     // Taken first, so an edit made while the daemon starts still reloads.
     let watch = reload::Watch::new(factory);
     runtime::bound_commands(factory.command_timeout());
@@ -225,6 +230,8 @@ fn serve(factory: &Factory, once: bool) -> Result<(), Error> {
         Some(_) => state::migrate()?,
         None => state::open()?,
     };
+    // Started only now, so no read of the state meets the schema before this migration.
+    metrics.start()?;
     let bus = log::open(factory.log())?;
     tools::backfill_endings(&mut db, &factory.workflows)?;
     state::bands(&mut db, &factory.bands(), factory.age())?;

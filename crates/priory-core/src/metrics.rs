@@ -268,15 +268,45 @@ fn room_points(
     Ok(points)
 }
 
-/// Starts sending `groups` on a thread of its own, as `service`: `daemon`, `intake` or `serve`.
-/// Sends nothing without `[telemetry]` or a group this process owns.
-pub fn start(factory: &Factory, service: &str, groups: Vec<String>) -> Result<(), String> {
+/// The metrics of a process, checked and built but not sending yet. [`Pending::start`] sends them.
+#[derive(Default)]
+pub struct Pending(Option<(Box<Exporter>, Duration)>);
+
+impl Pending {
+    /// Starts sending on a thread of its own. The daemon calls it once its migration ended, so no
+    /// read of the state meets an older schema.
+    pub fn start(self) -> Result<(), String> {
+        let Some((mut exporter, every)) = self.0 else {
+            return Ok(());
+        };
+        if exporter.sends("work") {
+            exporter.traced = crate::state::read_only()
+                .and_then(|db| last_trace(&db).map_err(|error| error.to_string()))
+                .ok();
+        }
+        std::thread::Builder::new()
+            .name("priory-metrics".to_owned())
+            .spawn(move || {
+                loop {
+                    let at = Instant::now();
+                    exporter.send();
+                    std::thread::sleep(every.saturating_sub(at.elapsed()));
+                }
+            })
+            .map_err(|error| format!("start the metrics thread: {error}"))?;
+        Ok(())
+    }
+}
+
+/// Checks and builds the metrics of `groups`, as `service`: `daemon`, `intake` or `serve`. Holds
+/// nothing to send without `[telemetry]` or a group this process owns. It reads no state.
+pub fn prepare(factory: &Factory, service: &str, groups: Vec<String>) -> Result<Pending, String> {
     let Some(endpoint) = factory.otlp() else {
-        return Ok(());
+        return Ok(Pending::default());
     };
     let groups = owned(service, groups);
     if groups.is_empty() {
-        return Ok(());
+        return Ok(Pending::default());
     }
     let telemetry = factory.telemetry().expect("an endpoint is in [telemetry]");
     let home = runtime::home();
@@ -308,7 +338,7 @@ pub fn start(factory: &Factory, service: &str, groups: Vec<String>) -> Result<()
         Backend::HerdrBus => "herdr-bus",
         Backend::Postgres => "postgres",
     };
-    let mut exporter = Exporter {
+    let exporter = Exporter {
         url: format!("{endpoint}/v1/metrics"),
         endpoint,
         headers,
@@ -344,24 +374,9 @@ pub fn start(factory: &Factory, service: &str, groups: Vec<String>) -> Result<()
         attention_in: 0,
     };
     ROOM_ON.store(exporter.sends("room"), Ordering::Relaxed);
-    if exporter.sends("work") {
-        exporter.traced = crate::state::read_only()
-            .and_then(|db| last_trace(&db).map_err(|error| error.to_string()))
-            .ok();
-    }
     let every = telemetry.metrics_every.unwrap_or(EVERY);
     ticks::keep();
-    std::thread::Builder::new()
-        .name("priory-metrics".to_owned())
-        .spawn(move || {
-            loop {
-                let at = Instant::now();
-                exporter.send();
-                std::thread::sleep(every.saturating_sub(at.elapsed()));
-            }
-        })
-        .map_err(|error| format!("start the metrics thread: {error}"))?;
-    Ok(())
+    Ok(Pending(Some((Box::new(exporter), every))))
 }
 
 /// A point's attributes, each a key and its value.

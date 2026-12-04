@@ -721,6 +721,51 @@ fn a_waiting_entry_done_at_green_checks_reopens_to_rebase_when_its_predecessor_m
 }
 
 #[test]
+fn paused_holds_a_done_entry_its_merged_predecessor_reopens_until_unpause() {
+    let setup = stacked_entry_opened("batch-paused-restack");
+    let worktree = setup.dir.join("home/worktrees/owner/repo/3");
+    let head = git(&worktree).args(["rev-parse", "HEAD"]).output().unwrap();
+    let mut green = check(1, 0);
+    green.data["pull_request"] = json!(8);
+    green.data["head_branch"] = json!("priory/3");
+    green.data["base_branch"] = json!("priory/2");
+    green.data["head_sha"] = json!(String::from_utf8(head.stdout).unwrap().trim());
+    setup.publish(&green.subject("owner/repo#8"));
+    setup.until("tasks", |rows| {
+        rows.iter().any(|row| row[0] == "3" && row[4] == "done")
+    });
+    person(&setup, "pause", &["budget"]);
+    let runs = || {
+        let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+        db.query_row("SELECT count(*) FROM runs WHERE task = 3", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .unwrap()
+    };
+    let before = runs();
+
+    setup.publish(&on_pull_2(
+        "github.pull_request.closed",
+        json!({ "merged": true, "github_id": 400 }),
+    ));
+
+    let paused = "waits: priory is paused: budget";
+    setup.until("tasks", |rows| {
+        rows.iter()
+            .any(|row| row[0] == "3" && row[4] == "ready" && row[7] == paused)
+    });
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(held_as(&setup, "3"), ["ready", paused]);
+    assert_eq!(runs(), before);
+    person(&setup, "unpause", &[]);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while runs() == before {
+        assert!(Instant::now() < deadline, "task 3 never ran after unpause");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
 fn reviving_a_failed_predecessor_withdraws_the_ask_of_the_entry_that_waits_on_it() {
     let mut setup = batched("batch-predecessor-revived");
     let entries = [entry("e1", "ENG-40", &[]), entry("e2", "ENG-41", &["e1"])];
