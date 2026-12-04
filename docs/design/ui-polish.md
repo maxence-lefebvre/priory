@@ -43,7 +43,7 @@ what slows them, then what only looks unfinished.
 | # | Finding | Cost | Fix | Slice |
 | - | ------- | ---- | --- | ----- |
 | 1 | An error or a first load blanks the frame, and every page reports the Desk's request | Stops | Draw the frame first; each page loads and fails on its own | 1 |
-| 2 | Stale data shows two signals, one of them an endpoint and a status code | Misleads | One strip in plain words with the data's age | 2 |
+| 2 | The stale strip repeats the top bar and names the Desk's endpoint and a status code | Misleads | The strip in plain words with the data's age | 2 |
 | 3 | The Terminal page's tab bar floats under its rows, and its wide drawer talks about asks | Stops | Pin the tab bar; give the drawer its own empty text | 3 |
 | 4 | Page titles take 3 sizes, one of them off the scale; a third of type sizes are literals | Looks | A `--type-page` token; every size through a token | 4, 5 |
 | 5 | Controls take 6 heights at each width, 3 of them on no token | Slows | `--control-fine`, `--chip` and `--control` only | 6 |
@@ -73,17 +73,17 @@ Each page shows its own loading and error state in its own region: "Could not lo
 plain words, Retry and Open the Desk. Put the endpoint and status in a quieter detail line. After
 300 ms of loading, draw skeleton blocks in the page's own shape, on `--raised`.
 
-### 2. Stale data shows two signals
+### 2. The stale strip names the Desk's endpoint
 
 ![Tasks after the daemon stops: reconnecting in the top bar and a strip that names an endpoint](../images/web-view-polish-stale-390.png)
 
 After a good load, a lost daemon puts "reconnecting" in the top bar and "Reconnecting:
-/api/desk answered 503. Last update just now." under it, with Retry. On Tasks, the strip names the
-Desk's endpoint. DESIGN.md already says the top bar shows no connection state while the strip
-does.
+/api/desk answered 503. Last update just now." under it, with Retry. The top bar's word is what
+DESIGN.md asks for: a lost connection shows a dot and "reconnecting". The strip repeats that word,
+and on Tasks it names the Desk's endpoint and a status code instead of saying how old the rows are.
 
-**Fix.** One strip: "Offline. These tasks are from 2 min ago." and Retry. The age counts up. The
-top bar shows nothing while the strip does.
+**Fix.** The strip says "Offline. These tasks are from 2 min ago." and Retry. The age counts up.
+The top bar keeps its "reconnecting", as DESIGN.md says.
 
 ### 3. The Terminal page on a phone and a wide screen
 
@@ -103,12 +103,14 @@ running task to watch its terminal here."
 ![Three phone page heads: Asks at 22 px, Appearance at 34 px, Page not found at 22 px](../images/web-view-polish-titles-390.png)
 
 On a wide screen, most list pages title themselves at 24 px; detail pages, Journals, Memories,
-More and Page not found at 22 px; Appearance and Notifications at 34 px (`--type-screen`). 24 px is on no scale. Under the titles, 75 of 221 type
+More and Page not found at 22 px; Appearance and Notifications at 34 px (`--type-screen`). 24 px
+is on no scale. Under the titles, 75 of 221 type
 declarations write a literal size, and 13.5 px, 11.5 px, 10.5 px and 10 px are off the scale.
 DESIGN.md says "never write a literal color, typeface, size or radius in a component rule".
 
 **Fix.** Add `--type-page` (22 / 28, display role) for every page title at every width, and keep
-`--type-screen` for nothing or retire it. Move every literal size to its nearest token.
+`--type-screen` for nothing or retire it. Then, after `--type-page` lands, move every other
+literal size to its nearest token.
 
 ### 5. Control heights
 
@@ -165,7 +167,7 @@ forms, among them `calc(var(--radius-md) - 3px)` three times, `1px` and `50%`.
 
 **Fix.** Move every spacing value to a `--space-*` token or a named hairline offset, and every
 radius to a radius token. Then add a check to `corepack pnpm web:check` that fails on a literal
-size, spacing value or radius in `app.css`, so the count stays at zero.
+spacing value or radius in `app.css`, so the count stays at zero.
 
 ### 10. Widths of wide pages
 
@@ -189,6 +191,7 @@ Each edit lands with the slice that needs it.
    Errors name the page ("Could not load costs") and keep the endpoint and status for a detail
    line.
 2. **Panel chrome** (slice 2): the stale strip reads "Offline. These tasks are from 2 min ago."
+   The top bar's "reconnecting" stays as it is.
 3. **Type scale** (slice 4): add `--type-page`, 22 / 28, display role, "every page title". Retire
    `--type-screen` or limit it to nothing.
 4. **Buttons and inputs** (slice 6): "every button, select and segment is `--control-fine` or
@@ -240,7 +243,8 @@ reviews the boards.
 2. Stale strip: one signal in plain words with the data's age.
 3. Terminal page: the pinned tab bar, full-width rows, and the drawer's empty text.
 4. Page titles: `--type-page` on every page title.
-5. Type tokens: every literal size moved to a token, and a check that fails on a new one.
+5. Type tokens, after slice 4: every literal size other than a page title moved to a token, and
+   a check that fails on a new one.
 6. Control heights: `--control-fine`, `--chip` and `--control` only, one height per row.
 7. Tables: column widths on Runs, Tasks, Queue and Costs, and the repeated step name.
 8. Hover states for rows, chips and buttons.
