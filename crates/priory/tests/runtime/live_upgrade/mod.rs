@@ -65,11 +65,7 @@ fn address(setup: &Setup) -> String {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap_or_default();
-        let found = log
-            .lines()
-            .filter_map(|line| line.trim().strip_prefix("priory: serving on http://"))
-            .next_back();
-        if let Some(address) = found {
+        if let Some(address) = serving_on(&log).next_back() {
             return address.to_owned();
         }
         assert!(Instant::now() < deadline, "the daemon never served: {log}");

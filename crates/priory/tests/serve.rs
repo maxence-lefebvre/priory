@@ -1015,7 +1015,7 @@ fn seen_through_its_endpoint_records_the_visit_as_the_cli_verb_does() {
     let mut setup = Setup::new("web-seen", SERVE);
     setup.seed();
     let address = setup.start(&["daemon", &setup.factory()]);
-    let body = r#"{"at": "2998-01-01T00:00:00.250+01:00"}"#;
+    let body = r#"{"at": "2000-01-01T00:00:00.250+01:00"}"#;
 
     let foreign = post(
         &address,
@@ -1039,7 +1039,7 @@ fn seen_through_its_endpoint_records_the_visit_as_the_cli_verb_does() {
     assert_eq!(seen.0, 200, "{}", seen.1);
     assert_eq!(
         json_of(&setup, "desk")["last_visit"],
-        "2997-12-31T23:00:00Z"
+        "1999-12-31T23:00:00Z"
     );
 }
 
@@ -1087,6 +1087,19 @@ fn seen_of_a_task_through_its_endpoint_clears_only_that_tasks_changed_mark() {
     db.execute("UPDATE tasks SET step = 'review' WHERE id = 1", [])
         .unwrap();
     assert_eq!(changed(), [(1, true), (2, true)]);
+
+    // A desk visit from a clock ahead is taken as now too.
+    std::thread::sleep(Duration::from_millis(1100));
+    let desk = r#"{"at": "2998-01-01T00:00:00Z"}"#;
+    let seen = post(&address, "/api/seen", "", desk);
+    assert_eq!(seen.0, 200, "{}", seen.1);
+    let visit = api(&address, "/api/tasks")["last_visit"].clone();
+    assert!(visit.as_str().unwrap() < "2998", "{visit}");
+    assert_eq!(changed(), [(1, false), (2, false)]);
+    std::thread::sleep(Duration::from_millis(1100));
+    db.execute("UPDATE tasks SET step = 'review' WHERE id = 2", [])
+        .unwrap();
+    assert_eq!(changed(), [(1, false), (2, true)]);
 }
 
 #[test]

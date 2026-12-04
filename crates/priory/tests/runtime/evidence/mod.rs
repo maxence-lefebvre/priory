@@ -124,18 +124,7 @@ impl Setup {
 
     /// Where the daemon's server listens, read from its log.
     fn address(&self) -> String {
-        let deadline = Instant::now() + Duration::from_secs(60);
-        loop {
-            let log = fs::read_to_string(self.dir.join("daemon.log")).unwrap_or_default();
-            if let Some(address) = log
-                .lines()
-                .find_map(|line| line.trim().strip_prefix("priory: serving on http://"))
-            {
-                return address.to_owned();
-            }
-            assert!(Instant::now() < deadline, "the daemon never served: {log}");
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        logged_address(&self.dir)
     }
 
     /// `priory evidence add FILE --caption CAPTION` from task 1's pane, in its worktree.

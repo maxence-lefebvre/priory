@@ -515,13 +515,23 @@ pub(crate) fn start_serving(setup: &mut Setup, now: &str) -> String {
         exe,
         &[("PRIORY_NOW", now), ("PRIORY_TEST_TOKEN", SERVE_TOKEN)],
     );
+    logged_address(&setup.dir)
+}
+
+/// The addresses a daemon's log says it serves on, oldest first. The daemon may be writing the
+/// log's last line, so only lines it has ended count.
+pub(crate) fn serving_on(log: &str) -> impl DoubleEndedIterator<Item = &str> {
+    log.split_inclusive('\n')
+        .filter_map(|line| line.strip_suffix('\n'))
+        .filter_map(|line| line.trim().strip_prefix("priory: serving on http://"))
+}
+
+/// The first address the daemon logging to `dir`'s `daemon.log` serves on, once it logs one.
+pub(crate) fn logged_address(dir: &Path) -> String {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
-        let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap_or_default();
-        if let Some(address) = log
-            .lines()
-            .find_map(|line| line.trim().strip_prefix("priory: serving on http://"))
-        {
+        let log = fs::read_to_string(dir.join("daemon.log")).unwrap_or_default();
+        if let Some(address) = serving_on(&log).next() {
             return address.to_owned();
         }
         assert!(Instant::now() < deadline, "the daemon never served: {log}");
@@ -811,18 +821,7 @@ impl Setup {
                 .spawn()
                 .unwrap(),
         );
-        let deadline = Instant::now() + Duration::from_secs(60);
-        loop {
-            let log = fs::read_to_string(self.dir.join("daemon.log")).unwrap_or_default();
-            if let Some(address) = log
-                .lines()
-                .find_map(|line| line.trim().strip_prefix("priory: serving on http://"))
-            {
-                return address.to_owned();
-            }
-            assert!(Instant::now() < deadline, "the view never served: {log}");
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        logged_address(&self.dir)
     }
 }
 
