@@ -243,6 +243,7 @@ a.facet[aria-current="true"] { background: var(--action-soft); color: var(--acti
 }
 .ctx { display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
 .ctx .mono { color: var(--text); }
+.ctx a.mono { text-decoration: underline; text-underline-offset: 2px; }
 .write { align-self: flex-start; margin-left: -12px; }
 .jump { position: sticky; top: 0; z-index: 1; display: flex; gap: 6px; padding: 8px var(--gutter); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--bg); }
 .jump a { height: 30px; padding: 0 10px; border-radius: var(--radius-md); display: inline-flex; align-items: center; font: 600 13px/1 var(--font-ui); color: var(--text-2); white-space: nowrap; }
@@ -483,8 +484,8 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .opt[aria-disabled="true"]:not(.rec-opt):not(.chosen), .abar .btn.secondary[aria-disabled="true"] { color: var(--text-3); }
 .medium.no-drawer, .compact.no-drawer { display: flex; flex-direction: column; }
 @media (pointer: coarse) {
-  .views a, .jump a, .facet > summary, a.facet, a.ctx, .ctx a, .erow .l1 a.mono, .remote .chev { position: relative; }
-  .views a::after, .jump a::after, .facet > summary::after, a.facet::after, a.ctx::after, .ctx a::after, .erow .l1 a.mono::after, .remote .chev::after {
+  .views a, .jump a, .facet > summary, a.facet, .ctx a, .erow .l1 a.mono, .remote .chev { position: relative; }
+  .views a::after, .jump a::after, .facet > summary::after, a.facet::after, .ctx a::after, .erow .l1 a.mono::after, .remote .chev::after {
     content: ""; position: absolute;
     inset: calc(50% - var(--control) / 2) min(0px, calc(50% - var(--control) / 2));
   }

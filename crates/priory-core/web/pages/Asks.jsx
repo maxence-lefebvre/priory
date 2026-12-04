@@ -410,12 +410,14 @@ function keepDraft(field) {
 
 const typeDraft = (ask, text) => set({ drafts: new Map(answers.get().drafts).set(ask.id, text) });
 
-/** S snoozes the ask on screen for 1 h, 1 to 9 press its options. Never inside an input. */
+/** S snoozes the ask on screen for 1 h, T opens its task, 1 to 9 press its options. Never inside an input. */
 export function asksKey(event) {
   const ask = onScreen.id !== null && onScreen.id === shownId() ? onScreen.ask : null;
   if (event.key === "s" || event.key === "S") {
     const body = ask && !offline() && !answers.get().pending && snoozeShortcut(ask, Date.now());
     if (body) snooze(ask, { for: body.for });
+  } else if (shownId() && (event.key === "t" || event.key === "T")) {
+    document.querySelector('.ask [data-action="ask-task"]')?.click();
   } else if (shownId() && /^[1-9]$/.test(event.key)) {
     const index = optionKey(event);
     if (index !== null) document.querySelector(`.opt[data-answer="${index}"]`)?.click();
@@ -557,6 +559,15 @@ const Nav = ({ to, label, name }) => (to
 
 // The answer sheet (DESIGN.md, Answer while reading): every option of the ask on screen, opened by the bar's "N options".
 const sheet = () => document.getElementById("answer");
+// The task key opens the task's page, or, for another runner's task, the Tasks list searched for it.
+const TaskKey = ({ ask, owner }) => {
+  const label = taskLabel(ask.key);
+  if (ask.task == null) return <span className="mono">{label}</span>;
+  return owner
+    ? <a className="mono" data-action="ask-task" href={`/tasks?q=${encodeURIComponent(label)}`} title={`${label} on ${owner}`}>{label}</a>
+    : <a className="mono" data-action="ask-task" href={`/tasks/${ask.task}`} title={`task ${ask.task}`}>{label}</a>;
+};
+
 const AnswerSheet = memo(function AnswerSheet({ ask, task, locked, bound }) {
   const { sheet: open, pending, notices } = useStore(answers);
   // The sheet stays while its answer is sending, so the pressed option shows it, and after a
@@ -695,7 +706,7 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
       {owner ? <p className="note"><Icon name="corner-down-right" size="s15" /><span>{`This ask belongs to ${owner}. Your answer goes there through the log, and ${owner} applies it when it reads it. Snooze stays on ${owner}.`}</span></p> : null}</>;
   const top = (
     <div className="ask">
-      <a className="ctx" href={ask.task && !owner ? `/tasks/${ask.task}` : "/asks"} title={ask.task && !owner ? `task ${ask.task}` : ""}>{wide ? null : <Tile state="ask" size="sm" />}<span className="mono">{taskLabel(ask.key)}</span><span>{ask.step}</span><span>{ask.lane || ""}</span>{ask.command ? <span className="tag">Command</span> : null}<RunnerTag ask={ask} />{wide ? null : <><span><Time iso={ask.since} /></span><span>{`revision ${ask.revision}`}</span></>}</a>
+      <p className="ctx">{wide ? null : <Tile state="ask" size="sm" />}<TaskKey ask={ask} owner={owner} /><span>{ask.step}</span><span>{ask.lane || ""}</span>{ask.command ? <span className="tag">Command</span> : null}<RunnerTag ask={ask} />{wide ? null : <><span><Time iso={ask.since} /></span><span>{`revision ${ask.revision}`}</span></>}</p>
       {ask.risk_estimate ? <p className="note"><Icon name="lock" size="s15" /><span>{ask.risk_estimate.line}</span></p> : null}
       {compact ? <h1 className="question"><Linked text={askHeading(ask)} repo={ask.repo} /></h1> : <h2 className="question"><Linked text={askHeading(ask)} repo={ask.repo} /></h2>}{decided}</div>
   );

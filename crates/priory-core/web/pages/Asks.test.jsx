@@ -13,7 +13,7 @@ Object.assign(globalThis, {
   matchMedia: () => ({ matches: false, addEventListener() {} }),
 });
 const { client, keyOf } = await import("../queries.js");
-const { AskDrawer, AskPage, AsksList, AsksPage, answered, answers, listedOpen } = await import("./Asks.jsx");
+const { AskDrawer, AskPage, AsksList, AsksPage, answered, answers, asksKey, listedOpen } = await import("./Asks.jsx");
 const { Place } = await import("./place.js");
 
 const LINKS = [{ pattern: String.raw`\b([A-Z]{2,5}-\d+)\b`, url: "https://linear.app/acme/issue/$1" }];
@@ -155,4 +155,31 @@ test("a comment on a plan file the next revision dropped shows under the plan's 
   const plan_file = { ask: 3, revision: 2, step: "plan", run: 8, files: [{ path: null, text: "Done: a summary.", truncated: false }], comments: [comment] };
   const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, task: { ...TASK, plan_file } });
   assert.match(html, /<div class="resolved"><p class="meta">Resolved, 1: their lines are no longer in the plan.<\/p><div class="remark carried"><span class="meta">From revision 1, line 2 of .priory\/plan.md:<\/span><s>- a table<\/s><span>Why a table\?<\/span><\/div><\/div>/);
+});
+
+test("an ask's task key links its task page, also once answered, and another runner's to the Tasks list searched for it", (t) => {
+  assert.match(draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" } }), /<p class="ctx"><span class="tile[^"]*"[^>]*>.*?<\/span><a class="mono" data-action="ask-task" href="\/tasks\/3" title="task 3">ENG-3<\/a><span>implement<\/span>/);
+  const answeredHtml = draw(t, AskPage, { ask: "7", props: { id: "7" } });
+  assert.match(answeredHtml, /<a class="mono" data-action="ask-task" href="\/tasks\/7" title="task 7">ENG-7<\/a>/);
+  assert.match(answeredHtml, /<b>Answered: skip\.<\/b>/);
+  const remote = ask("laptop:4", { task: 5, key: "linear:ENG-263", runner: "laptop", submissions: [] });
+  assert.match(draw(t, AskPage, { ask: "laptop:4", asks: [remote], props: { id: "laptop:4" } }), /<a class="mono" data-action="ask-task" href="\/tasks\?q=ENG-263" title="ENG-263 on laptop">ENG-263<\/a>/);
+});
+
+test("T on an open ask opens its task, and does nothing while single-key shortcuts are off", async () => {
+  const { go } = await import("../router.js");
+  const { shortcut } = await import("../shortcuts.js");
+  const { querySelector } = document;
+  let clicks = 0;
+  document.querySelector = (selector) => (selector === '.ask [data-action="ask-task"]' ? { click: () => { clicks += 1; } } : null);
+  try {
+    go("/asks/3");
+    const press = (on) => shortcut({ key: "t", target: { closest: () => null }, preventDefault() {} }, { at: { ask: "3" }, rows: [], onBody: true, go() {}, add() {}, find: () => false, help() {}, keys: asksKey, on });
+    press(true);
+    assert.equal(clicks, 1);
+    press(false);
+    assert.equal(clicks, 1, "the off setting turns T off");
+  } finally {
+    document.querySelector = querySelector;
+  }
 });

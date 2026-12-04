@@ -655,8 +655,8 @@ Another runner's ask shows:
 - **Command**: the armed option's command block and the Command section say "Runs on laptop".
 - **Ask detail**: the context line carries the runner tag; under the actions a note says "This ask
   belongs to laptop. Your answer goes there through the log, and laptop applies it when it reads
-  it. Snooze stays on laptop." Snooze is hidden, and the context does not link to the task, which
-  lives on that runner.
+  it. Snooze stays on laptop." Snooze is hidden. The task lives on that runner, so the context's
+  key links to `/tasks?q=<key>`, where its row opens its actions.
 
 It adds no token: it reuses `.tag`, `.facet`, `--action-text` and `--warn-text`.
 
@@ -670,7 +670,9 @@ for a decision. Every ask has its own URL, such as `/asks/42`.
 1. **Header**: a back chevron with the list's name, the position "1/3" in `--type-small` and
    `--text-2` with tabular numbers, and previous and next buttons.
 2. **Context line**: the ask tile, task key, step, lane, a "Command" tag for a command ask, age
-   and revision. It wraps. Tapping it opens the task.
+   and revision. It wraps. The task key is an underlined link to the task's page, `/tasks/<id>`,
+   and stays one after the ask is answered. On a touch screen its target is at least `--control`
+   tall. An ask of another runner's task links to the Tasks list searched for its key.
    An ask whose answer lets an irreversible step run, and that has a `risk_estimate`, adds a
    **History line** under it: the `lock` icon and the server's `line` in `--type-caption` and
    `--text-2`. It takes no color, tile or level, so it never reads as a verdict on this change.
@@ -1549,7 +1551,7 @@ run.
 - Every control works by keyboard. Desktop shortcuts: `j` and `k` move, `Enter` opens, `1` to
   `9` pick an option of the open ask (twice for a command), `n` adds a task, `Esc` closes. `s`
   snoozes the open ask for 1 h when it is open, not snoozed, belongs to a task on this runner, and
-  the page is online with no answer sending. `/` searches the list. `g` then a letter opens a
+  the page is online with no answer sending. `t` opens the open ask's task. `/` searches the list. `g` then a letter opens a
   panel: `d` Desk, `a` Asks, `t` Tasks, `r` Runs, `i` Inbox, `q` Queue. The chord waits 1.5 s for
   its letter. Any other key ends the chord and acts as itself, so `g` then `Esc` still closes. Single-key shortcuts never fire inside an input or an open sheet.
 - **Shortcuts sheet.** `?` opens it at any width. It is a modal `dialog` over `--scrim`, like Add's:
