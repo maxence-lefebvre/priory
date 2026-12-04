@@ -449,6 +449,13 @@
       "description": "The event that starts a task, such as `issues.labeled`; depends on `source`.",
       "type": "string"
     },
+    "pool": {
+      "description": "The pool of `keep-busy.toml` its matching events fill, in place of requesting a task at once.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "pre": {
       "anyOf": [
         {

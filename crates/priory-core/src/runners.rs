@@ -603,6 +603,13 @@ fn requested(
     if crate::state::keyed(tx, Some(&key))?.is_some() {
         return Ok(None);
     }
+    // A picked request is the picking runner's: its pool's items and checks are there.
+    if message.data["picked"] == true
+        && let Some(picker) = message.data["runner"].as_str()
+        && Some(picker) != trace.runner.as_deref()
+    {
+        return Ok(Some("elsewhere"));
+    }
     match owner(tx, &key)? {
         Some(owner)
             if owner.hold != Hold::Ended

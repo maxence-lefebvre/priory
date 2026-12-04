@@ -3,8 +3,8 @@
 This page explains how a factory could keep working while its person is away. Whenever the factory
 has headroom, a picker takes the next item from an ordered list of sources, requests a task for it,
 and stops when the headroom is gone. It holds what exists, the model, the config and its checks,
-what a person sees, the open questions with a recommendation for each, and the slices. None of it is
-on `main` yet.
+what a person sees, the open questions with a recommendation for each, and the slices. Slice 1 is on
+`main`: [Keep busy](../daemon/runs.md#keep-busy) explains it.
 
 Today every task starts from something that happened: a trigger's event, a request a person typed, a
 batch, or a report pick. Nothing asks "the factory has room, what should it do next?". A person who
@@ -227,8 +227,9 @@ the view is never picked twice.
 
 The task key is the one the pool's trigger makes, such as `linear:ENG-7` for
 `key = "issue.identifier"` ([linear.md](../intake/linear.md#keys-and-ids)). The log keeps one
-message per id, and the id holds the pool, the item and the hour it was picked, so two runners or
-a restart cannot request the same item twice in one hour.
+message per id, and the id holds the pool and the request that filled the item, so a restart or a
+retry cannot request the same entry twice. An id by the hour would refuse a second, legitimate pick
+of an issue that entered the view again within the hour.
 
 ### How a picked item becomes a task
 
@@ -375,21 +376,25 @@ and the pools' items are dropped.
    `pools` and `band`, the headroom test against the queue's start checks, and `priory pools`. The
    zone label is read, and only `zone:yellow` items are picked, with `intervention = "plan"`. Red,
    missing, double and unknown zones are never picked. The walk is strict: the first pool whose
-   item cannot start stops it. Tests: CLI tests where a pool event makes no task; an idle queue
+   item cannot start stops it. A person's drop keeps the item out until `priory pools unskip`, and
+   any usage cap that holds, a stale or missing reading included, stops the picker. In a factory of
+   several runners, each pool names the one `runner` that fills and picks it. Tests: CLI tests where a pool event makes no task; an idle queue
    picks one yellow item; a red, an unzoned and a green item are not picked; a startable queued
    task, the pause, a review limit or a spend cap picks none; `depth` bounds unstarted picks; an
    active key and an open pull request skip an item; a picked item leaves its pool and a done
    task's item returns only on a new `issue.entered`; `issue.left` removes it; and the `priory
-   check` rules.
+   check` rules; a missing or stale usage reading picks nothing; a dropped item is picked again
+   only after `unskip`; a pool pinned to one of two runners fills and picks only there, and
+   `priory check` refuses an unpinned pool with several runners. Built.
 2. **Green and the zone table.** `[zones]` with its prefix or field, green's intervention, and each
    zone's `workflow`. Tests: each zone's request fields; a green label that the factory's own login
    set last is picked as yellow; a zone change after the pick changes no task.
 3. **The walk past a full lane, cooldown and drops.** A lower pool's item starts while a higher
-   pool's items wait on their own lane, `cooldown`, and the drop rule. Tests: a full lane lets a
-   lower pool's item start; a factory cap stops the walk; a failed item waits out its cooldown; a
-   dropped item is not picked after the cooldown, and is picked again after `unskip` or a zone
-   change.
-4. **The desk.** The `keep_busy` line, `skip`, `unskip`, `off` and `on`, from a web view design a
+   pool's items wait on their own lane, and `cooldown`. Tests: a full lane lets a lower pool's item
+   start; a factory cap stops the walk; a failed item waits out its cooldown; a dropped item is
+   picked again after a zone change.
+4. **The desk.** The `keep_busy` line, `skip`, `off` and `on`, the report a reload posts for a bad
+   `keep-busy.toml`, from a web view design a
    person reviewed. Tests: CLI tests on each verb and the line's reasons.
 5. **Focus.** `priory tasks --label KEY=VALUE`, and the errors triage's read of the focus tasks.
    Tests: a pick's task with `focus=<date>` lists under the filter, and another date's does not.
@@ -398,8 +403,8 @@ and the pools' items are dropped.
    check` on the folder; a fake agent that files one issue only in the filing step; a closed issue that
    names an error tracker issue stops its refiling; and a run with five matches files three, and a
    day's runs stop at ten.
-7. **Usage caps in headroom.** Once [usage-caps.md](usage-caps.md) slice 1 lands, the picker reads
-   its wait like any other. Tests: a reading under the ceiling picks; a reading at the ceiling, a
-   stale reading and no reading pick nothing, and the desk line names the stale reading.
+7. **Usage caps on the desk.** Slice 1 already stops the picker on any usage cap that holds. This
+   slice names the stale reading in the desk's `keep_busy` line. Tests: a reading at the ceiling
+   and a stale one show their reason on the line.
 8. **Shares and several runners.** A `share` per pool, and claims on the log so two runners can pick
    from one pool.

@@ -72,6 +72,7 @@ mod hub;
 mod inbox;
 mod intake_polls;
 mod judges;
+mod keep_busy;
 mod keys;
 mod kit;
 mod lessons;

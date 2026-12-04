@@ -159,6 +159,9 @@ shows no line for it.
 
 Both kinds of cap apply. A task starts only while every cap that covers it allows it.
 
+The [keep-busy picker](runs.md#keep-busy) requests no task while any usage cap holds, whatever the
+picked task's agent: a stale or missing reading means no headroom, as it means a wait.
+
 ## What a person sees
 
 - A browser [subscribed to notifications](serve.md#notifications) gets one when a `day` or `week`

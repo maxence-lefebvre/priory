@@ -1,0 +1,7 @@
+#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/keep-busy.json
+depth = 1                      # picked tasks that have not started, at most
+
+[[pools]]                      # walked top to bottom
+name = "backlog"               # the name a trigger's `pool` gives
+band = "later"                 # the band of its picked tasks; the default
+runner = "laptop"              # the runner that fills and picks it; needed with several runners

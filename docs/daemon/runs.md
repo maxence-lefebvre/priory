@@ -423,6 +423,45 @@ it, as they hold any task.
 - With several runners, each daemon counts only the tasks of its own state file.
 - One limit applies to every lane and batch. The factory sets no limit per lane.
 
+### Keep busy
+
+A trigger with [`pool`](../reference/triggers.md#keys-every-trigger-takes) fills a pool of
+[`keep-busy.toml`](../reference/keep-busy.md) instead of requesting a task. Its task request
+becomes an item of the pool, with the issue's title, URL and zone, and `priory inbox` shows it as
+`pooled`. The trigger's `issue.left` takes the item out again. A request the daemon routes a second
+time, such as on a replay, does not bring back an item the picker took.
+
+The picker fills only an idle queue. After a pass over the queue that started nothing, it requests
+one task when:
+
+- fewer picked tasks than `depth` have not started yet;
+- no usage cap holds, for any agent (see [spend.md](spend.md#usage-caps));
+- no queued task waits for room;
+- the would-be task passes the queue's own start checks: the pause, the runner's filters, spend
+  caps, usage caps, the review limit, the lane's and trigger's `max_running`, and room.
+
+It walks the pools in their order, and each pool's items in the order they entered. It passes over
+an item when:
+
+- its zone is not yellow: red, green, none, two zones or an unknown zone;
+- an active task has its key;
+- an open pull request of a task with its key exists, or one whose title, body or branch names
+  the issue. Before each pick, the picker asks `gh pr list --search` for titles and bodies, and
+  reads the branches of the 200 newest open pull requests. A found pull request or a failed look
+  keeps the item out for an hour;
+- a person dropped a task with its key, with `priory cancel` or a hold's drop, until
+  `priory pools unskip KEY`.
+
+The walk is strict: the first item it would take whose task cannot start stops it, and no lower
+pool gets a task. The picked task has the pool's `band`, `intervention = "plan"` and the labels
+`pool=<name>` and `zone=yellow`, besides the trigger's. Its item leaves the pool. A done task's
+item comes back only when its issue enters the view again.
+
+In a factory of several runners, each pool names the one `runner` that fills and picks it, since
+two runners would each pick the same item. The other runners record the trigger's requests as
+`pooled elsewhere`, and only the picking runner claims a picked task.
+`priory pools` lists each pool's items, why the picker passes over each one, and the next pick.
+
 ## Holds
 
 `priory hold <task> --reason <text>` holds a `queued` or `ready` task, so it never starts until

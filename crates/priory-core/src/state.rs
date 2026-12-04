@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 153;
+pub(crate) const VERSION: i64 = 154;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2756,6 +2756,37 @@ CREATE TRIGGER revision_intake_sources_delete AFTER DELETE ON intake_sources
 PRAGMA user_version = 153;
 ";
 
+// Keep busy: the items each pool holds, the picks not routed or started yet, and a person's
+// unskips, each of which lifts the skip of the drops up to its task.
+const SCHEMA_154: &str = "CREATE TABLE IF NOT EXISTS pool_items (
+  pool         TEXT NOT NULL,
+  key          TEXT NOT NULL,
+  id           TEXT NOT NULL,
+  request      TEXT NOT NULL,
+  title        TEXT,
+  url          TEXT,
+  zone         TEXT NOT NULL,
+  entered      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  pull_request TEXT,
+  checked      TEXT,
+  PRIMARY KEY (pool, key)
+);
+CREATE TABLE IF NOT EXISTS pool_picks (
+  id     TEXT PRIMARY KEY,
+  pool   TEXT NOT NULL,
+  key    TEXT NOT NULL,
+  picked TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  routed INTEGER NOT NULL DEFAULT 0,
+  task   INTEGER
+);
+CREATE TABLE IF NOT EXISTS pool_unskips (
+  key  TEXT NOT NULL,
+  task INTEGER NOT NULL,
+  at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+PRAGMA user_version = 154;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2777,6 +2808,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
+    SCHEMA_154,
 ];
 
 /// What a migration does to the releases before it.
@@ -2845,6 +2877,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Rebuild,
     // 153 keys `intake_sources` by host, which a release before it cannot write.
     Kind::Rebuild,
+    // 154 only adds the pools' tables, which no release before it reads.
+    Kind::Additive,
 ];
 
 /// The oldest schema that opens a file once the migrations `from` to `VERSION` ran on it, when
@@ -3404,6 +3438,10 @@ pub(crate) fn route_in(
     if crate::grant::called(tx, message)? || crate::post::heard(tx, message, factory)? {
         return Ok(Vec::new());
     }
+    // Before the runners' claims: a pool keeps its trigger's request on the runner it names.
+    if crate::keep_busy::fill(tx, factory, trace.runner.as_deref(), message)? {
+        return Ok(Vec::new());
+    }
     if let Some(me) = trace.runner.as_deref()
         && let Some(kill) = crate::runners::handle(tx, message, me, trace, counter)?
     {
@@ -3565,6 +3603,7 @@ pub(crate) fn route_in(
     if let Some(id) = task.filter(|_| ["created", "kept"].contains(&outcome)) {
         merged(tx, id, message)?;
     }
+    crate::keep_busy::routed(tx, message, task.filter(|_| outcome == "created"))?;
     let running = match task {
         Some(id) => tx
             .query_row(
@@ -3616,6 +3655,7 @@ pub(crate) fn route_in(
         && let Some(resource) = resources.first()
     {
         crate::hold::left(tx, resource, &crate::hold::origin(&message.data))?;
+        crate::keep_busy::left(tx, resource)?;
     }
     if message.kind == "linear.issue.entered"
         && let Some(resource) = resources.first()
@@ -4513,6 +4553,8 @@ pub(crate) struct Admission {
     pub staged: bool,
     /// Ready again after a lifted hold or a revive, with no run since.
     pub restarted: bool,
+    pub band: Option<String>,
+    pub batch: Option<i64>,
 }
 
 /// One pass over the queue.
@@ -4542,7 +4584,7 @@ pub(crate) fn admissible<'r>(
            EXISTS (SELECT 1 FROM staged_tasks WHERE staged_tasks.task = tasks.id),
            EXISTS (SELECT 1 FROM restarted WHERE restarted.task = tasks.id
              AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id
-               AND runs.id > restarted.after)) FROM tasks
+               AND runs.id > restarted.after)), band, batch FROM tasks
              WHERE state IN ('queued', 'ready')
              -- A task marked to be held while it ran is held on the next tick.
              AND NOT EXISTS (SELECT 1 FROM holds WHERE holds.task = tasks.id
@@ -4572,13 +4614,13 @@ pub(crate) fn admissible<'r>(
                 lane: row.get(7)?,
                 staged: row.get(8)?,
                 restarted: row.get(9)?,
+                band: row.get(10)?,
+                batch: row.get(11)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let promised = promised(db, factory)?;
-    let paused = paused(db)?;
-    let book = crate::spend::Book::new(factory);
-    let usage = crate::plan_usage::verdicts(factory);
+    let checks = crate::starts::Checks::new(db, factory, runner)?;
     // The first task that waits for room: no task behind it starts, so it is never starved.
     let mut head = None;
     let mut waiting = BTreeMap::new();
@@ -4618,31 +4660,23 @@ pub(crate) fn admissible<'r>(
         let new_work = admission.fresh && !helper;
         // A pause holds new and restarted tasks: a woken or resumed one is `ready` and goes on.
         let restarted = admission.restarted && !helper;
-        let busy = busy.or_else(|| paused.clone().filter(|_| new_work || restarted));
         let busy = match busy {
             Some(reason) => Some(reason),
-            None => filtered(db, factory, runner, admission.task)?,
-        };
-        let busy = match busy {
-            Some(reason) => Some(reason),
-            None => crate::spend::waits(db, &book, admission.task)?,
-        };
-        let busy = busy
-            .or_else(|| crate::plan_usage::waits(&usage, agent.map(|(_, agent)| &agent.harness)));
-        let busy = busy.or_else(|| checking(&admission));
-        // The review limit, as a pause, holds only a task's first run.
-        let busy = match busy {
-            Some(reason) => Some(reason),
-            None if new_work => {
-                let first_band = factory.bands().first().copied();
-                crate::review::waits(db, factory.review_limit(), first_band, admission.task)?
-            }
-            None => None,
-        };
-        let busy = match busy {
-            Some(reason) => Some(reason),
-            None if helper => None,
-            None => crowded(db, factory, &admission)?,
+            None => checks.waits(
+                db,
+                &crate::starts::Start {
+                    who: crate::starts::Who::Queued(admission.task),
+                    trigger: &admission.trigger,
+                    lane: admission.lane.as_deref(),
+                    band: admission.band.as_deref(),
+                    batch: admission.batch,
+                    harness: agent.map(|(_, agent)| &agent.harness),
+                    new_work,
+                    restarted,
+                    helper,
+                },
+                || checking(&admission),
+            )?,
         };
         let busy = match (busy, agent) {
             (None, Some((_, agent))) if crate::cloud::is_cloud(agent) => {
@@ -4779,27 +4813,41 @@ pub(crate) fn filtered(
     let labels = labels
         .and_then(|labels| serde_json::from_str(&labels).ok())
         .unwrap_or_default();
+    Ok(refused(factory, Some(runner), &labels))
+}
+
+/// Why this runner's filters refuse a task with `labels` that never ran a step, if they do.
+pub(crate) fn refused(
+    factory: &Factory,
+    runner: Option<&str>,
+    labels: &priory_factory::filters::Labels,
+) -> Option<String> {
+    let runner = runner.or_else(|| match factory.runners.keys().collect::<Vec<_>>()[..] {
+        [one] => Some(one.as_str()),
+        _ => None,
+    })?;
     let now = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
-    Ok(crate::runners::refusal(factory, runner, &labels, now))
+    crate::runners::refusal(factory, runner, labels, now)
 }
 
 /// Why a task waits for its lane's or trigger's `max_running`, as `waits for its lane: 2 of 2
 /// running`. A lane's cap is the one in force now. A run counts from its start to its end.
-fn crowded(
+pub(crate) fn crowded(
     db: &Connection,
     factory: &Factory,
-    admission: &Admission,
+    trigger: &str,
+    lane: Option<&str>,
 ) -> rusqlite::Result<Option<String>> {
     let now = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
-    let lane = admission.lane.as_deref().and_then(|lane| {
+    let lane = lane.and_then(|lane| {
         let max = factory.lanes().lane.get(lane)?.cap(now)?;
         Some(("lane", lane, max))
     });
     let trigger = factory
         .triggers
-        .get(&admission.trigger)
-        .and_then(|trigger| trigger.value.max_running)
-        .map(|max| ("trigger", admission.trigger.as_str(), max));
+        .get(trigger)
+        .and_then(|loaded| loaded.value.max_running)
+        .map(|max| ("trigger", trigger, max));
     for (kind, name, max) in lane.into_iter().chain(trigger) {
         let running = running_in(db, kind, name)?;
         if running >= i64::from(max) {

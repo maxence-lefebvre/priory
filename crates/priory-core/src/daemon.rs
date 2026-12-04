@@ -2210,6 +2210,24 @@ fn tend(
             state::block(db, trace, admission.task, "failed", &reason)?;
         }
     };
+    // Only an idle queue gets a picked task: a pass that started nothing and stopped short of no task.
+    if let Some(waiting) = waiting.as_ref().filter(|_| !runtime::stopping()) {
+        let short = |agent: Option<&factory::Agent>| {
+            if waiting.values().any(|count| *count > 0) {
+                return Some("a queued task waits for room".to_owned());
+            }
+            match room::measure(home) {
+                Ok(measured) => {
+                    crate::room::wait(&measured, share, promised, crate::room::need(agent))
+                        .map(|short| short.reason)
+                }
+                Err(error) => Some(format!("cannot measure room: {error}")),
+            }
+        };
+        if let Err(error) = crate::keep_busy::pick(db, factory, trace.runner.as_deref(), &short) {
+            eprintln!("priory daemon: keep busy: {error}");
+        }
+    }
     if metrics::wants_room(last.is_some()) {
         let room = last.unwrap_or_else(|| room::measure(home));
         metrics::sample_room(db, share, &room, promised.memory, waiting);
