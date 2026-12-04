@@ -395,3 +395,544 @@ fn words(command: &str) -> impl Iterator<Item = &str> {
         .split(|c: char| !(c.is_alphanumeric() || c == '-'))
         .filter(|word| !word.is_empty())
 }
+
+/// Each path literal under `/api` or `/hooks` in the server's source, outside its tests.
+fn served_paths() -> BTreeSet<String> {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../priory-core/src/serve.rs");
+    let source = fs::read_to_string(source).unwrap();
+    let source = source.split("#[cfg(test)]").next().unwrap();
+    ["\"/api", "\"/hooks"]
+        .iter()
+        .flat_map(|start| source.match_indices(start))
+        .map(|(at, _)| source[at + 1..].split('"').next().unwrap().to_owned())
+        .collect()
+}
+
+/// The paths of `serve.md`'s endpoint table, each without its method, its query and anything
+/// from its first `{` placeholder on.
+fn documented_paths(page: &str) -> BTreeSet<String> {
+    page.lines()
+        .skip_while(|line| !line.starts_with("| Endpoint |"))
+        .take_while(|line| line.starts_with('|'))
+        .flat_map(|line| {
+            line.split('|')
+                .nth(1)
+                .unwrap()
+                .split('`')
+                .skip(1)
+                .step_by(2)
+        })
+        .map(|span| span.trim_start_matches("POST "))
+        .map(|path| path.split(['?', '{']).next().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn the_serve_page_lists_every_endpoint_and_nothing_else() {
+    let page = fs::read_to_string(reference().join("serve.md")).unwrap();
+    let documented = documented_paths(&page);
+    let served = served_paths();
+    let covers = |literal: &str, path: &str| {
+        path == literal
+            || (literal.ends_with('/') && path.starts_with(literal))
+            || path.starts_with(&format!("{literal}/"))
+    };
+    let missing: Vec<_> = served
+        .iter()
+        .filter(|literal| !documented.iter().any(|path| covers(literal, path)))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "serve.md misses these paths: {missing:#?}"
+    );
+    let unknown: Vec<_> = documented.difference(&served).collect();
+    assert!(
+        unknown.is_empty(),
+        "serve.md lists paths the server does not serve: {unknown:#?}"
+    );
+}
+
+/// The tools `priory mcp` lists with `args`.
+fn listed_tools(args: &[&str]) -> Vec<serde_json::Value> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join("reference-mcp");
+    fs::create_dir_all(&home).unwrap();
+    let mut mcp = harness::priory()
+        .arg("mcp")
+        .args(args)
+        .env("PRIORY_HOME", &home)
+        .env("PRIORY_DB", home.join("state.db"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let requests = concat!(
+        r#"{"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}}"#,
+        "\n",
+        r#"{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}"#,
+        "\n",
+    );
+    mcp.stdin
+        .take()
+        .unwrap()
+        .write_all(requests.as_bytes())
+        .unwrap();
+    let output = mcp.wait_with_output().unwrap();
+    let reply = String::from_utf8(output.stdout).unwrap();
+    let reply: serde_json::Value = serde_json::from_str(reply.lines().last().unwrap()).unwrap();
+    reply["result"]["tools"].as_array().unwrap().clone()
+}
+
+/// A tool's arguments, each with whether it is optional.
+type Arguments = BTreeSet<(String, bool)>;
+
+/// Every `name(a, b?)` code span of `text`, by name.
+fn signatures(text: &str) -> Vec<(&str, Arguments)> {
+    text.split('`')
+        .skip(1)
+        .step_by(2)
+        .filter_map(|span| {
+            let (name, rest) = span.split_once('(')?;
+            let arguments = rest.strip_suffix(')')?;
+            let named =
+                !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+            named.then(|| {
+                let arguments = arguments
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|argument| !argument.is_empty())
+                    .map(|argument| match argument.strip_suffix('?') {
+                        Some(optional) => (optional.to_owned(), true),
+                        None => (argument.to_owned(), false),
+                    })
+                    .collect();
+                (name, arguments)
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn the_tools_page_gives_every_tool_with_its_arguments_and_nothing_else() {
+    let page = fs::read_to_string(reference().join("tools.md")).unwrap();
+    let documented = signatures(&page);
+    let mut served = BTreeSet::new();
+    let mut missing = Vec::new();
+    for args in [
+        &["--session", "s", "--consult", "--debate"][..],
+        &["--outside"],
+    ] {
+        for tool in listed_tools(args) {
+            let name = tool["name"].as_str().unwrap().to_owned();
+            let schema = &tool["inputSchema"];
+            let required: Vec<_> = schema["required"].as_array().cloned().unwrap_or_default();
+            let arguments: Arguments = schema["properties"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(|key| (key.clone(), !required.contains(&serde_json::json!(key))))
+                .collect();
+            if !documented.contains(&(name.as_str(), arguments.clone())) {
+                let shown: Vec<_> = arguments
+                    .iter()
+                    .map(|(key, optional)| format!("{key}{}", if *optional { "?" } else { "" }))
+                    .collect();
+                missing.push(format!(
+                    "`{name}({})` of `priory mcp {}`",
+                    shown.join(", "),
+                    args.join(" ")
+                ));
+            }
+            served.insert(name);
+        }
+    }
+    assert!(missing.is_empty(), "tools.md misses {missing:#?}");
+    let unknown: Vec<_> = documented
+        .iter()
+        .filter(|(name, _)| !served.contains(*name))
+        .collect();
+    assert!(
+        unknown.is_empty(),
+        "tools.md gives tools no server lists: {unknown:#?}"
+    );
+}
+
+/// Each config schema, under `docs/schemas/config/`, and the reference page that gives its keys.
+const KEY_PAGES: [(&str, &str); 16] = [
+    ("factory", "factory.md"),
+    ("triage-cases", "factory.md"),
+    ("workflow", "workflows.md"),
+    ("agent", "agents.md"),
+    ("trigger", "triggers.md"),
+    ("runner", "runners.md"),
+    ("lanes", "lanes.md"),
+    ("keep-busy", "keep-busy.md"),
+    ("view", "views.md"),
+    ("scorer", "scorers.md"),
+    ("judge-cases", "scorers.md"),
+    ("benchmark", "benchmarks.md"),
+    ("memory", "memories.md"),
+    ("case", "cases.md"),
+    ("case-gh", "cases.md"),
+    ("case-answers", "cases.md"),
+];
+
+/// Every key path `schema` accepts, each as its keys from the root. An array's or a map's items
+/// add no key of their own.
+fn key_paths(schema: &serde_json::Value) -> BTreeSet<Vec<String>> {
+    fn walk(
+        node: &serde_json::Value,
+        definitions: &serde_json::Value,
+        path: &[String],
+        seen: &[&str],
+        found: &mut BTreeSet<Vec<String>>,
+    ) {
+        if let Some(reference) = node["$ref"].as_str() {
+            let name = reference.rsplit('/').next().unwrap();
+            if !seen.contains(&name) {
+                let seen = [seen, &[name]].concat();
+                walk(&definitions[name], definitions, path, &seen, found);
+            }
+            return;
+        }
+        for branch in ["anyOf", "oneOf", "allOf"]
+            .iter()
+            .filter_map(|key| node[key].as_array())
+            .flatten()
+        {
+            walk(branch, definitions, path, seen, found);
+        }
+        for (key, value) in node["properties"].as_object().into_iter().flatten() {
+            let path = [path, std::slice::from_ref(key)].concat();
+            found.insert(path.clone());
+            walk(value, definitions, &path, seen, found);
+        }
+        for items in ["items", "additionalProperties"].map(|key| &node[key]) {
+            if items.is_object() {
+                walk(items, definitions, path, seen, found);
+            }
+        }
+    }
+    let mut found = BTreeSet::new();
+    walk(schema, &schema["definitions"], &[], &[], &mut found);
+    found
+}
+
+/// A key as a page writes it, split at its dots, with `*` for a placeholder: `spent[].model` and
+/// `[caps.usage.<window>]` become `spent.model` and `caps.usage.*`.
+fn key_pattern(span: &str) -> Vec<String> {
+    span.split('.')
+        .map(|part| part.replace(['[', ']'], ""))
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            if part.contains('<') {
+                "*".to_owned()
+            } else {
+                part
+            }
+        })
+        .collect()
+}
+
+/// Whether `pattern` names the key at `path`. A `*` stands for one key or, over a map, none.
+fn names_key(pattern: &[String], path: &[String]) -> bool {
+    match (pattern.split_first(), path.split_first()) {
+        (None, None) => true,
+        (Some((star, rest)), _) if star == "*" => {
+            names_key(rest, path)
+                || path
+                    .split_first()
+                    .is_some_and(|(_, tail)| names_key(rest, tail))
+        }
+        (Some((part, rest)), Some((key, tail))) => part == key && names_key(rest, tail),
+        _ => false,
+    }
+}
+
+/// Whether `pattern`, or a key above it, names the key at `path`.
+fn names_key_or_under(pattern: &[String], path: &[String]) -> bool {
+    (1..=pattern.len()).any(|end| names_key(&pattern[..end], path))
+}
+
+/// A heading's anchor, as the docs website writes it: `[sandboxes.<name>]` gives `sandboxesname`.
+fn anchor(heading: &str) -> String {
+    heading
+        .trim_start_matches('#')
+        .trim()
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+        .map(|c| if c == ' ' { '-' } else { c })
+        .collect()
+}
+
+/// A row of a key table: the keys of its first cell and its other cells.
+struct Row {
+    keys: Vec<Vec<String>>,
+    text: String,
+}
+
+/// A key table, with the heading it sits under and the paragraph and header row just before it.
+struct Table {
+    section: usize,
+    intro: String,
+    rows: Vec<Row>,
+}
+
+/// A heading's keys, its anchor and the text of its section outside tables.
+struct Section {
+    keys: Vec<Vec<String>>,
+    anchor: String,
+    text: String,
+}
+
+fn spans(text: &str) -> impl Iterator<Item = &str> {
+    text.split('`').skip(1).step_by(2)
+}
+
+/// The sections and key tables of `page`, outside fenced code. A key table's header starts with
+/// `Key`; other tables, such as error messages, count as their section's text.
+fn page_parts(page: &str) -> (Vec<Section>, Vec<Table>) {
+    let mut sections = vec![Section {
+        keys: Vec::new(),
+        anchor: String::new(),
+        text: String::new(),
+    }];
+    let mut tables: Vec<Table> = Vec::new();
+    let (mut fenced, mut in_table, mut key_table, mut paragraph_ended) =
+        (false, false, false, false);
+    let mut paragraph = String::new();
+    for line in page.lines() {
+        if line.starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            continue;
+        }
+        if line.starts_with('#') {
+            sections.push(Section {
+                keys: spans(line).map(key_pattern).collect(),
+                anchor: anchor(line),
+                text: String::new(),
+            });
+            (in_table, paragraph) = (false, String::new());
+            continue;
+        }
+        let section = sections.last_mut().unwrap();
+        if !line.starts_with('|') {
+            section.text.push_str(line);
+            section.text.push('\n');
+            if line.trim().is_empty() {
+                paragraph_ended = true;
+            } else {
+                if in_table || paragraph_ended {
+                    paragraph.clear();
+                }
+                (in_table, paragraph_ended) = (false, false);
+                paragraph.push_str(line);
+                paragraph.push('\n');
+            }
+        } else if !in_table {
+            in_table = true;
+            key_table = line.trim_start_matches(['|', ' ']).starts_with("Key");
+            if key_table {
+                tables.push(Table {
+                    section: sections.len() - 1,
+                    intro: format!("{paragraph}{line}"),
+                    rows: Vec::new(),
+                });
+            }
+        } else if let Some(row) = line.strip_prefix("| `").filter(|_| key_table) {
+            let (first, rest) = row.split_once('|').unwrap_or((row, ""));
+            tables.last_mut().unwrap().rows.push(Row {
+                keys: spans(&format!("`{first}")).map(key_pattern).collect(),
+                text: rest.to_owned(),
+            });
+        } else if !key_table {
+            section.text.push_str(line);
+            section.text.push('\n');
+        }
+    }
+    (sections, tables)
+}
+
+/// Each table's scopes, the keys its bare rows sit under. The first rule that names a key with keys
+/// under it wins: the keys on the paragraph or header row before the table, under the heading's
+/// key; the heading's key; the key of a row that links to the table's section or says "see below"
+/// just before it; the root.
+fn scopes(
+    sections: &[Section],
+    tables: &[Table],
+    paths: &BTreeSet<Vec<String>>,
+) -> Vec<Vec<Vec<String>>> {
+    let holds_keys = |pattern: &[String]| {
+        paths
+            .iter()
+            .any(|path| (1..path.len()).any(|end| names_key(pattern, &path[..end])))
+    };
+    let fixed: Vec<Option<Vec<Vec<String>>>> = tables
+        .iter()
+        .map(|table| {
+            let heading = sections[table.section]
+                .keys
+                .iter()
+                .find(|key| holds_keys(key))
+                .cloned();
+            let base = heading.clone().unwrap_or_default();
+            let named: Vec<_> = spans(&table.intro)
+                .map(|span| [base.clone(), key_pattern(span)].concat())
+                .filter(|key| key.len() > base.len() && holds_keys(key))
+                .collect();
+            if named.is_empty() {
+                heading.map(|key| vec![key])
+            } else {
+                Some(named)
+            }
+        })
+        .collect();
+    let root = vec![Vec::new()];
+    let mut scopes: Vec<_> = fixed
+        .iter()
+        .map(|scope| scope.clone().unwrap_or_else(|| root.clone()))
+        .collect();
+    for _ in 0..tables.len() {
+        let mut next = scopes.clone();
+        for (target, table) in tables
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| fixed[*at].is_none())
+        {
+            let link = &format!("(#{})", sections[table.section].anchor);
+            let parents: Vec<_> = tables
+                .iter()
+                .enumerate()
+                .filter(|(at, _)| *at != target)
+                .flat_map(|(at, above)| {
+                    let below = (at + 1..tables.len()).find(|later| fixed[*later].is_none());
+                    let scopes = &scopes[at];
+                    above
+                        .rows
+                        .iter()
+                        .filter(move |row| {
+                            row.text.contains(link)
+                                || (below == Some(target)
+                                    && row.text.to_lowercase().contains("see below"))
+                        })
+                        .flat_map(move |row| {
+                            scopes.iter().map(|scope| qualify(scope, &row.keys[0]))
+                        })
+                })
+                .collect();
+            next[target] = if parents.is_empty() {
+                root.clone()
+            } else {
+                parents
+            };
+        }
+        if next == scopes {
+            break;
+        }
+        scopes = next;
+    }
+    scopes
+}
+
+/// The key `name` names in a table scoped to `scope`.
+fn qualify(scope: &[String], name: &[String]) -> Vec<String> {
+    if name.starts_with(scope) {
+        name.to_vec()
+    } else {
+        [scope, name].concat()
+    }
+}
+
+/// A page's entries: each row's keys, qualified by its table's scope, with its other cells, and
+/// each heading's keys with the text of its section.
+fn key_entries(page: &str, paths: &BTreeSet<Vec<String>>) -> Vec<(Vec<Vec<String>>, String)> {
+    let (sections, tables) = page_parts(page);
+    let scopes = scopes(&sections, &tables, paths);
+    let rows = tables.iter().zip(&scopes).flat_map(|(table, scopes)| {
+        table.rows.iter().map(|row| {
+            let keys = scopes
+                .iter()
+                .flat_map(|scope| row.keys.iter().map(|key| qualify(scope, key)))
+                .collect();
+            (keys, row.text.clone())
+        })
+    });
+    let headings = sections
+        .iter()
+        .map(|section| (section.keys.clone(), section.text.clone()));
+    rows.chain(headings).collect()
+}
+
+/// Whether `page` gives the key at `path`: as a row or heading of its own, as a dotted row
+/// under it, or named in its parent's row or section.
+fn gives_key(page: &str, entries: &[(Vec<Vec<String>>, String)], path: &[String]) -> bool {
+    let key = path.last().unwrap();
+    let own = entries
+        .iter()
+        .flat_map(|(keys, _)| keys)
+        .any(|name| names_key_or_under(name, path));
+    let quoted = format!("`{key}`");
+    match path {
+        [parent @ .., _] if !parent.is_empty() => {
+            own || entries.iter().any(|(keys, text)| {
+                keys.iter().any(|name| names_key(name, parent)) && text.contains(&quoted)
+            })
+        }
+        _ => own || page.contains(&format!("`[{key}]`")) || page.contains(&format!("`[[{key}]]`")),
+    }
+}
+
+#[test]
+fn every_config_schema_has_a_reference_page() {
+    let folder = reference().join("../schemas/config");
+    let found: BTreeSet<String> = fs::read_dir(&folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .map(|path| path.file_stem().unwrap().to_string_lossy().into_owned())
+        .collect();
+    let listed: BTreeSet<String> = KEY_PAGES
+        .iter()
+        .map(|(schema, _)| schema.to_string())
+        .collect();
+    assert_eq!(
+        found, listed,
+        "KEY_PAGES must name each schema in docs/schemas/config/ with its reference page"
+    );
+}
+
+#[test]
+fn each_reference_page_gives_every_key_its_schema_accepts() {
+    let read_schema = |schema: &str| -> serde_json::Value {
+        let path = reference().join(format!("../schemas/config/{schema}.json"));
+        serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+    };
+    let mut missing = Vec::new();
+    for (schema, page) in KEY_PAGES {
+        let on_page: BTreeSet<Vec<String>> = KEY_PAGES
+            .iter()
+            .filter(|(_, other)| *other == page)
+            .flat_map(|(other, _)| key_paths(&read_schema(other)))
+            .collect();
+        let text = fs::read_to_string(reference().join(page)).unwrap();
+        let entries = key_entries(&text, &on_page);
+        for key in key_paths(&read_schema(schema)) {
+            if !gives_key(&text, &entries, &key) {
+                missing.push(format!(
+                    "{page} misses `{}` of {schema}.json",
+                    key.join(".")
+                ));
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "{missing:#?}\nA bare row counts under its table's key: the heading's, one on the line \
+         before the table, or that of a row that links to the table's section or says see below."
+    );
+}
