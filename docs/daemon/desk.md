@@ -98,7 +98,7 @@ waits. `priory desk` without `--json` prints neither. The ranking has six groups
 
 | Group | Items | `why` |
 | ----- | ----- | ----- |
-| Alarms | `blocked`, `failed`, an `uncertain` `prompt` or `command`, an unread `intake` report: a source that fails to poll, and an unread `landed wrong` report: a task's merge that is red on its base branch or was reverted | `work stopped and waits on a person` |
+| Alarms | `blocked`, `failed`, an `uncertain` `prompt` or `command`, an unread `intake` report: a source that fails to poll, an unread `landed wrong` report: a task's merge that is red on its base branch or was reverted, and an unread `stall` report: a run that stalled or sat behind a Claude Code panel (see [health.md](health.md#stalls-and-the-handler)) | `work stopped and waits on a person` |
 | Asks that open a door | an ask whose answer lets an irreversible step run (its risk is `irreversible`), and an ask of a task that reviews a pull request, whose key ends in `:review:<login>` | ``it runs `<argv[0]>` in <target>`` for an ask that runs a command (see [tools.md](../reference/tools.md#commands-an-answer-runs)), ``it lets step `<step>` run`` for another ask that approves an irreversible step, or `it reviews a pull request` |
 | Plans | another ask at a human step, such as `approve-plan` | `it approves a plan` |
 | Other asks | every other ask, such as an agent's or an outside one | `it waits on a person` |
@@ -167,7 +167,7 @@ The web and Herdr Desks show it as a plain row with its line, without Accept or 
 `priory post SOURCE LINE` stores one report line on the inbox for a person to read, and prints its
 sequence number. The daemon routes it to no task. `SOURCE` matches `[a-z0-9-]{1,32}`. The sources
 the intake and the daemon publish under are refused: `autopilot`, `cli`, `factory`, `github`, `intake`, `linear`,
-`priory`, `schedule` and `slack`, so a script cannot pass for an event. `LINE` is one line, cut at 500
+`priory`, `schedule`, `slack`, `stall` and `upgrade`, so a script cannot pass for an event. `LINE` is one line, cut at 500
 characters.
 
 `priory inbox` prints reports with the messages, with the line in its `line` column. `priory inbox

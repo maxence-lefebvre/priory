@@ -295,8 +295,30 @@ fn a_handler_call_that_fails_never_acts_but_its_cost_is_traced() {
     assert_eq!(setup.rows("runs").len(), 1);
 }
 
+/// The stall reports the desk shows, by their line.
+fn stall_reports(setup: &Setup) -> Vec<String> {
+    desk(setup, &[])
+        .into_iter()
+        .filter(|row| row[1] == "report" && row[5].starts_with("stall: run "))
+        .map(|row| row[5].clone())
+        .collect()
+}
+
+/// Polls the desk until it shows `count` stall reports, and returns them.
+fn until_stall_reports(setup: &Setup, count: usize) -> Vec<String> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let reports = stall_reports(setup);
+        if reports.len() == count {
+            return reports;
+        }
+        assert!(Instant::now() < deadline, "{reports:?}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
 #[test]
-fn a_factory_without_a_handler_never_calls_one() {
+fn a_factory_without_a_handler_reports_a_stall_on_the_desk_until_the_pane_changes() {
     let mut setup = Setup::new("handler-unset");
     fs::write(
         setup.dir.join("factory/factory.toml"),
@@ -308,9 +330,94 @@ fn a_factory_without_a_handler_never_calls_one() {
     setup.start();
 
     setup.within(20, "outbox", |rows| with(rows, 3, "confirmed") == 2);
-    std::thread::sleep(Duration::from_secs(5));
+    let reports = until_stall_reports(&setup, 1);
+    assert!(
+        reports[0].starts_with(
+            "stall: run 1 of task 1 sent no hook event and its screen did not change for "
+        ) && reports[0].ends_with("its screen ends with: fake turn 2 ended"),
+        "{reports:?}"
+    );
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(stall_reports(&setup), reports, "one report per stall");
     assert!(setup.handled().is_empty(), "{:?}", setup.handled());
     assert!(setup.handler_records().is_empty());
+
+    setup.tmux(&["send-keys", "-t", "priory-1", "-l", "still there?"]);
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let reports = loop {
+        let now = stall_reports(&setup);
+        if now.len() == 1 && now != reports {
+            break now;
+        }
+        assert!(Instant::now() < deadline, "{now:?}");
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    assert!(
+        reports[0].ends_with("its screen ends with: still there?"),
+        "the first report reads itself once the pane changes, and the next stall posts its own: {reports:?}"
+    );
+}
+
+#[test]
+fn a_run_stalled_on_a_known_claude_panel_gets_one_esc_and_a_desk_report() {
+    let mut setup = Setup::new("handler-panel");
+    fs::write(
+        setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\nstalled = \"2s\"\n",
+    )
+    .unwrap();
+    fs::write(
+        setup.dir.join("fake/panel-2"),
+        "Teach auto mode about your environment?\nBackground update waiting while this panel is open\n",
+    )
+    .unwrap();
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !setup.dir.join("fake/keys.log").exists() {
+        assert!(Instant::now() < deadline, "no Esc reached the pane");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let pressed = || -> Vec<String> {
+        desk(&setup, &[])
+            .into_iter()
+            .filter(|row| row[1] == "report" && row[5].contains("pressed Esc"))
+            .map(|row| row[5].clone())
+            .collect()
+    };
+    let expected = [
+        "stall: Priory pressed Esc on Claude Code's panel \"Teach auto mode about your environment?\" in run 1 of task 1, since it held the session",
+    ];
+    while pressed().is_empty() {
+        assert!(Instant::now() < deadline, "no report of the Esc");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(pressed(), expected);
+    std::thread::sleep(Duration::from_secs(4));
+    assert_eq!(pressed(), expected, "one Esc per panel");
+    let keys = fs::read_to_string(setup.dir.join("fake/keys.log")).unwrap();
+    assert_eq!(keys, "escape\n");
+}
+
+#[test]
+fn a_stall_the_handler_leaves_reaches_the_desk() {
+    let mut setup = stalls("handler-leave-report", WORKFLOW);
+    setup.answers(&[json!({ "action": "leave", "why": "it waits on a build" })]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let reports = until_stall_reports(&setup, 1);
+    assert!(
+        reports[0].starts_with("stall: run 1 of task 1 "),
+        "{reports:?}"
+    );
+    let records = setup.handler_records();
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records[0]["data"]["action"], "leave");
 }
 
 #[test]

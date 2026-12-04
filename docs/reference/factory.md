@@ -15,7 +15,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `name` | string | yes | | The factory's name | `"example"` |
 | `bands` | array of strings | no | `["blocker", "now", "today", "later"]` | The bands, highest first. See [runs.md](../daemon/runs.md) | `["urgent", "normal"]` |
 | `handler` | string | no | none: no handler runs | The agent whose model reads a stalled run's screen. It needs `harness = "claude-code"`. See [health.md](../daemon/health.md) | `"reviewer"` |
-| `stalled` | duration | no | `"10m"` | How long a run goes without a hook event or a pane change before it counts as stalled | `"15m"` |
+| `stalled` | duration | no | `"10m"` | How long a run goes without a hook event or a pane change before it counts as stalled. A stalled run gets a `stall` report on the desk, with or without `handler`. See [health.md](../daemon/health.md#stalls-and-the-handler) | `"15m"` |
 | `ci_timeout` | duration | no | `"1h"` | How long a done gate's checks may stay pending before the daemon ends the gate and asks a person. At least `"10m"`. See [waits.md](../daemon/waits.md#checks-that-stay-pending) | `"2h"` |
 | `command_timeout` | duration | no | `"5m"` | How long one `git`, `gh` or `tmux` command may run before Priory kills it. See [home.md](../daemon/home.md) | `"20m"` |
 | `gate` | string | no | none: no step can name the `gate-passed` proof | The project's check, such as its tests. `priory gate` runs it with `sh -c` in a task's worktree. See Proofs in [tools.md](../daemon/tools.md#proofs) | `"cargo test"` |

@@ -96,7 +96,8 @@ fn urgency() -> String {
         "CASE WHEN desk.part = 1 OR desk.kind = 'batch' THEN NULL
            WHEN desk.kind IN ('blocked', 'failed', 'prompt', 'command')
              OR desk.kind = 'report' AND (desk.what LIKE 'intake: %'
-               OR desk.what LIKE 'priory: landed wrong: %') THEN 'alarm'
+               OR desk.what LIKE 'priory: landed wrong: %' OR desk.what LIKE 'stall: %')
+             THEN 'alarm'
            WHEN desk.kind = 'ask' THEN (SELECT CASE WHEN {IRREVERSIBLE} THEN 'irreversible'
                WHEN tasks.key GLOB '*:review:*' THEN 'review'
                WHEN asks.kind = 'step' THEN 'plan' ELSE 'ask' END
@@ -127,6 +128,7 @@ const DESK_TITLE: &str = concat!(
            || substr(desk.what, 9, instr(substr(desk.what, 9), ':') - 1)
          WHEN desk.kind = 'report' AND desk.what LIKE 'priory: landed wrong: %'
            THEN 'a merge landed wrong'
+         WHEN desk.kind = 'report' AND desk.what LIKE 'stall: %' THEN 'a run stalled'
          WHEN desk.kind = 'report' THEN 'a report from '
            || substr(desk.what, 1, instr(desk.what, ':') - 1)
          ELSE desk.kind || ' ' || desk.id END AS title"

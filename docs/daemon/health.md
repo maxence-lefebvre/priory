@@ -156,8 +156,24 @@ that reached `SessionStart`, shows no permission prompt and has no open ask or w
 pane Priory tagged for the agent, even when a person made another pane of the session active. Runs
 asleep on a wait or an ask never count, nor do runs whose spinner or output still moves.
 
+On a stall, the daemon first looks for a Claude Code panel that holds the session until a key
+closes it. A screen that shows `Teach auto mode about your environment?` or `Background update
+waiting while this panel is open` gets one Esc in the agent pane, a line in the daemon's log and
+the desk report `stall: Priory pressed Esc on Claude Code's panel "<panel>" in run <id> of task
+<task>, since it held the session`. A screen that still shows the panel after the Esc gets no
+second one, and goes on as any other stall.
+
+Any other stall reaches the desk as the report `stall: run <id> of task <task> sent no hook event
+and its screen did not change for <duration>; its screen ends with: <line>`. Without a handler,
+the report follows the stall at once. With one, it follows once the handler can no longer act on
+the stall: its answer was `leave`, its call failed or was not applied, or the run used its 3 calls.
+A stall has one report. It is marked read when the stall ends, at the next hook event, pane change
+or the run's end, and a later stall posts a new one. The desk ranks it as an alarm, titled `a run
+stalled`, as it ranks a failing intake (see [desk.md](desk.md#ranking)).
+
 The handler is opt-in. `handler` in `factory.toml` names the agent whose model it uses, which needs
-`harness = "claude-code"`. Without it, no handler runs, as no sweeper runs without `[sweep] agent`.
+`harness = "claude-code"`. Without it, no handler runs, as no sweeper runs without `[sweep] agent`,
+and a stall gets only its report.
 On a stall, the daemon makes one headless `claude -p --output-format json` call in
 `PRIORY_HOME/handlers`, with no settings or MCP servers of the user's and no session kept. The model is the agent's,
 or `haiku` when the agent sets none.
@@ -206,5 +222,12 @@ restart`. The call still counts.
 Known limits:
 
 - Only Claude Code runs the handler. A Codex agent can be stalled and handled, but not be the handler.
+- A run that ends its turn while a background command runs, and waits for its notification, shows
+  the same quiet screen as a stalled one. It gets a report after `stalled`, which is marked read
+  when the notification starts a turn. Raise `stalled` above the longest such wait to keep it off
+  the desk.
+- The panel list matches Claude Code's text. A release that rewords a panel misses the Esc, and the
+  stall still gets its report.
+- A daemon restart forgets which screen got its Esc, so a panel still open then gets one more.
 - A nudge waits in the outbox until the next tick types it. A run that stores a result in that second
   carries the nudge into its next step's prompt.
