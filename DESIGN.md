@@ -234,10 +234,9 @@ and the rubric red `--count`.
 
 ### Frame on a phone
 
-- **Top bar**, `--top-bar` (52 px), with a hairline under it: "Priory" in the display role,
-  with the factory's name in its title ("Factory: shop"). A lost connection adds a dot and the word
-  "reconnecting"; a live one shows nothing. A list panel shows its title in the display role
-  instead of "Priory".
+- **Top bar**, `--top-bar` (52 px), with a hairline under it: the factory name in the display
+  role. A lost connection adds a dot and the word "reconnecting"; a live one shows nothing. A list
+  panel shows its title in the display role instead of the factory name.
   Add lives beside the Answer capsule instead, in the thumb's reach (see [Add](#add)).
   It stays sticky below the safe-area inset.
 - **Tab bar**, `--tab-bar` (60 px plus the bottom safe area), on `--bar`: Desk, Asks, Tasks,
@@ -249,8 +248,8 @@ and the rubric red `--count`.
 
 ### Frame on a wide screen
 
-- **Top bar**: "Priory", the connection state while it is lost, and the [Add](#add) button on the
-  right.
+- **Top bar**: the factory name, the connection state while it is lost, and the [Add](#add)
+  button on the right.
 - **Rail**, `--rail` (72 px) on `--bar`: the default view's panels (Desk, Asks, Tasks, Runs,
   Inbox, Queue, Reports, Flows and Costs), each an icon over a label, then Journals and Settings
   at the bottom. The active item sits on `--raised` in `--text`. The Desk item carries the open-ask
@@ -277,8 +276,8 @@ and the rubric red `--count`.
   ribbon marking the page where a person is needed. It is provisional. [`design/logo/`](design/logo/) holds the files and their
   rules: clear space, minimum sizes and colors.
 - **Where the mark appears:** the favicon, the PWA and home screen icons, the README header and
-  the Priory row of the Herdr sidebar. The view's top bar says "Priory" in the display role and
-  shows no mark.
+  the Priory row of the Herdr sidebar. The view's top bar keeps the factory name in the display
+  role and shows no mark.
 - **Flat or two-tone:** below 24 px, and in Ink, the mark is flat in the row's text color. From
   24 px, the book takes `--text` and the ribbon `--action`. The favicon alone drops the P, whose
   counter closes at 16 px.

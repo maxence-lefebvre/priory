@@ -16,9 +16,6 @@ export const Connection = memo(function Connection() {
   return off ? <span className="conn off">reconnecting</span> : null;
 });
 
-/** "Priory" in the display role, with the factory's name in its title. */
-export const Brand = ({ factory }) => <span className="fac" title={factory ? `Factory: ${factory}` : undefined}>Priory</span>;
-
 // What a page says when one of its listings could not be read again, while answers still go.
 function useUnread(cache) {
   const watch = useCallback((changed) => cache.getQueryCache().subscribe(changed), [cache]);
@@ -47,7 +44,7 @@ export const StaleStrip = memo(function StaleStrip({ onRetry }) {
 const TopBar = memo(function TopBar({ factory, onAdd }) {
   return (
     <header className="wtop">
-      <Brand factory={factory} /><Connection /><span className="sp" />
+      <span className="fac">{factory}</span><Connection /><span className="sp" />
       <button type="button" className="addtop" data-action="add-open" aria-label="Add a task" aria-keyshortcuts="N" aria-haspopup="dialog" onClick={onAdd}><Icon name="plus" size="s20" />Add</button>
     </header>
   );
