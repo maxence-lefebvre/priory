@@ -1,0 +1,184 @@
+#[allow(dead_code)]
+mod harness;
+
+use std::process::Output;
+
+const HINT: &str = "Run 'priory help' for the commands, or 'priory help <command>' for one command's usage and flags.";
+
+fn priory(args: &[&str]) -> Output {
+    harness::priory().args(args).output().unwrap()
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8(output.stdout.clone()).unwrap()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8(output.stderr.clone()).unwrap()
+}
+
+/// The usage lines bare `priory` prints, without the leading `usage:`.
+fn usage_lines() -> Vec<String> {
+    let output = priory(&[]);
+    assert_eq!(output.status.code(), Some(2));
+    stderr(&output)
+        .lines()
+        .map(|line| line.trim_start_matches("usage:").trim().to_owned())
+        .collect()
+}
+
+/// The verbs a usage line is for: its first word, or each word of a leading `(a | b)` group.
+fn verbs(line: &str) -> Vec<String> {
+    let rest = line.trim_start_matches("priory ");
+    let verbs = match rest.strip_prefix('(') {
+        Some(group) => group.split(['[', ')']).next().unwrap(),
+        None => rest.split(' ').next().unwrap(),
+    };
+    words(verbs)
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.split(|c: char| !(c.is_alphanumeric() || c == '-'))
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn every_verb() -> Vec<String> {
+    let mut verbs: Vec<String> = usage_lines().iter().flat_map(|line| verbs(line)).collect();
+    verbs.sort();
+    verbs.dedup();
+    verbs
+}
+
+#[test]
+fn the_overview_lists_every_verb_under_its_group_and_ends_with_the_hint() {
+    for flag in ["help", "--help", "-h"] {
+        let output = priory(&[flag]);
+
+        assert_eq!(output.status.code(), Some(0), "{flag}: {output:?}");
+        let text = stdout(&output);
+        for group in ["Set up:", "Run:", "Watch:", "Answer:", "Inspect:"] {
+            assert!(
+                text.contains(&format!("\n{group}\n")),
+                "{flag} misses {group}"
+            );
+        }
+        assert!(text.ends_with(&format!("\n{HINT}\n")), "{text}");
+        let listed: Vec<&str> = text
+            .lines()
+            .filter_map(|line| line.strip_prefix("  "))
+            .filter_map(|line| line.split_whitespace().next())
+            .collect();
+        for verb in every_verb() {
+            assert!(
+                listed.contains(&verb.as_str()),
+                "the overview misses {verb}"
+            );
+        }
+    }
+}
+
+#[test]
+fn help_tasks_and_tasks_help_print_the_same_page() {
+    let help = priory(&["help", "tasks"]);
+    let flag = priory(&["tasks", "--help"]);
+    let short = priory(&["tasks", "--all", "-h"]);
+
+    assert_eq!(help.status.code(), Some(0), "{help:?}");
+    assert_eq!(flag.status.code(), Some(0), "{flag:?}");
+    assert_eq!(stdout(&help), stdout(&flag));
+    assert_eq!(stdout(&help), stdout(&short));
+    assert_eq!(
+        stdout(&help),
+        "usage: priory tasks [--all] [--lane <lane>] [--grade red|yellow|green] [--label KEY=VALUE]... [--json]\n       \
+         priory tasks --graph [TASK] [--mermaid]\n\n\
+         Lists tasks in start order. A task parked by priory adopt shows only with --all. --graph draws how\n\
+         tasks relate, as a tree or a Mermaid flowchart.\n\n\
+         Flags:\n  \
+         --all                     includes ended and parked tasks\n  \
+         --lane <lane>             only this lane's tasks\n  \
+         --grade red|yellow|green  only tasks with this grade\n  \
+         --label KEY=VALUE         only tasks that carry this label; repeat for all\n  \
+         --json                    prints JSON\n  \
+         --graph                   draws the relations, of TASK or of every task\n  \
+         --mermaid                 draws them as a Mermaid flowchart\n"
+    );
+}
+
+#[test]
+fn every_verbs_help_shows_its_usage_lines_and_describes_each_of_their_flags() {
+    let usage = usage_lines();
+    for verb in every_verb() {
+        let output = priory(&["help", &verb]);
+
+        assert_eq!(output.status.code(), Some(0), "help {verb}: {output:?}");
+        let page = stdout(&output);
+        let (lines, rest) = page.split_once("\n\n").unwrap();
+        let shown: Vec<&str> = lines
+            .lines()
+            .map(|line| line.trim_start_matches("usage:").trim())
+            .collect();
+        let own: Vec<&String> = usage
+            .iter()
+            .filter(|line| verbs(line).contains(&verb))
+            .collect();
+        assert_eq!(shown, own, "help {verb} shows other usage lines");
+        assert!(
+            !rest.trim().is_empty() && !rest.starts_with("Flags:"),
+            "help {verb} has no description"
+        );
+        let described: Vec<String> = rest
+            .split_once("\nFlags:\n")
+            .map(|(_, flags)| {
+                flags
+                    .lines()
+                    .map(|line| line.split_whitespace().next().unwrap().to_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        for flag in own
+            .iter()
+            .flat_map(|line| words(line))
+            .filter(|word| word.starts_with("--") && *word != "--")
+        {
+            assert!(
+                described.contains(&flag),
+                "help {verb} does not describe {flag}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_mistyped_command_exits_2_and_suggests_the_closest() {
+    let output = priory(&["taks"]);
+
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert_eq!(stdout(&output), "");
+    assert_eq!(
+        stderr(&output),
+        format!("priory: unknown command 'taks'\nDid you mean 'tasks'?\n{HINT}\n")
+    );
+}
+
+#[test]
+fn a_nonsense_command_exits_2_with_no_suggestion() {
+    for args in [vec!["zzzzzz"], vec!["help", "zzzzzz"]] {
+        let output = priory(&args);
+
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert_eq!(
+            stderr(&output),
+            format!("priory: unknown command 'zzzzzz'\n{HINT}\n")
+        );
+    }
+}
+
+#[test]
+fn a_help_flag_after_the_double_dash_is_not_intercepted() {
+    let output = priory(&["memory", "acquire", "--", "true", "--help"]);
+
+    assert!(!stdout(&output).starts_with("usage:"), "{output:?}");
+    assert!(!stdout(&output).contains("\nFlags:\n"), "{output:?}");
+}

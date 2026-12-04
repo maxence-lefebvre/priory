@@ -9,6 +9,10 @@ does and the page that describes it.
   first two: `screen` then hides only the default secrets, and `queue` lists no schedule firing.
 - When `priory` cannot read a command's arguments, it prints this usage and exits 2. A value it
   cannot parse, such as a time, prints its own error and exits 1.
+- `--help` or `-h` after a command, before any `--`, prints that command's help, as
+  `priory help COMMAND` does, and exits 0. So a free-text argument that is exactly `-h` prints help.
+- An unknown command prints `unknown command`, the closest command when it is at most two edits
+  away, and a line that points to `priory help`, then exits 2.
 - Most commands read `PRIORY_DB`, the daemon's state file (see
   [the daemon](../daemon/README.md#state)). A command that acts on a task, such as `priory resume 1`,
   sends the daemon a line on its socket instead.
@@ -20,6 +24,8 @@ does and the page that describes it.
 ## The factory
 
 - `priory --version`: prints the version.
+- `priory help [COMMAND]`: prints the commands grouped by job, one line each. With `COMMAND`, prints
+  its usage lines, what it does and its flags. It exits 0, on stdout.
 - `priory check [DIR] [--explain [--json]]`: checks the factory's files and prints each problem with
   its file and line. `--explain` lists each irreversible step with what approves it, and the
   outcomes the daemon verifies. See [workflows.md](workflows.md#irreversible-steps-and-their-gates).
@@ -465,11 +471,12 @@ An agent's settings and its shell call these. A person rarely does.
 `priory tasks` prints each task in start order: id, key, workflow, step, state, band, lane, reason,
 position, generation, the retirement time of a retired task (see
 [sweep.md](../daemon/sweep.md#retiring-asleep-tasks)), grade and the grade's reason. In a factory of
-several runners, three more follow: runner, hold and when that runner was last alive. The position is the task's queue place, from
-1, when it is `queued` or `ready`. `--lane L` prints only the tasks in lane `L`. `--label KEY=VALUE`
-prints only the tasks that carry that label, another runner's tasks included unless `--lane` or
-`--grade` is given. Repeated, it prints the tasks that carry every one, so `priory tasks --label focus=2026-12-04` lists the day's focus
-(see [keep-busy.md](../design/keep-busy.md#focus)).
+several runners, three more follow: runner, hold and when that runner was last alive. The position
+is the task's queue place, from 1, when it is `queued` or `ready`. `--lane L` prints only the tasks
+in lane `L`. `--label KEY=VALUE` prints only the tasks that carry that label, another runner's tasks
+included unless `--lane` or `--grade` is given. Repeated, it prints the tasks that carry every one,
+so `priory tasks --label focus=2026-12-04` lists the day's focus (see
+[keep-busy.md](../design/keep-busy.md#focus)).
 
 `priory runs` prints each run: id, task, step, tmux session, harness session (a Codex run's
 thread), started, ended, how it ended, the hash and kit commit of the factory's skills,
