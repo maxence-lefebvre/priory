@@ -136,19 +136,28 @@ const INBOX_SHOWN = 20;
 // A prompt's state as a tile: delivered, waiting to be typed, being typed, or withdrawn.
 const INBOX_TILES = { confirmed: "done", queued: "queued", attempted: "running", uncertain: "prompt", withdrawn: "dropped" };
 
+/** A task's name for another task's id: its key, when the tasks listing holds it. */
+export const taskNamer = (tasks) => (id) => {
+  const other = tasks?.find((each) => each.id === id);
+  return other ? taskLabel(other.key) : `task ${id}`;
+};
+
+export const InboxRow = memo(function InboxRow({ event, task, nameOf }) {
+  return (
+    <li>
+      <Tile state={INBOX_TILES[event.prompt] || (event.outcome === "kept" && event.task === task ? "asleep" : "ready")} size="sm" />
+      <span><b title={event.type}>{eventWords(event.type)}</b>{` ${event.subject || ""}`}<span className="meta">{handled(event, task, nameOf)}</span></span><Time iso={event.time} />
+    </li>
+  );
+});
+
 const Inbox = memo(function Inbox({ task, tasks }) {
   if (!task.inbox?.length) return null;
-  const nameOf = (id) => {
-    const other = tasks?.find((each) => each.id === id);
-    return other ? taskLabel(other.key) : `task ${id}`;
-  };
+  const nameOf = taskNamer(tasks);
   return (
     <Section id="inbox" icon="message-text" title="Inbox" meta="newest first">
       <ol className="hist" aria-label="Events routed to this task, newest first">{task.inbox.slice(0, INBOX_SHOWN).map((event) => (
-        <li key={event.id ?? `${event.time} ${event.type} ${event.subject}`}>
-          <Tile state={INBOX_TILES[event.prompt] || (event.outcome === "kept" && event.task === task.id ? "asleep" : "ready")} size="sm" />
-          <span><b title={event.type}>{eventWords(event.type)}</b>{` ${event.subject || ""}`}<span className="meta">{handled(event, task.id, nameOf)}</span></span><Time iso={event.time} />
-        </li>
+        <InboxRow key={event.id ?? `${event.time} ${event.type} ${event.subject}`} event={event} task={task.id} nameOf={nameOf} />
       ))}</ol>
       {task.inbox.length > INBOX_SHOWN ? <p className="meta">{`Latest ${INBOX_SHOWN} of ${task.inbox.length}. `}<code>{`priory task ${task.id}`}</code> lists every event.</p> : null}
     </Section>
@@ -163,12 +172,12 @@ function contextWords(row) {
   return `Compacted from ${tokens(row.before)} to ${tokens(row.after)} tokens`;
 }
 
-const Run = memo(function Run({ run, scores, context }) {
+export const Run = memo(function Run({ id, run, scores, context }) {
   useMinute();
   const tokens = tokenText(run.tokens);
   const minutes = Math.round(((run.ended ? Date.parse(run.ended) : Date.now()) - Date.parse(run.started)) / 60000);
   return (
-    <li>
+    <li id={id}>
       <Tile state={run.ended ? run.end || "moved" : "running"} size="sm" />
       <span><b>{run.step}</b>, run <span className="mono">{run.id}</span>{`, ${minutes} min${run.outcome ? `, ${run.outcome}` : ""}${tokens ? `, ${tokens} tokens` : ""}`}
         {scores.length ? <ol className="scores" aria-label={`Scores of run ${run.id}`}>{scores.map((score) => (
