@@ -1,6 +1,7 @@
-// Settings: Appearance and Notifications (DESIGN.md, Settings). A phone opens them from More.
+// Settings: Appearance, with the keyboard setting, and Notifications (DESIGN.md, Settings). A phone opens them from More.
 import { memo, useEffect, useState } from "react";
 import { Icon } from "../components/Icon.jsx";
+import { KeysBox } from "../components/KeysSheet.jsx";
 import { useStore } from "../hooks/useData.js";
 import { PUSH_KINDS, confirmPush, saveKinds } from "../push.js";
 import { KEPT_KINDS, api, post } from "../session.js";
@@ -78,7 +79,9 @@ export const Appearance = memo(function Appearance() {
             <div className="preview" data-theme={key} data-mode="light"><DeskPreview /></div>
             <div className="preview" data-theme={key} data-mode="dark"><DeskPreview /></div></div>
           <span className="name">{name}<span className="radio" /></span><p>{line}</p></div>)}</div>
-      <p className="note">A theme changes color and type only. Every screen keeps the same layout.</p></div>
+      <p className="note">A theme changes color and type only. Every screen keeps the same layout.</p>
+      <h2>Keyboard</h2>
+      <KeysBox className="push-kind" /></div>
       <NotificationsLink /></div>
   );
 });

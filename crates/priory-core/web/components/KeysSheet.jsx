@@ -1,22 +1,36 @@
 // The shortcuts sheet (DESIGN.md, Accessibility): every key the view answers, and the setting that
 // turns single-key shortcuts off on this device (WCAG 2.1.4).
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect } from "react";
 import { createPortal } from "react-dom";
+import { useStore } from "../hooks/useData.js";
 import { GO } from "../shortcuts.js";
+import { store } from "../store.js";
 import { Icon } from "./Icon.jsx";
 
 const sheet = () => document.getElementById("shortcuts");
 export const openKeys = () => sheet().open || sheet().showModal();
 
 const SETTING = "priory.keys";
-/** Whether single-key shortcuts are on: they are unless the person turned them off. */
-export const keysOn = () => localStorage.getItem(SETTING) !== "off";
+// Whether single-key shortcuts are on: they are unless the person turned them off on this device.
+const keys = store(localStorage.getItem(SETTING) !== "off");
+export const keysOn = keys.get;
+/** Turns single-key shortcuts on or off, and keeps the choice on this device. */
+export function setKeys(on) {
+  if (on) localStorage.removeItem(SETTING);
+  else localStorage.setItem(SETTING, "off");
+  keys.set(on);
+}
+
+/** The setting's checkbox. The sheet and Settings both draw it, so either can turn the keys back on. */
+export function KeysBox({ className }) {
+  const on = useStore(keys);
+  return <label className={className}><input type="checkbox" checked={on} onChange={(event) => setKeys(event.target.checked)} /><span>Single-key shortcuts on this device</span></label>;
+}
 
 const Keys = ({ keys }) => <span>{keys.map((key) => <kbd key={key}>{key}</kbd>)}</span>;
 const Row = ({ name, keys }) => <><dt>{name}</dt><dd><Keys keys={keys} /></dd></>;
 
 export const KeysSheet = memo(function KeysSheet() {
-  const [on, setOn] = useState(keysOn);
   // A tap on the scrim, outside the sheet's box, closes it.
   useEffect(() => {
     const dialog = sheet();
@@ -27,11 +41,6 @@ export const KeysSheet = memo(function KeysSheet() {
       if (dialog.open) dialog.close();
     };
   }, []);
-  const choose = (value) => {
-    if (value) localStorage.removeItem(SETTING);
-    else localStorage.setItem(SETTING, "off");
-    setOn(value);
-  };
   return createPortal(<>
     <div className="shead"><h2 id="shortcuts-title">Keyboard shortcuts</h2><button type="button" className="iconbtn" data-action="keys-close" aria-label="Close" onClick={() => sheet().close()}><Icon name="x" size="s20" /></button></div>
     <div className="keymap">
@@ -39,7 +48,7 @@ export const KeysSheet = memo(function KeysSheet() {
       <section><h3>This list</h3><dl><Row name="Next, previous" keys={["j", "k"]} /><Row name="Open" keys={["Enter"]} /><Row name="Close" keys={["Esc"]} /><Row name="Search" keys={["/"]} /><Row name="Add a task" keys={["n"]} /><Row name="This sheet" keys={["?"]} /></dl></section>
       <section className="span"><h3>An open ask</h3><dl><dt>Arm an option, then press it again to send</dt><dd><span><kbd>1</kbd>to<kbd>9</kbd></span></dd><Row name="Snooze 1 h" keys={["s"]} /></dl></section>
     </div>
-    <label className="keyset"><input type="checkbox" id="keys-on" checked={on} onChange={(event) => choose(event.target.checked)} /><span>Single-key shortcuts on this device</span></label>
+    <KeysBox className="keyset" />
   </>, sheet());
 });
 

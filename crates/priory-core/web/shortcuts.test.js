@@ -20,13 +20,17 @@ test("? opens the shortcuts sheet", () => {
   assert.deepEqual(press("?"), ["prevented", "help"]);
 });
 
-test("G then a letter opens its panel, and G then any other key does nothing", () => {
+test("G then a letter opens its panel, and G then any other key acts as that key", () => {
   for (const [letter, href] of [["d", "/"], ["a", "/asks"], ["t", "/tasks"], ["r", "/runs"], ["i", "/inbox"], ["q", "/queue"]]) {
     later();
     assert.deepEqual([press("g"), (later(200), press(letter))], [[], ["prevented", href]], letter);
   }
   later();
-  assert.deepEqual([press("g"), (later(200), press("x")), (later(200), press("n"))], [[], [], ["prevented", "add"]]);
+  assert.deepEqual([press("g"), (later(200), press("x")), (later(200), press("t"))], [[], [], []]);
+  for (const [key, done] of [["Escape", ["/?view=needs"]], ["Enter", ["/asks/2"]], ["n", ["prevented", "add"]], ["j", ["/asks/3"]]]) {
+    later();
+    assert.deepEqual([press("g"), (later(200), press(key))], [[], done], key);
+  }
 });
 
 test("G waits 1.5 s for its letter, then the letter is its own key again", () => {

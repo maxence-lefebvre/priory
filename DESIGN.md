@@ -266,7 +266,8 @@ and the rubric red `--count`.
 - **Key hint bar** at the bottom of the Desk, Asks and Inbox lists, 40 px: `J` `K` move, `Enter`
   open, `Esc` close, `N` add, `?` all keys. It sits at `--gutter`, as the list's rows do. "? all
   keys" is a button that opens the shortcuts sheet, so the sheet's setting stays reachable while
-  single-key shortcuts are off.
+  single-key shortcuts are off. The Appearance screen holds the same setting for every other
+  page.
 
 ## Iconography
 
@@ -899,6 +900,9 @@ Settings, then Appearance. It holds:
    `--action` edge and a filled radio.
 4. A note in `--text-3`: "A theme changes color and type only. Every screen keeps the same
    layout."
+5. **Keyboard**: the shortcuts sheet's checkbox, "Single-key shortcuts on this device", drawn as a
+   notification kind's row. A person who turned the keys off on a page without the key hint bar
+   turns them back on here.
 
 - Choosing applies at once, with no save button, and is stored on this device.
 - The cards are a `radiogroup`; each card is a `radio` named by its theme.
@@ -1542,7 +1546,7 @@ run.
   snoozes the open ask for 1 h when it is open, not snoozed, belongs to a task on this runner, and
   the page is online with no answer sending. `/` searches the list. `g` then a letter opens a
   panel: `d` Desk, `a` Asks, `t` Tasks, `r` Runs, `i` Inbox, `q` Queue. The chord waits 1.5 s for
-  its letter. Single-key shortcuts never fire inside an input or an open sheet.
+  its letter. Any other key ends the chord and acts as itself, so `g` then `Esc` still closes. Single-key shortcuts never fire inside an input or an open sheet.
 - **Shortcuts sheet.** `?` opens it at any width. It is a modal `dialog` over `--scrim`, like Add's:
   the title "Keyboard shortcuts", a Close button, then three groups of name and `kbd` rows: Go to,
   This list, An open ask. The groups sit in two columns at 600 px and wider, one below. Its last

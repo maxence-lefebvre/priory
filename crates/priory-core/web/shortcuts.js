@@ -15,12 +15,12 @@ export function shortcut(event, { at, rows, onBody, go, add, find, help, keys, o
   if (event.target?.closest?.("input, textarea, select, [contenteditable]")) return;
   // WCAG 2.1.4: the setting turns off every character key; Enter and Esc are not character keys.
   if (!on && event.key.length === 1) return;
-  if (now - chordAt < CHORD_MS) {
-    chordAt = -Infinity;
-    if (GO[event.key]) {
-      event.preventDefault();
-      go(GO[event.key][0]);
-    }
+  // A key that is no chord's letter ends the chord and acts as itself.
+  const chord = now - chordAt < CHORD_MS;
+  chordAt = -Infinity;
+  if (chord && GO[event.key]) {
+    event.preventDefault();
+    go(GO[event.key][0]);
     return;
   }
   const move = (to) => to && go(to.href);

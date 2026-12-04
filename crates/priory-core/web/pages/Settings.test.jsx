@@ -13,6 +13,7 @@ Object.assign(globalThis, {
   location: { origin: "http://localhost" },
 });
 const { Appearance, KindBoxes, Settings, pick, push } = await import("./Settings.jsx");
+const { keysOn, setKeys } = await import("../components/KeysSheet.jsx");
 const { PUSH_KINDS } = await import("../push.js");
 const { Place } = await import("./place.js");
 const { client } = await import("../queries.js");
@@ -68,4 +69,14 @@ test("Notifications says why this device cannot get them, and offers the kinds o
   assert.match(html, /<span>Could not save &lt;this&gt;<\/span>/);
   assert.match(html, /<fieldset class="push-kinds">/);
   assert.match(html, /<button type="button" class="btn secondary" aria-disabled="false">Turn off notifications<\/button>/);
+});
+
+test("Appearance holds the single-key setting, so the keys can come back on from any page", (t) => {
+  t.after(() => setKeys(true));
+  const box = () => renderToStaticMarkup(<Appearance />).match(/<h2>Keyboard<\/h2><label class="push-kind"><input type="checkbox"( checked="")?\/><span>Single-key shortcuts on this device<\/span><\/label>/);
+  assert.equal(box()[1], ' checked=""');
+  setKeys(false);
+  assert.deepEqual([keysOn(), kept.get("priory.keys"), box()[1]], [false, "off", undefined]);
+  setKeys(true);
+  assert.deepEqual([keysOn(), kept.has("priory.keys"), box()[1]], [true, false, ' checked=""']);
 });
