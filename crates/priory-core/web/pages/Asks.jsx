@@ -1,12 +1,12 @@
 // Asks (DESIGN.md, Asks panel and Ask detail): the list by saved view and facets, an ask's detail in
 // the drawer or alone on a phone, and the answer sheet. The first tap on an option arms it, and a
 // second within ARM_MS sends it with the revision drawn. A draft outlives the page.
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ARM_MS, ASK_VIEWS, answerComments, answeredBy, commentsNote, askBody, askGroups, askHeading, dismissable, optionKey, planCut, planElsewhere, planUnread, planWait, press, routedMark, routedNote, runnerOf, runsCommand, seenAgo, sentNote, shownGroups, shrunkHead, snoozeShortcut, snoozed, submitted, writeNote, writeShown } from "../asks.js";
 import { acceptAsk, asked, cache, loadOlder, refresh } from "../data.js";
-import { deskModel, plural, sectionInView } from "../desk.js";
+import { deskModel, plural } from "../desk.js";
 import { searchOf, where } from "../frame.js";
 import { emptyDetail } from "../inbox.js";
 import { keyOf } from "../queries.js";
@@ -26,6 +26,7 @@ import { Linked, Markdown, Time } from "../components/Text.jsx";
 import { usePageReads, useAsks, useDesk, useStore, useTasks } from "../hooks/useData.js";
 import { useBatch } from "../hooks/useBatch.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
+import { useLit } from "../hooks/useLit.js";
 import { useOlder } from "../hooks/useOlder.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { useKeptFocus } from "../hooks/useKeptFocus.js";
@@ -526,34 +527,6 @@ const Command = memo(function Command({ ask, owner }) {
   );
 });
 
-// The section chip of the section in view.
-// It lights again after each draw, which may move the sections.
-function useLit(scroll, count) {
-  const [lit, setLit] = useState(null);
-  useEffect(() => {
-    const element = scroll.current;
-    if (!element || !count) return undefined;
-    const light = () => {
-      const sections = [...element.querySelectorAll(".sect")];
-      const top = element.getBoundingClientRect().top - element.scrollTop;
-      const tops = sections.map((section) => section.getBoundingClientRect().top - top);
-      // A chip lands its section under the chip bar, at the section's scroll-margin-top.
-      const bar = sections.length ? parseFloat(getComputedStyle(sections[0]).scrollMarginTop) || 0 : 0;
-      const at = sectionInView({ tops, scrollTop: element.scrollTop, height: element.clientHeight, scrollHeight: element.scrollHeight, bar });
-      const chip = element.querySelector(`.jump a[href="#${sections[at]?.id}"]`);
-      if (!chip) return;
-      setLit(sections[at].id);
-      // On a phone the chips scroll sideways: keep the lit one in view.
-      const strip = chip.parentElement;
-      if (strip.scrollWidth > strip.clientWidth) strip.scrollLeft = chip.offsetLeft - (strip.clientWidth - chip.offsetWidth) / 2;
-    };
-    element.addEventListener("scroll", light, { passive: true });
-    light();
-    return () => element.removeEventListener("scroll", light);
-  });
-  return lit;
-}
-
 // The answer bar shows once the options scroll away; only options scrolled past shrink the header.
 function showBar(part, { bar: shown, shrunk }) {
   const bar = part.current?.querySelector(".abar");
@@ -674,7 +647,7 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
   const read = sectionsRead.filter((section) => !lead.includes(section));
   const planned = batch ? [["batchplan", "Plan"], ...(batch.closes?.length ? [["closes", "Closes"]] : []), ...(splitsOf(batch).length ? [["splits", "Splits"]] : [])] : [];
   const chips = [["why", "Why"], ...planned, ...lead, ...read, ["history", "History"], ...(ask.command ? [["command", "Command"]] : [])];
-  const lit = useLit(scroll, chips.length);
+  const lit = useLit(scroll);
   // A resize moves the options in or out of the scroll.
   useBar(part, scroll, `${wide} ${options.length}`);
   const header = (

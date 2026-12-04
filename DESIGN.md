@@ -1076,9 +1076,19 @@ What starts next and why. Saved views: Waiting, Held and Last day, each with a c
 
 - The back link names the list the person came from and returns to it, view included: Desk,
   Queue, Tasks or Inbox. A task page opened first goes back to Tasks. The batch page does the same.
+- **Pinned head**: under the back link, the context line, the title and a row of section tabs stay
+  in view while the page scrolls. On a phone the title clamps to two lines.
 - Context line: task key in mono, the task's state tile and word, workflow, lane, band, and
   "batch 4" linking to the batch page when the task is a batch's entry or planning task.
-- Title in `--type-task`, then the task's reason in its role's text color.
+- Title in `--type-task`. The task's reason, in its role's text color, opens the scroll below.
+- **Section tabs**: the ask detail's section chips, as in-page links: Task, Asks, PR, Activity, Runs
+  and Terminal. A tab jumps to its section and marks the one in view. The task keeps one address,
+  `/tasks/<id>`. Task always shows. Each other tab shows only when its section does, and Terminal
+  only on a wide screen. Activity jumps to the Inbox until the Activity timeline lands.
+- A tab's counter follows its label in 400 weight. Asks counts open asks in `--count`, with no
+  counter at 0. PR reads passed of the checks that ran, "2/2", in the checks' sum state color, and a
+  screen reader hears "PR, 2 of 2 checks passed". Activity counts inbox events and Runs counts runs,
+  both in `--text-3`. Task and Terminal have no counter.
 - **Open asks**, before the actions: one bordered row per open ask of the task, snoozed ones too,
   oldest first. Each shows the ask tile, its title, its age and a primary "Answer…" link to
   `/asks/<id>`, so a person who follows the Desk's "Open task" can still answer.
