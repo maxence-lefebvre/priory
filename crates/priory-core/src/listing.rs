@@ -792,7 +792,7 @@ fn changes(db: &Connection, person: &str) -> rusqlite::Result<BTreeMap<i64, Stri
     db.prepare_cached(
         "WITH visit AS (SELECT julianday(seen) AS at FROM visits WHERE person = ?1),
          changes (task, time) AS (
-           SELECT id, touched FROM tasks WHERE julianday(touched) >= (SELECT at FROM visit)
+           SELECT task, touched FROM task_touches WHERE julianday(touched) >= (SELECT at FROM visit)
            UNION ALL SELECT task, time FROM inbox
              WHERE task IS NOT NULL AND outcome IS NOT 'ignored'
                AND julianday(time) >= (SELECT at FROM visit)
@@ -1105,6 +1105,13 @@ fn asks_in(
         });
     }
     Ok(asks)
+}
+
+/// Ask `id` as `asks` lists it to the person, with `changed`, if there is one.
+pub fn listed_ask(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
+    let mut asks = asks_of(db, None, Some(id), None)?;
+    mark_changed(db, &mut asks, "task")?;
+    Ok(asks.as_array().and_then(|asks| asks.first()).cloned())
 }
 
 /// Ask `id` as `asks` lists it, if there is one.

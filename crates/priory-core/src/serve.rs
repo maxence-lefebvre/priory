@@ -1181,7 +1181,7 @@ fn write(
             let mut body = serde_json::json!({ "ok": done });
             // The stored ask, so the client shows it without reading a listing again.
             if let Sent::Ask(id, _) = sent
-                && let Ok(Some(ask)) = listing::ask(db, id)
+                && let Ok(Some(ask)) = listing::listed_ask(db, id)
             {
                 body["ask"] = ask;
             }
@@ -1934,7 +1934,7 @@ fn refusal(db: &Connection, sent: Sent, refused: &str) -> Reply {
         }
         Sent::Nothing => return Reply::error(422, refused),
     };
-    match listing::ask(db, id) {
+    match listing::listed_ask(db, id) {
         Ok(None) => Reply::error(404, refused),
         Ok(Some(ask)) if ask["state"] != "open" || ask["revision"] != sent => Reply::json(
             409,
