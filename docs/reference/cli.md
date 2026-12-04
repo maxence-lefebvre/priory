@@ -95,34 +95,9 @@ does and the page that describes it.
 ## The processes
 
 - `priory gateway [DIR] [--listen ADDR]`: serves the diocese's MCP endpoint at `POST /mcp`, on
-  `127.0.0.1:7429` unless `--listen` names another loopback address; it refuses any other. A TLS
-  proxy or `tailscale funnel` fronts it. A cloud session sends the cloud key as
-  `Authorization: Bearer` and its id as `X-Priory-Session: cse_<id>`; the gateway reads the key
-  from `PRIORY_CLOUD_KEY`, 32 hex digits, and refuses to start with another value. A wrong key, or
-  a tool call of a session with no live grant, gets `401`. Any other request carries a grant's
-  token as `Authorization: Bearer`, and a missing, unknown, expired or revoked one gets `401`. A grant may
-  make 60 calls a minute, and all requests together 10 refused ones, past which they get `429`. A
-  method other than `POST` gets `405`, and a body over 64 KiB gets `413` before it is read. It
-  serves `whoami`, which names the grant and acts on nothing, and `ask`, `wait` and `result` to a
-  grant a runner made for a cloud run. It hands each of those to that runner as
-  `priory.run.called`, refuses it once the task's claim names another runner, and answers with the
-  runner's `priory.run.replied`, or that the runner is away after 40 seconds. Before it hands a call
-  over, it refuses arguments that are not an object, that hold a key the tool's schema does not
-  list or lack a required one, or that are over 8 KiB as JSON. A grant may hand over 6 new calls a
-  minute; making a call again for its reply does not count. `ask` takes no `command`, and `result` no `batch` or `branches`. The runner
-  checks the keys again, and serves a `wait` only on `time`, or on `pull_request`, `checks` or
-  `review` in the task's own repository. At most 2 calls of one
-  grant, and 128 in all, wait for a reply at once; past that, a call is refused at once. It reads grants, claims
-  and replies from the
-  log as the consumer `priory.gateway` into `$PRIORY_HOME/diocese-gateway.db`, each second, and
-  answers `503` to every request while its last full read is over 10 seconds old. It skips a grant
-  message it cannot record, such as one whose hash another grant has, but stops at a revocation it
-  cannot record, so it answers `503` until it does. It deletes the calls and replies of each revoked
-  or expired grant. A handler thread that cannot open the state file or the log answers `503` with
-  a fixed message, writes why to stderr, and opens them again on its next request. It appends one JSON line per
-  call, refusal and skipped message to `$PRIORY_HOME/diocese-gateway.audit.jsonl`, without the
-  token or the arguments, with at most 64 bytes of a tool or method name, and one line in all for the refusals past the limit in a minute. See
-  [the diocese](../design/diocese.md#sign-in-and-tokens).
+  `127.0.0.1:7429` unless `--listen` names another loopback address. It needs the cloud key in
+  `PRIORY_CLOUD_KEY`. See [The gateway process](../daemon/cloud.md#the-gateway-process) and
+  [Tools of the gateway](tools.md#tools-of-the-gateway).
 
 - `priory intake [DIR] [--once]`: polls the sources and publishes events. `--once` polls once and
   exits. On a machine that is not [`[intake] host`](factory.md#intake), it refuses to start with
@@ -432,17 +407,13 @@ An agent's settings and its shell call these. A person rarely does.
   `--trigger` read another journal as for `read`. `--from` refuses `append` and `put`. See
   [tools.md](tools.md#journal_appendkind-body-journal_readlast-since-kind-trigger-journal_putname-body-and-journal_getname-trigger).
 - `priory journal import [DIR] TRIGGER [--entries FILE [--kind KIND] [--skip N]] [--document NAME FILE]... [--again]`:
-  a person moves an automation's files onto trigger `TRIGGER`'s journal. With `--kind`, each non-blank
-  line of `--entries` must be one JSON object, and becomes an entry of kind `KIND`, in file order.
-  Without it, each line must be `{"kind": KIND, "body": BODY}`, as `journal export` writes it.
-  Each `--document` puts file `FILE` as document `NAME`; a file that does not parse as JSON is
-  Markdown text. The command checks every write against the size limits before it publishes the
-  first, and prints how many entries it wrote and each document's size. It fails when the journal
-  already holds entries, or a named document, unless `--again` is given. It reads this runner's
-  tables, so run it on the runner whose daemon has read the log. When the log fails partway, the
-  error says how many writes reached it. `--skip N` then leaves out the file's first `N` entries, so
-  a rerun with `--again` publishes only the rest. A run's shell, where `PRIORY_SESSION` is set,
-  even to an empty value, refuses it.
+  a person moves an automation's files onto trigger `TRIGGER`'s journal. With `--kind`, each
+  non-blank line of `--entries` is one JSON object and becomes an entry of kind `KIND`; without it,
+  each line is `{"kind": KIND, "body": BODY}`, as `journal export` writes it. Each `--document` puts
+  file `FILE` as document `NAME`. `--again` writes to a journal that already holds entries or a
+  named document, and `--skip N` leaves out the file's first `N` entries. A run's shell, where
+  `PRIORY_SESSION` is set, even to an empty value, refuses it. See
+  [How to move an automation's files onto its journal](../journals.md#2-import-the-files).
 - `priory journal prune [DIR] --trigger NAME`: a person applies trigger `NAME`'s
   [`keep`](triggers.md#journal) from the factory on every runner at once, such as after shortening
   it. It publishes `priory.journal.pruned` with that keep, and for a duration the time now minus
