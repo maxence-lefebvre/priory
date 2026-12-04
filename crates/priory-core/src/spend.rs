@@ -354,20 +354,20 @@ pub(crate) fn tick(
         .filter(|cap| cap.period != Period::Task)
         .map(|cap| Ok((cap.clone(), spent_in(db, &book, cap, now)?)))
         .collect::<rusqlite::Result<_>>()?;
+    let usage: Vec<(String, String, bool)> = crate::plan_usage::verdicts(factory)
+        .into_iter()
+        .filter_map(|(window, verdict)| match verdict {
+            crate::plan_usage::Verdict::Holds { desk, .. } => {
+                Some((format!("usage.{window}"), desk, true))
+            }
+            crate::plan_usage::Verdict::Unbilled { desk } => {
+                Some((format!("usage.{window}"), desk, false))
+            }
+            crate::plan_usage::Verdict::Open => None,
+        })
+        .collect();
     {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let usage: Vec<(String, String, bool)> = crate::plan_usage::verdicts(factory)
-            .into_iter()
-            .filter_map(|(window, verdict)| match verdict {
-                crate::plan_usage::Verdict::Holds { desk, .. } => {
-                    Some((format!("usage.{window}"), desk, true))
-                }
-                crate::plan_usage::Verdict::Unbilled { desk } => {
-                    Some((format!("usage.{window}"), desk, false))
-                }
-                crate::plan_usage::Verdict::Open => None,
-            })
-            .collect();
         let reached: Vec<String> = windows
             .iter()
             .filter(|(cap, spent)| *spent >= cap.usd)
