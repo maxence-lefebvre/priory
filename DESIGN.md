@@ -1148,10 +1148,10 @@ What starts next and why. Saved views: Waiting, Held and Last day, each with a c
   not at the row's right edge.
 - **Activity**, after the pull request: one timeline of the task's answered asks, the events
   routed to it and its runs, as history rows, newest first. The section's meta reads "newest
-  first". More than 5 routine rows in a row (events and runs) show their newest 3, then a ghost
-  button with a `chevron-down` icon, "10 older events", which opens the rest in place. Answered asks
-  never fold, nor does the newest run, which the Runs tab jumps to. The ask detail keeps its own
-  Inbox and Trace sections.
+  first". More than 5 events in a row show their newest 3, then a ghost button with a
+  `chevron-down` icon, "10 older events", which opens the rest in place and moves the focus to the
+  first row it revealed. Only events fold: an answered ask or a run, failed or running, ends a
+  stretch. The ask detail keeps its own Inbox and Trace sections.
 - An **event** row shows a tile for its prompt (`done` delivered, `queued` still queued, `running`
   being typed, `prompt` unconfirmed, `dropped` withdrawn, `asleep` kept for the next run, `ready`
   otherwise), the type
