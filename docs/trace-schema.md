@@ -331,7 +331,7 @@ names the stopped run and `task` its task.
 {
   "specversion": "1.0",
   "id": "0196f1d4-0000-7000-8000-000000000007",
-  "source": "factory://example/xps13",
+  "source": "factory://example/desktop",
   "type": "factory.run.preempted",
   "time": "2026-11-22T10:04:12Z",
   "datacontenttype": "application/json",
@@ -344,7 +344,7 @@ names the stopped run and `task` its task.
     "run": "31",
     "generation": 1,
     "step": "implement",
-    "machine": "xps13",
+    "machine": "desktop",
     "band": "later",
     "head_task": "12",
     "head_band": "blocker",

@@ -138,7 +138,7 @@ Rejected:
 
 ## 4. Migration order
 
-1. **Slice 1, the bundle.** The pnpm workspace, esbuild, `dist/app.js` built from today's `app.js`,
+1. **Slice 1, the bundle.** Built. The pnpm workspace, esbuild, `dist/app.js` built from today's `app.js`,
    the CI step, `serve.rs` and `sw.js`, the serve test, the docs and this note. No change in drawing
    or behaviour.
 2. **Slice 2a, the shell and the query layer.** Built, then replaced by the foundation.
@@ -155,9 +155,9 @@ Rejected:
    - `PageGrid` draws one slot per panel and one for the drawer. A slot holds the part the page's
      entry names, and an address with no part draws Page not found.
    - The frame, the sign-in and the task page are React.
-4. Then one pull request per page: Asks with the answer sheet, Desk, Tasks, Runs, Queue, Inbox,
+4. **The page ports.** Built. One pull request per page: Asks with the answer sheet, Desk, Tasks, Runs, Queue, Inbox,
    Costs, Reports, Flows, Batch, Terminal, Settings. Each port deleted that page's legacy drawing.
-5. **Last, done:** the Add sheet, the task page's terminal pane with its keyboard sheet, and a list
+5. **The last port.** Built. The Add sheet, the task page's terminal pane with its keyboard sheet, and a list
    that only has a page are in React. The legacy slot, `html`, `raw`, `render()` and its restore code,
    and the document event delegation are deleted, and the bundle budget is lower.
 
