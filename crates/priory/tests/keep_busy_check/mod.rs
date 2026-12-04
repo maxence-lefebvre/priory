@@ -145,3 +145,69 @@ fn a_pool_check_refuses_an_unpinned_pool_or_an_unknown_runner_in_a_factory_of_tw
     let pinned = two("pool-pinned", &format!("{KEEP_BUSY}runner = \"server\"\n"));
     assert_eq!((pinned.code, pinned.stderr.as_str()), (0, ""));
 }
+
+#[test]
+fn a_zone_table_with_a_prefix_and_each_zones_workflow_passes() {
+    let zones = format!(
+        "{KEEP_BUSY}\n[zones]\nprefix = \"agent:\"\n\n[zones.green]\nintervention = \"plan\"\nworkflow = \"implement\"\n\n[zones.yellow]\nworkflow = \"implement\"\n"
+    );
+
+    let outcome = pooled("zones-valid", POOL_TRIGGER, &zones);
+
+    assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
+}
+
+#[test]
+fn a_zone_check_refuses_each_rule_of_slice_two_with_its_line() {
+    let cases = [
+        (
+            "zones-red",
+            "[zones.red]\nintervention = \"plan\"\n",
+            "keep-busy.toml:7:8: unknown field `red`, expected one of `from`, `prefix`, `field`, `green`, `yellow`\n",
+        ),
+        (
+            "zones-blue",
+            "[zones.blue]\n",
+            "keep-busy.toml:7:8: unknown field `blue`, expected one of `from`, `prefix`, `field`, `green`, `yellow`\n",
+        ),
+        (
+            "zones-intervention",
+            "[zones.yellow]\nintervention = \"auto\"\n",
+            "keep-busy.toml:8:16: unknown variant `auto`, expected `plan` or `hands-off`\n",
+        ),
+        (
+            "zones-workflow",
+            "[zones.yellow]\nworkflow = \"ship\"\n",
+            "keep-busy.toml:7: `[zones.yellow]` names workflow `ship`, which does not exist\n",
+        ),
+        (
+            "zones-no-field",
+            "[zones]\nfrom = \"field\"\n",
+            "keep-busy.toml:7: `[zones]` has `from = \"field\"` and needs `field`: the issue field that names the zone\n",
+        ),
+        (
+            "zones-field-label",
+            "[zones]\nfield = \"zone\"\n",
+            "keep-busy.toml:7: `[zones]` has `field`, which needs `from = \"field\"`\n",
+        ),
+        (
+            "zones-field-prefix",
+            "[zones]\nfrom = \"field\"\nfield = \"zone\"\nprefix = \"zone:\"\n",
+            "keep-busy.toml:7: `[zones]` has `from = \"field\"`, which takes no `prefix`\n",
+        ),
+        (
+            "zones-no-lead",
+            "[zones.green]\n",
+            "keep-busy.toml:7: `[zones.green]` is `hands-off`, so trigger `backlog`, which fills pool `backlog`, needs a `lead`: the agent that answers asks in the person's place\n",
+        ),
+    ];
+    for (name, zones, refused) in cases {
+        let outcome = pooled(name, POOL_TRIGGER, &format!("{KEEP_BUSY}\n{zones}"));
+
+        assert_eq!(
+            (outcome.code, outcome.stderr.as_str()),
+            (1, refused),
+            "{name}"
+        );
+    }
+}

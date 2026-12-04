@@ -170,7 +170,7 @@ else on this page holds as written.
 - **The server.** A cloud session loads the MCP servers of the repository's `.mcp.json` and nothing
   from the runner ([checked on 2026-12-01](../design/diocese.md#what-a-cli-started-cloud-session-loads)).
   So the repository declares a server named `priory` at `[cloud] gateway_url`, which sends the cloud
-  key and the session's id, as [How to run a step in the cloud](../running-a-step-in-the-cloud.md#reach-the-gateway)
+  key and the session's id, as [How to run a step in the cloud](../running-a-step-in-the-cloud.md#4-reach-the-gateway)
   shows.
 - **The grant.** Once the session started, the daemon makes a run grant bound to it and publishes
   `priory.run.granted`. It lasts twice the step's `timeout` and a minute, as long as the run may

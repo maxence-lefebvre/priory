@@ -16,6 +16,7 @@ Schema: [`config/keep-busy.json`](../schemas/config/keep-busy.json).
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `depth` | integer | no | `1` | The most picked tasks that have not started, 1 or more. A held picked task counts until its first run | `2` |
 | `pools` | array of tables | no | `[]` | The pools, in the order the picker walks them. See [Pool keys](#pool-keys) | see below |
+| `zones` | table | no | the `zone:` labels; yellow picked with `plan`, green never | Where an item's zone comes from, and how each zone's task runs. See [Zones](#zones) | see below |
 
 ## Pool keys
 
@@ -27,14 +28,53 @@ Schema: [`config/keep-busy.json`](../schemas/config/keep-busy.json).
 
 ## Zones
 
-The picker reads an item's zone from its issue's labels when the item enters its pool:
+The picker reads an item's zone when the item enters its pool, from a label or from a field of
+the event that filled it:
 
-| Labels | Zone | Picked |
-| ------ | ---- | ------ |
-| `zone:yellow` | yellow | yes, with `intervention = "plan"` |
-| `zone:green` | green | no |
-| `zone:red` | red | no |
-| none, two zones, or another `zone:` label | red | no |
+| Labels, with the default prefix | Zone |
+| ------------------------------- | ---- |
+| `zone:green` | green |
+| `zone:yellow` | yellow |
+| `zone:red` | red |
+| none, two zones, or another `zone:` label | red |
+
+A red item is never picked. A yellow item is picked with `[zones.yellow]`, or with
+`intervention = "plan"` without it. A green item is picked only when `[zones.green]` exists.
+
+Only a person makes an item green. Before the picker takes a green item, it asks Linear who added
+the green label last: the actor of the newest history entry that added it, or the issue's creator
+when no entry of its last 50 did. The item is picked as yellow, with yellow's intervention,
+workflow and `zone=yellow` label, when:
+
+- that setter is the user of `LINEAR_API_KEY`, the factory's own login;
+- the setter is unknown, such as an integration, or the label was added before the last 50 entries;
+- the item is not a Linear issue, or the daemon has no `LINEAR_API_KEY`;
+- the zone came from a field, whose setter the picker cannot read.
+
+A failed read keeps the item out for an hour. The picker reads each green item once while it is in
+its pool. A zone change after the pick changes no task: the task keeps the zone it was picked in.
+
+### `[zones]` keys
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `from` | `label` or `field` | no | `label` | Whether the zone is a label or the value of an event field | `"field"` |
+| `prefix` | string | no | `"zone:"` | The prefix of a zone label. With `from = "label"` only | `"agent:"` |
+| `field` | string | with `from = "field"` | | The event field whose value, `green`, `yellow` or `red`, names the zone | `"zone"` |
+| `green` | table | no | green is never picked | How a green item's task runs. See [Zone keys](#zone-keys) | |
+| `yellow` | table | no | `intervention = "plan"` | How a yellow item's task runs. See [Zone keys](#zone-keys) | |
+
+### Zone keys
+
+`[zones.green]` and `[zones.yellow]` take:
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `intervention` | `plan` or `hands-off` | no | `hands-off` for green, `plan` for yellow | Who answers the picked task's asks. A `hands-off` task's lead is its pool trigger's [`lead`](triggers.md#intervention-and-lead) | `"plan"` |
+| `workflow` | string | no | the pool trigger's `workflow` | The workflow of the picked task | `"implement-green"` |
+
+A zone changes no approval. An irreversible step still waits for a person unless its workflow
+marks it `autonomous`.
 
 ## Example
 
@@ -47,6 +87,21 @@ depth = 1                      # picked tasks that have not started, at most
 name = "backlog"               # the name a trigger's `pool` gives
 band = "later"                 # the band of its picked tasks; the default
 runner = "laptop"              # the runner that fills and picks it; needed with several runners
+
+[zones]
+prefix = "zone:"               # zone labels are zone:green, zone:yellow and zone:red; the default
+
+[zones.yellow]
+intervention = "plan"          # a person approves the graded plan; the default
+workflow = "implement"         # the pool trigger's workflow when unset
+```
+
+To pick green items, add `[zones.green]`. Its default `hands-off` needs a `lead` on each pool
+trigger:
+
+```toml
+[zones.green]
+workflow = "implement-green"   # a workflow whose `open-pr` step a person marked `autonomous`
 ```
 
 A `linear.view` trigger that fills the pool:
@@ -73,8 +128,12 @@ pool = "backlog"               # fill the pool instead of requesting a task at o
 - a pool `band` the factory lacks;
 - a `depth` below 1;
 - a pool without `runner` in a factory of several runners, or a `runner` with no file in `runners/`;
-- a key this page does not list, such as `cooldown` or `[zones]`, which later slices of
-  [the design](../design/keep-busy.md#slices) add.
+- a `[zones.red]` table, or a zone other than `green` and `yellow`;
+- a zone `intervention` other than `plan` or `hands-off`, or a zone `workflow` the factory lacks;
+- `from = "field"` without `field`, or with `prefix`, and `field` without `from = "field"`;
+- a `hands-off` zone while a pool trigger has no `lead`;
+- a key this page does not list, such as `cooldown`, which a later slice of
+  [the design](../design/keep-busy.md#slices) adds.
 
 It warns of a pool that no trigger fills, and of a pool trigger with `staged = true`, whose picked
 tasks stop before writing.

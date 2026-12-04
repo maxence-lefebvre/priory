@@ -278,20 +278,27 @@ queue's own start checks: the pause, the runner's filters, spend and usage caps,
 It walks the pools in their order, and each pool's items in the order they entered. It passes over
 an item when:
 
-- its zone is not yellow;
+- its zone is red, none, two zones or an unknown zone, or green without `[zones.green]`;
 - an active task has its key, or an open pull request of a task with its key exists;
 - an open pull request names the issue in its title, body or branch. Before each pick, the picker
   runs `gh pr list --search` and reads the branches of the 200 newest open pull requests. A found
   pull request keeps the item out for an hour, and a failed look ends the walk and keeps the item
   out for an hour;
-- a person dropped a task with its key, until `priory pools unskip KEY`.
+- a person dropped a task with its key, until `priory pools unskip KEY`;
+- the read of who set its green label failed within the hour.
+
+Only a person makes an item green. Before it takes a green item, the picker asks Linear who added
+the label last, once per item. A green label that the factory's own login set, or whose setter it
+cannot read, counts as yellow ([keep-busy.md](../reference/keep-busy.md#zones) lists each case).
 
 The walk is strict: the first item whose task cannot start stops it, and no lower pool gets a task.
-The picked task has the pool's `band`, `intervention = "plan"` and the labels `pool=<name>` and
-`zone=yellow`. Its item leaves the pool and comes back only when its issue enters the view again. With
-several runners, the pool's one `runner` fills and picks it, since two runners would pick the same
-item; the others record the requests as `pooled elsewhere`. `priory pools` lists each item, why the
-picker passes over it, and the next pick.
+The picked task has the pool's `band`, its zone's `intervention` and `workflow` from `[zones]`, and
+the labels `pool=<name>` and `zone=<zone>`. A green task is `hands-off` by default, and its pool
+trigger's `lead` answers its asks. The task keeps the zone it was picked in, even when the issue's
+zone changes later. Its item leaves the pool and comes back only when its issue enters the view
+again. With several runners, the pool's one `runner` fills and picks it, since two runners would
+pick the same item; the others record the requests as `pooled elsewhere`. `priory pools` lists each
+item, why the picker passes over it, and the next pick.
 
 ## Holds
 

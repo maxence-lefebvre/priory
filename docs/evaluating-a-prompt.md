@@ -1,16 +1,19 @@
 # How to evaluate a prompt change
 
 This guide shows how to measure a change to text that Priory gives agents, such as a tool
-description, the nudge or a task intro, before you ship it. It assumes a clone of this repository
-with its [build prerequisites](../GETTING_STARTED.md#1-build-priory), and Claude Code signed in.
+description, the nudge or a task intro, before you ship it.
+
+## Before you start
+
+- A clone of this repository with its [build prerequisites](../GETTING_STARTED.md#1-build-priory).
+- Claude Code signed in. `priory eval` calls a real model and costs money, so it runs only when you
+  ask, never in CI.
+- [prompt-evals.md](reference/prompt-evals.md) at hand: it lists every key and flag.
 
 `priory eval` runs each case of an evaluation file several times under each variant of the text,
 with a real model. The agent's only tools are a fake of Priory's MCP server: it serves the same
 tools, logs every call and answers `ok`, so nothing reaches a daemon. The command counts what the
 agent did after the prompt under test, prints a table, and writes it into the doc of the behaviour.
-
-It calls a real model and costs money, so it runs only when you ask, never in CI.
-[prompt-evals.md](reference/prompt-evals.md) lists every key and flag.
 
 ## 1. Write the cases beside the prompt
 
@@ -49,6 +52,10 @@ the doc alone.
 cargo run -p priory -- eval crates/priory-core/src/nudge.eval.toml --runs 5 --budget 1
 ```
 
-The command starts no turn once it has spent the budget. When every run finished within it and no
-turn failed, the command replaces the lines between the two markers with the new table. Commit that table with your
+The command starts no turn once it has spent the budget.
+
+## 5. Check the table in the doc
+
+Open the doc that `doc` names. When every run finished within the budget and no turn failed, the
+command replaced the lines between the two markers with the new table. Commit that table with your
 change, and name the model and spend in the pull request.

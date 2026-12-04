@@ -359,16 +359,20 @@ fn once_with_no_task_waiting_prints_nothing() {
 }
 
 #[test]
-fn the_usage_says_that_daemon_once_starts_no_task() {
+fn the_help_says_that_daemon_once_starts_no_run() {
     let setup = Setup::new("once-usage");
 
-    let usage = setup.priory(&["daemon", "--bogus", "--twice"]);
+    let help = setup.priory(&["daemon", "--help"]);
 
+    assert!(help.status.success(), "{help:?}");
+    let page = String::from_utf8_lossy(&help.stdout);
     assert!(
-        String::from_utf8_lossy(&usage.stderr).contains(
-            "priory daemon [DIR] [--once]    --once routes pending events, starts no task and exits"
-        ),
-        "{usage:?}"
+        page.contains("usage: priory daemon [DIR] [--once]\n"),
+        "{page}"
+    );
+    assert!(
+        page.contains("  --once       routes what is pending, grades the tasks a held scorer is due to grade, starts no run and exits\n"),
+        "{page}"
     );
 }
 

@@ -999,7 +999,7 @@ pub fn state(issue: &str) -> Option<Result<String, String>> {
 
 /// One query to Linear's GraphQL API. The key goes to `curl` on its standard input, so that it
 /// never shows in a process list, and `--disable` keeps a `.curlrc` from tracing it.
-fn graphql(key: &str, query: &str, variables: &Value) -> Result<Value, String> {
+pub(super) fn graphql(key: &str, query: &str, variables: &Value) -> Result<Value, String> {
     let operation = query.split(['(', ' ']).nth(1).unwrap_or("query");
     let body = json!({ "query": query, "variables": variables }).to_string();
     let mut child = Command::new("curl")

@@ -1,33 +1,35 @@
 # How to add a second machine
 
-This guide shows how to run one factory on two machines that share one event log. It assumes a
-clone of this repository with its [build prerequisites](../GETTING_STARTED.md#1-build-priory),
-Docker on this machine, and ssh key access to the second machine. Read
-[runners.md](daemon/runners.md) first for how the two runners share tasks.
+This guide shows how to run one factory on two machines that share one event log. The log is a
+Postgres database on this machine, bound to `127.0.0.1`. The second machine reaches it through a
+reverse ssh tunnel that this machine starts, so nothing listens beyond `127.0.0.1` on either machine.
 
-The log is a Postgres database on this machine, bound to `127.0.0.1`. The second machine reaches
-it through a reverse ssh tunnel that this machine starts, so nothing listens beyond `127.0.0.1` on
-either machine.
+## Before you start
 
-## What the second machine needs
+On this machine:
+
+- A clone of this repository with its [build prerequisites](../GETTING_STARTED.md#1-build-priory).
+- Docker, and ssh key access to the second machine.
+- [runners.md](daemon/runners.md) read, for how the two runners share tasks.
+
+On the second machine:
 
 - A user account with `git`, `tmux` and `jq`. Priory needs no root.
-- A clone of this repository, over https, and its Rust toolchain. The script below uses
+- A clone of this repository of its own, over https, and its Rust toolchain. The script below uses
   `~/priory-roger/priory`, or the path under the home that `SECOND_MACHINE_CLONE` names, and checks
-  out `SECOND_MACHINE_REF`, `origin/main` by default, there. Give it a clone of its own. Without root, install `rustup`
-  and `gcc` into the user's Nix profile, `nix profile add nixpkgs#rustup nixpkgs#gcc`, or install
+  out `SECOND_MACHINE_REF` there, `origin/main` by default. Without root, install `rustup` and
+  `gcc` into the user's Nix profile, `nix profile add nixpkgs#rustup nixpkgs#gcc`, or install
   `rustup` into `~/.rustup`. `rust-toolchain.toml` picks the version on the first build.
 - `priory` built with the Postgres log: `cargo build -p priory --features postgres`.
 - A runner file named after its hostname, as `hostname` prints it, such as `runners/key-drum.toml`.
 - For real runs: the agents' harnesses signed in, such as `claude`, and `gh` signed in. The fake
-  run below needs neither.
+  run in step 1 needs neither.
 - For real Claude and Codex runs: `trust_worktrees = true` in `factory.toml`, so the daemon
   records the folder trust on each machine itself. Without it, trust the second machine's worktrees
   folder and each clone by hand, as
   [Trusting the worktrees and the clone](daemon/sessions.md#trusting-the-worktrees-and-the-clone)
   explains. A Codex run still needs Priory's hooks trusted once with `/hooks`.
-
-Copy no token, ssh key or `.env` to it. The only secret it holds is the log's connection string.
+- No token, ssh key or `.env` copied to it. The only secret it holds is the log's connection string.
 
 ## 1. Try it with fake agents
 
@@ -57,11 +59,11 @@ each command unless you pass `--run`. Replace `me@second` with your ssh target.
      request --workflow work --key demo-1 --repo demo/two-machines "Demo"
    ```
 
-   The first claim on the log wins. This machine's runner usually makes it, since the log is
-   local. If the second runner wins, the task runs there at once: ask again with another key. This
-   machine's runner file lets its agents take 1% of its memory, so its task stays queued and never
-   starts. `priory tasks` shows it with `waits for room`. On a machine with more than 100 GB of
-   memory, 1% fits the 1 GB agent: raise `memory` in `agents/worker/agent.md`.
+   The first claim on the log wins, usually this machine's runner, since the log is local. If the
+   second runner wins, the task runs there at once: ask again with another key. This machine's
+   runner file lets its agents take 1% of its memory, so its task stays queued, and `priory tasks`
+   shows `waits for room`. Above 100 GB of memory, 1% fits the 1 GB agent: raise `memory` in
+   `agents/worker/agent.md`.
 
 4. Give it to the second machine, named by its hostname:
 
@@ -88,12 +90,12 @@ each command unless you pass `--run`. Replace `me@second` with your ssh target.
    scripts/second-machine.sh --run down me@second
    ```
 
-`cut local|remote` and `mend local|remote` cut and restore one runner's link to the log and leave
-the other's: this machine's runner reaches the log through a relay of its own, and the second
-machine's through the tunnel. `tunnel-down` and `tunnel-up` do the same for the second machine.
-`stop local|remote` and `start local|remote` stop and start a runner on purpose.
-`up` also starts a diocese on this machine, `priory daemon --view-only --diocese`, which
-publishes the heartbeat straight to the log. `diocese-down` and `diocese-up` stop and start it.
+`cut local|remote` and `mend local|remote` cut and restore one runner's link to the log: this
+machine's runner reaches it through a relay of its own, the second machine's through the tunnel.
+`tunnel-down` and `tunnel-up` do the same for the second machine. `stop local|remote` and
+`start local|remote` stop and start a runner. `up` also starts a diocese on this machine,
+`priory daemon --view-only --diocese`, which publishes the heartbeat straight to the log.
+`diocese-down` and `diocese-up` stop and start it.
 
 ## 2. Run your own factory on two machines
 
@@ -140,10 +142,16 @@ publishes the heartbeat straight to the log. `diocese-down` and `diocese-up` sto
 7. Start this machine's daemon first, then the second machine's, each with
    `priory daemon <factory folder>`.
 
+## 3. Check that both runners share the log
+
+On this machine, request a task, then run `priory tasks`. In a factory of several runners it adds
+three columns (see [Columns](reference/cli.md#columns)): the runner that claimed each task, its
+hold, and when that runner last published `priory.runner.alive`, which each daemon does once a minute.
+
 ## Limits
 
-These come from a run between two real machines; the run's timings are in the pull request that
-added this guide.
+These come from a run between two real machines. Its timings are in the pull request that added
+this guide.
 
 - Every user of the second machine can reach `127.0.0.1:PORT` there, since loopback is shared.
   Only the password keeps them out, so generate it.
@@ -158,8 +166,8 @@ added this guide.
   tunnel is back: a request it missed stays with the runner that claimed it. A hung tunnel costs
   the daemon the `[log]` `timeout` on each try, at most once a minute.
 - A cut longer than 30 minutes ends the second runner's lease, and its never-started tasks move.
-- This machine holds the log. When it is down, the second runner keeps its started tasks going until
-  it is back, as when the tunnel closes.
+- This machine holds the log. While it is down, the second runner keeps its started tasks going, as
+  when the tunnel closes.
 - A runner's tasks move only 30 minutes after its last alive message, and only those that never
   started. Use `priory give --force` to move one sooner.
 - With a diocese, `priory daemon --view-only --diocese` on the machine that holds the log, no

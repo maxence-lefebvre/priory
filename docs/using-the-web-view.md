@@ -1,8 +1,14 @@
 # How to use the web view
 
 This guide shows how to turn on the web view, open it on the machine that runs the daemon, then
-reach it from a phone, install it there and get notifications. It assumes a factory that
-`priory check` accepts and a daemon you can restart.
+reach it from a phone, install it there and get notifications.
+
+## Before you start
+
+- A factory that [`priory check`](reference/cli.md#the-factory) accepts.
+- A daemon you can restart.
+- To reach the view from a phone, as this guide does: Tailscale running on the machine and on the
+  phone.
 
 ## 1. Turn it on
 
@@ -35,17 +41,17 @@ The server listens on this machine only, and nothing else can connect yet.
 
 ## 3. Reach it from a phone
 
-A phone needs two things the daemon does not give by itself: a way in from outside the machine, and
-HTTPS, because a browser installs an app and offers notifications only on a secure origin.
+A phone needs two things the daemon does not give: a way in from outside the machine, and HTTPS.
+A browser installs an app and offers notifications only on a secure origin.
 
-Which tunnel provides them is your call, for each machine. Whoever reaches the view and holds the
-token reads every task and every agent's screen, and answers asks. Keep the daemon on loopback and
-put a proxy that terminates HTTPS in front of it. `public = true` in `[serve]` allows a `listen`
+Choose the tunnel for each machine. Whoever reaches the view and holds the token reads every task
+and every agent's screen, and answers asks. Keep the daemon on loopback and put a proxy that
+terminates HTTPS in front of it. `public = true` in `[serve]` allows a `listen`
 address beyond the machine itself, which the daemon then serves over plain HTTP: see
 [Beyond this machine](daemon/serve.md#beyond-this-machine) before you set it.
 
 This guide uses [Tailscale](https://tailscale.com/kb/1242/tailscale-serve), so only the devices of
-your tailnet can connect. It assumes Tailscale runs on the machine and on the phone.
+your tailnet can connect.
 
 1. Put Tailscale's HTTPS proxy in front of the daemon:
 
@@ -73,16 +79,22 @@ In a factory of several runners with a diocese, do this on the diocese's web vie
 notifies for every runner's asks, and the runners then leave asks to it
 ([serve.md](daemon/serve.md#several-runners)).
 
-A new ask now shows its title on the phone, or its task and step, and tapping it opens the ask. A
-task that turns blocked or failed shows `task <key> <state>`, and an intake that has failed to poll a
-source for 15 minutes shows `the intake fails to poll <source> on <host>`. A snoozed item sends nothing.
-
 Check the kinds this device gets on the same screen, such as Asks alone on a phone. Landed wrong and
 Queue stalls are off until you check them. [The reference](reference/serve.md#notifications) lists
 each kind. If the screen says the daemon did not confirm it, reload the page to see the choice again.
 
-Turn notifications off on the same screen. [serve.md](daemon/serve.md#notifications) explains when a notification is sent and
-retried.
+Turn notifications off on the same screen. [serve.md](daemon/serve.md#notifications) explains when
+a notification is sent and retried.
 
 On the machine that runs the daemon, `[notify] desktop = true` in `factory.toml` shows the same
 title as a desktop notification, through `notify-send`, for the one next thing on the desk.
+
+## 6. Check it worked
+
+Open Priory from the phone's Home Screen. It shows the panels that
+[views.md](reference/views.md#what-each-panel-shows) lists.
+
+When the next ask arrives, the phone shows its title, or its task and step, and tapping it opens
+the ask. A task that turns blocked or failed shows `task <key> <state>`. An intake that has failed
+to poll a source for 15 minutes shows `the intake fails to poll <source> on <host>`. A snoozed item
+sends nothing.
