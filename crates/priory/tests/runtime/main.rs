@@ -117,6 +117,7 @@ mod sweep;
 mod telemetry;
 mod triage;
 mod trust;
+mod usage_caps;
 mod waits;
 
 use fixtures::*;

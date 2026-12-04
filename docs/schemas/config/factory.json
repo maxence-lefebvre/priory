@@ -103,6 +103,19 @@
             "null"
           ]
         },
+        "usage": {
+          "additionalProperties": false,
+          "description": "Ceilings on the Claude plan's usage, by window, which hold new runs.",
+          "properties": {
+            "five_hour": {
+              "$ref": "#/definitions/UsageCap"
+            },
+            "seven_day": {
+              "$ref": "#/definitions/UsageCap"
+            }
+          },
+          "type": "object"
+        },
         "week": {
           "default": null,
           "description": "What the factory may spend in a week from Monday 00:00 local time.",
@@ -1300,6 +1313,40 @@
       ],
       "type": "object"
     },
+    "UsageCap": {
+      "additionalProperties": false,
+      "description": "One usage cap: new runs wait while the window's reading is at its ceiling or above, or stale.",
+      "properties": {
+        "ceiling": {
+          "description": "The percent of the window at which new runs wait, 1 to 100.",
+          "format": "double",
+          "maximum": 100,
+          "minimum": 1,
+          "type": "number"
+        },
+        "max_age": {
+          "default": null,
+          "description": "How old a reading may be before new runs wait for a new one; 10m when unset, 1m at least.",
+          "pattern": "^0*[1-9][0-9]*[smhd]$",
+          "type": "string"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Window"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When the cap holds; always when unset. Outside it, the cap holds nothing."
+        }
+      },
+      "required": [
+        "ceiling"
+      ],
+      "type": "object"
+    },
     "Webhooks": {
       "additionalProperties": false,
       "description": "The signed webhooks the HTTP server accepts, by source.",
@@ -1373,6 +1420,39 @@
               "type": "null"
             }
           ]
+        }
+      },
+      "type": "object"
+    },
+    "Window": {
+      "additionalProperties": false,
+      "description": "The days and hours a filter, a lane's cap or a usage cap applies, in `timezone`.",
+      "properties": {
+        "days": {
+          "description": "The weekdays it applies on; every day when unset. With `hours` that pass midnight, the day\nthe hours start on.",
+          "items": {
+            "enum": [
+              "mon",
+              "tue",
+              "wed",
+              "thu",
+              "fri",
+              "sat",
+              "sun"
+            ]
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "hours": {
+          "default": null,
+          "description": "The hours it applies, `HH:MM-HH:MM`, which may pass midnight; the whole day when unset.",
+          "pattern": "^([01]?[0-9]|2[0-3]):[0-5][0-9]-([01]?[0-9]|2[0-3]):[0-5][0-9]$",
+          "type": "string"
+        },
+        "timezone": {
+          "description": "The IANA zone the days and hours are read in, such as `Europe/Paris`; the machine's own\nwhen unset, which a filter allows only in a factory of one runner.",
+          "type": "string"
         }
       },
       "type": "object"

@@ -354,50 +354,67 @@ pub(crate) fn tick(
         .filter(|cap| cap.period != Period::Task)
         .map(|cap| Ok((cap.clone(), spent_in(db, &book, cap, now)?)))
         .collect::<rusqlite::Result<_>>()?;
+    let usage: Vec<(String, String, bool)> = crate::plan_usage::verdicts(factory)
+        .into_iter()
+        .filter_map(|(window, verdict)| match verdict {
+            crate::plan_usage::Verdict::Holds { desk, .. } => {
+                Some((format!("usage.{window}"), desk, true))
+            }
+            crate::plan_usage::Verdict::Unbilled { desk } => {
+                Some((format!("usage.{window}"), desk, false))
+            }
+            crate::plan_usage::Verdict::Open => None,
+        })
+        .collect();
     {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let reached: Vec<String> = windows
             .iter()
             .filter(|(cap, spent)| *spent >= cap.usd)
             .map(|(cap, _)| cap.id())
+            .chain(usage.iter().map(|(id, _, _)| id.clone()))
             .collect();
         tx.execute(
             "DELETE FROM spend_reached WHERE cap NOT IN (SELECT value FROM json_each(?1))",
             [json!(reached).to_string()],
         )?;
-        for (cap, spent) in windows.iter().filter(|(cap, spent)| *spent >= cap.usd) {
-            let until = match cap.period {
-                Period::Week => "next week",
-                _ => "the next day",
-            };
-            let line = format!(
-                "{} reached: {} spent {} of its {} cap of {}; its new runs wait for {until}",
-                "spend cap",
-                cap.scope_name(),
-                usd(*spent),
-                cap.period.name(),
-                usd(cap.usd)
-            );
+        let spend = windows
+            .iter()
+            .filter(|(cap, spent)| *spent >= cap.usd)
+            .map(|(cap, spent)| {
+                let until = match cap.period {
+                    Period::Week => "next week",
+                    _ => "the next day",
+                };
+                let line = format!(
+                    "{} reached: {} spent {} of its {} cap of {}; its new runs wait for {until}",
+                    "spend cap",
+                    cap.scope_name(),
+                    usd(*spent),
+                    cap.period.name(),
+                    usd(cap.usd)
+                );
+                (cap.id(), line, true)
+            });
+        for (id, line, alarm) in spend.chain(usage) {
             let first = tx
-                .query_row(
-                    "SELECT 1 FROM spend_reached WHERE cap = ?1",
-                    [cap.id()],
-                    |_| Ok(()),
-                )
+                .query_row("SELECT 1 FROM spend_reached WHERE cap = ?1", [&id], |_| {
+                    Ok(())
+                })
                 .optional()?
                 .is_none();
             tx.execute(
                 "INSERT INTO spend_reached (cap, line) VALUES (?1, ?2)
                  ON CONFLICT (cap) DO UPDATE SET line = excluded.line",
-                params![cap.id(), line],
+                params![id, line],
             )?;
             // The row keeps its rowid while the cap stays reached, so the push names it.
-            if first {
+            if first && alarm {
                 tx.execute(
                     "INSERT INTO push_queue (kind, item, state)
                      SELECT 'alarm', rowid, 'cap' FROM spend_reached
                      WHERE cap = ?1 AND EXISTS (SELECT 1 FROM push_subscriptions)",
-                    [cap.id()],
+                    [&id],
                 )?;
             }
         }

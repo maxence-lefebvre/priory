@@ -351,6 +351,16 @@ pub struct Caps {
     /// Each lane's caps, by its `<team>/<theme>` name. A lane's day or week cap holds new starts.
     #[serde(default)]
     pub lanes: BTreeMap<String, Limits>,
+    /// Ceilings on the Claude plan's usage, by window, which hold new runs.
+    #[serde(default)]
+    pub usage: BTreeMap<crate::usage::PlanWindow, crate::usage::UsageCap>,
+}
+
+impl Caps {
+    /// Whether any cap counts dollars, which `prices.toml` must price.
+    pub fn counts_dollars(&self) -> bool {
+        self.task.is_some() || self.day.is_some() || self.week.is_some() || !self.lanes.is_empty()
+    }
 }
 
 /// Spend caps in dollars: per task, per local day and per week.
@@ -2478,7 +2488,9 @@ pub struct StepCommand {
 }
 
 /// A duration such as `90s`, `15m` or `2h`.
-fn duration<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Duration>, D::Error> {
+pub(crate) fn duration<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Option<Duration>, D::Error> {
     let text = String::deserialize(input)?;
     [("s", 1), ("m", 60), ("h", 3600), ("d", 86400)]
         .into_iter()

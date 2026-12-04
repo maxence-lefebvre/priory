@@ -102,7 +102,7 @@ fn matching<'de, D: Deserializer<'de>>(input: D) -> Result<Match, D::Error> {
     })
 }
 
-/// The days and hours a filter or a lane's cap applies, in `timezone`.
+/// The days and hours a filter, a lane's cap or a usage cap applies, in `timezone`.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Window {

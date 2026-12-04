@@ -3964,6 +3964,51 @@ fn an_open_memories_pr_step_needs_a_kit() {
 }
 
 #[test]
+fn usage_cap_passes_without_prices_and_a_bad_window_ceiling_or_max_age_is_refused() {
+    let caps = |cap: &str| format!("name = \"demo\"\n\n[caps.usage.seven_day]\n{cap}");
+    let good = caps(
+        "ceiling = 40\nmax_age = \"10m\"\nwhen = { days = [\"mon\", \"tue\"], hours = \"08:00-18:00\" }\n",
+    );
+    let ok = check(&factory("usage-cap-ok", &with("factory.toml", &good)));
+    assert_eq!((ok.code, ok.stderr.as_str()), (0, ""));
+
+    for (name, text, error) in [
+        (
+            "usage-cap-window",
+            "name = \"demo\"\n\n[caps.usage.monthly]\nceiling = 40\n".to_owned(),
+            "unknown variant `monthly`, expected `five_hour` or `seven_day`",
+        ),
+        (
+            "usage-cap-ceiling",
+            caps("ceiling = 120\n"),
+            "120 is not a usage ceiling: give a percent from 1 to 100",
+        ),
+        (
+            "usage-cap-age",
+            caps("ceiling = 40\nmax_age = \"30s\"\n"),
+            "`max_age` is below 1m",
+        ),
+    ] {
+        let refused = check(&factory(name, &with("factory.toml", &text)));
+        assert_eq!(refused.code, 1, "{name}");
+        assert!(refused.stderr.contains(error), "{name}: {}", refused.stderr);
+    }
+
+    let codex = "+++\ndescription = \"Implements one task.\"\nharness = \"codex\"\n+++\n";
+    let mut files = with("factory.toml", &good);
+    files.retain(|(path, _)| *path != "agents/implementer/agent.md");
+    files.push(("agents/implementer/agent.md", codex));
+    let warned = check(&factory("usage-cap-codex", &files));
+    assert_eq!(
+        (warned.code, warned.stderr.as_str()),
+        (
+            0,
+            "warning: factory.toml:3: `[caps.usage]` holds no run: the factory has no Claude Code agent, whose plan it reads\n"
+        )
+    );
+}
+
+#[test]
 fn spend_caps_pass_and_a_cap_not_above_zero_or_a_malformed_lane_is_refused() {
     let good = "name = \"demo\"\n\n[caps]\ntask = 5.0\nday = 50\n\n[caps.lanes.\"core/intake\"]\nweek = 100.0\n";
     let trigger = format!("{TRIGGER}caps = {{ task = 2.5, day = 10 }}\n");
