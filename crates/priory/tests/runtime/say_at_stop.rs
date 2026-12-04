@@ -191,6 +191,8 @@ fn a_revived_task_reads_a_say_merged_with_a_red_check_without_the_check() {
         "{typed:?}"
     );
     assert!(!first.contains("concluded failure"), "{typed:?}");
+    assert!(!first.contains("check_run.completed"), "{typed:?}");
+    assert!(!first.contains("\"failure\""), "{typed:?}");
     assert!(!first.contains("Drop the tests."), "{typed:?}");
 }
 

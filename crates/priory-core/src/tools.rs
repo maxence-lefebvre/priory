@@ -6174,7 +6174,8 @@ fn regenerate(tx: &Transaction, task: i64, generation: i64) -> rusqlite::Result<
          AND fired IS NULL AND withdrawn IS NULL",
         [task],
     )?;
-    // A kept say carries none of the events or news that were merged into its row.
+    // A kept say carries none of the events or news that were merged into its row. They move to a
+    // withdrawn copy of the row, so neither `unread` nor `catch_up` reads them again.
     let kept = tx
         .prepare(
             "SELECT id FROM says CROSS JOIN outbox ON outbox.id = says.outbox
@@ -6183,10 +6184,16 @@ fn regenerate(tx: &Transaction, task: i64, generation: i64) -> rusqlite::Result<
         .query_map([task], |row| row.get::<_, i64>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for id in kept {
+        tx.execute(
+            "INSERT INTO outbox (task, text, state) SELECT task, text, 'withdrawn' FROM outbox
+             WHERE id = ?1",
+            [id],
+        )?;
+        let withdrawn = tx.last_insert_rowid();
         for table in ["inbox", "news", "subscription_deliveries"] {
             tx.execute(
-                &format!("UPDATE {table} SET outbox = NULL WHERE outbox = ?1"),
-                [id],
+                &format!("UPDATE {table} SET outbox = ?2 WHERE outbox = ?1"),
+                [id, withdrawn],
             )?;
         }
     }
