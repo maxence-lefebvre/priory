@@ -490,3 +490,17 @@ events. `POST /api/seen` does the same through the daemon, for `me`, at the time
 [serve.md](../reference/serve.md#writes)). The web Desk sends it once per page load, after it draws
 Since you looked, with the time its first read began, so an event that arrived during that read
 shows again on the next load. It keeps the events it opened on until the page reloads.
+
+### Changed since you looked
+
+`priory tasks --json`, `priory asks --json`, `/api/tasks` and `/api/asks` read the visit of `me`
+too. Each task, and each ask by its task, carries `changed`: the time of the task's newest change
+from the visit's second on, or null. A change is a new task, a new step, a new state, an event
+routed to the task, or a new ask. An `ignored` event does not count. A run that only moves the task
+between `asleep` and `running` does not count either, so a retry of the same step stays quiet.
+Without a visit, every `changed` is null.
+
+`priory seen --task ID`, or `POST /api/seen` with `task`, records the person's visit to one task.
+That task's `changed` then counts from the later of the two visits, so opening a task clears its
+mark until its next change. Each person keeps their own visits, so the phone clears what the laptop
+saw. Another runner's task or ask has no `changed`.

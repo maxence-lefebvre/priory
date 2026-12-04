@@ -45,6 +45,36 @@ impl Setup {
         self.stdout(&["post", "systemd", line]);
     }
 
+    fn db(&self) -> rusqlite::Connection {
+        rusqlite::Connection::open(self.dir.join("priory.db")).unwrap()
+    }
+
+    /// Adds tasks `ids`, each asleep at step `work`.
+    fn tasks(&self, ids: &[i64]) {
+        self.stdout(&["tasks", "--json"]);
+        for id in ids {
+            self.db()
+                .execute(
+                    "INSERT INTO tasks (id, key, workflow, step, state, lane, trigger, source)
+                     VALUES (?1, 'issue-' || ?1, 'implement', 'work', 'asleep', 'default', 'cli',
+                       'cli-' || ?1)",
+                    [id],
+                )
+                .unwrap();
+        }
+    }
+
+    /// Each task's `changed` in `tasks --all --json`, by id.
+    fn changed(&self) -> Vec<(i64, bool)> {
+        let tasks: Value =
+            serde_json::from_str(&self.stdout(&["tasks", "--all", "--json"])).unwrap();
+        let tasks = tasks["tasks"].as_array().expect("tasks lists tasks");
+        tasks
+            .iter()
+            .map(|task| (task["id"].as_i64().unwrap(), task["changed"].is_string()))
+            .collect()
+    }
+
     /// What `since_you_looked` lists for `args` added to `desk --json`.
     fn looked(&self, args: &[&str]) -> Vec<String> {
         let desk: Value =
@@ -156,4 +186,94 @@ fn the_text_desk_lists_since_you_looked_after_its_items() {
         .unwrap_or_else(|| panic!("no since you looked section:\n{text}"));
     assert!(since.contains("systemd: after"), "{text}");
     assert!(!since.contains("systemd: before"), "{text}");
+}
+
+/// A time an hour ago, for a visit before every change of the test.
+fn an_hour_ago() -> String {
+    (jiff::Timestamp::now() - jiff::SignedDuration::from_hours(1)).to_string()
+}
+
+#[test]
+fn changed_marks_a_new_state_step_routed_event_or_ask_and_not_a_lone_run_or_ignored_event() {
+    let setup = Setup::new("changed-kinds");
+    setup.tasks(&[1, 2, 3, 4, 5, 6]);
+    next_second();
+    setup.stdout(&["seen"]);
+    next_second();
+
+    setup
+        .db()
+        .execute_batch(
+            "UPDATE tasks SET state = 'blocked' WHERE id = 1;
+             UPDATE tasks SET step = 'review' WHERE id = 2;
+             INSERT INTO inbox (id, type, subject, task, time, data, links, outcome)
+               VALUES ('kept', 'github.issue_comment.created', 'owner/repo#3', 3,
+                 strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), '{}', '[]', 'kept');
+             INSERT INTO asks (id, task, step, kind, question, options, created)
+               VALUES (1, 4, 'work', 'agent', 'Which?', '[]',
+                 strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
+             INSERT INTO runs (id, task, step, tmux, session, started)
+               VALUES (1, 5, 'work', 't', 's', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
+             UPDATE tasks SET state = 'running' WHERE id = 5;
+             UPDATE tasks SET state = 'asleep' WHERE id = 5;
+             INSERT INTO inbox (id, type, subject, task, time, data, links, outcome)
+               VALUES ('ignored', 'github.issues.labeled', 'owner/repo#6', 6,
+                 strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), '{}', '[]', 'ignored');",
+        )
+        .unwrap();
+
+    assert_eq!(
+        setup.changed(),
+        [
+            (1, true),
+            (2, true),
+            (3, true),
+            (4, true),
+            (5, false),
+            (6, false)
+        ]
+    );
+    let asks: Value = serde_json::from_str(&setup.stdout(&["asks", "--json"])).unwrap();
+    assert!(asks["asks"][0]["changed"].is_string(), "{asks}");
+    assert!(asks["last_visit"].is_string(), "{asks}");
+}
+
+#[test]
+fn changed_is_null_on_every_task_without_a_visit() {
+    let setup = Setup::new("changed-unvisited");
+    setup.tasks(&[1, 2]);
+
+    assert_eq!(setup.changed(), [(1, false), (2, false)]);
+}
+
+#[test]
+fn a_task_visit_clears_only_that_tasks_changed_mark_until_its_next_change() {
+    let setup = Setup::new("changed-task-visit");
+    setup.tasks(&[1, 2]);
+    setup.stdout(&["seen", "--at", &an_hour_ago()]);
+    assert_eq!(setup.changed(), [(1, true), (2, true)]);
+
+    next_second();
+    setup.stdout(&["seen", "--task", "1"]);
+    assert_eq!(setup.changed(), [(1, false), (2, true)]);
+
+    next_second();
+    setup
+        .db()
+        .execute("UPDATE tasks SET step = 'review' WHERE id = 1", [])
+        .unwrap();
+    assert_eq!(setup.changed(), [(1, true), (2, true)]);
+}
+
+#[test]
+fn another_persons_visits_leave_the_changed_marks() {
+    let setup = Setup::new("changed-persons");
+    setup.tasks(&[1]);
+    setup.stdout(&["seen", "--at", &an_hour_ago()]);
+    next_second();
+
+    setup.stdout(&["seen", "--person", "bob"]);
+    setup.stdout(&["seen", "--person", "bob", "--task", "1"]);
+
+    assert_eq!(setup.changed(), [(1, true)]);
 }

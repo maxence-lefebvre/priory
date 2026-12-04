@@ -1074,11 +1074,13 @@ struct CommentBody {
 #[serde(deny_unknown_fields)]
 struct Empty {}
 
-/// `POST /api/seen`'s body: when the page read the desk it drew, as `priory seen --at`.
+/// `POST /api/seen`'s body: when the page read the desk it drew, as `priory seen --at`, or the
+/// task it opened, as `--task`.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SeenBody {
     at: jiff::Timestamp,
+    task: Option<i64>,
 }
 
 /// `POST /api/subscribe`'s body: `revision` as `--expected`.
@@ -1856,6 +1858,7 @@ fn write_line(
             let seen = state::Visit {
                 person: listing::ME.to_owned(),
                 at: body.at,
+                task: body.task,
             };
             Ok((line(&state::SeenLine { seen }), Sent::Nothing))
         }

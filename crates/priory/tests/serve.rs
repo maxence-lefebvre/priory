@@ -1044,6 +1044,42 @@ fn seen_through_its_endpoint_records_the_visit_as_the_cli_verb_does() {
 }
 
 #[test]
+fn seen_of_a_task_through_its_endpoint_clears_only_that_tasks_changed_mark() {
+    let mut setup = Setup::new("web-seen-task", SERVE);
+    setup.seed();
+    let address = setup.start(&["daemon", &setup.factory()]);
+    let changed = || {
+        let tasks = api(&address, "/api/tasks");
+        let tasks = tasks["tasks"].as_array().unwrap().iter();
+        tasks
+            .map(|task| (task["id"].as_i64().unwrap(), task["changed"].is_string()))
+            .collect::<Vec<_>>()
+    };
+
+    let seen = post(
+        &address,
+        "/api/seen",
+        "",
+        r#"{"at": "2000-01-01T00:00:00Z"}"#,
+    );
+    assert_eq!(seen.0, 200, "{}", seen.1);
+    assert_eq!(
+        api(&address, "/api/tasks")["last_visit"],
+        "2000-01-01T00:00:00Z"
+    );
+    assert_eq!(changed(), [(1, true), (2, true)]);
+    let task = r#"{"at": "2998-01-01T00:00:00Z", "task": 1}"#;
+    let seen = post(&address, "/api/seen", "", task);
+    assert_eq!(seen.0, 200, "{}", seen.1);
+
+    assert_eq!(changed(), [(1, false), (2, true)]);
+    assert_eq!(
+        api(&address, "/api/tasks")["last_visit"],
+        "2000-01-01T00:00:00Z"
+    );
+}
+
+#[test]
 fn autopilot_off_through_its_endpoint_ends_it_as_the_cli_verb_does() {
     let mut setup = Setup::new("web-autopilot-off", SERVE);
     setup.seed();
