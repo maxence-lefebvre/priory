@@ -46,7 +46,7 @@ priory --version
 
 `cargo install` builds Priory and puts `priory` in `~/.cargo/bin`, which `rustup` added to your
 `PATH`, so every terminal you open finds it. The last command prints the version, such as
-`priory 1.3.26`.
+`priory 1.3.27`.
 
 ## 2. Write a factory
 
@@ -215,13 +215,16 @@ priory tasks
 
 `priory add` prints the task's key, such as `cli:2026-11-20-1`. Within a second the daemon makes
 task 1 from it, and `priory tasks` lists it at the step `implement`. Its state is `queued` until
-the machine has room for the agent (see [room.md](docs/daemon/room.md)), then `running`. Ignore
-the `band` and `lane` columns for now: they order and group tasks, and [Concepts](docs/concepts.md)
-explains them.
+the machine has room for the agent (see [room.md](docs/daemon/room.md)), then `running`. Read the
+`reason` column when a task is not running. Ignore the other columns for now: `band` and `lane`
+order and group tasks, and [Concepts](docs/concepts.md) explains them.
 
 The daemon clones your repository under `~/.local/state/priory-oss/repos/`, adds a git worktree, a
 folder of its own, on the branch `priory/1`, and starts `claude` in the tmux session `priory-1`.
 To watch the agent work, open the task in the web view, or run `priory attach 1 --read-only`.
+
+When the clone fails, for example because git cannot read `https://github.com/owner/name`, the task turns
+`blocked` and its `reason` holds git's error. Fix the cause, then run `priory resume 1`.
 
 ### Trust the clone, once
 

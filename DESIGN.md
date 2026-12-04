@@ -235,8 +235,8 @@ and the rubric red `--count`.
 ### Frame on a phone
 
 - **Top bar**, `--top-bar` (52 px), with a hairline under it: the factory name in the display
-  role and the connection state as a dot and a word ("live", "reconnecting"). A list panel shows
-  its title in the display role instead of the factory name.
+  role. A lost connection adds a dot and the word "reconnecting"; a live one shows nothing. A list
+  panel shows its title in the display role instead of the factory name.
   Add lives beside the Answer capsule instead, in the thumb's reach (see [Add](#add)).
   It stays sticky below the safe-area inset.
 - **Tab bar**, `--tab-bar` (60 px plus the bottom safe area), on `--bar`: Desk, Asks, Tasks,
@@ -248,7 +248,8 @@ and the rubric red `--count`.
 
 ### Frame on a wide screen
 
-- **Top bar**: the factory name and connection state, and the [Add](#add) button on the right.
+- **Top bar**: the factory name, the connection state while it is lost, and the [Add](#add)
+  button on the right.
 - **Rail**, `--rail` (72 px) on `--bar`: the default view's panels (Desk, Asks, Tasks, Runs,
   Inbox, Queue, Reports, Flows and Costs), each an icon over a label, then Journals and Settings
   at the bottom. The active item sits on `--raised` in `--text`. The Desk item carries the open-ask
@@ -1510,7 +1511,7 @@ like the task page.
   the daemon refused the connection. Check that the daemon runs on its runner, then retry." Keep
   any stale data visible under the error. A task that cannot be read again keeps its last read under
   a `.note`: "Could not read task 7 again: why. This is its last read." A listing that no answer depends
-  on says the same in the `.stale` strip, with Retry, and the connection stays "live". A page that fails to draw
+  on says the same in the `.stale` strip, with Retry, and the top bar shows no connection state. A page that fails to draw
   keeps the frame, says "Could not draw this page" and why, and has "Retry" and "Open the Desk".
 - **Not found**: the title "Page not found", the sentence "No page lives at this address." and an
   "Open the Desk" button in `.btn secondary`.

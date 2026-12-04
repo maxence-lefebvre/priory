@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 155;
+pub(crate) const VERSION: i64 = 156;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2787,13 +2787,26 @@ CREATE TABLE IF NOT EXISTS pool_unskips (
 PRAGMA user_version = 154;
 ";
 
+// Keep busy: the zone a green item is picked in once the picker read who set its label, or when
+// that read last failed, for the request that filled the item.
+const SCHEMA_155: &str = "CREATE TABLE IF NOT EXISTS pool_reads (
+  pool   TEXT NOT NULL,
+  key    TEXT NOT NULL,
+  id     TEXT NOT NULL,
+  zone   TEXT,
+  failed TEXT,
+  PRIMARY KEY (pool, key)
+);
+PRAGMA user_version = 155;
+";
+
 // The `result` tool looks up the pull request whose head an inbox event carried a commit as. Without
 // this it scans every entry inside the write transaction. `tools::on_another_pull_request` repeats
 // the expression.
-const SCHEMA_155: &str = "
+const SCHEMA_156: &str = "
 CREATE INDEX IF NOT EXISTS inbox_by_head ON inbox (json_extract(data, '$.head_sha'))
   WHERE json_extract(data, '$.head_sha') IS NOT NULL;
-PRAGMA user_version = 155;
+PRAGMA user_version = 156;
 ";
 
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
@@ -2817,7 +2830,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
-    SCHEMA_154, SCHEMA_155,
+    SCHEMA_154, SCHEMA_155, SCHEMA_156,
 ];
 
 /// What a migration does to the releases before it.
@@ -2888,7 +2901,9 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Rebuild,
     // 154 only adds the pools' tables, which no release before it reads.
     Kind::Additive,
-    // 155 only adds an inbox index.
+    // 155 only adds `pool_reads`, which no release before it reads.
+    Kind::Additive,
+    // 156 only adds an inbox index.
     Kind::Additive,
 ];
 

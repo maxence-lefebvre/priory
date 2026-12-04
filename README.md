@@ -151,16 +151,22 @@ as a website, with search, built from `main`.
   [use the web view, on a phone too](docs/using-the-web-view.md),
   [install the Herdr adapter](docs/installing-the-herdr-adapter.md),
   [run Priory as services](docs/running-as-services.md),
+  [upgrade Priory automatically](docs/upgrading-automatically.md),
   [test a factory with fake agents](docs/testing-a-factory.md),
   [add a second machine](docs/adding-a-second-machine.md),
   [share build caches](docs/sharing-build-caches.md),
   [jail a workflow's agents](docs/jailing-a-workflow.md),
+  [check a change in a detached checkout](docs/checking-a-change-in-a-detached-checkout.md),
+  [run a step in the cloud](docs/running-a-step-in-the-cloud.md),
   [send traces to an OpenTelemetry backend](docs/sending-traces-to-opentelemetry.md),
   [send metrics to an OpenTelemetry backend](docs/sending-metrics.md),
   [evaluate a prompt change](docs/evaluating-a-prompt.md),
   [set up a nightly dream](docs/setting-up-a-nightly-dream.md),
-  [filter and enrich events with a script](docs/filtering-and-enriching-events.md) and
-  [use Priory from your own session](docs/using-priory-from-your-own-session.md).
+  [filter and enrich events with a script](docs/filtering-and-enriching-events.md),
+  [use Priory from your own session](docs/using-priory-from-your-own-session.md),
+  [adopt open pull requests](docs/adopting-pull-requests.md),
+  [move an automation's files onto its journal](docs/journals.md) and
+  [keep a long task inside its context window](docs/keeping-a-long-task-in-its-context.md).
 - Reference: [docs/reference/](docs/reference/README.md) lists every
   [command](docs/reference/cli.md), every key of the factory's files, every HTTP endpoint and every
   intake message, with their JSON Schemas. [docs/trace-schema.md](docs/trace-schema.md) holds the

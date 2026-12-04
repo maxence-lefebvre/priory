@@ -20,7 +20,7 @@ const frame = (t, href, size, open = 2) => draw(t, <Frame shell={shellOf(where(h
 
 test("a wide screen draws the top bar, the rail with every panel, then the page", (t) => {
   const html = frame(t, "/", "wide");
-  assert.match(html, /^<header class="wtop"><span class="fac">shop<\/span><span class="conn ">live<\/span><span class="sp"><\/span><button type="button" class="addtop" data-action="add-open" aria-label="Add a task" aria-keyshortcuts="N" aria-haspopup="dialog">/);
+  assert.match(html, /^<header class="wtop"><span class="fac">shop<\/span><span class="sp"><\/span><button type="button" class="addtop" data-action="add-open" aria-label="Add a task" aria-keyshortcuts="N" aria-haspopup="dialog">/);
   assert.match(html, /<div class="wide"><nav class="rail" aria-label="Panels"><a href="\/" aria-current="page">/);
   assert.match(html, /<span class="badge num" aria-label="2 open asks">2<\/span>/);
   assert.match(html, /<a href="\/inbox" aria-current="false">.*<a class="settings" href="\/settings\/appearance" aria-current="false">.*Settings<\/a><\/nav><main><\/main><\/div>$/);
@@ -37,6 +37,13 @@ test("an ask takes the phone's whole screen", (t) => {
   assert.equal(frame(t, "/asks/4", "compact"), '<div class="flat"><main></main></div>');
 });
 
+test("a lost connection says reconnecting beside the factory; a live one says nothing", (t) => {
+  assert.ok(!frame(t, "/", "wide").includes('class="conn'));
+  t.after(() => setFailed(null));
+  setFailed("the connection dropped");
+  assert.match(frame(t, "/", "wide"), /<header class="wtop"><span class="fac">shop<\/span><span class="conn off">reconnecting<\/span><span class="sp"><\/span>/);
+});
+
 test("a failed read shows the strip, with a Retry", (t) => {
   t.after(() => setFailed(null));
   setFailed("the connection dropped");
@@ -51,7 +58,8 @@ test("a page's own listing that fails says so, and the app stays live", async (t
   t.after(new QueryObserver(cache, { queryKey: ["queue"], retry: false }).subscribe(() => {}));
   await moved(cache);
   const html = renderToStaticMarkup(<QueryClientProvider client={cache}><Frame shell={shellOf(where("/queue"), { size: "wide", list: "desk", layout })} size="wide" views={views} open={0} onRetry={() => {}} /></QueryClientProvider>);
-  assert.match(html, /^<div class="stale" role="status"><svg.*<span>Could not read the queue again: \/api\/queue answered 500. This is its last read.<\/span><button type="button" class="ghost" data-retry="true">Retry<\/button><\/div>.*<span class="conn ">live<\/span>/);
+  assert.match(html, /^<div class="stale" role="status"><svg.*<span>Could not read the queue again: \/api\/queue answered 500. This is its last read.<\/span><button type="button" class="ghost" data-retry="true">Retry<\/button><\/div><header class="wtop"><span class="fac">shop<\/span><span class="sp"><\/span>/);
+  assert.ok(!html.includes('class="conn'));
 });
 
 test("a listing never read says so without a last read", async (t) => {

@@ -330,8 +330,8 @@ await hooked("a task read that keeps failing polls no faster, says so in its pag
   await evaluate('hook.fails = ["/api/tasks/1"]; polls = 0; reads.length = 0');
   change();
   await sleep(9000);
-  const found = await evaluate('({ polls, reads: reads.length, stale: document.querySelector(".stale")?.innerText ?? null, conn: document.querySelector(".conn").innerText, locked: document.getElementById("act-1-cancel").getAttribute("aria-disabled"), said: [...document.querySelectorAll("#task-scroll > .note")].map((note) => note.innerText).join() })');
-  return (found.polls <= 4 && found.reads <= 12 && !found.stale && found.conn === "live" && found.locked === "false" && found.said.includes("Could not read task 1 again")) ? true : found;
+  const found = await evaluate('({ polls, reads: reads.length, stale: document.querySelector(".stale")?.innerText ?? null, conn: document.querySelector(".conn")?.innerText ?? null, locked: document.getElementById("act-1-cancel").getAttribute("aria-disabled"), said: [...document.querySelectorAll("#task-scroll > .note")].map((note) => note.innerText).join() })');
+  return (found.polls <= 4 && found.reads <= 12 && !found.stale && found.conn === null && found.locked === "false" && found.said.includes("Could not read task 1 again")) ? true : found;
 });
 await hooked("a Cancel on a cold task page sends the revision of the task on screen", "/tasks/1", 'document.getElementById("act-1-cancel")', { cold: true, reply: refused, slow: { "/api/tasks": 8000 }, revision: { "/api/tasks/1": 4242 } }, async () => {
   for (let i = 0; i < 2; i++) {
@@ -361,8 +361,8 @@ await hooked("a first read that failed is read again within 6 s", "/runs", 'docu
   await sleep(1500);
   await evaluate("hook.fails = []");
   await sleep(6000);
-  const found = await evaluate('({ conn: document.querySelector(".conn").innerText, stale: document.querySelector(".stale")?.innerText ?? null, title: document.querySelector("#app h1")?.textContent })');
-  return found.conn === "live" && !found.stale && found.title === "Runs" ? true : found;
+  const found = await evaluate('({ conn: document.querySelector(".conn")?.innerText ?? null, stale: document.querySelector(".stale")?.innerText ?? null, title: document.querySelector("#app h1")?.textContent })');
+  return found.conn === null && !found.stale && found.title === "Runs" ? true : found;
 });
 await hooked("a first read that fails after a move from a page that polls is read again within 8 s", "/more", 'document.querySelector("#app nav")', { cold: true, fails: ["/api/runs"] }, async () => {
   await sleep(2500);
@@ -370,8 +370,8 @@ await hooked("a first read that fails after a move from a page that polls is rea
   await sleep(1000);
   await evaluate("hook.fails = []");
   await sleep(8000);
-  const found = await evaluate('({ conn: document.querySelector(".conn").innerText, title: document.querySelector("#app h1")?.textContent })');
-  return found.conn === "live" && found.title === "Runs" ? true : found;
+  const found = await evaluate('({ conn: document.querySelector(".conn")?.innerText ?? null, title: document.querySelector("#app h1")?.textContent })');
+  return found.conn === null && found.title === "Runs" ? true : found;
 });
 await hooked("a queue that cannot be read again says so on its page, and the app stays live", "/queue", TITLE("Queue"), {}, async () => {
   await sleep(1500);
@@ -380,11 +380,11 @@ await hooked("a queue that cannot be read again says so on its page, and the app
   await evaluate('hook.fails = ["/api/queue"]');
   change();
   await until('document.querySelector(".stale")', "the note");
-  const found = await evaluate('({ conn: document.querySelector(".conn").innerText, said: document.querySelector(".stale").innerText })');
+  const found = await evaluate('({ conn: document.querySelector(".conn")?.innerText ?? null, said: document.querySelector(".stale").innerText })');
   const kept = (await rows()) === before;
   await evaluate('hook.fails = []; document.querySelector(".stale button").click()');
   await until('!document.querySelector(".stale")', "the note to go");
-  return found.conn === "live" && found.said.startsWith("Could not read the queue again: /api/queue answered 500.") && kept ? true : { ...found, kept };
+  return found.conn === null && found.said.startsWith("Could not read the queue again: /api/queue answered 500.") && kept ? true : { ...found, kept };
 });
 // A listing that fails keeps its last read and holds no other back: the Desk's Queue view draws the
 // queue's new titles while the tasks list fails.
@@ -400,8 +400,8 @@ await hooked("the Desk's Queue view draws the listing that read while another on
 });
 await hooked("a page whose first read failed says why, and the app stays live", "/queue", 'document.querySelector("#app nav")', { cold: true, fails: ["/api/queue"] }, async () => {
   await until('document.getElementById("app").innerText.includes("Could not load this page: /api/queue answered 500.")', "why the page has nothing");
-  const found = await evaluate('({ conn: document.querySelector(".conn").innerText, retry: Boolean(document.querySelector(".stale button")) })');
-  return found.conn === "live" && found.retry ? true : found;
+  const found = await evaluate('({ conn: document.querySelector(".conn")?.innerText ?? null, retry: Boolean(document.querySelector(".stale button")) })');
+  return found.conn === null && found.retry ? true : found;
 });
 await hooked("an ask answers while the tasks and its task cannot be read", "/asks/1", OPTION, { reply: refused }, async () => {
   await sleep(1500);

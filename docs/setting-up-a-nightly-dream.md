@@ -1,13 +1,19 @@
 # How to set up a nightly dream
 
 This guide shows how to have the factory propose memories each night from what its tasks
-concluded and what people answered, and how to review them the next morning. It assumes a factory
-that already runs tasks, `claude` signed in on the runner, and a repository you use as the
-factory's [kit](daemon/skills.md#a-kit-repository). Read the design note,
-[dreaming.md](design/dreaming.md), for why each guard is there.
+concluded and what people answered, and how to review them the next morning. A dream changes
+nothing outside Priory's state: it writes only memory candidates, and no other task gets one until
+you accept it.
 
-A dream changes nothing outside Priory's state. Its only writes are memory candidates, and no other
-task gets one until you accept it.
+## Before you start
+
+- A factory that already runs tasks.
+- `claude` signed in on the runner.
+- A repository you use as the factory's [kit](daemon/skills.md#a-kit-repository).
+- What the starter's [README](../examples/dreaming/README.md#what-it-needs) lists under What it
+  needs, such as `gh` with push access to the kit.
+- A clone of this repository: the commands below copy from its `examples/` folder.
+- Optionally, the design note [dreaming.md](design/dreaming.md), which says why each guard is there.
 
 ## 1. Copy the starter's files
 
@@ -32,8 +38,8 @@ gives, such as `claude-sonnet-5-5`. Copy the starter's file, or add its entry to
 cp examples/dreaming/prices.toml my-factory/
 ```
 
-A turn whose model has no price fails the task with `cost is unknown`, so check the name in
-`priory costs --by model` after the first night.
+A turn whose model has no price fails the task with `cost is unknown`. Step 7 checks the name after
+the first night.
 
 ## 3. Check the factory
 
@@ -44,9 +50,9 @@ priory check my-factory
 It refuses a `budget` on a Codex agent's step, a `budget` without `prices.toml`, and an amount that
 is not above zero.
 
-## 4. Try one dream now
+## 4. Preview what the dream reads
 
-You need not wait for 03:00. Read what the dream will read:
+The dream runs at 03:00. You need not wait for it to see what it will read:
 
 ```sh
 priory recap --since 24h
@@ -88,6 +94,20 @@ priory patterns dismiss my-factory <id>    # when it is no pattern
 
 To check a fix before it merges, capture the pattern's tasks and compare the fix on them, as
 [patterns.md](daemon/patterns.md#capturing-a-patterns-tasks) describes.
+
+## 7. Check the first night worked
+
+The morning after the first night, check the model name the dream priced:
+
+```sh
+priory costs --by model
+```
+
+It lists the dreamer's model with its cost. A dream task that failed with `cost is unknown` means
+`prices.toml` lacks that model's full name: fix it as in step 2.
+
+While a candidate waits, `priory desk` shows one `memories` row. After 06:00, the kit has a pull
+request from the `memories` workflow when you accepted a memory.
 
 ## Limits
 

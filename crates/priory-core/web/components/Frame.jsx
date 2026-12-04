@@ -10,9 +10,10 @@ import { useStore } from "../hooks/useData.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { Icon } from "./Icon.jsx";
 
+/** The connection state, shown only while it is lost: a live connection shows nothing. */
 export const Connection = memo(function Connection() {
   const off = Boolean(useStore(session).failed);
-  return <span className={`conn ${off ? "off" : ""}`}>{off ? "reconnecting" : "live"}</span>;
+  return off ? <span className="conn off">reconnecting</span> : null;
 });
 
 // What a page says when one of its listings could not be read again, while answers still go.

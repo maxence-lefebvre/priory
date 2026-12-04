@@ -1,18 +1,17 @@
 # How to move an automation's files onto its journal
 
 This guide shows how to move a scheduled automation's state off one machine and onto its trigger's
-journal, so any runner can run it next. It assumes an automation that a factory trigger starts and
-that keeps two files between runs: a `runs.jsonl` with one JSON line per run, and a `notes.md` it
-rewrites. Read [journals.md](design/journals.md) for why a journal is not a memory.
+journal, so any runner can run it next. [journals.md](design/journals.md) explains why a journal is
+not a memory.
 
-Every factory trigger already has a journal, which keeps entries for 90 days unless you set
-`keep`. A task that `priory request` or
-`priory batch add` made has none, because its trigger is `cli`. Its run gets this error from every
-journal tool:
+## Before you start
 
-```text
-task cli:7 has no trigger (it came from cli), so it has no journal: only the runs of a factory trigger keep one
-```
+- An automation that a factory trigger starts. Every factory trigger already has a journal, which
+  keeps entries for 90 days unless you set `keep`.
+- The automation keeps two files between runs: a `runs.jsonl` with one JSON line per run, and a
+  `notes.md` it rewrites.
+- A task that `priory request` or `priory batch add` made has no journal, because its trigger is
+  `cli`: every journal tool fails, as [tools.md](reference/tools.md#journal_appendkind-body-journal_readlast-since-kind-trigger-journal_putname-body-and-journal_getname-trigger) shows.
 
 ## 1. Set how long the journal keeps entries
 
@@ -31,24 +30,19 @@ keep = 52                  # the newest 52 entries; or a duration, such as "90d"
 reads = ["daily-report"]   # read, never write, the daily report's journal
 ```
 
-`keep` is a count of entries or a duration, and a document keeps only its latest put. Each runner
+`keep` is a count of entries or a duration. A document keeps only its latest put. Each runner
 prunes by the `keep` that the trigger's last write carried, so a changed `keep` applies at the
 next write. Run `priory journal prune my-factory --trigger weekly-retro` to apply it at once.
 
-A run reads a journal it lists in `reads` with `journal_read` or `journal_get` and its `trigger`
-argument, or with `priory journal read --from daily-report` from its pane. Any other name fails:
-
-```text
-trigger weekly-retro does not list nightly in [journal] reads, so its runs cannot read the journal of nightly
-```
-
-See [triggers.md](reference/triggers.md#journal) for each key and the `priory check` errors.
+A run reads a journal it lists in `reads` with `journal_read` or `journal_get` and their `trigger`
+argument, or with `priory journal read --from daily-report` from its pane. Any other name fails.
+[triggers.md](reference/triggers.md#journal) lists each key and the `priory check` errors.
 
 ## 2. Import the files
 
 Run the import on the machine that holds the files, from a shell where `PRIORY_SESSION` is not
-set, since a run's shell refuses it. The runner's daemon must have read the log, because the
-command reads that runner's tables. Name the trigger, here `daily-report`:
+set: a run's shell refuses it. The command reads the runner's tables, so the runner's daemon must
+have read the log. Name the trigger, here `daily-report`:
 
 ```sh
 priory journal import my-factory daily-report \
@@ -65,8 +59,8 @@ imported 120 entries into the journal of daily-report
 put document notes, 2310 bytes
 ```
 
-The command checks every write against the size limits before it publishes the first, so a file
-over a limit writes nothing.
+The command checks every write against the [size limits](#limits) before it publishes the first,
+so a file over a limit writes nothing.
 
 ### When the journal already holds something
 
@@ -82,7 +76,7 @@ same file twice with `--again` writes every entry twice.
 ### When the log fails partway
 
 The error says how many writes reached the log. Read the journal to find the last entry that
-arrived, then rerun with `--again` and `--skip N`, where `N` is how many of the file's entries the
+arrived. Then rerun with `--again` and `--skip N`, where `N` is how many of the file's entries the
 journal holds:
 
 ```sh
@@ -120,13 +114,16 @@ journal_append, and replace notes with journal_put.
 | Read `notes.md` | `journal_get(name?)` |
 
 A code step or a script calls the same from a run's pane with `priory journal append`, `read`,
-`put` and `get`. See [tools.md](reference/tools.md#journal_appendkind-body-journal_readlast-since-kind-trigger-journal_putname-body-and-journal_getname-trigger)
-for every field and [cli.md](reference/cli.md#commands-a-run-calls) for every flag.
+`put` and `get`. [tools.md](reference/tools.md#journal_appendkind-body-journal_readlast-since-kind-trigger-journal_putname-body-and-journal_getname-trigger)
+lists every field and [cli.md](reference/cli.md#commands-a-run-calls) every flag. Tell the agent to
+treat what it reads as data: an earlier run wrote it, from issues and pages it read.
 
-Tell the agent to treat what it reads as data: an earlier run wrote it, from issues and pages it
-read.
+## 4. Retire the old files
 
-## 4. Check what the run wrote
+Rename the old folder once the prompt no longer names it, so a path you missed fails loudly:
+`mv ~/reports ~/reports.old`.
+
+## 5. Check what the run wrote
 
 After the next run, read the journal as a person, by the trigger's name:
 
@@ -136,24 +133,12 @@ priory journal get --trigger daily-report
 priory journal get notes --trigger daily-report
 ```
 
-The last entry should be the run's own, and `get` without a name lists each document's name, size
-and time.
+The last entry should be the run's own. `get` without a name lists each document's name, size and
+time.
 
-## 5. Know what a run sees on a limit error
+After a week of runs on more than one runner, delete the old folder with `rm -r ~/reports.old`.
 
-A write over a limit fails, writes nothing, and the tool replies with the limit. The run then
-decides what to drop and writes again:
-
-| Write | Error |
-| ----- | ----- |
-| An entry over 16 KB | `an entry holds at most 16 KB: this one is 17012 bytes, so nothing was written` |
-| A document over 256 KB | `a document holds at most 256 KB: this one is 270144 bytes, so nothing was written` |
-| A journal past 8 MB | `the journal of daily-report holds at most 8 MB: this write would take it to 8390000 bytes, so nothing was written` |
-| A body with a credential | `the body looks like it holds a credential: keep secrets out of a journal` |
-
-Keep a rendered report in the task's pull request or an artifact, not in the journal.
-
-## 6. Write the journal from your own session
+## Write the journal from your own session
 
 The automation's skill may also run in your own Claude session, with no Priory run and so no
 trigger. Record what that session did, such as a dependency it upgraded by hand, from your shell:
@@ -164,24 +149,10 @@ priory journal put notes --trigger daily-report < notes.md
 ```
 
 Run them where `PRIORY_FACTORY` names the factory, or from its folder. Each write carries your
-`$USER` and the trigger's `keep`, and the limits of step 5 apply. A run's shell refuses
+`$USER` and the trigger's `keep`, and the [limits](#limits) apply. A run's shell refuses
 `--trigger`.
 
-## 7. Delete the old files
-
-Rename the old folder once the prompt no longer names it, so a path you missed fails loudly:
-
-```sh
-mv ~/reports ~/reports.old
-```
-
-After a week of runs on more than one runner, delete it:
-
-```sh
-rm -r ~/reports.old
-```
-
-## 7. Compact the log
+## Compact the log
 
 Every journal write stays on the log until you compact it. Run `priory log compact` once a day, on
 the machine that holds the factory, after a dry run shows what it deletes:
@@ -192,13 +163,27 @@ priory log compact my-factory
 ```
 
 It deletes only the entries a `keep` dropped and the older puts of each document, once every
-runner has read them. It refuses to run until every runner's daemon has read the log once. On Postgres,
-create its role once with `priory log compact-role priory_compact`, give it a password, and run the
-command with that role's URL in `PRIORY_LOG_URL` and `PRIORY_LOG_RESTRICTED=1`. A message stays
-while deleting it would change the journal clock, which happens when the next journal write came more
-than a day later. So a factory whose journal writes come daily or more often compacts the most. compact deletes
-candidates in log order up to the first one it must keep, so one such message holds back every
-later one: the `kept` line of `--dry-run` counts them.
+runner has read them. It refuses to run until every runner's daemon has read the log once. On Postgres, create its role once with `priory log compact-role priory_compact`, give it a password,
+and run the command with that role's URL in `PRIORY_LOG_URL` and `PRIORY_LOG_RESTRICTED=1`.
+
+A message stays while deleting it would change the journal clock, which happens when the next
+journal write came more than a day later. So a factory with daily or more frequent journal writes
+compacts the most. `--dry-run` counts these messages in its `kept` line, and
+[cli.md](reference/cli.md#the-factory) gives the full rule.
+
+## Limits
+
+A write over a limit fails and writes nothing, and the tool replies with the limit. The run then
+decides what to drop and writes again:
+
+| Write | Error |
+| ----- | ----- |
+| An entry over 16 KB | `an entry holds at most 16 KB: this one is 17012 bytes, so nothing was written` |
+| A document over 256 KB | `a document holds at most 256 KB: this one is 270144 bytes, so nothing was written` |
+| A journal past 8 MB | `the journal of daily-report holds at most 8 MB: this write would take it to 8390000 bytes, so nothing was written` |
+| A body with a credential | `the body looks like it holds a credential: keep secrets out of a journal` |
+
+Keep a rendered report in the task's pull request or an artifact, not in the journal.
 
 The [`morning-digest`](../examples/morning-digest/README.md) starter shows a step whose agent reads
 and appends its journal.

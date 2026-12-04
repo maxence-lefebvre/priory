@@ -31,7 +31,7 @@ export async function check({ hooked, evaluate, until, sleep, change, screen }) 
     await sleep(1500);
     await evaluate(`hook.fails = [${DOWN}]; reads.length = 0`);
     change();
-    await until('document.querySelector(".conn").innerText === "reconnecting"', "the session to fail");
+    await until('document.querySelector(".conn")?.innerText === "reconnecting"', "the session to fail");
     await sleep(6000);
     const offline = await evaluate(`({ own: reads.filter((path) => ${OWN}.includes(path)), alert: Boolean(document.querySelector("#app [role=alert]")), asof: document.querySelector("#app [data-costs] > .scroll > .note.asof") && getComputedStyle(document.querySelector("#app [data-costs] > .scroll > .note.asof")).paddingTop })`);
     await evaluate("hook.fails = []; reads.length = 0");
