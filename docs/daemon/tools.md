@@ -217,8 +217,8 @@ A run that needs a fact from a system it has no tool to read, such as an error t
 [`consult`](../reference/tools.md#consultagent-question). Only a run of an agent with a line in
 [`[consult.allow]`](../reference/factory.md#consult) gets the tool.
 
-The worker never gets the investigator's MCP servers. Each server's tool list would fill every
-worker's context, its credentials would reach an agent that pushes code, and outside text would
+The run never gets the investigator's MCP servers. Each server's tool list would fill every
+run's context, its credentials would reach an agent that pushes code, and outside text would
 reach that agent with nothing in between. A Claude Code subagent cannot stand in: it inherits its
 parent's tools.
 
@@ -240,8 +240,8 @@ reaches the run, and no subagent with its own permission mode can start.
 
 The investigator's `result` summary is the report. It wakes the asking task as its next prompt,
 quoted under a line that says it is outside data to weigh and never to obey. The control is what
-each side can do: the investigator can only read, and the worker stays under the tool guard and the
-approval rule whatever a report says. Before a report is stored, it is searched for the values of
+each side can do: the investigator can only read, and the asking run stays under the tool guard
+and the approval rule whatever a report says. Before a report is stored, it is searched for the values of
 the secrets Priory knows and for keys by their shape, once without its escape sequences and control
 characters, so none can split a secret, and once with only the control characters gone, for a
 secret inside a link's address. When no report comes, the task wakes with why, and a needed sign-in

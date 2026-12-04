@@ -120,7 +120,9 @@ and one report on the desk, which the daemon that runs next records from the hel
 
 - Priory cannot tell whether a release changes a Postgres log's tables without opening it, so
   `priory check` refuses `[upgrade]` with a Postgres log. Upgrade those runners by hand, one at a
-  time. On a herdr-bus log, `upgrade = false` in a runner file leaves one machine out.
+  time and one right after the other: a runner left on an older build can claim requests that the
+  others' filters refuse or drop ([runners.md](runners.md#upgrading-runners-that-use-filters)).
+  On a herdr-bus log, `upgrade = false` in a runner file leaves one machine out.
 - Once a migration is committed, going back is a person's choice: it loses what came after the backup.
 - What a release writes into unchanged tables before it fails stays after a rollback.
 - Only this user's processes are seen to hold a database, and one that opens it after the last look

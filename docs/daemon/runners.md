@@ -130,6 +130,13 @@ answer, and a Linear issue that leaves its view drop them too. A drop takes each
 decides who wins: a claim on the log when the drop is read still wins, and
 `priory cancel RUNNER:KEY` then drops the task.
 
+### Upgrading runners that use filters
+
+Upgrade every runner of a factory in one go. A runner on a build without filters or drops claims
+every request of a free key, including one that a person or a close dropped on the other machines.
+The task then runs on that runner alone, because every machine accepts its claim. Runners on a
+Postgres log are upgraded by hand, one at a time, so upgrade each one right after the last.
+
 ## Holds and leases
 
 The owner publishes each task's hold, with the task's generation, whenever either changes:
