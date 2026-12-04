@@ -71,10 +71,14 @@ The picker composes these. Each one keeps its current meaning.
 ### Headroom
 
 The factory has **headroom** for an item when a new task of the item's lane and workflow would
-start now. The picker asks
-the queue's own start checks for a task that does not exist yet: machine room, the lane's and
-trigger's `max_running`, the review limit, spend caps, usage caps once built, and the pause. It adds
-no limit of its own beyond `depth` ([below](#config-and-checks)).
+start now. The picker asks the queue's own start checks for a task that does not exist yet: machine
+room, the lane's and trigger's `max_running`, the review limit, spend caps, usage caps once built,
+and the pause. It adds no limit of its own beyond `depth` ([below](#config-and-checks)).
+
+Headroom fails closed. A factory with a usage cap has no headroom while its reading is stale or
+missing, as a queued task waits then ([usage-caps.md](usage-caps.md#stale-or-missing)). The picker
+never reads "no reading" as "room to spend": a night of picks is exactly the spend the cap exists
+to bound.
 
 The picker fills only an idle queue. It requests a task when no queued or ready task could start
 now, and the would-be task could. Queued work always goes first, so the picker never competes with
@@ -141,6 +145,10 @@ A pool reads the zone from a label by default: `zone:green`, `zone:yellow` or `z
 name another prefix, or an issue tracker field. An item with no zone, two zones or an unknown zone
 is red.
 
+Only a person makes an item green. The picker reads the issue's history for who set the zone last.
+A zone that the factory's own login set counts as yellow at most, so a triage that files an issue
+cannot also clear it to run end to end.
+
 Zones are not plan grades. A plan grade of green, yellow or red is an agent's verdict on one plan
 ([approve-by-confidence.md](approve-by-confidence.md)). A zone is a person's sorting of an issue
 before any agent looks at it. The task carries the zone as a label, `zone=green`, so traces and
@@ -169,8 +177,15 @@ token with read scope only. The built-in `linear-write` and `mcp-write` guards d
 tracker's write calls in every step but the filing step, whose `guard.allow` lists them
 ([guard.md](../daemon/guard.md#built-in-guards)). The filing step runs after a
 person approves it, or unattended when the workflow marks it `autonomous` with a reason. Each issue
-names the error tracker issue it came from, and triage skips an error tracker issue that an open
-issue tracker issue already names.
+names the error tracker issue it came from. Triage skips an error tracker issue that any issue
+tracker issue already names, open or closed, so a person who closes a filed issue to reject it
+never sees it filed again.
+
+Two limits bound the filing, as keys of the filing step: `max_per_run`, 3 by default, and
+`max_per_day`, 10 by default, counted over the trigger's tasks since local midnight. The guard
+counts each issue tracker write the step makes and denies the one past either limit, as the write
+caps of [staged-triggers.md](staged-triggers.md#later-slices) plan. The step's result lists what it
+held back, and the next run reconsiders it against the same dedupe.
 
 An item qualifies for the pool only after it is filed and a trigger's filter matches it. The person
 can reject an issue in the tracker by closing it or setting `zone:red`, before any agent builds it.
@@ -200,13 +215,20 @@ Before it requests a task, the picker skips an item when:
 
 - an active task has the item's key, or subscribes to it through a wait;
 - an open pull request in the pool's repository names the issue key in its title, branch or body;
-- a task with the item's key ended `failed` or `dropped` within the pool's `cooldown`, 7 days by
-  default, so a failing item does not loop;
+- a task with the item's key ended `failed` within the pool's `cooldown`, 7 days by default, so a
+  failing item does not loop;
+- a person dropped a task with the item's key, until a person unskips the item or its zone
+  changes: a drop is a person's no, and a clock does not overturn it;
 - a person skipped it ([below](#what-a-person-sees)).
 
+A picked item leaves its pool. Once its task ends `done`, the item comes back only on a new
+`issue.entered`, such as the issue reopened into the saved view. A done task's issue that stays in
+the view is never picked twice.
+
 The task key is the one the pool's trigger makes, such as `linear:ENG-7` for
-`key = "issue.identifier"` ([linear.md](../intake/linear.md#keys-and-ids)). The log keeps one message per id, and the id holds the pool, the item and the hour it was
-picked, so two runners or a restart cannot request the same item twice in one hour.
+`key = "issue.identifier"` ([linear.md](../intake/linear.md#keys-and-ids)). The log keeps one
+message per id, and the id holds the pool, the item and the hour it was picked, so two runners or
+a restart cannot request the same item twice in one hour.
 
 ### How a picked item becomes a task
 
@@ -301,7 +323,9 @@ today.
 - a `depth` below 1;
 - a `[zones.red]` table, or a zone other than `green` and `yellow`;
 - a zone `intervention` other than `plan` or `hands-off`, or a zone `workflow` the factory lacks;
-- a `when` that a lane's `when` would refuse.
+- a `when` that a lane's `when` would refuse;
+- a step `max_per_run` or `max_per_day` below 1, or either key on a step that is not
+  `irreversible`.
 
 It warns for a pool no trigger fills, and for a pool trigger with `staged = true`, whose tasks stop
 before writing.
@@ -328,8 +352,8 @@ before writing.
 1. **Pools or `later` tasks?** Requesting every backlog item as a queued task needs nothing new.
    Recommendation: pools, for the three reasons in [Pools](#pools).
 2. **Who may set green?** The triage could propose green and pick its own issue end to end.
-   Recommendation: only a person sets green. The filing step proposes yellow at most, and the
-   picker reads a zone label that the factory's own login set last as yellow at most.
+   Recommendation: only a person, as [Zones](#zones) states. Reading who set a label costs one
+   history call per green item; a factory that cannot afford it can treat every green as yellow.
 3. **Does green mean an autonomous pull request?** Recommendation: no. A zone selects intervention
    and a workflow. Only a workflow file, with a person's reason, makes a step `autonomous`.
 4. **Triage on a schedule or on the webhook?** Recommendation: a schedule, every hour in work hours,
@@ -347,24 +371,35 @@ Each slice ships alone and is useful alone. Rolling one back is a revert of its 
 Removing `keep-busy.toml` and the `pool` keys turns every slice off: triggers request at once again,
 and the pools' items are dropped.
 
-1. **Pools and the picker.** The trigger key `pool`, `keep-busy.toml` with `depth`, `pools` and
-   `band`, the headroom test against the queue's start checks, and `priory pools`. No zones yet:
-   every item is picked with the trigger's intervention. Tests: CLI tests where a pool event makes no
-   task; an idle queue picks one item; a startable queued task, the pause, a review limit or a spend
-   cap picks none; `depth` bounds unstarted picks; an active key and an open pull request skip an
-   item; `issue.left` removes it; and the `priory check` rules.
-2. **Zones.** `[zones]`, the label read, the zone's intervention and workflow, and red never picked.
-   Tests: each zone's request fields, a missing and a double zone read as red, and a zone change after
-   the pick that changes no task.
-3. **Order across lanes and cooldown.** The walk that passes a lane-bound item, and `cooldown`.
-   Tests: a full lane lets a lower pool's item start, a factory cap stops the walk, and a failed item
-   waits out its cooldown.
+1. **Pools and the picker, yellow only.** The trigger key `pool`, `keep-busy.toml` with `depth`,
+   `pools` and `band`, the headroom test against the queue's start checks, and `priory pools`. The
+   zone label is read, and only `zone:yellow` items are picked, with `intervention = "plan"`. Red,
+   missing, double and unknown zones are never picked. The walk is strict: the first pool whose
+   item cannot start stops it. Tests: CLI tests where a pool event makes no task; an idle queue
+   picks one yellow item; a red, an unzoned and a green item are not picked; a startable queued
+   task, the pause, a review limit or a spend cap picks none; `depth` bounds unstarted picks; an
+   active key and an open pull request skip an item; a picked item leaves its pool and a done
+   task's item returns only on a new `issue.entered`; `issue.left` removes it; and the `priory
+   check` rules.
+2. **Green and the zone table.** `[zones]` with its prefix or field, green's intervention, and each
+   zone's `workflow`. Tests: each zone's request fields; a green label that the factory's own login
+   set last is picked as yellow; a zone change after the pick changes no task.
+3. **The walk past a full lane, cooldown and drops.** A lower pool's item starts while a higher
+   pool's items wait on their own lane, `cooldown`, and the drop rule. Tests: a full lane lets a
+   lower pool's item start; a factory cap stops the walk; a failed item waits out its cooldown; a
+   dropped item is not picked after the cooldown, and is picked again after `unskip` or a zone
+   change.
 4. **The desk.** The `keep_busy` line, `skip`, `unskip`, `off` and `on`, from a web view design a
    person reviewed. Tests: CLI tests on each verb and the line's reasons.
 5. **Focus.** `priory tasks --label KEY=VALUE`, and the errors triage's read of the focus tasks.
    Tests: a pick's task with `focus=<date>` lists under the filter, and another date's does not.
-6. **The errors starter.** An `examples/` folder with the triage workflow, its schedule, the guard on
-   tracker writes and the errors pool trigger. Tests: `priory check` on the folder, and a fake agent
-   that files one issue only in the filing step.
-7. **Shares and several runners.** A `share` per pool, and claims on the log so two runners can pick
+6. **The errors starter.** An `examples/` folder with the triage workflow, its schedule, the guard
+   on tracker writes, `max_per_run`, `max_per_day` and the errors pool trigger. Tests: `priory
+   check` on the folder; a fake agent that files one issue only in the filing step; a closed issue that
+   names an error tracker issue stops its refiling; and a run with five matches files three, and a
+   day's runs stop at ten.
+7. **Usage caps in headroom.** Once [usage-caps.md](usage-caps.md) slice 1 lands, the picker reads
+   its wait like any other. Tests: a reading under the ceiling picks; a reading at the ceiling, a
+   stale reading and no reading pick nothing, and the desk line names the stale reading.
+8. **Shares and several runners.** A `share` per pool, and claims on the log so two runners can pick
    from one pool.
