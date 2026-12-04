@@ -99,6 +99,7 @@ mod risk;
 mod routing;
 mod row_comments;
 mod runners;
+mod say_at_stop;
 mod scorers;
 mod screens;
 mod setup;

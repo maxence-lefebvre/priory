@@ -353,8 +353,14 @@ wait and at each new event:
 | Else, no check at the commit, and the newest `github.pull_request.check_runs` snapshot at it has `runs` 0 | marks the task done and starts no run  |
 | Otherwise                                                                           | the task sleeps on, until `ci_timeout` asks a person (see [Checks that stay pending](#checks-that-stay-pending)) |
 
-When the wait marks the task done while a person's `say` has a run going, that run ends as `done`
-and its session is killed.
+Green checks wait for a person's `say`. The gate stays open while a run that a `say` was typed into
+is in a turn, or while a `say` waits to be typed into a run the task has or is about to start. A
+turn that no `say` started holds nothing. Once the hold ends, however the run's turn ended (a
+`Stop`, a crash, a timeout or a hold), the daemon judges the gate again within one tick. That marks
+the task done, ends any live run as `done` and kills its session.
+
+A merge marks the task done at once. When a `say` was still unread then, the task's reason reads
+`done with a say no run read: TEXT`, and TEXT stays queued.
 
 Each wake line is followed by the event's own line, unless a queued prompt already carries it. The
 woken agent can fix the failure and send a new result, which stores a new checks wait at its new
