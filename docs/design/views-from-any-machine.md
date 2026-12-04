@@ -198,7 +198,7 @@ Tests, on two daemons that share one herdr-bus file, as the runner tests already
    owner, which the person cannot see from here. Recommendation: allow it, with `run: true` as
    today, and show the owner's name in the confirm step, "Runs on desktop".
 4. **Do asks cost too much log space?** One post per ask change, and an ask changes a few times.
-   Recommendation: no limit in the first slice. Measure the log's growth on Max's factory for a
+   Recommendation: no limit in the first slice. Measure the log's growth on the maintainer's factory for a
    week before adding one.
 5. **Should `serve` on a runner be reachable from the other machines?** Not needed: each machine
    serves its own mirror. Recommendation: keep `listen` on loopback, and keep `tailscale serve` as

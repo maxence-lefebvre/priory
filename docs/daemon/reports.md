@@ -27,7 +27,7 @@ each pick, by pick id, whatever `chosen` it carries, and keeps its `applied` whe
 {
   "date": "2026-11-20",
   "since": "2026-11-19T18:00:00+01:00",
-  "greeting": "Bonjour, Max",
+  "greeting": "Bonjour, Sam",
   "sections": [
     {
       "id": "sentry",
@@ -35,15 +35,15 @@ each pick, by pick id, whatever `chosen` it carries, and keeps its `applied` whe
       "count": 3,
       "rows": [
         {
-          "id": "fnd-2409",
-          "key": "FND-2409",
+          "id": "eng-2409",
+          "key": "ENG-2409",
           "text": "Release build pauses on a DWARF breakpoint",
           "meta": "41 events since 18:00",
           "state": null,
           "owner": null,
           "time": null,
           "pick": {
-            "id": "2026-11-20_sentry_fnd-2409",
+            "id": "2026-11-20_sentry_eng-2409",
             "options": ["Take", "Later", "Drop"],
             "recommended": "Take",
             "chosen": null,
@@ -111,7 +111,7 @@ and nothing is recorded, when `say` would refuse it: the task is done, failed or
 is one no agent runs, or it has no run yet. The line:
 
 ```text
-The person picked Take on 2026-11-20_sentry_fnd-2409 in your report: apply it, then write the report again with the pick's applied filled.
+The person picked Take on 2026-11-20_sentry_eng-2409 in your report: apply it, then write the report again with the pick's applied filled.
 ```
 
 The workflow applies the choice and writes the report again with `applied` set.
@@ -120,7 +120,7 @@ Until then, a person can change the choice with the same verb and another option
 current revision. The daemon records the new choice and tells the agent with this line instead:
 
 ```text
-The person changed their pick on 2026-11-20_sentry_fnd-2409 in your report from Take to Later: apply Later instead, then write the report again with the pick's applied filled.
+The person changed their pick on 2026-11-20_sentry_eng-2409 in your report from Take to Later: apply Later instead, then write the report again with the pick's applied filled.
 ```
 
 A pick whose option requests a task fills `applied` at once, so that choice cannot change. When a
@@ -128,7 +128,7 @@ person changes a pick to such an option, the daemon requests the task and tells 
 the first choice:
 
 ```text
-The person changed their pick on 2026-11-20_sentry_fnd-2409 in your report from Take to Later: do not apply Take. Priory requested Later's task and filled the pick's applied.
+The person changed their pick on 2026-11-20_sentry_eng-2409 in your report from Take to Later: do not apply Take. Priory requested Later's task and filled the pick's applied.
 ```
 
 When
@@ -165,7 +165,7 @@ report's own agent wrote it. The daemon knows its agent by `PRIORY_SESSION`, whi
 sets, when it names a live run of that task. The line:
 
 ```text
-The person commented on row fnd-2409 in your report (reply with `priory report reply 1 TEXT`): Check the release branch first
+The person commented on row eng-2409 in your report (reply with `priory report reply 1 TEXT`): Check the release branch first
 ```
 
 The agent replies with `priory report reply` from its pane, which wakes nothing. Resolve and
@@ -197,14 +197,14 @@ A pick's `requests` maps an option to a task request, with the fields of `priory
 
 ```json
 "requests": {
-  "Take": { "workflow": "fix", "key": "FND-2409", "text": "Fix the DWARF pause", "repo": "owner/repo" }
+  "Take": { "workflow": "fix", "key": "ENG-2409", "text": "Fix the DWARF pause", "repo": "owner/repo" }
 }
 ```
 
 `workflow`, `key` and `text` are required; `band`, `lane`, `repo`, `tldr` and `hold` are optional.
 Picking that option records the choice, sets `applied` to what it requested: its key, workflow,
 repository, intervention, any hold as JSON, and text. For the option above that reads `requested
-task cli:FND-2409 in workflow fix on owner/repo, the cli trigger's intervention: Fix the DWARF
+task cli:ENG-2409 in workflow fix on owner/repo, the cli trigger's intervention: Fix the DWARF
 pause`. It keeps the request as a pending dispatch, all in one transaction. The daemon then
 publishes the request, as `priory request` does, and wakes no task. Its ids hold the pick's id,
 so a later pick of the same key and text requests another task, and publishing one pick twice

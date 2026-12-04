@@ -1367,7 +1367,7 @@ Schema: [`priory.task.requested.cli.json`](../schemas/events/priory.task.request
   "time": "2026-11-17T18:00:00Z",
   "data": {
     "text": "Fix the docs",
-    "person": "max",
+    "person": "sam",
     "time": "2026-11-17T18:00:00Z",
     "repo": "acme/widgets"
   },

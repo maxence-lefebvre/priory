@@ -61,7 +61,7 @@ impl Repo {
             "start = \"implement\"\n[[steps]]\nid = \"implement\"\ndecides = \"model\"\nagent = \"implementer\"\nprompt = \"Implement.\"\neffect = \"reversible\"\nnext = { passed = \"done\" }\n",
         );
         self.write(
-            "factory/runners/xps13.toml",
+            "factory/runners/laptop.toml",
             "platform = { os = \"linux\" }\n",
         );
     }

@@ -80,7 +80,7 @@ then one line per skill with its `SKILL.md` path and its description:
 ```text
 # Skills
 
-The factory's skills are in /home/max/.local/state/priory/kit/3f2a…/plugin/skills, one folder per skill. Read a skill's SKILL.md when its description fits your task, and follow it. Never edit these files.
+The factory's skills are in /home/sam/.local/state/priory/kit/3f2a…/plugin/skills, one folder per skill. Read a skill's SKILL.md when its description fits your task, and follow it. Never edit these files.
 
 - release-notes/SKILL.md: Writes release notes from merged pull requests.
 ```

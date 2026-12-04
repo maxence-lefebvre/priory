@@ -2431,13 +2431,13 @@ fn issue_labeled(label: &str) -> String {
             "number": 42,
             "title": "Fix the thing",
             "html_url": "https://github.com/owner/repo/issues/42",
-            "user": { "login": "max" },
+            "user": { "login": "sam" },
             "created_at": "2026-11-17T09:00:00Z",
             "updated_at": "2026-11-17T10:00:00Z"
         },
         "label": { "id": 1, "name": label, "color": "ededed" },
         "repository": { "id": 1, "full_name": "owner/repo" },
-        "sender": { "login": "max" }
+        "sender": { "login": "sam" }
     })
     .to_string()
 }
@@ -2532,7 +2532,7 @@ fn a_signed_issues_labeled_delivery_creates_the_task_a_poll_would() {
             "title": "Fix the thing",
             "url": "https://github.com/owner/repo/issues/42",
             "label": "agent",
-            "actor": "max",
+            "actor": "sam",
             "time": "2026-11-17T10:00:00Z",
             "github_id": null,
             "delivery": "72d3162e-cc78-11e3-81ab-4c9367dc0958",
@@ -2627,14 +2627,14 @@ fn polled_label(id: u64, number: u64, label: &str) -> Value {
         "id": id,
         "event": "labeled",
         "created_at": "2026-11-17T10:00:00Z",
-        "actor": { "login": "max" },
+        "actor": { "login": "sam" },
         "label": { "name": label, "color": "ededed" },
         "issue": {
             "id": 9000 + number,
             "number": number,
             "title": "Fix the thing",
             "html_url": format!("https://github.com/owner/repo/issues/{number}"),
-            "user": { "login": "max" },
+            "user": { "login": "sam" },
             "created_at": "2026-11-17T09:00:00Z"
         }
     })
@@ -2766,7 +2766,7 @@ fn pull() -> Value {
         "number": 43,
         "title": "Add the thing",
         "html_url": "https://github.com/owner/repo/pull/43",
-        "user": { "login": "max" },
+        "user": { "login": "sam" },
         "created_at": "2026-11-17T09:00:00Z",
         "updated_at": "2026-11-17T10:00:00Z",
         "closed_at": "2026-11-17T11:00:00Z",
@@ -2862,7 +2862,7 @@ fn issue_pull_request_and_review_deliveries_publish_their_poll_types() {
             "body": "Looks good.",
             "commit": "fff000",
             "actor": "ana",
-            "author": "max",
+            "author": "sam",
             "open": false,
             "time": "2026-11-17T10:30:00Z",
             "github_id": 2561579718u64,
@@ -2989,7 +2989,7 @@ fn a_failed_gh_api_user_is_asked_again_on_the_next_delivery() {
     };
 
     send(review(1));
-    fs::write(setup.dir.join("fake/gh-user"), "max").unwrap();
+    fs::write(setup.dir.join("fake/gh-user"), "sam").unwrap();
     send(review(2));
 
     let owns: Vec<_> = setup
@@ -3009,14 +3009,14 @@ fn own_review(id: u64, body: &str) -> String {
             "state": "commented",
             "body": body,
             "html_url": format!("https://github.com/owner/repo/pull/43#pullrequestreview-{id}"),
-            "user": { "login": "max", "type": "User" },
+            "user": { "login": "sam", "type": "User" },
             "author_association": "OWNER",
             "commit_id": "fff000",
             "submitted_at": "2026-11-17T10:30:00Z"
         },
-        "pull_request": { "number": 43, "state": "open", "user": { "login": "max" } },
+        "pull_request": { "number": 43, "state": "open", "user": { "login": "sam" } },
         "repository": { "full_name": "owner/repo" },
-        "sender": { "login": "max" }
+        "sender": { "login": "sam" }
     })
     .to_string()
 }
@@ -3026,10 +3026,10 @@ fn a_delivered_empty_review_counts_as_its_thread_comments() {
     let mut setup = Setup::hooks("hook-wrapper");
     fs::write(
         setup.dir.join("factory/triggers/my-reviews.toml"),
-        "source = \"github\"\nrepo = \"owner/repo\"\non = \"pull_request_review.submitted\"\nfilter = { author = \"max\", commenter = \"max\" }\nworkflow = \"implement\"\nkey = \"pull_request.number\"\n",
+        "source = \"github\"\nrepo = \"owner/repo\"\non = \"pull_request_review.submitted\"\nfilter = { author = \"sam\", commenter = \"sam\" }\nworkflow = \"implement\"\nkey = \"pull_request.number\"\n",
     )
     .unwrap();
-    fs::write(setup.dir.join("fake/gh-user"), "max").unwrap();
+    fs::write(setup.dir.join("fake/gh-user"), "sam").unwrap();
     let address = setup.start(&["serve", &setup.factory()]);
     let send = |event: &str, body: &str| {
         let signature = sign(&setup.secret, body.as_bytes());
@@ -3049,7 +3049,7 @@ fn a_delivered_empty_review_counts_as_its_thread_comments() {
             "path": "src/lib.rs",
             "line": 12,
             "in_reply_to_id": 801,
-            "user": { "login": "max", "type": "User" }
+            "user": { "login": "sam", "type": "User" }
         })
     };
     let answers = |comments: &Value| {
@@ -3071,7 +3071,7 @@ fn a_delivered_empty_review_counts_as_its_thread_comments() {
     let comment = json!({
         "action": "created",
         "comment": reply(851, true),
-        "pull_request": { "number": 43, "state": "open", "user": { "login": "max" } },
+        "pull_request": { "number": 43, "state": "open", "user": { "login": "sam" } },
         "repository": { "full_name": "owner/repo" }
     });
     send("pull_request_review_comment", &comment.to_string());
@@ -3133,7 +3133,7 @@ fn a_poll_requests_the_task_a_crash_left_out_of_a_webhook() {
             "title": "Fix the thing",
             "url": "https://github.com/owner/repo/issues/42",
             "label": "agent",
-            "actor": "max",
+            "actor": "sam",
             "time": "2026-11-17T10:00:00Z",
             "github_id": null,
             "delivery": "d-1",
@@ -3387,22 +3387,22 @@ fn report() -> Value {
     json!({
         "date": "2026-11-20",
         "since": "2026-11-19T18:00:00+01:00",
-        "greeting": "Bonjour, Max",
+        "greeting": "Bonjour, Sam",
         "sections": [
             {
                 "id": "sentry",
                 "title": "Sentry",
                 "count": 1,
                 "rows": [{
-                    "id": "fnd-2409",
-                    "key": "FND-2409",
+                    "id": "eng-2409",
+                    "key": "ENG-2409",
                     "text": "Release build pauses on a DWARF breakpoint",
                     "meta": "41 events",
                     "state": null,
                     "owner": null,
                     "time": null,
                     "pick": {
-                        "id": "2026-11-20_sentry_fnd-2409",
+                        "id": "2026-11-20_sentry_eng-2409",
                         "options": ["Take", "Later", "Drop"],
                         "recommended": "Take",
                         "chosen": null,
@@ -3419,7 +3419,7 @@ fn report() -> Value {
                     { "id": null, "key": null, "text": "Second", "meta": null, "state": null,
                       "owner": null, "time": null, "pick": null, "comments": [] },
                     { "id": null, "key": null, "text": "First", "meta": null, "state": null,
-                      "owner": "on Max", "time": "09:00", "pick": null, "comments": [] }
+                      "owner": "on Sam", "time": "09:00", "pick": null, "comments": [] }
                 ]
             }
         ]
@@ -3494,7 +3494,7 @@ fn a_report_of_a_bad_shape_is_refused_with_why_and_nothing_stored() {
         (untitled, "missing field `title`"),
         (
             stray,
-            r#"pick "2026-11-20_sentry_fnd-2409": "Maybe" is not one of its options"#,
+            r#"pick "2026-11-20_sentry_eng-2409": "Maybe" is not one of its options"#,
         ),
         (commented, r#"section "backlog": comments must be empty"#),
     ];
@@ -3559,7 +3559,7 @@ fn report_list_names_every_report_newest_first_as_its_endpoint_returns_them() {
     let mut later = report();
     later["date"] = json!("2026-11-21");
     later["greeting"] = json!("Later");
-    later["sections"][0]["rows"][0]["pick"]["id"] = json!("2026-11-21_sentry_fnd-2409");
+    later["sections"][0]["rows"][0]["pick"]["id"] = json!("2026-11-21_sentry_eng-2409");
     succeeded(&setup.put("1", &later));
     let address = setup.start(&["serve", &setup.factory()]);
 
@@ -3583,7 +3583,7 @@ fn report_list_names_every_report_newest_first_as_its_endpoint_returns_them() {
         heads,
         [
             (json!(1), json!("2026-11-21"), json!("Later")),
-            (json!(2), json!("2026-11-20"), json!("Bonjour, Max")),
+            (json!(2), json!("2026-11-20"), json!("Bonjour, Sam")),
         ]
     );
     assert!(listed["revision"].is_i64());
@@ -3601,7 +3601,7 @@ fn a_report_whose_pick_another_tasks_report_has_is_refused() {
     assert!(!put.status.success());
     assert_eq!(
         String::from_utf8_lossy(&put.stderr),
-        "priory report put: the report is refused: task 1's report already has the pick \"2026-11-20_sentry_fnd-2409\"\n"
+        "priory report put: the report is refused: task 1's report already has the pick \"2026-11-20_sentry_eng-2409\"\n"
     );
     let missing = setup.priory(&["report", "show", "2", "--json"]);
     assert!(!missing.status.success());
@@ -5214,9 +5214,9 @@ fn the_comment_endpoints_do_what_their_cli_verbs_do() {
     assert_eq!(
         ok(
             "/api/reports/comment",
-            r#"{"row": "fnd-2409", "text": "Why?", "revision": 1}"#
+            r#"{"row": "eng-2409", "text": "Why?", "revision": 1}"#
         ),
-        "comment 1 on row fnd-2409 at revision 2"
+        "comment 1 on row eng-2409 at revision 2"
     );
     assert_eq!(
         ok(
@@ -5237,7 +5237,7 @@ fn the_comment_endpoints_do_what_their_cli_verbs_do() {
         &address,
         "/api/reports/comment",
         "",
-        r#"{"row": "fnd-2409", "text": "Late", "revision": 1}"#,
+        r#"{"row": "eng-2409", "text": "Late", "revision": 1}"#,
     );
     assert_eq!(stale.0, 422, "{}", stale.1);
     assert!(
@@ -5250,7 +5250,7 @@ fn the_comment_endpoints_do_what_their_cli_verbs_do() {
         ("/api/reports/reply", r#"{"comment": 1}"#),
         (
             "/api/reports/comment",
-            r#"{"row": "fnd-2409", "revision": 5}"#,
+            r#"{"row": "eng-2409", "revision": 5}"#,
         ),
         (
             "/api/reports/comment",
@@ -5292,7 +5292,7 @@ fn the_pick_endpoint_records_a_choice_and_tells_a_stale_one_by_409() {
             &address,
             "/api/reports/pick",
             "",
-            &json!({ "pick": "2026-11-20_sentry_fnd-2409", "option": option, "revision": revision })
+            &json!({ "pick": "2026-11-20_sentry_eng-2409", "option": option, "revision": revision })
                 .to_string(),
         )
     };
@@ -5311,7 +5311,7 @@ fn the_pick_endpoint_records_a_choice_and_tells_a_stale_one_by_409() {
     assert_eq!(status, 200, "{reply}");
     assert_eq!(
         serde_json::from_str::<Value>(&reply).unwrap()["ok"],
-        "pick 2026-11-20_sentry_fnd-2409 is Later at revision 2"
+        "pick 2026-11-20_sentry_eng-2409 is Later at revision 2"
     );
     let (same, reply) = pick("Later", 1);
     assert_eq!(same, 409, "{reply}");
@@ -6200,7 +6200,7 @@ fn linear_issue(action: &str, team: &str) -> Value {
     json!({
         "action": action,
         "type": "Issue",
-        "actor": { "id": "u1", "type": "user", "name": "max" },
+        "actor": { "id": "u1", "type": "user", "name": "sam" },
         "data": {
             "id": "issue-7",
             "identifier": format!("{team}-7"),
@@ -6295,7 +6295,7 @@ fn a_signed_linear_issue_created_delivery_publishes_the_event_a_poll_would() {
             "project_id": null,
             "state": "In Progress",
             "labels": ["agent"],
-            "actor": "max",
+            "actor": "sam",
             "blockers": null,
             "time": "2026-11-17T09:00:00.000Z",
             "delivery": "234d1a4e-b617-4388-90fe-adc3633d6b72",
@@ -6317,7 +6317,7 @@ fn linear_comment() -> Value {
     json!({
         "action": "create",
         "type": "Comment",
-        "actor": { "id": "u1", "type": "user", "name": "max" },
+        "actor": { "id": "u1", "type": "user", "name": "sam" },
         "data": {
             "id": "comment-1",
             "createdAt": "2026-11-17T10:30:00.000Z",
@@ -6377,11 +6377,11 @@ fn polled_issue() -> Value {
         "url": "https://linear.app/acme/issue/ENG-7/fix-the-thing",
         "createdAt": "2026-11-17T09:00:00.000Z", "updatedAt": "2026-11-17T10:00:00.000Z",
         "team": { "key": "ENG" }, "project": null, "state": { "name": "In Progress" },
-        "labels": { "nodes": [{ "name": "agent" }] }, "creator": { "displayName": "max" },
+        "labels": { "nodes": [{ "name": "agent" }] }, "creator": { "displayName": "sam" },
         "history": { "nodes": [{
             "id": "history-1", "createdAt": "2026-11-17T10:00:03.000Z",
             "fromState": { "name": "Todo" }, "toState": { "name": "In Progress" },
-            "actor": { "displayName": "max" }
+            "actor": { "displayName": "sam" }
         }] },
         "inverseRelations": { "nodes": [], "pageInfo": { "hasNextPage": false } },
         "relations": { "nodes": [] }
@@ -6421,7 +6421,7 @@ fn a_signed_linear_state_change_and_comment_publish_their_poll_types() {
             "url": "https://linear.app/acme/issue/ENG-7/fix-the-thing", "team": "ENG",
             "project": null, "project_id": null, "state": "In Progress", "labels": ["agent"],
             "from": null, "to": "In Progress", "to_type": "started", "duplicate_of": null,
-            "actor": "max", "blockers": null,
+            "actor": "sam", "blockers": null,
             "time": "2026-11-17T10:00:00.000Z", "baseline": false
         })
     );
@@ -6431,7 +6431,7 @@ fn a_signed_linear_state_change_and_comment_publish_their_poll_types() {
             "issue": "ENG-7", "linear_id": "comment-1", "title": "", "body": "Looks good",
             "url": "https://linear.app/acme/issue/ENG-7/fix-the-thing#comment-comment-1",
             "team": "ENG", "project": null, "project_id": null, "state": "", "labels": [],
-            "actor": "max", "time": "2026-11-17T10:30:00.000Z",
+            "actor": "sam", "time": "2026-11-17T10:30:00.000Z",
             "delivery": "234d1a4e-b617-4388-90fe-adc3633d6b72", "baseline": false,
             "triggers": []
         })
@@ -6537,7 +6537,7 @@ fn a_linear_webhook_then_a_poll_of_the_same_changes_make_one_message_each() {
 
     let mut comment = json!({ "id": "comment-1", "body": "Looks good", "createdAt": "2026-11-17T10:30:00.000Z",
         "url": "https://linear.app/acme/issue/ENG-7/fix-the-thing#comment-comment-1",
-        "user": { "displayName": "max" }, "issue": polled_issue() });
+        "user": { "displayName": "sam" }, "issue": polled_issue() });
     comment["issue"]["history"] = json!({ "nodes": [] });
     setup.poll_linear(json!([polled_issue()]), json!([comment]));
 
@@ -6600,7 +6600,7 @@ fn a_linear_poll_then_a_webhook_of_the_same_changes_make_one_message_each() {
     setup.poll_linear(json!([]), json!([]));
     let mut comment = json!({ "id": "comment-1", "body": "Looks good", "createdAt": "2026-11-17T10:30:00.000Z",
         "url": "https://linear.app/acme/issue/ENG-7/fix-the-thing#comment-comment-1",
-        "user": { "displayName": "max" }, "issue": polled_issue() });
+        "user": { "displayName": "sam" }, "issue": polled_issue() });
     comment["issue"]["history"] = json!({ "nodes": [] });
     setup.poll_linear(json!([polled_issue()]), json!([comment]));
     let before = setup.published();

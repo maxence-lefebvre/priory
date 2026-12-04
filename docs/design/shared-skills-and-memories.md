@@ -25,7 +25,7 @@ slices after it, and the open questions with a recommendation for each.
   write memories on the log (later slice 3), and a daily pull request moves accepted memories into
   the kit (later slice 4).
 
-Max keeps his own kit, `maxence-lefebvre/abbey`, in a private repository: `claude/` (a `CLAUDE.md`
+The maintainer keeps their own kit in a private repository: `claude/` (a `CLAUDE.md`
 and the docs it points to), `codex/AGENTS.md` and a `skills/` folder. It is the natural first
 source.
 
@@ -53,7 +53,7 @@ Two sources, read in this order, the later winning on a name both hold:
 
    ```toml
    [kit]
-   repo = "git@github.com:maxence-lefebvre/abbey.git"
+   repo = "git@github.com:owner/abbey.git"
    ref = "main"                        # a branch, a tag or a commit
    skills = "skills"                   # folders inside the repository; each optional
    instructions = "claude/CLAUDE.md"
@@ -157,7 +157,7 @@ The recommendation is the log, then git through a pull request:
 
 ### The cloud case
 
-A claude.ai cloud session is not a Priory runner: it has no daemon, no tmux and no log. Abbey's
+A claude.ai cloud session is not a Priory runner: it has no daemon, no tmux and no log. The kit's
 `cloud-setup.sh` already covers a person's own cloud sessions, and Priory has nothing to add there.
 A cloud machine that runs a Priory daemon is an ordinary runner, and fetches the kit as any other
 does, with a deploy key that reads the kit repository.
@@ -281,4 +281,4 @@ Tests:
    `.agents/skills` into the task's worktree would work, but the agent could commit it. So a run
    gets the index, as recommended.
 5. **Per person or per factory?** Recommendation: per factory, as above. A person who wants their
-   own kit in runs names it as the factory's kit, which is Max's case with abbey.
+   own kit in runs names it as the factory's kit, which is the maintainer's case.

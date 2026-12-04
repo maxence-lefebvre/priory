@@ -150,14 +150,14 @@ fn labeled(id: u64, number: u64, label: &str) -> serde_json::Value {
         "id": id,
         "event": "labeled",
         "created_at": "2026-11-17T10:00:00Z",
-        "actor": { "login": "max" },
+        "actor": { "login": "sam" },
         "label": { "name": label, "color": "ededed" },
         "issue": {
             "id": 9000 + number,
             "number": number,
             "title": "Fix the thing",
             "html_url": format!("https://github.com/owner/repo/issues/{number}"),
-            "user": { "login": "max" },
+            "user": { "login": "sam" },
             "created_at": "2026-11-17T09:00:00Z"
         }
     })
@@ -195,7 +195,7 @@ fn a_labeled_event_that_matches_a_trigger_requests_a_task() {
             "title": "Fix the thing",
             "url": "https://github.com/owner/repo/issues/42",
             "label": "agent",
-            "actor": "max",
+            "actor": "sam",
             "time": "2026-11-17T10:00:00Z",
             "github_id": 101,
             "baseline": false,
@@ -967,14 +967,14 @@ fn a_backfill_trigger_requests_tasks_for_the_first_poll() {
                 "number": 42,
                 "title": "Fix the thing",
                 "html_url": "https://github.com/owner/repo/issues/42",
-                "user": { "login": "max" },
+                "user": { "login": "sam" },
                 "created_at": "2026-11-17T09:00:00Z"
             }, {
                 "id": 9041,
                 "number": 41,
                 "title": "A pull request",
                 "html_url": "https://github.com/owner/repo/pull/41",
-                "user": { "login": "max" },
+                "user": { "login": "sam" },
                 "created_at": "2026-11-17T08:00:00Z",
                 "pull_request": { "url": "https://api.github.com/repos/owner/repo/pulls/41" }
             }]),
@@ -1005,7 +1005,7 @@ fn a_backfill_trigger_requests_tasks_for_the_first_poll() {
             "issue": 42,
             "title": "Fix the thing",
             "url": "https://github.com/owner/repo/issues/42",
-            "actor": "max",
+            "actor": "sam",
             "time": "2026-11-17T09:00:00Z",
             "github_id": 9042,
             "baseline": true,
@@ -1334,7 +1334,7 @@ fn a_labeled_pull_request_requests_a_task_only_for_a_matching_label() {
             "head_sha": "abc123",
             "base_branch": "main",
             "label": "agent",
-            "actor": "max",
+            "actor": "sam",
             "time": "2026-11-17T10:00:00Z",
             "github_id": 101,
             "baseline": false,
@@ -1374,7 +1374,7 @@ fn a_merged_pull_request_publishes_closed_with_merged() {
             &data["actor"],
             &data["github_id"]
         ),
-        (&json!(43), &json!(true), &json!("max"), &json!(103))
+        (&json!(43), &json!(true), &json!("sam"), &json!(103))
     );
     assert_eq!(
         (&data["merge_commit"], &data["body"]),
@@ -1917,7 +1917,7 @@ fn a_comment_on_an_issue_and_its_close_publish_once_for_the_issue_and_bots_none(
             "issue": 42,
             "title": "Fix the thing",
             "url": "https://github.com/owner/repo/issues/42",
-            "actor": "max",
+            "actor": "sam",
             "time": "2026-11-17T12:30:00Z",
             "github_id": 102,
             "baseline": false,
@@ -2041,7 +2041,7 @@ fn pull_comment(id: u64, login: &str, kind: &str, association: &str) -> serde_js
 
 /// A comment by `max`, the login `gh` runs as, that holds the agent comment marker.
 fn agent_comment(id: u64) -> serde_json::Value {
-    let mut comment = pull_comment(id, "max", "User", "OWNER");
+    let mut comment = pull_comment(id, "sam", "User", "OWNER");
     comment["body"] = json!("Fixed in abc123.\n\n<!-- agent-comment -->");
     comment
 }
@@ -2052,15 +2052,15 @@ fn a_comment_trigger_requests_a_task_for_a_comment_on_its_author_s_pull_request(
     pr_trigger(
         &setup,
         "my-prs",
-        "on = \"pull_request.comment\"\nfilter = { author = \"max\" }\n",
+        "on = \"pull_request.comment\"\nfilter = { author = \"sam\" }\n",
     );
     pr_trigger(
         &setup,
         "my-threads",
-        "on = \"pull_request_review_comment\"\nfilter = { author = \"max\" }\n",
+        "on = \"pull_request_review_comment\"\nfilter = { author = \"sam\" }\n",
     );
     let mut mine = pull(43, false, json!([]), json!([]));
-    mine["author"] = json!({ "login": "max" });
+    mine["author"] = json!({ "login": "sam" });
     mine["comments"] = json!({ "nodes": [
         pull_comment(701, "ana", "User", "MEMBER"),
         // Someone without write access starts nothing.
@@ -2068,7 +2068,7 @@ fn a_comment_trigger_requests_a_task_for_a_comment_on_its_author_s_pull_request(
         // The login `gh` runs as, which agents post as too, starts nothing with the marker.
         agent_comment(705),
         // Without it, the comment is the person's.
-        pull_comment(706, "max", "User", "OWNER"),
+        pull_comment(706, "sam", "User", "OWNER"),
     ] });
     let mut theirs = pull(44, false, json!([]), json!([]));
     theirs["author"] = json!({ "login": "dev" });
@@ -2077,12 +2077,12 @@ fn a_comment_trigger_requests_a_task_for_a_comment_on_its_author_s_pull_request(
     theirs["comments"] = json!({ "nodes": [other] });
     // A comment on a merged pull request starts nothing.
     let mut merged = pull(45, true, json!([]), json!([]));
-    merged["author"] = json!({ "login": "max" });
+    merged["author"] = json!({ "login": "sam" });
     let mut late = pull_comment(704, "ana", "User", "MEMBER");
     late["url"] = json!("https://github.com/owner/repo/pull/45#issuecomment-704");
     merged["comments"] = json!({ "nodes": [late] });
     setup.answer(&[
-        ("user", json!({ "login": "max" })),
+        ("user", json!({ "login": "sam" })),
         (OPEN_PULLS, open_pulls(&[mine, theirs, merged])),
         (
             REVIEW_COMMENTS,
@@ -2105,7 +2105,7 @@ fn a_comment_trigger_requests_a_task_for_a_comment_on_its_author_s_pull_request(
         .into_iter()
         .find(|stored| stored.message.data["github_id"] == 701)
         .unwrap();
-    assert_eq!(comment.message.data["author"], "max");
+    assert_eq!(comment.message.data["author"], "sam");
     let own = setup
         .published()
         .into_iter()
@@ -2134,15 +2134,15 @@ fn github_login_marks_an_agent_comment_own_when_gh_reads_as_another_login() {
     let setup = Setup::baseline("github-login");
     write(
         &setup.dir.join("factory/factory.toml"),
-        "name = \"demo\"\n\n[intake]\ngithub_login = \"max\"\n",
+        "name = \"demo\"\n\n[intake]\ngithub_login = \"sam\"\n",
     );
     pr_trigger(
         &setup,
         "my-prs",
-        "on = \"pull_request.comment\"\nfilter = { author = \"max\" }\n",
+        "on = \"pull_request.comment\"\nfilter = { author = \"sam\" }\n",
     );
     let mut mine = pull(43, false, json!([]), json!([]));
-    mine["author"] = json!({ "login": "max" });
+    mine["author"] = json!({ "login": "sam" });
     mine["comments"] = json!({ "nodes": [agent_comment(705)] });
     // A GitHub App installation token reads as its bot, not as the login the runners post as.
     setup.answer(&[
@@ -2169,12 +2169,12 @@ fn a_bot_review_starts_a_task_only_when_the_commenter_filter_names_the_bot() {
     pr_trigger(
         &setup,
         "my-reviews",
-        "on = \"pull_request_review.submitted\"\nfilter = { author = \"max\" }\n",
+        "on = \"pull_request_review.submitted\"\nfilter = { author = \"sam\" }\n",
     );
     pr_trigger(
         &setup,
         "bot-reviews",
-        "on = \"pull_request_review.submitted\"\nfilter = { author = \"max\", commenter = \"rayon-bot\" }\n",
+        "on = \"pull_request_review.submitted\"\nfilter = { author = \"sam\", commenter = \"acme-bot\" }\n",
     );
     let review = |id: u64, login: &str, kind: &str| {
         json!({
@@ -2191,10 +2191,10 @@ fn a_bot_review_starts_a_task_only_when_the_commenter_filter_names_the_bot() {
     let mut mine = pull(
         43,
         false,
-        json!([review(501, "rayon-bot", "Bot"), review(502, "ana", "User")]),
+        json!([review(501, "acme-bot", "Bot"), review(502, "ana", "User")]),
         json!([]),
     );
-    mine["author"] = json!({ "login": "max" });
+    mine["author"] = json!({ "login": "sam" });
     setup.answer(&[(OPEN_PULLS, open_pulls(&[mine]))]);
 
     succeeded(&setup.intake());
@@ -2224,14 +2224,14 @@ fn own_review(id: u64, body: &str) -> serde_json::Value {
         "submittedAt": "2026-11-17T12:10:00Z",
         "url": format!("https://github.com/owner/repo/pull/43#pullrequestreview-{id}"),
         "commit": { "oid": "abc123" },
-        "author": { "login": "max", "__typename": "User" },
+        "author": { "login": "sam", "__typename": "User" },
         "authorAssociation": "OWNER"
     })
 }
 
 /// A thread reply by `max`, with the agent comment marker when `marked`.
 fn own_reply(id: u64, marked: bool) -> serde_json::Value {
-    let mut reply = review_comment(id, Some(801), "max", "User");
+    let mut reply = review_comment(id, Some(801), "sam", "User");
     if marked {
         reply["body"] = json!("Fixed in abc123.\n\n<!-- agent-comment -->");
     }
@@ -2247,13 +2247,13 @@ fn answer_reviews(
     threads: &[(u64, serde_json::Value)],
 ) {
     let mut mine = pull(43, false, reviews, json!([]));
-    mine["author"] = json!({ "login": "max" });
+    mine["author"] = json!({ "login": "sam" });
     let paths: Vec<String> = threads
         .iter()
         .map(|(id, _)| format!("repos/owner/repo/pulls/43/reviews/{id}/comments?per_page=100"))
         .collect();
     let mut answers = vec![
-        ("user", json!({ "login": "max" })),
+        ("user", json!({ "login": "sam" })),
         (OPEN_PULLS, open_pulls(&[mine])),
         (REVIEW_COMMENTS, delivered),
     ];
@@ -2268,7 +2268,7 @@ fn own_review_setup(name: &str) -> Setup {
     pr_trigger(
         &setup,
         "my-reviews",
-        "on = \"pull_request_review.submitted\"\nfilter = { author = \"max\", commenter = \"max\" }\n",
+        "on = \"pull_request_review.submitted\"\nfilter = { author = \"sam\", commenter = \"sam\" }\n",
     );
     setup
 }
@@ -2377,7 +2377,7 @@ fn a_first_poll_that_cannot_read_a_review_stays_a_baseline() {
     pr_trigger(
         &setup,
         "my-reviews",
-        "on = \"pull_request_review.submitted\"\nfilter = { author = \"max\", commenter = \"max\" }\n",
+        "on = \"pull_request_review.submitted\"\nfilter = { author = \"sam\", commenter = \"sam\" }\n",
     );
     let marked = || {
         let markers = setup.output();
@@ -2496,7 +2496,7 @@ fn a_first_poll_of_more_repeats_than_it_looks_up_ends_its_baseline_on_the_next_o
     pr_trigger(
         &setup,
         "my-reviews",
-        "on = \"pull_request_review.submitted\"\nfilter = { author = \"max\", commenter = \"max\" }\n",
+        "on = \"pull_request_review.submitted\"\nfilter = { author = \"sam\", commenter = \"sam\" }\n",
     );
     answer_repeats(&setup, None);
 
@@ -3030,7 +3030,7 @@ fn linear_issue(number: u64) -> serde_json::Value {
         "team": { "key": "ENG" },
         "state": { "name": "Todo" },
         "labels": { "nodes": [{ "name": "agent" }] },
-        "creator": { "displayName": "max" },
+        "creator": { "displayName": "sam" },
         "history": { "nodes": [] },
         "inverseRelations": { "nodes": [], "pageInfo": { "hasNextPage": false } }
     })
@@ -3207,7 +3207,7 @@ fn linear_comment(id: &str, issue: u64, time: &str) -> serde_json::Value {
         "body": "Please also cover the empty case.",
         "url": format!("https://linear.app/acme/issue/ENG-{issue}/fix-the-thing#comment-{id}"),
         "createdAt": time,
-        "user": { "displayName": "max" },
+        "user": { "displayName": "sam" },
         "issue": linear_issue(issue)
     })
 }
@@ -3270,7 +3270,7 @@ fn a_comment_on_a_tasks_issue_reaches_its_task_in_the_inbox() {
             "state": "Todo",
             "labels": ["agent"],
             "body": "Please also cover the empty case.",
-            "actor": "max",
+            "actor": "sam",
             "time": "2026-11-17T11:00:00.000Z",
             "baseline": false,
             "triggers": []
@@ -3310,7 +3310,7 @@ fn moved(number: u64, id: &str, to: &str, time: &str) -> serde_json::Value {
         "createdAt": time,
         "fromState": { "name": "Todo" },
         "toState": { "name": to, "type": "started" },
-        "actor": { "displayName": "max" }
+        "actor": { "displayName": "sam" }
     }] });
     issue
 }
@@ -3363,7 +3363,7 @@ fn a_state_change_that_matches_a_filter_requests_a_task_once() {
             "to": "In Progress",
             "to_type": "started",
             "duplicate_of": null,
-            "actor": "max",
+            "actor": "sam",
             "time": "2026-11-17T11:00:00.000Z",
             "baseline": false,
             "triggers": ["started"]
@@ -4144,13 +4144,13 @@ fn a_slack_trigger_requests_one_task_per_matching_message_and_drops_a_duplicate(
 const REVIEW_TRIGGER: &str = r#"
 source = "github"
 on = "pull_request.review_requested"
-reviewer = "max"
+reviewer = "sam"
 workflow = "implement"
 band = "today"
 "#;
 
 const REVIEW_SEARCH: &str =
-    "search/issues?q=is%3Apr+is%3Aopen+user-review-requested%3Amax&per_page=100";
+    "search/issues?q=is%3Apr+is%3Aopen+user-review-requested%3Asam&per_page=100";
 
 impl Setup {
     /// A factory with only the review request trigger for `max`, whose first poll found `pulls`.
@@ -4228,10 +4228,10 @@ fn a_first_review_request_poll_is_a_baseline_that_requests_no_task() {
     assert_eq!(published[0].message.data["triggers"], json!([]));
     let marker = setup.output().pop().unwrap().message;
     assert_eq!(marker.kind, "factory.intake.baseline");
-    assert_eq!(marker.data["stream"], "github.review_requests:max");
+    assert_eq!(marker.data["stream"], "github.review_requests:sam");
 }
 
-const REVIEW_KEY: &str = "github:acme/app:pulls/7:review:max";
+const REVIEW_KEY: &str = "github:acme/app:pulls/7:review:sam";
 
 #[test]
 fn a_new_review_request_publishes_the_event_and_creates_its_task() {
@@ -4260,7 +4260,7 @@ fn a_new_review_request_publishes_the_event_and_creates_its_task() {
             "title": "Tidy the parser",
             "url": "https://github.com/acme/app/pull/7",
             "author": "alice",
-            "reviewer": "max",
+            "reviewer": "sam",
             "baseline": false,
             "triggers": ["review"]
         })
@@ -4374,7 +4374,7 @@ fn a_removed_review_request_publishes_the_event_and_withdraws_its_task() {
 
     let removed = setup.published().pop().unwrap().message;
     assert_eq!(removed.kind, "github.pull_request.review_request_removed");
-    assert_eq!(removed.data["reviewer"], "max");
+    assert_eq!(removed.data["reviewer"], "sam");
     assert_eq!(removed.data["triggers"], json!([]));
     let mut inbox = setup.inbox();
     inbox.retain(|row| row[1] != "factory.intake.baseline");
@@ -4392,7 +4392,7 @@ fn a_review_re_request_reaches_the_same_task() {
     let setup = Setup::reviews("review-re-requested", &[]);
     setup.requested(&[("acme/app", 7), ("acme/app", 8)]);
     succeeded(&setup.intake());
-    // Max reviews 7, which leaves the set, and the author asks again.
+    // Sam reviews 7, which leaves the set, and the author asks again.
     setup.requested_after(&[("acme/app", 8)], &["2999-01-01T00:00:00Z"]);
     succeeded(&setup.intake());
     setup.requested(&[("acme/app", 7), ("acme/app", 8)]);
@@ -4471,7 +4471,7 @@ fn a_review_request_a_crash_left_without_its_marker_still_leaves_and_asks_again(
                 "url": "https://github.com/acme/app/pull/7",
                 "author": "alice",
                 "since": "2026-11-20T09:00:00Z",
-                "reviewer": "max",
+                "reviewer": "sam",
                 "time": "2026-11-20T09:00:00Z",
                 "baseline": false,
                 "triggers": ["review"]

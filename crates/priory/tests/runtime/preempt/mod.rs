@@ -99,7 +99,7 @@ impl Setup {
             .unwrap()
             .execute(
                 "INSERT INTO keyboard_grants (run, hash, label, started, ends)
-                 SELECT id, hex(randomblob(16)), 'max', 'now', '9999-12-31T00:00:00Z' FROM runs
+                 SELECT id, hex(randomblob(16)), 'sam', 'now', '9999-12-31T00:00:00Z' FROM runs
                  WHERE task = ?1 AND ended IS NULL",
                 [task],
             )

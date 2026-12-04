@@ -398,11 +398,11 @@ mod tests {
             "action": if event == "pull_request_review" { "submitted" } else { "created" },
             "repository": { "full_name": "o/r" },
             "pull_request": {
-                "number": 3, "state": "open", "user": { "login": "max" },
+                "number": 3, "state": "open", "user": { "login": "sam" },
                 "head": { "ref": "h", "sha": "s" }, "base": { "ref": "main" },
             },
             "issue": {
-                "number": 3, "state": "open", "user": { "login": "max" },
+                "number": 3, "state": "open", "user": { "login": "sam" },
                 "pull_request": { "url": "u" },
             },
         });
@@ -438,24 +438,24 @@ mod tests {
             &json!({ "review": {
                 "id": 5, "state": "commented", "body": "", "commit_id": "s",
                 "html_url": "https://github.com/o/r/pull/3#r", "submitted_at": "2026-01-01T00:00:00Z",
-                "author_association": "MEMBER", "user": { "login": "rayon-bot[bot]", "type": "Bot" },
+                "author_association": "MEMBER", "user": { "login": "acme-bot[bot]", "type": "Bot" },
             } }),
         );
         let thread = on_pull("pull_request_review_comment", &comment_by("ana", "User"));
         let conversation = on_pull("issue_comment", &comment_by("ana", "User"));
 
-        assert_eq!(review.data["author"], "max");
+        assert_eq!(review.data["author"], "sam");
         assert_eq!(review.data["bot"], true);
-        assert_eq!(thread.data["author"], "max");
-        assert_eq!(conversation.data["author"], "max");
+        assert_eq!(thread.data["author"], "sam");
+        assert_eq!(conversation.data["author"], "sam");
         assert!(thread.data.get("bot").is_none());
     }
 
     #[test]
     fn a_feedback_trigger_skips_a_closed_pull_request_and_a_marked_comment_by_the_login_gh_runs_as()
     {
-        let mine = feedback_trigger("pull_request.comment", &json!({ "author": "max" }));
-        let threads = feedback_trigger("pull_request_review_comment", &json!({ "author": "max" }));
+        let mine = feedback_trigger("pull_request.comment", &json!({ "author": "sam" }));
+        let threads = feedback_trigger("pull_request_review_comment", &json!({ "author": "sam" }));
         let triggers = [("mine", &mine), ("threads", &threads)];
         let matched = |observed: &Observed, viewer: Option<&str>| {
             observed.message(&triggers, viewer, &[]).unwrap().data["triggers"].clone()
@@ -466,15 +466,15 @@ mod tests {
             on_pull("issue_comment", &comment)
         };
         let ana = on_pull("issue_comment", &comment_by("ana", "User"));
-        let max = on_pull("issue_comment", &comment_by("max", "User"));
+        let max = on_pull("issue_comment", &comment_by("sam", "User"));
         let mut closed = on_pull("pull_request_review_comment", &comment_by("ana", "User"));
         closed.data["open"] = json!(false);
 
-        assert_eq!(matched(&ana, Some("max")), json!(["mine"]));
+        assert_eq!(matched(&ana, Some("sam")), json!(["mine"]));
         // The person shares the agents' login: only the marker makes a comment an agent's.
-        assert_eq!(matched(&max, Some("max")), json!(["mine"]));
-        assert_eq!(matched(&marked("max"), Some("max")), json!([]));
-        assert_eq!(matched(&marked("ana"), Some("max")), json!(["mine"]));
+        assert_eq!(matched(&max, Some("sam")), json!(["mine"]));
+        assert_eq!(matched(&marked("sam"), Some("sam")), json!([]));
+        assert_eq!(matched(&marked("ana"), Some("sam")), json!(["mine"]));
         assert_eq!(matched(&closed, None), json!([]));
     }
 

@@ -76,7 +76,7 @@ fn an_agreed_pick_changes_until_the_workflow_applies_it_and_wakes_the_task_with_
 #[test]
 fn a_pick_changed_to_an_option_that_requests_a_task_tells_the_agent_not_to_apply_the_first() {
     let requests = json!({ "Later": {
-        "workflow": "implement", "key": "fnd-2409", "text": "Fix the DWARF pause", "repo": "owner/repo"
+        "workflow": "implement", "key": "eng-2409", "text": "Fix the DWARF pause", "repo": "owner/repo"
     } });
     let setup = asleep_on_a_report("report-change-request", &bonjour(requests));
     let first = setup.priory(&["report", "pick", PICK, "Take", "--expected", "1"]);
@@ -194,7 +194,7 @@ fn a_pick_on_a_pick_chosen_since_the_read_is_refused() {
 #[test]
 fn a_pick_option_that_requests_a_task_creates_it_and_fills_applied_with_what_it_requested() {
     let requests = json!({ "Take": {
-        "workflow": "implement", "key": "fnd-2409", "text": "Fix the DWARF pause", "repo": "owner/repo"
+        "workflow": "implement", "key": "eng-2409", "text": "Fix the DWARF pause", "repo": "owner/repo"
     } });
     let setup = asleep_on_a_report("report-request", &bonjour(requests));
 
@@ -202,14 +202,14 @@ fn a_pick_option_that_requests_a_task_creates_it_and_fills_applied_with_what_it_
 
     assert!(picked.status.success(), "{picked:?}");
     let tasks = setup.until("tasks", |rows| rows.len() == 2);
-    assert_eq!(tasks[1][1], "cli:fnd-2409");
+    assert_eq!(tasks[1][1], "cli:eng-2409");
     assert_eq!(tasks[0][4], "asleep");
     let pick = &shown(&setup)["sections"][0]["rows"][0]["pick"];
     assert_eq!(
         [&pick["chosen"], &pick["applied"]],
         [
             "Take",
-            "requested task cli:fnd-2409 in workflow implement on owner/repo, the cli trigger's intervention: Fix the DWARF pause"
+            "requested task cli:eng-2409 in workflow implement on owner/repo, the cli trigger's intervention: Fix the DWARF pause"
         ]
     );
 }
@@ -217,7 +217,7 @@ fn a_pick_option_that_requests_a_task_creates_it_and_fills_applied_with_what_it_
 #[test]
 fn a_pick_whose_request_names_a_repo_outside_owner_slash_name_is_refused_and_changes_nothing() {
     let requests = json!({ "Take": {
-        "workflow": "implement", "key": "fnd-2409", "text": "Fix it", "repo": "../../victim"
+        "workflow": "implement", "key": "eng-2409", "text": "Fix it", "repo": "../../victim"
     } });
     let setup = asleep_on_a_report("report-bad-repo", &bonjour(requests));
 
@@ -231,7 +231,7 @@ fn a_pick_whose_request_names_a_repo_outside_owner_slash_name_is_refused_and_cha
     assert!(
         requested_tasks(&setup)
             .iter()
-            .all(|key| key != "cli:fnd-2409")
+            .all(|key| key != "cli:eng-2409")
     );
     let pick = &shown(&setup)["sections"][0]["rows"][0]["pick"];
     assert_eq!(
@@ -243,16 +243,16 @@ fn a_pick_whose_request_names_a_repo_outside_owner_slash_name_is_refused_and_cha
 /// A pick that requests a task, both under `PICK` and under a second pick id in another section.
 fn twice_requested() -> serde_json::Value {
     let mut report = bonjour(json!({ "Take": {
-        "workflow": "implement", "key": "fnd-2409", "text": "Fix the DWARF pause", "repo": "owner/repo"
+        "workflow": "implement", "key": "eng-2409", "text": "Fix the DWARF pause", "repo": "owner/repo"
     } }));
     let mut again = report["sections"][0]["rows"][0].clone();
-    again["id"] = json!("fnd-2409-again");
+    again["id"] = json!("eng-2409-again");
     again["pick"]["id"] = json!(AGAIN);
     report["sections"][1]["rows"] = json!([again]);
     report
 }
 
-const AGAIN: &str = "2026-11-21_sentry_fnd-2409";
+const AGAIN: &str = "2026-11-21_sentry_eng-2409";
 
 #[test]
 fn a_second_pick_that_repeats_an_earlier_request_creates_another_task() {
@@ -267,7 +267,7 @@ fn a_second_pick_that_repeats_an_earlier_request_creates_another_task() {
 
     assert!(again.status.success(), "{again:?}");
     let tasks = setup.until("tasks", |rows| rows.len() == 3);
-    assert_eq!(tasks[2][1], "cli:fnd-2409");
+    assert_eq!(tasks[2][1], "cli:eng-2409");
 }
 
 /// `priory args`, run again until a daemon listens on the socket.
@@ -304,7 +304,7 @@ fn requested_tasks(setup: &Setup) -> Vec<String> {
 #[test]
 fn a_pick_whose_choice_fails_to_commit_requests_no_task_so_another_option_stays_true() {
     let requests = json!({ "Take": {
-        "workflow": "implement", "key": "fnd-2409", "text": "Fix the DWARF pause", "repo": "owner/repo"
+        "workflow": "implement", "key": "eng-2409", "text": "Fix the DWARF pause", "repo": "owner/repo"
     } });
     let mut setup = asleep_on_a_report("report-uncommitted", &bonjour(requests));
     let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
@@ -330,7 +330,7 @@ fn a_pick_whose_choice_fails_to_commit_requests_no_task_so_another_option_stays_
 #[test]
 fn a_chosen_pick_whose_request_the_bus_refused_publishes_it_when_the_daemon_starts_again() {
     let requests = json!({ "Take": {
-        "workflow": "implement", "key": "fnd-2409", "text": "Fix the DWARF pause", "repo": "owner/repo"
+        "workflow": "implement", "key": "eng-2409", "text": "Fix the DWARF pause", "repo": "owner/repo"
     } });
     let mut setup = asleep_on_a_report("report-unpublished", &bonjour(requests));
     let bus = rusqlite::Connection::open(setup.dir.join("bus.db")).unwrap();
@@ -346,13 +346,13 @@ fn a_chosen_pick_whose_request_the_bus_refused_publishes_it_when_the_daemon_star
 
     assert!(!take.status.success(), "{take:?}");
     let tasks = setup.until("tasks", |rows| rows.len() == 2);
-    assert_eq!(tasks[1][1], "cli:fnd-2409");
+    assert_eq!(tasks[1][1], "cli:eng-2409");
     let pick = &shown(&setup)["sections"][0]["rows"][0]["pick"];
     assert_eq!(
         [&pick["chosen"], &pick["applied"]],
         [
             "Take",
-            "requested task cli:fnd-2409 in workflow implement on owner/repo, the cli trigger's intervention: Fix the DWARF pause"
+            "requested task cli:eng-2409 in workflow implement on owner/repo, the cli trigger's intervention: Fix the DWARF pause"
         ]
     );
 }
@@ -360,7 +360,7 @@ fn a_chosen_pick_whose_request_the_bus_refused_publishes_it_when_the_daemon_star
 #[test]
 fn a_chosen_pick_whose_request_the_bus_refused_publishes_it_once_the_bus_takes_messages_again() {
     let requests = json!({ "Take": {
-        "workflow": "implement", "key": "fnd-2409", "text": "Fix the DWARF pause", "repo": "owner/repo"
+        "workflow": "implement", "key": "eng-2409", "text": "Fix the DWARF pause", "repo": "owner/repo"
     } });
     let setup = asleep_on_a_report("report-retried", &bonjour(requests));
     let bus = rusqlite::Connection::open(setup.dir.join("bus.db")).unwrap();
@@ -374,13 +374,13 @@ fn a_chosen_pick_whose_request_the_bus_refused_publishes_it_once_the_bus_takes_m
 
     assert!(!take.status.success(), "{take:?}");
     let tasks = setup.until("tasks", |rows| rows.len() == 2);
-    assert_eq!(tasks[1][1], "cli:fnd-2409");
+    assert_eq!(tasks[1][1], "cli:eng-2409");
 }
 
 #[test]
 fn a_dispatch_published_before_a_crash_is_published_again_under_the_same_ids() {
     let requests = json!({ "Take": {
-        "workflow": "implement", "key": "fnd-2409", "text": "Fix the DWARF pause", "repo": "owner/repo"
+        "workflow": "implement", "key": "eng-2409", "text": "Fix the DWARF pause", "repo": "owner/repo"
     } });
     let mut setup = asleep_on_a_report("report-republished", &bonjour(requests));
     let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
@@ -404,7 +404,7 @@ fn a_dispatch_published_before_a_crash_is_published_again_under_the_same_ids() {
     assert!(!later.status.success(), "{later:?}");
     assert_eq!(
         requested_tasks(&setup),
-        ["github:owner/repo#42", "cli:fnd-2409"]
+        ["github:owner/repo#42", "cli:eng-2409"]
     );
     assert_eq!(setup.rows("tasks").len(), 2);
 }

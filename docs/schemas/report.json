@@ -198,7 +198,7 @@
           ]
         },
         "id": {
-          "description": "Unique in the report, such as 2026-11-20_sentry_fnd-2409.",
+          "description": "Unique in the report, such as 2026-11-20_sentry_eng-2409.",
           "type": "string"
         },
         "options": {
@@ -362,7 +362,7 @@
         },
         "key": {
           "default": null,
-          "description": "An issue or pull request key, such as FND-2409.",
+          "description": "An issue or pull request key, such as ENG-2409.",
           "type": [
             "string",
             "null"
@@ -378,7 +378,7 @@
         },
         "owner": {
           "default": null,
-          "description": "Who the row waits on, such as \"on Max\".",
+          "description": "Who the row waits on, such as \"on Sam\".",
           "type": [
             "string",
             "null"

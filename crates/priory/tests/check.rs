@@ -1513,9 +1513,9 @@ fn a_slack_trigger_names_its_channel_and_filters_on_text_only() {
 
 #[test]
 fn a_comment_trigger_filters_on_the_pull_request_s_author() {
-    let good = "source = \"github\"\nrepo = \"owner/name\"\non = \"pull_request_review.submitted\"\nfilter = { author = \"max\", commenter = \"rayon-bot\" }\nworkflow = \"implement\"\n";
+    let good = "source = \"github\"\nrepo = \"owner/name\"\non = \"pull_request_review.submitted\"\nfilter = { author = \"sam\", commenter = \"acme-bot\" }\nworkflow = \"implement\"\n";
     let bare = "source = \"github\"\nrepo = \"owner/name\"\non = \"pull_request.comment\"\nworkflow = \"implement\"\n";
-    let label = "source = \"github\"\nrepo = \"owner/name\"\non = \"pull_request_review_comment\"\nfilter = { author = \"max\", label = \"x\" }\nworkflow = \"implement\"\n";
+    let label = "source = \"github\"\nrepo = \"owner/name\"\non = \"pull_request_review_comment\"\nfilter = { author = \"sam\", label = \"x\" }\nworkflow = \"implement\"\n";
     let mut files = with("triggers/agent-label.toml", good);
     files.push(("triggers/bare.toml", bare));
     files.push(("triggers/label.toml", label));
@@ -1534,7 +1534,7 @@ fn a_comment_trigger_filters_on_the_pull_request_s_author() {
 fn comment_and_review_triggers_load_in_a_factory_of_several_runners() {
     let trigger = |on: &str| {
         format!(
-            "source = \"github\"\nrepo = \"owner/name\"\non = \"{on}\"\nfilter = {{ author = \"max\" }}\nworkflow = \"implement\"\n"
+            "source = \"github\"\nrepo = \"owner/name\"\non = \"{on}\"\nfilter = {{ author = \"sam\" }}\nworkflow = \"implement\"\n"
         )
     };
     let (comment, thread, review) = (
@@ -1557,7 +1557,7 @@ fn comment_and_review_triggers_load_in_a_factory_of_several_runners() {
 fn a_review_request_trigger_names_a_reviewer_and_no_repository() {
     let good = "source = \"github\"\non = \"pull_request.review_requested\"\nreviewer = \"octo-cat\"\nworkflow = \"implement\"\n";
     let wrong = "source = \"github\"\non = \"pull_request.review_requested\"\nreviewer = \"max:x\"\nrepo = \"owner/name\"\nworkflow = \"implement\"\nkey = \"pull_request.number\"\n";
-    let stray = "source = \"github\"\nrepo = \"owner/name\"\non = \"issues.opened\"\nreviewer = \"max\"\nworkflow = \"implement\"\n";
+    let stray = "source = \"github\"\nrepo = \"owner/name\"\non = \"issues.opened\"\nreviewer = \"sam\"\nworkflow = \"implement\"\n";
     let mut files = with("triggers/agent-label.toml", good);
     files.push(("triggers/wrong.toml", wrong));
     files.push(("triggers/stray.toml", stray));
@@ -1577,7 +1577,7 @@ fn a_review_request_trigger_names_a_reviewer_and_no_repository() {
 #[test]
 fn a_review_request_trigger_names_its_teams_as_org_slash_team() {
     let good = "source = \"github\"\non = \"pull_request.review_requested\"\nreviewer = \"octo-cat\"\nteams = [\"acme/core_team\", \"acme/web-1\"]\nworkflow = \"implement\"\n";
-    let wrong = "source = \"github\"\non = \"pull_request.review_requested\"\nreviewer = \"max\"\nteams = [\"core\", \"acme/a+b\"]\nworkflow = \"implement\"\n";
+    let wrong = "source = \"github\"\non = \"pull_request.review_requested\"\nreviewer = \"sam\"\nteams = [\"core\", \"acme/a+b\"]\nworkflow = \"implement\"\n";
     let stray = "source = \"github\"\nrepo = \"owner/name\"\non = \"issues.opened\"\nteams = [\"acme/core\"]\nworkflow = \"implement\"\n";
     let mut files = with("triggers/agent-label.toml", good);
     files.push(("triggers/wrong.toml", wrong));
@@ -4302,7 +4302,7 @@ fn debate_factory(name: &str, debate: &str, extra: &str) -> PathBuf {
             ("prices.toml", DEBATE_PRICES),
             ("triggers/agent-label.toml", TRIGGER),
             ("workflows/implement.toml", &workflow),
-            ("runners/xps13.toml", RUNNER),
+            ("runners/laptop.toml", RUNNER),
         ],
     )
 }

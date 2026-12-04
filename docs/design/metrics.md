@@ -11,7 +11,7 @@ the keys, `PRIORY_METRICS`, the cap and the `process` group. Its tests use a fak
 [metrics.md](../daemon/metrics.md#the-log-group), and [the metrics reference](../reference/metrics.md)
 lists every metric. The how-to is [How to send metrics to an OpenTelemetry backend](../sending-metrics.md).
 
-Max proposed it on 2026-11-22, after Mastra Factory's
+The maintainer proposed it on 2026-11-22, after Mastra Factory's
 [health metrics page](https://factory.mastra.ai/configure/metrics). This note takes the idea of
 health metrics a factory exports and nothing else. Every metric below comes from something Priory
 already records or already measures, named under each group.

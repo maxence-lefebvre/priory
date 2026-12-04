@@ -240,7 +240,7 @@ does for GitHub: their ids differ.
 deduplicated by the comment id. See [figma.md](../intake/figma.md), which says what the passcode
 does and does not prove. The other events are not mapped.
 
-Figma is the weakest fit, and the only source Max marked "maybe". A task needs something an agent
+Figma is the weakest fit, and the only source the maintainer marked "maybe". A task needs something an agent
 can act on, and a Figma comment is that.
 
 **Trigger on.** A comment on a file: `figma.file.comment_created`, from the event `FILE_COMMENT`.

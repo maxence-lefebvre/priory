@@ -340,7 +340,7 @@ fn an_agents_review_written_during_its_last_turn_does_not_fire_the_checks_gate()
     let during: herdr_bus::Timestamp = setup.rows("runs")[1][5].parse().unwrap();
     let reply = on_pull(
         "github.pull_request_review.submitted",
-        json!({ "state": "commented", "actor": "max", "body": "", "github_id": 301, "own": true, "agent": true }),
+        json!({ "state": "commented", "actor": "sam", "body": "", "github_id": 301, "own": true, "agent": true }),
     )
     .time(during);
 

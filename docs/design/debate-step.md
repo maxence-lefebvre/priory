@@ -6,7 +6,7 @@ step's result, and ask a person when they do not converge. It holds the model, t
 slice with its tests, the slices after it, and the open questions with a recommendation for each.
 
 The first slice is built: see [debates.md](../daemon/debates.md). Of the later slices, slice 3 is
-built. Max approved every open question's recommendation on 2026-11-22, and the first slice
+built. The maintainer approved every open question's recommendation on 2026-11-22, and the first slice
 follows them.
 
 The two agents should differ, ideally by harness: a Claude Code agent and a Codex agent. Two

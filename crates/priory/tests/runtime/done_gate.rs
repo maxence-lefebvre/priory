@@ -241,7 +241,7 @@ fn a_comment_written_before_the_done_gate_wakes_nothing_and_a_later_one_wakes_th
     let own = thread_comment().time(herdr_bus::Timestamp::from_second(written).unwrap());
 
     let mut other = thread_comment();
-    other.data["actor"] = json!("max");
+    other.data["actor"] = json!("sam");
     other.data["github_id"] = json!(803);
 
     setup.publish(&own);

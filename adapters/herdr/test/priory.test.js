@@ -120,8 +120,8 @@ test("acts through priory's verbs with argv only", async () => {
   await client.snooze("blocked", 3, { until: "2026-11-21T09:00:00+01:00" });
   await client.snooze("ask", 12, null);
   await client.say(7, "--step `rm -rf ~`");
-  await client.pick("2026-11-20_sentry_fnd-2409", "Take", 9);
-  await client.comment("fnd-2409", "--force it", 9);
+  await client.pick("2026-11-20_sentry_eng-2409", "Take", 9);
+  await client.comment("eng-2409", "--force it", 9);
   await client.reply(3, "Why?");
   await client.resolve(3);
   await client.reopen(3);
@@ -147,8 +147,8 @@ test("acts through priory's verbs with argv only", async () => {
     ["snooze", "blocked", "3", "--until", "2026-11-21T09:00:00+01:00"],
     ["snooze", "ask", "12", "--clear"],
     ["say", "7", "--step `rm -rf ~`"],
-    ["report", "pick", "2026-11-20_sentry_fnd-2409", "Take", "--expected", "9"],
-    ["report", "comment", "fnd-2409", "--expected", "9", "--force it"],
+    ["report", "pick", "2026-11-20_sentry_eng-2409", "Take", "--expected", "9"],
+    ["report", "comment", "eng-2409", "--expected", "9", "--force it"],
     ["report", "reply", "3", "Why?"],
     ["report", "resolve", "3"],
     ["report", "reopen", "3"],
@@ -277,11 +277,11 @@ test("spansHtml escapes the text and the URL, keeps each line as a paragraph and
   );
 });
 
-// Real rows of Max's report, 2026-11-22: a Markdown link whose label holds backticks.
+// Real rows of a person's report, 2026-11-22: a Markdown link whose label holds backticks.
 test("markdownHtml links a Markdown link's label and keeps its backticks as written", () => {
   assert.equal(
-    markdownHtml("[Error: malformed path - found `*To` without `Begin`](https://rayon.sentry.io/issues/7861662530/)", [], null),
-    '<p><a href="https://rayon.sentry.io/issues/7861662530/">Error: malformed path - found `*To` without `Begin`</a></p>',
+    markdownHtml("[Error: malformed path - found `*To` without `Begin`](https://acme.sentry.io/issues/7861662530/)", [], null),
+    '<p><a href="https://acme.sentry.io/issues/7861662530/">Error: malformed path - found `*To` without `Begin`</a></p>',
   );
 });
 
@@ -303,8 +303,8 @@ test("autolink links a bare https URL to itself, without the prose around it, an
 test("markdownHtml draws bold, inline code and autolinks, and links nothing inside code", () => {
   const links = [{ pattern: String.raw`\b[A-Z]{2,5}-\d+\b`, url: "https://linear.app/i/$0" }];
   assert.equal(
-    markdownHtml("**FND-2390** lands; run `ENG-7 <x>` & see ENG-8", links, null),
-    '<p><strong><a href="https://linear.app/i/FND-2390">FND-2390</a></strong> lands; run <code>ENG-7 &lt;x&gt;</code> &amp; see <a href="https://linear.app/i/ENG-8">ENG-8</a></p>',
+    markdownHtml("**ENG-2390** lands; run `ENG-7 <x>` & see ENG-8", links, null),
+    '<p><strong><a href="https://linear.app/i/ENG-2390">ENG-2390</a></strong> lands; run <code>ENG-7 &lt;x&gt;</code> &amp; see <a href="https://linear.app/i/ENG-8">ENG-8</a></p>',
   );
 });
 

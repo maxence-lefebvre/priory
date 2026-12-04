@@ -55,7 +55,7 @@ const COMMENTS: &str = r#"
 source = "github"
 repo = "owner/repo"
 on = "pull_request.comment"
-filter = { author = "max" }
+filter = { author = "sam" }
 workflow = "file"
 key = "pull_request.number"
 "#;
@@ -65,7 +65,7 @@ const REVIEWS: &str = r#"
 source = "github"
 repo = "owner/repo"
 on = "pull_request_review.submitted"
-filter = { author = "max", commenter = "max" }
+filter = { author = "sam", commenter = "sam" }
 workflow = "file"
 key = "pull_request.number"
 "#;
@@ -135,7 +135,7 @@ impl Setup {
             .map(|(id, _)| format!("repos/owner/repo/pulls/43/reviews/{id}/comments?per_page=100"))
             .collect();
         let open = json!({ "data": { "repository": { "pullRequests": { "nodes": [pull] } } } });
-        let mut answers = vec![("user", json!({ "login": "max" })), (OPEN_PULLS, open)];
+        let mut answers = vec![("user", json!({ "login": "sam" })), (OPEN_PULLS, open)];
         let threads = threads.iter().map(|(_, thread)| thread.clone());
         answers.extend(paths.iter().map(String::as_str).zip(threads));
         self.answers(&answers);
@@ -252,14 +252,14 @@ fn labeled(id: u64, number: u64, label: &str) -> Value {
         "id": id,
         "event": "labeled",
         "created_at": "2026-11-17T10:00:00Z",
-        "actor": { "login": "max" },
+        "actor": { "login": "sam" },
         "label": { "name": label, "color": "ededed" },
         "issue": {
             "id": 9000 + number,
             "number": number,
             "title": "Fix the thing",
             "html_url": format!("https://github.com/owner/repo/issues/{number}"),
-            "user": { "login": "max" },
+            "user": { "login": "sam" },
             "created_at": "2026-11-17T09:00:00Z"
         }
     })
@@ -395,7 +395,7 @@ fn pull(comments: Value, reviews: Value) -> Value {
         "merged": false,
         "state": "OPEN",
         "updatedAt": "2999-01-01T00:00:00Z",
-        "author": { "login": "max" },
+        "author": { "login": "sam" },
         "comments": { "nodes": comments },
         "reviews": { "nodes": reviews },
         "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "contexts": {
@@ -425,7 +425,7 @@ fn review(id: u64, body: &str, at: &str) -> Value {
         "submittedAt": at,
         "url": format!("https://github.com/owner/repo/pull/43#pullrequestreview-{id}"),
         "commit": { "oid": "abc123" },
-        "author": { "login": "max", "__typename": "User" },
+        "author": { "login": "sam", "__typename": "User" },
         "authorAssociation": "OWNER"
     })
 }
@@ -441,7 +441,7 @@ fn agent_reply(id: u64) -> Value {
         "line": 12,
         "in_reply_to_id": 801,
         "pull_request_url": "https://api.github.com/repos/owner/repo/pulls/43",
-        "user": { "login": "max", "type": "User" }
+        "user": { "login": "sam", "type": "User" }
     })
 }
 
@@ -461,7 +461,7 @@ fn pull_setup(name: &str, trigger: &str, toml: &str) -> Setup {
     setup.write(&format!("factory/triggers/{trigger}.toml"), toml);
     setup.answers(&[
         (EVENTS_PATH, json!([labeled(100, 41, "bug")])),
-        ("user", json!({ "login": "max" })),
+        ("user", json!({ "login": "sam" })),
     ]);
     succeeded(&setup.priory(&["intake", "--once", &setup.factory()]));
     setup
