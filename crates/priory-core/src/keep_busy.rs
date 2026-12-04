@@ -254,8 +254,9 @@ fn skipped(
     // another zone has reconsidered it.
     let dropped: Option<(i64, Option<String>)> = db
         .query_row(
-            "SELECT tasks.id, coalesce(pool_picks.zone, json_extract(tasks.labels, '$.zone'))
+            "SELECT tasks.id, coalesce(zones.zone, json_extract(tasks.labels, '$.zone'))
              FROM tasks LEFT JOIN pool_picks ON pool_picks.task = tasks.id
+               LEFT JOIN pool_pick_zones AS zones ON zones.pick = pool_picks.id
              WHERE tasks.key = ?1 AND tasks.state = 'dropped'
                AND (tasks.reason LIKE 'cancelled from the desk%'
                  OR tasks.reason LIKE 'dropped by a person%')
@@ -466,8 +467,12 @@ pub(crate) fn pick(
                 .subject(item.key.clone());
             let tx = db.transaction()?;
             tx.execute(
-                "INSERT OR IGNORE INTO pool_picks (id, pool, key, zone) VALUES (?1, ?2, ?3, ?4)",
-                params![id.to_string(), item.pool, item.key, item.zone],
+                "INSERT OR IGNORE INTO pool_picks (id, pool, key) VALUES (?1, ?2, ?3)",
+                params![id.to_string(), item.pool, item.key],
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO pool_pick_zones (pick, zone) VALUES (?1, ?2)",
+                params![id.to_string(), item.zone],
             )?;
             for table in ["pool_items", "pool_reads"] {
                 tx.execute(

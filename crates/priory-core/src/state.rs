@@ -2800,8 +2800,12 @@ const SCHEMA_155: &str = "CREATE TABLE IF NOT EXISTS pool_reads (
 PRAGMA user_version = 155;
 ";
 
-// Keep busy: the zone the item had when it was picked, so a drop holds only until its zone changes.
-const SCHEMA_156: &str = "ALTER TABLE pool_picks ADD COLUMN zone TEXT;
+// Keep busy: the zone each picked item had, so a drop holds only until its zone changes. A table of
+// its own for the same reason as `cloud_heads`.
+const SCHEMA_156: &str = "CREATE TABLE IF NOT EXISTS pool_pick_zones (
+  pick TEXT PRIMARY KEY,
+  zone TEXT NOT NULL
+);
 PRAGMA user_version = 156;
 ";
 
@@ -2899,7 +2903,7 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 155 only adds `pool_reads`, which no release before it reads.
     Kind::Additive,
-    // 156 only adds `pool_picks.zone`, which no release before it reads.
+    // 156 only adds `pool_pick_zones`, which no release before it reads.
     Kind::Additive,
 ];
 
