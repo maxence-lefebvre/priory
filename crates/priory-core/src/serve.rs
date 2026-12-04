@@ -1855,11 +1855,8 @@ fn write_line(
         }
         Write::Seen => {
             let body: SeenBody = serde_json::from_slice(body).map_err(bad)?;
-            // A browser clock ahead would hide the task's next changes, so a task visit is now at most.
-            let at = match body.task {
-                Some(_) => body.at.min(jiff::Timestamp::now()),
-                None => body.at,
-            };
+            // A browser clock ahead would hide the changes until it, so a visit is now at most.
+            let at = body.at.min(jiff::Timestamp::now());
             let seen = state::Visit {
                 person: listing::ME.to_owned(),
                 at,

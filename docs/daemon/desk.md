@@ -493,8 +493,8 @@ reads `ask <id> answered "<option>" by session <session>` or `ask <id> dismissed
 `time`, `task` and `what`, newest first. It prints no `last_visit` and, with no events, no list.
 
 Reading the desk records no visit, so a client calls `priory seen` once the person has read the
-events. `POST /api/seen` does the same through the daemon, for `me`, at the time its body names (see
-[serve.md](../reference/serve.md#writes)). The web Desk sends it once per page load, after it draws
+events. `POST /api/seen` does the same through the daemon, for `me`, at the time its body names,
+or now when the browser's clock is ahead (see [serve.md](../reference/serve.md#writes)). The web Desk sends it once per page load, after it draws
 Since you looked, with the time its first read began, so an event that arrived during that read
 shows again on the next load. It keeps the events it opened on until the page reloads.
 
@@ -510,6 +510,5 @@ Without a visit, every `changed` is null.
 
 `priory seen --task ID`, or `POST /api/seen` with `task`, records the person's visit to one task.
 That task's `changed` then counts from the later of the two visits, so opening a task clears its
-mark until its next change. `POST /api/seen` takes a task visit's time as now when the browser's
-clock is ahead. Each person keeps their own visits, so the phone clears what the laptop saw.
+mark until its next change. Each person keeps their own visits, so the phone clears what the laptop saw.
 Another runner's task or ask always has a null `changed`: it gets no dot yet.

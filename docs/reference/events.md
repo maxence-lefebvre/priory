@@ -1589,6 +1589,9 @@ key. Schema: [`priory.task.held.json`](../schemas/events/priory.task.held.json).
 | `runner` | string | The runner that owns it |
 | `hold` | `waiting`, `kept` or `ended` | `waiting`: no run of it started, so it moves once its runner's lease ends. `kept`: started or asleep, so it stays. `ended`: done, failed or dropped |
 | `generation` | integer, optional | The task's generation: 1, then one more at each revive or reopen. The owner publishes it again when it moves. A write from another machine names it |
+| `spec` | object or null, optional | The task's open hold, null when it has none. The owner publishes it again when it changes. A runner given the task holds it so. A build that sends none leaves the hold to the task's request |
+| `spec.reason` | string | Why the task waits |
+| `spec.conditions` | array | Its unmet conditions, each with `kind`: `person`, `time` with `until`, `task` with the other task's `key`, `merge` with `resource` and `if_closed`, `blockers`, `issue` or `parked` with `resource`. A batch entry's edge stays behind, and a hold left with none waits for a person |
 
 <!-- example: events/priory.task.held.json -->
 ```json
@@ -1601,7 +1604,14 @@ key. Schema: [`priory.task.held.json`](../schemas/events/priory.task.held.json).
     "key": "github:acme/widgets#42",
     "runner": "desktop",
     "hold": "kept",
-    "generation": 1
+    "generation": 1,
+    "spec": {
+      "reason": "waits for the design review",
+      "conditions": [
+        { "kind": "time", "until": "2026-11-22T09:00:00.000Z" },
+        { "kind": "task", "key": "github:acme/widgets#41" }
+      ]
+    }
   },
   "links": []
 }

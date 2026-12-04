@@ -7,7 +7,14 @@
     "key": "github:acme/widgets#42",
     "runner": "desktop",
     "hold": "kept",
-    "generation": 1
+    "generation": 1,
+    "spec": {
+      "reason": "waits for the design review",
+      "conditions": [
+        { "kind": "time", "until": "2026-11-22T09:00:00.000Z" },
+        { "kind": "task", "key": "github:acme/widgets#41" }
+      ]
+    }
   },
   "links": []
 }

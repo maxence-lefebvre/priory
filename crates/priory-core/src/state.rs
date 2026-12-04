@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 151;
+pub(crate) const VERSION: i64 = 152;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2687,10 +2687,24 @@ CREATE TABLE IF NOT EXISTS says (
 PRAGMA user_version = 150;
 ";
 
+// The hold each runner last published for a key's task, read from the log, and the one this runner
+// sent for its own task, so a runner given a held task holds it as its old runner did. A table of its
+// own for the same reason as `cloud_heads`. A null `spec` is no open hold.
+const SCHEMA_151: &str = "
+CREATE TABLE IF NOT EXISTS claim_holds (
+  key       TEXT PRIMARY KEY,
+  runner    TEXT,
+  spec      TEXT,
+  published TEXT
+);
+PRAGMA user_version = 151;
+";
+
 // When a task last changed for a person's eyes: a new task, step or state. A wake, a run or a
-// preemption only moves it among asleep, ready and running, which leaves it. Each person's visit to one task, which clears its
-// changed mark until the next change. Tables of their own for the same reason as `cloud_heads`.
-const SCHEMA_151: &str = concat!(
+// preemption only moves it among asleep, ready and running, which leaves it. `task_visits` holds
+// each person's visit to one task, which clears its changed mark until the next change. Tables of
+// their own for the same reason as `cloud_heads`.
+const SCHEMA_152: &str = concat!(
     "CREATE TABLE IF NOT EXISTS task_touches (
   task    INTEGER PRIMARY KEY,
   touched TEXT NOT NULL
@@ -2715,7 +2729,7 @@ CREATE TABLE IF NOT EXISTS task_visits (
 );
 ",
     bumps!("task_visits"),
-    "PRAGMA user_version = 151;
+    "PRAGMA user_version = 152;
 "
 );
 
@@ -2739,7 +2753,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
-    SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151,
+    SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152,
 ];
 
 /// What a migration does to the releases before it.
@@ -2802,7 +2816,9 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 150 only adds `says`, which a release before it leaves empty.
     Kind::Additive,
-    // 151 adds triggers on `tasks` that fill `task_touches`, and fills it once.
+    // 151 only adds `claim_holds`: a release before it gives a held task without its hold, as before.
+    Kind::Additive,
+    // 152 adds triggers on `tasks` that fill `task_touches`, and fills it once.
     Kind::Rebuild,
 ];
 
