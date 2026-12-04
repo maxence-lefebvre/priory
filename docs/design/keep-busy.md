@@ -3,8 +3,9 @@
 This page explains how a factory could keep working while its person is away. Whenever the factory
 has headroom, a picker takes the next item from an ordered list of sources, requests a task for it,
 and stops when the headroom is gone. It holds what exists, the model, the config and its checks,
-what a person sees, the open questions with a recommendation for each, and the slices. Slices 1,
-2 and 3 are on `main`: [Keep busy](../daemon/runs.md#keep-busy) explains them.
+what a person sees, the open questions with a recommendation for each, and the slices. Slices 1, 2,
+3 and 5 are on `main`: [Keep busy](../daemon/runs.md#keep-busy) explains slices 1 to 3, and
+[Focus](#focus) slice 5.
 
 Today every task starts from something that happened: a trigger's event, a request a person typed, a
 batch, or a report pick. Nothing asks "the factory has room, what should it do next?". A person who
@@ -116,10 +117,12 @@ The picker requests nothing for focus.
 A pick's request already takes `labels` (`docs/schemas/report.json`). Two things are new:
 
 1. A convention: a morning report sets the label `focus=<date>` on each task it requests, and
-   `priory tasks --label focus=2026-12-04` lists the day's focus. `priory tasks` takes no
-   `--label` today.
+   `priory tasks --label focus=2026-12-04` lists the day's focus.
 2. Focus defines what "related" means for the errors pool: the files the focus tasks' branches
-   change, and their lanes.
+   change, and their lanes. The triage reads them with
+   `priory tasks --label focus=<date> --json`: each task's `lane`, and the `branch` of each pull
+   request in its `stack`. A focus task with no pull request yet adds only its lane.
+   A focus task on another runner adds only its lane.
 
 A focus task that waits on an ask or a review does not block the pools. The picker looks only for
 a startable task, and an asleep task is not one.
@@ -402,6 +405,7 @@ and the pools' items are dropped.
    person reviewed. Tests: CLI tests on each verb and the line's reasons.
 5. **Focus.** `priory tasks --label KEY=VALUE`, and the errors triage's read of the focus tasks.
    Tests: a pick's task with `focus=<date>` lists under the filter, and another date's does not.
+   Built.
 6. **The errors starter.** An `examples/` folder with the triage workflow, its schedule, the guard
    on tracker writes, `max_per_run`, `max_per_day` and the errors pool trigger. Tests: `priory
    check` on the folder; a fake agent that files one issue only in the filing step; a closed issue that

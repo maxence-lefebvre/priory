@@ -2195,7 +2195,7 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
         args.clear();
     }
     let (mut lane, mut grade, mut since, mut person) = (None, None, None, None);
-    let (mut bands, mut risks) = (Vec::new(), Vec::new());
+    let (mut bands, mut risks, mut labels) = (Vec::new(), Vec::new(), Vec::new());
     for pair in args.chunks(2) {
         match (verb, pair) {
             ("asks", [flag, value]) if flag == "--band" => bands.extend(value.split(',')),
@@ -2211,6 +2211,12 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
             }
             ("tasks", [flag, value]) if flag == "--lane" && lane.is_none() => {
                 lane = Some(value.as_str())
+            }
+            ("tasks", [flag, value]) if flag == "--label" => {
+                let Ok(label) = priory_factory::filters::parse_label(value) else {
+                    return usage();
+                };
+                labels.push(label)
             }
             ("tasks", [flag, value])
                 if flag == "--grade"
@@ -2235,7 +2241,7 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
             match verb {
                 "inbox" if unrouted => listing::unrouted(db, since.unwrap_or(0), now),
                 "inbox" => listing::inbox(db, since.unwrap_or(0)),
-                "tasks" => listing::tasks(db, lane, grade, all),
+                "tasks" => listing::tasks(db, lane, grade, &labels, all),
                 "asks" => listing::asks(db, &bands, &risks),
                 "desk" => listing::desk(db, &home, all, person.unwrap_or(listing::ME), now),
                 _ => {
