@@ -230,8 +230,8 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 
 ## Tasks
 
-- `priory tasks [--all] [--lane <lane>] [--grade red|yellow|green] [--json]`: lists tasks in start
-  order. A task parked by `priory adopt` shows only with `--all`.
+- `priory tasks [--all] [--lane <lane>] [--grade red|yellow|green] [--label KEY=VALUE]... [--json]`:
+  lists tasks in start order. A task parked by `priory adopt` shows only with `--all`.
 - `priory tasks --graph [TASK] [--mermaid]`: draws how tasks relate, as a tree or a Mermaid
   flowchart. See [relations.md](../daemon/relations.md).
 - `priory task TASK [--json]`: prints one task with the events routed to it. `--json` adds its
@@ -466,7 +466,10 @@ An agent's settings and its shell call these. A person rarely does.
 position, generation, the retirement time of a retired task (see
 [sweep.md](../daemon/sweep.md#retiring-asleep-tasks)), grade and the grade's reason. In a factory of
 several runners, three more follow: runner, hold and when that runner was last alive. The position is the task's queue place, from
-1, when it is `queued` or `ready`. `--lane L` prints only the tasks in lane `L`.
+1, when it is `queued` or `ready`. `--lane L` prints only the tasks in lane `L`. `--label KEY=VALUE`
+prints only the tasks that carry that label, another runner's tasks included. Repeated, it prints
+the tasks that carry every one, so `priory tasks --label focus=2026-12-04` lists the day's focus
+(see [keep-busy.md](../design/keep-busy.md#focus)).
 
 `priory runs` prints each run: id, task, step, tmux session, harness session (a Codex run's
 thread), started, ended, how it ended, the hash and kit commit of the factory's skills,
