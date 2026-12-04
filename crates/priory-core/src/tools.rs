@@ -643,6 +643,7 @@ fn on_another_pull_request(
     if ours {
         return Ok(None);
     }
+    // `inbox_by_head` indexes the head.
     let other: Option<String> = tx
         .query_row(
             &format!(
@@ -655,7 +656,7 @@ fn on_another_pull_request(
         .optional()?;
     Ok(other.map(|other| {
         format!(
-            "commit {commit} is not on {resource}, whose head is {head}: it is the head of {other}. Send the result with the head of {resource}"
+            "commit {commit} is not on {resource}, whose head is {head}: it is the head of {other}. Send the commit you pushed to {resource}; if you just pushed {commit} there, send the result again once the intake sees the push"
         )
     }))
 }

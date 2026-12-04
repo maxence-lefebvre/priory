@@ -602,7 +602,7 @@ fn result_with_another_pull_requests_head_is_refused() {
     assert_eq!(
         refused,
         format!(
-            "commit {DEF} is not on github:owner/repo#7, whose head is {ABC}: it is the head of github:owner/repo#8. Send the result with the head of github:owner/repo#7"
+            "commit {DEF} is not on github:owner/repo#7, whose head is {ABC}: it is the head of github:owner/repo#8. Send the commit you pushed to github:owner/repo#7; if you just pushed {DEF} there, send the result again once the intake sees the push"
         )
     );
     let (stored, error) = reply(&setup.replies()[2]);
@@ -627,4 +627,37 @@ fn result_before_the_intake_saw_the_push_is_accepted() {
     setup.publish(&green);
 
     setup.until("tasks", |rows| rows[0][4] == "done");
+}
+
+#[test]
+fn a_pushed_commit_that_is_another_pull_requests_head_is_accepted_once_the_push_arrives() {
+    let mut setup = Setup::new("gate-push-arrives");
+    setup.calls(&[
+        wait(on_pull_7("review")),
+        passed_at(DEF),
+        wait(json!({ "type": "checks", "repo": "owner/repo", "pull_request": 7, "head_sha": DEF })),
+        passed_at(DEF),
+    ]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+    setup.publish(&on_pull_8(DEF));
+    setup.until("inbox", |rows| rows.len() == 2);
+    setup.publish(&reviewed());
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
+    assert!(reply(&setup.replies()[1]).1, "{:?}", setup.replies());
+
+    let mut pushed = on_pull(
+        "github.pull_request.synchronize",
+        json!({ "github_id": 501 }),
+    );
+    pushed.data["head_sha"] = json!(DEF);
+    let mut green = check(1, 0);
+    green.data["head_sha"] = json!(DEF);
+    setup.publish(&pushed);
+    setup.publish(&green);
+
+    setup.until("tasks", |rows| rows[0][4] == "done");
+    let (stored, error) = reply(&setup.replies()[3]);
+    assert!(!error, "{stored}");
 }

@@ -30,7 +30,9 @@ with `next = { passed = "approve-pr", failed = "stop" }`, a call looks like this
 An outcome that leads to `done`, or to a step with `after = "merged"`, needs `commit` when the task
 owns a pull request that has not merged yet (see Done and checks in [waits.md](../daemon/waits.md)). `commit`, like a checks wait's `head_sha`, must be a full SHA,
 because GitHub names pull request heads by their full SHA. An abbreviated SHA is refused. A SHA in
-capitals is stored in lower case.
+capitals is stored in lower case. A `commit` the intake saw as the head of another pull request, and
+never on the gated one, is refused until the intake sees it pushed there (see
+[waits.md](../daemon/waits.md)).
 
 The `open-pr` action titles its pull request with the first line of `summary` (see [Code steps](../daemon/tools.md#code-steps)).
 

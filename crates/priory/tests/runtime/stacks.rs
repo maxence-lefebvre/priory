@@ -605,7 +605,7 @@ fn stack_result_with_a_siblings_head_is_refused() {
     assert_eq!(
         refused,
         format!(
-            "commit {lower} is not on github:owner/repo#8, whose head is {top}: it is the head of github:owner/repo#7. Send the result with the head of github:owner/repo#8"
+            "commit {lower} is not on github:owner/repo#8, whose head is {top}: it is the head of github:owner/repo#7. Send the commit you pushed to github:owner/repo#8; if you just pushed {lower} there, send the result again once the intake sees the push"
         )
     );
     let (stored, error) = reply(&setup.replies()[2]);
