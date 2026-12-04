@@ -16,7 +16,7 @@ pub const COMMANDS: &[Command] = &[
         verb: "tasks",
         summary: "Lists tasks, or draws how they relate",
         usage: &[
-            "priory tasks [--all] [--lane <lane>] [--grade red|yellow|green] [--json]",
+            "priory tasks [--all] [--lane <lane>] [--grade red|yellow|green] [--label KEY=VALUE]... [--json]",
             "priory tasks --graph [TASK] [--mermaid]",
         ],
         about: "Lists tasks in start order. A task parked by priory adopt shows only with --all. --graph draws how tasks relate, as a tree or a Mermaid flowchart.",
@@ -24,6 +24,10 @@ pub const COMMANDS: &[Command] = &[
             ("--all", "includes ended and parked tasks"),
             ("--lane <lane>", "only this lane's tasks"),
             ("--grade red|yellow|green", "only tasks with this grade"),
+            (
+                "--label KEY=VALUE",
+                "only tasks that carry this label; repeat for all",
+            ),
             ("--json", "prints JSON"),
             ("--graph", "draws the relations, of TASK or of every task"),
             ("--mermaid", "draws them as a Mermaid flowchart"),

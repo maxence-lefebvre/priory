@@ -171,7 +171,7 @@ fn a_drop_with_no_recorded_zone_holds_until_unskip() {
     // A pick from before the picker recorded zones: its task's label still says `zone=yellow`.
     let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
     db.busy_timeout(Duration::from_secs(10)).unwrap();
-    db.execute("UPDATE pool_picks SET zone = NULL", []).unwrap();
+    db.execute("DELETE FROM pool_pick_zones", []).unwrap();
 
     setup.enter("ENG-5", &["zone:green"], json!({}));
 
