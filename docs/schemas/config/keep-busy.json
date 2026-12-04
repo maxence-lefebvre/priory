@@ -3,6 +3,21 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
+    "Intervention": {
+      "description": "Who answers a task's asks. Unset, every ask goes to a person.",
+      "oneOf": [
+        {
+          "const": "plan",
+          "description": "A person approves the plan: a grading step's result waits for an answer before the task\nmoves on, even for a green grade.",
+          "type": "string"
+        },
+        {
+          "const": "hands-off",
+          "description": "The trigger's `lead` answers asks in the person's place, except an ask whose answer lets an\nirreversible step run and an ask whose answer runs a command.",
+          "type": "string"
+        }
+      ]
+    },
     "Pool": {
       "additionalProperties": false,
       "description": "`[[pools]]`: one named, ordered list of items that a trigger with `pool` fills.",
@@ -30,6 +45,90 @@
         "name"
       ],
       "type": "object"
+    },
+    "ZoneFrom": {
+      "description": "Where an item's zone comes from.",
+      "enum": [
+        "label",
+        "field"
+      ],
+      "type": "string"
+    },
+    "ZoneRule": {
+      "additionalProperties": false,
+      "description": "`[zones.green]` or `[zones.yellow]`: how the picked task of a zone runs.",
+      "properties": {
+        "intervention": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Intervention"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who answers the task's asks; `hands-off` for green and `plan` for yellow when unset."
+        },
+        "workflow": {
+          "description": "The workflow of the task; the pool trigger's when unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Zones": {
+      "additionalProperties": false,
+      "description": "`[zones]`: where an item's zone comes from, and how the picked task of each zone runs. Red has\nno table: a red item is never picked.",
+      "properties": {
+        "field": {
+          "description": "The issue field whose value names the zone. With `from = \"field\"` only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ZoneFrom"
+            }
+          ],
+          "description": "Whether the zone is a label with `prefix` or the value of the issue's `field`."
+        },
+        "green": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ZoneRule"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How a green item's task runs. Without it, a green item is never picked."
+        },
+        "prefix": {
+          "description": "The prefix of a zone label; `zone:` when unset. With `from = \"label\"` only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "yellow": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ZoneRule"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How a yellow item's task runs; `intervention = \"plan\"` when unset."
+        }
+      },
+      "type": "object"
     }
   },
   "description": "`keep-busy.toml`: the pools in the person's order, and how many picked tasks may wait to start.",
@@ -47,6 +146,14 @@
         "$ref": "#/definitions/Pool"
       },
       "type": "array"
+    },
+    "zones": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/Zones"
+        }
+      ],
+      "description": "Where an item's zone comes from, and how each zone's task runs."
     }
   },
   "title": "keep-busy",

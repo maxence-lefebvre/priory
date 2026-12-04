@@ -1,9 +1,13 @@
 # How to filter and enrich events with a script
 
-This guide adds a `pre` script to a trigger, so that code decides which events become tasks and
-what each task reads. It assumes a factory that passes `priory check` and has a trigger. How the
-intake runs the script is in [pre.md](intake/pre.md), and its keys in
-[triggers.md](reference/triggers.md#pre).
+This guide shows how to add a `pre` script to a trigger, so that code decides which events become
+tasks and what each task reads.
+
+## Before you start
+
+- A factory that passes `priory check` and has a trigger.
+- [pre.md](intake/pre.md) for how the intake runs the script, and
+  [triggers.md](reference/triggers.md#pre) for its keys.
 
 ## 1. Write the script
 
@@ -33,8 +37,8 @@ Other uses, each a few lines:
 - **Merge duplicate alerts.** Print a `key` built from the alert's fingerprint rather than its id.
   A factory holds at most one active task per key, so the second alert creates no second task.
 
-Keep the script free of effects. It only reads: the intake can run it twice for one event.
-Post to Slack or label a pull request from a workflow step instead.
+Keep the script free of effects, since the intake can run it twice for one event. Post to Slack
+or label a pull request from a workflow step instead.
 
 Make it executable:
 
@@ -89,4 +93,7 @@ It prints the message the intake would publish, with `outcome` (`published` or `
 Restart `priory intake` for polled sources and schedules, and the process that serves the
 webhooks, `priory daemon` or `priory serve`, for webhook sources. Each reads the trigger at start.
 
-`priory inbox` then lists each dropped request after its source event, with the reason.
+## 6. Check the inbox
+
+Once a new event arrives, run `priory inbox`. It lists each dropped request after its source event,
+with the reason. While the script fails, the desk shows a report from `intake`.

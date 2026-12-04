@@ -1622,6 +1622,22 @@ pub(crate) fn flush(db: &Connection, log: &dyn Log) -> Result<(), Error> {
     Ok(())
 }
 
+/// How long the inbox keeps a heartbeat, as dedup for a log read again: liveness reads the
+/// `leases` and `diocese` tables.
+const BEATS_KEPT: SignedDuration = SignedDuration::from_hours(24);
+
+/// Deletes the noted alive and diocese heartbeats older than `BEATS_KEPT` before the newest one
+/// the tables hold, so every machine deletes the same rows. Returns how many it deleted.
+pub(crate) fn prune(db: &Connection) -> rusqlite::Result<usize> {
+    db.execute(
+        "DELETE FROM inbox WHERE type IN (?1, ?2) AND outcome = 'noted'
+           AND julianday(time) < julianday(
+             max(coalesce((SELECT max(alive) FROM leases), 0), coalesce((SELECT last FROM diocese), 0))
+               - ?3, 'unixepoch')",
+        params![ALIVE, DIOCESE_ALIVE, BEATS_KEPT.as_secs()],
+    )
+}
+
 /// Another runner's ask `ask` as this runner's mirror holds it, listed as `asks` lists it.
 pub fn mirrored(db: &Connection, runner: &str, ask: i64) -> rusqlite::Result<Option<Value>> {
     let found = db
@@ -2358,7 +2374,7 @@ pub(crate) struct Claim<'a> {
 }
 
 /// The diocese's heartbeats as a machine read them from the log.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Diocese {
     pub(crate) last: Timestamp,
     /// The first heartbeat after the latest gap: the log has been up since then.
@@ -2851,6 +2867,39 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.dir);
         }
+    }
+
+    #[test]
+    fn prune_keeps_the_last_day_of_heartbeats_and_what_liveness_reads() {
+        let mut b = Reader::new(0);
+        for minute in 0..2880 {
+            b.alive("a", minute);
+            b.beat(minute);
+        }
+        let last = at(2879) + SignedDuration::from_secs(30);
+        b.read(ALIVE, json!({ "runner": "a" }), last);
+        let beats = |db: &Connection| {
+            db.query_row(
+                "SELECT count(*) FROM inbox WHERE type IN (?1, ?2)",
+                [ALIVE, DIOCESE_ALIVE],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap()
+        };
+        let liveness = |db: &mut Connection| {
+            let tx = db.transaction().unwrap();
+            let lease = lease(&tx, "a").unwrap();
+            drop(tx);
+            (lease, diocese(db).unwrap())
+        };
+        let read = liveness(&mut b.db);
+        assert_eq!(beats(&b.db), 5761);
+
+        assert_eq!(prune(&b.db), Ok(2880));
+
+        assert_eq!(beats(&b.db), 2881);
+        assert_eq!(liveness(&mut b.db), read);
+        assert_eq!(prune(&b.db), Ok(0));
     }
 
     #[test]

@@ -9,6 +9,10 @@ does and the page that describes it.
   first two: `screen` then hides only the default secrets, and `queue` lists no schedule firing.
 - When `priory` cannot read a command's arguments, it prints this usage and exits 2. A value it
   cannot parse, such as a time, prints its own error and exits 1.
+- `--help` or `-h` after a command, before any `--`, prints that command's help, as
+  `priory help COMMAND` does, and exits 0. So a free-text argument that is exactly `-h` prints help.
+- An unknown command prints `unknown command`, the closest command when it is at most two edits
+  away, and a line that points to `priory help`, then exits 2.
 - Most commands read `PRIORY_DB`, the daemon's state file (see
   [the daemon](../daemon/README.md#state)). A command that acts on a task, such as `priory resume 1`,
   sends the daemon a line on its socket instead.
@@ -20,6 +24,8 @@ does and the page that describes it.
 ## The factory
 
 - `priory --version`: prints the version.
+- `priory help [COMMAND]`: prints the commands grouped by job, one line each. With `COMMAND`, prints
+  its usage lines, what it does and its flags. It exits 0, on stdout.
 - `priory check [DIR] [--explain [--json]]`: checks the factory's files and prints each problem with
   its file and line. `--explain` lists each irreversible step with what approves it, and the
   outcomes the daemon verifies. See [workflows.md](workflows.md#irreversible-steps-and-their-gates).
@@ -85,7 +91,7 @@ does and the page that describes it.
   messages and bytes per trigger and type, and how many it kept because removing them would change
   the journal clock: a large `kept` count in a `--dry-run` shows that case. Each backend deletes in one
   transaction. `--dry-run` prints the same and deletes nothing. A run's shell cannot run it. See
-  [journals.md](../journals.md#7-compact-the-log).
+  [journals.md](../journals.md#compact-the-log).
 - `priory gateway grant [DIR] --for DURATION`: makes a run grant that lasts `DURATION`, such as
   `30m`, from when the log takes it. It publishes `priory.run.granted` with the token's SHA-256, and
   prints `{ "grant", "token" }`. The token is printed once and reaches nothing else.
@@ -239,7 +245,8 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory queue [DIR] [--json]`: prints the waiting tasks in start order, then the held ones. See
   [runs.md](../daemon/runs.md#queue).
 - `priory pools [DIR] [--json]`: prints each pool's items in pick order, with each item's zone
-  and why the picker passes over it, then the item it takes next. See
+  and why the picker passes over it, then the item it takes next. `--json` adds `picked_as`, the
+  zone a green item is picked in once the picker read who set it. See
   [runs.md](../daemon/runs.md#keep-busy).
 - `priory pools unskip KEY`: lets the picker take the item of `KEY` again after a person dropped
   its task. See [runs.md](../daemon/runs.md#keep-busy).

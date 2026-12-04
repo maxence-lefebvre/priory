@@ -42,6 +42,8 @@ const AFTER: Duration = Duration::from_secs(1800);
 const HELD: Duration = Duration::from_secs(60);
 /// How often a running daemon forgets the call ids no client can send again.
 const FORGET: Duration = Duration::from_secs(60);
+/// How often the daemon deletes old heartbeats from the inbox.
+const BEATS_PRUNED: Duration = Duration::from_secs(3600);
 /// How long a sweep script may run when it sets no `timeout`.
 const SCRIPT_TIMEOUT: Duration = Duration::from_secs(300);
 /// How long the daemon waits to publish a pick's pending request again after a publish failed.
@@ -477,6 +479,7 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
     let mut reclaiming = sweep::Reclaim::default();
     let mut held: Option<Instant> = None;
     let mut forgot = Instant::now();
+    let mut beats: Option<Instant> = None;
     let mut alive = None;
     let mut aged = None;
     let mut link = Link::default();
@@ -705,6 +708,10 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         if forgot.elapsed() >= FORGET {
             forgot = Instant::now();
             calls::forget_unspooled(&db, &runtime::spooled(&home))?;
+        }
+        if beats.is_none_or(|at| at.elapsed() >= BEATS_PRUNED) {
+            beats = Some(Instant::now());
+            runners::prune(&db)?;
         }
         if runtime::stopping() {
             continue;

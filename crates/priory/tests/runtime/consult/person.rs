@@ -341,10 +341,10 @@ fn a_persons_consult_asking_for_help_prints_its_usage_and_stores_nothing() {
         let output = setup.priory(&[&["consult"], args.as_slice()].concat());
 
         assert!(output.status.success(), "{args:?}: {output:?}");
-        assert_eq!(
-            stdout(&output),
-            "usage: priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION\n",
-            "{args:?}"
+        assert!(
+            stdout(&output)
+                .starts_with("usage: priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION\n\n"),
+            "{args:?}: {output:?}"
         );
     }
     assert_eq!(consults(&setup), 0);
