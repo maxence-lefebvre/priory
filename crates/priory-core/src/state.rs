@@ -5804,14 +5804,20 @@ pub struct Signal {
 
 /// Applies a hook signal: the run is idle after `SessionStart` or `Stop`, and busy after
 /// `UserPromptSubmit`, which also confirms its attempted prompt when the submitted text matches.
-/// After `Stop`, the task moves on by the run's result or ask. Returns a tmux session to kill.
+/// After `Stop`, the task moves on by the run's result or ask. The hook's call id `call` is taken
+/// in the same transaction, so a daemon killed before it commits leaves the spooled signal to the
+/// next daemon. Returns a tmux session to kill.
 pub(crate) fn signal(
     db: &mut Connection,
     signal: &Signal,
+    call: Option<&str>,
     trace: &Trace,
     watched: &dyn Fn(&str) -> bool,
 ) -> rusqlite::Result<Option<String>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if let Some(call) = call {
+        crate::calls::take(&tx, call)?;
+    }
     let Some(run) = tx
         .query_row(
             "SELECT id FROM runs WHERE session = ?1 AND ended IS NULL",

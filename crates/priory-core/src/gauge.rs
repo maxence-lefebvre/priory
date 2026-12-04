@@ -445,7 +445,7 @@ mod tests {
             thread: None,
             source: None,
         };
-        crate::state::signal(&mut db, &signal, &trace, &|_| false).unwrap();
+        crate::state::signal(&mut db, &signal, None, &trace, &|_| false).unwrap();
         db.execute(
             "UPDATE runs SET turn = (SELECT attempted FROM outbox WHERE id = 1)",
             [],
@@ -585,7 +585,7 @@ mod tests {
             thread: None,
             source: source.map(Into::into),
         };
-        crate::state::signal(db, &signal, trace, &|_| false).unwrap();
+        crate::state::signal(db, &signal, None, trace, &|_| false).unwrap();
     }
 
     /// Types the next prompt the outbox picks, as the daemon would, and returns its text.
