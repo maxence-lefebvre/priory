@@ -479,6 +479,8 @@ merged before the hold, is met at once. An issue or blockers condition met earli
 when a later message, or the daemon's read of the issue, shows it open again or a blocker back.
 The hold then waits for it again, and the intake keeps watching the issue until the hold releases.
 A task request with `hold` (see `docs/intake/task-requests.md`) creates its task held the same way.
+A task given to another runner keeps its hold there (see
+[Giving a task to another runner](runners.md#giving-a-task-to-another-runner)).
 
 While priory is paused, a task whose hold releases goes back to its state and waits there until
 `priory unpause` (see [desk.md](desk.md#pause)).
