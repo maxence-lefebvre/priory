@@ -3,6 +3,7 @@ mod harness;
 
 mod conform;
 
+use serde_json::Value;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -277,8 +278,267 @@ fn every_event_type_has_an_example_that_matches_its_schema() {
     assert_eq!(kinds, files(&schemas, &schemas));
 }
 
+/// One `` ### `<type>` `` entry of `events.md`.
+struct EventEntry {
+    kind: String,
+    /// The fields its own tables list.
+    own: BTreeSet<String>,
+    /// The fields the envelope's tables list.
+    envelope: BTreeSet<String>,
+    /// The field names of each table of its section before its first entry.
+    tables: Vec<BTreeSet<String>>,
+    /// Its first JSON block.
+    example: String,
+}
+
+/// The field names in a table row's first cell: each backticked word of lowercase letters and `_`.
+fn row_fields(row: &str) -> impl Iterator<Item = String> + '_ {
+    let cell = row.split('|').nth(1).unwrap_or_default();
+    cell.split('`')
+        .skip(1)
+        .step_by(2)
+        .filter(|name| {
+            !name.is_empty()
+                && name
+                    .chars()
+                    .all(|char| char.is_ascii_lowercase() || char == '_')
+        })
+        .map(str::to_owned)
+}
+
+fn event_entries() -> Vec<EventEntry> {
+    let text = fs::read_to_string(reference().join("events.md")).unwrap();
+    let mut entries: Vec<EventEntry> = Vec::new();
+    let (mut envelope, mut tables) = (BTreeSet::new(), Vec::<BTreeSet<String>>::new());
+    let (mut heading, mut in_entry, mut in_table) = ("", false, false);
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        let row = line.starts_with("| `");
+        if line.starts_with('|') && !in_table && !in_entry {
+            tables.push(BTreeSet::new());
+        }
+        in_table = line.starts_with('|');
+        if let Some(title) = line.strip_prefix("## ") {
+            (heading, in_entry, tables) = (title, false, Vec::new());
+        } else if let Some(kind) = line
+            .strip_prefix("### `")
+            .and_then(|rest| rest.strip_suffix('`'))
+        {
+            entries.push(EventEntry {
+                kind: kind.to_owned(),
+                own: BTreeSet::new(),
+                envelope: envelope.clone(),
+                tables: tables.clone(),
+                example: String::new(),
+            });
+            in_entry = true;
+        } else if row {
+            match entries.last_mut() {
+                Some(entry) if in_entry => entry.own.extend(row_fields(line)),
+                _ if heading == "Envelope" => envelope.extend(row_fields(line)),
+                _ => tables.last_mut().unwrap().extend(row_fields(line)),
+            }
+        } else if line == "```json" {
+            let block: Vec<&str> = lines.by_ref().take_while(|line| *line != "```").collect();
+            if let Some(entry) = entries.last_mut().filter(|entry| entry.example.is_empty()) {
+                entry.example = block.join("\n");
+            }
+        }
+    }
+    entries
+}
+
+/// Every key of every `properties` object in `schema`, at any depth.
+fn schema_fields(schema: &Value, found: &mut BTreeSet<String>) {
+    match schema {
+        Value::Object(object) => {
+            if let Some(Value::Object(properties)) = object.get("properties") {
+                found.extend(properties.keys().cloned());
+            }
+            object
+                .values()
+                .for_each(|value| schema_fields(value, found));
+        }
+        Value::Array(values) => values.iter().for_each(|value| schema_fields(value, found)),
+        _ => {}
+    }
+}
+
+/// `events.md` has one entry per schema in `docs/schemas/events/`, and each entry lists every
+/// `data` field its schema has and no other. A table of its section counts for it when its schema
+/// has every field the table lists, and the envelope's tables count for every entry.
+#[test]
+fn the_events_page_lists_every_event_type_and_its_fields() {
+    let entries = event_entries();
+    let schemas = reference().join("../schemas/events");
+    let kinds: Vec<String> = entries
+        .iter()
+        .map(|entry| format!("{}.json", entry.kind))
+        .collect();
+    assert_eq!(
+        kinds.iter().cloned().collect::<BTreeSet<_>>(),
+        files(&schemas, &schemas),
+        "events.md's entries differ from docs/schemas/events/"
+    );
+    assert_eq!(
+        kinds.iter().collect::<BTreeSet<_>>().len(),
+        entries.len(),
+        "events.md lists a type twice"
+    );
+    for entry in &entries {
+        let schema: Value = serde_json::from_str(
+            &fs::read_to_string(schemas.join(format!("{}.json", entry.kind))).unwrap(),
+        )
+        .unwrap();
+        let data = &schema["properties"]["data"]["$ref"];
+        let name = data.as_str().unwrap().trim_start_matches("#/definitions/");
+        let properties = schema["definitions"][name]["properties"]
+            .as_object()
+            .unwrap();
+        let shared: BTreeSet<&String> = entry
+            .tables
+            .iter()
+            .filter(|table| table.iter().all(|field| properties.contains_key(field)))
+            .flatten()
+            .chain(&entry.envelope)
+            .collect();
+        let missing: Vec<_> = properties
+            .keys()
+            .filter(|field| !entry.own.contains(*field) && !shared.contains(field))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "events.md: {} does not list {missing:?}",
+            entry.kind
+        );
+        let mut known = BTreeSet::new();
+        schema_fields(&schema, &mut known);
+        let stale: Vec<_> = entry.own.difference(&known).collect();
+        assert!(
+            stale.is_empty(),
+            "events.md: {} lists {stale:?}, which its schema does not have",
+            entry.kind
+        );
+    }
+}
+
+/// The text of every `.rs` file under `dir`, up to its `#[cfg(test)]` module.
+fn sources(dir: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(sources(&path));
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            let text = fs::read_to_string(&path).unwrap();
+            let code = text.split("#[cfg(test)]").next().unwrap_or_default();
+            found.push(code.to_owned());
+        }
+    }
+    found
+}
+
+/// Each text between `quote`s in `text` that starts with one of `prefixes`, read from the opening
+/// `quote` to the next.
+fn quoted<'a>(text: &'a str, quote: char, prefixes: &[&str]) -> Vec<&'a str> {
+    let mut found = Vec::new();
+    for prefix in prefixes {
+        let opening = format!("{quote}{prefix}");
+        for (start, _) in text.match_indices(&opening) {
+            let rest = &text[start + 1..];
+            if let Some(end) = rest.find(quote) {
+                found.push(&rest[..end]);
+            }
+        }
+    }
+    found
+}
+
+/// The record types the daemon and the intake write: each `"factory.<a>.<b>"` literal.
+fn written_kinds() -> BTreeSet<String> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    ["priory-core/src", "priory-intake/src"]
+        .iter()
+        .flat_map(|dir| sources(&crates.join(dir)))
+        .flat_map(|text| {
+            quoted(&text, '"', &["factory."])
+                .into_iter()
+                .filter(|literal| {
+                    let parts: Vec<&str> = literal.split('.').collect();
+                    parts.len() == 3
+                        && parts.iter().all(|part| {
+                            !part.is_empty()
+                                && part.chars().all(|char| {
+                                    char.is_ascii_lowercase()
+                                        || char.is_ascii_digit()
+                                        || char == '_'
+                                })
+                        })
+                })
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// Every record type the code writes has an entry in `trace-schema.md` or `events.md`, and every
+/// entry of `trace-schema.md` names a type the code still writes.
+#[test]
+fn the_trace_schema_lists_every_record_type_the_code_writes() {
+    let page = fs::read_to_string(reference().join("../trace-schema.md")).unwrap();
+    let traced: BTreeSet<String> = page
+        .lines()
+        .filter(|line| line.starts_with("## "))
+        .flat_map(|line| quoted(line, '`', &["factory."]))
+        .map(str::to_owned)
+        .collect();
+    let published: BTreeSet<String> = event_entries()
+        .into_iter()
+        .map(|entry| entry.kind)
+        .collect();
+    let written = written_kinds();
+    let unlisted: Vec<_> = written
+        .iter()
+        .filter(|kind| !traced.contains(*kind) && !published.contains(*kind))
+        .collect();
+    assert!(
+        unlisted.is_empty(),
+        "the code writes {unlisted:?}, which neither docs/trace-schema.md nor events.md lists"
+    );
+    let stale: Vec<_> = traced.difference(&written).collect();
+    assert!(
+        stale.is_empty(),
+        "docs/trace-schema.md lists {stale:?}, which the code no longer writes"
+    );
+}
+
+/// Every attribute the OpenTelemetry exporter sets on a span or its resource is in the daemon's
+/// trace page.
+#[test]
+fn the_trace_page_lists_every_span_attribute() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let exporter = fs::read_to_string(crates.join("priory-core/src/otlp.rs")).unwrap();
+    let exporter = exporter.split("#[cfg(test)]").next().unwrap_or_default();
+    let page = fs::read_to_string(reference().join("../daemon/trace.md")).unwrap();
+    let unlisted: BTreeSet<&str> = quoted(
+        exporter,
+        '"',
+        &["priory.", "gen_ai.", "service.name", "host.name"],
+    )
+    .into_iter()
+    .filter(|attribute| {
+        !page.contains(&format!("`{attribute}`")) && !page.contains(&format!("`{attribute} "))
+    })
+    .collect();
+    assert!(
+        unlisted.is_empty(),
+        "docs/daemon/trace.md does not list the span attributes {unlisted:?}"
+    );
+}
+
 /// Each `<!-- example: <path> -->` line is followed by a code block that holds that file of
-/// `docs/reference/examples/` exactly, and every example file is shown somewhere.
+/// `docs/reference/examples/` exactly, each `events.md` entry shows its example file or that file's
+/// `data` without `baseline` and `triggers`, and every example file is shown somewhere.
 #[test]
 fn the_reference_pages_show_every_example_file_as_it_is() {
     let mut shown = BTreeSet::new();
@@ -313,6 +573,27 @@ fn the_reference_pages_show_every_example_file_as_it_is() {
             );
             shown.insert(path.to_owned());
         }
+    }
+    for entry in event_entries() {
+        let path = format!("events/{}.json", entry.kind);
+        let file: Value =
+            serde_json::from_str(&fs::read_to_string(examples().join(&path)).unwrap()).unwrap();
+        let block: Value = serde_json::from_str(&entry.example).unwrap_or_else(|error| {
+            panic!(
+                "events.md: the example of {} is no JSON: {error}",
+                entry.kind
+            )
+        });
+        let mut data = file["data"].clone();
+        for field in ["baseline", "triggers", "trial"] {
+            data.as_object_mut().unwrap().remove(field);
+        }
+        assert!(
+            block == file || block == data,
+            "events.md: the example of {} is neither {path} nor its `data` without the shared fields",
+            entry.kind
+        );
+        shown.insert(path);
     }
     let unshown: Vec<_> = files(&examples(), &examples())
         .difference(&shown)
