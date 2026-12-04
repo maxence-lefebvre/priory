@@ -4,6 +4,7 @@
   "subject": "intake",
   "time": "2026-12-03T07:55:38Z",
   "data": {
+    "host": "diocese",
     "sources": { "github": null, "slack": "not_authed" }
   },
   "links": []

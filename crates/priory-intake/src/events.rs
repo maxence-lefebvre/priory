@@ -1032,7 +1032,7 @@ pub struct IntakeDropped {
 pub struct IntakePolled {
     /// The host name of the machine whose intake polled. A message without it, from an intake before
     /// 1.3.26, records under `?`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
     /// Each source the tick polled, `github`, `linear` or `slack`, and its error; null when the
     /// poll succeeded.
