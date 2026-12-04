@@ -181,3 +181,46 @@ fn a_help_flag_after_the_double_dash_is_not_intercepted() {
     assert!(!stdout(&output).starts_with("usage:"), "{output:?}");
     assert!(!stdout(&output).contains("\nFlags:\n"), "{output:?}");
 }
+
+#[test]
+fn help_dash_h_and_help_dash_dash_help_print_helps_own_page() {
+    let page = priory(&["help", "help"]);
+    assert_eq!(page.status.code(), Some(0), "{page:?}");
+    assert!(
+        stdout(&page).starts_with("usage: priory help [COMMAND]\n"),
+        "{page:?}"
+    );
+
+    for flag in ["-h", "--help"] {
+        let output = priory(&["help", flag]);
+
+        assert_eq!(output.status.code(), Some(0), "{flag}: {output:?}");
+        assert_eq!(stdout(&output), stdout(&page), "{flag}");
+        assert_eq!(stderr(&output), "", "{flag}");
+    }
+}
+
+#[test]
+fn help_with_a_verb_and_more_words_prints_that_verbs_page() {
+    let page = priory(&["help", "report"]);
+    let output = priory(&["help", "report", "put"]);
+
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(stdout(&output), stdout(&page));
+    assert!(
+        stdout(&output).contains("priory report put TASK FILE|-"),
+        "{output:?}"
+    );
+}
+
+#[test]
+fn help_with_an_unknown_verb_and_more_words_exits_2_as_unknown() {
+    let output = priory(&["help", "nosuch", "put"]);
+
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert_eq!(stdout(&output), "");
+    assert_eq!(
+        stderr(&output),
+        format!("priory: unknown command 'nosuch'\n{HINT}\n")
+    );
+}
