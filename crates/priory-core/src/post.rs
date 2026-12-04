@@ -107,7 +107,8 @@ pub(crate) fn heard(
 }
 
 /// `polled` in `tx`. A poll older than the source's last recorded one changes nothing, so a
-/// message the log delivers late never moves the source back.
+/// message the log delivers late never moves the source back. Polls stamped in the same second
+/// both apply, in the order they arrive: times have one-second precision, so neither is older.
 fn record(
     tx: &Transaction,
     source: &str,
@@ -253,6 +254,61 @@ pub fn read(db: &Connection, seq: i64) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The error and poll time recorded for `github`, and how many reports it posted.
+    fn github(db: &Connection) -> (Option<String>, String, i64) {
+        db.query_row(
+            "SELECT error, polled, (SELECT count(*) FROM inbox WHERE type = ?1)
+             FROM intake_sources WHERE source = 'github'",
+            [REPORT],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_poll_older_than_the_recorded_one_changes_nothing() {
+        let mut db = crate::state::memory();
+        polled(
+            &mut db,
+            "github",
+            None,
+            "2026-12-03T08:00:10Z",
+            Duration::ZERO,
+        )
+        .unwrap();
+
+        polled(
+            &mut db,
+            "github",
+            Some("HTTP 502"),
+            "2026-12-03T08:00:05Z",
+            Duration::ZERO,
+        )
+        .unwrap();
+
+        assert_eq!(github(&db), (None, "2026-12-03T08:00:10Z".to_owned(), 0));
+    }
+
+    #[test]
+    fn two_polls_in_the_same_second_both_apply_in_their_order() {
+        let mut db = crate::state::memory();
+        let at = "2026-12-03T08:00:10Z";
+        polled(&mut db, "github", Some("HTTP 502"), at, Duration::ZERO).unwrap();
+        assert_eq!(github(&db), (Some("HTTP 502".to_owned()), at.to_owned(), 1));
+
+        polled(&mut db, "github", None, at, Duration::ZERO).unwrap();
+
+        assert_eq!(github(&db), (None, at.to_owned(), 1));
+        let unread: i64 = db
+            .query_row(
+                "SELECT count(*) FROM inbox WHERE type = ?1 AND read IS NULL",
+                [REPORT],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(unread, 0, "the clean poll marks the report read");
+    }
 
     #[test]
     fn the_banner_leaves_out_a_source_no_intake_polls_any_more() {

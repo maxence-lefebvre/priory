@@ -421,6 +421,51 @@ fn a_say_on_a_done_task_whose_pull_request_is_open_reopens_it_and_resumes_its_se
 }
 
 #[test]
+fn paused_holds_a_done_task_a_say_reopens_until_unpause() {
+    let setup = done_with_open_pull_request("say-reopen-paused");
+    person(&setup, "pause", &["budget"]);
+    let runs = setup.rows("runs").len();
+
+    let said = person(&setup, "say", &["1", "/fix the empty case."]);
+
+    assert_eq!(said, "task 1 reopened at implement, generation 2\n");
+    let paused = "waits: priory is paused: budget";
+    setup.until("tasks", |rows| {
+        rows[0][4] == "ready" && rows[0][7] == paused
+    });
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(held_as(&setup, "1"), ["ready", paused]);
+    assert_eq!(setup.rows("runs").len(), runs);
+    person(&setup, "unpause", &[]);
+    setup.until("runs", |rows| rows.len() == runs + 1);
+}
+
+#[test]
+fn a_say_with_a_generation_checks_it_against_this_runners_task() {
+    let setup = done_with_open_pull_request("say-generation");
+    let key: String = rusqlite::Connection::open(setup.dir.join("priory.db"))
+        .unwrap()
+        .query_row("SELECT key FROM tasks WHERE id = 1", [], |row| row.get(0))
+        .unwrap();
+    let factory = setup.dir.join("factory");
+    let factory = factory.to_str().unwrap();
+
+    let stale = setup.priory(&["say", "--generation", "2", factory, &key, "Fix it."]);
+    let said = setup.priory(&["say", "--generation", "1", "1", "/fix the empty case."]);
+
+    assert_eq!(stale.status.code(), Some(1), "{stale:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&stale.stderr),
+        "priory say: task 1 is at generation 1, not 2\n"
+    );
+    assert!(said.status.success(), "{said:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&said.stdout),
+        "task 1 reopened at implement, generation 2\n"
+    );
+}
+
+#[test]
 fn a_say_on_a_done_task_whose_pull_request_merged_is_refused() {
     let setup = gated("say-merged");
     setup.publish(&closed());

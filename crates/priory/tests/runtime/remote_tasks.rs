@@ -646,6 +646,45 @@ fn a_say_by_key_reaches_another_runners_sleeping_task_and_wakes_it() {
 }
 
 #[test]
+fn a_say_by_key_to_a_runner_that_is_not_alive_answers_at_once_that_it_waits_on_the_log() {
+    let (mut a, b) = ran_on_a("say-key-away", &[wait(on_pull_7("review"))], |a| {
+        a.until("runs", |rows| {
+            rows.first().is_some_and(|run| run[7] == "asleep")
+        });
+    });
+    a.crash();
+    let factory = b.dir.join("factory");
+    let started = Instant::now();
+
+    let said = b
+        .command(env!("CARGO_BIN_EXE_priory"))
+        .env("PRIORY_NOW", AN_HOUR_LATER)
+        .args([
+            "say",
+            factory.to_str().unwrap(),
+            ASKED_KEY,
+            "look at the tests",
+        ])
+        .output()
+        .unwrap();
+
+    assert!(started.elapsed() < Duration::from_secs(5), "{said:?}");
+    assert!(said.status.success(), "{said:?}");
+    let line = String::from_utf8_lossy(&said.stdout);
+    assert!(
+        line.starts_with(&format!(
+            "say of task a:{ASKED_KEY} sent to a as submission "
+        )),
+        "{line}"
+    );
+    assert!(
+        line.contains(": runner a is not alive (last seen ")
+            && line.ends_with("); the say applies when it starts again\n"),
+        "{line}"
+    );
+}
+
+#[test]
 fn a_say_by_key_reopens_another_runners_done_task_whose_pull_request_is_open() {
     let (a, b) = ran_on_a(
         "say-key-reopen",
