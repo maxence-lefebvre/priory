@@ -283,8 +283,10 @@ struct EventEntry {
     kind: String,
     /// The fields its own tables list.
     own: BTreeSet<String>,
-    /// The fields the envelope's tables list.
+    /// The fields the envelope's shared `data` table lists.
     envelope: BTreeSet<String>,
+    /// Those of `envelope` its table does not mark optional.
+    envelope_required: BTreeSet<String>,
     /// The field names of each table of its section before its first entry.
     tables: Vec<BTreeSet<String>>,
     /// Its first JSON block.
@@ -309,7 +311,8 @@ fn row_fields(row: &str) -> impl Iterator<Item = String> + '_ {
 fn event_entries() -> Vec<EventEntry> {
     let text = fs::read_to_string(reference().join("events.md")).unwrap();
     let mut entries: Vec<EventEntry> = Vec::new();
-    let (mut envelope, mut tables) = (BTreeSet::new(), Vec::<BTreeSet<String>>::new());
+    let (mut envelope, mut envelope_required) = (BTreeSet::new(), BTreeSet::new());
+    let mut tables = Vec::<BTreeSet<String>>::new();
     let (mut heading, mut in_entry, mut in_table) = ("", false, false);
     let mut lines = text.lines();
     while let Some(line) = lines.next() {
@@ -328,6 +331,7 @@ fn event_entries() -> Vec<EventEntry> {
                 kind: kind.to_owned(),
                 own: BTreeSet::new(),
                 envelope: envelope.clone(),
+                envelope_required: envelope_required.clone(),
                 tables: tables.clone(),
                 example: String::new(),
             });
@@ -335,7 +339,17 @@ fn event_entries() -> Vec<EventEntry> {
         } else if row {
             match entries.last_mut() {
                 Some(entry) if in_entry => entry.own.extend(row_fields(line)),
-                _ if heading == "Envelope" => envelope.extend(row_fields(line)),
+                // The envelope's first table lists the message's own fields; only its second,
+                // the `data` fields the intake's sources share, can count for an entry.
+                _ if heading == "Envelope" => {
+                    if tables.len() == 2 {
+                        envelope.extend(row_fields(line));
+                        let kind = line.split('|').nth(2).unwrap_or_default();
+                        if !kind.contains("optional") {
+                            envelope_required.extend(row_fields(line));
+                        }
+                    }
+                }
                 _ => tables.last_mut().unwrap().extend(row_fields(line)),
             }
         } else if line == "```json" {
@@ -366,7 +380,8 @@ fn schema_fields(schema: &Value, found: &mut BTreeSet<String>) {
 
 /// `events.md` has one entry per schema in `docs/schemas/events/`, and each entry lists every
 /// `data` field its schema has and no other. A table of its section counts for it when its schema
-/// has every field the table lists, and the envelope's tables count for every entry.
+/// has every field the table lists. The envelope's shared `data` table counts the same way, except
+/// that its schema may lack the rows the table marks optional.
 #[test]
 fn the_events_page_lists_every_event_type_and_its_fields() {
     let entries = event_entries();
@@ -395,12 +410,17 @@ fn the_events_page_lists_every_event_type_and_its_fields() {
         let properties = schema["definitions"][name]["properties"]
             .as_object()
             .unwrap();
+        let envelope = entry
+            .envelope_required
+            .iter()
+            .all(|field| properties.contains_key(field))
+            .then_some(&entry.envelope);
         let shared: BTreeSet<&String> = entry
             .tables
             .iter()
             .filter(|table| table.iter().all(|field| properties.contains_key(field)))
             .flatten()
-            .chain(&entry.envelope)
+            .chain(envelope.into_iter().flatten())
             .collect();
         let missing: Vec<_> = properties
             .keys()
@@ -585,7 +605,7 @@ fn the_reference_pages_show_every_example_file_as_it_is() {
             )
         });
         let mut data = file["data"].clone();
-        for field in ["baseline", "triggers", "trial"] {
+        for field in ["baseline", "triggers"] {
             data.as_object_mut().unwrap().remove(field);
         }
         assert!(
