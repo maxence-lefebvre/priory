@@ -59,6 +59,10 @@ const EXPORT_RETRY: Duration = Duration::from_secs(5);
 struct Stalls {
     screens: HashMap<i64, (Vec<String>, Instant)>,
     calls: Vec<Handling>,
+    /// The screen on which the daemon pressed Esc to close a panel, by run.
+    pressed: HashMap<i64, Vec<String>>,
+    /// The screen each unread stall report was posted on, by run.
+    reported: HashMap<i64, Vec<String>>,
 }
 
 /// What keeps a second daemon away: the lock alone, or with the socket a held daemon listens on.
@@ -985,8 +989,9 @@ fn summarize(
     Ok(())
 }
 
-/// Applies the answers of the handler calls that ended, then calls the handler on each run stalled
-/// past the factory's `stalled`, once per stall and at most `handler::CALLS` times per run.
+/// Applies the answers of the handler calls that ended. On each run stalled past the factory's
+/// `stalled`, closes a known blocking panel with Esc, else calls the handler once per stall and at
+/// most `handler::CALLS` times per run, and posts a report once no handler can act.
 fn handle_stalls(
     db: &mut Connection,
     trace: &Trace,
@@ -994,14 +999,15 @@ fn handle_stalls(
     stalls: &mut Stalls,
 ) -> Result<(), Error> {
     let factory = trace.factory;
-    let Some(model) = handler::model(factory) else {
-        return Ok(());
-    };
+    let model = handler::model(factory);
     let dir = home.join("handlers");
     // Screens first, so an answer is checked against what the run shows now.
     let quiet = handler::quiet(db)?;
     stalls
         .screens
+        .retain(|run, _| quiet.iter().any(|quiet| quiet.run == *run));
+    stalls
+        .pressed
         .retain(|run, _| quiet.iter().any(|quiet| quiet.run == *run));
     for run in &quiet {
         let screen = runtime::agent_screen(&run.tmux, &run.session);
@@ -1046,21 +1052,52 @@ fn handle_stalls(
         .and_then(|settings| settings.value.stalled)
         .unwrap_or(STALLED)
         .as_secs() as i64;
+    let mut stuck = HashMap::new();
     for run in handler::quiet(db)? {
         let Some((screen, changed)) = stalls.screens.get(&run.run) else {
             continue;
         };
         let stalled_for = run.silent.min(changed.elapsed().as_secs() as i64);
-        // One call per stall, also across a daemon restart: `left` is the screen the last call read.
-        let due = stalled_for >= stalled
-            && run.calls < handler::CALLS
-            && run.handled.is_none_or(|handled| handled > stalled_for)
-            && run.left.as_deref() != Some(screen.join("\n").as_str())
-            && !stalls.calls.iter().any(|call| call.run == run.run);
-        if !due {
+        if stalled_for < stalled {
             continue;
         }
         let screen = screen.clone();
+        if let Some(panel) = handler::panel(&screen)
+            && stalls.pressed.get(&run.run) != Some(&screen)
+        {
+            let pane = runtime::pane(&run.tmux, &run.session);
+            match pane.map(|pane| runtime::press(&pane, "Escape")) {
+                Some(Ok(())) => {
+                    eprintln!(
+                        "priory daemon: run {} stalled on Claude Code's panel \"{panel}\", so Priory pressed Esc",
+                        run.run
+                    );
+                    handler::dismissed(db, run.run, panel)?;
+                }
+                Some(Err(error)) => {
+                    eprintln!(
+                        "priory daemon: cannot press Esc in run {}: {error}",
+                        run.run
+                    );
+                }
+                None => {}
+            }
+            stalls.pressed.insert(run.run, screen);
+            continue;
+        }
+        let in_flight = stalls.calls.iter().any(|call| call.run == run.run);
+        let joined = screen.join("\n");
+        // One call per stall, also across a daemon restart: `left` is the screen the last call read.
+        let left = run.left.as_deref() == Some(joined.as_str());
+        let Some(model) = model.filter(|_| run.calls < handler::CALLS && !left) else {
+            if !in_flight {
+                stuck.insert(run.run, (stalled_for, screen));
+            }
+            continue;
+        };
+        if in_flight || run.handled.is_some_and(|handled| handled <= stalled_for) {
+            continue;
+        }
         let id = handler::called(db, run.run, &screen)?;
         let prompt = handler::prompt(db, factory, run.run, stalled_for, &screen)?;
         match runtime::ask_claude(&dir, id, model, &prompt, HANDLER_TIMEOUT) {
@@ -1078,6 +1115,62 @@ fn handle_stalls(
                 handler::answered(db, trace, id, None, &status, false)?;
                 runtime::forget(&dir, id);
             }
+        }
+    }
+    report_stalls(
+        db,
+        &quiet,
+        stalled,
+        stuck,
+        &stalls.screens,
+        &mut stalls.reported,
+    )
+}
+
+/// Posts one report for each run in `stuck` that has none unread, and marks read the report of a
+/// run whose stall ended: it left `quiet`, sent a hook event, or its screen changed since. Marks
+/// read the report of an Esc once its run sent a hook event, ended or sleeps.
+fn report_stalls(
+    db: &Connection,
+    quiet: &[handler::Quiet],
+    stalled: i64,
+    mut stuck: HashMap<i64, (i64, Vec<String>)>,
+    screens: &HashMap<i64, (Vec<String>, Instant)>,
+    reported: &mut HashMap<i64, Vec<String>>,
+) -> Result<(), Error> {
+    let unread = handler::stall_reports(db)?;
+    reported.retain(|run, _| unread.iter().any(|(_, reported)| reported == run));
+    for (seq, run) in unread {
+        let silent = quiet
+            .iter()
+            .find(|quiet| quiet.run == run)
+            .map(|quiet| quiet.silent);
+        let still = screens
+            .get(&run)
+            .filter(|_| silent.is_some_and(|silent| silent >= stalled));
+        let Some((screen, _)) = still else {
+            crate::post::read(db, seq)?;
+            reported.remove(&run);
+            continue;
+        };
+        // A restarted daemon takes the screen it sees first as the one the report was posted on.
+        let posted_on = reported.entry(run).or_insert_with(|| screen.clone());
+        if posted_on != screen {
+            crate::post::read(db, seq)?;
+            reported.remove(&run);
+            continue;
+        }
+        stuck.remove(&run);
+    }
+    for (run, (seconds, screen)) in stuck {
+        handler::stalled(db, run, seconds, &screen)?;
+        reported.insert(run, screen);
+    }
+    // An Esc's report stays until the run's next hook event, or until the run ends or sleeps.
+    for (seq, run, age) in handler::dismissals(db)? {
+        let silent = quiet.iter().find(|quiet| quiet.run == run);
+        if silent.is_none_or(|quiet| quiet.silent < age) {
+            crate::post::read(db, seq)?;
         }
     }
     Ok(())

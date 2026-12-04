@@ -2673,8 +2673,8 @@ const ASK_INSTEAD: &str = r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse"
 const DENY: &str = r#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Priory runs this session unattended and never approves a permission prompt, so it denied this one. Go on without it. If the task cannot go on without it, call the ask or result tool of the priory MCP server."}}}"#;
 
 /// Claude Code settings whose hooks call `priory hook <event>`, that allow Priory's tools, deny the
-/// built-in question tool in favour of `ask` (R6.4), deny every permission request (R7.2), and
-/// report a permission prompt that shows anyway.
+/// built-in question tool in favour of `ask` (R6.4), deny every permission request (R7.2), report
+/// a permission prompt that shows anyway, and turn off the auto mode setup offer.
 fn settings(exe: &Path, permissions: &serde_json::Value) -> String {
     let quoted = quote(exe);
     let hooks: serde_json::Map<_, _> = ["SessionStart", "UserPromptSubmit", "Stop"]
@@ -2716,7 +2716,13 @@ fn settings(exe: &Path, permissions: &serde_json::Value) -> String {
         .as_array_mut()
         .expect("allow is an array")
         .insert(0, "mcp__priory".into());
-    json!({ "hooks": hooks, "permissions": permissions }).to_string()
+    // Claude Code's auto mode setup offer is a panel that holds the session until a key closes it.
+    json!({
+        "hooks": hooks,
+        "permissions": permissions,
+        "skillOverrides": { "auto-mode-setup": "off" },
+    })
+    .to_string()
 }
 
 /// Starts a headless `claude -p` call of `model` on `prompt`, in `dir`, with no settings or MCP

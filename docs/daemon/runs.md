@@ -45,7 +45,9 @@ Codex). Each step starts its own agent's harness, so one workflow can mix both.
 - `--settings`: hooks that run `priory hook SessionStart`, `UserPromptSubmit` and `Stop`; a
   permission for the `priory` MCP server's tools plus the agent's own `allow` and `deny` rules, in
   Claude Code's syntax; a `PreToolUse` hook that denies `AskUserQuestion` and tells the agent to
-  call `ask` instead; and the permission hooks under Health.
+  call `ask` instead; the permission hooks under Health; and `skillOverrides` that turns off
+  `auto-mode-setup`, Claude Code's offer to set up auto mode, whose panel holds the session until a
+  key closes it.
 - `--strict-mcp-config`, so the run loads no MCP server of the person's own Claude config but the
   ones `--mcp-config` holds. Claude Code loads no claude.ai connector under it, so a run whose agent
   names `connectors` starts without it. That run's `--settings` deny every other server of the

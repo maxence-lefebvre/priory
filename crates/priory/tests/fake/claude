@@ -430,4 +430,15 @@ while :; do
   wait_while hold-stop
   hook Stop
   printf 'fake turn %s ended\n' "$turn"
+  # FAKE_DIR/panel-<n> holds a panel shown after turn n, which takes every key until an Esc closes it.
+  if [ -e "$FAKE_DIR/panel-$turn" ]; then
+    cat "$FAKE_DIR/panel-$turn"
+    stty -icanon -echo
+    while IFS= read -r -N 1 key || exit 0; do
+      [ "$key" = $'\e' ] && break
+    done
+    stty icanon echo
+    echo escape >> "$FAKE_DIR/keys.log"
+    printf '\e[H\e[2Jpanel closed\n'
+  fi
 done

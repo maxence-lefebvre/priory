@@ -342,3 +342,99 @@ pub(crate) fn answered(
     tx.commit()?;
     Ok(kill)
 }
+
+/// The source of the reports a stalled run posts.
+pub(crate) const STALL: &str = "stall";
+
+/// Lines of Claude Code panels that hold a session until a key closes them, as they show on screen.
+const PANELS: [&str; 2] = [
+    "Teach auto mode about your environment?",
+    "Background update waiting while this panel is open",
+];
+
+/// The blocking panel `screen` shows, if any, by the line that names it.
+pub(crate) fn panel(screen: &[String]) -> Option<&'static str> {
+    PANELS
+        .into_iter()
+        .find(|panel| screen.iter().any(|line| line.contains(panel)))
+}
+
+/// Posts that Priory pressed Esc on `panel` in stalled run `run`.
+pub(crate) fn dismissed(db: &Connection, run: i64, panel: &str) -> Result<(), String> {
+    let task = task(db, run)?;
+    crate::post::report(
+        db,
+        STALL,
+        &format!(
+            "Priory pressed Esc on Claude Code's panel \"{panel}\" in run {run} of task {task}, since it held the session"
+        ),
+    )
+}
+
+/// Posts that run `run` stalled for `seconds`, with the last line of its `screen`.
+pub(crate) fn stalled(
+    db: &Connection,
+    run: i64,
+    seconds: i64,
+    screen: &[String],
+) -> Result<(), String> {
+    let task = task(db, run)?;
+    let duration = jiff::SignedDuration::from_secs(seconds);
+    let last = screen.last().map_or("", |line| line.trim());
+    crate::post::report(
+        db,
+        STALL,
+        &format!(
+            "run {run} of task {task} sent no hook event and its screen did not change for {duration:#}; its screen ends with: {last}"
+        ),
+    )
+}
+
+/// The unread stall reports, by inbox sequence number and run.
+pub(crate) fn stall_reports(db: &Connection) -> rusqlite::Result<Vec<(i64, i64)>> {
+    let mut statement = db.prepare(
+        "SELECT seq, json_extract(data, '$.line') FROM inbox
+         WHERE type = ?1 AND subject = ?2 AND read IS NULL",
+    )?;
+    let rows = statement
+        .query_map(params![crate::post::REPORT, STALL], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(seq, line)| {
+            let (run, _) = line.strip_prefix("run ")?.split_once(" of task ")?;
+            Some((seq, run.parse().ok()?))
+        })
+        .collect())
+}
+
+/// The unread reports of an Esc on a panel, by inbox sequence number, run and age in seconds.
+pub(crate) fn dismissals(db: &Connection) -> rusqlite::Result<Vec<(i64, i64, i64)>> {
+    let mut statement = db.prepare(
+        "SELECT seq, json_extract(data, '$.line'), unixepoch('now') - unixepoch(time) FROM inbox
+         WHERE type = ?1 AND subject = ?2 AND read IS NULL",
+    )?;
+    let rows = statement
+        .query_map(params![crate::post::REPORT, STALL], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get(2)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(seq, line, age)| {
+            let rest = line.strip_prefix("Priory pressed Esc ")?;
+            let (_, run) = rest.rsplit_once(" in run ")?;
+            let (run, _) = run.split_once(" of task ")?;
+            Some((seq, run.parse().ok()?, age))
+        })
+        .collect())
+}
+
+fn task(db: &Connection, run: i64) -> Result<i64, String> {
+    db.query_row("SELECT task FROM runs WHERE id = ?1", [run], |row| {
+        row.get(0)
+    })
+    .map_err(|error| error.to_string())
+}
