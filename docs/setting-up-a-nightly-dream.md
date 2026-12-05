@@ -47,8 +47,7 @@ the first night.
 priory check my-factory
 ```
 
-It refuses a `budget` on a Codex agent's step, a `budget` without `prices.toml`, and an amount that
-is not above zero.
+It refuses a `budget` without `prices.toml`, and an amount that is not above zero.
 
 ## 4. Preview what the dream reads
 

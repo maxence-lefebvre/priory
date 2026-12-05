@@ -188,7 +188,4 @@ sets no limit on how long an ask waits.
   next one, and its gauges are lost.
 - Past `metrics_cap`, a process drops gauges first, then histograms, then counters, and counts each
   in `priory.metrics.dropped`. Raise the cap, or name fewer groups, when that counter rises.
-- On a daemon's very first start, before it creates its state file, the first interval logs
-  `cannot read the log's state`, `cannot read the runs' state` and `cannot read the factory's work`
-  once, and sends the `process` group alone.
 - Each process reads the header variable once, when it starts. Restart it after you change the key.
