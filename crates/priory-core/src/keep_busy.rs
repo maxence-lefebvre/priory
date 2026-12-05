@@ -625,13 +625,14 @@ fn down(db: &Connection, factory: &Factory) -> rusqlite::Result<Vec<(String, Str
         sources.sort_unstable();
         sources.dedup();
         for source in sources {
-            // The banner's rule: a row 5 minutes behind the newest poll is one no intake polls.
             let since: Option<String> = db
                 .query_row(
-                    "SELECT min(failing_since) FROM intake_sources
-                     WHERE source = ?1 AND error IS NOT NULL AND report IS NOT NULL
-                       AND polled >= (SELECT strftime('%Y-%m-%dT%H:%M:%SZ', max(polled), '-5 minutes')
-                         FROM intake_sources)",
+                    &format!(
+                        "SELECT min(failing_since) FROM intake_sources
+                         WHERE source = ?1 AND error IS NOT NULL AND report IS NOT NULL
+                           AND polled >= {}",
+                        crate::post::LIVE_SINCE
+                    ),
                     [source],
                     |row| row.get(0),
                 )
@@ -640,7 +641,10 @@ fn down(db: &Connection, factory: &Factory) -> rusqlite::Result<Vec<(String, Str
             if let Some(since) = since {
                 down.push((
                     pool.name.clone(),
-                    format!("down: the intake fails to poll {source} since {since}, so its items may be closed"),
+                    format!(
+                        "down: the intake fails to poll {source} since {since}, \
+                         so its items may be closed"
+                    ),
                 ));
                 break;
             }
@@ -660,8 +664,8 @@ fn out(pool: &str, off: &[String], down: &[(String, String)]) -> Option<String> 
 }
 
 /// Records the picker's pass for the desk: the items that wait in this runner's pools that are in
-/// the walk, why it requested nothing, and the pools a person turned off or whose tracker is down. Without `keep-busy.toml`, it
-/// clears the record.
+/// the walk, why it requested nothing, and the pools a person turned off or whose tracker is down.
+/// Without `keep-busy.toml`, it clears the record.
 fn record(
     db: &Connection,
     factory: &Factory,
@@ -928,10 +932,10 @@ pub(crate) fn window(pools: usize) -> String {
     )
 }
 
-/// The pools this runner picks and that are not `off` or down, in the order the picker walks them: first
-/// each pool whose percent of the last 20 picks is below its `share`, then every pool in the order
-/// of `keep-busy.toml`. A pool's window holds the picks of that pool and of the pools above it that
-/// this runner walks, by every runner.
+/// The pools this runner picks and that are not `off` or down, in the order the picker walks them:
+/// first each pool whose percent of the last 20 picks is below its `share`, then every pool in the
+/// order of `keep-busy.toml`. A pool's window holds the picks of that pool and of the pools above
+/// it that this runner walks, by every runner.
 fn in_order<'f>(
     db: &Connection,
     factory: &Factory,

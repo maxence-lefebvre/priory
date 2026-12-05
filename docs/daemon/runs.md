@@ -351,7 +351,9 @@ trigger that fills it for longer than [`[intake] alarm_after`](../reference/fact
 since its items may then be closed issues. The picker skips a down pool until a poll of that
 source succeeds, and the line reads `keep busy: pool backlog is down: the intake fails to poll
 linear since <time>, so its items may be closed`. `priory pools` gives each of its items that
-reason. The desk's JSON carries them as `keep_busy`
+reason. Intake health is per host and source, not per repository or view: with several hosts, one
+live intake that fails past `alarm_after` stops a shared pool on every runner, and one failing
+repository marks every pool of that source down. The desk's JSON carries them as `keep_busy`
 ([serve.md](../reference/serve.md#desk)). A reload that finds a bad `keep-busy.toml` keeps the last good factory, as every refused edit does, and posts one
 report from `keep-busy` with the problem. The same problem again posts no second report, and the
 next good reload marks it read.
