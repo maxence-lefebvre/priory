@@ -3940,6 +3940,11 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("d.sock");
         drop(UnixListener::bind(&path).unwrap());
+        // A child another test spawns keeps the listener open until its exec closes it.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while UnixStream::connect(&path).is_ok_and(|_| Instant::now() < deadline) {
+            std::thread::yield_now();
+        }
         path
     }
 
