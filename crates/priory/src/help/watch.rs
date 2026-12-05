@@ -53,9 +53,18 @@ pub const COMMANDS: &[Command] = &[
     Command {
         verb: "pools",
         summary: "Prints each pool's items in pick order",
-        usage: &["priory pools [DIR] [--json]", "priory pools unskip KEY"],
-        about: "Prints each pool's items in pick order, with each item's zone and why the picker passes over it, then the item it takes next. unskip lets the picker take KEY's item again after a person dropped its task.",
-        flags: &[("--json", "prints JSON")],
+        usage: &[
+            "priory pools [DIR] [--json]",
+            "priory pools skip KEY [--until TIME]",
+            "priory pools unskip KEY",
+            "priory pools off NAME [DIR]",
+            "priory pools on NAME [DIR]",
+        ],
+        about: "Prints each pool's items in pick order, with each item's zone and why the picker passes over it, then the item it takes next. skip keeps KEY's item out of the picker's walk, for good or until TIME. unskip puts it back, and lets the picker take it again after a person dropped its task. off stops the picker's walk of pool NAME, and on restarts it.",
+        flags: &[
+            ("--json", "prints JSON"),
+            ("--until TIME", "skip: until this RFC 3339 time"),
+        ],
     },
     Command {
         verb: "inbox",

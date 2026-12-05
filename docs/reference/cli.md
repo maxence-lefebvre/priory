@@ -155,7 +155,9 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory batch show [BATCH] [--json]`: prints each batch, or one batch with its entries.
 - `priory batch edit BATCH --expected REVISION (--drop ENTRY [--with-successors] | --move ENTRY (--top | --before OTHER | --after OTHER) | --moment ENTRY OTHER MOMENT)`:
   drops or moves an entry of a plan, or changes when an entry starts, before the go.
-- `priory post SOURCE LINE`: stores one report line on the inbox for a person to read. See
+- `priory post SOURCE LINE`: stores one report line on the inbox for a person to read. Only
+  Priory itself posts as `autopilot`, `cli`, `factory`, `github`, `intake`, `keep-busy`, `linear`,
+  `priory`, `schedule`, `slack`, `stall` or `upgrade`, so the command refuses those sources. See
   [desk.md](../daemon/desk.md#reports).
 
 ## The desk and its asks
@@ -222,10 +224,16 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   [runs.md](../daemon/runs.md#queue).
 - `priory pools [DIR] [--json]`: prints each pool's items in pick order, with each item's zone
   and why the picker passes over it, then the item it takes next. `--json` adds `picked_as`, the
-  zone a green item is picked in once the picker read who set it. See
+  zone a green item is picked in once the picker read who set it, and `off` per pool. See
   [runs.md](../daemon/runs.md#keep-busy).
-- `priory pools unskip KEY`: lets the picker take the item of `KEY` again after a person dropped
-  its task. See [runs.md](../daemon/runs.md#keep-busy).
+- `priory pools skip KEY [--until TIME]`: keeps the item of `KEY` out of the local runner's walk,
+  for good or until `TIME`, an RFC 3339 time. A second skip replaces the time. See
+  [runs.md](../daemon/runs.md#keep-busy).
+- `priory pools unskip KEY`: lets the local runner's picker take the item of `KEY` again after a
+  person skipped it or dropped its task. See [runs.md](../daemon/runs.md#keep-busy).
+- `priory pools off NAME [DIR]` and `priory pools on NAME [DIR]`: stop and restart the picker's
+  walk of pool `NAME` on the local runner. The pool keeps filling while it is off. Both fail for a
+  name `keep-busy.toml` lacks, and for a pool another runner picks: run them on that runner. See [runs.md](../daemon/runs.md#keep-busy).
 - `priory move TASK [--band <band>] [--top | --before TASK | --after TASK] [--expected REVISION]`:
   moves a task to another band or place in the queue.
 - `priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--now] [--expected REVISION]`:

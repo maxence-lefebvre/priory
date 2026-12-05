@@ -13,7 +13,7 @@ pool = "errors"
 "#;
 
 /// A factory whose `errors` pool comes before `backlog`, and whose lane `a/x` runs one task at most.
-fn two_pools(name: &str) -> Setup {
+pub(super) fn two_pools(name: &str) -> Setup {
     let setup = Setup::pooled(name);
     for (path, content) in [
         ("factory/triggers/errors.toml", ERRORS_TRIGGER),
@@ -29,7 +29,7 @@ fn two_pools(name: &str) -> Setup {
 }
 
 /// Fills the errors pool with ENG-1 of lane `a/x` and the backlog pool with ENG-2 of lane `b/y`.
-fn enter_both(setup: &Setup) {
+pub(super) fn enter_both(setup: &Setup) {
     setup.enter(
         "ENG-1",
         &["zone:yellow"],
@@ -94,7 +94,7 @@ fn a_lane_spend_cap_passes_to_the_next_pool_and_a_factory_cap_stops_the_walk() {
 }
 
 #[test]
-fn a_failed_item_waits_out_its_cooldown() {
+fn a_failed_item_waits_out_its_cooldown_and_the_line_names_it() {
     let mut setup = Setup::pooled("walk-cooldown");
     fs::write(
         setup.dir.join("factory/keep-busy.toml"),
@@ -121,6 +121,11 @@ fn a_failed_item_waits_out_its_cooldown() {
             .starts_with("task 1 failed: it waits out its cooldown until "),
         "{items:?}"
     );
+    setup.until_keep_busy(|line| {
+        line["idle"]
+            .as_str()
+            .is_some_and(|idle| idle.starts_with("task 1 failed: it waits out its cooldown until "))
+    });
     setup.keys_stay(&["linear:ENG-5"]);
 
     let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();

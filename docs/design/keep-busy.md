@@ -5,10 +5,11 @@ has headroom, a picker takes the next item from an ordered list of sources, requ
 and stops when the headroom is gone. It holds what exists, the model, the config and its checks,
 what a person sees, the open questions with a recommendation for each, and the slices.
 
-Status: partly built. Slices 1, 2, 3, 5, 6 and 8 are on `main`. [Keep busy](../daemon/runs.md#keep-busy)
-explains slices 1 to 3 and 8, [Focus](#focus) slice 5, and `examples/errors/` with [Write
-caps](../daemon/guard.md#write-caps) slice 6. [keep-busy.md](../reference/keep-busy.md) lists their
-keys. Slices 4 and 7 are not built.
+Status: partly built. Slices 1, 2, 3, 5, 6 and 8 are on `main`, and slice 4's CLI part. [Keep
+busy](../daemon/runs.md#keep-busy) explains slices 1 to 4 and 8, [Focus](#focus) slice 5, and
+`examples/errors/` with [Write caps](../daemon/guard.md#write-caps) slice 6.
+[keep-busy.md](../reference/keep-busy.md) lists their keys. Slice 4's web view part, and slice 7,
+are not built.
 
 Today every task starts from something that happened: a trigger's event, a request a person typed, a
 batch, or a report pick. Nothing asks "the factory has room, what should it do next?". A person who
@@ -413,9 +414,11 @@ and the pools' items are dropped.
    on their own lane, and `cooldown`. Tests: a full lane lets a lower pool's item start; a factory
    cap stops the walk; a failed item waits out its cooldown; a dropped item is picked again after a
    zone change.
-4. **The desk.** Not built. The `keep_busy` line, `skip`, `off` and `on`, the report a reload posts
-   for a bad `keep-busy.toml`, from a web view design a person reviewed. Tests: CLI tests on each
-   verb and the line's reasons.
+4. **The desk.** Partly built: CLI. See [Keep busy](../daemon/runs.md#keep-busy). The `keep_busy`
+   line, `skip`, `off` and `on`, the report a reload posts for a bad `keep-busy.toml`, from a web
+   view design a person reviewed. The CLI part is on `main`: the verbs, the line in `priory desk`
+   and its `keep_busy` field in `/api/desk`, and the reload report. The web view's line waits for
+   a reviewed design. Tests: CLI tests on each verb and the line's reasons.
 5. **Focus.** Built. See [Focus](#focus). `priory tasks --label KEY=VALUE`, and the errors triage's
    read of the focus tasks. Tests: a pick's task with `focus=<date>` lists under the filter, and
    another date's does not.
