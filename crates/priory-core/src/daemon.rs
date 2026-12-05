@@ -3642,6 +3642,11 @@ fn start(
         Harness::Codex => state::claim(db, run)?.map(|text| runtime::typable(&text)),
         Harness::ClaudeCode | Harness::ClaudeCloud => None,
     };
+    // The agent reaches the factory's own scripts, such as a starter's `bin/`, through this.
+    let factory_dir = format!(
+        "PRIORY_FACTORY={}",
+        std::path::absolute(&factory.dir)?.display()
+    );
     let env: Vec<String> = factory
         .otlp()
         .map(|_| {
@@ -3656,6 +3661,7 @@ fn start(
         .chain(crate::todo::connectors_env(db)?)
         .chain(crate::gauge::env(&agent.value))
         .chain(servers_env(&agent.value, &servers))
+        .chain(std::iter::once(factory_dir))
         .chain(
             checkout
                 .is_some()

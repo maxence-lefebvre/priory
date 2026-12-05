@@ -332,8 +332,8 @@ today.
 - a `hands-off` zone while a pool trigger has no `lead`;
 - `from = "field"` without `field`, or with `prefix`, and `field` without `from = "field"`;
 - a `when` that a lane's `when` would refuse;
-- a step `max_per_run` or `max_per_day` below 1, or either key on a step that is not
-  `irreversible`.
+- a step `max_per_run` or `max_per_day` below 1, or either key on a step that is not an
+  irreversible model step with a `guard.allow`.
 
 It warns for a pool no trigger fills, and for a pool trigger with `staged = true`, whose tasks stop
 before writing.

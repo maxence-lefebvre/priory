@@ -256,7 +256,7 @@
           "type": "string"
         },
         "max_per_day": {
-          "description": "Irreversible steps only: the most guarded calls the step's own `guard.allow` grants the\ntasks of one trigger since local midnight. The guard denies the call past it. No cap when\nunset.",
+          "description": "Irreversible model steps with a `guard.allow` only: the most guarded calls the step's own\n`guard.allow` grants the tasks of one trigger since local midnight. The guard denies the call\npast it. No cap when unset.",
           "format": "uint",
           "minimum": 1,
           "type": [
@@ -265,7 +265,7 @@
           ]
         },
         "max_per_run": {
-          "description": "Irreversible steps only: the most guarded calls the step's own `guard.allow` grants one\ntask. The guard denies the call past it. No cap when unset.",
+          "description": "Irreversible model steps with a `guard.allow` only: the most guarded calls the step's own\n`guard.allow` grants one task, across every run and generation of the step. The guard denies\nthe call past it. No cap when unset.",
           "format": "uint",
           "minimum": 1,
           "type": [

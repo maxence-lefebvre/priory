@@ -1,5 +1,5 @@
 #!/bin/sh
-# Usage: bin/filed ERROR_ID
+# Usage: "$PRIORY_FACTORY/bin/filed" ERROR_ID, as a model step's agent gets PRIORY_FACTORY
 # Prints the Linear issue whose title or description names the error tracker issue ERROR_ID, open,
 # closed or archived, and exits 0. Exits 1 when none does, and 2 when Linear cannot be read.
 # It only reads: the query holds no mutation, so the guard's linear-write does not match it.

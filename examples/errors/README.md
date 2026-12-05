@@ -27,7 +27,8 @@ prompt. Rename `runners/my-machine.toml` after your machine's Tailscale hostname
   `max_per_day = 10` cap them. The guard denies the fourth issue of a run and the eleventh of a
   day. The agent lists what it held back, and the next run files it.
 - `bin/filed` finds an issue that already names an error, open, closed or archived. Both steps
-  run it, so an error you rejected by closing its issue is never filed again.
+  run it, so an error you rejected by closing its issue is never filed again. The agent works in
+  the target repository, so it calls the script as `"$PRIORY_FACTORY/bin/filed"`.
 - Each issue gets `zone:yellow`, so its fix runs with a plan you approve, and `approve-pr` asks
   you before `open-pr` opens the pull request. Only you set `zone:green`.
 

@@ -556,7 +556,22 @@ fn a_write_cap_on_a_step_that_is_not_irreversible_is_refused() {
     assert_eq!(outcome.code, 1);
     assert_eq!(
         outcome.stderr,
-        "workflows/implement.toml:4: step `implement`: `max_per_run` caps the calls an irreversible step's `guard.allow` grants, and the step is `reversible`\n"
+        "workflows/implement.toml:4: step `implement`: `max_per_run` caps the calls an irreversible model step's `guard.allow` grants, and this step grants none\n"
+    );
+}
+
+#[test]
+fn a_write_cap_on_an_irreversible_code_step_is_refused() {
+    let outcome = workflow_with(
+        "cap-open-pr",
+        "action = \"open-pr\"",
+        "action = \"open-pr\"\nmax_per_run = 3",
+    );
+
+    assert_eq!(outcome.code, 1);
+    assert_eq!(
+        outcome.stderr,
+        "workflows/implement.toml:20: step `open-pr`: `max_per_run` caps the calls an irreversible model step's `guard.allow` grants, and this step grants none\n"
     );
 }
 

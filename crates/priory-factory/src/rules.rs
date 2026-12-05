@@ -3097,10 +3097,10 @@ fn check_workflow(factory: &Factory, workflow: &Loaded<Workflow>, problems: &mut
             ("max_per_run", step.max_per_run),
             ("max_per_day", step.max_per_day),
         ] {
-            if cap.is_some() && step.effect != Effect::Irreversible {
+            // The guard counts only the calls a step's own `guard.allow` grants its agent.
+            if cap.is_some() && (!grants || step.guard.allow.is_empty()) {
                 report(format!(
-                    "`{key}` caps the calls an irreversible step's `guard.allow` grants, and the step is `{}`",
-                    step.effect.name()
+                    "`{key}` caps the calls an irreversible model step's `guard.allow` grants, and this step grants none"
                 ));
             }
         }

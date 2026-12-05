@@ -21,8 +21,8 @@ once, with its evidence.
    "merged:>=$(date -d '7 days ago' +%F)" --json number,title,files`.
 4. Match an error to a focus task or a pull request when its stack frames name a file it changed,
    or when it is in the feature that work changed.
-5. Run `bin/filed <error id>` for each match. When it prints an issue, drop the match: someone
-   filed it already, and a closed issue means a person rejected it.
+5. Run `"$PRIORY_FACTORY/bin/filed" <error id>` for each match. When it prints an issue, drop
+   the match: someone filed it already, and a closed issue means a person rejected it.
 
 End with `matches` and, for each match: the error's id, title and link, its event count, its user
 count, when it was first seen, the stack frame, and the file or pull request it touches. End with

@@ -64,7 +64,7 @@ A run with no task step, such as the stall handler, is denied every guarded call
 
 ## Write caps
 
-An irreversible step's `max_per_run` and `max_per_day` keys cap the guarded calls that its own
+An irreversible model step's `max_per_run` and `max_per_day` keys cap the guarded calls that its own
 `guard.allow` lets through (see [workflows.md](../reference/workflows.md#step-keys)). The guard
 records each such call as `factory.tool.allowed` on the trace, and counts those records before it
 lets the next one through:
