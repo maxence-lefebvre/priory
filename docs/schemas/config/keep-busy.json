@@ -46,10 +46,10 @@
             "null"
           ]
         },
-        "share": {
-          "description": "The percent of recent picks the pool takes ahead of the pools above it, 1 to 99: of the\nlast 20 picks of the pool and the pools above it that the runner picks. Without it, the pool\nwaits for the pools above it.",
+        "weight": {
+          "description": "The pool's part of recent picks, relative to the other weights, 1 to 10: the weighted pools\nsplit the last 20 picks of the weighted pools the runner picks in proportion to their\nweights. Without it, the pool waits for the pools above it.",
           "format": "uint32",
-          "maximum": 99,
+          "maximum": 10,
           "minimum": 1,
           "type": [
             "integer",

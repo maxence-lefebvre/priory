@@ -52,6 +52,7 @@ pub mod patterns;
 pub mod pending;
 mod plan;
 mod plan_usage;
+mod pool_weights;
 pub mod post;
 mod preempt;
 pub mod private;

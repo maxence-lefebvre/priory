@@ -134,11 +134,15 @@ pub struct Pool {
     /// The one runner that fills and picks it. Without it, in a factory of several runners, every
     /// runner fills it and picks from it, and the first pick of an item in the log wins.
     pub runner: Option<String>,
-    /// The percent of recent picks the pool takes ahead of the pools above it, 1 to 99: of the
-    /// last 20 picks of the pool and the pools above it that the runner picks. Without it, the pool
-    /// waits for the pools above it.
-    #[schemars(range(min = 1, max = 99))]
-    pub share: Option<u32>,
+    /// The pool's part of recent picks, relative to the other weights, 1 to 10: the weighted pools
+    /// split the last 20 picks of the weighted pools the runner picks in proportion to their
+    /// weights. Without it, the pool waits for the pools above it.
+    #[schemars(range(min = 1, max = 10))]
+    pub weight: Option<u32>,
+    /// The key `weight` replaced, read only so that `check` names `weight` when it refuses it.
+    #[serde(default)]
+    #[schemars(skip)]
+    pub share: Option<serde::de::IgnoredAny>,
     /// How long an item waits after a task with its key failed; 7 days when unset, 1 hour at least.
     #[serde(default, deserialize_with = "crate::factory::duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
@@ -269,27 +273,58 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
                 ),
             ));
         }
-        match pool.share {
-            Some(share) if !(1..=99).contains(&share) => problems.push(problem(
+        if pool.share.is_some() {
+            problems.push(problem(
                 keep_busy,
                 keep_busy.lines.pool_field(index, "share"),
                 format!(
-                    "pool `{}` has `share = {share}`: give a percent from 1 to 99",
+                    "pool `{}` has `share`, which `weight` replaced: give the weighted pools a relative `weight` each",
                     pool.name
                 ),
-            )),
-            Some(_) if index == 0 => problems.push(problem(
+            ));
+        }
+        if let Some(weight) = pool
+            .weight
+            .filter(|weight| !(1..=MAX_WEIGHT).contains(weight))
+        {
+            problems.push(problem(
                 keep_busy,
-                keep_busy.lines.pool_field(index, "share"),
+                keep_busy.lines.pool_field(index, "weight"),
                 format!(
-                    "pool `{}` is the first pool and takes no `share`: it has no pool above it",
+                    "pool `{}` has `weight = {weight}`: give a whole number from 1 to {MAX_WEIGHT}, or no weight to wait for the pools above it",
                     pool.name
                 ),
-            )),
-            _ => {}
+            ));
         }
     }
+    check_weight_gap(keep_busy, &mut problems);
     problems
+}
+
+/// The largest `weight`: the 20 picks the weights split must still hold a pick of the lightest pool.
+const MAX_WEIGHT: u32 = 10;
+
+/// A pool without `weight` between two weighted pools: it would wait for the weighted pool below it.
+fn check_weight_gap(keep_busy: &Loaded<KeepBusy>, problems: &mut Vec<Problem>) {
+    let pools = &keep_busy.value.pools;
+    let weighted: Vec<usize> = (0..pools.len())
+        .filter(|at| pools[*at].weight.is_some())
+        .collect();
+    let (Some(first), Some(last)) = (weighted.first(), weighted.last()) else {
+        return;
+    };
+    for (index, pool) in pools.iter().enumerate().take(*last).skip(*first) {
+        if pool.weight.is_none() {
+            problems.push(problem(
+                keep_busy,
+                keep_busy.lines.pool_field(index, "name"),
+                format!(
+                    "pool `{}` has no `weight` but sits between weighted pools: give it a `weight`, or move it above or below them",
+                    pool.name
+                ),
+            ));
+        }
+    }
 }
 
 /// The `[zones]` table: one source of the zone, workflows that exist, and a lead for hands-off.

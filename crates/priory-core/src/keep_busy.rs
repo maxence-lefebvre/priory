@@ -921,21 +921,19 @@ fn walk(
 
 const IDS: uuid::Uuid = uuid::Uuid::from_u128(0x5e0d_8a1c_37f2_4b9e_a6c4_19d2_7f30_b8e5);
 
-/// How many of the latest picks a pool's `share` counts.
-const SHARE_OF: usize = 20;
-
-/// The latest picks of `pools` pools, newest first, which a pool's `share` counts.
+/// The latest picks of `pools` pools, newest first, which the weighted pools' order reads.
 pub(crate) fn window(pools: usize) -> String {
     format!(
-        "SELECT pool FROM pool_claims WHERE pool IN ({}) ORDER BY rowid DESC LIMIT {SHARE_OF}",
-        vec!["?"; pools].join(", ")
+        "SELECT pool FROM pool_claims WHERE pool IN ({}) ORDER BY rowid DESC LIMIT {}",
+        vec!["?"; pools].join(", "),
+        crate::pool_weights::WINDOW
     )
 }
 
 /// The pools this runner picks and that are not `off` or down, in the order the picker walks them:
-/// first each pool whose percent of the last 20 picks is below its `share`, then every pool in the
-/// order of `keep-busy.toml`. A pool's window holds the picks of that pool and of the pools above
-/// it that this runner walks, by every runner.
+/// the weighted pools by how far each is behind its part of the last 20 picks of the weighted
+/// pools this runner walks, by every runner, and the pools without weight in the file's order
+/// around them.
 fn in_order<'f>(
     db: &Connection,
     factory: &Factory,
@@ -947,24 +945,28 @@ fn in_order<'f>(
         .iter()
         .filter(|pool| mine(factory, pool, runner) && !off.contains(&pool.name))
         .collect();
-    let mut behind = Vec::with_capacity(here.len());
-    for (at, pool) in here.iter().enumerate() {
-        let Some(share) = pool.share else {
-            behind.push(false);
-            continue;
-        };
-        let counted: Vec<&str> = here[..=at].iter().map(|pool| pool.name.as_str()).collect();
-        let window: Vec<String> = db
-            .prepare(&window(counted.len()))?
-            .query_map(rusqlite::params_from_iter(&counted), |row| row.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
-        let taken = window.iter().filter(|name| **name == pool.name).count();
-        // An empty window puts no pool ahead, so a fresh start walks the file's order.
-        behind.push(!window.is_empty() && taken * 100 < share as usize * window.len());
-    }
-    let ahead = here.iter().zip(&behind).filter(|(_, behind)| **behind);
-    let rest = here.iter().zip(&behind).filter(|(_, behind)| !**behind);
-    Ok(ahead.chain(rest).map(|(pool, _)| *pool).collect())
+    let weighted: Vec<&str> = here
+        .iter()
+        .filter(|pool| pool.weight.is_some())
+        .map(|pool| pool.name.as_str())
+        .collect();
+    let recent: Vec<usize> = if weighted.is_empty() {
+        Vec::new()
+    } else {
+        db.prepare(&window(weighted.len()))?
+            .query_map(rusqlite::params_from_iter(&weighted), |row| {
+                row.get::<_, String>(0)
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .iter()
+            .filter_map(|name| here.iter().position(|pool| pool.name == *name))
+            .collect()
+    };
+    let weights: Vec<Option<u32>> = here.iter().map(|pool| pool.weight).collect();
+    Ok(crate::pool_weights::order(&weights, &recent)
+        .into_iter()
+        .map(|at| here[at])
+        .collect())
 }
 
 /// `priory pools`: each pool's items in pick order, each one's skip reason, and the next pick.
@@ -972,7 +974,7 @@ pub fn listing(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
     let Some(keep_busy) = &factory.keep_busy else {
         return Ok(json!({ "pools": [], "next": null }));
     };
-    let mut next = None;
+    let mut first = std::collections::BTreeMap::new();
     let mut pools = Vec::new();
     let (off, down) = (off(db)?, down(db, factory)?);
     for pool in &keep_busy.value.pools {
@@ -983,8 +985,8 @@ pub fn listing(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
                 Some(reason) => Some(format!("pool {} is {reason}", pool.name)),
                 None => skipped(db, &keep_busy.value.zones, pool, &item)?.map(Skip::reason),
             };
-            if skip.is_none() && next.is_none() {
-                next = Some(json!({ "pool": pool.name, "key": item.key }));
+            if skip.is_none() {
+                first.entry(pool.name.as_str()).or_insert(item.key.clone());
             }
             rows.push(json!({
                 "key": item.key,
@@ -998,12 +1000,23 @@ pub fn listing(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
             "name": pool.name,
             "band": pool.band(),
             "runner": pool.runner,
-            "share": pool.share,
+            "weight": pool.weight,
             "off": off.contains(&pool.name),
             "down": down.iter().find(|(name, _)| *name == pool.name).map(|(_, reason)| reason),
             "items": rows,
         }));
     }
+    // The next pick follows the picker's walk on this machine's runner.
+    let runner = crate::runners::runner(factory, priory_runtime::room::hostname().as_deref())
+        .unwrap_or(None);
+    let mut out = off.clone();
+    out.extend(down.into_iter().map(|(name, _)| name));
+    let next = in_order(db, factory, runner.as_deref(), &out, &keep_busy.value.pools)?
+        .into_iter()
+        .find_map(|pool| {
+            let key = first.get(pool.name.as_str())?;
+            Some(json!({ "pool": pool.name, "key": key }))
+        });
     Ok(json!({
         "depth": keep_busy.value.depth.get(),
         "unstarted": unstarted(db)?,

@@ -67,8 +67,8 @@ fn a_pool_check_refuses_each_rule_of_slice_one_with_its_line() {
         (
             "pool-unknown-key",
             POOL_TRIGGER.to_owned(),
-            format!("{KEEP_BUSY}weight = 2\n"),
-            "keep-busy.toml:6:1: unknown field `weight`, expected one of `name`, `band`, `runner`, `share`, `cooldown`\n",
+            format!("{KEEP_BUSY}size = 2\n"),
+            "keep-busy.toml:6:1: unknown field `size`, expected one of `name`, `band`, `runner`, `weight`, `share`, `cooldown`\n",
         ),
     ];
     for (name, trigger, keep_busy, refused) in cases {
@@ -247,12 +247,12 @@ fn a_pool_check_refuses_a_cooldown_below_an_hour() {
 }
 
 #[test]
-fn a_pool_check_takes_a_share_below_the_first_pool_and_refuses_one_on_it_or_out_of_range() {
+fn a_pool_check_takes_a_weight_from_1_to_10_on_any_pool_and_refuses_a_share_or_a_gap() {
     let errors = "\n[[pools]]\nname = \"errors\"\n";
     let taken = pooled(
-        "pool-share",
+        "pool-weight",
         POOL_TRIGGER,
-        &format!("{KEEP_BUSY}{errors}share = 25\n"),
+        &format!("{KEEP_BUSY}weight = 10\n{errors}weight = 1\n"),
     );
     assert_eq!(
         (taken.code, taken.stderr.as_str()),
@@ -262,21 +262,27 @@ fn a_pool_check_takes_a_share_below_the_first_pool_and_refuses_one_on_it_or_out_
         )
     );
 
+    let later = "\n[[pools]]\nname = \"later\"\n";
     let cases = [
         (
-            "pool-share-first",
-            format!("{KEEP_BUSY}share = 50\n"),
-            "keep-busy.toml:6: pool `backlog` is the first pool and takes no `share`: it has no pool above it\n",
+            "pool-share",
+            format!("{KEEP_BUSY}{errors}share = 25\n"),
+            "keep-busy.toml:9: pool `errors` has `share`, which `weight` replaced: give the weighted pools a relative `weight` each\n",
         ),
         (
-            "pool-share-zero",
-            format!("{KEEP_BUSY}{errors}share = 0\n"),
-            "keep-busy.toml:9: pool `errors` has `share = 0`: give a percent from 1 to 99\n",
+            "pool-weight-zero",
+            format!("{KEEP_BUSY}{errors}weight = 0\n"),
+            "keep-busy.toml:9: pool `errors` has `weight = 0`: give a whole number from 1 to 10, or no weight to wait for the pools above it\n",
         ),
         (
-            "pool-share-all",
-            format!("{KEEP_BUSY}{errors}share = 100\n"),
-            "keep-busy.toml:9: pool `errors` has `share = 100`: give a percent from 1 to 99\n",
+            "pool-weight-eleven",
+            format!("{KEEP_BUSY}weight = 1\n{errors}weight = 11\n"),
+            "keep-busy.toml:10: pool `errors` has `weight = 11`: give a whole number from 1 to 10, or no weight to wait for the pools above it\n",
+        ),
+        (
+            "pool-weight-gap",
+            format!("{KEEP_BUSY}weight = 2\n{errors}{later}weight = 1\n"),
+            "keep-busy.toml:9: pool `errors` has no `weight` but sits between weighted pools: give it a `weight`, or move it above or below them\n",
         ),
     ];
     for (name, keep_busy, refused) in cases {

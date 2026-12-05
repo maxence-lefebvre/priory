@@ -212,15 +212,40 @@ cap, a usage cap, a runner's filter or the pause, stops the walk.
 
 So a backlog item in an idle lane runs while the errors pool waits on a full lane, and no capacity
 sits unused for order's sake. A higher pool never waits on a lower one. Starvation of the backlog is
-the intended outcome when focus and errors fill every hour: the person's order says so. A lower
-pool's `share` gives it a percent of recent picks ahead of the pools above it.
+the intended outcome when focus and errors fill every hour: the person's order says so. Pools
+with a `weight` split the picks between them instead.
 
-Decision: `share` is a percent of recent picks, not a `weight` as fair lanes plan per lane. A weight
-only means something next to the other weights, so adding a pool would change every pool's part.
-A percent reads alone: `share = 25` is one pick in four. A pool's recent picks are the last 20 of
-that pool and the pools above it that the runner picks, since a lower pool's pick or another
-runner's pinned pool takes no pick from it. With no recent pick, no pool goes first: otherwise
-every pool with a share would jump ahead at once on a fresh start.
+Decision: a pool takes a `weight`, a whole number from 1 to 10, and no longer a `share`, a percent of recent
+picks. The owner prefers weights. A weight reads relative to the other weights, which is how fair
+lanes plan their lanes too, so one concept serves both. Adding a weighted pool changes every
+weighted pool's part, which is what a person who adds one asks for.
+
+The weighted pools form one group that takes the place of the first weighted pool in
+`keep-busy.toml`. A pool without weight above the group goes before it, and the pools without
+weight below it wait until no weighted pool can pick. `priory check` refuses a pool without weight
+between two weighted pools, so a pool without weight still only waits for the pools above it. The
+first pool may take a weight, since a weight needs no pool above it.
+
+Inside the group, the picker reads the last 20 picks of the weighted pools this runner walks, by
+every runner. A pool turned off, a pool pinned to another runner and a pool without weight add no
+pick to it. Each pick counts the same, and the pool furthest behind its weighted part after one
+more pick goes first. A tie goes to the pool whose last pick is oldest, then to the file's order.
+That is smooth weighted round robin over the window. A pool with no pickable item passes its turn to the next pool.
+
+A weight is at most 10. The 20 picks must hold at least one pick of the lightest pool: at 1:10,
+the light pool gets about one pick in 11, while at 1:19 and above its part rounds to no pick of the
+window. A pool that was empty banks no turns beyond the window: once it fills, it catches up at most
+its part of the last 20 picks. Two pools of weight 1 give the refilled pool 10 picks in a row.
+
+A plain count keeps the split but not the spacing. After a refill, the window holds one block of
+each pool's picks, and each pick pushes out an old pick, which tips the counts toward a run. The
+tie-break turns the runs shorter each time two equal pools tie. After 200 picks with one pool
+empty, two pools of weight 1 alternate again from about 93 picks after the refill. Pools of
+unequal weight rarely tie, so after a refill 2:1 keeps runs of 7 picks of the light pool and 14 of
+the heavy one. Each 20 picks still hold the parts.
+
+With no recent pick, no pool goes first: a fresh start walks the file's order. A weighted pool
+alone has the group to itself, so it keeps its place in the file as a pool without weight would.
 
 Inside a pool, items keep the source's order: a saved view's sort, or the issue tracker's priority
 then age.
@@ -434,13 +459,18 @@ and the pools' items are dropped.
 7. **Usage caps on the desk.** Not built. Slice 1 already stops the picker on any usage cap that
    holds. This slice names the stale reading in the desk's `keep_busy` line. Tests: a reading at the
    ceiling and a stale one show their reason on the line.
-8. **Shares and several runners.** Built. See [Several runners and one
-   pool](../daemon/runs.md#several-runners-and-one-pool). A `share` per pool, a percent of the last
-   20 picks of the pool and the pools above it that it takes ahead of them. A pool without `runner` is shared: every
+8. **Weights and several runners.** Built. See [Several runners and one
+   pool](../daemon/runs.md#several-runners-and-one-pool). A `weight` per pool, its part of the last
+   20 picks of the weighted pools, as [Order and starvation](#order-and-starvation) explains. It
+   replaced a `share` per pool, a percent of recent picks. A pool without `runner` is shared: every
    runner fills it, the first pick of an item in the log wins, and a pick whose runner lost its
    lease before claiming its key is released back to the pool. Tests: two runners pick distinct
    items, on herdr-bus and on Postgres; a pick of a runner whose lease ended is released and picked
    by the other; a claim that lands after its release takes the item out again; a second pick of one
    item is dropped, on herdr-bus and on Postgres; a pinned pool still fills and picks on its one
-   runner; `share = 50` gives the lower pool one of every two picks, and no share gives it none; a
-   share counts only the picks of its pool and the pools above it that the runner picks.
+   runner; weights of 2 and 1 give exactly 200 and 100 of 300 picks; weights of 1 and 1 alternate,
+   and no weight gives the lower pool no pick; the window counts no pick of a pool turned off or
+   pinned to another runner; an empty pool takes back at most its part of the window; weights of 1
+   and 10 give the light pool about one pick in 11; `priory pools` names the pick of the weighted
+   order; `check` refuses `share`, a weight outside 1 to 10 and a pool without weight between
+   weighted pools.

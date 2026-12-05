@@ -85,6 +85,19 @@ impl Setup {
         serde_json::from_slice(&output.stdout).unwrap()
     }
 
+    /// `priory pools --json`, once `done` holds of it.
+    fn until_pools(&self, done: impl Fn(&serde_json::Value) -> bool) -> serde_json::Value {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let pools = self.pools();
+            if done(&pools) {
+                return pools;
+            }
+            assert!(Instant::now() < deadline, "{pools}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
     /// The pool's items as key and skip reason, once `done` holds of them.
     fn until_items(&self, done: impl Fn(&[(String, String)]) -> bool) -> Vec<(String, String)> {
         let deadline = Instant::now() + Duration::from_secs(60);

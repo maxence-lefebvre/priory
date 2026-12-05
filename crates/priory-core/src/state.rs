@@ -2837,7 +2837,7 @@ PRAGMA user_version = 158;
 
 // Keep busy: each picked request read from the log, in log order. The picks of a shared pool are
 // its claims: the first pick of an item wins, `landed` once its picker's claim of the key is read,
-// and `released` once a release is read. The last 20 picks set each pool's `share`. The index
+// and `released` once a release is read. The last 20 picks set the weighted pools' order. The index
 // keeps the scan for unlanded picks short: the rows stay, since a re-pick's id counts the releases.
 const SCHEMA_159: &str = "CREATE TABLE IF NOT EXISTS pool_claims (
   id       TEXT PRIMARY KEY,
@@ -2854,7 +2854,7 @@ CREATE INDEX IF NOT EXISTS pool_claims_unlanded ON pool_claims (runner)
 PRAGMA user_version = 159;
 ";
 
-// Keep busy: the share window reads the latest picks of a few pools, which the index finds
+// Keep busy: the weights' window reads the latest picks of a few pools, which the index finds
 // without a scan of every claim.
 const SCHEMA_160: &str = "CREATE INDEX IF NOT EXISTS pool_claims_by_pool ON pool_claims (pool);
 PRAGMA user_version = 160;
