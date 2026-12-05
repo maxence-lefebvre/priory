@@ -972,7 +972,7 @@ One message per `priory request`, and one per report pick whose option requests 
 | `repo` | string or null | `--repo` |
 
 ```json
-{ "text": "Fix the docs", "person": "max", "time": "2026-11-17T18:00:00Z", "repo": "acme/widgets" }
+{ "text": "Fix the docs", "person": "sam", "time": "2026-11-17T18:00:00Z", "repo": "acme/widgets" }
 ```
 
 ### `factory.task.requested`

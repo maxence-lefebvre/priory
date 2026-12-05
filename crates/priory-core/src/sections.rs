@@ -39,7 +39,7 @@ pub struct Section {
 pub struct Row {
     #[serde(default)]
     pub id: Option<String>,
-    /// An issue or pull request key, such as FND-2409.
+    /// An issue or pull request key, such as ENG-2409.
     #[serde(default)]
     pub key: Option<String>,
     pub text: String,
@@ -49,7 +49,7 @@ pub struct Row {
     /// A task state for the row's tile.
     #[serde(default)]
     pub state: Option<String>,
-    /// Who the row waits on, such as "on Max".
+    /// Who the row waits on, such as "on Sam".
     #[serde(default)]
     pub owner: Option<String>,
     #[serde(default)]
@@ -67,7 +67,7 @@ pub struct Row {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Pick {
-    /// Unique in the report, such as 2026-11-20_sentry_fnd-2409.
+    /// Unique in the report, such as 2026-11-20_sentry_eng-2409.
     pub id: String,
     pub options: Vec<String>,
     #[serde(default)]

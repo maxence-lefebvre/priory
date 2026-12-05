@@ -102,7 +102,7 @@ that a session added it, not the person.
 
 ### Answers from the session
 
-A person decided on 2026-11-22 that a person's own session may answer and dismiss asks through
+The maintainer decided on 2026-11-22 that a person's own session may answer and dismiss asks through
 `priory mcp --outside`, within one limit the lead set: only an ask that `explain::delegable` allows.
 That is the rule a `hands-off` lead and an auto answer already share: no command, no step that
 `approves`, and no irreversible step reachable without a person. The session is not the person,

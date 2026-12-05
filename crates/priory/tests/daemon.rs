@@ -562,7 +562,7 @@ fn tasks_filtered_by_lane_lists_only_that_lane() {
     assert!(!setup.priory(&["tasks", "--lane"]).status.success());
 }
 
-/// A review request event for pull request 42 of `owner/repo`, reviewed by `max`.
+/// A review request event for pull request 42 of `owner/repo`, reviewed by `sam`.
 fn review_event(kind: &str) -> Message {
     Message::new(
         kind,
@@ -573,7 +573,7 @@ fn review_event(kind: &str) -> Message {
             "url": "https://github.com/owner/repo/pull/42",
             "author": "alice",
             "since": "2026-11-20T09:00:00Z",
-            "reviewer": "max",
+            "reviewer": "sam",
             "reviewed": true,
             "time": "2026-11-20T10:00:00Z",
             "baseline": false,
@@ -587,7 +587,7 @@ fn review_event(kind: &str) -> Message {
 fn a_review_event_goes_to_the_review_task_over_an_older_task_keyed_by_its_pull_request() {
     let setup = Setup::new("review-over-pull");
     let source = labeled(42);
-    let key = "github:owner/repo:pulls/42:review:max";
+    let key = "github:owner/repo:pulls/42:review:sam";
     let mut review = requested(&source, 42);
     review.data["key"] = json!(key);
     for message in [&source, &requested(&source, 42), &review.subject(key)] {
@@ -604,18 +604,18 @@ const MY_PRS: &str = r#"
 source = "github"
 repo = "owner/repo"
 on = "pull_request.comment"
-filter = { author = "max" }
+filter = { author = "sam" }
 workflow = "implement"
 "#;
 
-/// A setup whose factory also starts a task for a comment on one of max's pull requests.
+/// A setup whose factory also starts a task for a comment on one of sam's pull requests.
 fn with_my_prs(name: &str) -> Setup {
     let setup = Setup::new(name);
     fs::write(setup.dir.join("factory/triggers/my-prs.toml"), MY_PRS).unwrap();
     setup
 }
 
-/// A comment by ana on max's pull request `number`, which the `my-prs` trigger matched.
+/// A comment by ana on sam's pull request `number`, which the `my-prs` trigger matched.
 fn pull_comment(number: u64, id: u64) -> Message {
     Message::new(
         "github.pull_request.comment",
@@ -627,7 +627,7 @@ fn pull_comment(number: u64, id: u64) -> Message {
             "head_sha": "abc123",
             "base_branch": "main",
             "actor": "ana",
-            "author": "max",
+            "author": "sam",
             "open": true,
             "body": "Why this name?",
             "github_id": id,

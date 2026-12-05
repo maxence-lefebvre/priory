@@ -1,7 +1,7 @@
 {
   "report": {
     "date": "2026-11-20",
-    "greeting": "Bonjour, Max",
+    "greeting": "Bonjour, Sam",
     "revision": 3,
     "sections": [
       {
@@ -57,14 +57,14 @@
         "rows": [
           {
             "comments": [],
-            "id": "fnd-2409",
-            "key": "FND-2409",
+            "id": "eng-2409",
+            "key": "ENG-2409",
             "meta": "41 events, 3 users since 18:00",
             "owner": null,
             "pick": {
-              "applied": "requested task cli:FND-2409",
+              "applied": "requested task cli:ENG-2409",
               "chosen": "Take",
-              "id": "2026-11-20_sentry_fnd-2409",
+              "id": "2026-11-20_sentry_eng-2409",
               "options": [
                 "Take",
                 "Later",
@@ -73,7 +73,7 @@
               "recommended": "Take",
               "requests": {
                 "Take": {
-                  "key": "FND-2409",
+                  "key": "ENG-2409",
                   "text": "Fix the DWARF pause",
                   "workflow": "fix"
                 }
@@ -85,14 +85,14 @@
           },
           {
             "comments": [],
-            "id": "fnd-2413",
-            "key": "FND-2413",
+            "id": "eng-2413",
+            "key": "ENG-2413",
             "meta": "plan rev 3 ready",
             "owner": null,
             "pick": {
               "applied": null,
               "chosen": null,
-              "id": "2026-11-20_sentry_fnd-2413",
+              "id": "2026-11-20_sentry_eng-2413",
               "options": [
                 "Take",
                 "Later",
@@ -164,7 +164,7 @@
             "id": null,
             "key": "PRI-55",
             "meta": "resume or edit the agent",
-            "owner": "on Max",
+            "owner": "on Sam",
             "pick": null,
             "state": "blocked",
             "text": "Permission prompt denied",

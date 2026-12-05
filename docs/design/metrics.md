@@ -12,7 +12,7 @@ in [metrics.md](../daemon/metrics.md#the-log-group), [the metrics
 reference](../reference/metrics.md) lists every metric, and the how-to is [How to send metrics to
 an OpenTelemetry backend](../sending-metrics.md).
 
-A person proposed it on 2026-11-22, after Mastra Factory's
+The maintainer proposed it on 2026-11-22, after Mastra Factory's
 [health metrics page](https://factory.mastra.ai/configure/metrics). This note takes the idea of
 health metrics a factory exports and nothing else. Every metric below comes from something Priory
 already records or already measures, named under each group.

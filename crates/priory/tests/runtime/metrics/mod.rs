@@ -689,14 +689,14 @@ fn issue_event(id: u64, number: u64, label: &str) -> Value {
         "id": id,
         "event": "labeled",
         "created_at": "2026-11-17T10:00:00Z",
-        "actor": { "login": "max" },
+        "actor": { "login": "sam" },
         "label": { "name": label, "color": "ededed" },
         "issue": {
             "id": 9000 + number,
             "number": number,
             "title": "Fix the thing",
             "html_url": format!("https://github.com/owner/repo/issues/{number}"),
-            "user": { "login": "max" },
+            "user": { "login": "sam" },
             "created_at": "2026-11-17T09:00:00Z"
         }
     })
@@ -914,13 +914,13 @@ fn the_server_counts_a_delivery_published_then_redelivered_and_one_whose_signatu
             "number": 42,
             "title": "Fix the thing",
             "html_url": "https://github.com/owner/repo/issues/42",
-            "user": { "login": "max" },
+            "user": { "login": "sam" },
             "created_at": now,
             "updated_at": now
         },
         "label": { "id": 1, "name": "agent", "color": "ededed" },
         "repository": { "id": 1, "full_name": "owner/repo" },
-        "sender": { "login": "max" }
+        "sender": { "login": "sam" }
     })
     .to_string();
 

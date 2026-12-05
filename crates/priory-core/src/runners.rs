@@ -3095,7 +3095,7 @@ mod tests {
                 (
                     "triggers/feedback.toml",
                     "source = \"github\"\nrepo = \"owner/name\"\non = \"pull_request.comment\"\n\
-                     filter = { author = \"max\" }\nworkflow = \"implement\"\n",
+                     filter = { author = \"sam\" }\nworkflow = \"implement\"\n",
                 ),
             ] {
                 let file = dir.join(path);
@@ -3140,7 +3140,7 @@ mod tests {
         fn comment(&mut self, first: usize) {
             let data = json!({
                 "repo": "owner/name", "pull_request": 3, "head_branch": "fix", "open": true,
-                "author": "max", "commenter": "max", "url": "https://github.com/owner/name/pull/3#c1",
+                "author": "sam", "commenter": "sam", "url": "https://github.com/owner/name/pull/3#c1",
             });
             let comment = Message::new(COMMENTED, data);
             let id = comment.id.to_string();

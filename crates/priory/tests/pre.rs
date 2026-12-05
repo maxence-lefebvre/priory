@@ -239,14 +239,14 @@ fn labeled_titled(id: u64, number: u64, label: &str, title: &str) -> Value {
         "id": id,
         "event": "labeled",
         "created_at": "2026-11-17T10:00:00Z",
-        "actor": { "login": "max" },
+        "actor": { "login": "sam" },
         "label": { "name": label, "color": "ededed" },
         "issue": {
             "id": 9000 + number,
             "number": number,
             "title": title,
             "html_url": format!("https://github.com/owner/repo/issues/{number}"),
-            "user": { "login": "max" },
+            "user": { "login": "sam" },
             "created_at": "2026-11-17T09:00:00Z"
         }
     })
@@ -275,7 +275,7 @@ fn event(title: &str) -> Value {
             "title": title,
             "url": "https://github.com/owner/repo/issues/42",
             "label": "agent",
-            "actor": "max",
+            "actor": "sam",
             "time": "2026-11-17T10:00:00Z",
             "github_id": 101,
             "baseline": false,

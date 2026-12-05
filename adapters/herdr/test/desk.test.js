@@ -97,7 +97,7 @@ test("Needs me lists the asks oldest first, then the stopped tasks, then what ne
   assert.deepEqual(sections.map(({ title, note }) => [title, note]), [["Asks", "3, oldest first"], ["Stopped", "1"], ["Later", "no action needed"]]);
   assert.deepEqual(sections[0].rows.map((row) => [row.kind, row.key, row.age, row.text, row.recommends, row.note]), [
     ["ask", "cli:PRI-61", "42 min", "Merge #212 into main? Checks are green at a1f3c9e.", "merge", null],
-    ["ask", "rayon-desk", "20 min", "Ship the <b>release</b> notes?", "Ship", null],
+    ["ask", "app-desk", "20 min", "Ship the <b>release</b> notes?", "Ship", null],
     ["ask", "cli:PRI-62", "6 min", "Use the backoff crate for retries, or keep the 20-line loop?", "Use backoff", "Back early: new revision 2"],
   ]);
   assert.deepEqual(sections[1].rows.map((row) => [row.kind, row.key, row.text, row.recommends, row.snooze]), [
@@ -349,7 +349,7 @@ test("a press on a row's link opens the link and leaves the selection where it w
   assert.equal(panel.selected, "ask:2");
 });
 
-// The report Max could not open: a bare URL and an `owner/repo#N` the factory's rule links.
+// The report a person could not open: a bare URL and an `owner/repo#N` the factory's rule links.
 const LANDED = "priory: landed wrong: acme/shop#212 of task 7 is red on dev: deploy cancelled https://github.com/acme/shop/actions/runs/1001.";
 const REPO_RULE = [{ pattern: String.raw`\b([\w.-]+)/([\w.-]+)#(\d+)\b`, url: "https://github.com/$1/$2/issues/$3" }];
 const landedDesk = () => ({ ...data.desk, items: [...data.desk.items, { ...data.desk.items[0], id: 12, what: LANDED }] });
@@ -438,7 +438,7 @@ test("the memories row lists each candidate with its full text, its tag and the 
 });
 
 test("an untitled ask with a 12-line question heads its row and the next thing with a short title", () => {
-  const LONG = Array.from({ length: 12 }, (_, line) => `approve-implementation: line ${line + 1} of the plan for FND-2434, which changes apps/admin-api/src/mcp/routes.ts.`).join("\n");
+  const LONG = Array.from({ length: 12 }, (_, line) => `approve-implementation: line ${line + 1} of the plan for ENG-2434, which changes apps/admin-api/src/mcp/routes.ts.`).join("\n");
   const asks = { ...data.asks, asks: data.asks.asks.map((ask) => (ask.id === 1 ? { ...ask, title: null, question: LONG } : ask)) };
   const desk = { ...data.desk, next: data.desk.ranked[1] };
   const model = deskModel({ ...data, asks, desk }, { now });

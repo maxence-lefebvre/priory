@@ -277,7 +277,7 @@ its own record. `priory inbox` shows a dropped request beside its source event, 
 
 ## The first slice: `pre`
 
-Built, with every open question's recommendation taken, which a person approved on
+Built, with every open question's recommendation taken, which the maintainer approved on
 2026-11-22. [pre.md](../intake/pre.md) describes it, and
 [How to filter and enrich events with a script](../filtering-and-enriching-events.md) shows how to
 write one. It differs from this note in these ways:
@@ -399,7 +399,7 @@ Tests, through the CLI:
 
 ## Open questions
 
-A person approved every recommendation below on 2026-11-22.
+The maintainer approved every recommendation below on 2026-11-22.
 
 1. **Does every non-zero exit drop the request?** The request for this note says a non-zero exit
    drops it. A
