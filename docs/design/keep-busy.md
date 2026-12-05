@@ -67,8 +67,8 @@ The picker composes these. Each one keeps its current meaning.
   ([batches.md](batches.md)).
 - **The risk estimate.** It describes past tasks of a kind. It must never set queue order, room or
   routing ([risk-estimate.md](risk-estimate.md#what-it-must-never-be-used-for)).
-- **Abbots.** Designed, mostly not built: a named agent that works one lane and shows what it will
-  do next ([abbots.md](abbots.md)).
+- **Abbots.** Partly built: a named agent that works one lane and shows what it will do next
+  ([abbots.md](abbots.md)).
 
 ## The model
 

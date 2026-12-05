@@ -8,8 +8,8 @@ it: `safe-outputs.staged` previews each output with no API call, and a `max` cap
 run. Antigravity starts new automations paused and records the permissions a run needed.
 
 Status: partly built. The first slice and later slice 1, `priory trigger try`, are built:
-[Staged tasks in tools.md](../daemon/tools.md#staged-tasks) describes both. Later slices 2 to 5
-are not built.
+[Staged tasks in tools.md](../daemon/tools.md#staged-tasks) describes both. Later slice 4 is
+partly built, and later slices 2, 3 and 5 are not built.
 
 ## The first slice: a trigger's tasks stop before writing
 

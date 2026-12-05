@@ -19,7 +19,8 @@ On the second machine:
   the path under the home that `SECOND_MACHINE_CLONE` names, and checks out `SECOND_MACHINE_REF`
   there, `origin/main` by default. Run the script with no arguments to print both defaults. Without
   root, install `rustup` and `gcc` into the user's Nix profile,
-  `nix profile add nixpkgs#rustup nixpkgs#gcc`, or install `rustup` into `~/.rustup`. `rust-toolchain.toml` picks the version on the first build.
+  `nix profile add nixpkgs#rustup nixpkgs#gcc`, or install `rustup` into `~/.rustup`.
+  `rust-toolchain.toml` picks the version on the first build.
 - `priory` built with the Postgres log: `cargo build -p priory --features postgres`.
 - A runner file named after its hostname, as `hostname` prints it, such as `runners/<name>.toml`.
 - For real runs: the agents' harnesses signed in, such as `claude`, and `gh` signed in. The fake
