@@ -47,8 +47,9 @@
           ]
         },
         "weight": {
-          "description": "The pool's part of recent picks, relative to the other weights: the weighted pools split\nthe last 20 picks of the weighted pools the runner picks in proportion to their weights.\nWithout it, the pool waits for the pools above it.",
+          "description": "The pool's part of recent picks, relative to the other weights, 1 to 10: the weighted pools\nsplit the last 20 picks of the weighted pools the runner picks in proportion to their\nweights. Without it, the pool waits for the pools above it.",
           "format": "uint32",
+          "maximum": 10,
           "minimum": 1,
           "type": [
             "integer",

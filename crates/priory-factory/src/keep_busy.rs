@@ -134,10 +134,10 @@ pub struct Pool {
     /// The one runner that fills and picks it. Without it, in a factory of several runners, every
     /// runner fills it and picks from it, and the first pick of an item in the log wins.
     pub runner: Option<String>,
-    /// The pool's part of recent picks, relative to the other weights: the weighted pools split
-    /// the last 20 picks of the weighted pools the runner picks in proportion to their weights.
-    /// Without it, the pool waits for the pools above it.
-    #[schemars(range(min = 1))]
+    /// The pool's part of recent picks, relative to the other weights, 1 to 10: the weighted pools
+    /// split the last 20 picks of the weighted pools the runner picks in proportion to their
+    /// weights. Without it, the pool waits for the pools above it.
+    #[schemars(range(min = 1, max = 10))]
     pub weight: Option<u32>,
     /// The key `weight` replaced, read only so that `check` names `weight` when it refuses it.
     #[serde(default)]
@@ -283,12 +283,15 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
                 ),
             ));
         }
-        if pool.weight == Some(0) {
+        if let Some(weight) = pool
+            .weight
+            .filter(|weight| !(1..=MAX_WEIGHT).contains(weight))
+        {
             problems.push(problem(
                 keep_busy,
                 keep_busy.lines.pool_field(index, "weight"),
                 format!(
-                    "pool `{}` has `weight = 0`: give a positive integer, or no weight to wait for the pools above it",
+                    "pool `{}` has `weight = {weight}`: give a whole number from 1 to {MAX_WEIGHT}, or no weight to wait for the pools above it",
                     pool.name
                 ),
             ));
@@ -297,6 +300,9 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
     check_weight_gap(keep_busy, &mut problems);
     problems
 }
+
+/// The largest `weight`: the 20 picks the weights split must still hold a pick of the lightest pool.
+const MAX_WEIGHT: u32 = 10;
 
 /// A pool without `weight` between two weighted pools: it would wait for the weighted pool below it.
 fn check_weight_gap(keep_busy: &Loaded<KeepBusy>, problems: &mut Vec<Problem>) {

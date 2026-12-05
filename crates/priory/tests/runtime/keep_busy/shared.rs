@@ -206,11 +206,24 @@ fn a_second_pick_of_one_item_is_dropped_and_only_the_first_picker_runs_it() {
 /// between the pools `above` and `below`. The log holds the picks `seen`, as pool and runner,
 /// then two items in each of `errors` and `backlog`. A person turned the pools `off` off.
 fn shared_out(
+    setup: Setup,
+    weights: [&str; 2],
+    around: [&str; 2],
+    seen: &[(&str, &str)],
+    off: &[&str],
+) -> Setup {
+    let items: [&[&str]; 2] = [&["ENG-1", "ENG-2"], &["ENG-3", "ENG-4"]];
+    shared_items(setup, weights, around, seen, off, items)
+}
+
+/// As `shared_out`, with the issues of `errors` and `backlog` named.
+fn shared_items(
     mut setup: Setup,
     [errors, backlog]: [&str; 2],
     [above, below]: [&str; 2],
     seen: &[(&str, &str)],
     off: &[&str],
+    [in_errors, in_backlog]: [&[&str]; 2],
 ) -> Setup {
     let keep_busy = format!(
         "{above}[[pools]]\nname = \"errors\"\n{errors}\n[[pools]]\nname = \"backlog\"\n{backlog}\n{below}"
@@ -235,11 +248,11 @@ fn shared_out(
         let output = setup.priory(&["pools", "off", pool, factory.to_str().unwrap()]);
         assert!(output.status.success(), "{output:?}");
     }
-    setup.calls(&vec![result("passed"); 4]);
-    for issue in ["ENG-1", "ENG-2"] {
+    setup.calls(&vec![result("passed"); in_errors.len() + in_backlog.len()]);
+    for issue in in_errors {
         setup.enter(issue, &["zone:yellow"], json!({ "trigger": "errors" }));
     }
-    for issue in ["ENG-3", "ENG-4"] {
+    for issue in in_backlog {
         setup.enter(issue, &["zone:yellow"], json!({}));
     }
     setup.start();
@@ -321,5 +334,53 @@ fn the_window_counts_no_picks_of_a_pool_turned_off() {
             "linear:ENG-1",
             "linear:ENG-2"
         ]
+    );
+}
+
+#[test]
+fn weights_of_two_and_one_give_the_heavier_pool_two_picks_in_three() {
+    let items: [&[&str]; 2] = [&["ENG-1", "ENG-2", "ENG-3"], &["ENG-4", "ENG-5", "ENG-6"]];
+    let setup = shared_items(
+        Setup::pooled("pool-weight-split"),
+        ["weight = 2\n", "weight = 1\n"],
+        ["", ""],
+        &[],
+        &[],
+        items,
+    );
+    let keys = setup.until_keys(|keys| keys.len() == 6);
+    // Two of each three picks go to errors until it runs out.
+    assert_eq!(
+        keys,
+        [
+            "linear:ENG-1",
+            "linear:ENG-4",
+            "linear:ENG-2",
+            "linear:ENG-3",
+            "linear:ENG-5",
+            "linear:ENG-6"
+        ]
+    );
+}
+
+#[test]
+fn pools_names_the_next_pick_of_the_weighted_order() {
+    let even = ["weight = 1\n"; 2];
+    let setup = Setup::pooled("pool-weight-next");
+    // No room: the picker requests nothing, so the items stay in their pools.
+    setup.memory(0);
+    let setup = shared_out(setup, even, ["", ""], &[("errors", "a"); 3], &[]);
+    let pools = setup.until_pools(|pools| {
+        pools["pools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|pool| pool["items"].as_array().unwrap().len() == 2)
+    });
+    // Errors took the recent picks, so backlog is next, though errors comes first in the file.
+    assert_eq!(
+        pools["next"],
+        json!({ "pool": "backlog", "key": "linear:ENG-3" }),
+        "{pools}"
     );
 }

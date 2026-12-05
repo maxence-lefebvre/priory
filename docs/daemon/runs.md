@@ -335,8 +335,10 @@ back in its pool. A pick whose claim reached the log is never released: a waitin
 its key as [runners.md](runners.md#holds-and-leases) explains.
 
 Upgrade every runner before you remove a pool's `runner`: an older build refuses a pool without
-`runner` in a factory of several runners. Upgrade every runner before you replace `share` with
-`weight` too: an older build refuses `weight`, and a newer one refuses `share`.
+`runner` in a factory of several runners. To move a factory from `share` to `weight`,
+delete every `share` first, so each pool waits its turn. Then upgrade every runner, and add `weight`
+last. While a `share` remains, the new build refuses the factory: its daemon does not start, and
+`priory upgrade` refuses the release. An older build refuses `weight`.
 
 A person steers the picker from the CLI. `priory pools skip KEY` keeps an item out, for good or
 `--until` a time, and `priory pools unskip KEY` puts it back. `priory pools off NAME` stops the walk

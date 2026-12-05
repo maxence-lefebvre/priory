@@ -26,7 +26,7 @@ Schema: [`config/keep-busy.json`](../schemas/config/keep-busy.json).
 | `band` | string | no | `"later"` | The band of the tasks the picker requests from the pool | `"today"` |
 | `cooldown` | duration | no | `"7d"` | How long an item waits after a task with its key failed, `1h` or more. A duration is a whole number with `s`, `m`, `h` or `d` | `"2d"` |
 | `runner` | string | no | every runner | The one runner that fills and picks the pool. On every other runner, the pool trigger's requests are recorded as `pooled elsewhere` and make no task. Without it, in a factory of several runners, every runner fills the pool and picks from it, and the first pick of an item in the log wins ([runs.md](../daemon/runs.md#several-runners-and-one-pool)) | `"server"` |
-| `weight` | integer | no | none: the pool waits for the pools above it | The pool's part of the picks, relative to the other weighted pools, 1 or more. The weighted pools split the last 20 picks of the weighted pools the runner picks, and take the place of the first one. A pool without weight cannot sit between two weighted pools ([Order and starvation](../design/keep-busy.md#order-and-starvation)) | `3` |
+| `weight` | integer | no | none: the pool waits for the pools above it | The pool's part of the picks, relative to the other weighted pools, from 1 to 10. The weighted pools split the last 20 picks of the weighted pools the runner picks, and take the place of the first one. A pool without weight cannot sit between two weighted pools ([Order and starvation](../design/keep-busy.md#order-and-starvation)) | `3` |
 
 ## Zones
 
@@ -144,7 +144,7 @@ pool = "backlog"               # fill the pool instead of requesting a task at o
 - a pool `band` the factory lacks, or a `cooldown` below `1h`;
 - a `depth` below 1;
 - a `runner` with no file in `runners/`;
-- a `weight` of 0, or a pool without `weight` between two weighted pools;
+- a `weight` outside 1 to 10, or a pool without `weight` between two weighted pools;
 - a `share`, which `weight` replaced;
 - a `[zones.red]` table, or a zone other than `green` and `yellow`;
 - a zone `intervention` other than `plan` or `hands-off`, or a zone `workflow` the factory lacks;

@@ -974,7 +974,7 @@ pub fn listing(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
     let Some(keep_busy) = &factory.keep_busy else {
         return Ok(json!({ "pools": [], "next": null }));
     };
-    let mut next = None;
+    let mut first = std::collections::BTreeMap::new();
     let mut pools = Vec::new();
     let (off, down) = (off(db)?, down(db, factory)?);
     for pool in &keep_busy.value.pools {
@@ -985,8 +985,8 @@ pub fn listing(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
                 Some(reason) => Some(format!("pool {} is {reason}", pool.name)),
                 None => skipped(db, &keep_busy.value.zones, pool, &item)?.map(Skip::reason),
             };
-            if skip.is_none() && next.is_none() {
-                next = Some(json!({ "pool": pool.name, "key": item.key }));
+            if skip.is_none() {
+                first.entry(pool.name.as_str()).or_insert(item.key.clone());
             }
             rows.push(json!({
                 "key": item.key,
@@ -1006,6 +1006,17 @@ pub fn listing(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
             "items": rows,
         }));
     }
+    // The next pick follows the picker's walk on this machine's runner.
+    let runner = crate::runners::runner(factory, priory_runtime::room::hostname().as_deref())
+        .unwrap_or(None);
+    let mut out = off.clone();
+    out.extend(down.into_iter().map(|(name, _)| name));
+    let next = in_order(db, factory, runner.as_deref(), &out, &keep_busy.value.pools)?
+        .into_iter()
+        .find_map(|pool| {
+            let key = first.get(pool.name.as_str())?;
+            Some(json!({ "pool": pool.name, "key": key }))
+        });
     Ok(json!({
         "depth": keep_busy.value.depth.get(),
         "unstarted": unstarted(db)?,

@@ -215,7 +215,7 @@ sits unused for order's sake. A higher pool never waits on a lower one. Starvati
 the intended outcome when focus and errors fill every hour: the person's order says so. Pools
 with a `weight` split the picks between them instead.
 
-Decision: a pool takes a `weight`, a positive integer, and no longer a `share`, a percent of recent
+Decision: a pool takes a `weight`, a whole number from 1 to 10, and no longer a `share`, a percent of recent
 picks. The owner prefers weights. A weight reads relative to the other weights, which is how fair
 lanes plan their lanes too, so one concept serves both. Adding a weighted pool changes every
 weighted pool's part, which is what a person who adds one asks for.
@@ -228,15 +228,16 @@ first pool may take a weight, since a weight needs no pool above it.
 
 Inside the group, the picker reads the last 20 picks of the weighted pools this runner walks, by
 every runner. A pool turned off, a pool pinned to another runner and a pool without weight add no
-pick to it. Each pick counts 0.9 of the pick after it, and the pool furthest behind its weighted
-part after one more pick goes first, ties in the file's order. That is smooth weighted round robin
-over the window. A pool with no pickable item passes its turn to the next pool.
+pick to it. Each pick counts the same, and the pool furthest behind its weighted part after one
+more pick goes first, ties in the file's order. That is smooth weighted round robin over the
+window. A pool with no pickable item passes its turn to the next pool.
 
-Counting each of the 20 picks the same would keep the split but not the spacing. Any arrangement
-with the right counts holds, so a burst of picks comes back each time it leaves the window. The
-fade lets a burst leave slowly, and the picks settle into turns. A pool that was empty banks no
-turns beyond the window: once it fills, it catches up at most its part of the last 20 picks. Two
-pools of weight 1 give the refilled pool 6 picks in a row, then turns.
+A weight is at most 10. The 20 picks must hold at least one pick of the lightest pool: at 1:10,
+the light pool gets about one pick in 11, while at 1:19 and above its part rounds to no pick of the
+window. A pool that was empty banks no turns beyond the window: once it fills, it catches up at most
+its part of the last 20 picks. Two pools of weight 1 give the refilled pool 10 picks in a row. A
+plain count keeps the split but not the spacing, so after a refill the two pools can keep taking
+turns in runs, as long as each window holds its parts.
 
 With no recent pick, no pool goes first: a fresh start walks the file's order. A weighted pool
 alone has the group to itself, so it keeps its place in the file as a pool without weight would.
@@ -464,5 +465,7 @@ and the pools' items are dropped.
    item is dropped, on herdr-bus and on Postgres; a pinned pool still fills and picks on its one
    runner; weights of 2 and 1 give exactly 200 and 100 of 300 picks; weights of 1 and 1 alternate,
    and no weight gives the lower pool no pick; the window counts no pick of a pool turned off or
-   pinned to another runner; an empty pool takes back at most its part of the window; `check`
-   refuses `share`, a weight of 0 and a pool without weight between weighted pools.
+   pinned to another runner; an empty pool takes back at most its part of the window; weights of 1
+   and 10 give the light pool about one pick in 11; `priory pools` names the pick of the weighted
+   order; `check` refuses `share`, a weight outside 1 to 10 and a pool without weight between
+   weighted pools.

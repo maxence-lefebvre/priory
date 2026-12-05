@@ -247,12 +247,12 @@ fn a_pool_check_refuses_a_cooldown_below_an_hour() {
 }
 
 #[test]
-fn a_pool_check_takes_a_weight_on_any_pool_and_refuses_a_share_a_zero_or_a_gap() {
+fn a_pool_check_takes_a_weight_from_1_to_10_on_any_pool_and_refuses_a_share_or_a_gap() {
     let errors = "\n[[pools]]\nname = \"errors\"\n";
     let taken = pooled(
         "pool-weight",
         POOL_TRIGGER,
-        &format!("{KEEP_BUSY}weight = 3\n{errors}weight = 1\n"),
+        &format!("{KEEP_BUSY}weight = 10\n{errors}weight = 1\n"),
     );
     assert_eq!(
         (taken.code, taken.stderr.as_str()),
@@ -272,7 +272,12 @@ fn a_pool_check_takes_a_weight_on_any_pool_and_refuses_a_share_a_zero_or_a_gap()
         (
             "pool-weight-zero",
             format!("{KEEP_BUSY}{errors}weight = 0\n"),
-            "keep-busy.toml:9: pool `errors` has `weight = 0`: give a positive integer, or no weight to wait for the pools above it\n",
+            "keep-busy.toml:9: pool `errors` has `weight = 0`: give a whole number from 1 to 10, or no weight to wait for the pools above it\n",
+        ),
+        (
+            "pool-weight-eleven",
+            format!("{KEEP_BUSY}weight = 1\n{errors}weight = 11\n"),
+            "keep-busy.toml:10: pool `errors` has `weight = 11`: give a whole number from 1 to 10, or no weight to wait for the pools above it\n",
         ),
         (
             "pool-weight-gap",
