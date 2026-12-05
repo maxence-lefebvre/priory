@@ -224,7 +224,9 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   [runs.md](../daemon/runs.md#queue).
 - `priory pools [DIR] [--json]`: prints each pool's items in pick order, with each item's zone
   and why the picker passes over it, then the item it takes next. `--json` adds `picked_as`, the
-  zone a green item is picked in once the picker read who set it, and `off` per pool. See
+  zone a green item is picked in once the picker read who set it, and per pool `off` and `down`,
+  the reason the picker skips it while the intake fails to poll its source for longer than
+  `[intake] alarm_after`, or null. See
   [runs.md](../daemon/runs.md#keep-busy).
 - `priory pools skip KEY [--until TIME]`: keeps the item of `KEY` out of the local runner's walk,
   for good or until `TIME`, an RFC 3339 time. A second skip replaces the time. See

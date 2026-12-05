@@ -417,8 +417,9 @@ and the pools' items are dropped.
 4. **The desk.** Partly built: CLI. See [Keep busy](../daemon/runs.md#keep-busy). The `keep_busy`
    line, `skip`, `off` and `on`, the report a reload posts for a bad `keep-busy.toml`, from a web
    view design a person reviewed. The CLI part is on `main`: the verbs, the line in `priory desk`
-   and its `keep_busy` field in `/api/desk`, and the reload report. The web view's line waits for
-   a reviewed design. Tests: CLI tests on each verb and the line's reasons.
+   and its `keep_busy` field in `/api/desk` with an off pool and a down tracker, and the reload
+   report. The web view's line waits for a reviewed design. Tests: CLI tests on each verb and the
+   line's reasons.
 5. **Focus.** Built. See [Focus](#focus). `priory tasks --label KEY=VALUE`, and the errors triage's
    read of the focus tasks. Tests: a pick's task with `focus=<date>` lists under the filter, and
    another date's does not.

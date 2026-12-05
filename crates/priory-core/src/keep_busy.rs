@@ -607,9 +607,65 @@ fn off(db: &Connection) -> rusqlite::Result<Vec<String>> {
         .collect()
 }
 
-/// Records the picker's pass for the desk: the items that wait in this runner's pools that are on,
-/// why it requested nothing, and the pools a person turned off. Without `keep-busy.toml`, it
-/// clears the record.
+/// The pools whose tracker cannot be read, each with its reason: a trigger that fills it has a
+/// source that a live intake has failed to poll for `[intake] alarm_after`, which the intake's
+/// report marks. The pool may hold closed issues, so the picker skips it until a poll succeeds.
+fn down(db: &Connection, factory: &Factory) -> rusqlite::Result<Vec<(String, String)>> {
+    let Some(keep_busy) = &factory.keep_busy else {
+        return Ok(Vec::new());
+    };
+    let mut down = Vec::new();
+    for pool in &keep_busy.value.pools {
+        let mut sources: Vec<&str> = factory
+            .triggers
+            .values()
+            .filter(|trigger| trigger.value.pool.as_deref() == Some(pool.name.as_str()))
+            .filter_map(|trigger| trigger.value.source.split('.').next())
+            .collect();
+        sources.sort_unstable();
+        sources.dedup();
+        for source in sources {
+            let since: Option<String> = db
+                .query_row(
+                    &format!(
+                        "SELECT min(failing_since) FROM intake_sources
+                         WHERE source = ?1 AND error IS NOT NULL AND report IS NOT NULL
+                           AND polled >= {}",
+                        crate::post::LIVE_SINCE
+                    ),
+                    [source],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .flatten();
+            if let Some(since) = since {
+                down.push((
+                    pool.name.clone(),
+                    format!(
+                        "down: the intake fails to poll {source} since {since}, \
+                         so its items may be closed"
+                    ),
+                ));
+                break;
+            }
+        }
+    }
+    Ok(down)
+}
+
+/// Why `pool` is out of the walk, if a person turned it off or its tracker is down.
+fn out(pool: &str, off: &[String], down: &[(String, String)]) -> Option<String> {
+    if off.iter().any(|name| name == pool) {
+        return Some(format!("off: `priory pools on {pool}` restarts it"));
+    }
+    down.iter()
+        .find(|(name, _)| name == pool)
+        .map(|(_, reason)| reason.clone())
+}
+
+/// Records the picker's pass for the desk: the items that wait in this runner's pools that are in
+/// the walk, why it requested nothing, and the pools a person turned off or whose tracker is down.
+/// Without `keep-busy.toml`, it clears the record.
 fn record(
     db: &Connection,
     factory: &Factory,
@@ -619,7 +675,7 @@ fn record(
     let Some(keep_busy) = &factory.keep_busy else {
         return db.execute("DELETE FROM pool_status", []).map(drop);
     };
-    let off = off(db)?;
+    let (off, down) = (off(db)?, down(db, factory)?);
     let (mut items, mut pools, mut skipped) = (0, 0, Vec::new());
     for pool in keep_busy
         .value
@@ -627,11 +683,8 @@ fn record(
         .iter()
         .filter(|pool| mine(factory, pool, runner))
     {
-        if off.contains(&pool.name) {
-            skipped.push(json!({
-                "name": pool.name,
-                "reason": format!("off: `priory pools on {}` restarts it", pool.name),
-            }));
+        if let Some(reason) = out(&pool.name, &off, &down) {
+            skipped.push(json!({ "name": pool.name, "reason": reason }));
             continue;
         }
         let count: i64 = db.query_row(
@@ -733,7 +786,8 @@ fn walk(
         return idle(reason);
     }
     let zones = &keep_busy.value.zones;
-    let off = off(db)?;
+    let mut off = off(db)?;
+    off.extend(down(db, factory)?.into_iter().map(|(name, _)| name));
     // The first reason of an item's own, which the line names when every item waits.
     let mut first = None;
     // The first cooldown, which the line names when no item has a reason of its own.
@@ -878,10 +932,10 @@ pub(crate) fn window(pools: usize) -> String {
     )
 }
 
-/// The pools this runner picks and has not turned `off`, in the order the picker walks them: first
-/// each pool whose percent of the last 20 picks is below its `share`, then every pool in the order
-/// of `keep-busy.toml`. A pool's window holds the picks of that pool and of the pools above it that
-/// this runner walks, by every runner.
+/// The pools this runner picks and that are not `off` or down, in the order the picker walks them:
+/// first each pool whose percent of the last 20 picks is below its `share`, then every pool in the
+/// order of `keep-busy.toml`. A pool's window holds the picks of that pool and of the pools above
+/// it that this runner walks, by every runner.
 fn in_order<'f>(
     db: &Connection,
     factory: &Factory,
@@ -920,17 +974,14 @@ pub fn listing(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
     };
     let mut next = None;
     let mut pools = Vec::new();
-    let off = off(db)?;
+    let (off, down) = (off(db)?, down(db, factory)?);
     for pool in &keep_busy.value.pools {
         let mut rows = Vec::new();
-        let is_off = off.contains(&pool.name);
+        let out = out(&pool.name, &off, &down);
         for item in items(db, &pool.name)? {
-            let skip = match is_off {
-                true => Some(format!(
-                    "pool {0} is off: `priory pools on {0}` restarts it",
-                    pool.name
-                )),
-                false => skipped(db, &keep_busy.value.zones, pool, &item)?.map(Skip::reason),
+            let skip = match &out {
+                Some(reason) => Some(format!("pool {} is {reason}", pool.name)),
+                None => skipped(db, &keep_busy.value.zones, pool, &item)?.map(Skip::reason),
             };
             if skip.is_none() && next.is_none() {
                 next = Some(json!({ "pool": pool.name, "key": item.key }));
@@ -948,7 +999,8 @@ pub fn listing(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
             "band": pool.band(),
             "runner": pool.runner,
             "share": pool.share,
-            "off": is_off,
+            "off": off.contains(&pool.name),
+            "down": down.iter().find(|(name, _)| *name == pool.name).map(|(_, reason)| reason),
             "items": rows,
         }));
     }

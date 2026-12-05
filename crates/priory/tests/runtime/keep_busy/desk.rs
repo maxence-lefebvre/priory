@@ -282,3 +282,105 @@ fn a_reload_with_a_bad_keep_busy_toml_posts_one_report_that_a_good_reload_marks_
     until_record(&setup, "factory.config.reloaded");
     assert!(setup.keep_busy_reports()[0].1);
 }
+
+/// An `errors` pool trigger on GitHub, so its tracker fails apart from the backlog's Linear view.
+const GITHUB_ERRORS_TRIGGER: &str = r#"
+source = "github"
+repo = "owner/repo"
+on = "issues.labeled"
+filter = { label = "agent" }
+workflow = "implement"
+key = "issue.number"
+pool = "errors"
+"#;
+
+/// When the failing polls in these tests began.
+const FAILING_SINCE: &str = "2026-12-05T06:00:00Z";
+
+/// Records the intake's poll of `source` as failing since `FAILING_SINCE`, or as good with no
+/// `error`. `reported` stands for a failure past `[intake] alarm_after`, whose report posted.
+fn polled(setup: &Setup, source: &str, error: Option<&str>, reported: bool) {
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(10)).unwrap();
+    db.execute(
+        "INSERT INTO intake_sources (host, source, polled, error, failing_since, report)
+         VALUES ('a', ?1, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?2,
+           CASE WHEN ?2 IS NOT NULL THEN ?3 END, CASE WHEN ?4 THEN 1 END)
+         ON CONFLICT (host, source) DO UPDATE SET polled = excluded.polled, error = excluded.error,
+           failing_since = excluded.failing_since, report = excluded.report",
+        rusqlite::params![source, error, FAILING_SINCE, reported],
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_pool_whose_tracker_fails_past_alarm_after_is_skipped_and_named_on_the_line() {
+    let mut setup = two_pools("pool-desk-down");
+    fs::write(
+        setup.dir.join("factory/triggers/errors.toml"),
+        GITHUB_ERRORS_TRIGGER,
+    )
+    .unwrap();
+    setup.start();
+    polled(&setup, "github", Some("HTTP 503"), true);
+    // A failure inside `alarm_after` has no report yet and skips nothing.
+    polled(&setup, "linear", Some("HTTP 502"), false);
+    enter_both(&setup);
+
+    setup.until_keys(|keys| keys == ["linear:ENG-2"]);
+    setup.keys_stay(&["linear:ENG-2"]);
+
+    let reason = format!(
+        "down: the intake fails to poll github since {FAILING_SINCE}, so its items may be closed"
+    );
+    let line = setup.until_keep_busy(|line| !line["skipped_pools"].as_array().unwrap().is_empty());
+    assert_eq!(
+        line["skipped_pools"],
+        json!([{ "name": "errors", "reason": reason }])
+    );
+    assert_eq!(
+        line["lines"],
+        json!([format!("keep busy: pool errors is {reason}")])
+    );
+    let pools = setup.pools();
+    assert_eq!(pools["pools"][0]["down"], reason, "{pools}");
+    assert_eq!(
+        pools["pools"][1]["down"],
+        serde_json::Value::Null,
+        "{pools}"
+    );
+    assert_eq!(
+        pools["pools"][0]["items"][0]["skipped"],
+        format!("pool errors is {reason}"),
+        "{pools}"
+    );
+    assert_eq!(pools["next"], serde_json::Value::Null, "{pools}");
+}
+
+#[test]
+fn a_recovered_read_clears_the_reason_and_the_pool_is_picked_again() {
+    let mut setup = Setup::pooled("pool-desk-recovered");
+    setup.start();
+    polled(&setup, "linear", Some("HTTP 503"), true);
+    setup.enter("ENG-1", &["zone:yellow"], json!({}));
+
+    let line = setup.until_keep_busy(|line| !line.is_null());
+    assert_eq!(line["skipped_pools"][0]["name"], "backlog", "{line}");
+    setup.keys_stay(&[]);
+    let items = setup.until_items(|items| !items.is_empty());
+    assert!(
+        items[0].1.starts_with("pool backlog is down: "),
+        "{items:?}"
+    );
+
+    polled(&setup, "linear", None, false);
+
+    setup.until_keys(|keys| keys == ["linear:ENG-1"]);
+    setup.until_keep_busy(serde_json::Value::is_null);
+    let pools = setup.pools();
+    assert_eq!(
+        pools["pools"][0]["down"],
+        serde_json::Value::Null,
+        "{pools}"
+    );
+}
