@@ -8,182 +8,105 @@
 <!-- tagline: the site shows it as its hero, so its intro skips this paragraph -->
 **Build your own agent factory.** Agentic workflows as files in git, run by a daemon on machines you own, with a person on every irreversible step.
 
-Priory runs coding agents, such as Claude Code and Codex, on machines you own. It turns events
-into tasks: a labelled GitHub issue, a Linear issue that enters a view, a Slack message, a Sentry
-issue or another webhook, a schedule, or a request you type. It then carries each task
-through a workflow you wrote, usually to a pull request that a person reviews and merges.
+Priory runs coding agents, such as Claude Code and Codex, on machines you own. It turns a labelled
+issue, a Slack message, a webhook, a schedule or a request you type into a task, and carries the
+task through a workflow you wrote, usually to a pull request that a person merges.
 
-Priory is a Rust program with two long-running processes. The intake polls GitHub, Linear, Slack
-and your schedules. The daemon turns what the intake finds, and what webhooks deliver, into tasks,
-and runs one agent per task in its own tmux session and git worktree. The daemon also serves a web
-view that works on a phone, where you answer what the agents ask. A Herdr adapter and a browser
-extension for GitHub's pull request page show the same asks, and
-[starter factories](docs/starting-from-a-starter.md) give you a workflow to begin from.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/web-view-desk-ask-1440-dark.png">
+  <img src="docs/images/web-view-desk-ask-1440-light.png" alt="The desk on a 1440 px screen. A rail of views on the left, the list of seven open asks, three of them from the machines laptop and desktop with a tag naming the machine, one stopped task and a going batch in the middle. A drawer on the right shows the ask &quot;Open the pull request for ENG-212?&quot;, its recommendation to open, the options open and stop, and the agent's reasoning with the checks.">
+</picture>
 
 ## The problem it solves
 
-Running one coding agent is easy. Keeping several of them moving while nobody watches is not. An
-agent waits on CI, on a review or on a person's answer. It crashes, fills the disk or runs the
-machine out of memory. A question it asks in its own terminal goes unseen.
+Running one coding agent is easy. Keeping several moving while nobody watches is not: they wait on
+CI and reviews, crash, and ask questions in terminals nobody reads.
 
-Priory handles that work in deterministic code, not in a coordinator agent that spends tokens on
-every poll:
+Priory does that work in deterministic code, not in a coordinator agent that spends tokens on every poll:
 
-- An agent that waits holds no process. It names what it waits for, such as a pull request's
-  checks, and goes to sleep. The daemon resumes its session when that event arrives.
-- Every question an agent asks lands on one list, the desk, with options and a recommendation.
-  You answer it from the command line, or a [trigger](docs/concepts.md) hands its tasks'
-  questions to a lead agent and keeps only the irreversible ones for you. A
-  [Claude Code plugin](docs/adapters/claude-plugin.md) brings the desk into your own session.
-- Every workflow step declares who decides it (a model, a person or code) and what it changes. So
-  `priory check` can refuse a workflow before it runs, for example one that pushes code with no
-  person's approval. `priory check --explain` lists what a person approves before each
-  irreversible step.
-- `priory check --repo PATH` scores what an unattended agent needs from a repository, such as one
-  test command and required checks on the default branch, and prints how to fix each gap.
-- A step can refuse an agent's `passed` until the project's gate, such as its tests, passed at the
-  branch's head. `priory check --explain` lists the outcomes the daemon verifies.
-- A workflow can be a runbook of human steps only, where an answer runs a step's command once.
-  The desk also holds your own to-dos, ranked after the asks.
-- Every step's outcome, tokens and time are recorded, so you can measure a workflow and its cost.
-- Spend caps per task, day or week stop a factory that overspends: past a cap, a task waits for
-  you to raise the cap or stop it. See [docs/daemon/spend.md](docs/daemon/spend.md).
-- Agents share [skills and memories](docs/daemon/skills.md) kept in git, in the factory, a kit
-  repository or a memories repository. One that names the files it is about joins a Claude Code
-  run's context when the run reads, edits or creates such a file. An agent proposes a memory, or a nightly dream
-  proposes memories from the day's tasks, and a person accepts each one.
-- [Scorers](docs/daemon/score.md) grade finished runs, and a step can use one as a gate that
-  refuses a result. A judge scorer counts only once it agrees with a person's labels, and a
-  [benchmark](docs/daemon/bench.md) replays past tasks to compare a change to the factory.
-- A trigger can run a [`pre` script](docs/intake/pre.md) that drops or changes its task requests,
-  run its tasks [staged](docs/daemon/tools.md#staged-tasks) as a trial in which no irreversible
-  step runs, and let
-  the daemon [answer](docs/daemon/waits.md#answered-by-auto) a reversible ask when the agent
-  states enough confidence.
-- A [debate step](docs/daemon/debates.md) has two agents answer one question in turns, and ends
-  with their verdict or your pick. A [decision model](docs/daemon/decisions.md), once measured
-  against your labels, settles review feedback that asks the agent for nothing.
-- A run can [consult an investigator](docs/daemon/tools.md#consulting-an-investigator), a
-  read-only agent with its own MCP servers, such as an error tracker's, and get its report without
-  ever holding those servers.
-- A run's result can carry [evidence](docs/daemon/evidence.md), such as a screenshot or a
-  recording, so you see the change work before you read the diff.
-- The queue holds new starts while too many pull requests wait for your
-  [review](docs/daemon/runs.md#review-limit), lets a blocker task
-  [stop a lower band's run](docs/daemon/room.md#urgent-wakes) at the end of its turn, and asks you
-  when a fix [fails the same checks](docs/daemon/waits.md#a-fix-that-fails-the-same-way) twice.
-- A repository's [setup, resume and teardown recipes](docs/daemon/runs.md#recipes) prepare and
-  clean up its worktrees, so no run has to find out how to install and build it.
+- An agent that waits holds no process. The daemon resumes its session when the event arrives.
+- Every question lands on one list, the desk, with options and a recommendation. Answer it in the
+  web view, the command line, Herdr or on a pull request's page.
+- `priory check` refuses a workflow that, say, pushes code with no person's approval.
+- Every step's outcome, tokens and time are recorded, and spend caps stop a factory that overspends.
 
-## The web view
+## A tour
 
-The daemon's HTTP server, set by `[serve]` in `factory.toml`, serves a web view: the desk, asks,
-the inbox, tasks, runs, the queue, flows and costs. By default it listens on this machine only. Reaching it
-from a phone needs a tunnel, and which one is the owner's call:
-[How to use the web view](docs/using-the-web-view.md) has the steps. These screenshots show
-`priory serve` on a demo factory. [views.md](docs/reference/views.md#what-each-panel-shows) shows
-every panel, and [DESIGN.md](DESIGN.md) holds the design rules.
+### Answer from your phone
 
-![The desk on a 1440 px screen in light mode. A rail of views on the left, the list of seven open asks, three of them from the machines laptop and desktop with a tag naming the machine, one stopped task and a going batch in the middle. A drawer on the right shows the ask "Open the pull request for ENG-212?", its recommendation to open, the options open and stop, and the agent's reasoning with the checks.](docs/images/web-view-desk-ask-1440-light.png)
+The web view works on a phone. An ask opens as a page with its answer bar at the bottom, and a
+batch shows what merged and what starts next. [Reach it from a phone](docs/using-the-web-view.md).
 
-On a phone, an ask opens as a page with its recommendation and options. Scrolling keeps an answer
-bar at the bottom.
+<p>
+  <img src="docs/images/web-view-ask-390-light.png" width="40%" alt="An ask on a 390 px phone in light mode: the question, the recommendation to open, and the options open and stop.">
+  <img src="docs/images/web-view-batch-390-light.png" width="40%" alt="The desk on a phone in light mode, scrolled to a stopped task and the batch row &quot;Invoice exports: 1 merged, 2 started, 1 planned. Next: task 9 starts when task 8 merges.&quot;">
+</p>
 
-![An ask on a 390 px phone in light mode: the question, the recommendation to open, and the options open and stop.](docs/images/web-view-ask-390-light.png)
+### Workflows as files, checked before they run
 
-Flows draw each workflow and mark who decides each edge and which step is irreversible. Costs show
-spend, merges and your attention.
+Each step declares who decides it, a model, a person or code, and what it changes. Flows draws
+each workflow and puts a padlock on the irreversible steps. [Read the concepts](docs/concepts.md).
 
-![The implement workflow in Flows on a 1440 px screen in light mode, from implement to approve-pr to open-pr, with model decisions as dashed arrows, human decisions as solid arrows and a padlock on the irreversible step open-pr.](docs/images/web-view-flows-1440-light.png)
+<img src="docs/images/diagrams/workflow.svg" width="680" alt="The implement workflow. The model step implement leads to the human step approve-pr on passed, and to stop on failed. A person answers open, which leads to the code step open-pr, or stop. open-pr carries a padlock: it is irreversible and runs only after a person approved it. It leads to done on opened, and to stop on failed. A model's decisions are dashed arrows, a person's are thick solid arrows, and code's are thin dashed arrows.">
 
-![Costs on a 1440 px screen in light mode: cost this week, merges, cost per merge, a bar for each day, a table by workflow, and the minutes of your attention per merge.](docs/images/web-view-costs-1440-light.png)
+<img src="docs/images/web-view-flows-1440-light.png" alt="The implement workflow in Flows on a 1440 px screen in light mode, from implement to approve-pr to open-pr, with model decisions as dashed arrows, human decisions as solid arrows and a padlock on the irreversible step open-pr.">
+
+### A task sleeps while it waits
+
+A run ends its turn with a result, a wait or an ask. A waiting task holds no process until an event
+or your answer wakes it. [How the daemon runs tasks](docs/daemon/README.md).
+
+<img src="docs/images/diagrams/task-flow.svg" width="680" alt="How a task moves, from top to bottom. GitHub, Linear, Slack and schedules reach the intake, and a webhook or a request you type goes straight to the log. The daemon finds the task each message concerns, and a task request creates a task or joins the active one. A run starts a model step's agent in the task's git worktree and a tmux session. The agent ends its turn with result, wait or ask. A result picks the next step, done or stop. A wait or an ask puts the task to sleep until an event or a person's answer wakes it, and the next run resumes the agent's session.">
+
+### Know what it costs
+
+Costs shows spend, merges, cost per merge and the minutes of your attention each merge took. Spend
+caps per task, day or week make a task wait for you. [Spend caps](docs/daemon/spend.md).
+
+<img src="docs/images/web-view-costs-1440-light.png" alt="Costs on a 1440 px screen in light mode: cost this week, merges, cost per merge, a bar for each day, a table by workflow, and the minutes of your attention per merge.">
+
+### Every run, task and event in view
+
+Runs lists each agent turn with its outcome, tokens and time. Tasks, the queue and the inbox show
+what is active, what starts next and which events no agent read yet.
+
+<img src="docs/images/web-view-runs-1440-light.png" alt="Runs on a 1440 px screen in light mode: the saved views Recent and Live, the filters Outcome, Agent and Step, and a table of runs with their state, run, task, step, agent and model, outcome, duration, tokens and start.">
+
+### Several machines, one factory
+
+Runners share one Postgres log. The first claim wins a task, and if a runner is cut off, another
+claims its waiting tasks once its lease ends. [Add a second machine](docs/adding-a-second-machine.md).
+
+<img src="docs/images/diagrams/runners.svg" width="680" alt="Two runners, a and b, and the log between them. Both read a task request and claim its key, and the first claim in the log wins, so a owns the task. Runner a publishes an alive message once a minute, the hold waiting, then the hold kept, and starts the first run once it reads kept back. When a is cut off, its kept tasks go on and its waiting tasks stay unstarted. Its lease ends 30 minutes after its last alive message, and b claims its waiting tasks and runs them. Back on the log, a reads it before any run and drops each task that moved to b.">
+
+### And more
+
+- [Skills and memories](docs/daemon/skills.md) shared in git, and a nightly dream that proposes memories from the day's tasks.
+- [Scorers](docs/daemon/score.md) that grade runs and gate results, and [benchmarks](docs/daemon/bench.md) that replay past tasks.
+- [Debates](docs/daemon/debates.md) between two agents, and [evidence](docs/daemon/evidence.md) such as a screenshot on a result.
+- [Starter factories](docs/starting-from-a-starter.md), a [Claude Code plugin](docs/adapters/claude-plugin.md) and a [GitHub extension](docs/adapters/github.md).
 
 ## Get started
 
-Install the latest release's binary to `~/.local/bin` with the script, or build it with Nix:
-
 ```sh
 curl -fsSL https://raw.githubusercontent.com/maxence-lefebvre/priory/main/install.sh | sh
+# Or with Nix: nix profile install github:maxence-lefebvre/priory
 ```
 
-```sh
-nix profile install github:maxence-lefebvre/priory
-```
-
-[How to install Priory](docs/installing-a-release.md) says what the script checks and how to add
-Priory to a flake. To build from a clone instead, with the Rust toolchain that
-`rust-toolchain.toml` pins:
-
-```sh
-git clone https://github.com/maxence-lefebvre/priory
-cd priory
-cargo install --path crates/priory
-```
-
-`cargo install` puts `priory` in `~/.cargo/bin`. Then follow
-[GETTING_STARTED.md](GETTING_STARTED.md). It takes you from this build to a factory of
-your own, a first task, and a first ask answered in the web view on `127.0.0.1`. To begin from a
-ready-made factory instead, see
-[How to start from a starter factory](docs/starting-from-a-starter.md).
-
-## Status
-
-Priory is in early development. The milestones come from [docs/prd.md](docs/prd.md#milestones).
-Each one names a test that says when it is done.
-
-| Milestone | Scope | Features | Done-when test |
-| --------- | ----- | -------- | -------------- |
-| M0 | One machine, tmux, Claude Code, CLI and GitHub intake, inbox, workflows, waits, asks, results, health | Built | Each part is covered by an automated test with a stand-in agent |
-| M1 | Linear, Slack replies, schedules, queue order, holds, revive, lanes, bands, memory gate, agents slice, retiring tasks, traces, reports, nudges, repair, Codex | Built | The one-week run on the author's factory is for the author to confirm |
-| M2 | Web view, webhooks, terminal attach, command answers, OpenTelemetry export, search | Built | Still to be run by a person: one working day of asks answered from a phone only |
-| M3 | Several machines, state adapters, shared skills and memories | Built, except a remote task's detail page (R8.5) | The one-hour cut was run once on 2026-11-21 and no task ran twice. The procedure is in [adding-a-second-machine.md](docs/adding-a-second-machine.md) |
-| M4 | Risk estimate, scorers and benchmarks | Built | Still to be run by a person: a configuration change compared on replayed tasks before it merges. The procedure is in [bench.md](docs/daemon/bench.md#before-a-change-merges) |
+[How to install Priory](docs/installing-a-release.md) covers what the script checks, flakes and
+building from a clone with `cargo install --path crates/priory`. Then follow
+[GETTING_STARTED.md](GETTING_STARTED.md) to a factory of your own and a first ask answered.
 
 ## Documentation
 
-[maxence-lefebvre.github.io/priory](https://maxence-lefebvre.github.io/priory/) holds these pages
-as a website, with search, built from `main`.
+[maxence-lefebvre.github.io/priory](https://maxence-lefebvre.github.io/priory/) holds every page, with search.
 
 - Tutorial: [GETTING_STARTED.md](GETTING_STARTED.md), from a build to a first answered ask.
-- How-to guides, one task each:
-  [start from a starter](docs/starting-from-a-starter.md),
-  [install Priory](docs/installing-a-release.md),
-  [use the web view, on a phone too](docs/using-the-web-view.md),
-  [install the Herdr adapter](docs/installing-the-herdr-adapter.md),
-  [run Priory as services](docs/running-as-services.md),
-  [upgrade Priory automatically](docs/upgrading-automatically.md),
-  [test a factory with fake agents](docs/testing-a-factory.md),
-  [add a second machine](docs/adding-a-second-machine.md),
-  [share build caches](docs/sharing-build-caches.md),
-  [jail a workflow's agents](docs/jailing-a-workflow.md),
-  [check a change in a detached checkout](docs/checking-a-change-in-a-detached-checkout.md),
-  [run a step in the cloud](docs/running-a-step-in-the-cloud.md),
-  [send traces to an OpenTelemetry backend](docs/sending-traces-to-opentelemetry.md),
-  [send metrics to an OpenTelemetry backend](docs/sending-metrics.md),
-  [evaluate a prompt change](docs/evaluating-a-prompt.md),
-  [set up a nightly dream](docs/setting-up-a-nightly-dream.md),
-  [filter and enrich events with a script](docs/filtering-and-enriching-events.md),
-  [use Priory from your own session](docs/using-priory-from-your-own-session.md),
-  [adopt open pull requests](docs/adopting-pull-requests.md),
-  [move an automation's files onto its journal](docs/journals.md) and
-  [keep a long task inside its context window](docs/keeping-a-long-task-in-its-context.md).
-- Reference: [docs/reference/](docs/reference/README.md) lists every
-  [command](docs/reference/cli.md), every key of the factory's files, every HTTP endpoint and every
-  intake message, with their JSON Schemas. [docs/trace-schema.md](docs/trace-schema.md) holds the
-  format of trace records.
-- How it works: [docs/concepts.md](docs/concepts.md) explains the terms.
-  [Priory and other agent factories](docs/priory-and-other-factories.md) compares Priory with
-  twenty similar products and says what Priory lacks.
-  [docs/daemon/](docs/daemon/README.md) explains how the daemon runs tasks, and
-  [docs/intake/](docs/intake/README.md) how each source becomes events, one file per topic.
-- Adapters: [docs/adapters/herdr.md](docs/adapters/herdr.md), Priory's panels as Herdr mods.
-  [docs/adapters/github.md](docs/adapters/github.md), Priory on a pull request's page: its
-  task, its asks and a review guide.
-  [docs/adapters/claude-plugin.md](docs/adapters/claude-plugin.md), the Claude Code plugin that lets
-  your own session read the desk, ask you a question and add a task.
-- Project: [docs/prd.md](docs/prd.md) says what Priory does and in which milestone.
-  [CONTRIBUTING.md](CONTRIBUTING.md) says how to change Priory, and [DESIGN.md](DESIGN.md) holds
-  the design system of the web view.
+- How-to guides: one task per file in [docs/](docs/), listed on the site.
+- Reference: [docs/reference/](docs/reference/README.md), every command, file key, endpoint and message.
+- How it works: [concepts](docs/concepts.md), [the daemon](docs/daemon/README.md), [the intake](docs/intake/README.md).
+- Adapters: [Herdr](docs/adapters/herdr.md), [GitHub](docs/adapters/github.md), [Claude Code plugin](docs/adapters/claude-plugin.md).
+- Project: [requirements and milestones](docs/prd.md), [CONTRIBUTING.md](CONTRIBUTING.md), [DESIGN.md](DESIGN.md).
 
 ## License
 
