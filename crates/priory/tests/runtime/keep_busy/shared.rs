@@ -204,12 +204,13 @@ fn a_second_pick_of_one_item_is_dropped_and_only_the_first_picker_runs_it() {
 
 /// A factory `setup` whose `errors` pool comes before `backlog`, `backlog` taking `share` when
 /// given, between the pools `above` and `below`. The log holds the picks `seen`, as pool and runner,
-/// then two items in each of `errors` and `backlog`.
+/// then two items in each of `errors` and `backlog`. A person turned the pools `off` off.
 fn shared_out(
     mut setup: Setup,
     share: &str,
     [above, below]: [&str; 2],
     seen: &[(&str, &str)],
+    off: &[&str],
 ) -> Setup {
     let keep_busy = format!(
         "{above}[[pools]]\nname = \"errors\"\n\n[[pools]]\nname = \"backlog\"\n{share}\n{below}"
@@ -229,6 +230,11 @@ fn shared_out(
         });
         setup.publish(&Message::new("factory.task.requested", data).subject(key));
     }
+    let factory = setup.dir.join("factory");
+    for pool in off {
+        let output = setup.priory(&["pools", "off", pool, factory.to_str().unwrap()]);
+        assert!(output.status.success(), "{output:?}");
+    }
     setup.calls(&vec![result("passed"); 4]);
     for issue in ["ENG-1", "ENG-2"] {
         setup.enter(issue, &["zone:yellow"], json!({ "trigger": "errors" }));
@@ -244,7 +250,13 @@ fn shared_out(
 fn a_share_of_half_gives_the_lower_pool_one_of_every_two_picks_and_no_share_none() {
     let none = ["", ""];
     // A fresh start puts no pool ahead: `errors` picks first, then `backlog` is behind.
-    let shared = shared_out(Setup::pooled("pool-share-half"), "share = 50\n", none, &[]);
+    let shared = shared_out(
+        Setup::pooled("pool-share-half"),
+        "share = 50\n",
+        none,
+        &[],
+        &[],
+    );
     let keys = shared.until_keys(|keys| keys.len() == 4);
     assert_eq!(
         keys,
@@ -256,7 +268,7 @@ fn a_share_of_half_gives_the_lower_pool_one_of_every_two_picks_and_no_share_none
         ]
     );
 
-    let strict = shared_out(Setup::pooled("pool-share-none"), "", none, &[]);
+    let strict = shared_out(Setup::pooled("pool-share-none"), "", none, &[], &[]);
     let keys = strict.until_keys(|keys| keys.len() == 4);
     assert_eq!(
         keys,
@@ -284,6 +296,33 @@ fn a_share_counts_only_the_picks_of_its_pool_and_the_pools_above_it_this_runner_
         "share = 50\n",
         [above, below],
         &seen,
+        &[],
+    );
+    let keys = a.until_keys(|keys| keys.len() == 4);
+    assert_eq!(
+        keys,
+        [
+            "linear:ENG-1",
+            "linear:ENG-2",
+            "linear:ENG-3",
+            "linear:ENG-4"
+        ]
+    );
+}
+
+#[test]
+fn a_share_counts_no_picks_of_a_pool_turned_off_above_it() {
+    let above = "[[pools]]\nname = \"paused\"\n\n";
+    let mut seen = vec![("paused", "a"); 6];
+    seen.extend([("backlog", "a"); 2]);
+    // Backlog took 2 of the 2 picks a still walks: 100%, not behind its 50%. Counting the off pool,
+    // 2 of 8 would put it ahead.
+    let a = shared_out(
+        Setup::pooled("pool-share-off"),
+        "share = 50\n",
+        [above, ""],
+        &seen,
+        &["paused"],
     );
     let keys = a.until_keys(|keys| keys.len() == 4);
     assert_eq!(
