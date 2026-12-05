@@ -72,8 +72,8 @@ PRIORY_E2E_FACTORY=~/my-factory PRIORY_E2E_SCENARIO=~/my-factory/e2e/green.toml 
 ```
 
 Without the two variables, the ignored test plays `examples/groom` with its green scenario. CI
-plays that scenario, `examples/review/e2e/pending.toml` and `examples/ship-and-watch/e2e/merged.toml`,
-so the harness itself stays covered.
+plays that scenario, `examples/review/e2e/pending.toml`, `examples/ship-and-watch/e2e/merged.toml`
+and `examples/errors/e2e/files-once.toml`, so the harness itself stays covered.
 
 ## 3. Check the result
 

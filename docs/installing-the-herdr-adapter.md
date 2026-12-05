@@ -90,8 +90,8 @@ machine that runs the daemon:
    label.
 5. Restart the daemon, and run `priory check`.
 
-The next run of a flagged step opens a kept hc terminal that runs
-`priory attach --run <run> --read-only`, in a tab named `task-<task>` of that space.
+The next run of a flagged step opens a kept hc terminal in a tab named `task-<task>` of that space.
+The terminal runs the tmux command that `priory attach --run <run> --read-only --print` prints.
 [Opening runs in Herdr](adapters/herdr.md#opening-runs-in-herdr)
 says what the script does and how it fails.
 

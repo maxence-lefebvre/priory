@@ -238,7 +238,7 @@ every agent running, and the new daemon reconnects to them. So `systemctl --user
 agents running. End one with `tmux kill-session -t =priory-<task id>` when you mean to.
 
 The daemon unit also sets `KillMode=process`. With the default, `control-group`, a tmux server
-started by release 1.3.33 or earlier sits in the unit's cgroup, and a stop kills it with every agent.
+started by release 1.3.34 or earlier sits in the unit's cgroup, and a stop kills it with every agent.
 Set `KillMode=process` before you upgrade from such a release, or upgrade while no run is live.
 
 ### Fix the daemon's unit warnings

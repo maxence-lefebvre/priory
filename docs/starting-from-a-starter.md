@@ -39,8 +39,9 @@ cp -r <your clone>/examples/review my-factory
 
 ## 3. Fill in the placeholders
 
-Replace the placeholders `owner/repo` and `your-login` in its `triggers/` files. Rename
-`runners/my-machine.toml` after your machine's Tailscale hostname.
+Replace the placeholders that the starter's `README.md` names under What it needs, such as
+`owner/repo` and `your-login` in its `triggers/` files. Rename `runners/my-machine.toml`, when the
+starter has one, after your machine's Tailscale hostname.
 
 ## 4. Check it and run it
 

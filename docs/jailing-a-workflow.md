@@ -64,7 +64,7 @@ task, and you can give one to another runner with `priory give`.
    priory check --explain
    ```
 
-   `priory check` refuses a jailed workflow on a machine without `bwrap`. `--explain` ends with a
+   `priory check` refuses a jailed workflow on a machine without `bwrap`. `--explain` prints a
    table of each workflow, its sandbox and its binds.
 
 ## 3. Restart the daemon
