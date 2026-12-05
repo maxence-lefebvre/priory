@@ -1,5 +1,5 @@
 //! Consults: a worker asks an investigator one question and sleeps until the report
-//! (docs/daemon/tools.md#consultagent-question).
+//! (docs/daemon/tools.md#consulting-an-investigator).
 
 use super::*;
 

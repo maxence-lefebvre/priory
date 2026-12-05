@@ -1,5 +1,5 @@
 //! Consults: a run asks an investigator agent one question, and sleeps until the report or the
-//! reason none came (docs/daemon/tools.md#consultagent-question).
+//! reason none came (docs/daemon/tools.md#consulting-an-investigator).
 
 use crate::trace::{self, Trace};
 use priory_factory::factory::{Consult, REPORT_LIMIT, consult_workflow};
