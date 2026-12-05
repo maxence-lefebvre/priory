@@ -1177,9 +1177,9 @@ pub fn revision(dir: &Path) -> Option<String> {
         .filter(|commit| !commit.is_empty())
 }
 
-/// The URL of an open pull request of `repo` whose title, body or branch names `term`, if one
-/// does. GitHub's search reads titles and bodies; the branches come from the 200 newest open ones.
-/// Both reads share the daemon loop's timeout.
+/// The URL of an open pull request of `repo` whose title, body or branch names `term` as
+/// `names_id` reads it, if one does. GitHub's search finds the candidates by title and body; the
+/// branches come from the 200 newest open ones. Both reads share the daemon loop's timeout.
 pub fn pull_request_naming(repo: &str, term: &str) -> Result<Option<String>, String> {
     as_one(|| naming(repo, term))
 }
@@ -1197,20 +1197,33 @@ fn naming(repo: &str, term: &str) -> Result<Option<String>, String> {
         Some(url) => url.to_owned(),
         None => format!("{repo}#{}", pull["number"]),
     };
-    let searched = list(&["--search", term, "--json", "number,url", "--limit", "1"])?;
-    if let Some(pull) = searched.first() {
+    let named = |pull: &&serde_json::Value| {
+        ["title", "body", "headRefName"].iter().any(|field| {
+            pull[field]
+                .as_str()
+                .is_some_and(|text| names_id(text, term))
+        })
+    };
+    let fields = "number,url,title,body,headRefName";
+    let searched = list(&["--search", term, "--json", fields, "--limit", "20"])?;
+    if let Some(pull) = searched.iter().find(named) {
         return Ok(Some(url(pull)));
     }
-    let term = term.to_lowercase();
     let branches = list(&["--json", "number,url,headRefName", "--limit", "200"])?;
-    Ok(branches
-        .iter()
-        .find(|pull| {
-            pull["headRefName"]
-                .as_str()
-                .is_some_and(|branch| branch.to_lowercase().contains(&term))
-        })
-        .map(url))
+    Ok(branches.iter().find(named).map(url))
+}
+
+/// Whether `text` names `id`, ignoring case: an occurrence with the start, the end or a character
+/// other than a letter or digit on each side. `abc-1` names `max/abc-1-fix`, not `abc-12`.
+fn names_id(text: &str, id: &str) -> bool {
+    if id.is_empty() {
+        return false;
+    }
+    let (text, id) = (text.to_lowercase(), id.to_lowercase());
+    let apart = |c: Option<char>| !c.is_some_and(char::is_alphanumeric);
+    text.match_indices(&id).any(|(at, _)| {
+        apart(text[..at].chars().next_back()) && apart(text[at + id.len()..].chars().next())
+    })
 }
 
 /// Pushes `commit` to `branch` on the origin of `worktree`, then returns the open pull request from
@@ -3716,6 +3729,24 @@ mod tests {
     }
 
     const UNREAD: &str = r#"{"Err":"unreadable line: unknown field `call`"}"#;
+
+    #[test]
+    fn an_id_is_named_only_where_it_stands_alone() {
+        for (text, named) in [
+            ("abc-1", true),
+            ("max/abc-1-fix", true),
+            ("ABC-1_x", true),
+            ("Fix Abc-1 login", true),
+            ("abc-12", false),
+            ("max/abc-123-fix", false),
+            ("xabc-1", false),
+            ("abc-12 then abc-1", true),
+            ("", false),
+        ] {
+            assert_eq!(names_id(text, "ABC-1"), named, "{text:?}");
+        }
+        assert!(!names_id("abc-1", ""));
+    }
 
     #[test]
     fn a_hook_an_old_daemon_stopped_before_applying_goes_to_the_spool_as_a_plain_line() {

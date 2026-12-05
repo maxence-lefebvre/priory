@@ -290,7 +290,8 @@ when:
 - its zone is red, none, two zones or an unknown zone, or green without `[zones.green]`;
 - an active task has its key, or an open pull request of a task with its key exists;
 - an open pull request names the issue in its title, body or branch. Before each pick, the picker
-  runs `gh pr list --search` and reads the branches of the 200 newest open pull requests. A found
+  runs `gh pr list --search` and reads the branches of the 200 newest open pull requests. The id
+  must stand alone, ignoring case: `ENG-6` is named by `fix/eng-6-login`, not by `eng-60`. A found
   pull request keeps the item out for an hour, and a failed look ends the walk and keeps the item
   out for an hour;
 - a task with its key failed within the pool's `cooldown`, 7 days by default;
