@@ -2073,16 +2073,58 @@ fn snooze(args: Vec<String>) -> ExitCode {
     send("snooze", &line)
 }
 
-/// `priory pools [DIR] [--json]` lists each pool's items in pick order, and `priory pools unskip
-/// KEY` lets the picker take an item whose task a person dropped.
+/// `priory pools [DIR] [--json]` lists each pool's items in pick order. `skip KEY [--until TIME]`
+/// and `unskip KEY` keep an item out and put it back, and `off NAME [DIR]` and `on NAME [DIR]` stop
+/// and restart one pool.
 fn pools(mut args: Vec<String>) -> ExitCode {
-    if let [verb, key] = &args[..]
-        && verb == "unskip"
-    {
-        let unskipped = state::open().and_then(|db| {
-            priory_core::keep_busy::unskip(&db, key).map_err(|error| error.to_string())
-        });
-        return exit("pools unskip", unskipped.map(|text| println!("{text}")));
+    let keep_busy = |verb: &str, done: Result<String, String>| {
+        exit(
+            &format!("pools {verb}"),
+            done.map(|text| println!("{text}")),
+        )
+    };
+    match &args[..] {
+        [verb, key] if verb == "unskip" => {
+            let done = state::open().and_then(|db| {
+                priory_core::keep_busy::unskip(&db, key).map_err(|error| error.to_string())
+            });
+            return keep_busy(verb, done);
+        }
+        [verb, key, rest @ ..] if verb == "skip" => {
+            let until = match rest {
+                [] => None,
+                [flag, time] if flag == "--until" => match snooze::until(None, Some(time)) {
+                    Ok(until) => until,
+                    Err(error) => return keep_busy(verb, Err(error)),
+                },
+                _ => return usage(),
+            };
+            let done = state::open().and_then(|db| {
+                priory_core::keep_busy::skip(&db, key, until.as_deref())
+                    .map_err(|error| error.to_string())
+            });
+            return keep_busy(verb, done);
+        }
+        [verb, name, rest @ ..] if verb == "off" || verb == "on" => {
+            let dir = match rest {
+                [] => None,
+                [dir] if !dir.starts_with("--") => Some(dir.as_str()),
+                _ => return usage(),
+            };
+            let Some(dir) = factory::named_folder(dir) else {
+                return keep_busy(
+                    verb,
+                    Err("name the factory folder, or set PRIORY_FACTORY".into()),
+                );
+            };
+            let Some(factory) = load(&dir) else {
+                return ExitCode::FAILURE;
+            };
+            let done = state::open()
+                .and_then(|db| priory_core::keep_busy::switch(&db, &factory, name, verb == "on"));
+            return keep_busy(verb, done);
+        }
+        _ => {}
     }
     let json = args
         .iter()
@@ -2347,6 +2389,9 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
                 }
                 for review in value["reviews"].as_array().into_iter().flatten() {
                     state::emit(review.as_str().unwrap_or_default());
+                }
+                for line in value["keep_busy"]["lines"].as_array().into_iter().flatten() {
+                    state::emit(line.as_str().unwrap_or_default());
                 }
                 if let Some(banner) = value["banner"].as_str() {
                     state::emit(banner);

@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 157;
+pub(crate) const VERSION: i64 = 158;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2818,6 +2818,23 @@ const SCHEMA_157: &str = "CREATE TABLE IF NOT EXISTS pool_pick_zones (
 PRAGMA user_version = 157;
 ";
 
+// Keep busy: the items a person skipped, the pools a person turned off, and the picker's last pass,
+// which the desk's `keep_busy` line reads. `pool_status` holds one row.
+const SCHEMA_158: &str = "CREATE TABLE IF NOT EXISTS pool_skips (
+  key   TEXT PRIMARY KEY,
+  until TEXT
+);
+CREATE TABLE IF NOT EXISTS pool_off (
+  name TEXT PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS pool_status (
+  id   INTEGER PRIMARY KEY CHECK (id = 1),
+  data TEXT NOT NULL,
+  at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+PRAGMA user_version = 158;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2839,7 +2856,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
-    SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157,
+    SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158,
 ];
 
 /// What a migration does to the releases before it.
@@ -2915,6 +2932,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 156 only adds an inbox index.
     Kind::Additive,
     // 157 only adds `pool_pick_zones`, which no release before it reads.
+    Kind::Additive,
+    // 158 only adds the skips, off pools and the picker's status, which no release before it reads.
     Kind::Additive,
 ];
 

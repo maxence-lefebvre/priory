@@ -1,0 +1,258 @@
+//! The desk's verbs and line: `priory pools skip`, `off` and `on`, the `keep_busy` line's reasons,
+//! and the report a reload posts for a bad `keep-busy.toml`.
+
+use super::walk::{enter_both, two_pools};
+use super::*;
+
+impl Setup {
+    /// `priory desk --json`'s `keep_busy` field, once `done` holds of it.
+    pub(super) fn until_keep_busy(
+        &self,
+        done: impl Fn(&serde_json::Value) -> bool,
+    ) -> serde_json::Value {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let output = self.priory(&["desk", "--json"]);
+            assert!(output.status.success(), "{output:?}");
+            let desk: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            if done(&desk["keep_busy"]) {
+                return desk["keep_busy"].clone();
+            }
+            assert!(Instant::now() < deadline, "{desk}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// `priory pools VERB ARGS...`, which must succeed, and its output.
+    fn pools_verb(&self, args: &[&str]) -> String {
+        let output = self.priory(&[&["pools"], args].concat());
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    /// The reports from `keep-busy`, each line and whether a person or a reload marked it read.
+    fn keep_busy_reports(&self) -> Vec<(String, bool)> {
+        let db = rusqlite::Connection::open(self.dir.join("priory.db")).unwrap();
+        db.busy_timeout(Duration::from_secs(10)).unwrap();
+        db.prepare(
+            "SELECT json_extract(data, '$.line'), read IS NOT NULL FROM inbox
+             WHERE type = 'priory.report' AND subject = 'keep-busy' ORDER BY seq",
+        )
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+    }
+}
+
+#[test]
+fn skip_keeps_an_item_out_until_unskip_puts_it_back() {
+    let mut setup = Setup::pooled("pool-skip");
+    setup.calls(&[result("passed")]);
+    assert_eq!(
+        setup.pools_verb(&["skip", "linear:ENG-5"]),
+        "linear:ENG-5 skipped: `priory pools unskip linear:ENG-5` puts it back\n"
+    );
+    setup.enter("ENG-5", &["zone:yellow"], json!({}));
+    setup.start();
+
+    let items = setup.until_items(|items| items.len() == 1);
+    assert_eq!(
+        items[0].1,
+        "a person skipped it: `priory pools unskip linear:ENG-5` puts it back"
+    );
+    setup.keys_stay(&[]);
+
+    assert_eq!(
+        setup.pools_verb(&["unskip", "linear:ENG-5"]),
+        "linear:ENG-5 unskipped: the picker may take it again once it is in a pool\n"
+    );
+    setup.until_keys(|keys| keys == ["linear:ENG-5"]);
+}
+
+#[test]
+fn a_skip_whose_time_has_passed_lets_the_item_be_picked() {
+    let mut setup = Setup::pooled("pool-skip-until");
+    setup.calls(&[result("passed")]);
+    assert_eq!(
+        setup.pools_verb(&["skip", "linear:ENG-5", "--until", "2000-01-01T00:00:00Z"]),
+        "linear:ENG-5 skipped until 2000-01-01T00:00:00Z\n"
+    );
+    setup.enter("ENG-5", &["zone:yellow"], json!({}));
+    setup.start();
+
+    setup.until_keys(|keys| keys == ["linear:ENG-5"]);
+}
+
+#[test]
+fn off_passes_the_pick_to_the_next_pool_and_on_restores_it() {
+    let mut setup = two_pools("pool-off");
+    let factory = setup.dir.join("factory");
+    let factory = factory.to_str().unwrap();
+    setup.calls(&[result("passed"), result("passed")]);
+    assert_eq!(
+        setup.pools_verb(&["off", "errors", factory]),
+        "pool errors is off: the picker passes over its items\n"
+    );
+    enter_both(&setup);
+    setup.start();
+
+    setup.until_keys(|keys| keys == ["linear:ENG-2"]);
+    let pools = setup.pools();
+    assert_eq!(pools["pools"][0]["off"], true);
+    assert_eq!(
+        pools["pools"][0]["items"][0]["skipped"],
+        "pool errors is off: `priory pools on errors` restarts it"
+    );
+    setup.keys_stay(&["linear:ENG-2"]);
+
+    assert_eq!(
+        setup.pools_verb(&["on", "errors", factory]),
+        "pool errors is on: the picker walks it again\n"
+    );
+    setup.until_keys(|keys| keys == ["linear:ENG-2", "linear:ENG-1"]);
+}
+
+#[test]
+fn off_of_a_pool_the_factory_lacks_fails() {
+    let setup = Setup::pooled("pool-off-unknown");
+    let factory = setup.dir.join("factory");
+
+    let output = setup.priory(&["pools", "off", "nope", factory.to_str().unwrap()]);
+
+    assert!(!output.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "priory pools off: keep-busy.toml has no pool named nope\n"
+    );
+}
+
+#[test]
+fn off_and_on_of_a_pool_another_runner_picks_fail_and_change_nothing() {
+    let setup = runner("pool-off-elsewhere", "a", None);
+    pinned_pool(&setup, "b");
+    let factory = setup.dir.join("factory");
+
+    for verb in ["off", "on"] {
+        let output = setup.priory(&["pools", verb, "backlog", factory.to_str().unwrap()]);
+
+        assert!(!output.status.success(), "{output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            format!("priory pools {verb}: pool backlog is picked on runner b: run this there\n")
+        );
+    }
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let off: i64 = db
+        .query_row("SELECT count(*) FROM pool_off", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(off, 0);
+}
+
+#[test]
+fn the_desk_line_names_the_pause_and_an_off_pool() {
+    let mut setup = two_pools("pool-desk-pause");
+    let factory = setup.dir.join("factory");
+    setup.pools_verb(&["off", "errors", factory.to_str().unwrap()]);
+    assert!(setup.priory(&["pause"]).status.success());
+    enter_both(&setup);
+    setup.start();
+
+    let line = setup.until_keep_busy(|line| line["items"] == 1);
+
+    let idle = line["idle"].as_str().unwrap();
+    assert_eq!(idle, "priory is paused", "{line}");
+    assert_eq!(line["pools"], 1);
+    assert_eq!(
+        line["skipped_pools"],
+        json!([{ "name": "errors", "reason": "off: `priory pools on errors` restarts it" }])
+    );
+    assert_eq!(
+        line["lines"],
+        json!([
+            format!("keep busy: 1 item waits in 1 pool; idle: {idle}"),
+            "keep busy: pool errors is off: `priory pools on errors` restarts it",
+        ])
+    );
+    let printed = String::from_utf8(setup.priory(&["desk"]).stdout).unwrap();
+    assert!(
+        printed.contains("keep busy: pool errors is off"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn the_desk_line_names_a_review_limit_and_is_null_without_keep_busy() {
+    let mut setup = Setup::pooled("pool-desk-review");
+    fs::write(
+        setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[queue]\nreview_limit = 1\n",
+    )
+    .unwrap();
+    setup.calls(&[result("passed")]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(10)).unwrap();
+    db.execute_batch(
+        "INSERT INTO pull_requests (task, resource, branch, base)
+         VALUES (1, 'github:owner/repo#7', 'priory/1', 'main')",
+    )
+    .unwrap();
+    setup.enter("ENG-5", &["zone:yellow"], json!({}));
+
+    let line = setup.until_keep_busy(|line| line["items"] == 1 && !line["idle"].is_null());
+
+    let idle = line["idle"].as_str().unwrap();
+    assert!(idle.starts_with("review limit: lane "), "{line}");
+    assert_eq!(
+        line["lines"],
+        json!([format!("keep busy: 1 item waits in 1 pool; idle: {idle}")])
+    );
+
+    fs::remove_file(setup.dir.join("factory/keep-busy.toml")).unwrap();
+    fs::remove_file(setup.dir.join("factory/triggers/backlog.toml")).unwrap();
+    until_record(&setup, "factory.config.reloaded");
+    setup.until_keep_busy(serde_json::Value::is_null);
+}
+
+#[test]
+fn a_reload_with_a_bad_keep_busy_toml_posts_one_report_that_a_good_reload_marks_read() {
+    let mut setup = Setup::pooled("pool-bad-reload");
+    setup.enter("ENG-1", &["zone:red"], json!({}));
+    setup.start();
+    // The line shows once the daemon has walked the pools, so its watch holds the good files.
+    let line = setup.until_keep_busy(|line| !line.is_null());
+    assert_eq!(
+        line["idle"],
+        "every item is skipped: `priory pools` says why"
+    );
+
+    let path = setup.dir.join("factory/keep-busy.toml");
+    write_atomic(&path, "depth = 0\n\n[[pools]]\nname = \"backlog\"\n");
+    until_record(&setup, "factory.config.refused");
+    // A second bad edit with the same problem posts no second report.
+    write_atomic(&path, "depth = 0\n\n[[pools]]\nname = \"backlog\"\n\n");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while trace_records(&setup, "factory.config.refused").len() < 2 {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    let reports = setup.keep_busy_reports();
+    assert_eq!(reports.len(), 1, "{reports:?}");
+    assert!(
+        reports[0].0.starts_with("kept the last good factory: "),
+        "{reports:?}"
+    );
+    assert!(reports[0].0.contains("keep-busy.toml"), "{reports:?}");
+    assert!(!reports[0].1);
+
+    write_atomic(&path, &format!("{KEEP_BUSY}# fixed\n"));
+    until_record(&setup, "factory.config.reloaded");
+    assert!(setup.keep_busy_reports()[0].1);
+}

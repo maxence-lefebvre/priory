@@ -857,12 +857,14 @@ impl<'a> Live<'a> {
             },
             Polled::Current => {
                 self.held = None;
+                crate::keep_busy::reloaded(db, &[]).map_err(Error::from)?;
                 return Ok(false);
             }
             Polled::Refused(problems) => {
                 self.held = None;
                 reload::report("daemon", Err(&problems));
                 reload::record(db, &self.trace(base), Err(&problems))?;
+                crate::keep_busy::reloaded(db, &problems).map_err(Error::from)?;
                 return Ok(false);
             }
             // The newer edit replaces the held one, and holds itself if it strands a task.
@@ -892,6 +894,7 @@ impl<'a> Live<'a> {
         self.reloaded = Some(*new);
         reload::report("daemon", Ok(&restart));
         reload::record(db, &self.trace(base), Ok(&restart))?;
+        crate::keep_busy::reloaded(db, &[]).map_err(Error::from)?;
         Ok(true)
     }
 }
