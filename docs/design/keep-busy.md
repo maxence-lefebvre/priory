@@ -3,8 +3,8 @@
 This page explains how a factory could keep working while its person is away. Whenever the factory
 has headroom, a picker takes the next item from an ordered list of sources, requests a task for it,
 and stops when the headroom is gone. It holds what exists, the model, the config and its checks,
-what a person sees, the open questions with a recommendation for each, and the slices. Slices 1, 2
-and 5 are on `main`: [Keep busy](../daemon/runs.md#keep-busy) explains slices 1 and 2, and
+what a person sees, the open questions with a recommendation for each, and the slices. Slices 1, 2,
+3 and 5 are on `main`: [Keep busy](../daemon/runs.md#keep-busy) explains slices 1 to 3, and
 [Focus](#focus) slice 5.
 
 Today every task starts from something that happened: a trigger's event, a request a person typed, a
@@ -201,9 +201,10 @@ and reads the focus once per run. Recommendation below.
 ### Order and starvation
 
 The picker walks the pools in their order. A lower pool's item gets a task while a higher pool has
-items only when every higher item's would-be task cannot start for a reason of its own: its lane is
-at `max_running`, its lane is at the review limit, or its lane's spend cap is reached. A reason that
-holds every task, such as the machine's room, a factory spend cap or the pause, stops the walk.
+items only when every higher item's would-be task cannot start for a reason of its own: its lane or
+trigger is at `max_running`, its lane or batch is at the review limit, or its lane's or trigger's
+spend cap is reached. A reason that holds every task, such as the machine's room, a factory spend
+cap, a usage cap, a runner's filter or the pause, stops the walk.
 
 So a backlog item in an idle lane runs while the errors pool waits on a full lane, and no capacity
 sits unused for order's sake. A higher pool never waits on a lower one. Starvation of the backlog is
@@ -398,7 +399,7 @@ and the pools' items are dropped.
 3. **The walk past a full lane, cooldown and drops.** A lower pool's item starts while a higher
    pool's items wait on their own lane, and `cooldown`. Tests: a full lane lets a lower pool's item
    start; a factory cap stops the walk; a failed item waits out its cooldown; a dropped item is
-   picked again after a zone change.
+   picked again after a zone change. Built.
 4. **The desk.** The `keep_busy` line, `skip`, `off` and `on`, the report a reload posts for a bad
    `keep-busy.toml`, from a web view design a
    person reviewed. Tests: CLI tests on each verb and the line's reasons.

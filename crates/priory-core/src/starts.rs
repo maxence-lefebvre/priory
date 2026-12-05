@@ -3,7 +3,7 @@
 //! `max_running`.
 
 use crate::plan_usage::Verdict;
-use crate::spend::Book;
+use crate::spend::{Book, Scope};
 use priory_factory::factory::{Factory, Harness};
 use priory_factory::filters::Labels;
 use priory_factory::usage::PlanWindow;
@@ -24,6 +24,23 @@ pub(crate) enum Who<'a> {
     Queued(i64),
     /// A task the picker would request, with its labels.
     Picked(&'a Labels),
+}
+
+/// Why a task waits, and whether the reason holds every new task or only this one's lane, trigger
+/// or batch.
+pub(crate) struct Wait {
+    pub reason: String,
+    pub own: bool,
+}
+
+impl Wait {
+    fn factory(reason: String) -> Wait {
+        Wait { reason, own: false }
+    }
+
+    fn own(reason: String) -> Wait {
+        Wait { reason, own: true }
+    }
 }
 
 /// A task about to start.
@@ -64,36 +81,40 @@ impl<'f> Checks<'f> {
         db: &Connection,
         start: &Start,
         checking: impl FnOnce() -> Option<String>,
-    ) -> rusqlite::Result<Option<String>> {
+    ) -> rusqlite::Result<Option<Wait>> {
         let factory = self.factory;
         if let Some(paused) = self
             .paused
             .clone()
             .filter(|_| start.new_work || start.restarted)
         {
-            return Ok(Some(paused));
+            return Ok(Some(Wait::factory(paused)));
         }
         let filtered = match start.who {
             Who::Queued(task) => crate::state::filtered(db, factory, self.runner, task)?,
             Who::Picked(labels) => crate::state::refused(factory, self.runner, labels),
         };
-        if filtered.is_some() {
-            return Ok(filtered);
+        // A runner's filter may hold by the hour, so it counts as holding every task.
+        if let Some(filtered) = filtered {
+            return Ok(Some(Wait::factory(filtered)));
         }
         let task = match start.who {
             Who::Queued(task) => Some(task),
             Who::Picked(_) => None,
         };
-        if let Some(reason) =
+        if let Some((reason, scope)) =
             crate::spend::waits(db, &self.book, task, (start.trigger, start.lane))?
         {
-            return Ok(Some(reason));
+            return Ok(Some(match scope {
+                Scope::Factory => Wait::factory(reason),
+                Scope::Trigger(_) | Scope::Lane(_) => Wait::own(reason),
+            }));
         }
         if let Some(reason) = crate::plan_usage::waits(&self.usage, start.harness) {
-            return Ok(Some(reason));
+            return Ok(Some(Wait::factory(reason)));
         }
         if let Some(reason) = checking() {
-            return Ok(Some(reason));
+            return Ok(Some(Wait::factory(reason)));
         }
         if start.new_work {
             let first_band = factory.bands().first().copied();
@@ -101,13 +122,13 @@ impl<'f> Checks<'f> {
             if let Some(reason) =
                 crate::review::waits(db, factory.review_limit(), first_band, scope)?
             {
-                return Ok(Some(reason));
+                return Ok(Some(Wait::own(reason)));
             }
         }
         if start.helper {
             return Ok(None);
         }
-        crate::state::crowded(db, factory, start.trigger, start.lane)
+        Ok(crate::state::crowded(db, factory, start.trigger, start.lane)?.map(Wait::own))
     }
 
     /// Why a usage cap holds any new run now, whatever its agent: the picker reads a stale or

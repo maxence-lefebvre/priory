@@ -29,6 +29,12 @@
             "null"
           ]
         },
+        "cooldown": {
+          "default": null,
+          "description": "How long an item waits after a task with its key failed; 7 days when unset, 1 hour at least.",
+          "pattern": "^0*[1-9][0-9]*[smhd]$",
+          "type": "string"
+        },
         "name": {
           "description": "The name a trigger's `pool` gives.",
           "type": "string"

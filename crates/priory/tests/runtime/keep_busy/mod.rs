@@ -4,6 +4,8 @@
 use super::*;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod walk;
+
 const POOL_TRIGGER: &str = r#"
 source = "linear.view"
 view = "6b3c2f9a1d4e"
@@ -424,7 +426,7 @@ fn a_persons_drop_keeps_the_item_out_until_a_person_unskips_it() {
     let items = setup.until_items(|items| items.len() == 1);
     assert_eq!(
         items[0].1,
-        "a person dropped task 1: `priory pools unskip linear:ENG-5` puts it back"
+        "a person dropped task 1: `priory pools unskip linear:ENG-5` or a zone change puts it back"
     );
     setup.keys_stay(&["linear:ENG-5"]);
 
