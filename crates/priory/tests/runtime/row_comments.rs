@@ -7,7 +7,7 @@ fn a_comment_on_a_row_stores_shows_as_a_thread_and_wakes_the_task_with_one_line(
     let commented = setup.priory(&[
         "report",
         "comment",
-        "fnd-2409",
+        "eng-2409",
         "--expected",
         "1",
         "Check the release branch first",
@@ -16,7 +16,7 @@ fn a_comment_on_a_row_stores_shows_as_a_thread_and_wakes_the_task_with_one_line(
     assert!(commented.status.success(), "{commented:?}");
     assert_eq!(
         String::from_utf8_lossy(&commented.stdout),
-        "comment 1 on row fnd-2409 at revision 2\n"
+        "comment 1 on row eng-2409 at revision 2\n"
     );
     let shown = shown(&setup);
     assert_eq!(shown["revision"], 2);
@@ -46,7 +46,7 @@ fn a_comment_on_a_row_stores_shows_as_a_thread_and_wakes_the_task_with_one_line(
     assert_eq!(
         setup.typed()[2].lines().next(),
         Some(
-            "The person commented on row fnd-2409 in your report (reply with `priory report reply 1 TEXT`): Check the release branch first"
+            "The person commented on row eng-2409 in your report (reply with `priory report reply 1 TEXT`): Check the release branch first"
         )
     );
 }
@@ -114,7 +114,7 @@ fn ask_rows(asks: &[&str]) -> serde_json::Value {
     json!({
         "date": "2026-11-23",
         "since": "2026-11-22T18:00:00+01:00",
-        "greeting": "Bonjour, Max",
+        "greeting": "Bonjour, Sam",
         "sections": [{ "id": "agree", "title": "To agree", "rows": rows }]
     })
 }
@@ -205,7 +205,7 @@ fn a_snooze_pick_made_after_its_time_snoozes_until_the_next_six_utc() {
 fn a_reply_by_the_tasks_own_agent_is_stored_and_does_not_wake_the_task() {
     let setup = asleep_on_a_report("report-agent-reply", &bonjour(serde_json::Value::Null));
     setup.hold("hold-stop");
-    let commented = setup.priory(&["report", "comment", "fnd-2409", "--expected", "1", "Why?"]);
+    let commented = setup.priory(&["report", "comment", "eng-2409", "--expected", "1", "Why?"]);
     assert!(commented.status.success(), "{commented:?}");
     let runs = setup.until("runs", |rows| rows.iter().any(|row| row[6] == "-"));
     let session = runs.iter().find(|row| row[6] == "-").unwrap()[4].clone();
@@ -243,7 +243,7 @@ fn a_reply_by_the_tasks_own_agent_is_stored_and_does_not_wake_the_task() {
 #[test]
 fn resolve_and_reopen_change_the_threads_state_and_a_resolved_thread_takes_no_reply() {
     let setup = asleep_on_a_report("report-resolve", &bonjour(serde_json::Value::Null));
-    let commented = setup.priory(&["report", "comment", "fnd-2409", "--expected", "1", "Why?"]);
+    let commented = setup.priory(&["report", "comment", "eng-2409", "--expected", "1", "Why?"]);
     assert!(commented.status.success(), "{commented:?}");
     let resolved =
         |setup: &Setup| shown(setup)["sections"][0]["rows"][0]["comments"][0]["resolved"].clone();
@@ -272,7 +272,7 @@ fn resolve_and_reopen_change_the_threads_state_and_a_resolved_thread_takes_no_re
 fn a_comment_at_a_stale_revision_is_refused_and_stores_nothing() {
     let setup = asleep_on_a_report("report-comment-stale", &bonjour(serde_json::Value::Null));
 
-    let stale = setup.priory(&["report", "comment", "fnd-2409", "--expected", "7", "Why?"]);
+    let stale = setup.priory(&["report", "comment", "eng-2409", "--expected", "7", "Why?"]);
 
     assert!(!stale.status.success());
     assert_eq!(
@@ -288,10 +288,10 @@ fn a_comment_at_a_stale_revision_is_refused_and_stores_nothing() {
 #[test]
 fn rows_that_share_an_id_in_two_sections_share_their_threads() {
     let mut report = bonjour(serde_json::Value::Null);
-    report["sections"][1]["rows"] = json!([{ "id": "fnd-2409", "text": "Moved to review" }]);
+    report["sections"][1]["rows"] = json!([{ "id": "eng-2409", "text": "Moved to review" }]);
     let setup = asleep_on_a_report("report-shared-row", &report);
 
-    let commented = setup.priory(&["report", "comment", "fnd-2409", "--expected", "1", "Why?"]);
+    let commented = setup.priory(&["report", "comment", "eng-2409", "--expected", "1", "Why?"]);
 
     assert!(commented.status.success(), "{commented:?}");
     let shown = shown(&setup);

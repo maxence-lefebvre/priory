@@ -352,13 +352,13 @@ fn the_tasks_own_comment_or_state_change_on_its_key_wakes_nothing_and_a_later_co
     let mut own = linear_event(
         "linear.comment.created",
         "ENG-7",
-        json!({ "body": "Plan ready.", "actor": "Max" }),
+        json!({ "body": "Plan ready.", "actor": "Sam" }),
     );
     own.data["linear_id"] = json!("own-comment");
     let moved = linear_event(
         "linear.issue.state_changed",
         "ENG-7",
-        json!({ "from": "Todo", "to": "In Progress", "actor": "Max" }),
+        json!({ "from": "Todo", "to": "In Progress", "actor": "Sam" }),
     );
 
     setup.publish(&own.time(during));

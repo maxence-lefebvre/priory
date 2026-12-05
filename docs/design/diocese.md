@@ -422,7 +422,7 @@ Each slice ships alone and leaves the factory working.
 ### 3. The second runner
 
 - **Operations.** The second machine joins the tailnet, and its `PRIORY_LOG_URL` points at the VM.
-  Its runner file, such as `runners/<name>.toml`, already exists. Remove the reverse ssh tunnel.
+  Its runner file, such as `runners/server.toml`, already exists. Remove the reverse ssh tunnel.
 - **Code.** The diocese heartbeat, `priory.diocese.alive`, and a lease that does not run across a gap in
   it, as Failure modes says, so a diocese outage moves no task.
 - **Built.** `priory daemon --view-only --diocese` publishes the heartbeat, and a gap of more than

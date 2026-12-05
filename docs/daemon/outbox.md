@@ -33,7 +33,7 @@ prompt carried yet, each with its type, subject and data:
 ```
 Implement the request and run the tests.
 End this step by calling the result tool of the priory MCP server with one of these outcomes: failed, passed.
-priory.task.requested.cli cli:docs-1 {"person":"max","repo":"owner/name","text":"Fix the typo in the README","time":"2026-11-17T18:00:00Z"}
+priory.task.requested.cli cli:docs-1 {"person":"sam","repo":"owner/name","text":"Fix the typo in the README","time":"2026-11-17T18:00:00Z"}
 ```
 
 When a task enters another step, the daemon removes the old step's ending line from the prompts

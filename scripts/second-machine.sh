@@ -26,7 +26,7 @@ Without --run, it prints what it would do and touches nothing. Environment:
   SECOND_MACHINE_NAME   the scratch folder under the home on both machines, priory-second-machine
   SECOND_MACHINE_CLONE  the second machine's clone of this repository under its home, for this
                         script alone: `up` checks out SECOND_MACHINE_REF there and builds it.
-                        priory-roger/priory by default
+                        priory-server/priory by default
   SECOND_MACHINE_REF    what that clone builds, origin/main
 USAGE
 }
@@ -42,7 +42,7 @@ shift 2
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 name=${SECOND_MACHINE_NAME:-priory-second-machine}
-clone=${SECOND_MACHINE_CLONE:-priory-roger/priory}
+clone=${SECOND_MACHINE_CLONE:-priory-server/priory}
 ref=${SECOND_MACHINE_REF:-origin/main}
 dir=$HOME/$name
 container=priory-second-machine

@@ -590,7 +590,7 @@ name: it draws the sections in the order the report gives them.
 {
   "date": "2026-11-20",
   "since": "2026-11-19T18:00:00+01:00",
-  "greeting": "Bonjour, Max",
+  "greeting": "Bonjour, Sam",
   "sections": [
     {
       "id": "sentry",
@@ -598,14 +598,14 @@ name: it draws the sections in the order the report gives them.
       "count": 3,
       "rows": [
         {
-          "id": "fnd-2409",
-          "key": "FND-2409",
+          "id": "eng-2409",
+          "key": "ENG-2409",
           "text": "Release build pauses on a DWARF breakpoint at app.rs:216",
           "meta": "41 events, 3 users since 18:00",
           "state": null,
           "owner": null,
           "pick": {
-            "id": "2026-11-20_sentry_fnd-2409",
+            "id": "2026-11-20_sentry_eng-2409",
             "options": ["Take", "Later", "Drop"],
             "recommended": "Take",
             "chosen": null,
@@ -620,7 +620,7 @@ name: it draws the sections in the order the report gives them.
 ```
 
 - A section has a `title`, an optional `count` and `rows`. A row has a `text`, and optionally a
-  `key`, `meta`, a task `state` for its tile, an `owner` ("on Max"), a time, a `pick` and
+  `key`, `meta`, a task `state` for its tile, an `owner` ("on Sam"), a time, a `pick` and
   `comments`.
 - A pick records the person's choice with `priory report pick ID OPTION --expected REVISION`.
   The workflow applies it and fills `applied`. [reports.md](../daemon/reports.md) holds the rules,
@@ -629,7 +629,7 @@ name: it draws the sections in the order the report gives them.
   `reply`, `resolve` and `reopen` by comment number. Its `comments` lists its threads, each with
   its replies, and a comment wakes the report's agent. See
   [reports.md](../daemon/reports.md#comment-on-a-row).
-- Max's Rayon factory lists Reading, Slack notes, Sentry and Backlog, then To agree, Blocked and
+- Sam's factory lists Reading, Slack notes, Sentry and Backlog, then To agree, Blocked and
   Moved.
 
 ### Costs and Flows

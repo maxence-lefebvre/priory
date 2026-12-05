@@ -168,7 +168,7 @@ question 1.
 
 ## The first slice: the `record` command, casts and the API
 
-This slice is built, with every open question's recommendation taken, which a person approved on
+This slice is built, with every open question's recommendation taken, which the maintainer approved on
 2026-11-22. [evidence.md](../daemon/evidence.md) describes it. It differs from this note in these
 ways:
 
