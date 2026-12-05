@@ -4,10 +4,11 @@ This page explains how the daemon could stop a fix loop that makes no progress: 
 red check or a repair that fails the same way as the attempt before. It holds the model, the slice
 that is built, the slices after it, and the open questions with a recommendation for each.
 
-The first slice is built: [A fix that fails the same way](../daemon/waits.md#a-fix-that-fails-the-same-way)
-describes it. It covers the red checks of the done gate, the `ci-fix-exhausted` reason. Slice 2 is
-built: [Checks that stay pending](../daemon/waits.md#checks-that-stay-pending) describes the
-`ci-timeout` reason. The other later slices are not built.
+Status: partly built. The first slice, the `ci-fix-exhausted` reason for the done gate's red checks,
+is built: [A fix that fails the same way](../daemon/waits.md#a-fix-that-fails-the-same-way)
+describes it. Later slice 2, the `ci-timeout` reason, is built:
+[Checks that stay pending](../daemon/waits.md#checks-that-stay-pending) describes it. Later slices
+1, 3, 4 and 5 are not built.
 
 ## Why
 
@@ -52,16 +53,17 @@ The options are `try again` and `stop`. An answer ends the streak, so each answe
 
 ## Later slices
 
-1. `stuck`: `priory gate` keeps the first error line of its output, the trace record carries it,
-   and two failed gate runs in a row with the same line and exit code ask a person. The run is
-   mid-turn, so the ask holds the task at the turn's end. See open question 1.
-2. Built. `ci-timeout`: a gate whose checks stay pending past a factory duration asks a person.
-3. The first error line of a check: the intake reads the check run's output, so a fix that changes
-   which test fails inside one job no longer matches.
-4. A `factory.loop.stopped` trace record with the reason and both signatures, so a report can count
-   loops by workflow.
-5. Budget notices: tell the agent how much of its step's budget is left, so it wraps up instead of
-   being cut off.
+1. Not built. `stuck`: `priory gate` keeps the first error line of its output, the trace record
+   carries it, and two failed gate runs in a row with the same line and exit code ask a person. The
+   run is mid-turn, so the ask holds the task at the turn's end. See open question 1.
+2. Built. `ci-timeout`: a gate whose checks stay pending past a factory duration asks a person. See
+   [waits.md](../daemon/waits.md#checks-that-stay-pending).
+3. Not built. The first error line of a check: the intake reads the check run's output, so a fix
+   that changes which test fails inside one job no longer matches.
+4. Not built. A `factory.loop.stopped` trace record with the reason and both signatures, so a report
+   can count loops by workflow.
+5. Not built. Budget notices: tell the agent how much of its step's budget is left, so it wraps up
+   instead of being cut off.
 
 ## Open questions
 

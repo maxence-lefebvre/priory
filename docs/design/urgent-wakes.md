@@ -2,11 +2,12 @@
 
 This page explains how a task in a high band could get room at once, by stopping a run of a lower
 band at the end of its turn. Today a higher band only starts earlier: a `blocker` task that finds
-the machine full waits for a run to end, however long that takes. It builds nothing. It holds the
-model, the first code slice with its tests, the slices after it, and the open questions with a
-recommendation for each.
+the machine full waits for a run to end, however long that takes. It holds the model, the first
+code slice with its tests, the slices after it, and the open questions with a recommendation for
+each.
 
-The first slice is built, with every open question's recommendation taken:
+Status: partly built. The first slice, `[queue] age` and `wake_band` are built, and later slices 3
+to 5 are not. The first slice took every open question's recommendation:
 [room.md](../daemon/room.md#urgent-wakes) describes it. It differs from this note in three ways.
 The head stores the runs it may not stop in `tasks.protected` and stamps each mark's time in
 `runs.marked`, so `priory queue --json` and the trace record can read them. A stopped run's
@@ -24,7 +25,7 @@ Later slice 2, `wake_band`, is built: [runs.md](../daemon/runs.md#wake-band) des
 wake that makes a sleeping task `ready` raises it, a consult's report and a gate's refusal included,
 not only the three this note names. A raised task that sleeps returns to its own band with no saved
 position, and takes its place there by queue order. A `priory move` ends the raise. A `wake_band`
-may name a `preempt` band. The other later slices are not built.
+may name a `preempt` band.
 
 ## What existed when this note was written
 
@@ -311,12 +312,14 @@ steers the room:
 
 ## Later slices
 
-1. `[queue] age`, as fairness rule 4 says, with the aged band in `priory queue`. Built.
-2. `wake_band` on a workflow, as [Which band a source gets](#which-band-a-source-gets) says. Built.
-3. A stop inside a turn, after the head has waited a set time. See open question 1.
-4. A count of stops on the web and Herdr Desks, from a design a person reviewed.
-5. A hand-over in a factory of several runners: give the head to a runner with room before
-   stopping a run here. See open question 6.
+1. Built. `[queue] age`, as fairness rule 4 says, with the aged band in `priory queue`. See
+   [runs.md](../daemon/runs.md#aging).
+2. Built. `wake_band` on a workflow, as [Which band a source gets](#which-band-a-source-gets) says.
+   See [runs.md](../daemon/runs.md#wake-band).
+3. Not built. A stop inside a turn, after the head has waited a set time. See open question 1.
+4. Not built. A count of stops on the web and Herdr Desks, from a design a person reviewed.
+5. Not built. A hand-over in a factory of several runners: give the head to a runner with room
+   before stopping a run here. See open question 6.
 
 ## Open questions
 

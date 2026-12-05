@@ -1,0 +1,60 @@
+# Design notes
+
+This page lists one design note per feature, with how much of it is on `main`. Each note's
+Status line and its slices list say which parts are built. [Concepts](../concepts.md) defines
+the terms, and the [PRD](../prd.md#milestones) holds the milestones.
+
+- **Built**: every slice of the note is on `main`.
+- **Partly built**: some slices are on `main`, and the note marks each slice Built or Not built.
+- **Designed**: no slice is on `main` yet.
+
+## Built
+
+- [Agent terminals](agent-terminals.md)
+- [Batches](batches.md)
+- [The diocese](diocese.md)
+- [Herdr from view files](herdr-from-view-files.md)
+- [Intake sources after V1](intakes-after-v1.md)
+- [Journals](journals.md)
+- [Metrics over OpenTelemetry](metrics.md)
+- [The risk estimate](risk-estimate.md)
+- [Scorers and benchmarks](scorers-and-benchmarks.md)
+- [Shared skills, instructions and memories](shared-skills-and-memories.md)
+- [The web view in React](web-react.md)
+
+## Partly built
+
+- [Abbots](abbots.md)
+- [Skills per agent](agent-skills.md)
+- [Approve by confidence](approve-by-confidence.md)
+- [A circuit breaker on a repeated failure](circuit-breaker.md)
+- [claude.ai connectors](claude-ai-connectors.md)
+- [Cloud runs](cloud-runs.md)
+- [Consulting an investigator](consult.md)
+- [A debate step](debate-step.md)
+- [Decision models](deciders.md)
+- [Dreaming](dreaming.md)
+- [Failure patterns](failure-patterns.md)
+- [Fair lanes](fair-lanes.md)
+- [GitHub's interaction patterns in the web view](github-patterns.md)
+- [Scripts before and after a task](intake-scripts.md)
+- [Keep busy](keep-busy.md)
+- [Comments on a plan](plan-comments.md)
+- [Pre-review against past rejections](pre-review.md)
+- [A Priory plugin for a person's own sessions](priory-plugin.md)
+- [Repository readiness](repository-readiness.md)
+- [Review limit](review-limit.md)
+- [Evidence a reviewer can watch](reviewer-evidence.md)
+- [Sandboxes](sandboxes.md)
+- [Staged triggers](staged-triggers.md)
+- [Intent and no-op cases on a trigger](trigger-intent.md)
+- [Urgent wakes](urgent-wakes.md)
+- [Usage caps](usage-caps.md)
+- [Views from any machine](views-from-any-machine.md)
+- [Zero-downtime restarts](zero-downtime-restarts.md)
+
+## Designed
+
+- [Credentials per agent](agent-credentials.md)
+- [Kept runs](kept-sessions.md)
+- [Self-improving workflows](self-improving-workflows.md)

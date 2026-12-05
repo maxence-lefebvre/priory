@@ -3,6 +3,10 @@
 This page explains why the queue takes turns between lanes inside a band, and why a lane or a
 trigger caps its running tasks. It holds the slices after the first one.
 
+Status: partly built. The first slice, `fair = "lane"` and `max_running`, is built, as
+[runs.md](../daemon/runs.md#turns-between-lanes) describes. Later slice 5 is built as `[queue] age`
+([runs.md](../daemon/runs.md#aging)); slices 1 to 4 are not.
+
 Inside a band, the queue starts the oldest task first. A batch of 40 entries in one lane then holds
 every other lane's `today` work behind it. [urgent-wakes.md](urgent-wakes.md) treats starvation
 between bands. This note treats starvation inside one.
@@ -34,9 +38,12 @@ Three choices the first slice made:
 
 ## Later slices
 
-1. A `weight` per lane in `lanes.toml`, so a lane gets several turns for each turn of another.
-2. `fair = "trigger"`, for a factory whose lanes do not match its sources.
-3. A desk line when a lane or trigger sits at its cap with tasks waiting, as the spend caps have.
-4. Bulk verbs to move or hold a lane's queued tasks at once.
-5. Inngest's priority as seconds a run jumps ahead is `[queue] age` from
-   [urgent-wakes.md](urgent-wakes.md#later-slices), seen from the other side. Build it there.
+1. Not built. A `weight` per lane in `lanes.toml`, so a lane gets several turns for each turn of
+   another.
+2. Not built. `fair = "trigger"`, for a factory whose lanes do not match its sources.
+3. Not built. A desk line when a lane or trigger sits at its cap with tasks waiting, as the spend
+   caps have.
+4. Not built. Bulk verbs to move or hold a lane's queued tasks at once.
+5. Built. Inngest's priority as seconds a run jumps ahead is `[queue] age` from
+   [urgent-wakes.md](urgent-wakes.md#later-slices), seen from the other side. It is built there, as
+   [runs.md](../daemon/runs.md#aging) describes.

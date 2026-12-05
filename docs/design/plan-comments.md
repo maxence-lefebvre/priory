@@ -6,6 +6,10 @@ quote those lines by hand. On one runner, of 10 answered plan asks, none used a 
 written answer. This note keeps the plan for comments anchored to lines of the plan, as a document
 tool has them, and for delivering them to the agent with the answer.
 
+Status: partly built. The first slice, comments on the runner's own web view delivered with the
+answer, is built and described in [asks.md](../daemon/asks.md#comments-on-a-plan). The six later
+slices are not built.
+
 ## What a comment anchors to
 
 A comment belongs to one revision of one ask. It names the plan part it is on and a line range in
@@ -102,12 +106,12 @@ Built. See [asks.md](../daemon/asks.md#comments-on-a-plan).
 
 ## Later slices
 
-1. The hub's view relays comments to the runner that holds the ask.
-2. Comments in the Herdr Asks panel, and `priory answer --comment FILE:LINES TEXT`.
-3. The GitHub extension shows comments on a plan ask.
-4. The agent replies under each comment with a `reply` field on its next plan result.
-5. A person carries a comment forward to the next revision with one tap.
-6. Who wrote each comment, once a view has more than one person.
+1. Not built. The hub's view relays comments to the runner that holds the ask.
+2. Not built. Comments in the Herdr Asks panel, and `priory answer --comment FILE:LINES TEXT`.
+3. Not built. The GitHub extension shows comments on a plan ask.
+4. Not built. The agent replies under each comment with a `reply` field on its next plan result.
+5. Not built. A person carries a comment forward to the next revision with one tap.
+6. Not built. Who wrote each comment, once a view has more than one person.
 
 ## Open questions
 

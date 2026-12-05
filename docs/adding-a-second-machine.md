@@ -16,12 +16,13 @@ On the second machine:
 
 - A user account with `git`, `tmux` and `jq`. Priory needs no root.
 - A clone of this repository of its own, over https, and its Rust toolchain. The script below uses
-  `~/priory-roger/priory`, or the path under the home that `SECOND_MACHINE_CLONE` names, and checks
-  out `SECOND_MACHINE_REF` there, `origin/main` by default. Without root, install `rustup` and
-  `gcc` into the user's Nix profile, `nix profile add nixpkgs#rustup nixpkgs#gcc`, or install
-  `rustup` into `~/.rustup`. `rust-toolchain.toml` picks the version on the first build.
+  the path under the home that `SECOND_MACHINE_CLONE` names, and checks out `SECOND_MACHINE_REF`
+  there, `origin/main` by default. Run the script with no arguments to print both defaults. Without
+  root, install `rustup` and `gcc` into the user's Nix profile,
+  `nix profile add nixpkgs#rustup nixpkgs#gcc`, or install `rustup` into `~/.rustup`.
+  `rust-toolchain.toml` picks the version on the first build.
 - `priory` built with the Postgres log: `cargo build -p priory --features postgres`.
-- A runner file named after its hostname, as `hostname` prints it, such as `runners/key-drum.toml`.
+- A runner file named after its hostname, as `hostname` prints it, such as `runners/<name>.toml`.
 - For real runs: the agents' harnesses signed in, such as `claude`, and `gh` signed in. The fake
   run in step 1 needs neither.
 - For real Claude and Codex runs: `trust_worktrees = true` in `factory.toml`, so the daemon
@@ -68,7 +69,7 @@ each command unless you pass `--run`. Replace `me@second` with your ssh target.
 4. Give it to the second machine, named by its hostname:
 
    ```sh
-   scripts/second-machine.sh --run priory me@second local give cli:demo-1 key-drum --force
+   scripts/second-machine.sh --run priory me@second local give cli:demo-1 <name> --force
    ```
 
    This machine's runner is alive, so `give` needs `--force` to move its task.
@@ -79,7 +80,7 @@ each command unless you pass `--run`. Replace `me@second` with your ssh target.
 5. Answer it from this machine:
 
    ```sh
-   scripts/second-machine.sh --run priory me@second local answer key-drum:1 approved --revision 1
+   scripts/second-machine.sh --run priory me@second local answer <name>:1 approved --revision 1
    ```
 
    The task is done on the second machine. A second answer to the same revision is refused.

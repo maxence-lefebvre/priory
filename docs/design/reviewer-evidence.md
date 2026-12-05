@@ -5,6 +5,11 @@ so a person sees the change work before reading the diff. It builds nothing. It 
 the first code slice with its tests, the slices after it, and the open questions with a
 recommendation for each.
 
+Status: partly built. The first slice is on main: a step's `record` command, `priory evidence`,
+the `attachments` API and the Evidence section of the pull request body, as
+[evidence.md](../daemon/evidence.md) describes. None of the later slices is built, so the web view
+does not draw the items yet.
+
 The idea comes from a read of other agent factories on 2026-11-22.
 [Devin](https://docs.devin.ai/work-with-devin/testing-and-recordings) records the desktop while it
 tests and sends the video. [Factory's Droid
@@ -163,7 +168,7 @@ question 1.
 
 ## The first slice: the `record` command, casts and the API
 
-This slice is built, with every open question's recommendation taken, which Max approved on
+This slice is built, with every open question's recommendation taken, which a person approved on
 2026-11-22. [evidence.md](../daemon/evidence.md) describes it. It differs from this note in these
 ways:
 
@@ -232,21 +237,21 @@ Tests, through the CLI and the HTTP server:
 
 ## Later slices
 
-1. The task page and the approving ask draw the items, from a reviewed design: thumbnails, a play
-   control, captions as text.
-2. A live preview. A person starts it from the task page: `priory preview TASK` runs the
+1. Not built. The task page and the approving ask draw the items, from a reviewed design:
+   thumbnails, a play control, captions as text.
+2. Not built. A live preview. A person starts it from the task page: `priory preview TASK` runs the
    factory's preview command in the task's worktree, bound to the machine's tailnet address, and
-   stops it after 15 minutes without a request. It passes the room check like a run, and starts
-   with the `record` command's environment. It is a person's verb: no agent starts a server that
-   outlives its turn.
-3. Images on the pull request itself, for a public repository. `open-pr` pushes the approved
-   items to a ref of the repository and links them in the body. It runs under the step's
+   stops it after 15 minutes without a request. It passes the room check like a run, and starts with
+   the `record` command's environment. It is a person's verb: no agent starts a server that outlives
+   its turn.
+3. Not built. Images on the pull request itself, for a public repository. `open-pr` pushes the
+   approved items to a ref of the repository and links them in the body. It runs under the step's
    approval, as rule 7 says. See open question 1 for private repositories.
-4. Before and after: the `record` command also runs at the task's `base_sha`, and the page shows
-   the two side by side.
-5. A proof, `evidence-recorded`: a step's outcome is refused until the `record` command exited 0
-   at the head commit.
-6. Images an agent adds itself, behind a person. See open question 2.
+4. Not built. Before and after: the `record` command also runs at the task's `base_sha`, and the
+   page shows the two side by side.
+5. Not built. A proof, `evidence-recorded`: a step's outcome is refused until the `record` command
+   exited 0 at the head commit.
+6. Not built. Images an agent adds itself, behind a person. See open question 2.
 
 ## Open questions
 

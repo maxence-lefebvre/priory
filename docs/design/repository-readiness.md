@@ -3,6 +3,9 @@
 This note designs `priory check --repo PATH`, from idea 9 of the scout report of other agent
 factories (read 2026-11-22). [readiness.md](../reference/readiness.md) describes what works today.
 
+Status: partly built. Slice 1, the check and its starter, is built and described in
+[readiness.md](../reference/readiness.md). Slices 2 and 3 are not built.
+
 ## Why
 
 Most unattended runs that fail fail because of the repository, not the agent: no single test
@@ -29,9 +32,9 @@ any task runs.
 1. Built. `priory check [DIR] --repo PATH [--json]`, its seven criteria, `docs/schemas/readiness.json`
    and the [`readiness`](../../examples/readiness/README.md) starter, which files one issue per gap
    after a person approves and fixes each in a pull request.
-2. Count a repository's [setup recipe](../daemon/runs.md#recipes) beside the setup files. The
-   recipes are built, and the check does not read them yet.
-3. Show the score in the web view, once `DESIGN.md` describes a panel for it.
+2. Not built. Count a repository's [setup recipe](../daemon/runs.md#recipes) beside the setup
+   files. The recipes are built, and the check does not read them yet.
+3. Not built. Show the score in the web view, once `DESIGN.md` describes a panel for it.
 
 ## Open questions
 

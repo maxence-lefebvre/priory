@@ -5,6 +5,11 @@ the web view on a phone or a desktop and from Herdr. It covers the terminal pane
 terminal attach of M2. It builds nothing. It holds the model, the first code slice with its tests,
 the slices after it, and the open questions with a recommendation for each.
 
+Status: built. The first slice and all five later slices are on main:
+[serve.md](../reference/serve.md#run-screen) describes the screen, its colours and scrollback,
+[serve.md](../reference/serve.md#keyboard) the keys, and
+[sessions.md](../daemon/sessions.md#attaching-to-a-run) the attach record.
+
 ## What existed when this note was written
 
 - Each run is a detached tmux session, `priory-<task id>`, launched at 200 columns by 50 rows, whose
@@ -245,6 +250,8 @@ A space on another machine stays refused. Attaching from there needs a shell on 
 
 ## The first slice: watch a run from the web view
 
+Built. See [serve.md](../reference/serve.md#run-screen).
+
 Watching answers the M2 done-when line's need, which is to see from a phone what a run is doing
 before answering its ask. Typing waits for the second slice.
 
@@ -297,23 +304,24 @@ Each tmux test takes a `TmuxDir`, as CONTRIBUTING asks.
 
 ## Later slices
 
-All five slices are built.
-
-1. **Say from the pane.** "Type" sends a line to the existing `POST /api/tasks/{id}/say`. It
-   needs no new endpoint, so it can ship right after the first slice, apart from keys.
-2. **Keys.** The keyboard grant, `/keyboard`, `/keyboard/return`, `/keys`, the three trace records,
-   the outbox pause and the confirm sheet, as
+1. **Say from the pane.** Built. "Type" sends a line to the existing `POST /api/tasks/{id}/say`. It
+   needs no new endpoint, so it can ship right after the first slice, apart from keys. See
+   [desk.md](../daemon/desk.md#say).
+2. **Keys.** Built. See [serve.md](../reference/serve.md#keyboard). The keyboard grant, `/keyboard`,
+   `/keyboard/return`, `/keys`, the three trace records, the outbox pause and the confirm sheet, as
    [Typing](#typing-one-line-at-a-time-through-the-daemon-recorded) describes, behind
-   `[serve] terminal = "type"`. On the CLI, `priory attach` stays the way to type, since a person
-   at a shell already has the runner. Its tests cover a text with a newline, Escape or another
-   control character refused; `;`, a leading `-` and Unicode typed as text; a repeated request id
-   sent once; a crash between the record and the send left `uncertain`; an expired, returned or
-   replaced grant refused; and the outbox typing nothing while a grant is open.
-3. **The attach record.** `factory.terminal.attach_issued` from `priory attach` without
-   `--read-only`.
-4. **Colours.** `capture-pane -e`, with the page turning SGR codes into spans. DESIGN.md gains eight
-   terminal colour tokens beside `--term-*`, dark in every theme.
-5. **Scrollback.** `?history=N`, behind a "Load earlier" button.
+   `[serve] terminal = "type"`. On the CLI, `priory attach` stays the way to type, since a person at
+   a shell already has the runner. Its tests cover a text with a newline, Escape or another control
+   character refused; `;`, a leading `-` and Unicode typed as text; a repeated request id sent once;
+   a crash between the record and the send left `uncertain`; an expired, returned or replaced grant
+   refused; and the outbox typing nothing while a grant is open.
+3. **The attach record.** Built. See [sessions.md](../daemon/sessions.md#attaching-to-a-run).
+   `factory.terminal.attach_issued` from `priory attach` without `--read-only`.
+4. **Colours.** Built. See [serve.md](../reference/serve.md#run-screen). `capture-pane -e`, with the
+   page turning SGR codes into spans. DESIGN.md gains eight terminal colour tokens beside
+   `--term-*`, dark in every theme.
+5. **Scrollback.** Built. See [serve.md](../reference/serve.md#run-screen). `?history=N`, behind a
+   "Load earlier" button.
 
 ## Open questions
 

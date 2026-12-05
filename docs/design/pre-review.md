@@ -5,6 +5,9 @@ mistake, and the same person spends another minute to reject it again. This note
 applying those reasons at the gate, before an approval ask reaches the desk, from the second scout
 report of other agent factories (idea 9).
 
+Status: partly built. The first slice, lessons and the pre-review gate, is built and described in
+[score.md](../daemon/score.md#pre-review). The four later slices are not built.
+
 Three tools inspired it, from their public pages on 2026-11-22. CrewAI's
 `@human_feedback(learn=True)` extracts lessons from a person's feedback, and recalls them to improve
 the next output before the person sees it. LangSmith Engine learns from the reason given when an
@@ -32,12 +35,13 @@ Built. See [score.md](../daemon/score.md#pre-review).
 
 ## Later slices
 
-1. Lessons from a review with changes requested on the task's pull request, not only from an ask.
-2. A model that turns a note into a general lesson before the person accepts it, and merges a new
-   lesson into a close one, so the list stays short.
-3. A count of the asks a pre-review saved, and of results it sent back that a person approved
-   unchanged anyway, per step, in `priory report`.
-4. The desk shows that a result went back for a lesson, from a reviewed design.
+1. Not built. Lessons from a review with changes requested on the task's pull request, not only
+   from an ask.
+2. Not built. A model that turns a note into a general lesson before the person accepts it, and
+   merges a new lesson into a close one, so the list stays short.
+3. Not built. A count of the asks a pre-review saved, and of results it sent back that a person
+   approved unchanged anyway, per step, in `priory report`.
+4. Not built. The desk shows that a result went back for a lesson, from a reviewed design.
 
 ## Open questions
 

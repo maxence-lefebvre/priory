@@ -5,6 +5,9 @@ run's environment only, and how `priory check` could prove that no review agent 
 can push. It builds nothing. It holds the model, the first code slice with its tests, the slices
 after it, and the open questions with a recommendation for each.
 
+Status: designed, not built. No slice is on main: an agent names no secret and takes no `push`
+key ([agents.md](../reference/agents.md)), and a run still gets the daemon's environment.
+
 The idea comes from a read of other agent factories on 2026-11-22. [OpenHands' software factory
 guide](https://docs.openhands.dev/openhands/usage/use-cases/software-factory) gives triage,
 developer and reviewer three fine-grained tokens, so the reviewer "cannot push code". [Devin's
@@ -162,6 +165,8 @@ table says so under it.
 
 ## The first slice: named secrets, the scrub, the check and the token's proof
 
+Not built.
+
 1. `[secrets.<name>]` in `factory.toml`, and `secrets` and `push` on an agent, in the schema and
    the JSON Schemas.
 2. The check rules above, and the `--explain` table.
@@ -205,19 +210,19 @@ harness. GitHub is a local HTTP server, the network's stand-in:
 
 ## Later slices
 
-1. A check of an MCP server's own credential, where the service has a request that shows what
-   it can do.
-2. Network policy, and with it the wall. On a systemd host, a run starts in its own scope
+1. Not built. A check of an MCP server's own credential, where the service has a request that shows
+   what it can do.
+2. Not built. Network policy, and with it the wall. On a systemd host, a run starts in its own scope
    ([agents-slice.md](../daemon/agents-slice.md)). An agent gains `network`, a list of hosts. The
-   run reaches the network only through a local proxy that allows those hosts, and the same
-   change hides the person's `~/.ssh` and `gh` login from a `push = false` run. See open
-   question 2.
-3. `priory check --tokens`, run by a person on a runner: the same question to GitHub for every
-   declared secret and every repository of the factory, before any task runs. It prints each
+   run reaches the network only through a local proxy that allows those hosts, and the same change
+   hides the person's `~/.ssh` and `gh` login from a `push = false` run. See open question 2.
+3. Not built. `priory check --tokens`, run by a person on a runner: the same question to GitHub for
+   every declared secret and every repository of the factory, before any task runs. It prints each
    secret's name and verdict, never a value, and joins the `priory-person` guard.
-4. Secrets for a step's `record` command and a `run` action, which start with the same scrub.
-5. A secret per repository: `[secrets.<name>]` gains `repos`, so a factory of several repositories
-   gives a run the token of its task's repository only.
+4. Not built. Secrets for a step's `record` command and a `run` action, which start with the same
+   scrub.
+5. Not built. A secret per repository: `[secrets.<name>]` gains `repos`, so a factory of several
+   repositories gives a run the token of its task's repository only.
 
 ## Open questions
 

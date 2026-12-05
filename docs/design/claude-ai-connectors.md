@@ -9,6 +9,9 @@ so a run needs the person's connectors. Priory starts every Claude Code run with
 `--strict-mcp-config`, and under that flag Claude Code loads no connector. This note keeps how a
 run gets the connectors its agent names, and no other.
 
+Status: partly built. The first slice is on main: the agent key `connectors`, its denials and its
+check ([agents.md](../reference/agents.md#connectors)). None of the later slices is built.
+
 ## What Claude Code does
 
 Measured with Claude Code 2.1.330, and read in its code:
@@ -51,8 +54,8 @@ No schema change.
 
 ## Later slices
 
-1. Keep the servers a connector run does not name from starting, once Claude Code has a flag or
-   setting that does it. Today they start and only their tools are denied.
-2. Read a plugin's servers from the person's enabled plugins, so a deny rule hides their tools from
-   the model as well as the guard.
-3. Show each connector's last check on the runner's health page.
+1. Not built. Keep the servers a connector run does not name from starting, once Claude Code has a
+   flag or setting that does it. Today they start and only their tools are denied.
+2. Not built. Read a plugin's servers from the person's enabled plugins, so a deny rule hides their
+   tools from the model as well as the guard.
+3. Not built. Show each connector's last check on the runner's health page.

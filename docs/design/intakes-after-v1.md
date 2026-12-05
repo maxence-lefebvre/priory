@@ -1,9 +1,15 @@
 # Intake sources after V1
 
 This page explains how five more sources could join the intake after V1: Sentry, Intercom,
-CloudWatch, Honeycomb and Figma. It builds nothing. Each section holds what a later M3 slice needs:
-the event to trigger on, how it arrives, the task key, the credential, the limits, and what Priory
-already covers.
+CloudWatch, Honeycomb and Figma. Each section holds what a later M3 slice needs: the event to
+trigger on, how it arrives, the task key, the credential, the limits, and what Priory already
+covers.
+
+Status: built. All five sources have a webhook route that publishes their first event:
+[sentry.md](../intake/sentry.md), [honeycomb.md](../intake/honeycomb.md),
+[intercom.md](../intake/intercom.md), [cloudwatch.md](../intake/cloudwatch.md) and
+[figma.md](../intake/figma.md). The other events each section names, and the CloudWatch poll
+option, are not built.
 
 The vendor facts come from each vendor's public docs, read on 2026-11-20. Each section ends with
 its sources. Vendors change limits, so re-read them when you start a slice.
@@ -25,9 +31,9 @@ Every source below reuses the same pieces:
 - The polling loop and its baselines, for a source with no push (see
   [linear.md](../intake/linear.md#positions-and-baselines)).
 
-Two sources have a webhook route: `POST /hooks/github` and `POST /hooks/linear`, each with its own
-signature check, mapping and `[webhooks.<source>]` section. A new source adds one route, one check
-and one mapping beside them.
+When this note was written, two sources had a webhook route: `POST /hooks/github` and
+`POST /hooks/linear`, each with its own signature check, mapping and `[webhooks.<source>]` section.
+A new source adds one route, one check and one mapping beside them.
 
 All five sources are read-only: Priory receives or reads events and never writes to the vendor.
 
@@ -240,7 +246,7 @@ does for GitHub: their ids differ.
 deduplicated by the comment id. See [figma.md](../intake/figma.md), which says what the passcode
 does and does not prove. The other events are not mapped.
 
-Figma is the weakest fit, and the only source Max marked "maybe". A task needs something an agent
+Figma is the weakest fit, and the only source a person marked "maybe". A task needs something an agent
 can act on, and a Figma comment is that.
 
 **Trigger on.** A comment on a file: `figma.file.comment_created`, from the event `FILE_COMMENT`.
