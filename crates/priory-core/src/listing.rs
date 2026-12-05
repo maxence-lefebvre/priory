@@ -1858,6 +1858,7 @@ pub fn desk(
         "autopilot": crate::autopilot::status(db)?,
         "caps": crate::spend::desk_lines(db)?,
         "reviews": crate::review::desk_lines(db)?,
+        "keep_busy": crate::keep_busy::desk(db)?,
         "banner": stall::banner(db)?,
         "intake": outside,
         "reclaim": sweep::reclaim_line(db, now)?,

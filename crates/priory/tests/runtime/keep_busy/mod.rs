@@ -4,6 +4,7 @@
 use super::*;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod desk;
 mod walk;
 
 const POOL_TRIGGER: &str = r#"

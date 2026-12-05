@@ -13,7 +13,7 @@ pool = "errors"
 "#;
 
 /// A factory whose `errors` pool comes before `backlog`, and whose lane `a/x` runs one task at most.
-fn two_pools(name: &str) -> Setup {
+pub(super) fn two_pools(name: &str) -> Setup {
     let setup = Setup::pooled(name);
     for (path, content) in [
         ("factory/triggers/errors.toml", ERRORS_TRIGGER),
@@ -29,7 +29,7 @@ fn two_pools(name: &str) -> Setup {
 }
 
 /// Fills the errors pool with ENG-1 of lane `a/x` and the backlog pool with ENG-2 of lane `b/y`.
-fn enter_both(setup: &Setup) {
+pub(super) fn enter_both(setup: &Setup) {
     setup.enter(
         "ENG-1",
         &["zone:yellow"],

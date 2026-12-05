@@ -308,6 +308,19 @@ two runners would pick the same item; the others record the requests as `pooled 
 the picking runner claims a picked task. `priory pools` lists each item, why the picker passes over
 it, and the next pick.
 
+A person steers the picker from the CLI. `priory pools skip KEY` keeps an item out, for good or
+`--until` a time, and `priory pools unskip KEY` puts it back. `priory pools off NAME` stops the walk
+of one pool, which keeps filling, and `priory pools on NAME` restarts it. `priory pause` stops the
+picker with everything else.
+
+Each pass of the picker records why it requested nothing, such as the pause, a full lane's review
+limit, or `depth` reached. While items wait and the picker is idle, `priory desk` prints
+`keep busy: 14 items wait in 2 pools; idle: <reason>`, and one line per pool that is off. The
+desk's JSON carries them as `keep_busy` ([serve.md](../reference/serve.md#desk)). A reload that
+finds a bad `keep-busy.toml` keeps the last good factory, as every refused edit does, and posts one
+report from `keep-busy` with the problem. The same problem again posts no second report, and the
+next good reload marks it read.
+
 ## Holds
 
 `priory hold <task> --reason <text>` holds a `queued` or `ready` task, so it never starts until its

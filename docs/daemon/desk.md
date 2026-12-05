@@ -6,8 +6,9 @@ reading each task.
 
 `priory desk` first prints the lines that hold work back: the pause (see [Pause](#pause)),
 [autopilot](waits.md#autopilot), each [spend cap](spend.md) reached, each
-[review limit](runs.md#review-limit) that holds a task, the stall banner while the queue is
-stalled, and the [intake banner](#intake-banner). Then it lists what waits on a person, oldest
+[review limit](runs.md#review-limit) that holds a task, the [keep busy](runs.md#keep-busy)
+lines while pooled items wait, the stall banner while the queue is stalled, and the
+[intake banner](#intake-banner). Then it lists what waits on a person, oldest
 first: since, kind, id, task, lane, what and the task's generation.
 [serve.md](../reference/serve.md#desk) lists the fields of `priory desk --json`.
 
