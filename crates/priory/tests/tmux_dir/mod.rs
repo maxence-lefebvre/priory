@@ -14,8 +14,13 @@ pub struct TmuxDir(PathBuf);
 
 const PREFIX: &str = "/tmp/priory-test-";
 
-/// Where each folder names the test process that made it, as `<pid> <start time>`.
-const OWNER: &str = "owner";
+/// The file beside each folder that names the test process that made it, as `<pid> <start time>`.
+/// Beside it, not in it, so a test sees in its folder only what its daemon left.
+pub fn owner_file(dir: &Path) -> PathBuf {
+    let mut file = dir.as_os_str().to_owned();
+    file.push(".owner");
+    PathBuf::from(file)
+}
 
 /// How old a folder with no owner must be to sweep: a test writes its owner right after the folder.
 const UNOWNED: Duration = Duration::from_secs(24 * 60 * 60);
@@ -31,7 +36,7 @@ impl TmuxDir {
         let _ = fs::remove_dir_all(&dir.0);
         fs::DirBuilder::new().mode(0o700).create(&dir.0).unwrap();
         if let Some(owner) = started(&std::process::id().to_string()) {
-            fs::write(dir.0.join(OWNER), owner).unwrap();
+            fs::write(owner_file(&dir.0), owner).unwrap();
         }
         dir
     }
@@ -80,6 +85,7 @@ impl Drop for TmuxDir {
     fn drop(&mut self) {
         self.kill();
         let _ = fs::remove_dir_all(&self.0);
+        let _ = fs::remove_file(owner_file(&self.0));
     }
 }
 
@@ -115,7 +121,7 @@ fn orphaned(dir: &Path) -> bool {
     {
         return false;
     }
-    match fs::read_to_string(dir.join(OWNER)) {
+    match fs::read_to_string(owner_file(dir)) {
         Ok(owner) => owner
             .split_once(' ')
             .is_none_or(|(pid, _)| started(pid).as_deref() != Some(owner.as_str())),
