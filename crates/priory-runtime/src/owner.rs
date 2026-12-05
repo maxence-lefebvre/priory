@@ -1,0 +1,148 @@
+//! Scratch folders a process owns. A file beside each folder names its process as
+//! `<pid> <start time>`, so a later process removes the folders whose owner is gone, even when a
+//! killed test suite never ran its cleanup.
+
+use std::fs;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// How old a folder with no owner file must be to sweep: its process writes the file right after
+/// the folder, so only a folder of an older release has none.
+const UNOWNED: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// The file beside folder `dir` that names its owner. Beside it, not in it, so the folder holds only
+/// what its process put there.
+pub fn owner_file(dir: &Path) -> PathBuf {
+    let mut file = dir.as_os_str().to_owned();
+    file.push(".owner");
+    PathBuf::from(file)
+}
+
+/// Names this process as the owner of folder `dir`. Without `/proc` it writes nothing, and the
+/// folder falls back to the age rule.
+pub fn own(dir: &Path) -> std::io::Result<()> {
+    match started(&std::process::id().to_string()) {
+        Some(owner) => fs::write(owner_file(dir), owner),
+        None => Ok(()),
+    }
+}
+
+/// Removes folder `dir` and its owner file.
+pub fn remove(dir: &Path) {
+    let _ = fs::remove_dir_all(dir);
+    let _ = fs::remove_file(owner_file(dir));
+}
+
+/// Calls `remove` on each folder named `prefix<anything>` whose owner is gone. A folder this
+/// process owns is never gone, so a caller sweeps before it makes its own, even in its own pid's slot.
+pub fn sweep(prefix: &Path, mut remove: impl FnMut(PathBuf)) {
+    let (Some(parent), Some(name)) = (prefix.parent(), prefix.file_name()) else {
+        return;
+    };
+    let Ok(entries) = fs::read_dir(parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let ours = entry
+            .file_name()
+            .as_encoded_bytes()
+            .starts_with(name.as_encoded_bytes());
+        if ours && orphaned(&path) {
+            remove(path);
+        }
+    }
+}
+
+/// Whether the process that made folder `dir` is gone: its owner no longer runs, or it wrote none
+/// and the folder is older than `UNOWNED`.
+fn orphaned(dir: &Path) -> bool {
+    let Ok(metadata) = fs::symlink_metadata(dir) else {
+        return false;
+    };
+    // Another user's folder, or not a folder: never this process's to remove.
+    if !metadata.is_dir()
+        || metadata.uid() != fs::metadata("/proc/self").map_or(u32::MAX, |m| m.uid())
+    {
+        return false;
+    }
+    match fs::read_to_string(owner_file(dir)) {
+        Ok(owner) => owner
+            .split_once(' ')
+            .is_none_or(|(pid, _)| started(pid).as_deref() != Some(owner.as_str())),
+        Err(_) => metadata
+            .modified()
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age > UNOWNED),
+    }
+}
+
+/// Process `pid` as `<pid> <start time>`, which a later process with the same pid does not match,
+/// or `None` once it is gone.
+pub fn started(pid: &str) -> Option<String> {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // The command name may hold spaces and parentheses, so the fields start after the last `)`.
+    let (_, fields) = stat.rsplit_once(')')?;
+    let start = fields.split_whitespace().nth(19)?;
+    Some(format!("{pid} {start}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(prefix: &Path, name: &str, owner: Option<&str>) -> PathBuf {
+        let dir = PathBuf::from(format!("{}{name}", prefix.display()));
+        fs::create_dir(&dir).unwrap();
+        if let Some(owner) = owner {
+            fs::write(owner_file(&dir), owner).unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn the_sweep_removes_a_gone_owners_folder_and_spares_a_live_or_young_one() {
+        if !Path::new("/proc/self/stat").exists() {
+            eprintln!("skipped: this host has no /proc to tell a gone process from a running one");
+            return;
+        }
+        let prefix = std::env::temp_dir().join(format!("priory-owner-{}-", std::process::id()));
+        let mut gone = std::process::Command::new("sleep")
+            .arg("600")
+            .spawn()
+            .unwrap();
+        let dead = started(&gone.id().to_string()).unwrap();
+        gone.kill().unwrap();
+        gone.wait().unwrap();
+        let live = started(&std::process::id().to_string()).unwrap();
+        let left = folder(&prefix, "left", Some(&dead));
+        let kept = folder(&prefix, "kept", Some(&live));
+        let young = folder(&prefix, "young", None);
+        // A dead earlier process with this one's pid left the slot this one is about to take.
+        let slot = folder(&prefix, &std::process::id().to_string(), Some(&dead));
+
+        let mut removed = Vec::new();
+        sweep(&prefix, |dir| {
+            remove(&dir);
+            removed.push(dir);
+        });
+
+        let (kept_exists, young_exists) = (kept.exists(), young.exists());
+        remove(&kept);
+        remove(&young);
+        removed.sort();
+        assert_eq!(removed, [slot.clone(), left.clone()]);
+        assert!(
+            !slot.exists(),
+            "the sweep kept a dead process's folder in this one's slot"
+        );
+        assert!(!left.exists() && !owner_file(&left).exists());
+        assert!(kept_exists, "the sweep removed a running process's folder");
+        assert!(
+            young_exists,
+            "the sweep removed a young folder with no owner"
+        );
+    }
+}

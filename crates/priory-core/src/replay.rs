@@ -6,6 +6,7 @@
 use herdr_bus::{Bus, Message};
 use priory_factory::case::{self, Answer, Case, Loaded, Spent, Tokens};
 use priory_factory::factory::{Factory, Price};
+use priory_runtime::owner;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -376,6 +377,15 @@ struct Scratch {
 }
 
 impl Scratch {
+    /// The folder `dir` a killed replay left, to drop.
+    fn left(dir: PathBuf) -> Scratch {
+        Scratch {
+            dir,
+            env: vec![("PATH".into(), std::env::var_os("PATH").unwrap_or_default())],
+            daemon: None,
+        }
+    }
+
     fn command(&self, program: impl AsRef<std::ffi::OsStr>) -> Command {
         let mut command = Command::new(program);
         command.env_clear().envs(self.env.iter().cloned());
@@ -438,6 +448,7 @@ impl Drop for Scratch {
                 priory_runtime::runtime::remove_sealed(&path);
             }
         }
+        owner::remove(&self.dir);
     }
 }
 
@@ -643,13 +654,20 @@ pub fn replay(
         .as_deref()
         .ok_or("the case names no repository: set repo in case.toml")?;
     let began = Instant::now();
-    let path = std::env::temp_dir().join(format!("priory-replay-{}", std::process::id()));
+    let prefix = std::env::temp_dir().join("priory-replay-");
+    let mut path = prefix.clone().into_os_string();
+    path.push(std::process::id().to_string());
+    let path = PathBuf::from(path);
+    // A replay killed before its drop leaves its folder and tmux server: drop each whose replay is gone.
+    // shortcut: a container sharing this /tmp and uid in its own pid namespace looks gone; key on a boot id or namespace if that setup appears.
+    owner::sweep(&prefix, |left| drop(Scratch::left(left)));
     fs::create_dir(&path).map_err(io(&path))?;
     let mut scratch = Scratch {
         dir: path.clone(),
         env: Vec::new(),
         daemon: None,
     };
+    owner::own(&path).map_err(io(&owner::owner_file(&path)))?;
     say(&format!("scratch: {}", path.display()));
     copy(dir, &path.join("factory"), &[".git", "runners"])?;
     for name in ["factory.toml", "factory.yaml", "factory.yml"] {
@@ -1002,11 +1020,16 @@ mod tests {
         );
     }
 
+    const SCRATCH: &str = "/tmp/priory-scratch-";
+
     #[test]
     fn a_scratch_dropped_before_its_environment_kills_only_its_own_tmux_server() {
         use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-        let dir = PathBuf::from(format!("/tmp/priory-scratch-{}", std::process::id()));
+        let dir = PathBuf::from(format!("{SCRATCH}{}", std::process::id()));
+        // A suite killed mid-test leaves its folder and tmux server: drop each whose test is gone.
+        owner::sweep(Path::new(SCRATCH), |left| drop(Scratch::left(left)));
         fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        owner::own(&dir).unwrap();
         let uid = fs::metadata(&dir).unwrap().uid();
         let socket = dir.join(format!("tmux-{uid}"));
         fs::DirBuilder::new().mode(0o700).create(&socket).unwrap();
@@ -1043,11 +1066,7 @@ mod tests {
         };
         assert!(running(), "no tmux server {pid}");
 
-        drop(Scratch {
-            dir: dir.clone(),
-            env: vec![("PATH".into(), std::env::var_os("PATH").unwrap_or_default())],
-            daemon: None,
-        });
+        drop(Scratch::left(dir.clone()));
 
         // The scratch removes its folder, socket and all, so the server is found by its pid.
         // One read decides: a second read after the loop can catch the server between Z and gone.
@@ -1060,7 +1079,7 @@ mod tests {
         if alive {
             let _ = Command::new("kill").arg(&pid).status();
         }
-        let _ = fs::remove_dir_all(&dir);
+        owner::remove(&dir);
         assert!(!alive, "the scratch's own tmux server outlived it");
     }
 }

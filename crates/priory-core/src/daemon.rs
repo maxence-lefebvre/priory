@@ -344,6 +344,7 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         runtime::start_servers_in(server.unwrap_or_default());
     }
     sweep::clear_refusal(&home);
+    crate::unit::check(&home);
     let mut limits = (!scope.is_empty()).then(|| sweep::Limits::new(&slice, &home, claimed.err()));
     let mut starting = HashMap::new();
     // Checked once, as the slice is: a jailed task never starts unjailed where this fails.

@@ -240,3 +240,21 @@ agents running. End one with `tmux kill-session -t =priory-<task id>` when you m
 The daemon unit also sets `KillMode=process`. With the default, `control-group`, a tmux server
 started by release 1.3.33 or earlier sits in the unit's cgroup, and a stop kills it with every agent.
 Set `KillMode=process` before you upgrade from such a release, or upgrade while no run is live.
+
+### Fix the daemon's unit warnings
+
+At start, a daemon run by a systemd user unit reads the unit's `KillMode`. It warns in its log and
+on the desk when the mode makes a stop kill the whole cgroup. It takes the warning off the desk at
+the first start where the mode is `process` or `none`.
+
+`the daemon's unit <unit> has KillMode=<mode>`: with `control-group` or `mixed`, a stop or restart
+of the unit kills every process left in its cgroup. To fix it:
+
+1. Run `systemctl --user edit <unit>` and add `KillMode=process` under `[Service]`, as
+   `contrib/systemd/priory-daemon.service` does.
+2. Restart the unit while no run is live: `systemctl --user restart <unit>`.
+
+`the tmux server <pid> runs in the cgroup of <unit>`: the server started before the daemon could
+start it in a scope of its own, so with that mode a stop of the unit ends every run. Fix the mode
+first. Then, once no run is live, run `tmux kill-server`: the daemon starts the next server in its
+own scope.
