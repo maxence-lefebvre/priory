@@ -40,7 +40,7 @@ struct Run {
 /// Allows the call when its workflow allows the guard, or when the task's step is irreversible,
 /// names the guard in its own `guard.allow`, and is approved at the task's current commit or
 /// autonomous; `NEED_APPROVAL` guards need the approval. An irreversible step's caps count every
-/// call of a guard it names, also one its workflow allows. A denial is the reason the agent
+/// call of a guard it names, also one its workflow allows; an uncapped step does not record that. A denial is the reason the agent
 /// reads, and it is recorded on the task as `factory.tool.denied`.
 pub(crate) fn decide(
     db: &mut Connection,
@@ -103,8 +103,12 @@ pub(crate) fn decide(
         .filter(|step| step.effect == Effect::Irreversible);
     if workflow.is_some_and(|flow| flow.guard.allow.contains(&call.guard)) {
         let why = format!("workflow {} allows {}", run.workflow, call.guard);
-        // The step's caps still count a call of a guard it names itself.
-        return match step.filter(|step| step.guard.allow.contains(&call.guard)) {
+        // A capped step's caps still count a call of a guard it names itself.
+        let capped = step.filter(|step| {
+            step.guard.allow.contains(&call.guard)
+                && (step.max_per_run.is_some() || step.max_per_day.is_some())
+        });
+        return match capped {
             Some(step) => grant(db, call, &run, step, trace, why),
             None => Ok(Ok(why)),
         };

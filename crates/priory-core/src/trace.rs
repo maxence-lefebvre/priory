@@ -1220,7 +1220,8 @@ pub(crate) fn tool_denied(
 }
 
 /// Appends a `factory.tool.allowed` record: the guard let through a call that `run` of `task` made
-/// under its irreversible step's own `guard.allow`.
+/// under its irreversible step's own `guard.allow`, or under its workflow's `guard.allow` when the
+/// step names the same guard and has a `max_per_run` or `max_per_day`.
 pub(crate) fn tool_allowed(
     tx: &Transaction,
     trace: &Trace,

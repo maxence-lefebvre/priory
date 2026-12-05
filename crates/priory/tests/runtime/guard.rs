@@ -319,3 +319,28 @@ fn a_cap_counts_the_calls_the_workflows_allow_also_lets_through() {
         .count();
     assert_eq!(allowed, 3);
 }
+
+#[test]
+fn an_uncapped_step_records_no_call_the_workflows_allow_lets_through() {
+    let workflow = format!(
+        "guard = {{ allow = [\"linear-write\"] }}\n{}",
+        autonomous_build("guard = { allow = [\"linear-write\"] }")
+    );
+    let mut setup = Setup::with_workflow("guard-uncapped-overlap", &workflow);
+    setup.calls(&[json!(creates(1, 2))]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let replies = setup.replied(2);
+    assert!(
+        replies.iter().all(|reply| guard_denied(reply).is_none()),
+        "{replies:?}"
+    );
+    let allowed = setup
+        .trace()
+        .into_iter()
+        .filter(|event| event["type"] == "factory.tool.allowed")
+        .count();
+    assert_eq!(allowed, 0);
+}
