@@ -6,6 +6,13 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
+use std::time::Duration;
+
+/// How long a pool's item waits after its task failed, when the pool sets no `cooldown`.
+const COOLDOWN: Duration = Duration::from_secs(7 * 24 * 3600);
+
+/// The shortest `cooldown` `priory check` accepts.
+const MIN_COOLDOWN: Duration = Duration::from_secs(3600);
 
 /// `keep-busy.toml`: the pools in the person's order, and how many picked tasks may wait to start.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -127,12 +134,21 @@ pub struct Pool {
     /// The runner that fills and picks it, which a factory of several runners needs until runners
     /// claim pool items on the log.
     pub runner: Option<String>,
+    /// How long an item waits after a task with its key failed; 7 days when unset, 1 hour at least.
+    #[serde(default, deserialize_with = "crate::factory::duration")]
+    #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
+    pub cooldown: Option<Duration>,
 }
 
 impl Pool {
     /// The band of its picked tasks.
     pub fn band(&self) -> &str {
         self.band.as_deref().unwrap_or("later")
+    }
+
+    /// How long an item waits after a task with its key failed.
+    pub fn cooldown(&self) -> Duration {
+        self.cooldown.unwrap_or(COOLDOWN)
     }
 }
 
@@ -206,7 +222,7 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
     check_zones(factory, keep_busy, &mut problems);
     let bands = factory.bands();
     let mut seen = BTreeSet::new();
-    for pool in &keep_busy.value.pools {
+    for (index, pool) in keep_busy.value.pools.iter().enumerate() {
         if !seen.insert(pool.name.as_str()) {
             problems.push(problem(
                 keep_busy,
@@ -223,6 +239,16 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
                     pool.name,
                     pool.band(),
                     bands.join(", ")
+                ),
+            ));
+        }
+        if pool.cooldown() < MIN_COOLDOWN {
+            problems.push(problem(
+                keep_busy,
+                keep_busy.lines.pool_field(index, "cooldown"),
+                format!(
+                    "pool `{}` has a `cooldown` below 1h: a failing item would loop",
+                    pool.name
                 ),
             ));
         }

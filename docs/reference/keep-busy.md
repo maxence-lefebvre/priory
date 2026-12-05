@@ -24,6 +24,7 @@ Schema: [`config/keep-busy.json`](../schemas/config/keep-busy.json).
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `name` | string | yes | | The name a trigger's `pool` gives | `"backlog"` |
 | `band` | string | no | `"later"` | The band of the tasks the picker requests from the pool | `"today"` |
+| `cooldown` | duration | no | `"7d"` | How long an item waits after a task with its key failed, `1h` or more. A duration is a whole number with `s`, `m`, `h` or `d` | `"2d"` |
 | `runner` | string | with several runners | the one runner | The runner that fills and picks the pool. On every other runner, the pool trigger's requests are recorded as `pooled elsewhere` and make no task. A factory of several runners needs it until runners claim pool items on the log | `"server"` |
 
 ## Zones
@@ -86,6 +87,7 @@ depth = 1                      # picked tasks that have not started, at most
 [[pools]]                      # walked top to bottom
 name = "backlog"               # the name a trigger's `pool` gives
 band = "later"                 # the band of its picked tasks; the default
+cooldown = "7d"                # a failed item waits this long; the default
 runner = "laptop"              # the runner that fills and picks it; needed with several runners
 
 [zones]
@@ -125,14 +127,14 @@ pool = "backlog"               # fill the pool instead of requesting a task at o
 - a trigger `pool` that names no pool of `keep-busy.toml`;
 - a trigger with `pool` and no `key`;
 - two pools with one name;
-- a pool `band` the factory lacks;
+- a pool `band` the factory lacks, or a `cooldown` below `1h`;
 - a `depth` below 1;
 - a pool without `runner` in a factory of several runners, or a `runner` with no file in `runners/`;
 - a `[zones.red]` table, or a zone other than `green` and `yellow`;
 - a zone `intervention` other than `plan` or `hands-off`, or a zone `workflow` the factory lacks;
 - `from = "field"` without `field`, or with `prefix`, and `field` without `from = "field"`;
 - a `hands-off` zone while a pool trigger has no `lead`;
-- a key this page does not list, such as `cooldown`, which a later slice of
+- a key this page does not list, such as `share`, which a later slice of
   [the design](../design/keep-busy.md#slices) adds.
 
 It warns of a pool that no trigger fills, and of a pool trigger with `staged = true`, whose picked

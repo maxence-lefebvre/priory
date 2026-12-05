@@ -378,6 +378,19 @@ a head moved back.
 The `result` tool refuses an outcome that leads to `done`, or to a step with `after = "merged"`,
 without `commit` when the task owns a pull request that has not merged yet.
 
+It also refuses a `commit` that belongs to another pull request. The intake must have seen the
+commit as the head of another pull request and never as the head of the gated one, and it must know
+another head for the gated one. A stack's gated pull request is its top. The refusal names the
+commit, the gated pull request, its head and the other pull request. The agent then sends the commit
+it pushed to the gated pull request, or sends the result again once the intake sees that push. The
+inbox's head can be older than the push, so the refusal never tells the agent to copy it. Without
+the refusal, the gate would wait for checks at a commit no event of its pull request carries, until
+`ci_timeout` asks a person.
+
+A commit the intake has not seen on any pull request passes, since the agent may have pushed it a
+moment before the intake heard the push. The gate then waits for the head to reach it. The check
+reads only the inbox, so the `result` tool needs no network.
+
 A step with `after = "merged"` stores the same gates when the task reaches it. Green checks then
 leave the task asleep, and the merge that would mark it done enters that step instead. When a
 person's `say` started a run while the task slept, the merge moves that run as a result would: it

@@ -67,8 +67,8 @@ fn a_pool_check_refuses_each_rule_of_slice_one_with_its_line() {
         (
             "pool-later-key",
             POOL_TRIGGER.to_owned(),
-            format!("{KEEP_BUSY}cooldown = \"7d\"\n"),
-            "keep-busy.toml:6:1: unknown field `cooldown`, expected one of `name`, `band`, `runner`\n",
+            format!("{KEEP_BUSY}share = 2\n"),
+            "keep-busy.toml:6:1: unknown field `share`, expected one of `name`, `band`, `runner`, `cooldown`\n",
         ),
     ];
     for (name, trigger, keep_busy, refused) in cases {
@@ -209,5 +209,44 @@ fn a_zone_check_refuses_each_rule_of_slice_two_with_its_line() {
             (1, refused),
             "{name}"
         );
+    }
+}
+
+#[test]
+fn a_pool_check_refuses_a_cooldown_below_an_hour() {
+    let refused = pooled(
+        "pool-cooldown-short",
+        POOL_TRIGGER,
+        &format!("{KEEP_BUSY}cooldown = \"30m\"\n"),
+    );
+    assert_eq!(
+        (refused.code, refused.stderr.as_str()),
+        (
+            1,
+            "keep-busy.toml:6: pool `backlog` has a `cooldown` below 1h: a failing item would loop\n"
+        )
+    );
+
+    // The second pool's `cooldown` line, not the first pool's.
+    let second = pooled(
+        "pool-cooldown-second",
+        POOL_TRIGGER,
+        &format!("{KEEP_BUSY}\n[[pools]]\nname = \"errors\"\ncooldown = \"10m\"\n"),
+    );
+    assert_eq!(
+        (second.code, second.stderr.as_str()),
+        (
+            1,
+            "keep-busy.toml:9: pool `errors` has a `cooldown` below 1h: a failing item would loop\n"
+        )
+    );
+
+    for (name, cooldown) in [("pool-cooldown-hour", "1h"), ("pool-cooldown-week", "7d")] {
+        let outcome = pooled(
+            name,
+            POOL_TRIGGER,
+            &format!("{KEEP_BUSY}cooldown = \"{cooldown}\"\n"),
+        );
+        assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""), "{name}");
     }
 }
