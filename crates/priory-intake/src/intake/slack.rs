@@ -1,3 +1,4 @@
+use super::curl::fed;
 use super::{BASELINE, OUTPUT, Watch, dispatch, id, publish, publish_polled};
 use crate::log::{self, Log};
 use herdr_bus::{Message, Timestamp};
@@ -5,7 +6,6 @@ use priory_factory::factory::Trigger;
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::process::{Command, Stdio};
 
 pub(super) const TOKEN: &str = "SLACK_BOT_TOKEN";
@@ -423,7 +423,7 @@ fn resume(bus: &dyn Log, channels: &mut BTreeMap<String, Option<String>>) -> log
 /// One call to Slack's Web API. The token goes to `curl` on its standard input, so that it never
 /// shows in a process list, and `--disable` keeps a `.curlrc` from tracing it.
 fn call(token: &str, method: &str, query: &[(&str, String)]) -> Result<Value, String> {
-    let mut child =
+    let child =
         Command::new("curl")
             .args([
                 "--disable",
@@ -448,15 +448,9 @@ fn call(token: &str, method: &str, query: &[(&str, String)]) -> Result<Value, St
             .spawn()
             .map_err(|error| format!("Slack {method}: curl: {error}"))?;
     let escaped = token.replace('\\', "\\\\").replace('"', "\\\"");
-    child
-        .stdin
-        .take()
-        .expect("a piped stdin")
-        .write_all(format!("header = \"Authorization: Bearer {escaped}\"\n").as_bytes())
-        .map_err(|error| format!("Slack {method}: curl: {error}"))?;
-    let output = child
-        .wait_with_output()
-        .map_err(|error| format!("Slack {method}: curl: {error}"))?;
+    let config = format!("header = \"Authorization: Bearer {escaped}\"\n");
+    let output =
+        fed(child, config.as_bytes()).map_err(|error| format!("Slack {method}: curl: {error}"))?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     let failed = |error: &str| {
         format!(
@@ -527,7 +521,7 @@ pub(super) fn send(
         let error = error.replace(url, &format!("<{method}>"));
         format!("Slack {method} failed: {error}")
     };
-    let mut child = Command::new("curl")
+    let child = Command::new("curl")
         .args([
             "--disable",
             "--silent",
@@ -551,14 +545,7 @@ pub(super) fn send(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| (format!("Slack {method}: curl: {error}"), None))?;
-    child
-        .stdin
-        .take()
-        .expect("a piped stdin")
-        .write_all(config.as_bytes())
-        .map_err(|error| (format!("Slack {method}: curl: {error}"), None))?;
-    let output = child
-        .wait_with_output()
+    let output = fed(child, config.as_bytes())
         .map_err(|error| (format!("Slack {method}: curl: {error}"), None))?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     // `--write-out` ends the output with a line holding `Retry-After`, empty without the header.
