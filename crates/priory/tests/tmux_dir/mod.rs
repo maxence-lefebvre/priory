@@ -20,7 +20,7 @@ impl TmuxDir {
         let mut hasher = DefaultHasher::new();
         data.hash(&mut hasher);
         let dir = TmuxDir(PathBuf::from(format!("{PREFIX}{:016x}", hasher.finish())));
-        sweep(Path::new(PREFIX), &dir.0);
+        sweep(Path::new(PREFIX));
         dir.kill();
         let _ = fs::remove_dir_all(&dir.0);
         fs::DirBuilder::new().mode(0o700).create(&dir.0).unwrap();
@@ -75,9 +75,9 @@ impl Drop for TmuxDir {
     }
 }
 
-/// Kills and removes each folder named `prefix<anything>` but `kept` whose test process is gone.
-pub fn sweep(prefix: &Path, kept: &Path) {
-    priory_runtime::owner::sweep(prefix, kept, |path| drop(TmuxDir(path)));
+/// Kills and removes each folder named `prefix<anything>` whose test process is gone.
+pub fn sweep(prefix: &Path) {
+    priory_runtime::owner::sweep(prefix, |path| drop(TmuxDir(path)));
 }
 
 /// The live processes that inherited `TMUX_TMPDIR` set to `dir`, or `None` without `/proc`. A

@@ -34,8 +34,9 @@ pub fn remove(dir: &Path) {
     let _ = fs::remove_file(owner_file(dir));
 }
 
-/// Calls `remove` on each folder named `prefix<anything>`, but `kept`, whose owner is gone.
-pub fn sweep(prefix: &Path, kept: &Path, mut remove: impl FnMut(PathBuf)) {
+/// Calls `remove` on each folder named `prefix<anything>` whose owner is gone. A folder this
+/// process owns is never gone, so a caller sweeps before it makes its own, even in its own pid's slot.
+pub fn sweep(prefix: &Path, mut remove: impl FnMut(PathBuf)) {
     let (Some(parent), Some(name)) = (prefix.parent(), prefix.file_name()) else {
         return;
     };
@@ -48,7 +49,7 @@ pub fn sweep(prefix: &Path, kept: &Path, mut remove: impl FnMut(PathBuf)) {
             .file_name()
             .as_encoded_bytes()
             .starts_with(name.as_encoded_bytes());
-        if ours && path != kept && orphaned(&path) {
+        if ours && orphaned(&path) {
             remove(path);
         }
     }
@@ -119,9 +120,11 @@ mod tests {
         let left = folder(&prefix, "left", Some(&dead));
         let kept = folder(&prefix, "kept", Some(&live));
         let young = folder(&prefix, "young", None);
+        // A dead earlier process with this one's pid left the slot this one is about to take.
+        let slot = folder(&prefix, &std::process::id().to_string(), Some(&dead));
 
         let mut removed = Vec::new();
-        sweep(&prefix, Path::new("/nonexistent"), |dir| {
+        sweep(&prefix, |dir| {
             remove(&dir);
             removed.push(dir);
         });
@@ -129,7 +132,12 @@ mod tests {
         let (kept_exists, young_exists) = (kept.exists(), young.exists());
         remove(&kept);
         remove(&young);
-        assert_eq!(removed, std::slice::from_ref(&left));
+        removed.sort();
+        assert_eq!(removed, [slot.clone(), left.clone()]);
+        assert!(
+            !slot.exists(),
+            "the sweep kept a dead process's folder in this one's slot"
+        );
         assert!(!left.exists() && !owner_file(&left).exists());
         assert!(kept_exists, "the sweep removed a running process's folder");
         assert!(

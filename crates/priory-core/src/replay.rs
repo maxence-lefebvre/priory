@@ -655,9 +655,12 @@ pub fn replay(
         .ok_or("the case names no repository: set repo in case.toml")?;
     let began = Instant::now();
     let prefix = std::env::temp_dir().join("priory-replay-");
-    let path = PathBuf::from(format!("{}{}", prefix.display(), std::process::id()));
+    let mut path = prefix.clone().into_os_string();
+    path.push(std::process::id().to_string());
+    let path = PathBuf::from(path);
     // A replay killed before its drop leaves its folder and tmux server: drop each whose replay is gone.
-    owner::sweep(&prefix, &path, |left| drop(Scratch::left(left)));
+    // shortcut: a container sharing this /tmp and uid in its own pid namespace looks gone; key on a boot id or namespace if that setup appears.
+    owner::sweep(&prefix, |left| drop(Scratch::left(left)));
     fs::create_dir(&path).map_err(io(&path))?;
     let mut scratch = Scratch {
         dir: path.clone(),
@@ -1024,7 +1027,7 @@ mod tests {
         use std::os::unix::fs::{DirBuilderExt, MetadataExt};
         let dir = PathBuf::from(format!("{SCRATCH}{}", std::process::id()));
         // A suite killed mid-test leaves its folder and tmux server: drop each whose test is gone.
-        owner::sweep(Path::new(SCRATCH), &dir, |left| drop(Scratch::left(left)));
+        owner::sweep(Path::new(SCRATCH), |left| drop(Scratch::left(left)));
         fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
         owner::own(&dir).unwrap();
         let uid = fs::metadata(&dir).unwrap().uid();

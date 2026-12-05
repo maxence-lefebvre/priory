@@ -158,7 +158,7 @@ fn a_new_test_kills_the_tmux_servers_a_killed_suite_left_and_spares_a_running_on
     let running = owner::started(&std::process::id().to_string()).unwrap();
     let (kept, kept_pid) = left_server(&prefix, "kept", &running);
 
-    tmux_dir::sweep(&prefix, Path::new("/nonexistent"));
+    tmux_dir::sweep(&prefix);
 
     let kept_alive = !exited(&kept_pid);
     let _ = harness::command("kill").args(["-9", &kept_pid]).output();

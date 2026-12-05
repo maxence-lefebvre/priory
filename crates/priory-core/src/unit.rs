@@ -27,6 +27,7 @@ fn warnings() -> Vec<String> {
         return Vec::new();
     };
     // `process` and `none` signal only the daemon; `control-group` and `mixed` kill the whole cgroup.
+    // An empty mode is a unit systemd could not load, whose mode says nothing.
     let Some(mode) = slice::kill_mode(&unit)
         .ok()
         .filter(|mode| !matches!(mode.as_str(), "process" | "none" | ""))
