@@ -1,0 +1,9 @@
+#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/trigger.json
+# Every hour in work hours, one task reads the error tracker's new issues against today's focus.
+source = "schedule"
+repo = "acme/app"
+at = "09:00"
+every = "1h"
+until = "18:00"
+days = ["mon", "tue", "wed", "thu", "fri"]
+workflow = "triage-errors"

@@ -3093,6 +3093,17 @@ fn check_workflow(factory: &Factory, workflow: &Loaded<Workflow>, problems: &mut
                 ));
             }
         }
+        for (key, cap) in [
+            ("max_per_run", step.max_per_run),
+            ("max_per_day", step.max_per_day),
+        ] {
+            // The guard counts only the calls a step's own `guard.allow` grants its agent.
+            if cap.is_some() && (!grants || step.guard.allow.is_empty()) {
+                report(format!(
+                    "`{key}` caps the calls an irreversible model step's `guard.allow` grants, and this step grants none"
+                ));
+            }
+        }
         if step.effect == Effect::Irreversible && autonomous.is_none() {
             let unapproved = reachable(&steps, start, |other| {
                 other.decides == Decider::Human && other.approves.contains(&step.id)

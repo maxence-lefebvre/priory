@@ -62,6 +62,23 @@ guard then lets the merge through inside it, and nowhere else.
 
 A run with no task step, such as the stall handler, is denied every guarded call.
 
+## Write caps
+
+An irreversible model step's `max_per_run` and `max_per_day` keys cap the guarded calls that its own
+`guard.allow` lets through (see [workflows.md](../reference/workflows.md#step-keys)). The guard
+records each such call as `factory.tool.allowed` on the trace, and counts those records before it
+lets the next one through:
+
+- `max_per_run`: the task's calls at this step, across every run and generation of the step;
+- `max_per_day`: the calls at this step, since local midnight on the daemon's machine, of every
+  task of the workflow that the same trigger requested.
+
+The call past either cap is denied, and the agent reads which cap it reached and that it should
+list what it held back in its result. A denied call does not count. A call that the workflow's own
+`guard.allow` lets through is neither counted nor capped.
+
+`examples/errors/` caps its filing step at 3 issue tracker writes per run and 10 per day.
+
 ## Built-in guards
 
 | Guard | Matches |

@@ -4,8 +4,9 @@ This page explains how a factory could keep working while its person is away. Wh
 has headroom, a picker takes the next item from an ordered list of sources, requests a task for it,
 and stops when the headroom is gone. It holds what exists, the model, the config and its checks,
 what a person sees, the open questions with a recommendation for each, and the slices. Slices 1, 2,
-3 and 5 are on `main`: [Keep busy](../daemon/runs.md#keep-busy) explains slices 1 to 3, and
-[Focus](#focus) slice 5.
+3, 5 and 6 are on `main`: [Keep busy](../daemon/runs.md#keep-busy) explains slices 1 to 3,
+[Focus](#focus) slice 5, and `examples/errors/` with [Write caps](../daemon/guard.md#write-caps)
+slice 6.
 
 Today every task starts from something that happened: a trigger's event, a request a person typed, a
 batch, or a report pick. Nothing asks "the factory has room, what should it do next?". A person who
@@ -332,8 +333,8 @@ today.
 - a `hands-off` zone while a pool trigger has no `lead`;
 - `from = "field"` without `field`, or with `prefix`, and `field` without `from = "field"`;
 - a `when` that a lane's `when` would refuse;
-- a step `max_per_run` or `max_per_day` below 1, or either key on a step that is not
-  `irreversible`.
+- a step `max_per_run` or `max_per_day` below 1, or either key on a step that is not an
+  irreversible model step with a `guard.allow`.
 
 It warns for a pool no trigger fills, and for a pool trigger with `staged = true`, whose tasks stop
 before writing.
@@ -410,7 +411,9 @@ and the pools' items are dropped.
    on tracker writes, `max_per_run`, `max_per_day` and the errors pool trigger. Tests: `priory
    check` on the folder; a fake agent that files one issue only in the filing step; a closed issue that
    names an error tracker issue stops its refiling; and a run with five matches files three, and a
-   day's runs stop at ten.
+   day's runs stop at ten. Built. The caps apply only where a step sets them, as `max_prs` does,
+   and the example sets 3 and 10. The example's `bin/filed` script does the dedupe, since Priory
+   does not read the issue tracker's closed issues.
 7. **Usage caps on the desk.** Slice 1 already stops the picker on any usage cap that holds. This
    slice names the stale reading in the desk's `keep_busy` line. Tests: a reading at the ceiling
    and a stale one show their reason on the line.

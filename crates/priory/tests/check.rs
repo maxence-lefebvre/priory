@@ -546,6 +546,51 @@ fn a_workflow_with_max_prs_passes() {
 }
 
 #[test]
+fn a_write_cap_on_a_step_that_is_not_irreversible_is_refused() {
+    let outcome = workflow_with(
+        "cap-reversible",
+        "effect = \"reversible\"",
+        "effect = \"reversible\"\nmax_per_run = 3",
+    );
+
+    assert_eq!(outcome.code, 1);
+    assert_eq!(
+        outcome.stderr,
+        "workflows/implement.toml:4: step `implement`: `max_per_run` caps the calls an irreversible model step's `guard.allow` grants, and this step grants none\n"
+    );
+}
+
+#[test]
+fn a_write_cap_on_an_irreversible_code_step_is_refused() {
+    let outcome = workflow_with(
+        "cap-open-pr",
+        "action = \"open-pr\"",
+        "action = \"open-pr\"\nmax_per_run = 3",
+    );
+
+    assert_eq!(outcome.code, 1);
+    assert_eq!(
+        outcome.stderr,
+        "workflows/implement.toml:20: step `open-pr`: `max_per_run` caps the calls an irreversible model step's `guard.allow` grants, and this step grants none\n"
+    );
+}
+
+#[test]
+fn a_write_cap_must_be_a_positive_number() {
+    let outcome = workflow_with(
+        "cap-zero",
+        "action = \"open-pr\"",
+        "action = \"open-pr\"\nmax_per_day = 0",
+    );
+
+    assert_eq!(outcome.code, 1);
+    assert_eq!(
+        outcome.stderr,
+        "workflows/implement.toml:24:15: invalid value: integer `0`, expected a nonzero usize\n"
+    );
+}
+
+#[test]
 fn the_start_step_cannot_wait_for_a_merge() {
     let outcome = workflow_with(
         "start-after",

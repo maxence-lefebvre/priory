@@ -169,12 +169,19 @@ fn bench_replay_plays_a_case_from_its_start_commit_to_its_irreversible_step_and_
         ]
     );
     let env = setup.replay_log("env");
-    for dropped in ["GH_TOKEN", "FAKE_DIR", "PRIORY_FACTORY"] {
+    for dropped in ["GH_TOKEN", "FAKE_DIR"] {
         assert!(
             !env.iter().any(|name| name == dropped),
             "{dropped} reached the run: {env:?}"
         );
     }
+    // The run gets the scratch copy of the factory, never the person's own.
+    let factory = setup.replay_log("factory");
+    assert!(
+        Path::new(&factory[0]).starts_with(&scratch),
+        "the run's PRIORY_FACTORY is {factory:?}, outside the scratch folder {}",
+        scratch.display()
+    );
     assert!(
         !setup.dir.join("home/worktrees").exists(),
         "the replay worked in this machine's own worktrees"
