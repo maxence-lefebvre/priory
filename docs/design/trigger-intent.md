@@ -3,7 +3,8 @@
 This page explains why a trigger names the outcome it exists for and the cases that must cost no
 attention, and what reads them. It holds the model, the first slice, and the slices after it.
 
-The first slice is built. [triggers.md](../reference/triggers.md#intent-and-noop) lists the keys,
+Status: partly built. The model below is the first slice, and it is built:
+[triggers.md](../reference/triggers.md#intent-and-noop) lists the keys,
 [score.md](../daemon/score.md#an-intent-scorer) the scorer, and
 [trace.md](../daemon/trace.md#no-op-tasks) the report. The later slices are not built.
 
@@ -39,11 +40,13 @@ runs.
 
 ## Later slices
 
-1. Calibrate the intent scorer against a person's labeled cases, as a judge is, before its
-   verdicts count in the report.
-2. Weights: a case that costs more attention, such as a pull request, weighs more than an ask.
-3. Bulk verbs: score every ended task of a trigger in one command, so the report needs no
+1. Not built. Calibrate the intent scorer against a person's labeled cases, as a judge is, before
+   its verdicts count in the report.
+2. Not built. Weights: a case that costs more attention, such as a pull request, weighs more than an
+   ask.
+3. Not built. Bulk verbs: score every ended task of a trigger in one command, so the report needs no
    `priory score` per task.
-4. Budget notices: tell the person when a trigger's `should have` minutes pass a set share of the
-   week's attention.
-5. Show the intent and the cases on the web and Herdr task pages, from a design a person reviewed.
+4. Not built. Budget notices: tell the person when a trigger's `should have` minutes pass a set
+   share of the week's attention.
+5. Not built. Show the intent and the cases on the web and Herdr task pages, from a design a person
+   reviewed.

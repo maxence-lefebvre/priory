@@ -5,11 +5,12 @@ long its loops take, whether its log answers, how long a run takes to start, whe
 keeps up, and what waits on a person. It holds the model, the first code slice with its tests,
 the slices after it, what stays out, and the open questions with a recommendation for each.
 
-Every slice is built. [metrics.md](../daemon/metrics.md) describes the first one: the exporter,
-the keys, `PRIORY_METRICS`, the cap and the `process` group. Its tests use a fake collector on
-127.0.0.1 rather than a fake `curl`. The `log`, `runs`, `intake`, `work` and `room` groups follow in
-[metrics.md](../daemon/metrics.md#the-log-group), and [the metrics reference](../reference/metrics.md)
-lists every metric. The how-to is [How to send metrics to an OpenTelemetry backend](../sending-metrics.md).
+Status: built. [metrics.md](../daemon/metrics.md) describes the first slice: the exporter, the
+keys, `PRIORY_METRICS`, the cap and the `process` group. Its tests use a fake collector on
+127.0.0.1 rather than a fake `curl`. The `log`, `runs`, `intake`, `work` and `room` groups follow
+in [metrics.md](../daemon/metrics.md#the-log-group), [the metrics
+reference](../reference/metrics.md) lists every metric, and the how-to is [How to send metrics to
+an OpenTelemetry backend](../sending-metrics.md).
 
 The maintainer proposed it on 2026-11-22, after Mastra Factory's
 [health metrics page](https://factory.mastra.ai/configure/metrics). This note takes the idea of
@@ -275,6 +276,8 @@ alone, with `prost` 0.14.6 (Apache-2.0, 2026-11-12).
 
 ## The first slice: the exporter and the process group
 
+Built. See [metrics.md](../daemon/metrics.md#the-process-group).
+
 1. The keys `metrics`, `metrics_every` and `metrics_cap` in `[telemetry]`, in the schema, with
    `priory check` refusing an unknown group, an interval under 10 seconds and a cap under 1.
 2. `PRIORY_METRICS`, read when each process starts, and its refusal of an unknown group.
@@ -302,45 +305,47 @@ export's tests do, and a `PRIORY_PROC` folder for `/proc/self`:
 
 ## Later slices
 
-1. **Built.** The `log` group. M3's done-when needs it first: a runner cut off for an hour shows as
-   the probe's outcomes, the unreachable age, the queued messages and the other runners' lease
-   ages. Tests use the existing Setup with runners a and b on one log, cut b's link, and wait for
-   the state to say it is unreachable before they read the request. As built, the `Log` trait has
-   `backlog`, which herdr-bus answers from each connection's `lag`. The lease age takes the newest
-   alive time among the leases as the last log time read, so it needs no new column. The cap drops
-   histograms after gauges and before counters, and the intake and `priory serve` skip the group.
-2. **Built.** The `runs` group, with the `SessionStart` time on the run's row and its migration.
-   Tests use the fake `claude`, one that never sends `SessionStart`, and one that shows the trust
-   dialog. As built, migration 106 adds `session_started`, `harness` and `resumes` to `runs`. The
-   daemon reads ended starts and recipes from the
-   state file each interval, counting those that ended since it started, and `runtime::worktree`
-   times clone, fetch and checkout. A start's duration begins at `started`, which the row keeps to
-   the second.
-3. **Built.** The `intake` group, with the duplicate and missed counts from the publish path.
-   Tests run the intake with a fake `gh` after a baseline poll, a failing `gh`, and `priory serve`
-   taking a signed delivery, its redelivery and a forged one. As built, the counts live in the
-   process beside its timed durations, and each publish reads the newest message first to tell an
-   append from an id the log already held. A poll counts `duplicate` only when the held message is
-   a webhook's, so a schedule's slot or a Slack thread read again counts nothing. The webhook reply
-   is unchanged. It needs no migration: the poll age reads `intake_sources`.
-4. **Built.** The `work` group. Tests run a task that asks under a day cap, run tasks to done
-   before and after a daemon's restart to count only the second one's tokens, and seed a week's
-   answer and merge. As built, the open asks and the tasks keep each series they sent before and
-   send it at 0 once it empties, so a backend's last value is never stale. The tokens read the
-   trace past the newest record at the daemon's start. A week with no merge sends no attention
-   point. It needs no migration.
-5. **Built.** A how-to for metrics, with one alert per group a person would set first: the probe's
+1. Built. The `log` group ([metrics.md](../daemon/metrics.md#the-log-group)). M3's done-when needs
+   it first: a runner cut off for an hour shows as the probe's outcomes, the unreachable age, the
+   queued messages and the other runners' lease ages. Tests use the existing Setup with runners a
+   and b on one log, cut b's link, and wait for the state to say it is unreachable before they read
+   the request. As built, the `Log` trait has `backlog`, which herdr-bus answers from each
+   connection's `lag`. The lease age takes the newest alive time among the leases as the last log
+   time read, so it needs no new column. The cap drops histograms after gauges and before counters,
+   and the intake and `priory serve` skip the group.
+2. Built. The `runs` group ([metrics.md](../daemon/metrics.md#the-runs-group)), with the
+   `SessionStart` time on the run's row and its migration. Tests use the fake `claude`, one that
+   never sends `SessionStart`, and one that shows the trust dialog. As built, migration 106 adds
+   `session_started`, `harness` and `resumes` to `runs`. The daemon reads ended starts and recipes
+   from the state file each interval, counting those that ended since it started, and
+   `runtime::worktree` times clone, fetch and checkout. A start's duration begins at `started`,
+   which the row keeps to the second.
+3. Built. The `intake` group ([metrics.md](../daemon/metrics.md#the-intake-group)), with the
+   duplicate and missed counts from the publish path. Tests run the intake with a fake `gh` after a
+   baseline poll, a failing `gh`, and `priory serve` taking a signed delivery, its redelivery and a
+   forged one. As built, the counts live in the process beside its timed durations, and each publish
+   reads the newest message first to tell an append from an id the log already held. A poll counts
+   `duplicate` only when the held message is a webhook's, so a schedule's slot or a Slack thread
+   read again counts nothing. The webhook reply is unchanged. It needs no migration: the poll age
+   reads `intake_sources`.
+4. Built. The `work` group ([metrics.md](../daemon/metrics.md#the-work-group)). Tests run a task
+   that asks under a day cap, run tasks to done before and after a daemon's restart to count only
+   the second one's tokens, and seed a week's answer and merge. As built, the open asks and the
+   tasks keep each series they sent before and send it at 0 once it empties, so a backend's last
+   value is never stale. The tokens read the trace past the newest record at the daemon's start. A
+   week with no merge sends no attention point. It needs no migration.
+5. Built. A how-to for metrics, with one alert per group a person would set first: the probe's
    `timeout` share, the oldest start's age, the poll age, the oldest ask's age and the spend
-   headroom. As built, it is a page of its own,
-   [How to send metrics to an OpenTelemetry backend](../sending-metrics.md), rather than a section of
-   the traces how-to, since turning metrics on and setting alerts is a task of its own. Its local
-   recipe was run against `otelcol` 0.139.0. Its alerts add the lease age and the tick's p95, and
-   take each threshold from a limit Priory enforces. The oldest ask's age has no such limit, so the
-   page leaves its threshold to the person.
-6. **Built.** The `room` group: the machine's load, memory and disk against the room's ceilings, the
-   memory gate's grants and the tasks waiting for room by cause
-   ([the reference](../reference/metrics.md#room)). The daemon's thread hands over what its room check
-   measured, and counts the tasks as it walks the queue. It needs no migration.
+   headroom. As built, it is a page of its own, [How to send metrics to an OpenTelemetry
+   backend](../sending-metrics.md), rather than a section of the traces how-to, since turning
+   metrics on and setting alerts is a task of its own. Its local recipe was run against `otelcol`
+   0.139.0. Its alerts add the lease age and the tick's p95, and take each threshold from a limit
+   Priory enforces. The oldest ask's age has no such limit, so the page leaves its threshold to the
+   person.
+6. Built. The `room` group ([metrics.md](../daemon/metrics.md#the-room-group)): the machine's load,
+   memory and disk against the room's ceilings, the memory gate's grants and the tasks waiting for
+   room by cause ([the reference](../reference/metrics.md#room)). The daemon's thread hands over
+   what its room check measured, and counts the tasks as it walks the queue. It needs no migration.
 
 ## What stays out
 

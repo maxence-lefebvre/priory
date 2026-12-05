@@ -4,6 +4,10 @@ This page explains how R10.8 works: "A failure pattern groups the tasks that fai
 repaired or were marked wrong at one step for the same reason." It holds the model, the first slice,
 which is built, the slices after it, and the open questions with a recommendation for each.
 
+Status: partly built. The first slice is built: `priory patterns find`, the desk row, close,
+dismiss and capture, as [patterns.md](../daemon/patterns.md) describes. None of the later slices
+is built.
+
 ## What existed when this note was written
 
 - A failed or blocked task is one desk row, with its reason ([desk.md](../daemon/desk.md)).
@@ -63,15 +67,16 @@ It needs no migration: every write is a trace record.
 
 ## Later slices
 
-1. A model step that proposes the fix: from a pattern, a task whose agent reads the pattern's
-   matches and opens a pull request on the factory, labeled `benchmark`, so the existing
+1. Not built. A model step that proposes the fix: from a pattern, a task whose agent reads the
+   pattern's matches and opens a pull request on the factory, labeled `benchmark`, so the existing
    comparison workflow runs on the captured cases.
-2. A web and Herdr panel for patterns, with Close, Dismiss and Capture, from a design a person
-   reviewed. Today they show the row as plain text.
-3. Record a stop when it happens, in the state, so a task that blocked and was resumed within the
-   day is found.
-4. A factory key for the least tasks a pattern needs on the desk, now 2.
-5. Learn from what a person does: a dismissed signature could lower the weight of similar ones.
+2. Not built. A web and Herdr panel for patterns, with Close, Dismiss and Capture, from a design a
+   person reviewed. Today they show the row as plain text.
+3. Not built. Record a stop when it happens, in the state, so a task that blocked and was resumed
+   within the day is found.
+4. Not built. A factory key for the least tasks a pattern needs on the desk, now 2.
+5. Not built. Learn from what a person does: a dismissed signature could lower the weight of similar
+   ones.
 
 ## Open questions
 

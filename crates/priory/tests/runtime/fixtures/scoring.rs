@@ -455,7 +455,7 @@ tokens = {{ input = {input}, output = 0, cache_read = 0, cache_write = 0 }}
     let logs = fake.join("replay");
     fs::create_dir_all(&logs).unwrap();
     let wrapper = format!(
-        "#!/bin/sh\nlog='{logs}'\n{{ git rev-parse HEAD; pwd; }} >> \"$log/where\"\nenv | cut -d= -f1 | sort > \"$log/env\"\n{{ gh issue view 42 --json title; echo \" exit $?\"; gh pr list; echo \" exit $?\"; }} > \"$log/gh\" 2>&1\nFAKE_DIR='{fake}' exec '{claude}' \"$@\"\n",
+        "#!/bin/sh\nlog='{logs}'\n{{ git rev-parse HEAD; pwd; }} >> \"$log/where\"\nenv | cut -d= -f1 | sort > \"$log/env\"\nprintf '%s\\n' \"$PRIORY_FACTORY\" > \"$log/factory\"\n{{ gh issue view 42 --json title; echo \" exit $?\"; gh pr list; echo \" exit $?\"; }} > \"$log/gh\" 2>&1\nFAKE_DIR='{fake}' exec '{claude}' \"$@\"\n",
         logs = logs.display(),
         fake = fake.display(),
         claude = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -496,6 +496,7 @@ impl Setup {
             .env("PATH", path)
             .env("TMPDIR", self.tmux.path())
             .env("GH_TOKEN", "a-person's-token")
+            .env("PRIORY_FACTORY", self.dir.join("factory"))
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .spawn()

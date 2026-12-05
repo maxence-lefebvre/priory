@@ -7,6 +7,12 @@ the GitHub patterns worth taking into the web view, ranks them, and splits each 
 takes interaction and information patterns only. The look stays Graphite, and
 [DESIGN.md](../../DESIGN.md) wins where they differ.
 
+Status: partly built. Slices 1 to 9 are built: the task page's pinned header, tabs and Activity
+timeline ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)), the changed rows
+([desk.md](../daemon/desk.md#changed-since-you-looked)), the checks' sum line
+([DESIGN.md](../../DESIGN.md#pull-request-summary)) and the `?` sheet with its `g` chords. Slices
+10 to 13, the swipe, named saved views and qualifiers, are not built.
+
 ## Where the web view stands
 
 Measured on the demo data (`scripts/demo/serve.sh`) at 1280 and 390 px, in light and dark:
@@ -102,19 +108,26 @@ screenshots are in `~/shared/priory-gh-patterns/` on the author's machine: `gith
 Each slice is one pull request that changes `DESIGN.md` and the code together, after the lead
 reviews the boards.
 
-1. Task page, change 1: the pinned header and the section tabs, with no counters. Built.
-2. Task page, change 1: the counters on the tabs, the PR one from slice 5's sum. Built.
-3. Rows, change 2: the daemon tells the tasks and asks listings which tasks changed since the
-   person's visit. Built.
-4. Rows, change 2: the dot, the semibold title and the Changed view on Tasks. Built.
-5. Pull request summary, change 3: the sum line, failures first, the rest behind Show. Built.
-6. Keyboard, change 4: the `?` sheet and the `g` chords, and "? all keys" in the key hint bar.
-   Built.
-7. Keyboard, change 4: the setting that turns single-key shortcuts off. Built.
-8. Task page, change 5: the Activity timeline, newest first, with the three lists merged. Built.
-9. Task page, change 5: long runs of events folded behind "12 older events". Built.
-10. Desk and Asks, change 6: the snooze swipe, once open question 1 is settled.
-11. Lists, change 7: a named saved view, kept on this device.
-12. Lists, change 8: qualifiers parsed from the search box into facet chips.
-13. Lists, change 8: the chips write their qualifiers back into the box, once open question 2 is
-    settled.
+1. Built. Task page, change 1: the pinned header and the section tabs, with no counters
+   ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)).
+2. Built. Task page, change 1: the counters on the tabs, the PR one from slice 5's sum
+   ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)).
+3. Built. Rows, change 2: the daemon tells the tasks and asks listings which tasks changed since the
+   person's visit ([desk.md](../daemon/desk.md#changed-since-you-looked)).
+4. Built. Rows, change 2: the dot, the semibold title and the Changed view on Tasks
+   ([DESIGN.md](../../DESIGN.md#tasks-panel)).
+5. Built. Pull request summary, change 3: the sum line, failures first, the rest behind Show
+   ([DESIGN.md](../../DESIGN.md#pull-request-summary)).
+6. Built. Keyboard, change 4: the `?` sheet and the `g` chords, and "? all keys" in the key hint bar
+   ([DESIGN.md](../../DESIGN.md#accessibility)).
+7. Built. Keyboard, change 4: the setting that turns single-key shortcuts off
+   ([DESIGN.md](../../DESIGN.md#accessibility)).
+8. Built. Task page, change 5: the Activity timeline, newest first, with the three lists merged
+   ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)).
+9. Built. Task page, change 5: long runs of events folded behind "12 older events"
+   ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)).
+10. Not built. Desk and Asks, change 6: the snooze swipe, once open question 1 is settled.
+11. Not built. Lists, change 7: a named saved view, kept on this device.
+12. Not built. Lists, change 8: qualifiers parsed from the search box into facet chips.
+13. Not built. Lists, change 8: the chips write their qualifiers back into the box, once open
+    question 2 is settled.

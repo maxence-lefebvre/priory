@@ -212,3 +212,83 @@ fn a_read_passes_the_tool_guard_with_no_daemon_to_ask() {
 
     assert_eq!(printed, "");
 }
+
+fn creates(task: u64, count: usize) -> Vec<serde_json::Value> {
+    (1..=count)
+        .map(|n| bash(&format!("linear issue create --title 'Error {task}.{n}'")))
+        .collect()
+}
+
+#[test]
+fn a_run_with_five_matches_files_three_under_max_per_run() {
+    let mut setup = Setup::with_workflow(
+        "guard-max-per-run",
+        &autonomous_build("guard = { allow = [\"linear-write\"] }\nmax_per_run = 3"),
+    );
+    setup.calls(&[json!(creates(1, 5))]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let replies = setup.replied(5);
+    let denied: Vec<_> = replies.iter().map(guard_denied).collect();
+    assert!(denied[..3].iter().all(Option::is_none), "{replies:?}");
+    for reason in &denied[3..] {
+        let reason = reason.unwrap_or_else(|| panic!("{replies:?}"));
+        assert!(reason.contains("`max_per_run` of 3"), "{reason}");
+    }
+    let allowed = setup
+        .trace()
+        .into_iter()
+        .filter(|event| event["type"] == "factory.tool.allowed")
+        .count();
+    assert_eq!(allowed, 3);
+}
+
+#[test]
+fn a_days_runs_of_one_trigger_stop_at_max_per_day() {
+    let mut setup = Setup::with_workflow(
+        "guard-max-per-day",
+        &autonomous_build("guard = { allow = [\"linear-write\"] }\nmax_per_day = 10"),
+    );
+    let passed =
+        json!({ "name": "result", "arguments": { "outcome": "passed", "summary": "Filed" } });
+    let turns: Vec<_> = (1..=5)
+        .map(|task| {
+            let mut calls = creates(task, if task == 5 { 1 } else { 3 });
+            calls.push(passed.clone());
+            json!(calls)
+        })
+        .collect();
+    setup.calls(&turns);
+    setup.start();
+
+    let mut seen = 0;
+    for task in 1..=4 {
+        setup.publish(&requested(task));
+        seen += 4;
+        setup.replied(seen);
+    }
+    let other = Message::new(
+        "factory.task.requested",
+        json!({ "workflow": "implement", "key": "github:owner/repo#5", "band": null,
+            "lane": null, "trigger": "other-trigger", "repo": "owner/repo", "source": "source" }),
+    )
+    .subject("github:owner/repo#5");
+    setup.publish(&other);
+    let replies = setup.replied(seen + 2);
+
+    let calls: Vec<_> = replies[..seen]
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| index % 4 != 3)
+        .map(|(_, reply)| guard_denied(reply))
+        .collect();
+    assert_eq!(calls.len(), 12, "{replies:?}");
+    assert!(calls[..10].iter().all(Option::is_none), "{replies:?}");
+    for reason in &calls[10..] {
+        let reason = reason.unwrap_or_else(|| panic!("{replies:?}"));
+        assert!(reason.contains("`max_per_day` of 10"), "{reason}");
+    }
+    assert_eq!(guard_denied(&replies[seen]), None, "{replies:?}");
+}

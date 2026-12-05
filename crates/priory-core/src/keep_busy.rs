@@ -173,8 +173,13 @@ fn items(db: &Connection, pool: &str) -> rusqlite::Result<Vec<Item>> {
     .collect()
 }
 
-/// Why the picker passes over `item`, if it does.
-fn skipped(db: &Connection, zones: &Zones, item: &Item) -> rusqlite::Result<Option<String>> {
+/// Why the picker passes over `item` of `pool`, if it does.
+fn skipped(
+    db: &Connection,
+    zones: &Zones,
+    pool: &Pool,
+    item: &Item,
+) -> rusqlite::Result<Option<String>> {
     if zones.run(Zone::named(Some(&item.zone))).is_none() {
         return Ok(Some(format!("zone {}: never picked", item.zone)));
     }
@@ -226,23 +231,51 @@ fn skipped(db: &Connection, zones: &Zones, item: &Item) -> rusqlite::Result<Opti
         }
         None => {}
     }
-    let dropped: Option<i64> = db
+    let failed: Option<(i64, String)> = db
         .query_row(
-            "SELECT max(id) FROM tasks WHERE key = ?1 AND state = 'dropped'
-               AND (reason LIKE 'cancelled from the desk%' OR reason LIKE 'dropped by a person%')
-               AND id > coalesce((SELECT max(task) FROM pool_unskips WHERE key = ?1), 0)",
-            [&item.key],
-            |row| row.get(0),
+            "SELECT id, strftime('%Y-%m-%dT%H:%M:%SZ', changed, ?2) FROM tasks
+             WHERE key = ?1 AND state = 'failed'
+               AND changed > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?3)
+             ORDER BY changed DESC, id DESC LIMIT 1",
+            params![
+                item.key,
+                format!("+{} seconds", pool.cooldown().as_secs()),
+                format!("-{} seconds", pool.cooldown().as_secs())
+            ],
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
-        .optional()?
-        .flatten();
-    if let Some(task) = dropped {
+        .optional()?;
+    if let Some((task, until)) = failed {
         return Ok(Some(format!(
-            "a person dropped task {task}: `priory pools unskip {}` puts it back",
-            item.key
+            "task {task} failed: it waits out its cooldown until {until}"
         )));
     }
-    Ok(None)
+    // A drop holds while the item keeps the zone it was picked in: a person who moves the issue to
+    // another zone has reconsidered it. A drop with no recorded zone, made before picks kept their
+    // zone, holds until unskip: the task's `zone` label is the zone it was picked as, not the
+    // item's.
+    let dropped: Option<(i64, Option<String>)> = db
+        .query_row(
+            "SELECT tasks.id, zones.zone
+             FROM tasks LEFT JOIN pool_picks ON pool_picks.task = tasks.id
+               LEFT JOIN pool_pick_zones AS zones ON zones.pick = pool_picks.id
+             WHERE tasks.key = ?1 AND tasks.state = 'dropped'
+               AND (tasks.reason LIKE 'cancelled from the desk%'
+                 OR tasks.reason LIKE 'dropped by a person%')
+               AND tasks.id > coalesce((SELECT max(task) FROM pool_unskips WHERE key = ?1), 0)
+             ORDER BY tasks.id DESC LIMIT 1",
+            [&item.key],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    match dropped {
+        Some((_, Some(zone))) if zone != item.zone => Ok(None),
+        Some((task, _)) => Ok(Some(format!(
+            "a person dropped task {task}: `priory pools unskip {}` or a zone change puts it back",
+            item.key
+        ))),
+        None => Ok(None),
+    }
 }
 
 /// Picked tasks that have not started: picks the log has not routed yet, and the active tasks
@@ -362,7 +395,7 @@ pub(crate) fn pick(
         .filter(|pool| mine(factory, pool, runner))
     {
         for item in items(db, &pool.name)? {
-            if skipped(db, zones, &item)?.is_some() {
+            if skipped(db, zones, pool, &item)?.is_some() {
                 continue;
             }
             let Some(zone) = picked_zone(db, zones, &item)? else {
@@ -390,9 +423,13 @@ pub(crate) fn pick(
                 restarted: false,
                 helper: false,
             };
-            // The walk is strict: the first pool whose next item cannot start stops it.
-            if checks.waits(db, &start, || None)?.is_some() || room(agent).is_some() {
-                return Ok(None);
+            // A reason of the item's own, such as its full lane, passes to the next item. One that
+            // holds every task stops the walk.
+            match checks.waits(db, &start, || None)? {
+                Some(wait) if wait.own => continue,
+                Some(_) => return Ok(None),
+                None if room(agent).is_some() => return Ok(None),
+                None => {}
             }
             let repo = data["repo"].as_str().or_else(|| {
                 factory
@@ -435,6 +472,10 @@ pub(crate) fn pick(
                 "INSERT OR IGNORE INTO pool_picks (id, pool, key) VALUES (?1, ?2, ?3)",
                 params![id.to_string(), item.pool, item.key],
             )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO pool_pick_zones (pick, zone) VALUES (?1, ?2)",
+                params![id.to_string(), item.zone],
+            )?;
             for table in ["pool_items", "pool_reads"] {
                 tx.execute(
                     &format!("DELETE FROM {table} WHERE pool = ?1 AND key = ?2"),
@@ -461,7 +502,7 @@ pub fn listing(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
     for pool in &keep_busy.value.pools {
         let mut rows = Vec::new();
         for item in items(db, &pool.name)? {
-            let skip = skipped(db, &keep_busy.value.zones, &item)?;
+            let skip = skipped(db, &keep_busy.value.zones, pool, &item)?;
             if skip.is_none() && next.is_none() {
                 next = Some(json!({ "pool": pool.name, "key": item.key }));
             }

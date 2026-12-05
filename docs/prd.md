@@ -637,13 +637,16 @@ code, or one that already did the work.
 
 ## Milestones
 
-| Milestone | Scope                                                                                    | Done when                                                                                                            |
-| --------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| M0        | One machine, tmux, one harness, CLI and GitHub intake, inbox, workflows, waits, asks, results, health | The example workflow above runs end to end, with the agent asleep on the `approve-pr` ask until it is answered, the task waiting on the pull request's checks, a daemon restart, a duplicate event and a failed run |
-| M1        | Linear, schedules, queue order, holds, revive, lanes, bands, memory gate, agents slice, retire and resurrect, traces, reports, nudges, repair, Codex | The author's own factory runs on Priory for one week                                                     |
-| M2        | Web view, webhooks, terminal attach, command answers, OpenTelemetry export, search                             | One working day of asks answered from a phone only                                                                   |
-| M3        | Several machines, state adapters, shared skills and memories                             | A runner is disconnected for an hour while tasks run, then reconnected, with no task run twice and no answer lost    |
-| M4        | Risk estimate, scorers and benchmarks                                                    | A configuration change is compared on replayed tasks before it merges                                                |
+The State column says what is on `main`. [docs/design/README.md](design/README.md) gives
+each feature's state.
+
+| Milestone | Scope                                                                                    | Done when                                                                                                            | State |
+| --------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | --- |
+| M0        | One machine, tmux, one harness, CLI and GitHub intake, inbox, workflows, waits, asks, results, health | The example workflow above runs end to end, with the agent asleep on the `approve-pr` ask until it is answered, the task waiting on the pull request's checks, a daemon restart, a duplicate event and a failed run | Built. An acceptance run found three bugs, fixed in pull request #30 |
+| M1        | Linear, schedules, queue order, holds, revive, lanes, bands, memory gate, agents slice, retire and resurrect, traces, reports, nudges, repair, Codex | The author's own factory runs on Priory for one week                                                     | Built. The done-when week is not recorded |
+| M2        | Web view, webhooks, terminal attach, command answers, OpenTelemetry export, search                             | One working day of asks answered from a phone only                                                                   | Built. The done-when day is not recorded |
+| M3        | Several machines, state adapters, shared skills and memories                             | A runner is disconnected for an hour while tasks run, then reconnected, with no task run twice and no answer lost    | Partly built: a task's detail and runs show only on its runner (R8.5). The done-when test is not recorded |
+| M4        | Risk estimate, scorers and benchmarks                                                    | A configuration change is compared on replayed tasks before it merges                                                | Built. [`priory bench`](daemon/bench.md) compares a change on replayed tasks |
 
 ## Success measures
 
@@ -667,6 +670,9 @@ MIT.
   asks. Every trigger it adds or changes still waits on a person's answer.
 
 ## Open questions
+
+No merged design answers these yet. Each design note in [docs/design/](design/README.md) holds
+its own open questions, with a recommendation for each.
 
 1. Whether workflow branching stays limited to outcome labels or gains expressions.
 2. Whether to support jj workspaces alongside git worktrees.

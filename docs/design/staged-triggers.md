@@ -7,6 +7,10 @@ from the second scout report of other agent factories (idea 5). GitHub Agentic W
 it: `safe-outputs.staged` previews each output with no API call, and a `max` caps each output per
 run. Antigravity starts new automations paused and records the permissions a run needed.
 
+Status: partly built. The first slice and later slice 1, `priory trigger try`, are built:
+[Staged tasks in tools.md](../daemon/tools.md#staged-tasks) describes both. Later slice 4 is
+partly built, and later slices 2, 3 and 5 are not built.
+
 ## The first slice: a trigger's tasks stop before writing
 
 Built. See [Staged tasks in tools.md](../daemon/tools.md#staged-tasks).
@@ -22,16 +26,19 @@ Built. See [Staged tasks in tools.md](../daemon/tools.md#staged-tasks).
 
 ## Later slices
 
-1. Built: `priory trigger try NAME`: poll the trigger once and run one task from its next matching
+1. Built. `priory trigger try NAME`: poll the trigger once and run one task from its next matching
    event, staged, whatever the trigger file says. See [Staged tasks in
    tools.md](../daemon/tools.md#staged-tasks). It polls GitHub issue and pull request triggers only.
-2. Run an irreversible model step staged: the guard denies each irreversible call and records it as
-   what the step would have done, so the agent's comments and labels show in the preview.
-3. The trial's report: the tools, guards and permissions the task's runs used, from the trace and
-   the guard's records, on the desk next to the preview.
-4. Write caps per step and per task, such as one pull request and three comments, beside the
-   workflow's `max_prs`. The guard counts each irreversible call and denies the one past the cap.
-5. The preview on the web and Herdr Desks, from a design a person reviewed.
+2. Not built. Run an irreversible model step staged: the guard denies each irreversible call and
+   records it as what the step would have done, so the agent's comments and labels show in the
+   preview.
+3. Not built. The trial's report: the tools, guards and permissions the task's runs used, from the
+   trace and the guard's records, on the desk next to the preview.
+4. Partly built. Write caps per step and per task, such as one pull request and three comments,
+   beside the workflow's `max_prs`. The guard counts each irreversible call and denies the one past
+   the cap. A step's `max_per_run` and `max_per_day` cap the calls its own `guard.allow` grants
+   ([guard.md](../daemon/guard.md#write-caps)). Caps per guard are not built.
+5. Not built. The preview on the web and Herdr Desks, from a design a person reviewed.
 
 ## Open questions
 

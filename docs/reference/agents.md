@@ -6,6 +6,12 @@ An agent is who runs a model step: a harness, a model and its permissions. Each 
 `agent.md` starts with frontmatter, fenced by `+++` for TOML or `---` for YAML. The Markdown after
 the closing fence is the agent's instructions.
 
+The agent runs in the task's worktree. Its environment holds `PRIORY_FACTORY`, the factory folder as
+an absolute path, so its instructions and the step's `prompt` can call a factory script as
+`"$PRIORY_FACTORY/bin/<name>"`. A sandboxed step sees the factory folder only when its sandbox's
+[`read`](factory.md#sandboxesname) list names it. A Claude cloud session gets no environment
+variable.
+
 Schema: [`config/agent.json`](../schemas/config/agent.json). Editors do not validate frontmatter
 against it, but `priory check` applies the same rules.
 

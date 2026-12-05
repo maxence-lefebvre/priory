@@ -6,6 +6,11 @@ person one panel: what needs them, what it closed, and what it will do next. A p
 in plain words. It builds nothing. It holds the model, the first code slice with its tests, the
 slices after it, and the open questions with a recommendation for each.
 
+Status: partly built. Only one part of later slice 1 is on main: the task page draws its answered
+asks, events and runs as one Activity timeline
+([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)). No abbot file, command, endpoint or
+panel exists, and the other slices are not built.
+
 The idea comes from another tool's secretary agent, a named bot with an avatar whose panel lists
 what needs you, what it closed and its automations, and whose items each carry an activity thread.
 Almost every part of that already exists in Priory under other names. An abbot gathers them.
@@ -216,6 +221,8 @@ session, compacted by `compactAt` as any lead's is. Its facts, such as "the pers
 
 ## The first slice: an abbot file and its panel, read-only
 
+Not built.
+
 1. `abbots/<name>.toml` in `priory-factory`, with the rules of [An abbot is a file](#an-abbot-is-a-file).
 2. The daemon sets the abbot's lane and the `abbot=<id>` label on a task its triggers start.
 3. `priory abbots [DIR] [--json]` prints each abbot with its counts and automations, and
@@ -248,22 +255,26 @@ Tests, through the CLI and the web view's tests:
 
 ## Later slices
 
-1. **The thread.** The Activity section on the task page, from the arrays the endpoint returns,
+1. **The thread.** Partly built. The `said` array, its `reply_to` and the Herdr mod are missing.
+   The Activity section on the task page, from the arrays the endpoint returns,
    the endpoint's `said` array with its `reply_to`, and the Herdr `priory-abbot` mod with the panel
    and the thread. Tests: a person's `say` that answers an entry is in `said` after a reload, and
    the page draws it under that entry. The mod waits for this slice
    because it reads the endpoint of slice 1 and should draw the reviewed panel once, with the
-   thread, instead of twice.
-2. **The standing task.** `abbot:<id>` and its built-in workflow, woken by `say`.
-3. **Chat.** The `note` tool, the panel's Say box, and the plugin's `/priory:abbot` command.
-4. **Triggers from a chat.** The `write-trigger` code step, its approving human step, and the
-   `factory-write` guard and the sandbox rule. Tests: a run's `echo > triggers/x.toml` is refused,
-   a script the jailed run writes and runs cannot create `triggers/x.toml`, `priory check` refuses
-   an abbot's workflow with no sandbox, and a TOML changed after the approval is not written.
-5. **Memory per abbot.** The name prefix, its index filter, `remember`'s prefix,
+   thread, instead of twice. The task page's Activity timeline is built
+   ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)).
+2. **The standing task.** Not built. `abbot:<id>` and its built-in workflow, woken by `say`.
+3. **Chat.** Not built. The `note` tool, the panel's Say box, and the plugin's `/priory:abbot`
+   command.
+4. **Triggers from a chat.** Not built. The `write-trigger` code step, its approving human step, and
+   the `factory-write` guard and the sandbox rule. Tests: a run's `echo > triggers/x.toml` is
+   refused, a script the jailed run writes and runs cannot create `triggers/x.toml`, `priory check`
+   refuses an abbot's workflow with no sandbox, and a TOML changed after the approval is not
+   written.
+5. **Memory per abbot.** Not built. The name prefix, its index filter, `remember`'s prefix,
    `priory recap --label`, and `/memories` grouped by abbot.
-6. **Avatars elsewhere.** The avatar beside an abbot's items on the Desk and in notifications,
-   once a person has more than one abbot.
+6. **Avatars elsewhere.** Not built. The avatar beside an abbot's items on the Desk and in
+   notifications, once a person has more than one abbot.
 
 ## Open questions
 

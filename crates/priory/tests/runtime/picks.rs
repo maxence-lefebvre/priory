@@ -462,3 +462,71 @@ fn a_pick_on_a_task_at_a_step_no_agent_runs_is_refused_and_records_nothing() {
         serde_json::Value::Null
     );
 }
+
+/// A report whose first pick requests a task labelled `first`, and whose second pick, under
+/// `AGAIN`, requests one labelled `second`.
+fn focus_picks(first: &[&str], second: &[&str]) -> serde_json::Value {
+    let mut report = twice_requested();
+    let take = |key: &str, labels: &[&str]| {
+        json!({ "Take": {
+            "workflow": "implement", "key": key, "text": "Fix it", "repo": "owner/repo",
+            "labels": labels
+        } })
+    };
+    report["sections"][0]["rows"][0]["pick"]["requests"] = take("focus-a", first);
+    report["sections"][1]["rows"][0]["pick"]["requests"] = take("focus-b", second);
+    report
+}
+
+/// Picks both options of `focus_picks`, then the keys `priory tasks` lists with `filter`.
+fn picked_then_listed(name: &str, report: &serde_json::Value, filter: &[&str]) -> Vec<String> {
+    let setup = asleep_on_a_report(name, report);
+    let first = setup.priory(&["report", "pick", PICK, "Take", "--expected", "1"]);
+    assert!(first.status.success(), "{first:?}");
+    let second = setup.priory(&["report", "pick", AGAIN, "Take", "--expected", "2"]);
+    assert!(second.status.success(), "{second:?}");
+    setup.until("tasks", |rows| rows.len() == 3);
+
+    let listed = setup.priory(&[&["tasks", "--json"], filter].concat());
+
+    assert!(listed.status.success(), "{listed:?}");
+    let listed: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    listed["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|task| task["key"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn tasks_with_a_label_lists_the_picks_of_that_focus_date_only() {
+    let report = focus_picks(&["focus=2026-12-04"], &["focus=2026-12-03"]);
+
+    let listed = picked_then_listed("label-focus", &report, &["--label", "focus=2026-12-04"]);
+
+    assert_eq!(listed, ["cli:focus-a"]);
+}
+
+#[test]
+fn tasks_with_two_labels_lists_only_the_task_that_has_both() {
+    let report = focus_picks(&["focus=2026-12-04"], &["focus=2026-12-04", "pool=errors"]);
+    let filter = ["--label", "focus=2026-12-04", "--label", "pool=errors"];
+
+    let listed = picked_then_listed("label-both", &report, &filter);
+
+    assert_eq!(listed, ["cli:focus-b"]);
+}
+
+#[test]
+fn tasks_with_a_label_without_a_value_exits_2_with_the_usage() {
+    let setup = Setup::new("label-usage");
+
+    let listed = setup.priory(&["tasks", "--label", "focus"]);
+
+    assert_eq!(listed.status.code(), Some(2), "{listed:?}");
+    assert!(
+        String::from_utf8_lossy(&listed.stderr).contains("[--label KEY=VALUE]..."),
+        "{listed:?}"
+    );
+}

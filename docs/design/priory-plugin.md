@@ -5,19 +5,17 @@ desk, add a task and ask a question through Priory, with a plugin and an MCP mod
 builds nothing. It holds the model, the first code slice with its tests, the slices after it, and
 the open questions with a recommendation for each.
 
-The first slice is built, with each recommendation taken:
-[claude-plugin.md](../adapters/claude-plugin.md) describes it, and
-[tools.md](../daemon/tools.md#the-outside-server) holds the server and the hook. It differs here:
+Status: partly built. The first slice and later slice 7 are built, with each recommendation
+taken: [claude-plugin.md](../adapters/claude-plugin.md) describes them, and
+[tools.md](../daemon/tools.md#the-outside-server) holds the server and the hook. Later slices 1 to
+6 are not built. The first slice differs here:
 the `desk`, `ask` and `add` skills are also the `/priory:desk`, `/priory:ask` and `/priory:add`
 commands, since a skill is a slash command and a command file of the same name would clash, so
 `commands/` holds only `answer.md`. The server also drops a `session` the model passes to `ask`,
 and Since you looked names the session that added a task. Claude Code's docs confirm the first two
 facts below; they do not say whether a `!` line passes through `PreToolUse`, so that one stays
-unchecked.
-
-A later decision changed one row of the model: the session may answer and dismiss an ask, within
-the limit a lead has. [Answers from the session](#answers-from-the-session) holds it, and it is
-built.
+unchecked. A later decision changed one row of the model: the session may answer and dismiss an
+ask, within the limit a lead has. [Answers from the session](#answers-from-the-session) holds it.
 
 A person's session is not a run. Priory did not start it, it has no task, and the person sits in
 front of it. Today such a session reaches Priory through `priory ask ID JSON`, which the person's
@@ -180,6 +178,8 @@ Delivery to a Codex session and to a terminal outside hc is later slice 2.
 
 ## The first slice: `priory mcp --outside` and the plugin folder
 
+Built. See [claude-plugin.md](../adapters/claude-plugin.md).
+
 1. `priory mcp --outside`, with `desk`, `asks`, `task`, `ask` and `add`, through the daemon's
    socket like the run's server.
 2. `priory hook PreToolUse --outside`, which applies the `priory-person` guard alone.
@@ -222,20 +222,22 @@ Tests, through the CLI as the MCP tests do for a run's server:
 
 ## Later slices
 
-1. The `search` and `todo` tools, and the Codex setup: `priory plugin codex`, and the skills as
-   files.
-2. Delivery beyond hc and Claude Code: the session registers how to reach it when the server
-   starts, and a `deliver` script for Codex resumes its thread.
-3. The factory's own skills for a person's session: `priory plugin sync` writes the kit's plugin
-   folder where the person's Claude Code loads it, so a person works with the skills their agents
-   have.
-4. `/priory:handoff`: turns the session's current work into a task with a brief, the branch and
-   the open questions, so a run continues it. It uses `add` and a relation, and nothing new.
-5. A status line: the count of open asks and blocked tasks, from `priory desk --json`.
-6. `ask` with `wait`: the tool holds for up to a few minutes for an answer, for a person who
-   answers at once on their phone. See open question 3.
-7. `answer` and `dismiss` for the asks a lead could answer, recorded as the session's decision.
-   Built: see [Answers from the session](#answers-from-the-session).
+1. Not built. The `search` and `todo` tools, and the Codex setup: `priory plugin codex`, and the
+   skills as files.
+2. Not built. Delivery beyond hc and Claude Code: the session registers how to reach it when the
+   server starts, and a `deliver` script for Codex resumes its thread.
+3. Not built. The factory's own skills for a person's session: `priory plugin sync` writes the kit's
+   plugin folder where the person's Claude Code loads it, so a person works with the skills their
+   agents have.
+4. Not built. `/priory:handoff`: turns the session's current work into a task with a brief, the
+   branch and the open questions, so a run continues it. It uses `add` and a relation, and nothing
+   new.
+5. Not built. A status line: the count of open asks and blocked tasks, from `priory desk --json`.
+6. Not built. `ask` with `wait`: the tool holds for up to a few minutes for an answer, for a person
+   who answers at once on their phone. See open question 3.
+7. Built. `answer` and `dismiss` for the asks a lead could answer, recorded as the session's
+   decision. See [Answers from the session](#answers-from-the-session) and
+   [tools.md](../daemon/tools.md#answers-from-the-session).
 
 ## Open questions
 

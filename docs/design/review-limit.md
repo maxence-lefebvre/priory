@@ -7,6 +7,9 @@ the second scout report of other agent factories (idea 7). Sourcegraph Batch Cha
 its rollout windows set the rate at which changesets publish, and its bulk operations act on every
 changeset that matches a filter.
 
+Status: partly built. The first slice, `[queue] review_limit` with its desk line, is on main, as
+[runs.md](../daemon/runs.md#review-limit) describes. None of the later slices is built.
+
 ## The first slice: hold new starts at the limit
 
 Built. See [runs.md](../daemon/runs.md#review-limit).
@@ -23,14 +26,17 @@ Built. See [runs.md](../daemon/runs.md#review-limit).
 
 ## Later slices
 
-1. A limit per lane in `lanes.toml`, and a weight per pull request, such as by its changed lines.
-2. Bulk verbs on a batch: one action over several entries, such as a comment on each pull request
-   or a re-queue of the failed entries.
-3. Adopting a pull request a person opened as a batch entry, so the limit counts it.
-4. A rollout window for a batch: at most N new pull requests per day, beside the review limit.
-5. A preview of the difference between a batch's applied plan and an edited one, before the go.
-6. The desk line on the web and Herdr Desks, from a design a person reviewed.
-7. A notice when the count stays at the limit for a long time, such as a day.
+1. Not built. A limit per lane in `lanes.toml`, and a weight per pull request, such as by its
+   changed lines.
+2. Not built. Bulk verbs on a batch: one action over several entries, such as a comment on each
+   pull request or a re-queue of the failed entries.
+3. Not built. Adopting a pull request a person opened as a batch entry, so the limit counts it.
+4. Not built. A rollout window for a batch: at most N new pull requests per day, beside the review
+   limit.
+5. Not built. A preview of the difference between a batch's applied plan and an edited one, before
+   the go.
+6. Not built. The desk line on the web and Herdr Desks, from a design a person reviewed.
+7. Not built. A notice when the count stays at the limit for a long time, such as a day.
 
 ## Open questions
 

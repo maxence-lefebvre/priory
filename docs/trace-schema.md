@@ -307,6 +307,23 @@ fields and `run`, the run that made the call.
 }
 ```
 
+## `factory.tool.allowed`
+
+The tool guard let through a run's irreversible call because its irreversible step's own
+`guard.allow` grants it. Write caps count these records (see
+[guard.md](daemon/guard.md#write-caps)). Carries the task fields and `run`, the run that made the
+call.
+
+| Field   | Required | Meaning |
+| ------- | -------- | ------- |
+| `tool`  | yes      | The tool, such as `Bash` or an `mcp__<server>__<tool>` name |
+| `guard` | yes      | The guard the call matched |
+| `call`  | yes      | The command that matched, its wrappers removed, or the MCP tool |
+
+```json
+{ "tool": "Bash", "guard": "linear-write", "call": "linear issue create --team ENG --title TypeError in checkout total" }
+```
+
 ## `factory.task.snoozed` and `factory.task.unsnoozed`
 
 A person snoozed a desk item of a task, or cleared its snooze. Both carry the task fields.

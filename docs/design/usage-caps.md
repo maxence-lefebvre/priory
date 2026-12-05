@@ -3,7 +3,10 @@
 This page explains how a factory could cap its work by Claude plan usage in percent, and pace that
 work to a target such as "we are at 12% now; work until 40% by tomorrow 08:00". It holds the model,
 the source of the reading, what several factories on one account can enforce, and the slices.
-Slice 1 is on `main`: [Usage caps](../daemon/spend.md#usage-caps) explains it.
+
+Status: partly built. Later slice 1, a fixed ceiling read from the snapshot file, is built:
+[Usage caps](../daemon/spend.md#usage-caps) explains it. Slices 2 to 7 are not built, so
+`by`, `timezone`, `pace`, `burst` and `bands` are not keys yet.
 
 A Claude subscription has no dollar bill per run. It has windows that fill up: a five-hour window
 and a seven-day window. Several factories on one Claude account, the person's own interactive
@@ -287,24 +290,27 @@ Removing the cap's keys from `factory.toml` turns off slices 1 to 6, which hold 
 files. Slice 7 records a target on the log, which outlives the keys until its deadline, so it is
 turned off by clearing the target with slice 7's command, or by a revert of slice 7.
 
-1. **A fixed ceiling from the snapshot.** Built. Read `~/.cache/over9k/usage/claude.json`, accept
+1. **A fixed ceiling from the snapshot.** Built. See
+   [Usage caps](../daemon/spend.md#usage-caps). Read `~/.cache/over9k/usage/claude.json`, accept
    `[caps.usage.<window>] ceiling` and `max_age`, make new runs wait past the ceiling or on a stale
    reading, and show the wait reason and the desk line. It also takes `when`, so a ceiling can
    hold on weekdays only. Tests: CLI tests with a snapshot file in a
    temporary home (below, at, above, stale, reset passed, `api`, malformed), a `proptest` over the
    file's parser, and the `priory check` rules.
-2. **Readings from Priory's runs.** Add the `statusLine` command to each run's settings and the
-   hook socket message, keyed by account. Tests: a fake Claude that calls the status line with
-   `rate_limits`, and a reading per account.
-3. **The probe.** Run `claude -p` when the reading is stale and a task waits. Tests: a fake `claude`
-   on `PATH` that prints a `rate_limit_event`, one that fails, and the 10-minute limit.
-4. **Deadline and pace.** `by`, `timezone`, `pace` and `burst`, with the line and the reset rules.
-   Tests: the line against a substituted clock, across a reset, past the deadline, and already past
-   the ceiling.
-5. **Band ceilings and spacing.** Tests: a `later` task waits while a `now` task starts, and a
-   runner starts one run per reading.
-6. **Codex.** Read `rate_limits` from Codex session files and accept `codex.primary`. Tests: a
-   Codex session file fixture.
-7. **A one-off target.** A command that records a ceiling and a deadline on the log, its desk
-   line. The same command clears a target: it records the target's end on the log. Tests: CLI tests for setting,
-   replacing, clearing and expiry, and a cleared target that no runner reads after its next tick.
+2. **Readings from Priory's runs.** Not built. Add the `statusLine` command to each run's settings
+   and the hook socket message, keyed by account. Tests: a fake Claude that calls the status line
+   with `rate_limits`, and a reading per account.
+3. **The probe.** Not built. Run `claude -p` when the reading is stale and a task waits. Tests: a
+   fake `claude` on `PATH` that prints a `rate_limit_event`, one that fails, and the 10-minute
+   limit.
+4. **Deadline and pace.** Not built. `by`, `timezone`, `pace` and `burst`, with the line and the
+   reset rules. Tests: the line against a substituted clock, across a reset, past the deadline, and
+   already past the ceiling.
+5. **Band ceilings and spacing.** Not built. Tests: a `later` task waits while a `now` task starts,
+   and a runner starts one run per reading.
+6. **Codex.** Not built. Read `rate_limits` from Codex session files and accept `codex.primary`.
+   Tests: a Codex session file fixture.
+7. **A one-off target.** Not built. A command that records a ceiling and a deadline on the log, its
+   desk line. The same command clears a target: it records the target's end on the log. Tests: CLI
+   tests for setting, replacing, clearing and expiry, and a cleared target that no runner reads
+   after its next tick.

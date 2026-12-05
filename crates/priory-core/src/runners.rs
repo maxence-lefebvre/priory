@@ -1627,13 +1627,19 @@ pub(crate) fn flush(db: &Connection, log: &dyn Log) -> Result<(), Error> {
 const BEATS_KEPT: SignedDuration = SignedDuration::from_hours(24);
 
 /// Deletes the noted alive and diocese heartbeats older than `BEATS_KEPT` before the newest one
-/// the tables hold, so every machine deletes the same rows. Returns how many it deleted.
+/// the tables hold, so every machine deletes the same rows. Keeps a heartbeat that a foreign key
+/// references. Returns how many it deleted.
 pub(crate) fn prune(db: &Connection) -> rusqlite::Result<usize> {
     db.execute(
         "DELETE FROM inbox WHERE type IN (?1, ?2) AND outcome = 'noted'
            AND julianday(time) < julianday(
              max(coalesce((SELECT max(alive) FROM leases), 0), coalesce((SELECT last FROM diocese), 0))
-               - ?3, 'unixepoch')",
+               - ?3, 'unixepoch')
+           AND NOT EXISTS (SELECT 1 FROM results WHERE results.inbox = inbox.seq)
+           AND NOT EXISTS (SELECT 1 FROM actions WHERE actions.inbox = inbox.seq)
+           AND NOT EXISTS (SELECT 1 FROM waits WHERE waits.inbox = inbox.seq)
+           AND NOT EXISTS (
+             SELECT 1 FROM subscription_deliveries WHERE subscription_deliveries.seq = inbox.seq)",
         params![ALIVE, DIOCESE_ALIVE, BEATS_KEPT.as_secs()],
     )
 }
@@ -2900,6 +2906,80 @@ mod tests {
         assert_eq!(beats(&b.db), 2881);
         assert_eq!(liveness(&mut b.db), read);
         assert_eq!(prune(&b.db), Ok(0));
+    }
+
+    #[test]
+    fn prune_keeps_an_old_heartbeat_a_result_or_an_action_references() {
+        let mut b = Reader::new(0);
+        b.db.pragma_update(None, "foreign_keys", true).unwrap();
+        for minute in [0, 1, 2, 3000] {
+            b.alive("a", minute);
+        }
+        let seq = |minute: i64| {
+            b.db.query_row(
+                "SELECT seq FROM inbox WHERE time = ?1",
+                [at(minute).to_string()],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap()
+        };
+        let (result, action) = (seq(0), seq(1));
+        b.db.execute_batch(
+            "INSERT INTO tasks (key, workflow, step, state, trigger, source)
+               VALUES ('cli:1', 'default', 'implement', 'running', 'cli', 'cli');
+             INSERT INTO runs (task, step, agent, tmux, session)
+               VALUES (1, 'implement', 'implementer', 'priory-1', 's1');",
+        )
+        .unwrap();
+        b.db.execute(
+            "INSERT INTO results (run, task, step, outcome, summary, inbox)
+               VALUES (1, 1, 'implement', 'done', 'done', ?1)",
+            [result],
+        )
+        .unwrap();
+        b.db.execute(
+            "INSERT INTO actions (task, step, action, status, inbox)
+               VALUES (1, 'implement', 'open-pr', 'done', ?1)",
+            [action],
+        )
+        .unwrap();
+
+        assert_eq!(prune(&b.db), Ok(1));
+
+        let left =
+            b.db.prepare("SELECT seq FROM inbox WHERE type = ?1 ORDER BY seq")
+                .unwrap()
+                .query_map([ALIVE], |row| row.get::<_, i64>(0))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap();
+        assert_eq!(left, vec![result, action, seq(3000)]);
+    }
+
+    #[test]
+    fn prune_checks_every_foreign_key_into_the_inbox() {
+        let db = crate::state::memory();
+        let keys = db
+            .prepare(
+                "SELECT m.name || '.' || f.\"from\" FROM sqlite_master m,
+                   pragma_foreign_key_list(m.name) f
+                 WHERE m.type = 'table' AND f.\"table\" = 'inbox' ORDER BY 1",
+            )
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(
+            keys,
+            [
+                "actions.inbox",
+                "results.inbox",
+                "subscription_deliveries.seq",
+                "waits.inbox"
+            ],
+            "add a NOT EXISTS for the new key to `prune`"
+        );
     }
 
     #[test]
