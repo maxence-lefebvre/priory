@@ -142,10 +142,12 @@ call that does not exit 0 with a successful result counts as `leave`, with the e
 Before it applies an answer, the daemon reads the screen again. It records the answer as `(not
 applied: the run moved on)` when, since the call, the run ended, sent a hook event, changed its
 pane, stored a result, ask or wait, or was typed a prompt. A run whose earlier prompt is still
-`attempted` or `uncertain` cannot take a nudge, and a nudge the handler still answers is recorded
-as not applied. A step gets at most 2 handler restarts before the task stores its next result, since
-each restart starts a new run with new calls. A third `restart` is recorded as not applied, and the
-run's stall then goes to the desk as a report.
+`attempted` or `uncertain` cannot take a nudge. A step gets at most 2 handler restarts before the
+task stores its next result, since each restart starts a new run with new calls; a third `restart`
+sends the run's stall to the desk as a report. Each refused answer gets its own note:
+
+- a nudge to such a run: `(not applied: an earlier prompt still waits for its confirmation)`;
+- a third restart: `(not applied: the handler already restarted this step twice)`.
 
 A run gets one handler call per stall and at most 3 in all. Each call stores the screen it read,
 so a restarted daemon does not call again on that screen. A daemon that stops mid-call kills the

@@ -285,9 +285,9 @@ an item when:
   pull request keeps the item out for an hour, and a failed look ends the walk and keeps the item
   out for an hour;
 - a task with its key failed within the pool's `cooldown`, 7 days by default;
-- a person dropped a task with its key, until `priory pools unskip KEY`, or until the item enters
-  its pool in another zone than the one it was picked in. A drop from before Priory recorded the
-  pick's zone holds until the unskip;
+- a person dropped a task with its key, with `priory cancel` or a hold's drop, until
+  `priory pools unskip KEY`, or until the item enters its pool in another zone than the one it was
+  picked in. A drop from before Priory recorded the pick's zone holds until the unskip;
 - the read of who set its green label failed within the hour.
 
 Only a person makes an item green. Before it takes a green item, the picker asks Linear who added
@@ -300,13 +300,13 @@ review limit, or a lane or trigger spend cap reached. A reason that holds every 
 walk: the pause, the runner's filters, a factory spend cap, a usage cap, or the machine's room. So
 a lower pool's item runs in an idle lane while a higher pool's items wait on a full one.
 The picked task has the pool's `band`, its zone's `intervention` and `workflow` from `[zones]`, and
-the labels `pool=<name>` and `zone=<zone>`. A green task is `hands-off` by default, and its pool
-trigger's `lead` answers its asks. The task keeps the zone it was picked in, even when the issue's
-zone changes later. Its item leaves the pool and comes back only when its issue enters the view
-again. With several runners, the pool's one `runner` fills and picks it, since two runners would
-pick the same item; the others record the requests as `pooled elsewhere`, and only the picking
-runner claims a picked task. `priory pools` lists each item, why the picker passes over it, and the
-next pick.
+the labels `pool=<name>` and `zone=<zone>`, besides the trigger's. A green task is `hands-off` by
+default, and its pool trigger's `lead` answers its asks. The task keeps the zone it was picked in,
+even when the issue's zone changes later. Its item leaves the pool and comes back only when its
+issue enters the view again. With several runners, the pool's one `runner` fills and picks it, since
+two runners would pick the same item; the others record the requests as `pooled elsewhere`, and only
+the picking runner claims a picked task. `priory pools` lists each item, why the picker passes over
+it, and the next pick.
 
 ## Holds
 
