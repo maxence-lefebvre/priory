@@ -711,7 +711,10 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         }
         if beats.is_none_or(|at| at.elapsed() >= BEATS_PRUNED) {
             beats = Some(Instant::now());
-            runners::prune(&db)?;
+            // Pruning only drops dedup rows, so a failure must not stop the daemon.
+            if let Err(error) = runners::prune(&db) {
+                eprintln!("priory daemon: pruning heartbeats: {error}");
+            }
         }
         if runtime::stopping() {
             continue;
