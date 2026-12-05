@@ -346,7 +346,14 @@ each runner to stop the pool everywhere.
 Each pass of the picker records why it requested nothing, such as the pause, a full lane's review
 limit, `depth` reached, or the cooldown every item left waits out. While items wait and the picker
 is idle, `priory desk` prints `keep busy: 14 items wait in 2 pools; idle: <reason>`, and one line
-per pool that is off. The desk's JSON carries them as `keep_busy`
+per pool that is off or down. A pool is down while the intake fails to poll the source of a
+trigger that fills it for longer than [`[intake] alarm_after`](../reference/factory.md#intake),
+since its items may then be closed issues. The picker skips a down pool until a poll of that
+source succeeds, and the line reads `keep busy: pool backlog is down: the intake fails to poll
+linear since <time>, so its items may be closed`. `priory pools` gives each of its items that
+reason. Intake health is per host and source, not per repository or view: with several hosts, one
+live intake that fails past `alarm_after` stops a shared pool on every runner, and one failing
+repository marks every pool of that source down. The desk's JSON carries them as `keep_busy`
 ([serve.md](../reference/serve.md#desk)). A reload that finds a bad `keep-busy.toml` keeps the last good factory, as every refused edit does, and posts one
 report from `keep-busy` with the problem. The same problem again posts no second report, and the
 next good reload marks it read.

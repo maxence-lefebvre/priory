@@ -39,7 +39,8 @@ struct Run {
 
 /// Allows the call when its workflow allows the guard, or when the task's step is irreversible,
 /// names the guard in its own `guard.allow`, and is approved at the task's current commit or
-/// autonomous; `NEED_APPROVAL` guards need the approval. A denial is the reason the agent
+/// autonomous; `NEED_APPROVAL` guards need the approval. An irreversible step's caps count every
+/// call of a guard it names, also one its workflow allows; an uncapped step does not record that. A denial is the reason the agent
 /// reads, and it is recorded on the task as `factory.tool.denied`.
 pub(crate) fn decide(
     db: &mut Connection,
@@ -97,15 +98,21 @@ pub(crate) fn decide(
         .workflows
         .get(&run.workflow)
         .map(|flow| &flow.value);
-    if workflow.is_some_and(|flow| flow.guard.allow.contains(&call.guard)) {
-        return Ok(Ok(format!(
-            "workflow {} allows {}",
-            run.workflow, call.guard
-        )));
-    }
     let step = workflow
         .and_then(|flow| flow.step(&run.step))
         .filter(|step| step.effect == Effect::Irreversible);
+    if workflow.is_some_and(|flow| flow.guard.allow.contains(&call.guard)) {
+        let why = format!("workflow {} allows {}", run.workflow, call.guard);
+        // A capped step's caps still count a call of a guard it names itself.
+        let capped = step.filter(|step| {
+            step.guard.allow.contains(&call.guard)
+                && (step.max_per_run.is_some() || step.max_per_day.is_some())
+        });
+        return match capped {
+            Some(step) => grant(db, call, &run, step, trace, why),
+            None => Ok(Ok(why)),
+        };
+    }
     let why = match step {
         None => format!(
             "step `{}` is not irreversible, so no person approved a call like this",
@@ -169,7 +176,7 @@ pub(crate) fn decide(
     Ok(Err(reason))
 }
 
-/// Lets through a call that the irreversible `step` grants itself, unless it is past the step's
+/// Lets through a call of a guard the irreversible `step` names, unless it is past the step's
 /// `max_per_run` or `max_per_day`, and records each call it lets through as `factory.tool.allowed`.
 fn grant(
     db: &mut Connection,

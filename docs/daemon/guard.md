@@ -47,8 +47,8 @@ record with its task, step, guard and command.
 
 ## Write caps
 
-An irreversible model step's `max_per_run` and `max_per_day` keys cap the guarded calls that its own
-`guard.allow` lets through (see [workflows.md](../reference/workflows.md#step-keys)). The guard
+An irreversible model step's `max_per_run` and `max_per_day` keys cap the guarded calls of the guards
+that its own `guard.allow` names (see [workflows.md](../reference/workflows.md#step-keys)). The guard
 records each such call as `factory.tool.allowed` on the trace, and counts those records before it
 lets the next one through:
 
@@ -57,8 +57,9 @@ lets the next one through:
   task of the workflow that the same trigger requested.
 
 The call past either cap is denied, and the agent reads which cap it reached and that it should
-list what it held back in its result. A denied call does not count. A call that the workflow's own
-`guard.allow` lets through is neither counted nor capped.
+list what it held back in its result. A denied call does not count. The caps also count a call
+that the workflow's `guard.allow` lets through, when the step's own `guard.allow` names the same
+guard. A call of a guard that only the workflow names is neither counted nor capped.
 
 `examples/errors/` caps its filing step at 3 issue tracker writes per run and 10 per day.
 

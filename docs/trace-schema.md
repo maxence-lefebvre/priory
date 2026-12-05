@@ -310,9 +310,10 @@ fields and `run`, the run that made the call.
 ## `factory.tool.allowed`
 
 The tool guard let through a run's irreversible call because its irreversible step's own
-`guard.allow` grants it. Write caps count these records (see
-[guard.md](daemon/guard.md#write-caps)). Carries the task fields and `run`, the run that made the
-call.
+`guard.allow` grants it. A step with `max_per_run` or `max_per_day` also gets this record when the
+workflow's `guard.allow` lets through a guard the step names, so its caps count the call either
+way (see [guard.md](daemon/guard.md#write-caps)). Carries the task fields and `run`, the run that
+made the call.
 
 | Field   | Required | Meaning |
 | ------- | -------- | ------- |
