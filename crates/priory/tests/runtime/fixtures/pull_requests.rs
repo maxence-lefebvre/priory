@@ -170,11 +170,11 @@ pub(crate) fn woken(setup: &Setup) {
 pub(crate) const REVIEW_TRIGGER: &str = r#"
 source = "github"
 on = "pull_request.review_requested"
-reviewer = "max"
+reviewer = "sam"
 workflow = "implement"
 "#;
 
-pub(crate) const REVIEW_KEY: &str = "github:owner/repo:pulls/7:review:max";
+pub(crate) const REVIEW_KEY: &str = "github:owner/repo:pulls/7:review:sam";
 
 pub(crate) fn reviews(name: &str) -> Setup {
     let setup = Setup::new(name);
@@ -197,7 +197,7 @@ pub(crate) fn review_event(kind: &str, round: u32) -> Message {
             "url": "https://github.com/owner/repo/pull/7",
             "author": "alice",
             "since": "2026-11-20T09:00:00Z",
-            "reviewer": "max",
+            "reviewer": "sam",
             "reviewed": false,
             "time": format!("2026-11-20T10:0{round}:00Z"),
             "baseline": false,
@@ -250,17 +250,17 @@ impl Setup {
     }
 }
 
-pub(crate) const PICK: &str = "2026-11-20_sentry_fnd-2409";
+pub(crate) const PICK: &str = "2026-11-20_sentry_eng-2409";
 
 /// A report with one section and one pick, as the bonjour workflow writes it.
 pub(crate) fn bonjour(requests: serde_json::Value) -> serde_json::Value {
     let mut report = json!({
         "date": "2026-11-20",
         "since": "2026-11-19T18:00:00+01:00",
-        "greeting": "Bonjour, Max",
+        "greeting": "Bonjour, Sam",
         "sections": [
             { "id": "sentry", "title": "Sentry", "count": 1, "rows": [{
-                "id": "fnd-2409", "key": "FND-2409", "text": "Release build pauses",
+                "id": "eng-2409", "key": "ENG-2409", "text": "Release build pauses",
                 "meta": null, "state": null, "owner": null, "time": null,
                 "pick": { "id": PICK, "options": ["Take", "Later"], "recommended": "Take",
                           "chosen": null, "applied": null },
@@ -310,7 +310,7 @@ pub(crate) fn triage(rows: &[&str]) -> serde_json::Value {
         }))
         .collect();
     json!({
-        "date": "2026-11-26", "since": "2026-11-25T18:00:00+01:00", "greeting": "Bonjour, Max",
+        "date": "2026-11-26", "since": "2026-11-25T18:00:00+01:00", "greeting": "Bonjour, Sam",
         "sections": [{ "id": "sentry", "title": "Sentry", "count": rows.len(), "rows": rows }]
     })
 }

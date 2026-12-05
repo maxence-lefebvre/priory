@@ -56,7 +56,7 @@ test("a refresh keeps the open ask's task drawn while it is read again, and the 
 });
 
 test("a task page keeps its body, so its Say box stays drawn through a refresh", () => {
-  const body = { id: 2269, key: "FND-2269", state: "asleep" };
+  const body = { id: 2269, key: "ENG-2269", state: "asleep" };
   const { task } = taskRead({ id: 2269, body, stale: true, error: null }, 2269);
   assert.ok(task.body, "the page never falls back to Loading task while it re-reads");
 });

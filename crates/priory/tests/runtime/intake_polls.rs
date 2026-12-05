@@ -45,7 +45,7 @@ fn linear_edited(issue: &str, change: serde_json::Value) -> serde_json::Value {
         "url": format!("https://linear.app/acme/issue/{issue}"),
         "createdAt": "2026-11-17T09:00:00.000Z", "updatedAt": now,
         "team": { "key": "ENG" }, "project": null, "state": { "name": "In Progress" },
-        "labels": { "nodes": [] }, "creator": { "displayName": "max" },
+        "labels": { "nodes": [] }, "creator": { "displayName": "sam" },
         "history": { "nodes": [entry] },
         "inverseRelations": { "nodes": [], "pageInfo": { "hasNextPage": false } },
         "relations": { "nodes": [] }
@@ -236,9 +236,9 @@ fn a_restarted_intake_resumes_a_wait_only_repository_where_it_stopped() {
     setup.intake();
     let event = json!([{
         "id": 100, "event": "labeled", "created_at": "2026-11-19T10:00:00Z",
-        "actor": { "login": "max" }, "label": { "name": "bug" },
+        "actor": { "login": "sam" }, "label": { "name": "bug" },
         "issue": { "id": 9041, "number": 41, "title": "Fix it", "html_url": "https://github.com/owner/repo/issues/41",
-                   "user": { "login": "max" }, "created_at": "2026-11-19T09:00:00Z" }
+                   "user": { "login": "sam" }, "created_at": "2026-11-19T09:00:00Z" }
     }]);
     fs::write(&events, event.to_string()).unwrap();
 

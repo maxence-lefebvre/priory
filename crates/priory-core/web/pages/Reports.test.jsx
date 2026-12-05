@@ -19,13 +19,11 @@ const { Reports } = await import("./Reports.jsx");
 
 const thread = { id: 5, author: "lead", created: "2026-11-20T08:00:00Z", text: "why later?", resolved: false, replies: [{ id: 6, author: "agent", created: "2026-11-20T08:10:00Z", text: "needs a <b>repro</b>" }] };
 const done = { id: 7, author: "lead", created: "2026-11-20T07:00:00Z", text: "seen", resolved: true, replies: [] };
-// The shared fixture's rows carry tracker-like keys; this page's tests read them as neutral ones.
-const neutral = (read) => JSON.parse(JSON.stringify(read).replaceAll("FND-", "ROW-").replaceAll("fnd-", "row-"));
 const withThreads = (read) => structuredClone({
   ...read,
-  report: { ...read.report, sections: read.report.sections.map((section) => ({ ...section, rows: section.rows.map((row) => (row.id === "row-2413" ? { ...row, comments: [thread, done] } : row)) })) },
+  report: { ...read.report, sections: read.report.sections.map((section) => ({ ...section, rows: section.rows.map((row) => (row.id === "eng-2413" ? { ...row, comments: [thread, done] } : row)) })) },
 });
-const READ = withThreads(neutral(fixture));
+const READ = withThreads(fixture);
 
 function draw(t, { size = "wide", read = READ, reports = [{ task: 1 }, { task: 0 }], shown = null } = {}) {
   const cache = client({ api: async () => ({}) });
@@ -43,7 +41,7 @@ test("a report draws its bar, its head, its section chips and its rows", (t) => 
   assert.match(html, /^<div class="list"><div class="lhead"><h1>Reports<\/h1><\/div><div class="panel report" role="region" aria-label="Reports"><div class="rbar"><button type="button" class="iconbtn" aria-label="Older report" aria-disabled="false">/);
   assert.match(html, /<span class="rdate">Nov 20<\/span><button type="button" class="iconbtn" aria-label="Newer report" aria-disabled="true">/);
   assert.match(html, /<span class="sp"><\/span><button type="button" class="btn secondary">Next pick<\/button><button type="button" class="iconbtn" aria-label="Search this report" aria-pressed="false">/);
-  assert.match(html, /<div class="scroll" data-sections=""><header class="rhead"><p class="greet">Bonjour, Max<\/p><p class="meta">Nov 20, <a class="mono" href="\/tasks\/1" title="task 1">[^<]+<\/a>\. Since /);
+  assert.match(html, /<div class="scroll" data-sections=""><header class="rhead"><p class="greet">Bonjour, Sam<\/p><p class="meta">Nov 20, <a class="mono" href="\/tasks\/1" title="task 1">[^<]+<\/a>\. Since /);
   assert.match(html, /<p class="prog"><progress max="4" value="2" aria-label="Picks agreed"><\/progress><span class="num">2 of 4 agreed<\/span><\/p><\/header>/);
   assert.match(html, /<nav class="jump" aria-label="Sections"><a href="#report-0" aria-current="true">Reading<span class="num">2<\/span><\/a><a href="#report-1" aria-current="false">/);
   assert.match(html, /<section class="sect" id="report-2" aria-labelledby="report-2-title"><h2 class="sh" id="report-2-title">Sentry<span class="meta num">3<\/span><\/h2><div class="rfilter"><div role="group" aria-label="Show in Sentry"><button type="button" aria-pressed="true">All<span class="num">2<\/span><\/button>/);
@@ -56,9 +54,9 @@ test("a report draws its bar, its head, its section chips and its rows", (t) => 
 test("a pick is open, agreed with a Change, or applied", (t) => {
   const html = draw(t);
   const id = (...parts) => encodeURIComponent(JSON.stringify(parts)).replace(/[%()]/g, (c) => `\\${c}`);
-  assert.match(html, /<p class="note rpicked"><svg class="ico s15"[^>]*>.*?<\/svg><span><b>Picked Take\.<\/b> requested task cli:ROW-2409<\/span><\/p>/);
-  assert.match(html, new RegExp(`<div class="rpick" role="group" aria-label="Pick for ROW-2413"><button type="button" id="${id("pick", "2026-11-20_sentry_row-2413", "Take")}" class="" aria-pressed="false" aria-disabled="false">Take</button>`));
-  assert.match(html, new RegExp(`id="${id("pick", "2026-11-20_sentry_row-2413", "Later")}" class="rec" aria-label="Later, recommended" aria-pressed="false"`), "the recommended option is marked, with no note");
+  assert.match(html, /<p class="note rpicked"><svg class="ico s15"[^>]*>.*?<\/svg><span><b>Picked Take\.<\/b> requested task cli:ENG-2409<\/span><\/p>/);
+  assert.match(html, new RegExp(`<div class="rpick" role="group" aria-label="Pick for ENG-2413"><button type="button" id="${id("pick", "2026-11-20_sentry_eng-2413", "Take")}" class="" aria-pressed="false" aria-disabled="false">Take</button>`));
+  assert.match(html, new RegExp(`id="${id("pick", "2026-11-20_sentry_eng-2413", "Later")}" class="rec" aria-label="Later, recommended" aria-pressed="false"`), "the recommended option is marked, with no note");
   assert.match(html, /<span><b>Picked Take\.<\/b> Waiting for the workflow to apply it\.<\/span><button type="button" id="[^"]+" class="ghost">Change<\/button><\/p>/);
 });
 

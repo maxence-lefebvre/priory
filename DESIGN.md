@@ -1178,7 +1178,7 @@ from, as the task page's; on wide
 screens it fills the list, as the task page does.
 
 - Context line: the batch tile, the planning task's key in mono, which opens the task, the batch's
-  state, lane, "went 5 h ago by max" and "plan rev 2".
+  state, lane, "went 5 h ago by sam" and "plan rev 2".
 - Title in `--type-question`, then the **stage bar**: one 8 px bar with `--radius-sm`, a part
   per stage with entries, as wide as its count: merged `--tile-ok`, started `--tile-live`, blocked
   `--tile-warn`, failed `--tile-danger`, waiting, queued and dropped `--tile-muted`, and planned a
@@ -1906,7 +1906,7 @@ The web's [Runs panel](#runs-panel), as a tab in the center stack.
 ### Open questions
 
 - **The same ask three times.** In the full layout the oldest ask shows as the Desk's next thing,
-  as the Desk's first row and in the Asks panel. Max will tweak this next week.
+  as the Desk's first row and in the Asks panel. The maintainer will revisit it.
 - **Not built in the web view.** These were drawn and are not on `main`: the wide top bar's
   command bar (`Ctrl K`) and runner name, the phone top bar's filter and search buttons, the query
   bar, and the `w` and `[` `]` keys. Build each with its rule here, or leave it out.

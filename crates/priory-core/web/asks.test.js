@@ -259,9 +259,9 @@ test("an auto answer's confidence says it is the agent's own, and the level the 
   assert.equal(courseNote("autopilot", null), "To change course, cancel the task, then revive it at the plan's step.");
 });
 
-// An approval step's ask as Max's desk showed it on 2026-11-23: no title, and a 12-line question.
+// An approval step's ask as a person's desk showed it on 2026-11-23: no title, and a 12-line question.
 const LONG = [
-  "approve-implementation: Plan: /home/max/factory/plans/FND-2434-plan.md. Only apps/admin-api/src/mcp/routes.ts changes.",
+  "approve-implementation: Plan: /home/sam/factory/plans/ENG-2434-plan.md. Only apps/admin-api/src/mcp/routes.ts changes.",
   "The route table gains one entry for the export tool, behind the existing admin guard.",
   "No migration: the export reads the tables the list tools already read.",
   "Tests: apps/admin-api/test/mcp/routes.test.ts adds a case for the guard and one for the export.",
@@ -274,21 +274,21 @@ const LONG = [
   "Reject drops the task.",
   "Nothing else waits on this answer.",
 ].join("\n");
-const untitled = { id: 9, key: "linear:FND-2434", step: "approve-implementation", revision: 1, title: null, question: LONG };
+const untitled = { id: 9, key: "linear:ENG-2434", step: "approve-implementation", revision: 1, title: null, question: LONG };
 
 test("an untitled ask with a 12-line question takes a short heading, and its body keeps the whole question", () => {
   assert.equal(LONG.split("\n").length, 12);
-  assert.equal(askHeading(untitled), "FND-2434 asks at approve-implementation");
+  assert.equal(askHeading(untitled), "ENG-2434 asks at approve-implementation");
   assert.equal(askBody(untitled), LONG);
-  assert.equal(shrunkHead(untitled).question, "FND-2434 asks at approve-implementation");
+  assert.equal(shrunkHead(untitled).question, "ENG-2434 asks at approve-implementation");
   const answered = { ...untitled, task: 4, state: "answered", answer: "Approve", answered_at: "2026-11-23T09:00:00Z" };
-  assert.equal(answeredAsks([answered], 4)[0].title, "FND-2434 asks at approve-implementation");
+  assert.equal(answeredAsks([answered], 4)[0].title, "ENG-2434 asks at approve-implementation");
 });
 
 test("an ask without a task takes its question's first sentence, cut at a word to about 80 characters", () => {
-  const outside = { id: 10, key: null, step: null, title: null, question: LONG.replace(/^[^\n]*/, "The plan at /home/max/factory/plans/FND-2434-plan.md changes only apps/admin-api/src/mcp/routes.ts and its test.") };
+  const outside = { id: 10, key: null, step: null, title: null, question: LONG.replace(/^[^\n]*/, "The plan at /home/sam/factory/plans/ENG-2434-plan.md changes only apps/admin-api/src/mcp/routes.ts and its test.") };
   const heading = askHeading(outside);
-  assert.equal(heading, "The plan at /home/max/factory/plans/FND-2434-plan.md changes only…");
+  assert.equal(heading, "The plan at /home/sam/factory/plans/ENG-2434-plan.md changes only…");
   assert.ok(heading.length <= HEADING_MAX + 1);
   assert.equal(askHeading({ ...outside, step: "review" }).startsWith("review: The plan at "), true);
   assert.equal(cutAt("one two three", 9), "one two…");
@@ -296,8 +296,8 @@ test("an ask without a task takes its question's first sentence, cut at a word t
 });
 
 test("a title, or a question of one short line, is the heading itself, and the body adds no copy of it", () => {
-  assert.equal(askHeading({ ...untitled, title: "Approve the FND-2434 plan?" }), "Approve the FND-2434 plan?");
-  assert.equal(askBody({ ...untitled, title: "Approve the FND-2434 plan?" }), LONG);
+  assert.equal(askHeading({ ...untitled, title: "Approve the ENG-2434 plan?" }), "Approve the ENG-2434 plan?");
+  assert.equal(askBody({ ...untitled, title: "Approve the ENG-2434 plan?" }), LONG);
   const short = { ...untitled, question: "Merge #212 into main? Checks are green at a1f3c9e." };
   assert.equal(askHeading(short), short.question);
   assert.equal(askBody(short), null);

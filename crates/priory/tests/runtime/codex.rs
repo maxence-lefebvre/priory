@@ -64,7 +64,7 @@ fn a_codex_run_starts_on_its_own_with_the_steps_prompt_as_its_last_argument() {
     let long = "context ".repeat(2500);
     let workflow = WORKFLOW.replace(
         "prompt = \"Implement the issue.\"",
-        &format!("prompt = '''\n- Read \"the issue\" and Max's notes.\n  Then implement it; $HOME stays literal.\n{long}\n'''"),
+        &format!("prompt = '''\n- Read \"the issue\" and Sam's notes.\n  Then implement it; $HOME stays literal.\n{long}\n'''"),
     );
     let mut setup = Setup::with_workflow("codex-prompt", &workflow);
     fs::write(setup.dir.join("factory/agents/implementer/agent.md"), CODEX).unwrap();
@@ -74,7 +74,7 @@ fn a_codex_run_starts_on_its_own_with_the_steps_prompt_as_its_last_argument() {
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
     let prompt = format!(
-        "- Read \"the issue\" and Max's notes.\n  Then implement it; $HOME stays literal.\n{long}\n\nEnd this step by calling the result tool of the priory MCP server with one of these outcomes: failed, passed."
+        "- Read \"the issue\" and Sam's notes.\n  Then implement it; $HOME stays literal.\n{long}\n\nEnd this step by calling the result tool of the priory MCP server with one of these outcomes: failed, passed."
     );
     let args = codex_args(&setup);
     assert!(args.contains(&"--no-daemon".to_owned()), "{args:?}");
