@@ -1,4 +1,5 @@
 use super::*;
+use priory_runtime::owner;
 use std::os::unix::fs::DirBuilderExt;
 
 #[test]
@@ -126,7 +127,7 @@ fn teardown_kills_a_tmux_server_that_a_late_child_starts() {
 fn left_server(prefix: &Path, name: &str, owner: &str) -> (PathBuf, String) {
     let dir = PathBuf::from(format!("{}{name}", prefix.display()));
     fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
-    fs::write(tmux_dir::owner_file(&dir), owner).unwrap();
+    fs::write(owner::owner_file(&dir), owner).unwrap();
     let tmux = |args: &[&str]| {
         harness::command("tmux")
             .env("TMUX_TMPDIR", &dir)
@@ -150,11 +151,11 @@ fn a_new_test_kills_the_tmux_servers_a_killed_suite_left_and_spares_a_running_on
     }
     let prefix = PathBuf::from(format!("/tmp/priory-sweep-{}-", std::process::id()));
     let mut gone = harness::command("sleep").arg("600").spawn().unwrap();
-    let owner = tmux_dir::started(&gone.id().to_string()).unwrap();
+    let owner = owner::started(&gone.id().to_string()).unwrap();
     gone.kill().unwrap();
     gone.wait().unwrap();
     let (left, left_pid) = left_server(&prefix, "left", &owner);
-    let running = tmux_dir::started(&std::process::id().to_string()).unwrap();
+    let running = owner::started(&std::process::id().to_string()).unwrap();
     let (kept, kept_pid) = left_server(&prefix, "kept", &running);
 
     tmux_dir::sweep(&prefix, Path::new("/nonexistent"));
@@ -162,14 +163,14 @@ fn a_new_test_kills_the_tmux_servers_a_killed_suite_left_and_spares_a_running_on
     let kept_alive = !exited(&kept_pid);
     let _ = harness::command("kill").args(["-9", &kept_pid]).output();
     let _ = fs::remove_dir_all(&kept);
-    let _ = fs::remove_file(tmux_dir::owner_file(&kept));
+    let _ = fs::remove_file(owner::owner_file(&kept));
     assert!(
         exited(&left_pid),
         "tmux server {left_pid} outlived the sweep"
     );
     assert!(!left.exists(), "{} outlived the sweep", left.display());
     assert!(
-        !tmux_dir::owner_file(&left).exists(),
+        !owner::owner_file(&left).exists(),
         "its owner file outlived the sweep"
     );
     assert!(kept_alive, "the sweep killed the server of a running test");

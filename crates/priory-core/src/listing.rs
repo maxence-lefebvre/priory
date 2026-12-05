@@ -1844,6 +1844,7 @@ pub fn desk(
         crate::kit::banner(db)?,
         sweep::fetch_banner(home),
         sweep::slice_banner(home),
+        crate::unit::banner(home),
         sweep::moved_banner(home),
         crate::watchdog::banner(home),
     ]

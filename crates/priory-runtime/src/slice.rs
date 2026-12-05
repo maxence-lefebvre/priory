@@ -235,6 +235,18 @@ pub fn control_group(slice: &str) -> Result<String, String> {
     Ok(path.trim().to_owned())
 }
 
+/// The `KillMode` of the user unit `unit`. It fails with no systemd user manager.
+pub fn kill_mode(unit: &str) -> Result<String, String> {
+    let mode = soon(Command::new("systemctl").args([
+        "--user",
+        "show",
+        unit,
+        "--property=KillMode",
+        "--value",
+    ]))?;
+    Ok(mode.trim().to_owned())
+}
+
 /// The command that starts a process in its own scope inside the user slice `slice`, or in the
 /// user manager's default slice.
 pub fn scope(slice: Option<&str>) -> Result<Vec<String>, String> {

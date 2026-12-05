@@ -1002,11 +1002,25 @@ mod tests {
         );
     }
 
+    const SCRATCH: &str = "/tmp/priory-scratch-";
+
     #[test]
     fn a_scratch_dropped_before_its_environment_kills_only_its_own_tmux_server() {
+        use priory_runtime::owner;
         use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-        let dir = PathBuf::from(format!("/tmp/priory-scratch-{}", std::process::id()));
+        let path = || vec![("PATH".into(), std::env::var_os("PATH").unwrap_or_default())];
+        let dir = PathBuf::from(format!("{SCRATCH}{}", std::process::id()));
+        // A suite killed mid-test leaves its folder and tmux server: drop each whose test is gone.
+        owner::sweep(Path::new(SCRATCH), &dir, |left| {
+            drop(Scratch {
+                dir: left.clone(),
+                env: path(),
+                daemon: None,
+            });
+            owner::remove(&left);
+        });
         fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        owner::own(&dir).unwrap();
         let uid = fs::metadata(&dir).unwrap().uid();
         let socket = dir.join(format!("tmux-{uid}"));
         fs::DirBuilder::new().mode(0o700).create(&socket).unwrap();
@@ -1045,7 +1059,7 @@ mod tests {
 
         drop(Scratch {
             dir: dir.clone(),
-            env: vec![("PATH".into(), std::env::var_os("PATH").unwrap_or_default())],
+            env: path(),
             daemon: None,
         });
 
@@ -1060,7 +1074,7 @@ mod tests {
         if alive {
             let _ = Command::new("kill").arg(&pid).status();
         }
-        let _ = fs::remove_dir_all(&dir);
+        owner::remove(&dir);
         assert!(!alive, "the scratch's own tmux server outlived it");
     }
 }

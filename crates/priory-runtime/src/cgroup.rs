@@ -11,14 +11,38 @@ pub fn scope_of(pid: u32, slice: &str) -> Option<String> {
 /// The scope path in the text of a `/proc/<pid>/cgroup` file, when its unified line names a scope
 /// inside the slice `slice`.
 pub fn scope_in(text: &str, slice: &str) -> Option<String> {
-    let path = text
-        .lines()
-        .find_map(|line| line.strip_prefix("0::"))?
-        .trim();
+    let path = unified(text)?;
     let mut parts = path.rsplit('/');
     let scope = parts.next()?;
     // The slice holds the scope, so a nested slice such as `priory-agents.slice` is its parent.
     (scope.ends_with(".scope") && parts.next() == Some(slice)).then(|| path.to_owned())
+}
+
+/// The cgroup v2 path of process `pid` (`self` for this one), from `/proc` or `PRIORY_PROC`.
+pub fn path_of(pid: &str) -> Option<String> {
+    let text = std::fs::read_to_string(crate::room::proc().join(pid).join("cgroup")).ok()?;
+    unified(&text).map(str::to_owned)
+}
+
+/// The path on the unified line of the text of a `/proc/<pid>/cgroup` file.
+fn unified(text: &str) -> Option<&str> {
+    text.lines()
+        .find_map(|line| line.strip_prefix("0::"))
+        .map(str::trim)
+}
+
+/// The systemd user service that holds the cgroup `path`, when its leaf is one: a scope or a
+/// system service has no user unit for `systemctl --user` to read.
+pub fn user_service(path: &str) -> Option<String> {
+    let mut parts = path.rsplit('/');
+    let unit = parts.next()?;
+    let managed = parts.any(|part| part.starts_with("user@") && part.ends_with(".service"));
+    (managed && unit.ends_with(".service")).then(|| unit.to_owned())
+}
+
+/// The user service in the text of a `/proc/<pid>/cgroup` file, as `user_service` reads it.
+pub fn unit_in(text: &str) -> Option<String> {
+    user_service(unified(text)?)
 }
 
 /// Whether this process runs inside the slice `slice`, at any depth.
@@ -134,6 +158,18 @@ mod tests {
     use super::*;
 
     const SCOPE: &str = "/user.slice/user-1000.slice/user@1000.service/priory.slice/priory-agents.slice/run-r1.scope";
+
+    #[test]
+    fn a_user_service_names_its_unit_and_a_scope_or_system_service_names_none() {
+        let user = "/user.slice/user-1000.slice/user@1000.service/app.slice";
+        assert_eq!(
+            unit_in(&format!("0::{user}/priory-daemon.service\n")).as_deref(),
+            Some("priory-daemon.service")
+        );
+        assert_eq!(unit_in(&format!("0::{user}/app-foot-42.scope\n")), None);
+        assert_eq!(unit_in("0::/system.slice/priory.service\n"), None);
+        assert_eq!(unit_in("1:name=systemd:/x.service\n"), None);
+    }
 
     #[test]
     fn a_scope_inside_the_slice_has_a_path() {

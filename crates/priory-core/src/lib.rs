@@ -94,6 +94,7 @@ pub mod todo;
 pub mod tools;
 pub mod trace;
 mod triage;
+mod unit;
 pub mod upgrade;
 mod usage;
 mod watchdog;

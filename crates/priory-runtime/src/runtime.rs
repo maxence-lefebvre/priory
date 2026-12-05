@@ -1451,6 +1451,13 @@ pub(crate) fn tmux() -> Command {
     Command::new("tmux")
 }
 
+/// The pid of the daemon's tmux server, while one runs.
+pub fn server_pid() -> Option<String> {
+    let pid = soon(tmux().args(["display-message", "-p", "#{pid}"])).ok()?;
+    let pid = pid.trim();
+    (!pid.is_empty() && pid.bytes().all(|byte| byte.is_ascii_digit())).then(|| pid.to_owned())
+}
+
 static SERVER_SCOPE: OnceLock<Vec<String>> = OnceLock::new();
 
 /// Starts each later tmux server through `scope`, a `systemd-run --scope` command. A server forked

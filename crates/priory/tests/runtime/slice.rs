@@ -194,6 +194,44 @@ fn a_daemon_inside_the_agents_slice_leaves_its_limits_alone() {
     left_alone(&setup, "this daemon runs inside it");
 }
 
+/// The desk and the log of a daemon run by the user unit `priory-daemon.service` with KillMode
+/// `mode`, once its run started.
+fn started_by_a_unit(name: &str, mode: &str) -> (String, String) {
+    let mut setup = Setup::new(name);
+    fs::create_dir_all(setup.dir.join("proc/self")).unwrap();
+    fs::write(
+        setup.dir.join("proc/self/cgroup"),
+        "0::/user.slice/user-1000.slice/user@1000.service/app.slice/priory-daemon.service\n",
+    )
+    .unwrap();
+    fs::write(setup.dir.join("fake/kill-mode"), format!("{mode}\n")).unwrap();
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
+    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap();
+    (desk_text(&setup), log)
+}
+
+const KILLS: &str = "the daemon's unit priory-daemon.service has KillMode=control-group, so a stop of it kills every process left in its cgroup: set KillMode=process";
+
+#[test]
+fn a_daemon_whose_unit_kills_its_whole_cgroup_says_so_once() {
+    let (desk, log) = started_by_a_unit("unit-control-group", "control-group");
+
+    assert_eq!(desk.matches(KILLS).count(), 1, "desk: {desk}");
+    assert_eq!(log.matches(KILLS).count(), 1, "daemon log: {log}");
+}
+
+#[test]
+fn a_daemon_whose_unit_kills_only_the_daemon_says_nothing() {
+    let (desk, log) = started_by_a_unit("unit-process", "process");
+
+    assert!(!desk.contains("KillMode"), "desk: {desk}");
+    assert!(!log.contains("KillMode"), "daemon log: {log}");
+}
+
 /// Another home whose daemon runs until the returned lock drops, as the slice's owner.
 fn owned_by_another(setup: &Setup) -> (PathBuf, fs::File) {
     let owner = setup.dir.join("other-home");
