@@ -61,7 +61,7 @@ review's thread comments are [unread](pull-requests.md#events), so an old review
 
 | Message | Id name |
 | ------- | ------- |
-| `factory.intake.baseline` | `factory.intake.baseline:{repo}:{stream}` |
+| `factory.intake.baseline` | `factory.intake.baseline:{repo}:{stream}` at the baseline, `factory.intake.baseline:{repo}:{stream}:{position}` after a later move |
 
 The events' ids are on their own pages.
 
@@ -142,10 +142,18 @@ marked `own` and starts a feedback task on itself.
 ## Where polling stops
 
 The intake keeps no state file. On start, it reads `factory.intake` back, newest first, to each
-stream's `factory.intake.baseline` message. Where polling stopped is the higher of:
+stream's newest `factory.intake.baseline` message. Where polling stopped is the higher of:
 
 - that message's `position`;
 - the position of the stream's newest source event.
+
+A webhook delivery does not count, since it can arrive out of order. So after a poll whose newest
+event has no poll copy on the output, the stream publishes another `factory.intake.baseline` message
+with the new position. This happens when the poll skipped its copy of a change a
+[webhook](webhooks.md#duplicates) reported first, or when the newest event is of a kind the intake does not
+publish. Without it, a start would read every event since the last poll copy again. A change older
+than the webhook duplicate check reaches back, 7 days or 5,000 messages, would then publish a second
+time and request its task again.
 
 If that newest event is not a baseline, the intake republishes its task requests for the triggers in
 its `triggers` that the factory still defines. So a crash between a source event and its task
