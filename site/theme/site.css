@@ -205,13 +205,14 @@ figcaption { font: var(--type-caption) var(--font-ui); color: var(--text-3); mar
 .concepts > h2 { column-span: all; margin-bottom: var(--space-5); }
 .concepts > p { break-inside: avoid; margin: 0; padding: var(--space-4) 0; border-top: 1px solid var(--line); font: var(--type-small) var(--font-ui); color: var(--text-2); max-width: none; }
 .concepts > p strong:first-child { display: block; margin-bottom: var(--space-1); font: var(--display-weight) 17px/22px var(--font-display); color: var(--text); }
-.phones { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--space-5); align-items: start; }
-.phones > h2, .phones > p:not(:has(img)) { grid-column: 1 / -1; }
-.phones > p:has(img) { margin: 0; max-width: none; }
-.phones > p:has(img[src*="desktop"]) { display: none; }
-.status table { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); }
-.status td:first-child { font-weight: 600; white-space: nowrap; }
-.status td:last-child { color: var(--text-2); }
+.tour h3 { font: 600 17px/22px var(--font-ui); margin: var(--space-6) 0 var(--space-2); }
+.tour > p { max-width: none; }
+.tour p:not(:has(img)) { max-width: 68ch; color: var(--text-2); }
+.tour p:has(img) { display: flex; gap: var(--space-4); align-items: flex-start; }
+.home .tour p img { min-width: 0; flex: 1 1 0; }
+.home .tour p img[src*="-1440-"] { flex-grow: 3.5; }
+.home .tour img[src$=".svg"] { max-width: 680px; border: 0; }
+.tour ul { color: var(--text-2); font: var(--type-small) var(--font-ui); }
 .docmap ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3) var(--space-8); font: var(--type-small) var(--font-ui); color: var(--text-2); }
 
 /* Medium: the on-this-page list folds under the title */
@@ -271,9 +272,8 @@ figcaption { font: var(--type-caption) var(--font-ui); color: var(--text-3); mar
   .hero h1 { font-size: 36px; line-height: 40px; }
   .cta .btn { flex: 1; }
   .sec { padding: var(--space-6) 0; }
-  .steps, .problem, .phones, .docmap ul { grid-template-columns: 1fr; }
+  .steps, .problem, .docmap ul { grid-template-columns: 1fr; }
   .problem > p, .problem > ul { grid-column: 1; grid-row: auto; }
   .concepts { columns: 1; }
-  .status table { display: block; overflow-x: auto; }
   footer { flex-direction: column; }
 }

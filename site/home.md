@@ -115,19 +115,11 @@ What waits on a person lands on one list, the desk.
 
 </section>
 
-<section class="sec phones">
+<section class="sec tour">
 
-## The web view
+## A tour
 
-<!-- include README.md "The web view" -->
-
-</section>
-
-<section class="sec status">
-
-## Status
-
-<!-- include README.md "Status" -->
+<!-- include README.md "A tour" -->
 
 </section>
 
