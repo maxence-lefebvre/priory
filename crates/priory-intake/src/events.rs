@@ -962,6 +962,12 @@ pub struct TaskRequested {
     /// that runner claims the task. Picked requests only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runner: Option<String>,
+    /// The `id` of the trigger's request that put the item in its pool. Every runner of a shared
+    /// pool takes the item out when it reads the pick, and puts it back from this request when the
+    /// pick is released. Picked requests only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("format" = "uuid"))]
+    pub pool_item: Option<String>,
 }
 
 /// What a trigger's `pre` script did to a request: its name alone when it changed nothing.
@@ -1196,6 +1202,22 @@ pub struct RunReplied {
 pub struct RunRevoked {
     /// The grant's id.
     pub grant: String,
+}
+
+/// A runner releases a pick of a shared pool: the runner that picked it lost its lease before its
+/// claim of the item's key reached the log. Every runner puts the item back in its pool.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PoolReleased {
+    /// The `id` of the picked task request it releases.
+    #[schemars(extend("format" = "uuid"))]
+    pub pick: String,
+    /// The item's key, such as `linear:ENG-7`.
+    pub key: String,
+    /// The runner that picked it, whose lease ended.
+    pub from: String,
+    /// The runner that releases it.
+    pub runner: String,
 }
 
 /// A runner renews its lease, once a minute while its daemon runs. Its lease ends 30 minutes after

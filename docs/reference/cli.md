@@ -233,7 +233,9 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   person skipped it or dropped its task. See [runs.md](../daemon/runs.md#keep-busy).
 - `priory pools off NAME [DIR]` and `priory pools on NAME [DIR]`: stop and restart the picker's
   walk of pool `NAME` on the local runner. The pool keeps filling while it is off. Both fail for a
-  name `keep-busy.toml` lacks, and for a pool another runner picks: run them on that runner. See [runs.md](../daemon/runs.md#keep-busy).
+  name `keep-busy.toml` lacks, and for a pool another runner picks: run them on that runner. On a
+  shared pool they act on the local runner only, and the other runners keep picking it. See
+  [runs.md](../daemon/runs.md#keep-busy).
 - `priory move TASK [--band <band>] [--top | --before TASK | --after TASK] [--expected REVISION]`:
   moves a task to another band or place in the queue.
 - `priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--now] [--expected REVISION]`:

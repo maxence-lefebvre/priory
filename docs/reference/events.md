@@ -1010,6 +1010,7 @@ keep-busy picker takes from a pool. Only this message creates a task. Subject: t
 | `staged` | boolean, optional | True from [`priory trigger try`](cli.md#asking-for-work): no irreversible step of the task runs, whatever its trigger says. See [tools.md](../daemon/tools.md#staged-tasks) |
 | `picked` | boolean, optional | True when the keep-busy picker requests the task for an item of a pool: the daemon creates the task instead of keeping the request in the pool again |
 | `runner` | string, optional | The runner whose pool the picker took the item from, in a factory of several runners. Only that runner claims the task. Picked requests only |
+| `pool_item` | UUID string, optional | The `id` of the trigger's request that put the item in its pool. Every runner of a shared pool takes the item out when it reads the pick, and puts it back from this request when a [`priory.pool.released`](#priorypoolreleased) releases the pick. Picked requests only |
 
 `pre` holds `script`, the trigger's `argv[0]`, and nothing else when the script changed nothing.
 Otherwise it adds:
@@ -1157,6 +1158,28 @@ key.
       { "kind": "task", "key": "github:acme/widgets#41" }
     ]
   }
+}
+```
+
+### `priory.pool.released`
+
+A runner releases a pick of a shared pool: the runner that picked the item lost its lease before
+its claim of the item's key reached the log. Every runner puts the item back in its pool. Every
+runner sends it under one id, so the log keeps one. Subject: the item's key.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `pick` | UUID string | The `id` of the picked task request it releases |
+| `key` | string | The item's key |
+| `from` | string | The runner that picked it, whose lease ended |
+| `runner` | string | The runner that releases it |
+
+```json
+{
+  "pick": "3c1e9a52-7d4b-5e86-9f20-a1b2c3d4e5f6",
+  "key": "linear:ENG-7",
+  "from": "desktop",
+  "runner": "server"
 }
 ```
 

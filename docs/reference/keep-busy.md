@@ -25,7 +25,8 @@ Schema: [`config/keep-busy.json`](../schemas/config/keep-busy.json).
 | `name` | string | yes | | The name a trigger's `pool` gives | `"backlog"` |
 | `band` | string | no | `"later"` | The band of the tasks the picker requests from the pool | `"today"` |
 | `cooldown` | duration | no | `"7d"` | How long an item waits after a task with its key failed, `1h` or more. A duration is a whole number with `s`, `m`, `h` or `d` | `"2d"` |
-| `runner` | string | with several runners | the one runner | The runner that fills and picks the pool. On every other runner, the pool trigger's requests are recorded as `pooled elsewhere` and make no task. A factory of several runners needs it until runners claim pool items on the log | `"server"` |
+| `runner` | string | no | every runner | The one runner that fills and picks the pool. On every other runner, the pool trigger's requests are recorded as `pooled elsewhere` and make no task. Without it, in a factory of several runners, every runner fills the pool and picks from it, and the first pick of an item in the log wins ([runs.md](../daemon/runs.md#several-runners-and-one-pool)) | `"server"` |
+| `share` | integer | no | none: the pool waits for the pools above it | The percent of recent picks, 1 to 99, that the pool takes ahead of the pools above it. Recent picks are the last 20 of the pool and the pools above it that the runner picks. Not on the first pool | `25` |
 
 ## Zones
 
@@ -88,7 +89,7 @@ depth = 1                      # picked tasks that have not started, at most
 name = "backlog"               # the name a trigger's `pool` gives
 band = "later"                 # the band of its picked tasks; the default
 cooldown = "7d"                # a failed item waits this long; the default
-runner = "laptop"              # the runner that fills and picks it; needed with several runners
+runner = "laptop"              # the one runner that fills and picks it; every runner when unset
 
 [zones]
 prefix = "zone:"               # zone labels are zone:green, zone:yellow and zone:red; the default
@@ -96,6 +97,18 @@ prefix = "zone:"               # zone labels are zone:green, zone:yellow and zon
 [zones.yellow]
 intervention = "plan"          # a person approves the graded plan; the default
 workflow = "implement"         # the pool trigger's workflow when unset
+```
+
+To give a lower pool a part of the picks while the pools above it still have items, set its `share`:
+
+```toml
+[[pools]]
+name = "errors"
+band = "today"
+
+[[pools]]
+name = "backlog"
+share = 25                     # a quarter of the last 20 picks, ahead of `errors`
 ```
 
 To pick green items, add `[zones.green]`. Its default `hands-off` needs a `lead` on each pool
@@ -129,13 +142,13 @@ pool = "backlog"               # fill the pool instead of requesting a task at o
 - two pools with one name;
 - a pool `band` the factory lacks, or a `cooldown` below `1h`;
 - a `depth` below 1;
-- a pool without `runner` in a factory of several runners, or a `runner` with no file in `runners/`;
+- a `runner` with no file in `runners/`;
+- a `share` outside 1 to 99, or a `share` on the first pool;
 - a `[zones.red]` table, or a zone other than `green` and `yellow`;
 - a zone `intervention` other than `plan` or `hands-off`, or a zone `workflow` the factory lacks;
 - `from = "field"` without `field`, or with `prefix`, and `field` without `from = "field"`;
 - a `hands-off` zone while a pool trigger has no `lead`;
-- a key this page does not list, such as `share`, which a later slice of
-  [the design](../design/keep-busy.md#slices) adds.
+- a key this page does not list.
 
 It warns of a pool that no trigger fills, and of a pool trigger with `staged = true`, whose picked
 tasks stop before writing.

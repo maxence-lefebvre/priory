@@ -102,6 +102,7 @@ fn generated() -> Vec<(String, Value)> {
         event::<IntakePolled>("factory.intake.polled"),
         event::<TaskClaimed>("priory.task.claimed"),
         event::<TaskHeld>("priory.task.held"),
+        event::<PoolReleased>("priory.pool.released"),
         event::<RunnerAlive>("priory.runner.alive"),
         event::<RunGranted>("priory.run.granted"),
         event::<RunRevoked>("priory.run.revoked"),

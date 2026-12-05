@@ -72,6 +72,9 @@ A claim of a request that came before the key's last winning claim never wins, s
 reads the log late does not start a finished task over. Another request of the key that arrived
 while the claim was pending goes to the winner's task.
 
+A keep-busy pick names the runner that picked it, and only that runner claims its key.
+[runs.md](runs.md#several-runners-and-one-pool) explains how runners share a pool.
+
 ### Comments on pull requests
 
 A [comment or review trigger](../reference/triggers.md#comments-and-reviews) keys its task request
