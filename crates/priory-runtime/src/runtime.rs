@@ -4378,8 +4378,11 @@ mod tests {
 
     impl Home {
         fn new(name: &str) -> Home {
-            let dir =
-                std::env::temp_dir().join(format!("priory-recover-{name}-{}", std::process::id()));
+            // Unique per Home, so two tests that pass one name never share a folder.
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let n = NEXT.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir()
+                .join(format!("priory-recover-{name}-{}-{n}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             let origin = dir.join("origin.git");
             let seed = dir.join("seed");
