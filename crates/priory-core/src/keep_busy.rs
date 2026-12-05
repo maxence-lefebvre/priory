@@ -186,10 +186,26 @@ pub(crate) fn read_pick(
 }
 
 /// Notes that a claim of the key of picked request `request` reached the log: the pick is no
-/// longer released when its picker's lease ends.
+/// longer released when its picker's lease ends. A pick released before its claim landed put its
+/// item back, so the item leaves its pool again.
 pub(crate) fn landed(tx: &Transaction, request: &str) -> rusqlite::Result<()> {
-    tx.execute("UPDATE pool_claims SET landed = 1 WHERE id = ?1", [request])
-        .map(drop)
+    tx.execute("UPDATE pool_claims SET landed = 1 WHERE id = ?1", [request])?;
+    let released: Option<(String, String)> = tx
+        .query_row(
+            "SELECT pool, key FROM pool_claims WHERE id = ?1 AND released = 1",
+            [request],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    if let Some((pool, key)) = released {
+        for table in ["pool_items", "pool_reads"] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE pool = ?1 AND key = ?2"),
+                params![pool, key],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// The picks of shared pools that another runner made and whose key claim has not reached the
@@ -231,7 +247,7 @@ pub(crate) fn released(
 ) -> rusqlite::Result<()> {
     let pick = message.data["pick"].as_str().unwrap_or_default();
     let changed = tx.execute(
-        "UPDATE pool_claims SET released = 1 WHERE id = ?1 AND released = 0",
+        "UPDATE pool_claims SET released = 1 WHERE id = ?1 AND released = 0 AND landed = 0",
         [pick],
     )?;
     if changed == 0 {
@@ -546,10 +562,7 @@ pub(crate) fn pick(
         return Ok(None);
     }
     let zones = &keep_busy.value.zones;
-    for pool in walk(db, &keep_busy.value.pools)?
-        .into_iter()
-        .filter(|pool| mine(factory, pool, runner))
-    {
+    for pool in walk(db, factory, runner, &keep_busy.value.pools)? {
         for item in items(db, &pool.name)? {
             if skipped(db, zones, pool, &item)?.is_some() {
                 continue;
@@ -662,23 +675,40 @@ const IDS: uuid::Uuid = uuid::Uuid::from_u128(0x5e0d_8a1c_37f2_4b9e_a6c4_19d2_7f
 /// How many of the latest picks a pool's `share` counts.
 const SHARE_OF: usize = 20;
 
-/// The pools in the order the picker walks them: first each pool whose part of the last 20 picks is
-/// below its `share`, then every pool in the order of `keep-busy.toml`.
-fn walk<'f>(db: &Connection, pools: &'f [Pool]) -> rusqlite::Result<Vec<&'f Pool>> {
-    let recent: Vec<String> = db
-        .prepare(&format!(
-            "SELECT pool FROM pool_claims ORDER BY rowid DESC LIMIT {SHARE_OF}"
-        ))?
-        .query_map([], |row| row.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
-    let behind = |pool: &Pool| {
-        pool.share.is_some_and(|share| {
-            let taken = recent.iter().filter(|name| **name == pool.name).count();
-            taken * 100 < share as usize * recent.len().max(1)
-        })
-    };
-    let (ahead, rest): (Vec<&Pool>, Vec<&Pool>) = pools.iter().partition(|pool| behind(pool));
-    Ok(ahead.into_iter().chain(rest).collect())
+/// The pools this runner picks, in the order the picker walks them: first each pool whose percent
+/// of the last 20 picks is below its `share`, then every pool in the order of `keep-busy.toml`. A
+/// pool's window holds only the picks of that pool and of the pools above it that this runner picks.
+fn walk<'f>(
+    db: &Connection,
+    factory: &Factory,
+    runner: Option<&str>,
+    pools: &'f [Pool],
+) -> rusqlite::Result<Vec<&'f Pool>> {
+    let here: Vec<&Pool> = pools
+        .iter()
+        .filter(|pool| mine(factory, pool, runner))
+        .collect();
+    let mut behind = Vec::with_capacity(here.len());
+    for (at, pool) in here.iter().enumerate() {
+        let Some(share) = pool.share else {
+            behind.push(false);
+            continue;
+        };
+        let counted: Vec<&str> = here[..=at].iter().map(|pool| pool.name.as_str()).collect();
+        let window: Vec<String> = db
+            .prepare(&format!(
+                "SELECT pool FROM pool_claims WHERE pool IN ({}) ORDER BY rowid DESC LIMIT {SHARE_OF}",
+                vec!["?"; counted.len()].join(", ")
+            ))?
+            .query_map(rusqlite::params_from_iter(&counted), |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let taken = window.iter().filter(|name| **name == pool.name).count();
+        // An empty window puts no pool ahead, so a fresh start walks the file's order.
+        behind.push(!window.is_empty() && taken * 100 < share as usize * window.len());
+    }
+    let ahead = here.iter().zip(&behind).filter(|(_, behind)| **behind);
+    let rest = here.iter().zip(&behind).filter(|(_, behind)| !**behind);
+    Ok(ahead.chain(rest).map(|(pool, _)| *pool).collect())
 }
 
 /// `priory pools`: each pool's items in pick order, each one's skip reason, and the next pick.

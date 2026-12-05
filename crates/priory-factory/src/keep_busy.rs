@@ -134,8 +134,9 @@ pub struct Pool {
     /// The one runner that fills and picks it. Without it, in a factory of several runners, every
     /// runner fills it and picks from it, and the first pick of an item in the log wins.
     pub runner: Option<String>,
-    /// The percent of the last 20 picks the pool takes ahead of the pools above it, 1 to 99.
-    /// Without it, the pool waits for the pools above it.
+    /// The percent of recent picks the pool takes ahead of the pools above it, 1 to 99: of the
+    /// last 20 picks of the pool and the pools above it that the runner picks. Without it, the pool
+    /// waits for the pools above it.
     #[schemars(range(min = 1, max = 99))]
     pub share: Option<u32>,
     /// How long an item waits after a task with its key failed; 7 days when unset, 1 hour at least.

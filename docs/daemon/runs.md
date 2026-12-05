@@ -276,10 +276,12 @@ queue's own start checks: the pause, the runner's filters, spend and usage caps,
 `max_running` and room.
 
 It walks the pools in their order, and each pool's items in the order they entered. A pool with a
-`share` goes first while its part of the last 20 picks is below its share, and then waits its
-turn again. So `share = 25` on `backlog` gives it about one pick in four while `errors` above it
-still has items. Without a `share`, a pool waits for the pools above it. It passes over an item
-when:
+`share` goes first while its percent of recent picks is below its share, and then waits its turn
+again. Its recent picks are the last 20 picks of that pool and the pools above it that this runner
+picks: a lower pool's picks, and a pool pinned to another runner, do not count. So `share = 25` on
+`backlog` gives it about one pick in four while `errors` above it still has items. Before those
+pools have a pick, no pool goes first, so a fresh start walks the pools in their order. Without a
+`share`, a pool waits for the pools above it. It passes over an item when:
 
 - its zone is red, none, two zones or an unknown zone, or green without `[zones.green]`;
 - an active task has its key, or an open pull request of a task with its key exists;
@@ -329,7 +331,8 @@ back in its pool. A pick whose claim reached the log is never released: a waitin
 its key as [runners.md](runners.md#holds-and-leases) explains.
 
 Upgrade every runner before you remove a pool's `runner`: an older build refuses a pool without
-`runner` in a factory of several runners.
+`runner` in a factory of several runners. Upgrade every runner before you add `share` too: an older
+build refuses the key.
 
 ## Holds
 

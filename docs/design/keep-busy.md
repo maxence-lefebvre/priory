@@ -212,8 +212,14 @@ cap, a usage cap, a runner's filter or the pause, stops the walk.
 So a backlog item in an idle lane runs while the errors pool waits on a full lane, and no capacity
 sits unused for order's sake. A higher pool never waits on a lower one. Starvation of the backlog is
 the intended outcome when focus and errors fill every hour: the person's order says so. A lower
-pool's `share` gives it a part of the picks ahead of the pools above it, as fair lanes plan a
-`weight` per lane.
+pool's `share` gives it a percent of recent picks ahead of the pools above it.
+
+Decision: `share` is a percent of recent picks, not a `weight` as fair lanes plan per lane. A weight
+only means something next to the other weights, so adding a pool would change every pool's part.
+A percent reads alone: `share = 25` is one pick in four. A pool's recent picks are the last 20 of
+that pool and the pools above it that the runner picks, since a lower pool's pick or another
+runner's pinned pool takes no pick from it. With no recent pick, no pool goes first: otherwise
+every pool with a share would jump ahead at once on a fresh start.
 
 Inside a pool, items keep the source's order: a saved view's sort, or the issue tracker's priority
 then age.
@@ -426,9 +432,11 @@ and the pools' items are dropped.
    ceiling and a stale one show their reason on the line.
 8. **Shares and several runners.** Built. See [Several runners and one
    pool](../daemon/runs.md#several-runners-and-one-pool). A `share` per pool, a percent of the last
-   20 picks the pool takes ahead of the pools above it. A pool without `runner` is shared: every
+   20 picks of the pool and the pools above it that it takes ahead of them. A pool without `runner` is shared: every
    runner fills it, the first pick of an item in the log wins, and a pick whose runner lost its
    lease before claiming its key is released back to the pool. Tests: two runners pick distinct
    items, on herdr-bus and on Postgres; a pick of a runner whose lease ended is released and picked
-   by the other; a pinned pool still fills and picks on its one runner; `share = 50` gives the lower
-   pool one of every two picks, and no share gives it none.
+   by the other; a claim that lands after its release takes the item out again; a second pick of one
+   item is dropped, on herdr-bus and on Postgres; a pinned pool still fills and picks on its one
+   runner; `share = 50` gives the lower pool one of every two picks, and no share gives it none; a
+   share counts only the picks of its pool and the pools above it that the runner picks.

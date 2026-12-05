@@ -2820,7 +2820,8 @@ PRAGMA user_version = 157;
 
 // Keep busy: each picked request read from the log, in log order. The picks of a shared pool are
 // its claims: the first pick of an item wins, `landed` once its picker's claim of the key is read,
-// and `released` once a release is read. The last 20 picks set each pool's `share`.
+// and `released` once a release is read. The last 20 picks set each pool's `share`. The index
+// keeps the scan for unlanded picks short: the rows stay, since a re-pick's id counts the releases.
 const SCHEMA_158: &str = "CREATE TABLE IF NOT EXISTS pool_claims (
   id       TEXT PRIMARY KEY,
   pool     TEXT NOT NULL,
@@ -2831,6 +2832,8 @@ const SCHEMA_158: &str = "CREATE TABLE IF NOT EXISTS pool_claims (
   landed   INTEGER NOT NULL DEFAULT 0,
   released INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS pool_claims_unlanded ON pool_claims (runner)
+  WHERE landed = 0 AND released = 0;
 PRAGMA user_version = 158;
 ";
 
@@ -2932,7 +2935,7 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 157 only adds `pool_pick_zones`, which no release before it reads.
     Kind::Additive,
-    // 158 only adds `pool_claims`, which no release before it reads.
+    // 158 only adds `pool_claims` and its index, which no release before it reads.
     Kind::Additive,
 ];
 

@@ -26,7 +26,7 @@ Schema: [`config/keep-busy.json`](../schemas/config/keep-busy.json).
 | `band` | string | no | `"later"` | The band of the tasks the picker requests from the pool | `"today"` |
 | `cooldown` | duration | no | `"7d"` | How long an item waits after a task with its key failed, `1h` or more. A duration is a whole number with `s`, `m`, `h` or `d` | `"2d"` |
 | `runner` | string | no | every runner | The one runner that fills and picks the pool. On every other runner, the pool trigger's requests are recorded as `pooled elsewhere` and make no task. Without it, in a factory of several runners, every runner fills the pool and picks from it, and the first pick of an item in the log wins ([runs.md](../daemon/runs.md#several-runners-and-one-pool)) | `"server"` |
-| `share` | integer | no | none: the pool waits for the pools above it | The percent of the last 20 picks, 1 to 99, that the pool takes ahead of the pools above it. Not on the first pool | `25` |
+| `share` | integer | no | none: the pool waits for the pools above it | The percent of recent picks, 1 to 99, that the pool takes ahead of the pools above it. Recent picks are the last 20 of the pool and the pools above it that the runner picks. Not on the first pool | `25` |
 
 ## Zones
 

@@ -47,7 +47,7 @@
           ]
         },
         "share": {
-          "description": "The percent of the last 20 picks the pool takes ahead of the pools above it, 1 to 99.\nWithout it, the pool waits for the pools above it.",
+          "description": "The percent of recent picks the pool takes ahead of the pools above it, 1 to 99: of the\nlast 20 picks of the pool and the pools above it that the runner picks. Without it, the pool\nwaits for the pools above it.",
           "format": "uint32",
           "maximum": 99,
           "minimum": 1,
