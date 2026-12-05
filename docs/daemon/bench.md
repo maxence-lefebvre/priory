@@ -103,8 +103,10 @@ The replay checks what it spent, from the scratch daemon's step tokens, as each 
 can pass its budget by the cost of the turn in progress. On `timed out`, `over budget`,
 `cost unknown`, `asked` and `waited` it cancels the task. Then it stops the daemon and the tmux
 server, and removes the task's worktree and the scratch folder, each by its exact path. A replay
-stopped with a signal cleans up nothing: stop its daemon and tmux server, and remove the scratch
-folder it named.
+stopped with a signal cleans up nothing itself. Its daemon holds a pipe from the replay as its
+stdin, and the pipe closes even on `SIGKILL`. Then the daemon stops its tmux server, which ends
+the agents, and exits. The next replay removes the folder. It keeps a folder while its replay or
+its daemon still runs.
 
 It prints the ending, the spending against the budget and each `gh` call not recorded. On
 `over budget` and `cost unknown`, a line `Incomplete` comes first: the replay stopped short, so its
