@@ -658,7 +658,7 @@ pub fn replay(
     let mut path = prefix.clone().into_os_string();
     path.push(std::process::id().to_string());
     let path = PathBuf::from(path);
-    // A replay killed before its drop leaves its folder and tmux server: drop each whose replay is gone.
+    // A replay killed before its drop leaves its folder and tmux server: drop each whose replay and daemon are gone.
     // shortcut: a container sharing this /tmp and uid in its own pid namespace looks gone; key on a boot id or namespace if that setup appears.
     owner::sweep(&prefix, |left| drop(Scratch::left(left)));
     fs::create_dir(&path).map_err(io(&path))?;
@@ -695,17 +695,19 @@ pub fn replay(
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
     let log = path.join("daemon.log");
     let stderr = fs::File::create(&log).map_err(io(&log))?;
-    scratch.daemon = Some(
-        scratch
-            .command(&exe)
-            .arg("daemon")
-            .arg(path.join("factory"))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(stderr)
-            .spawn()
-            .map_err(|error| format!("cannot start the replay's daemon: {error}"))?,
-    );
+    // A replay's daemon exits once its stdin closes, which the kernel does when this replay dies by any signal.
+    let daemon = scratch
+        .command(&exe)
+        .arg("daemon")
+        .arg(path.join("factory"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(stderr)
+        .spawn()
+        .map_err(|error| format!("cannot start the replay's daemon: {error}"))?;
+    let id = daemon.id();
+    scratch.daemon = Some(daemon);
+    owner::also(&path, id).map_err(io(&owner::owner_file(&path)))?;
 
     let steps = &flow.value;
     let limit = |step: &str| {
