@@ -151,6 +151,32 @@ fn off_and_on_of_a_pool_another_runner_picks_fail_and_change_nothing() {
 }
 
 #[test]
+fn off_and_on_of_a_shared_pool_switch_it_on_this_runner_only() {
+    let mut a = runner("pool-off-shared", "a", None);
+    let mut b = runner("pool-off-shared", "b", Some(&a));
+    super::shared::shared_pool(&a);
+    super::shared::shared_pool(&b);
+    b.calls(&[result("passed")]);
+    let factory = a.dir.join("factory");
+    let factory = factory.to_str().unwrap();
+    assert_eq!(
+        a.pools_verb(&["off", "backlog", factory]),
+        "pool backlog is off for runner a: the picker passes over its items, and the other runners \
+         still pick them\n"
+    );
+    a.enter("ENG-5", &["zone:yellow"], json!({}));
+    a.start();
+    b.start();
+
+    b.until_keys(|keys| keys == ["linear:ENG-5"]);
+    a.keys_stay(&[]);
+    assert_eq!(
+        a.pools_verb(&["on", "backlog", factory]),
+        "pool backlog is on for runner a: the picker walks it again\n"
+    );
+}
+
+#[test]
 fn the_desk_line_names_the_pause_and_an_off_pool() {
     let mut setup = two_pools("pool-desk-pause");
     let factory = setup.dir.join("factory");

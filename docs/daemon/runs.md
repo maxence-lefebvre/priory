@@ -338,7 +338,9 @@ A person steers the picker from the CLI. `priory pools skip KEY` keeps an item o
 `--until` a time, and `priory pools unskip KEY` puts it back. `priory pools off NAME` stops the walk
 of one pool, which keeps filling, and `priory pools on NAME` restarts it. `priory pause` stops the
 picker with everything else. Each runner keeps its own state, so these verbs act on the runner
-that runs them. `off` and `on` refuse a pool another runner picks and name that runner.
+that runs them. `off` and `on` refuse a pool another runner picks and name that runner. On a shared
+pool, `off` stops only this runner's walk, and the other runners still pick its items: run it on
+each runner to stop the pool everywhere.
 
 Each pass of the picker records why it requested nothing, such as the pause, a full lane's review
 limit, `depth` reached, or the cooldown every item left waits out. While items wait and the picker

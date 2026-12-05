@@ -1052,11 +1052,13 @@ pub fn switch(db: &Connection, factory: &Factory, name: &str, on: bool) -> Resul
     let Some(pool) = pool else {
         return Err(format!("keep-busy.toml has no pool named {name}"));
     };
-    // Each runner keeps its own state, so only the runner that picks the pool can switch it.
-    if !mine(factory, pool, priory_runtime::room::hostname().as_deref()) {
+    // Each runner keeps its own state, so only a runner that picks the pool can switch it.
+    let here = priory_runtime::room::hostname()
+        .filter(|me| factory.runners.len() < 2 || factory.runners.contains_key(me));
+    if !mine(factory, pool, here.as_deref()) {
         return Err(match &pool.runner {
             Some(runner) => format!("pool {name} is picked on runner {runner}: run this there"),
-            None => format!("pool {name} names no runner, so no runner picks it"),
+            None => format!("pool {name} is shared: run this on a runner of the factory"),
         });
     }
     let changed = match on {
@@ -1064,10 +1066,20 @@ pub fn switch(db: &Connection, factory: &Factory, name: &str, on: bool) -> Resul
         false => db.execute("INSERT OR IGNORE INTO pool_off (name) VALUES (?1)", [name]),
     }
     .map_err(|error| error.to_string())?;
+    // A shared pool is off only on the runner that ran this: the others still pick its items.
+    let (scope, others) = match here.as_deref().filter(|_| shared(factory, pool)) {
+        Some(me) => (
+            format!(" for runner {me}"),
+            ", and the other runners still pick them",
+        ),
+        None => (String::new(), ""),
+    };
     Ok(match (on, changed > 0) {
-        (true, true) => format!("pool {name} is on: the picker walks it again"),
-        (true, false) => format!("pool {name} was already on"),
-        (false, true) => format!("pool {name} is off: the picker passes over its items"),
-        (false, false) => format!("pool {name} was already off"),
+        (true, true) => format!("pool {name} is on{scope}: the picker walks it again"),
+        (true, false) => format!("pool {name} was already on{scope}"),
+        (false, true) => {
+            format!("pool {name} is off{scope}: the picker passes over its items{others}")
+        }
+        (false, false) => format!("pool {name} was already off{scope}"),
     })
 }

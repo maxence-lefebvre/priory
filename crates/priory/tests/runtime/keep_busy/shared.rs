@@ -7,7 +7,7 @@ use super::*;
 const PICKS: uuid::Uuid = uuid::Uuid::from_u128(0x5e0d_8a1c_37f2_4b9e_a6c4_19d2_7f30_b8e5);
 
 /// Gives runner `setup` the backlog trigger and a pool that names no runner.
-fn shared_pool(setup: &Setup) {
+pub(super) fn shared_pool(setup: &Setup) {
     for (path, content) in [
         ("factory/triggers/backlog.toml", POOL_TRIGGER),
         ("factory/keep-busy.toml", KEEP_BUSY),
