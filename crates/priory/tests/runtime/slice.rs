@@ -194,42 +194,96 @@ fn a_daemon_inside_the_agents_slice_leaves_its_limits_alone() {
     left_alone(&setup, "this daemon runs inside it");
 }
 
-/// The desk and the log of a daemon run by the user unit `priory-daemon.service` with KillMode
-/// `mode`, once its run started.
-fn started_by_a_unit(name: &str, mode: &str) -> (String, String) {
+const UNIT: &str = "/user.slice/user-1000.slice/user@1000.service/app.slice/priory-daemon.service";
+
+/// A daemon run by the user unit `priory-daemon.service` with KillMode `mode`, started with a tmux
+/// server in the unit's cgroup when `server` holds, once its run started, and that server's pid.
+fn started_by_a_unit(name: &str, mode: &str, server: bool) -> (Setup, Option<String>) {
     let mut setup = Setup::new(name);
-    fs::create_dir_all(setup.dir.join("proc/self")).unwrap();
-    fs::write(
-        setup.dir.join("proc/self/cgroup"),
-        "0::/user.slice/user-1000.slice/user@1000.service/app.slice/priory-daemon.service\n",
-    )
-    .unwrap();
+    let in_unit = |pid: &str| {
+        fs::create_dir_all(setup.dir.join("proc").join(pid)).unwrap();
+        fs::write(
+            setup.dir.join("proc").join(pid).join("cgroup"),
+            format!("0::{UNIT}\n"),
+        )
+        .unwrap();
+    };
+    in_unit("self");
+    let pid = server.then(|| {
+        assert!(
+            setup
+                .tmux(&["new-session", "-d", "-s", "old", "sleep 600"])
+                .status
+                .success()
+        );
+        let pid = setup.tmux(&["display-message", "-p", "#{pid}"]).stdout;
+        String::from_utf8(pid).unwrap().trim().to_owned()
+    });
+    if let Some(pid) = &pid {
+        in_unit(pid);
+    }
     fs::write(setup.dir.join("fake/kill-mode"), format!("{mode}\n")).unwrap();
     setup.publish(&requested(42));
 
     setup.start();
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
-    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap();
-    (desk_text(&setup), log)
+    (setup, pid)
+}
+
+fn daemon_log(setup: &Setup) -> String {
+    fs::read_to_string(setup.dir.join("daemon.log")).unwrap()
 }
 
 const KILLS: &str = "the daemon's unit priory-daemon.service has KillMode=control-group, so a stop of it kills every process left in its cgroup: set KillMode=process";
 
 #[test]
 fn a_daemon_whose_unit_kills_its_whole_cgroup_says_so_once() {
-    let (desk, log) = started_by_a_unit("unit-control-group", "control-group");
+    let (setup, _) = started_by_a_unit("unit-control-group", "control-group", false);
 
+    let (desk, log) = (desk_text(&setup), daemon_log(&setup));
     assert_eq!(desk.matches(KILLS).count(), 1, "desk: {desk}");
     assert_eq!(log.matches(KILLS).count(), 1, "daemon log: {log}");
+    assert!(!desk.contains("tmux server"), "desk: {desk}");
 }
 
 #[test]
-fn a_daemon_whose_unit_kills_only_the_daemon_says_nothing() {
-    let (desk, log) = started_by_a_unit("unit-process", "process");
+fn a_daemon_whose_unit_kills_its_whole_cgroup_names_the_tmux_server_inside_it() {
+    let (setup, pid) = started_by_a_unit("unit-server", "mixed", true);
 
-    assert!(!desk.contains("KillMode"), "desk: {desk}");
-    assert!(!log.contains("KillMode"), "daemon log: {log}");
+    let said = format!(
+        "the tmux server {} runs in the cgroup of priory-daemon.service, so a stop of it ends every run",
+        pid.unwrap()
+    );
+    let desk = desk_text(&setup);
+    assert!(desk.contains("has KillMode=mixed"), "desk: {desk}");
+    assert_eq!(desk.matches(&said).count(), 1, "desk: {desk}");
+    assert_eq!(daemon_log(&setup).matches(&said).count(), 1);
+}
+
+#[test]
+fn a_daemon_whose_unit_kills_only_the_daemon_says_nothing_even_with_the_server_inside() {
+    let (setup, _) = started_by_a_unit("unit-process", "process", true);
+
+    let (desk, log) = (desk_text(&setup), daemon_log(&setup));
+    assert!(!desk.contains("priory-daemon.service"), "desk: {desk}");
+    assert!(!log.contains("priory-daemon.service"), "daemon log: {log}");
+}
+
+#[test]
+fn a_restart_with_killmode_process_takes_the_warning_off_the_desk() {
+    let (mut setup, _) = started_by_a_unit("unit-fixed", "control-group", false);
+    assert!(desk_text(&setup).contains(KILLS));
+
+    setup.crash();
+    fs::write(setup.dir.join("fake/kill-mode"), "process\n").unwrap();
+    setup.start();
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while desk_text(&setup).contains(KILLS) {
+        assert!(Instant::now() < deadline, "{}", desk_text(&setup));
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// Another home whose daemon runs until the returned lock drops, as the slice's owner.

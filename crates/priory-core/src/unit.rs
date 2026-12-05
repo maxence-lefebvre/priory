@@ -1,5 +1,5 @@
-//! The daemon's own systemd user unit, checked once at start: a stop of a unit with
-//! `KillMode=control-group` kills every process left in its cgroup, the tmux server among them.
+//! The daemon's own systemd user unit, checked once at start: a stop of a unit whose `KillMode`
+//! is `control-group` or `mixed` kills every process left in its cgroup, the tmux server among them.
 
 use crate::sweep;
 use priory_runtime::{cgroup, runtime, slice};
@@ -20,23 +20,27 @@ pub(crate) fn check(home: &Path) {
 }
 
 fn warnings() -> Vec<String> {
-    let mut warnings = Vec::new();
     let Some(own) = cgroup::path_of("self") else {
-        return warnings;
+        return Vec::new();
     };
     let Some(unit) = cgroup::user_service(&own) else {
-        return warnings;
+        return Vec::new();
     };
-    if slice::kill_mode(&unit).is_ok_and(|mode| mode == "control-group") {
-        warnings.push(format!(
-            "the daemon's unit {unit} has KillMode=control-group, so a stop of it kills every process left in its cgroup: set KillMode=process"
-        ));
-    }
+    // `process` and `none` signal only the daemon; `control-group` and `mixed` kill the whole cgroup.
+    let Some(mode) = slice::kill_mode(&unit)
+        .ok()
+        .filter(|mode| !matches!(mode.as_str(), "process" | "none" | ""))
+    else {
+        return Vec::new();
+    };
+    let mut warnings = vec![format!(
+        "the daemon's unit {unit} has KillMode={mode}, so a stop of it kills every process left in its cgroup: set KillMode=process"
+    )];
     if let Some(pid) = runtime::server_pid()
         && cgroup::path_of(&pid).is_some_and(|server| server == own)
     {
         warnings.push(format!(
-            "the tmux server {pid} runs in the cgroup of the daemon's unit {unit}, so a stop of it can end every run: restart the server while no run is live"
+            "the tmux server {pid} runs in the cgroup of {unit}, so a stop of it ends every run"
         ));
     }
     warnings

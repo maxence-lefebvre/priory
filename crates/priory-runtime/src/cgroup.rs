@@ -40,11 +40,6 @@ pub fn user_service(path: &str) -> Option<String> {
     (managed && unit.ends_with(".service")).then(|| unit.to_owned())
 }
 
-/// The user service in the text of a `/proc/<pid>/cgroup` file, as `user_service` reads it.
-pub fn unit_in(text: &str) -> Option<String> {
-    user_service(unified(text)?)
-}
-
 /// Whether this process runs inside the slice `slice`, at any depth.
 pub fn inside(slice: &str) -> bool {
     inside_in(&crate::room::proc(), slice)
@@ -163,12 +158,15 @@ mod tests {
     fn a_user_service_names_its_unit_and_a_scope_or_system_service_names_none() {
         let user = "/user.slice/user-1000.slice/user@1000.service/app.slice";
         assert_eq!(
-            unit_in(&format!("0::{user}/priory-daemon.service\n")).as_deref(),
+            user_service(&format!("{user}/priory-daemon.service")).as_deref(),
             Some("priory-daemon.service")
         );
-        assert_eq!(unit_in(&format!("0::{user}/app-foot-42.scope\n")), None);
-        assert_eq!(unit_in("0::/system.slice/priory.service\n"), None);
-        assert_eq!(unit_in("1:name=systemd:/x.service\n"), None);
+        assert_eq!(user_service(&format!("{user}/app-foot-42.scope")), None);
+        assert_eq!(user_service("/system.slice/priory.service"), None);
+        assert_eq!(
+            user_service("/user.slice/user-1000.slice/user@1000.service"),
+            None
+        );
     }
 
     #[test]

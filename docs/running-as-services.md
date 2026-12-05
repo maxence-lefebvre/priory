@@ -243,16 +243,18 @@ Set `KillMode=process` before you upgrade from such a release, or upgrade while 
 
 ### Fix the daemon's unit warnings
 
-At start, a daemon run by a systemd user unit checks two things. It says on the desk and in its
-log when either holds, and takes the line off the desk at the first start where neither holds.
+At start, a daemon run by a systemd user unit reads the unit's `KillMode`. It warns in its log and
+on the desk when the mode makes a stop kill the whole cgroup. It takes the warning off the desk at
+the first start where the mode is `process` or `none`.
 
-`the daemon's unit <unit> has KillMode=control-group`: a stop or restart of the unit kills every
-process left in its cgroup. To fix it:
+`the daemon's unit <unit> has KillMode=<mode>`: with `control-group` or `mixed`, a stop or restart
+of the unit kills every process left in its cgroup. To fix it:
 
 1. Run `systemctl --user edit <unit>` and add `KillMode=process` under `[Service]`, as
    `contrib/systemd/priory-daemon.service` does.
 2. Restart the unit while no run is live: `systemctl --user restart <unit>`.
 
-`the tmux server <pid> runs in the cgroup of the daemon's unit <unit>`: the server started before
-the daemon could start it in its own scope, so a stop of the unit can end every run. Once no run is
-live, run `tmux kill-server`. The daemon starts the next server in its own scope.
+`the tmux server <pid> runs in the cgroup of <unit>`: the server started before the daemon could
+start it in a scope of its own, so with that mode a stop of the unit ends every run. Fix the mode
+first. Then, once no run is live, run `tmux kill-server`: the daemon starts the next server in its
+own scope.
