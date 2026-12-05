@@ -5,7 +5,8 @@ pub(crate) const WINDOW: usize = 20;
 
 /// The order to walk pools of `weights` in, as their indexes. `recent` holds the pools of the
 /// window's picks, newest first, and only weighted pools' picks. The weighted pools take the place
-/// of the first one: the furthest behind its weighted part goes first, ties in the given order.
+/// of the first one: the furthest behind its weighted part goes first. Ties go to the pool whose
+/// last pick is oldest, then to the given order.
 /// The pools without weight keep their order around them. An empty window keeps the given order.
 pub(crate) fn order(weights: &[Option<u32>], recent: &[usize]) -> Vec<usize> {
     let weighted: Vec<usize> = (0..weights.len())
@@ -22,7 +23,9 @@ pub(crate) fn order(weights: &[Option<u32>], recent: &[usize]) -> Vec<usize> {
         let total: i64 = weighted.iter().map(|at| weight(*at)).sum();
         // The part each pool would be short of after one more pick, as smooth weighted round robin.
         let behind = |at: usize| weight(at) * (window.len() as i64 + 1) - taken(at) * total;
-        group.sort_by_key(|at| std::cmp::Reverse(behind(*at)));
+        // A pool with no pick in the window has the oldest last pick.
+        let age = |at: usize| window.iter().position(|pick| *pick == at).unwrap_or(WINDOW);
+        group.sort_by_key(|at| std::cmp::Reverse((behind(*at), age(*at))));
     }
     let unweighted = |at: &usize| weights[*at].is_none();
     (0..first)
@@ -131,8 +134,32 @@ mod tests {
         assert_eq!(picked[..40], [0; 40]);
         let burst = picked[40..].iter().take_while(|pool| **pool == 1).count();
         assert!((1..=WINDOW / 2).contains(&burst), "{burst}");
-        let settled = &picked[80..];
-        assert_eq!((count(settled, 0), count(settled, 1)), (20, 20));
+        for window in picked[60..].windows(WINDOW) {
+            assert!(count(window, 1).abs_diff(10) <= 1, "{window:?}");
+        }
+    }
+
+    #[test]
+    fn equal_pools_alternate_again_after_one_was_empty_for_200_picks() {
+        let picked = picks(&[Some(1), Some(1)], 400, |step, pool| {
+            pool == 0 || step >= 200
+        });
+
+        let after = &picked[200..];
+        let runs_end = (0..after.len())
+            .find(|from| after[*from..].windows(2).all(|pair| pair[0] != pair[1]))
+            .unwrap();
+        assert!(
+            runs_end <= 100,
+            "alternates from pick {runs_end}: {after:?}"
+        );
+    }
+
+    #[test]
+    fn a_tie_goes_to_the_pool_whose_last_pick_is_oldest() {
+        // Each pool has 2 of 4 picks; pool 1 picked last, so pool 0 goes first.
+        assert_eq!(order(&[Some(1), Some(1)], &[1, 1, 0, 0]), [0, 1]);
+        assert_eq!(order(&[Some(1), Some(1)], &[0, 0, 1, 1]), [1, 0]);
     }
 
     #[test]

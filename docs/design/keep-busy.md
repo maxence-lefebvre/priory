@@ -229,15 +229,20 @@ first pool may take a weight, since a weight needs no pool above it.
 Inside the group, the picker reads the last 20 picks of the weighted pools this runner walks, by
 every runner. A pool turned off, a pool pinned to another runner and a pool without weight add no
 pick to it. Each pick counts the same, and the pool furthest behind its weighted part after one
-more pick goes first, ties in the file's order. That is smooth weighted round robin over the
-window. A pool with no pickable item passes its turn to the next pool.
+more pick goes first. A tie goes to the pool whose last pick is oldest, then to the file's order.
+That is smooth weighted round robin over the window. A pool with no pickable item passes its turn to the next pool.
 
 A weight is at most 10. The 20 picks must hold at least one pick of the lightest pool: at 1:10,
 the light pool gets about one pick in 11, while at 1:19 and above its part rounds to no pick of the
 window. A pool that was empty banks no turns beyond the window: once it fills, it catches up at most
-its part of the last 20 picks. Two pools of weight 1 give the refilled pool 10 picks in a row. A
-plain count keeps the split but not the spacing, so after a refill the two pools can keep taking
-turns in runs, as long as each window holds its parts.
+its part of the last 20 picks. Two pools of weight 1 give the refilled pool 10 picks in a row.
+
+A plain count keeps the split but not the spacing. After a refill, the window holds one block of
+each pool's picks, and each pick pushes out an old pick, which tips the counts toward a run. The
+tie-break turns the runs shorter each time two equal pools tie. After 200 picks with one pool
+empty, two pools of weight 1 alternate again from about 93 picks after the refill. Pools of
+unequal weight rarely tie, so after a refill 2:1 keeps runs of 7 picks of the light pool and 14 of
+the heavy one. Each 20 picks still hold the parts.
 
 With no recent pick, no pool goes first: a fresh start walks the file's order. A weighted pool
 alone has the group to itself, so it keeps its place in the file as a pool without weight would.
