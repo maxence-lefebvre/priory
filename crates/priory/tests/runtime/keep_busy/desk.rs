@@ -6,7 +6,10 @@ use super::*;
 
 impl Setup {
     /// `priory desk --json`'s `keep_busy` field, once `done` holds of it.
-    fn until_keep_busy(&self, done: impl Fn(&serde_json::Value) -> bool) -> serde_json::Value {
+    pub(super) fn until_keep_busy(
+        &self,
+        done: impl Fn(&serde_json::Value) -> bool,
+    ) -> serde_json::Value {
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             let output = self.priory(&["desk", "--json"]);
@@ -123,6 +126,28 @@ fn off_of_a_pool_the_factory_lacks_fails() {
         String::from_utf8_lossy(&output.stderr),
         "priory pools off: keep-busy.toml has no pool named nope\n"
     );
+}
+
+#[test]
+fn off_and_on_of_a_pool_another_runner_picks_fail_and_change_nothing() {
+    let setup = runner("pool-off-elsewhere", "a", None);
+    pinned_pool(&setup, "b");
+    let factory = setup.dir.join("factory");
+
+    for verb in ["off", "on"] {
+        let output = setup.priory(&["pools", verb, "backlog", factory.to_str().unwrap()]);
+
+        assert!(!output.status.success(), "{output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            format!("priory pools {verb}: pool backlog is picked on runner b: run this there\n")
+        );
+    }
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let off: i64 = db
+        .query_row("SELECT count(*) FROM pool_off", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(off, 0);
 }
 
 #[test]

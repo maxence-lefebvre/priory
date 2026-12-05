@@ -173,15 +173,33 @@ fn items(db: &Connection, pool: &str) -> rusqlite::Result<Vec<Item>> {
     .collect()
 }
 
+/// Why the picker passes over an item.
+enum Skip {
+    /// A failed task of its key waits out the pool's cooldown, which ends by itself.
+    Cooldown(String),
+    Other(String),
+}
+
+impl Skip {
+    fn reason(self) -> String {
+        match self {
+            Skip::Cooldown(reason) | Skip::Other(reason) => reason,
+        }
+    }
+}
+
 /// Why the picker passes over `item` of `pool`, if it does.
 fn skipped(
     db: &Connection,
     zones: &Zones,
     pool: &Pool,
     item: &Item,
-) -> rusqlite::Result<Option<String>> {
+) -> rusqlite::Result<Option<Skip>> {
     if zones.run(Zone::named(Some(&item.zone))).is_none() {
-        return Ok(Some(format!("zone {}: never picked", item.zone)));
+        return Ok(Some(Skip::Other(format!(
+            "zone {}: never picked",
+            item.zone
+        ))));
     }
     let skip: Option<Option<String>> = db
         .query_row(
@@ -195,15 +213,15 @@ fn skipped(
         let until = until
             .map(|until| format!(" until {until}"))
             .unwrap_or_default();
-        return Ok(Some(format!(
+        return Ok(Some(Skip::Other(format!(
             "a person skipped it{until}: `priory pools unskip {}` puts it back",
             item.key
-        )));
+        ))));
     }
     if item.read_failed {
-        return Ok(Some(
+        return Ok(Some(Skip::Other(
             "the read of who set its zone failed: it is tried again within the hour".into(),
-        ));
+        )));
     }
     let active: Option<i64> = db
         .query_row(
@@ -214,7 +232,7 @@ fn skipped(
         )
         .optional()?;
     if let Some(task) = active {
-        return Ok(Some(format!("task {task} has its key")));
+        return Ok(Some(Skip::Other(format!("task {task} has its key"))));
     }
     let open: Option<String> = db
         .query_row(
@@ -226,7 +244,7 @@ fn skipped(
         )
         .optional()?;
     if let Some(open) = open {
-        return Ok(Some(format!("pull request {open} is open")));
+        return Ok(Some(Skip::Other(format!("pull request {open} is open"))));
     }
     let checked: Option<Option<String>> = db
         .query_row(
@@ -239,12 +257,12 @@ fn skipped(
         )
         .optional()?;
     match checked {
-        Some(Some(open)) => return Ok(Some(format!("pull request {open} is open"))),
+        Some(Some(open)) => return Ok(Some(Skip::Other(format!("pull request {open} is open")))),
         Some(None) => {
-            return Ok(Some(
+            return Ok(Some(Skip::Other(
                 "the look for an open pull request failed: it is tried again within the hour"
                     .into(),
-            ));
+            )));
         }
         None => {}
     }
@@ -263,9 +281,9 @@ fn skipped(
         )
         .optional()?;
     if let Some((task, until)) = failed {
-        return Ok(Some(format!(
+        return Ok(Some(Skip::Cooldown(format!(
             "task {task} failed: it waits out its cooldown until {until}"
-        )));
+        ))));
     }
     // A drop holds while the item keeps the zone it was picked in: a person who moves the issue to
     // another zone has reconsidered it. A drop with no recorded zone, made before picks kept their
@@ -287,10 +305,10 @@ fn skipped(
         .optional()?;
     match dropped {
         Some((_, Some(zone))) if zone != item.zone => Ok(None),
-        Some((task, _)) => Ok(Some(format!(
+        Some((task, _)) => Ok(Some(Skip::Other(format!(
             "a person dropped task {task}: `priory pools unskip {}` or a zone change puts it back",
             item.key
-        ))),
+        )))),
         None => Ok(None),
     }
 }
@@ -544,6 +562,8 @@ fn walk(
     let off = off(db)?;
     // The first reason of an item's own, which the line names when every item waits.
     let mut first = None;
+    // The first cooldown, which the line names when no item has a reason of its own.
+    let mut cooldown = None;
     for pool in keep_busy
         .value
         .pools
@@ -551,8 +571,13 @@ fn walk(
         .filter(|pool| mine(factory, pool, runner) && !off.contains(&pool.name))
     {
         for item in items(db, &pool.name)? {
-            if skipped(db, zones, pool, &item)?.is_some() {
-                continue;
+            match skipped(db, zones, pool, &item)? {
+                Some(Skip::Cooldown(reason)) => {
+                    cooldown.get_or_insert(reason);
+                    continue;
+                }
+                Some(Skip::Other(_)) => continue,
+                None => {}
             }
             let Some(zone) = picked_zone(db, zones, &item)? else {
                 return idle(format!("the read of who set {}'s zone failed", item.key));
@@ -653,7 +678,11 @@ fn walk(
             return Ok(Some(Pass::Picked(item.key)));
         }
     }
-    idle(first.unwrap_or_else(|| "every item is skipped: `priory pools` says why".into()))
+    idle(
+        first
+            .or(cooldown)
+            .unwrap_or_else(|| "every item is skipped: `priory pools` says why".into()),
+    )
 }
 
 const IDS: uuid::Uuid = uuid::Uuid::from_u128(0x5e0d_8a1c_37f2_4b9e_a6c4_19d2_7f30_b8e5);
@@ -675,7 +704,7 @@ pub fn listing(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
                     "pool {0} is off: `priory pools on {0}` restarts it",
                     pool.name
                 )),
-                false => skipped(db, &keep_busy.value.zones, pool, &item)?,
+                false => skipped(db, &keep_busy.value.zones, pool, &item)?.map(Skip::reason),
             };
             if skip.is_none() && next.is_none() {
                 next = Some(json!({ "pool": pool.name, "key": item.key }));
@@ -793,12 +822,19 @@ pub fn unskip(db: &Connection, key: &str) -> rusqlite::Result<String> {
 /// `priory pools off NAME` and `on NAME`: stops or restarts the picker's walk of one pool. The
 /// pool keeps filling while it is off.
 pub fn switch(db: &Connection, factory: &Factory, name: &str, on: bool) -> Result<String, String> {
-    let known = factory
+    let pool = factory
         .keep_busy
         .as_ref()
-        .is_some_and(|keep_busy| keep_busy.value.pools.iter().any(|pool| pool.name == name));
-    if !known {
+        .and_then(|keep_busy| keep_busy.value.pools.iter().find(|pool| pool.name == name));
+    let Some(pool) = pool else {
         return Err(format!("keep-busy.toml has no pool named {name}"));
+    };
+    // Each runner keeps its own state, so only the runner that picks the pool can switch it.
+    if !mine(factory, pool, priory_runtime::room::hostname().as_deref()) {
+        return Err(match &pool.runner {
+            Some(runner) => format!("pool {name} is picked on runner {runner}: run this there"),
+            None => format!("pool {name} names no runner, so no runner picks it"),
+        });
     }
     let changed = match on {
         true => db.execute("DELETE FROM pool_off WHERE name = ?1", [name]),

@@ -94,7 +94,7 @@ fn a_lane_spend_cap_passes_to_the_next_pool_and_a_factory_cap_stops_the_walk() {
 }
 
 #[test]
-fn a_failed_item_waits_out_its_cooldown() {
+fn a_failed_item_waits_out_its_cooldown_and_the_line_names_it() {
     let mut setup = Setup::pooled("walk-cooldown");
     fs::write(
         setup.dir.join("factory/keep-busy.toml"),
@@ -121,6 +121,11 @@ fn a_failed_item_waits_out_its_cooldown() {
             .starts_with("task 1 failed: it waits out its cooldown until "),
         "{items:?}"
     );
+    setup.until_keep_busy(|line| {
+        line["idle"]
+            .as_str()
+            .is_some_and(|idle| idle.starts_with("task 1 failed: it waits out its cooldown until "))
+    });
     setup.keys_stay(&["linear:ENG-5"]);
 
     let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
