@@ -94,21 +94,31 @@ struct Export {
 
 type Error = Box<dyn std::error::Error>;
 
-/// Set by the process that started the daemon and holds its stdin open, such as a replay: the
-/// daemon exits once that stdin closes, so it never outlives that process.
-pub const EXIT_WITH_STDIN: &str = "PRIORY_EXIT_WITH_STDIN";
-
 /// Handles every message on `factory.intake` past the daemon's cursor. With `once`, stops there.
 /// Otherwise it also runs agents: it starts runs, types their prompts and takes their signals.
 pub fn run(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(), String> {
-    if std::env::var_os(EXIT_WITH_STDIN).is_some() {
-        std::thread::spawn(|| {
-            let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
-            eprintln!("priory daemon: the process that started it ended");
-            std::process::exit(1);
-        });
-    }
     serve(factory, once, metrics).map_err(|error| error.to_string())
+}
+
+/// Waits until the replay that started this daemon closes its stdin, as the kernel does when the
+/// replay dies by any signal. Then it stops the daemon's own tmux server, so no agent keeps
+/// spending, and exits.
+fn end_with_replay() {
+    let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+    // Only the scratch's own server: without `TMUX_TMPDIR` the default socket is the person's.
+    if let Some(dir) = std::env::var_os("TMUX_TMPDIR") {
+        let _ = std::process::Command::new("tmux")
+            .env_remove("TMUX")
+            .arg("-S")
+            .arg(runtime::tmux_socket_in(Path::new(&dir)))
+            .arg("kill-server")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+    eprintln!("priory daemon: the replay that started it ended");
+    std::process::exit(1);
 }
 
 /// Why a view-only machine refuses a write on its socket.
@@ -247,6 +257,9 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         Some(_) => state::migrate()?,
         None => state::open()?,
     };
+    if !once && state::replaying(&db)? {
+        std::thread::spawn(end_with_replay);
+    }
     // Started only now, so no read of the state meets the schema before this migration.
     metrics.start()?;
     let bus = log::open(factory.log())?;

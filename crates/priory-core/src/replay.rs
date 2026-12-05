@@ -695,12 +695,11 @@ pub fn replay(
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
     let log = path.join("daemon.log");
     let stderr = fs::File::create(&log).map_err(io(&log))?;
-    // The daemon exits once its stdin closes, which the kernel does when this replay dies by any signal.
+    // A replay's daemon exits once its stdin closes, which the kernel does when this replay dies by any signal.
     let daemon = scratch
         .command(&exe)
         .arg("daemon")
         .arg(path.join("factory"))
-        .env(crate::daemon::EXIT_WITH_STDIN, "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(stderr)

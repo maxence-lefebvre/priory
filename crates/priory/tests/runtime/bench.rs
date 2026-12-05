@@ -274,7 +274,8 @@ fn daemon_of(pids: &[String]) -> Option<String> {
 }
 
 #[test]
-fn bench_replay_killed_with_sigkill_takes_its_daemon_down_and_the_next_replay_sweeps_its_folder() {
+fn bench_replay_killed_with_sigkill_takes_its_daemon_and_agents_down_and_the_next_replay_sweeps_its_folder()
+ {
     if !Path::new("/proc/self/environ").exists() {
         eprintln!("skipped: this host has no /proc to find the replay's daemon");
         return;
@@ -295,19 +296,30 @@ fn bench_replay_killed_with_sigkill_takes_its_daemon_down_and_the_next_replay_sw
         .join(format!("priory-replay-{}", replay.id()));
     let _started = Started(scratch.clone());
     setup.until_faked("replay/where");
-    let daemon = daemon_of(&tmux_dir::inheriting(&scratch).unwrap())
-        .unwrap_or_else(|| panic!("no daemon runs in {}", scratch.display()));
+    let running = || tmux_dir::inheriting(&scratch).unwrap();
+    let started = running();
+    assert!(
+        started.len() > 1,
+        "only the daemon runs, no tmux server or agent: {started:?}"
+    );
+    let daemon =
+        daemon_of(&started).unwrap_or_else(|| panic!("no daemon runs in {}", scratch.display()));
 
     replay.kill().unwrap();
     replay.wait().unwrap();
 
     let deadline = Instant::now() + Duration::from_secs(10);
-    while priory_runtime::owner::started(&daemon).is_some() && Instant::now() < deadline {
+    while !running().is_empty() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(100));
     }
     assert!(
         priory_runtime::owner::started(&daemon).is_none(),
         "the daemon {daemon} outlived its replay by 10s"
+    );
+    assert_eq!(
+        running(),
+        Vec::<String>::new(),
+        "the tmux server or an agent of the killed replay outlived it by 10s"
     );
     let next = setup.bench(&args("3s"), Duration::from_secs(120));
     assert!(next.status.success(), "{next:?}");
@@ -315,11 +327,6 @@ fn bench_replay_killed_with_sigkill_takes_its_daemon_down_and_the_next_replay_sw
         !scratch.exists(),
         "the next replay left {}",
         scratch.display()
-    );
-    assert_eq!(
-        tmux_dir::inheriting(&scratch),
-        Some(Vec::new()),
-        "processes of the killed replay still run"
     );
 }
 
