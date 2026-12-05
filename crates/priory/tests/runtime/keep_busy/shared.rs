@@ -1,4 +1,4 @@
-//! A pool that several runners share through picks on the log, and a pool's `share` of the picks.
+//! A pool that several runners share through picks on the log, and the weighted pools' split of the picks.
 
 use super::walk::ERRORS_TRIGGER;
 use super::*;
@@ -202,18 +202,18 @@ fn a_second_pick_of_one_item_is_dropped_and_only_the_first_picker_runs_it() {
     assert_eq!(picks(&a), [("linear:ENG-5".to_owned(), "a".to_owned())]);
 }
 
-/// A factory `setup` whose `errors` pool comes before `backlog`, `backlog` taking `share` when
-/// given, between the pools `above` and `below`. The log holds the picks `seen`, as pool and runner,
+/// A factory `setup` whose `errors` pool comes before `backlog`, each with its line of `weights`,
+/// between the pools `above` and `below`. The log holds the picks `seen`, as pool and runner,
 /// then two items in each of `errors` and `backlog`. A person turned the pools `off` off.
 fn shared_out(
     mut setup: Setup,
-    share: &str,
+    [errors, backlog]: [&str; 2],
     [above, below]: [&str; 2],
     seen: &[(&str, &str)],
     off: &[&str],
 ) -> Setup {
     let keep_busy = format!(
-        "{above}[[pools]]\nname = \"errors\"\n\n[[pools]]\nname = \"backlog\"\n{share}\n{below}"
+        "{above}[[pools]]\nname = \"errors\"\n{errors}\n[[pools]]\nname = \"backlog\"\n{backlog}\n{below}"
     );
     for (path, content) in [
         ("factory/triggers/backlog.toml", POOL_TRIGGER),
@@ -246,18 +246,20 @@ fn shared_out(
     setup
 }
 
+const ORDER: [&str; 4] = [
+    "linear:ENG-1",
+    "linear:ENG-2",
+    "linear:ENG-3",
+    "linear:ENG-4",
+];
+
 #[test]
-fn a_share_of_half_gives_the_lower_pool_one_of_every_two_picks_and_no_share_none() {
+fn equal_weights_alternate_the_picks_and_no_weight_waits_for_the_pool_above() {
     let none = ["", ""];
+    let even = ["weight = 1\n"; 2];
     // A fresh start puts no pool ahead: `errors` picks first, then `backlog` is behind.
-    let shared = shared_out(
-        Setup::pooled("pool-share-half"),
-        "share = 50\n",
-        none,
-        &[],
-        &[],
-    );
-    let keys = shared.until_keys(|keys| keys.len() == 4);
+    let weighted = shared_out(Setup::pooled("pool-weight-even"), even, none, &[], &[]);
+    let keys = weighted.until_keys(|keys| keys.len() == 4);
     assert_eq!(
         keys,
         [
@@ -268,70 +270,56 @@ fn a_share_of_half_gives_the_lower_pool_one_of_every_two_picks_and_no_share_none
         ]
     );
 
-    let strict = shared_out(Setup::pooled("pool-share-none"), "", none, &[], &[]);
-    let keys = strict.until_keys(|keys| keys.len() == 4);
-    assert_eq!(
-        keys,
-        [
-            "linear:ENG-1",
-            "linear:ENG-2",
-            "linear:ENG-3",
-            "linear:ENG-4"
-        ]
-    );
+    let strict = shared_out(Setup::pooled("pool-weight-none"), none, none, &[], &[]);
+    assert_eq!(strict.until_keys(|keys| keys.len() == 4), ORDER);
 }
 
 #[test]
-fn a_share_counts_only_the_picks_of_its_pool_and_the_pools_above_it_this_runner_picks() {
-    let above = "[[pools]]\nname = \"pinned\"\nrunner = \"b\"\n\n";
-    let below = "[[pools]]\nname = \"later\"\n";
-    let mut seen = vec![("pinned", "b"); 3];
-    seen.push(("errors", "b"));
-    seen.extend([("backlog", "b"); 3]);
-    seen.extend([("later", "b"); 3]);
-    // Backlog took 3 of the 4 picks a can make: 75%, not behind its 50%. Counting the 6 others too,
-    // 3 of 10 would put it ahead.
+fn the_window_counts_no_picks_of_a_pool_pinned_to_another_runner() {
+    let even = ["weight = 1\n"; 2];
+    let above = "[[pools]]\nname = \"pinned\"\nrunner = \"b\"\nweight = 1\n\n";
+    let mut seen = vec![("errors", "b"); 3];
+    seen.extend([("pinned", "b"); 20]);
+    // Errors took the 3 picks a walks, so backlog goes first. Counting the 20 pinned picks would
+    // leave no pick of a's pools in the window, and the file's order would put errors first.
     let a = shared_out(
-        runner("pool-share-window", "a", None),
-        "share = 50\n",
-        [above, below],
+        runner("pool-weight-window", "a", None),
+        even,
+        [above, ""],
         &seen,
         &[],
     );
-    let keys = a.until_keys(|keys| keys.len() == 4);
     assert_eq!(
-        keys,
+        a.until_keys(|keys| keys.len() == 4),
         [
-            "linear:ENG-1",
-            "linear:ENG-2",
             "linear:ENG-3",
-            "linear:ENG-4"
+            "linear:ENG-4",
+            "linear:ENG-1",
+            "linear:ENG-2"
         ]
     );
 }
 
 #[test]
-fn a_share_counts_no_picks_of_a_pool_turned_off_above_it() {
-    let above = "[[pools]]\nname = \"paused\"\n\n";
-    let mut seen = vec![("paused", "a"); 6];
-    seen.extend([("backlog", "a"); 2]);
-    // Backlog took 2 of the 2 picks a still walks: 100%, not behind its 50%. Counting the off pool,
-    // 2 of 8 would put it ahead.
+fn the_window_counts_no_picks_of_a_pool_turned_off() {
+    let even = ["weight = 1\n"; 2];
+    let above = "[[pools]]\nname = \"paused\"\nweight = 1\n\n";
+    let mut seen = vec![("errors", "a"); 3];
+    seen.extend([("paused", "a"); 20]);
     let a = shared_out(
-        Setup::pooled("pool-share-off"),
-        "share = 50\n",
+        Setup::pooled("pool-weight-off"),
+        even,
         [above, ""],
         &seen,
         &["paused"],
     );
-    let keys = a.until_keys(|keys| keys.len() == 4);
     assert_eq!(
-        keys,
+        a.until_keys(|keys| keys.len() == 4),
         [
-            "linear:ENG-1",
-            "linear:ENG-2",
             "linear:ENG-3",
-            "linear:ENG-4"
+            "linear:ENG-4",
+            "linear:ENG-1",
+            "linear:ENG-2"
         ]
     );
 }
