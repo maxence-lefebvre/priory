@@ -131,9 +131,13 @@ pub struct Pool {
     pub name: String,
     /// The band of the tasks the picker requests from it; `later` when unset.
     pub band: Option<String>,
-    /// The runner that fills and picks it, which a factory of several runners needs until runners
-    /// claim pool items on the log.
+    /// The one runner that fills and picks it. Without it, in a factory of several runners, every
+    /// runner fills it and picks from it, and the first pick of an item in the log wins.
     pub runner: Option<String>,
+    /// The percent of the last 20 picks the pool takes ahead of the pools above it, 1 to 99.
+    /// Without it, the pool waits for the pools above it.
+    #[schemars(range(min = 1, max = 99))]
+    pub share: Option<u32>,
     /// How long an item waits after a task with its key failed; 7 days when unset, 1 hour at least.
     #[serde(default, deserialize_with = "crate::factory::duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
@@ -252,22 +256,33 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
                 ),
             ));
         }
-        match &pool.runner {
-            Some(runner) if !factory.runners.contains_key(runner) => problems.push(problem(
+        if let Some(runner) = &pool.runner
+            && !factory.runners.contains_key(runner)
+        {
+            problems.push(problem(
                 keep_busy,
                 keep_busy.lines.field("pools"),
                 format!(
                     "pool `{}` names runner `{runner}`, which has no file in runners/",
                     pool.name
                 ),
-            )),
-            None if factory.runners.len() > 1 => problems.push(problem(
+            ));
+        }
+        match pool.share {
+            Some(share) if !(1..=99).contains(&share) => problems.push(problem(
                 keep_busy,
-                keep_busy.lines.field("pools"),
+                keep_busy.lines.pool_field(index, "share"),
                 format!(
-                    "pool `{}` needs `runner` in a factory of {} runners: name the one runner that fills and picks it",
-                    pool.name,
-                    factory.runners.len()
+                    "pool `{}` has `share = {share}`: give a percent from 1 to 99",
+                    pool.name
+                ),
+            )),
+            Some(_) if index == 0 => problems.push(problem(
+                keep_busy,
+                keep_busy.lines.pool_field(index, "share"),
+                format!(
+                    "pool `{}` is the first pool and takes no `share`: it has no pool above it",
+                    pool.name
                 ),
             )),
             _ => {}

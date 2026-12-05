@@ -65,10 +65,10 @@ fn a_pool_check_refuses_each_rule_of_slice_one_with_its_line() {
             "keep-busy.toml:1:9: invalid value: integer `0`, expected a nonzero u32\n",
         ),
         (
-            "pool-later-key",
+            "pool-unknown-key",
             POOL_TRIGGER.to_owned(),
-            format!("{KEEP_BUSY}share = 2\n"),
-            "keep-busy.toml:6:1: unknown field `share`, expected one of `name`, `band`, `runner`, `cooldown`\n",
+            format!("{KEEP_BUSY}weight = 2\n"),
+            "keep-busy.toml:6:1: unknown field `weight`, expected one of `name`, `band`, `runner`, `share`, `cooldown`\n",
         ),
     ];
     for (name, trigger, keep_busy, refused) in cases {
@@ -112,7 +112,8 @@ fn a_pool_check_warns_of_a_pool_no_trigger_fills_and_of_a_staged_pool_trigger() 
 }
 
 #[test]
-fn a_pool_check_refuses_an_unpinned_pool_or_an_unknown_runner_in_a_factory_of_two_runners() {
+fn a_pool_check_takes_a_shared_or_pinned_pool_and_refuses_an_unknown_runner_in_a_factory_of_two_runners()
+ {
     let two = |name: &str, keep_busy: &str| {
         let mut files = valid();
         files.push(("runners/server.toml", RUNNER));
@@ -121,14 +122,8 @@ fn a_pool_check_refuses_an_unpinned_pool_or_an_unknown_runner_in_a_factory_of_tw
         check(&factory(name, &files))
     };
 
-    let unpinned = two("pool-unpinned", KEEP_BUSY);
-    assert_eq!(
-        (unpinned.code, unpinned.stderr.as_str()),
-        (
-            1,
-            "keep-busy.toml:3: pool `backlog` needs `runner` in a factory of 2 runners: name the one runner that fills and picks it\n"
-        )
-    );
+    let shared = two("pool-shared", KEEP_BUSY);
+    assert_eq!((shared.code, shared.stderr.as_str()), (0, ""));
 
     let unknown = two(
         "pool-unknown-runner",
@@ -248,5 +243,49 @@ fn a_pool_check_refuses_a_cooldown_below_an_hour() {
             &format!("{KEEP_BUSY}cooldown = \"{cooldown}\"\n"),
         );
         assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""), "{name}");
+    }
+}
+
+#[test]
+fn a_pool_check_takes_a_share_below_the_first_pool_and_refuses_one_on_it_or_out_of_range() {
+    let errors = "\n[[pools]]\nname = \"errors\"\n";
+    let taken = pooled(
+        "pool-share",
+        POOL_TRIGGER,
+        &format!("{KEEP_BUSY}{errors}share = 25\n"),
+    );
+    assert_eq!(
+        (taken.code, taken.stderr.as_str()),
+        (
+            0,
+            "warning: keep-busy.toml:3: no trigger fills pool `errors`: give a trigger `pool = \"errors\"`\n"
+        )
+    );
+
+    let cases = [
+        (
+            "pool-share-first",
+            format!("{KEEP_BUSY}share = 50\n"),
+            "keep-busy.toml:6: pool `backlog` is the first pool and takes no `share`: it has no pool above it\n",
+        ),
+        (
+            "pool-share-zero",
+            format!("{KEEP_BUSY}{errors}share = 0\n"),
+            "keep-busy.toml:9: pool `errors` has `share = 0`: give a percent from 1 to 99\n",
+        ),
+        (
+            "pool-share-all",
+            format!("{KEEP_BUSY}{errors}share = 100\n"),
+            "keep-busy.toml:9: pool `errors` has `share = 100`: give a percent from 1 to 99\n",
+        ),
+    ];
+    for (name, keep_busy, refused) in cases {
+        let outcome = pooled(name, POOL_TRIGGER, &keep_busy);
+
+        assert_eq!(
+            (outcome.code, outcome.stderr.as_str()),
+            (1, refused),
+            "{name}"
+        );
     }
 }

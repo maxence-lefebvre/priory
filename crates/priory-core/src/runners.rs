@@ -7,9 +7,9 @@ use priory_factory::factory::{EventLog, Factory};
 use priory_factory::filters::{self, Labels};
 use priory_intake::intake::{
     self, ASK_ANSWERED as ANSWERED, ASK_APPLIED as APPLIED, ASK_DISMISSED as DISMISSED,
-    ASK_POSTED as POSTED, DIOCESE_ALIVE, OUTPUT, RUNNER_ALIVE as ALIVE, TASK_ACTED as ACTED,
-    TASK_APPLIED as ACT_APPLIED, TASK_CLAIMED as CLAIMED, TASK_DROPPED as DROPPED,
-    TASK_HELD as HELD,
+    ASK_POSTED as POSTED, DIOCESE_ALIVE, OUTPUT, POOL_RELEASED, RUNNER_ALIVE as ALIVE,
+    TASK_ACTED as ACTED, TASK_APPLIED as ACT_APPLIED, TASK_CLAIMED as CLAIMED,
+    TASK_DROPPED as DROPPED, TASK_HELD as HELD,
 };
 use priory_intake::log::Log;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -120,7 +120,7 @@ pub(crate) fn view(
 }
 
 /// The messages that name the runner they come from or go to, refused for a runner without a file.
-const NAMED: [&str; 8] = [
+const NAMED: [&str; 9] = [
     ALIVE,
     HELD,
     POSTED,
@@ -129,6 +129,7 @@ const NAMED: [&str; 8] = [
     DISMISSED,
     ACTED,
     ACT_APPLIED,
+    POOL_RELEASED,
 ];
 
 /// Handles `message` when ownership decides it, and returns the tmux sessions to kill. `None` leaves
@@ -157,6 +158,7 @@ pub(crate) fn handle(
                 None => offer(tx, None, trace.factory, message.time)?,
                 Some(me) if text("runner") == me => {
                     take_over(tx, me, trace.factory, message)?;
+                    release_picks(tx, me, trace.factory, message)?;
                     offer(tx, Some(me), trace.factory, message.time)?;
                 }
                 Some(_) => {}
@@ -193,6 +195,10 @@ pub(crate) fn handle(
             "noted"
         }
         CLAIMED => return claimed(tx, message, me, trace, counter).map(Some),
+        POOL_RELEASED => {
+            crate::keep_busy::released(tx, trace.factory, message)?;
+            "noted"
+        }
         POSTED => {
             if text("runner") != me {
                 mirror(tx, message)?;
@@ -1021,6 +1027,7 @@ fn claimed(
         None => None,
     };
     let request = data["request"].as_str().unwrap_or_default();
+    crate::keep_busy::landed(tx, request)?;
     // Every runner records the log in its order, so inbox positions compare alike everywhere.
     let at = tx
         .query_row("SELECT seq FROM inbox WHERE id = ?1", [request], |row| {
@@ -1228,6 +1235,36 @@ fn take_over(
         send(
             tx,
             &stamped(CLAIMED, claim, &id).subject(key).time(alive.time),
+        )?;
+    }
+    Ok(())
+}
+
+/// Releases each pick of a shared pool whose picker's lease ended before this runner's `alive`
+/// while no claim of its key reached the log, unless a task holds the key. Every runner sends the
+/// release under one id, so the log keeps one.
+fn release_picks(
+    tx: &Transaction,
+    me: &str,
+    factory: &Factory,
+    alive: &Message,
+) -> rusqlite::Result<()> {
+    let diocese = diocese(tx)?;
+    for (pick, key, from, at) in crate::keep_busy::unlanded(tx, factory, me)? {
+        // The pick itself shows its runner alive when it sent it.
+        let picked = Timestamp::from_second(at).ok();
+        let renewed = lease(tx, &from)?.max(picked);
+        if !lapsed(renewed, diocese, alive.time)
+            || owner(tx, &key)?.is_some_and(|owner| owner.hold != Hold::Ended)
+        {
+            continue;
+        }
+        let release = json!({ "pick": pick, "key": key, "from": from, "runner": me });
+        send(
+            tx,
+            &stamped(POOL_RELEASED, release, &format!("pool-release/{pick}"))
+                .subject(key)
+                .time(alive.time),
         )?;
     }
     Ok(())
