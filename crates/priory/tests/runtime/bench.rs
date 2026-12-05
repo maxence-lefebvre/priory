@@ -251,6 +251,78 @@ fn bench_replay_ends_a_turn_past_its_turn_timeout() {
     assert!(!scratch_of(&stdout).exists());
 }
 
+/// Kills, on drop, every process a replay's scratch folder `0` started, so a failed test leaks none.
+struct Started(PathBuf);
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        let found = tmux_dir::inheriting(&self.0).unwrap_or_default();
+        if !found.is_empty() {
+            let _ = harness::command("kill").arg("-9").args(&found).output();
+        }
+    }
+}
+
+/// The `priory daemon` among `pids`, by its command line.
+fn daemon_of(pids: &[String]) -> Option<String> {
+    pids.iter()
+        .find(|pid| {
+            fs::read(format!("/proc/{pid}/cmdline"))
+                .is_ok_and(|line| line.split(|byte| *byte == 0).any(|arg| arg == b"daemon"))
+        })
+        .cloned()
+}
+
+#[test]
+fn bench_replay_killed_with_sigkill_takes_its_daemon_down_and_the_next_replay_sweeps_its_folder() {
+    if !Path::new("/proc/self/environ").exists() {
+        eprintln!("skipped: this host has no /proc to find the replay's daemon");
+        return;
+    }
+    let (setup, case, _) = replayable("replay-killed", 1);
+    setup.calls(&[result("passed")]);
+    setup.hold("hold-call");
+    let factory = setup.dir.join("factory");
+    let args = |timeout| {
+        let mut args = vec!["replay", factory.to_str().unwrap(), case.to_str().unwrap()];
+        args.extend(["--budget", "1", "--turn-timeout", timeout]);
+        args
+    };
+    let mut replay = setup.start_bench(&args("10m"));
+    let scratch = setup
+        .tmux
+        .path()
+        .join(format!("priory-replay-{}", replay.id()));
+    let _started = Started(scratch.clone());
+    setup.until_faked("replay/where");
+    let daemon = daemon_of(&tmux_dir::inheriting(&scratch).unwrap())
+        .unwrap_or_else(|| panic!("no daemon runs in {}", scratch.display()));
+
+    replay.kill().unwrap();
+    replay.wait().unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while priory_runtime::owner::started(&daemon).is_some() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(
+        priory_runtime::owner::started(&daemon).is_none(),
+        "the daemon {daemon} outlived its replay by 10s"
+    );
+    let next = setup.bench(&args("3s"), Duration::from_secs(120));
+    assert!(next.status.success(), "{next:?}");
+    assert!(
+        !scratch.exists(),
+        "the next replay left {}",
+        scratch.display()
+    );
+    assert_eq!(
+        tmux_dir::inheriting(&scratch),
+        Some(Vec::new()),
+        "processes of the killed replay still run"
+    );
+}
+
 #[test]
 fn bench_replay_refuses_an_estimate_over_its_budget_or_a_model_with_no_price() {
     let (setup, case, _) = replayable("replay-refused", 2_000_000);

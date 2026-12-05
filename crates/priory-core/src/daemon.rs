@@ -94,9 +94,20 @@ struct Export {
 
 type Error = Box<dyn std::error::Error>;
 
+/// Set by the process that started the daemon and holds its stdin open, such as a replay: the
+/// daemon exits once that stdin closes, so it never outlives that process.
+pub const EXIT_WITH_STDIN: &str = "PRIORY_EXIT_WITH_STDIN";
+
 /// Handles every message on `factory.intake` past the daemon's cursor. With `once`, stops there.
 /// Otherwise it also runs agents: it starts runs, types their prompts and takes their signals.
 pub fn run(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(), String> {
+    if std::env::var_os(EXIT_WITH_STDIN).is_some() {
+        std::thread::spawn(|| {
+            let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+            eprintln!("priory daemon: the process that started it ended");
+            std::process::exit(1);
+        });
+    }
     serve(factory, once, metrics).map_err(|error| error.to_string())
 }
 
