@@ -68,7 +68,7 @@ alone in a trace of its own, at the record's time.
 | ---- | ---------- |
 | root | `priory.task.id`, `priory.key`, `priory.workflow`, `priory.lane`, `priory.band`, `priory.grade`, `priory.state` (the final state) and `priory.generation`, as they stand when it is sent |
 | run | `priory.task.id`, `priory.run.id`, `priory.step`, `priory.lane`, `gen_ai.operation.name` (`invoke_agent`), `gen_ai.agent.name` and `gen_ai.request.model`; `priory.run.ended_as` (`cancelled`, `lost` or `blocked`) instead of the model for a run of no step |
-| step | `priory.task.id`, `priory.run.id`, and the record's `step`, `lane`, `outcome`, `grade`, `workflow`, `key`, `generation`, `decider`, `effect` and `harness` as `priory.<field>`; `gen_ai.request.model`; `gen_ai.usage.input_tokens` (`input`, `cache_read` and `cache_write` together), `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens` |
+| step | `priory.task.id`, `priory.run.id`, `priory.step`, `priory.lane`, `priory.outcome`, `priory.grade`, `priory.workflow`, `priory.key`, `priory.generation`, `priory.decider`, `priory.effect` and `priory.harness`, the record's fields of the same name; `gen_ai.request.model`; `gen_ai.usage.input_tokens` (`input`, `cache_read` and `cache_write` together), `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens` |
 | reload | `priory.factory.revision`, `priory.reload.restart_only` and `priory.reload.problems`, one item per line, absent when empty |
 | resource | `service.name` (`priory`), `priory.factory` and `host.name` |
 
