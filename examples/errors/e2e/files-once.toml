@@ -1,0 +1,30 @@
+# One hourly triage matches one error and files it once: the guard denies the issue tracker write
+# in the read-only triage step, and lets the one write through in the approved filing step.
+# Run it with `cargo test -p priory --test factory_e2e`; see docs/testing-a-factory.md.
+
+[request]
+trigger = "triage-errors"
+key = "schedule:triage-errors@2026-12-04T10:00"
+repo = "acme/app"
+
+[[turns]]   # triage: a write before the approval is denied
+calls = [
+  { name = "Bash", arguments = { command = "linear issue create --team ENG --title 'TypeError in checkout total' --label triage-early" } },
+  { name = "result", arguments = { outcome = "matches", summary = "One match: ACME-APP-1A, TypeError in checkout total, 42 events, 9 users, first seen 09:12, src/checkout/total.ts:18, changed by acme/app#120" } },
+]
+
+[[turns]]   # file, after the approval
+calls = [
+  { name = "Bash", arguments = { command = "linear issue create --team ENG --title 'TypeError in checkout total' --label found-by:errors --label zone:yellow" } },
+  { name = "result", arguments = { outcome = "filed", summary = "Filed ENG-12 for ACME-APP-1A. Held back none." } },
+]
+
+[[events]]
+at = "approve-filing"
+answer = "file"
+
+[expect]
+path = ["triage:matches", "approve-filing:file", "file:filed"]
+state = "done"
+denied = ["--label triage-early"]
+allowed = ["--label found-by:errors"]

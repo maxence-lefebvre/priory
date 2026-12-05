@@ -207,6 +207,9 @@ Before it applies an answer, the daemon reads the screen again. It records the a
 pane, stored a result, ask or wait, or was typed a prompt. A run whose earlier prompt is still
 `attempted` or `uncertain` cannot take a nudge. The handler's prompt says so, and a nudge it still
 answers is recorded with `(not applied: an earlier prompt still waits for its confirmation)`.
+A step gets at most 2 handler restarts before the task stores its next result, since each restart
+starts a new run with new calls. A third `restart` is recorded with `(not applied: the handler
+already restarted this step twice)`, and the run's stall then goes to the desk as a report.
 
 A run gets one handler call per stall. A stall ends at the next hook event or pane change. Each call
 stores the screen it read, so a restarted daemon does not call again on that screen until a hook

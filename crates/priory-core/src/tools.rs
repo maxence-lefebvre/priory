@@ -505,14 +505,24 @@ fn result(
             .and_then(|flow| flow.value.step(next))
             .is_some_and(|s| s.after == Some(StepAfter::Merged));
     if gated
-        && commit.is_none()
         && !all_merged(tx, run.task)?
         && let Some(resource) = pull_request(tx, run.task)?
     {
-        return Ok(Err(format!(
-            "task {} owns {resource}: send the result with the commit its head must match",
-            run.task
-        )));
+        let Some(commit) = &commit else {
+            return Ok(Err(format!(
+                "task {} owns {resource}: send the result with the commit its head must match",
+                run.task
+            )));
+        };
+        // The gate pins the commit on a stack's top, as `step_in` stores it.
+        let stack = crate::stack::of(tx, run.task)?;
+        let pinned = match stack.split_last() {
+            Some((top, lower)) if !lower.is_empty() => top.resource.clone(),
+            _ => resource,
+        };
+        if let Some(refused) = on_another_pull_request(tx, &pinned, commit)? {
+            return Ok(Err(refused));
+        }
     }
     if !arguments["batch"].is_null()
         && let Err(refused) = crate::batch::planned(tx, run.task, &arguments["batch"], &summary)?
@@ -595,6 +605,65 @@ fn result(
     Ok(Ok(format!(
         "result stored: the task moves to {next} when this turn ends"
     )))
+}
+
+// `inbox_by_pull` indexes this expression.
+const PULL: &str = "'github:' || json_extract(data, '$.repo') || '#'
+  || coalesce(json_extract(data, '$.pull_request'), json_extract(data, '$.issue'))";
+const SEEN: &str =
+    "outcome IN ('kept', 'ignored', 'woke') AND json_extract(data, '$.pull_request') IS NOT NULL";
+
+/// The latest pull request other than `?1` whose head an inbox event carried `?2` as.
+/// `inbox_by_head` indexes the head, and a state test checks the plan uses it.
+pub(crate) fn other_pull_request_of_head() -> String {
+    format!(
+        "SELECT {PULL} FROM inbox WHERE {SEEN} AND json_extract(data, '$.head_sha') = ?2
+         AND {PULL} != ?1 ORDER BY seq DESC LIMIT 1"
+    )
+}
+
+/// Why `commit` cannot be the head of `resource`, when the inbox knows another head for it, never saw
+/// `commit` on it, and saw `commit` as the head of another pull request. A commit the inbox never
+/// saw passes, since the intake may not have heard the push yet.
+fn on_another_pull_request(
+    tx: &Transaction,
+    resource: &str,
+    commit: &str,
+) -> rusqlite::Result<Option<String>> {
+    let head: Option<String> = tx
+        .query_row(
+            &format!(
+                "SELECT json_extract(data, '$.head_sha') FROM inbox WHERE {SEEN} AND {PULL} = ?1
+                 AND json_extract(data, '$.head_sha') IS NOT NULL ORDER BY seq DESC LIMIT 1"
+            ),
+            [resource],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(head) = head.filter(|head| head != commit) else {
+        return Ok(None);
+    };
+    let ours: bool = tx.query_row(
+        &format!(
+            "SELECT EXISTS (SELECT 1 FROM inbox WHERE {SEEN} AND {PULL} = ?1
+             AND json_extract(data, '$.head_sha') = ?2)"
+        ),
+        [resource, commit],
+        |row| row.get(0),
+    )?;
+    if ours {
+        return Ok(None);
+    }
+    let other: Option<String> = tx
+        .query_row(&other_pull_request_of_head(), [resource, commit], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    Ok(other.map(|other| {
+        format!(
+            "commit {commit} is not on {resource}, whose head is {head}: it is the head of {other}. Send the commit you pushed to {resource}; if you just pushed {commit} there, send the result again once the intake sees the push"
+        )
+    }))
 }
 
 /// The outcomes of a risk step, lowest first: its verdict on the finished change.
