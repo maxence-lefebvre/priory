@@ -275,8 +275,13 @@ one task when fewer picked tasks than `depth` have not started, no usage cap hol
 queue's own start checks: the pause, the runner's filters, spend and usage caps, the review limit,
 `max_running` and room.
 
-It walks the pools in their order, and each pool's items in the order they entered. It passes over
-an item when:
+It walks the pools in their order, and each pool's items in the order they entered. A pool with a
+`share` goes first while its percent of recent picks is below its share, and then waits its turn
+again. Its recent picks are the last 20 picks of that pool and the pools above it that this runner
+picks: a lower pool's picks, and a pool pinned to another runner, do not count. So `share = 25` on
+`backlog` gives it about one pick in four while `errors` above it still has items. Before those
+pools have a pick, no pool goes first, so a fresh start walks the pools in their order. Without a
+`share`, a pool waits for the pools above it. It passes over an item when:
 
 - its zone is red, none, two zones or an unknown zone, or green without `[zones.green]`;
 - an active task has its key, or an open pull request of a task with its key exists;
@@ -303,16 +308,39 @@ The picked task has the pool's `band`, its zone's `intervention` and `workflow` 
 the labels `pool=<name>` and `zone=<zone>`, besides the trigger's. A green task is `hands-off` by
 default, and its pool trigger's `lead` answers its asks. The task keeps the zone it was picked in,
 even when the issue's zone changes later. Its item leaves the pool and comes back only when its
-issue enters the view again. With several runners, the pool's one `runner` fills and picks it, since
-two runners would pick the same item; the others record the requests as `pooled elsewhere`, and only
-the picking runner claims a picked task. `priory pools` lists each item, why the picker passes over
-it, and the next pick.
+issue enters the view again. `priory pools` lists each item, why the picker passes over it, and the
+next pick.
+
+#### Several runners and one pool
+
+In a factory of several runners, a pool with `runner` is pinned: that runner fills and picks it,
+and the others record the trigger's requests as `pooled elsewhere`. A pool without `runner` is
+shared: every runner fills it and picks from it with its own start checks.
+
+A pick is the claim of its item. Every runner gives the pick of one item the same id, so when two
+runners pick it at once, the log keeps the first, and the first pick in the log wins. A picked
+request names its runner, and only that runner claims the task's key
+([runners.md](runners.md#claims)). Every other runner takes the item out of its pool when it reads
+the pick.
+
+A runner can lose its lease between its pick and its claim of the key, such as when its machine
+stops. When a runner reads its own alive message, it releases each such pick of another runner
+whose lease ended before it, unless a task holds the key. It publishes
+[`priory.pool.released`](../reference/events.md#priorypoolreleased), and every runner puts the item
+back in its pool. A pick whose claim reached the log is never released: a waiting task moves with
+its key as [runners.md](runners.md#holds-and-leases) explains.
+
+Upgrade every runner before you remove a pool's `runner`: an older build refuses a pool without
+`runner` in a factory of several runners. Upgrade every runner before you add `share` too: an older
+build refuses the key.
 
 A person steers the picker from the CLI. `priory pools skip KEY` keeps an item out, for good or
 `--until` a time, and `priory pools unskip KEY` puts it back. `priory pools off NAME` stops the walk
 of one pool, which keeps filling, and `priory pools on NAME` restarts it. `priory pause` stops the
 picker with everything else. Each runner keeps its own state, so these verbs act on the runner
-that runs them. `off` and `on` refuse a pool another runner picks and name that runner.
+that runs them. `off` and `on` refuse a pool another runner picks and name that runner. On a shared
+pool, `off` stops only this runner's walk, and the other runners still pick its items: run it on
+each runner to stop the pool everywhere.
 
 Each pass of the picker records why it requested nothing, such as the pause, a full lane's review
 limit, `depth` reached, or the cooldown every item left waits out. While items wait and the picker

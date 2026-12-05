@@ -2,7 +2,7 @@
 
 use super::*;
 
-const ERRORS_TRIGGER: &str = r#"
+pub(super) const ERRORS_TRIGGER: &str = r#"
 source = "linear.view"
 view = "0a1b2c3d4e5f"
 on = "issue.entered"

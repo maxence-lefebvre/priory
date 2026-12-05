@@ -5,9 +5,10 @@ use super::*;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod desk;
+pub(crate) mod shared;
 mod walk;
 
-const POOL_TRIGGER: &str = r#"
+pub(crate) const POOL_TRIGGER: &str = r#"
 source = "linear.view"
 view = "6b3c2f9a1d4e"
 on = "issue.entered"
@@ -17,7 +18,7 @@ key = "issue.identifier"
 pool = "backlog"
 "#;
 
-const KEEP_BUSY: &str = "depth = 1\n\n[[pools]]\nname = \"backlog\"\n";
+pub(crate) const KEEP_BUSY: &str = "depth = 1\n\n[[pools]]\nname = \"backlog\"\n";
 
 /// How long a test waits to see that the picker requested nothing.
 const QUIET: Duration = Duration::from_millis(3000);
@@ -36,14 +37,19 @@ impl Setup {
     }
 
     /// Publishes Linear issue `issue` entering the view with `labels`, and the request its pool
-    /// trigger makes, with `extra` fields.
-    fn enter(&self, issue: &str, labels: &[&str], extra: serde_json::Value) {
-        self.enter_with(issue, json!({ "labels": labels }), extra);
+    /// trigger makes, with `extra` fields. Returns the request.
+    fn enter(&self, issue: &str, labels: &[&str], extra: serde_json::Value) -> Message {
+        self.enter_with(issue, json!({ "labels": labels }), extra)
     }
 
     /// Publishes Linear issue `issue` entering the view with the event fields `fields`, and the
-    /// request its pool trigger makes, with `extra` fields.
-    fn enter_with(&self, issue: &str, mut fields: serde_json::Value, extra: serde_json::Value) {
+    /// request its pool trigger makes, with `extra` fields. Returns the request.
+    fn enter_with(
+        &self,
+        issue: &str,
+        mut fields: serde_json::Value,
+        extra: serde_json::Value,
+    ) -> Message {
         fields["view"] = json!("Backlog");
         let source = linear_event("linear.issue.entered", issue, fields);
         let key = format!("linear:{issue}");
@@ -59,7 +65,9 @@ impl Setup {
             .unwrap()
             .extend(extra.as_object().unwrap().clone());
         self.publish(&source);
-        self.publish(&Message::new("factory.task.requested", data).subject(key));
+        let request = Message::new("factory.task.requested", data).subject(key);
+        self.publish(&request);
+        request
     }
 
     /// `priory pools --json`.

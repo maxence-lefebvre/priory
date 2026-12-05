@@ -5,11 +5,11 @@ has headroom, a picker takes the next item from an ordered list of sources, requ
 and stops when the headroom is gone. It holds what exists, the model, the config and its checks,
 what a person sees, the open questions with a recommendation for each, and the slices.
 
-Status: partly built. Slices 1, 2, 3, 5 and 6 are on `main`, and slice 4's CLI part. [Keep
-busy](../daemon/runs.md#keep-busy) explains slices 1 to 4, [Focus](#focus) slice 5, and
+Status: partly built. Slices 1, 2, 3, 5, 6 and 8 are on `main`, and slice 4's CLI part. [Keep
+busy](../daemon/runs.md#keep-busy) explains slices 1 to 4 and 8, [Focus](#focus) slice 5, and
 `examples/errors/` with [Write caps](../daemon/guard.md#write-caps) slice 6.
-[keep-busy.md](../reference/keep-busy.md) lists their keys. Slice 4's web view part, and slices 7
-and 8, are not built.
+[keep-busy.md](../reference/keep-busy.md) lists their keys. Slice 4's web view part, and slice 7,
+are not built.
 
 Today every task starts from something that happened: a trigger's event, a request a person typed, a
 batch, or a report pick. Nothing asks "the factory has room, what should it do next?". A person who
@@ -212,8 +212,15 @@ cap, a usage cap, a runner's filter or the pause, stops the walk.
 
 So a backlog item in an idle lane runs while the errors pool waits on a full lane, and no capacity
 sits unused for order's sake. A higher pool never waits on a lower one. Starvation of the backlog is
-the intended outcome when focus and errors fill every hour: the person's order says so. A later
-slice adds a `share` per pool, as fair lanes plan a `weight` per lane.
+the intended outcome when focus and errors fill every hour: the person's order says so. A lower
+pool's `share` gives it a percent of recent picks ahead of the pools above it.
+
+Decision: `share` is a percent of recent picks, not a `weight` as fair lanes plan per lane. A weight
+only means something next to the other weights, so adding a pool would change every pool's part.
+A percent reads alone: `share = 25` is one pick in four. A pool's recent picks are the last 20 of
+that pool and the pools above it that the runner picks, since a lower pool's pick or another
+runner's pinned pool takes no pick from it. With no recent pick, no pool goes first: otherwise
+every pool with a share would jump ahead at once on a fresh start.
 
 Inside a pool, items keep the source's order: a saved view's sort, or the issue tracker's priority
 then age.
@@ -372,8 +379,8 @@ before writing.
    since it reads the focus once and costs one task per run. Keep the webhook for an error that
    pages someone.
 5. **Several runners?** Headroom is per runner, and each runner's state counts only its own runs.
-   Recommendation: a pool names the `runner` that picks from it, until a slice adds claims on the
-   log.
+   Answered by slice 8: a pool may name the one `runner` that picks from it. Without one, every
+   runner picks from it, and the first pick of an item in the log claims it.
 6. **When may the picker pick?** Recommendation: always, inside `when`, and a usage cap's ceiling
    and deadline bound what a night spends.
 
@@ -426,5 +433,13 @@ and the pools' items are dropped.
 7. **Usage caps on the desk.** Not built. Slice 1 already stops the picker on any usage cap that
    holds. This slice names the stale reading in the desk's `keep_busy` line. Tests: a reading at the
    ceiling and a stale one show their reason on the line.
-8. **Shares and several runners.** Not built. A `share` per pool, and claims on the log so two
-   runners can pick from one pool.
+8. **Shares and several runners.** Built. See [Several runners and one
+   pool](../daemon/runs.md#several-runners-and-one-pool). A `share` per pool, a percent of the last
+   20 picks of the pool and the pools above it that it takes ahead of them. A pool without `runner` is shared: every
+   runner fills it, the first pick of an item in the log wins, and a pick whose runner lost its
+   lease before claiming its key is released back to the pool. Tests: two runners pick distinct
+   items, on herdr-bus and on Postgres; a pick of a runner whose lease ended is released and picked
+   by the other; a claim that lands after its release takes the item out again; a second pick of one
+   item is dropped, on herdr-bus and on Postgres; a pinned pool still fills and picks on its one
+   runner; `share = 50` gives the lower pool one of every two picks, and no share gives it none; a
+   share counts only the picks of its pool and the pools above it that the runner picks.

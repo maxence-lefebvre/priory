@@ -40,6 +40,8 @@ pub const OUTPUT: &str = "factory.intake";
 pub const TASK_CLAIMED: &str = "priory.task.claimed";
 /// A runner says what another runner may do with one of its tasks.
 pub const TASK_HELD: &str = "priory.task.held";
+/// A runner releases a pick of a shared pool whose picker lost its lease before claiming it.
+pub const POOL_RELEASED: &str = "priory.pool.released";
 /// A runner renews its lease.
 pub const RUNNER_ALIVE: &str = "priory.runner.alive";
 /// A runner lists the waits, holds, subscriptions and task branches its intake would watch.
@@ -278,6 +280,7 @@ pub fn output() -> Output {
             POLLED,
             TASK_CLAIMED,
             TASK_HELD,
+            POOL_RELEASED,
             RUNNER_ALIVE,
             WATCH_POSTED,
             DIOCESE_ALIVE,

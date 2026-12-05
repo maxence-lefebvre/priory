@@ -22,8 +22,9 @@ const POOLED_ELSEWHERE: &str = "pooled elsewhere";
 const RECHECK: &str = "-1 hours";
 
 /// Keeps a trigger's task request as an item of its pool, if its trigger fills one. A request the
-/// picker published, or a trial, routes as any other. With several runners, only the runner the
-/// pool names keeps the item, and the others record the request as pooled elsewhere.
+/// picker published, or a trial, routes as any other. With several runners, only the runner a
+/// pinned pool names keeps the item, and the others record the request as pooled elsewhere. Every
+/// runner keeps the item of a shared pool.
 pub(crate) fn fill(
     tx: &Transaction,
     factory: &Factory,
@@ -48,19 +49,13 @@ pub(crate) fn fill(
     let Some(keep_busy) = &factory.keep_busy else {
         return Ok(false);
     };
-    let zones = &keep_busy.value.zones;
-    if factory.runners.len() > 1 {
-        match pool.runner.as_deref() {
-            // `priory check` refuses an unpinned pool here: the request claims a runner as before.
-            None => return Ok(false),
-            Some(pinned) if Some(pinned) != runner => {
-                crate::state::record(tx, message, None, POOLED_ELSEWHERE, None)?;
-                return Ok(true);
-            }
-            Some(_) => {}
-        }
+    if factory.runners.len() > 1
+        && let Some(pinned) = pool.runner.as_deref()
+        && Some(pinned) != runner
+    {
+        crate::state::record(tx, message, None, POOLED_ELSEWHERE, None)?;
+        return Ok(true);
     }
-    let pool = pool.name.as_str();
     // A request routed again, as on a replay, does not bring back an item the picker took.
     let seen: bool = tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM inbox WHERE id = ?1)",
@@ -68,53 +63,232 @@ pub(crate) fn fill(
         |row| row.get(0),
     )?;
     if !seen {
-        let source: Option<String> = tx
-            .query_row(
-                "SELECT data FROM inbox WHERE id = ?1",
-                [message.data["source"].as_str().unwrap_or_default()],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let source: Value = source
-            .and_then(|data| serde_json::from_str(&data).ok())
-            .unwrap_or_default();
-        let labels = source["labels"].as_array().into_iter().flatten();
-        let zone = zones.of(labels.filter_map(Value::as_str), |field| {
-            source[field].as_str()
-        });
-        tx.execute(
-            "INSERT OR REPLACE INTO pool_items (pool, key, id, request, title, url, zone)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                pool,
-                key,
-                message.id.to_string(),
-                message.data.to_string(),
-                source["title"].as_str(),
-                source["url"].as_str(),
-                zone.as_str()
-            ],
-        )?;
+        keep(tx, &keep_busy.value.zones, &pool.name, key, message, true)?;
     }
     crate::state::record(tx, message, None, POOLED, None)?;
     Ok(true)
 }
 
+/// Puts the item of the trigger's request `message` in `pool`, with its title, URL and zone from
+/// the source event it names. With `replace`, a newer request of the key replaces the item.
+fn keep(
+    tx: &Transaction,
+    zones: &Zones,
+    pool: &str,
+    key: &str,
+    message: &Message,
+    replace: bool,
+) -> rusqlite::Result<()> {
+    let source: Option<String> = tx
+        .query_row(
+            "SELECT data FROM inbox WHERE id = ?1",
+            [message.data["source"].as_str().unwrap_or_default()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let source: Value = source
+        .and_then(|data| serde_json::from_str(&data).ok())
+        .unwrap_or_default();
+    let labels = source["labels"].as_array().into_iter().flatten();
+    let zone = zones.of(labels.filter_map(Value::as_str), |field| {
+        source[field].as_str()
+    });
+    tx.execute(
+        &format!(
+            "INSERT OR {} INTO pool_items (pool, key, id, request, title, url, zone)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            if replace { "REPLACE" } else { "IGNORE" }
+        ),
+        params![
+            pool,
+            key,
+            message.id.to_string(),
+            message.data.to_string(),
+            source["title"].as_str(),
+            source["url"].as_str(),
+            zone.as_str()
+        ],
+    )
+    .map(drop)
+}
+
 /// The pool a trigger fills, when `keep-busy.toml` has it.
 fn pool_of<'f>(factory: &'f Factory, trigger: &str) -> Option<&'f Pool> {
-    let pool = factory.triggers.get(trigger)?.value.pool.as_deref()?;
-    let keep_busy = &factory.keep_busy.as_ref()?.value;
-    keep_busy.pools.iter().find(|known| known.name == pool)
+    named(
+        factory,
+        factory.triggers.get(trigger)?.value.pool.as_deref()?,
+    )
 }
 
-/// Whether this runner fills and picks `pool`: the one runner of a factory, or the one it names.
+/// Whether this runner fills and picks `pool`: the one runner of a factory, the one a pinned pool
+/// names, or any runner of a shared pool.
 fn mine(factory: &Factory, pool: &Pool, runner: Option<&str>) -> bool {
-    factory.runners.len() < 2 || pool.runner.is_some() && pool.runner.as_deref() == runner
+    factory.runners.len() < 2
+        || runner.is_some()
+            && pool
+                .runner
+                .as_deref()
+                .is_none_or(|pinned| Some(pinned) == runner)
 }
 
-/// Takes the item of `resource` out of every pool: its issue left the view.
+/// Whether every runner of the factory fills and picks `pool`: it names no runner, and the factory
+/// has several.
+fn shared(factory: &Factory, pool: &Pool) -> bool {
+    factory.runners.len() > 1 && pool.runner.is_none()
+}
+
+/// The pool named `name`, when `keep-busy.toml` has it.
+fn named<'f>(factory: &'f Factory, name: &str) -> Option<&'f Pool> {
+    let keep_busy = &factory.keep_busy.as_ref()?.value;
+    keep_busy.pools.iter().find(|pool| pool.name == name)
+}
+
+/// Records a picked request read from the log, on every runner. On a shared pool it is the claim of
+/// its item: the first pick of an item in the log wins, so every other runner takes the item out of
+/// its pool. The picker's own copy already left when it picked.
+pub(crate) fn read_pick(
+    tx: &Transaction,
+    factory: &Factory,
+    runner: Option<&str>,
+    message: &Message,
+) -> rusqlite::Result<()> {
+    if message.kind != TASK_REQUESTED || message.data["picked"] != true {
+        return Ok(());
+    }
+    let (Some(pool), Some(key)) = (
+        message.data["labels"]["pool"].as_str(),
+        message.data["key"].as_str(),
+    ) else {
+        return Ok(());
+    };
+    let picker = message.data["runner"].as_str();
+    tx.execute(
+        "INSERT OR IGNORE INTO pool_claims (id, pool, key, item, runner, at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            message.id.to_string(),
+            pool,
+            key,
+            message.data["pool_item"].as_str(),
+            picker,
+            message.time.as_second()
+        ],
+    )?;
+    if picker != runner && named(factory, pool).is_some_and(|pool| shared(factory, pool)) {
+        for table in ["pool_items", "pool_reads"] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE pool = ?1 AND key = ?2"),
+                params![pool, key],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Notes that a claim of the key of picked request `request` reached the log: the pick is no
+/// longer released when its picker's lease ends. A pick released before its claim landed put its
+/// item back, so the item leaves its pool again.
+pub(crate) fn landed(tx: &Transaction, request: &str) -> rusqlite::Result<()> {
+    tx.execute("UPDATE pool_claims SET landed = 1 WHERE id = ?1", [request])?;
+    let released: Option<(String, String)> = tx
+        .query_row(
+            "SELECT pool, key FROM pool_claims WHERE id = ?1 AND released = 1",
+            [request],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    if let Some((pool, key)) = released {
+        for table in ["pool_items", "pool_reads"] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE pool = ?1 AND key = ?2"),
+                params![pool, key],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// The picks of shared pools that another runner made and whose key claim has not reached the
+/// log: the pick's id, key, picker and time in seconds.
+pub(crate) fn unlanded(
+    tx: &Transaction,
+    factory: &Factory,
+    me: &str,
+) -> rusqlite::Result<Vec<(String, String, String, i64)>> {
+    let rows = tx
+        .prepare(
+            "SELECT id, pool, key, runner, at FROM pool_claims
+             WHERE landed = 0 AND released = 0 AND runner IS NOT NULL AND runner != ?1
+             ORDER BY rowid",
+        )?
+        .query_map([me], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, i64>(4)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows
+        .into_iter()
+        .filter(|(_, pool, ..)| named(factory, pool).is_some_and(|pool| shared(factory, pool)))
+        .map(|(id, _, key, runner, at)| (id, key, runner, at))
+        .collect())
+}
+
+/// Applies a release read from the log: the pick no longer holds its item, and the item goes back
+/// to its pool from the request that filled it, unless the pool has the key again.
+pub(crate) fn released(
+    tx: &Transaction,
+    factory: &Factory,
+    message: &Message,
+) -> rusqlite::Result<()> {
+    let pick = message.data["pick"].as_str().unwrap_or_default();
+    let changed = tx.execute(
+        "UPDATE pool_claims SET released = 1 WHERE id = ?1 AND released = 0 AND landed = 0",
+        [pick],
+    )?;
+    if changed == 0 {
+        return Ok(());
+    }
+    let (pool, key, item): (String, String, Option<String>) = tx.query_row(
+        "SELECT pool, key, item FROM pool_claims WHERE id = ?1",
+        [pick],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    let (Some(keep_busy), Some(item)) = (&factory.keep_busy, item) else {
+        return Ok(());
+    };
+    if named(factory, &pool).is_none() {
+        return Ok(());
+    }
+    let request: Option<(String, String)> = tx
+        .query_row(
+            "SELECT type, data FROM inbox WHERE id = ?1",
+            [&item],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((kind, data)) = request else {
+        return Ok(());
+    };
+    let Ok(id) = item.parse() else {
+        return Ok(());
+    };
+    let request = Message::new(kind, serde_json::from_str(&data).unwrap_or_default()).id(id);
+    keep(tx, &keep_busy.value.zones, &pool, &key, &request, false)
+}
+
+/// Takes the item of `resource` out of every pool: its issue left the view, so no release puts it
+/// back either.
 pub(crate) fn left(tx: &Transaction, resource: &str) -> rusqlite::Result<()> {
     tx.execute("DELETE FROM pool_reads WHERE key = ?1", [resource])?;
+    tx.execute(
+        "UPDATE pool_claims SET released = 1 WHERE key = ?1 AND landed = 0",
+        [resource],
+    )?;
     tx.execute("DELETE FROM pool_items WHERE key = ?1", [resource])
         .map(drop)
 }
@@ -564,11 +738,9 @@ fn walk(
     let mut first = None;
     // The first cooldown, which the line names when no item has a reason of its own.
     let mut cooldown = None;
-    for pool in keep_busy
-        .value
-        .pools
-        .iter()
-        .filter(|pool| mine(factory, pool, runner) && !off.contains(&pool.name))
+    for pool in in_order(db, factory, runner, &keep_busy.value.pools)?
+        .into_iter()
+        .filter(|pool| !off.contains(&pool.name))
     {
         for item in items(db, &pool.name)? {
             match skipped(db, zones, pool, &item)? {
@@ -588,8 +760,9 @@ fn walk(
             let mut data = request(factory, &item, pool.band(), zone, run);
             // Only the runner that picked it claims it, so its own checks are the ones that held.
             if factory.runners.len() > 1 {
-                data["runner"] = json!(pool.runner);
+                data["runner"] = json!(pool.runner.as_deref().or(runner));
             }
+            data["pool_item"] = json!(item.id);
             let labels: Labels = serde_json::from_value(data["labels"].clone()).unwrap_or_default();
             let agent = agent(factory, &data);
             let trigger = data["trigger"].as_str().unwrap_or_default();
@@ -652,8 +825,18 @@ fn walk(
                     }
                 }
             }
-            // One pick per filling request: a restart or a retry publishes the same id again.
-            let name = format!("keep-busy:{}:{}", item.pool, item.id);
+            // One pick per filling request and release: a restart or a retry publishes the same id
+            // again, and so does every runner of a shared pool, so the log keeps the first.
+            let releases: i64 = db.query_row(
+                "SELECT count(*) FROM pool_claims
+                 WHERE pool = ?1 AND key = ?2 AND item = ?3 AND released = 1",
+                params![item.pool, item.key, item.id],
+                |row| row.get(0),
+            )?;
+            let mut name = format!("keep-busy:{}:{}", item.pool, item.id);
+            if releases > 0 {
+                name = format!("{name}:{releases}");
+            }
             let id = uuid::Uuid::new_v5(&IDS, name.as_bytes());
             let message = Message::new(TASK_REQUESTED, data)
                 .id(id)
@@ -686,6 +869,45 @@ fn walk(
 }
 
 const IDS: uuid::Uuid = uuid::Uuid::from_u128(0x5e0d_8a1c_37f2_4b9e_a6c4_19d2_7f30_b8e5);
+
+/// How many of the latest picks a pool's `share` counts.
+const SHARE_OF: usize = 20;
+
+/// The pools this runner picks, in the order the picker walks them: first each pool whose percent
+/// of the last 20 picks is below its `share`, then every pool in the order of `keep-busy.toml`. A
+/// pool's window holds only the picks of that pool and of the pools above it that this runner picks.
+fn in_order<'f>(
+    db: &Connection,
+    factory: &Factory,
+    runner: Option<&str>,
+    pools: &'f [Pool],
+) -> rusqlite::Result<Vec<&'f Pool>> {
+    let here: Vec<&Pool> = pools
+        .iter()
+        .filter(|pool| mine(factory, pool, runner))
+        .collect();
+    let mut behind = Vec::with_capacity(here.len());
+    for (at, pool) in here.iter().enumerate() {
+        let Some(share) = pool.share else {
+            behind.push(false);
+            continue;
+        };
+        let counted: Vec<&str> = here[..=at].iter().map(|pool| pool.name.as_str()).collect();
+        let window: Vec<String> = db
+            .prepare(&format!(
+                "SELECT pool FROM pool_claims WHERE pool IN ({}) ORDER BY rowid DESC LIMIT {SHARE_OF}",
+                vec!["?"; counted.len()].join(", ")
+            ))?
+            .query_map(rusqlite::params_from_iter(&counted), |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let taken = window.iter().filter(|name| **name == pool.name).count();
+        // An empty window puts no pool ahead, so a fresh start walks the file's order.
+        behind.push(!window.is_empty() && taken * 100 < share as usize * window.len());
+    }
+    let ahead = here.iter().zip(&behind).filter(|(_, behind)| **behind);
+    let rest = here.iter().zip(&behind).filter(|(_, behind)| !**behind);
+    Ok(ahead.chain(rest).map(|(pool, _)| *pool).collect())
+}
 
 /// `priory pools`: each pool's items in pick order, each one's skip reason, and the next pick.
 pub fn listing(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
@@ -721,6 +943,7 @@ pub fn listing(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
             "name": pool.name,
             "band": pool.band(),
             "runner": pool.runner,
+            "share": pool.share,
             "off": is_off,
             "items": rows,
         }));
@@ -829,11 +1052,13 @@ pub fn switch(db: &Connection, factory: &Factory, name: &str, on: bool) -> Resul
     let Some(pool) = pool else {
         return Err(format!("keep-busy.toml has no pool named {name}"));
     };
-    // Each runner keeps its own state, so only the runner that picks the pool can switch it.
-    if !mine(factory, pool, priory_runtime::room::hostname().as_deref()) {
+    // Each runner keeps its own state, so only a runner that picks the pool can switch it.
+    let here = priory_runtime::room::hostname()
+        .filter(|me| factory.runners.len() < 2 || factory.runners.contains_key(me));
+    if !mine(factory, pool, here.as_deref()) {
         return Err(match &pool.runner {
             Some(runner) => format!("pool {name} is picked on runner {runner}: run this there"),
-            None => format!("pool {name} names no runner, so no runner picks it"),
+            None => format!("pool {name} is shared: run this on a runner of the factory"),
         });
     }
     let changed = match on {
@@ -841,10 +1066,20 @@ pub fn switch(db: &Connection, factory: &Factory, name: &str, on: bool) -> Resul
         false => db.execute("INSERT OR IGNORE INTO pool_off (name) VALUES (?1)", [name]),
     }
     .map_err(|error| error.to_string())?;
+    // A shared pool is off only on the runner that ran this: the others still pick its items.
+    let (scope, others) = match here.as_deref().filter(|_| shared(factory, pool)) {
+        Some(me) => (
+            format!(" for runner {me}"),
+            ", and the other runners still pick them",
+        ),
+        None => (String::new(), ""),
+    };
     Ok(match (on, changed > 0) {
-        (true, true) => format!("pool {name} is on: the picker walks it again"),
-        (true, false) => format!("pool {name} was already on"),
-        (false, true) => format!("pool {name} is off: the picker passes over its items"),
-        (false, false) => format!("pool {name} was already off"),
+        (true, true) => format!("pool {name} is on{scope}: the picker walks it again"),
+        (true, false) => format!("pool {name} was already on{scope}"),
+        (false, true) => {
+            format!("pool {name} is off{scope}: the picker passes over its items{others}")
+        }
+        (false, false) => format!("pool {name} was already off{scope}"),
     })
 }

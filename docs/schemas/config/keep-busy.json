@@ -40,9 +40,19 @@
           "type": "string"
         },
         "runner": {
-          "description": "The runner that fills and picks it, which a factory of several runners needs until runners\nclaim pool items on the log.",
+          "description": "The one runner that fills and picks it. Without it, in a factory of several runners, every\nrunner fills it and picks from it, and the first pick of an item in the log wins.",
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "share": {
+          "description": "The percent of recent picks the pool takes ahead of the pools above it, 1 to 99: of the\nlast 20 picks of the pool and the pools above it that the runner picks. Without it, the pool\nwaits for the pools above it.",
+          "format": "uint32",
+          "maximum": 99,
+          "minimum": 1,
+          "type": [
+            "integer",
             "null"
           ]
         }
