@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 159;
+pub(crate) const VERSION: i64 = 160;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2854,6 +2854,12 @@ CREATE INDEX IF NOT EXISTS pool_claims_unlanded ON pool_claims (runner)
 PRAGMA user_version = 159;
 ";
 
+// Keep busy: the share window reads the latest picks of a few pools, which the index finds
+// without a scan of every claim.
+const SCHEMA_160: &str = "CREATE INDEX IF NOT EXISTS pool_claims_by_pool ON pool_claims (pool);
+PRAGMA user_version = 160;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2875,7 +2881,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
-    SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159,
+    SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160,
 ];
 
 /// What a migration does to the releases before it.
@@ -2955,6 +2961,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 158 only adds the skips, off pools and the picker's status, which no release before it reads.
     Kind::Additive,
     // 159 only adds `pool_claims` and its index, which no release before it reads.
+    Kind::Additive,
+    // 160 only adds an index on `pool_claims`.
     Kind::Additive,
 ];
 
@@ -6751,6 +6759,15 @@ mod inbox_lookups {
             "the scans count nothing"
         );
         assert_eq!(did(scanned), did(indexed));
+    }
+
+    #[test]
+    fn a_share_window_looks_up_the_picks_of_its_pools_by_pool() {
+        let db = memory();
+
+        let plan = query_plan(&db, &crate::keep_busy::window(2));
+
+        assert!(plan.contains("INDEX pool_claims_by_pool "), "{plan}");
     }
 
     #[test]

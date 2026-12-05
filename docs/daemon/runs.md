@@ -278,10 +278,11 @@ queue's own start checks: the pause, the runner's filters, spend and usage caps,
 It walks the pools in their order, and each pool's items in the order they entered. A pool with a
 `share` goes first while its percent of recent picks is below its share, and then waits its turn
 again. Its recent picks are the last 20 picks of that pool and the pools above it that this runner
-picks: a lower pool's picks, and a pool pinned to another runner, do not count. So `share = 25` on
-`backlog` gives it about one pick in four while `errors` above it still has items. Before those
-pools have a pick, no pool goes first, so a fresh start walks the pools in their order. Without a
-`share`, a pool waits for the pools above it. It passes over an item when:
+picks: a lower pool's picks, a pool pinned to another runner and a pool turned off do not count. A
+shared pool's picks count whichever runner made them, since every runner reads every pick from the
+log. So `share = 25` on `backlog` gives it about one pick in four while `errors` above it still has
+items. Before those pools have a pick, no pool goes first, so a fresh start walks the pools in their
+order. Without a `share`, a pool waits for the pools above it. It passes over an item when:
 
 - its zone is red, none, two zones or an unknown zone, or green without `[zones.green]`;
 - an active task has its key, or an open pull request of a task with its key exists;

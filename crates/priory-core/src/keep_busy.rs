@@ -738,10 +738,7 @@ fn walk(
     let mut first = None;
     // The first cooldown, which the line names when no item has a reason of its own.
     let mut cooldown = None;
-    for pool in in_order(db, factory, runner, &keep_busy.value.pools)?
-        .into_iter()
-        .filter(|pool| !off.contains(&pool.name))
-    {
+    for pool in in_order(db, factory, runner, &off, &keep_busy.value.pools)? {
         for item in items(db, &pool.name)? {
             match skipped(db, zones, pool, &item)? {
                 Some(Skip::Cooldown(reason)) => {
@@ -873,18 +870,28 @@ const IDS: uuid::Uuid = uuid::Uuid::from_u128(0x5e0d_8a1c_37f2_4b9e_a6c4_19d2_7f
 /// How many of the latest picks a pool's `share` counts.
 const SHARE_OF: usize = 20;
 
-/// The pools this runner picks, in the order the picker walks them: first each pool whose percent
-/// of the last 20 picks is below its `share`, then every pool in the order of `keep-busy.toml`. A
-/// pool's window holds only the picks of that pool and of the pools above it that this runner picks.
+/// The latest picks of `pools` pools, newest first, which a pool's `share` counts.
+pub(crate) fn window(pools: usize) -> String {
+    format!(
+        "SELECT pool FROM pool_claims WHERE pool IN ({}) ORDER BY rowid DESC LIMIT {SHARE_OF}",
+        vec!["?"; pools].join(", ")
+    )
+}
+
+/// The pools this runner picks and has not turned `off`, in the order the picker walks them: first
+/// each pool whose percent of the last 20 picks is below its `share`, then every pool in the order
+/// of `keep-busy.toml`. A pool's window holds the picks of that pool and of the pools above it that
+/// this runner walks, by every runner.
 fn in_order<'f>(
     db: &Connection,
     factory: &Factory,
     runner: Option<&str>,
+    off: &[String],
     pools: &'f [Pool],
 ) -> rusqlite::Result<Vec<&'f Pool>> {
     let here: Vec<&Pool> = pools
         .iter()
-        .filter(|pool| mine(factory, pool, runner))
+        .filter(|pool| mine(factory, pool, runner) && !off.contains(&pool.name))
         .collect();
     let mut behind = Vec::with_capacity(here.len());
     for (at, pool) in here.iter().enumerate() {
@@ -894,10 +901,7 @@ fn in_order<'f>(
         };
         let counted: Vec<&str> = here[..=at].iter().map(|pool| pool.name.as_str()).collect();
         let window: Vec<String> = db
-            .prepare(&format!(
-                "SELECT pool FROM pool_claims WHERE pool IN ({}) ORDER BY rowid DESC LIMIT {SHARE_OF}",
-                vec!["?"; counted.len()].join(", ")
-            ))?
+            .prepare(&window(counted.len()))?
             .query_map(rusqlite::params_from_iter(&counted), |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         let taken = window.iter().filter(|name| **name == pool.name).count();
