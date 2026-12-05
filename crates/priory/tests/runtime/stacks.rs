@@ -575,3 +575,39 @@ fn reusing_a_pull_request_on_another_base_than_the_branch_below_fails() {
         "pull request #5 from priory/1 is based on main, not priory/1-a"
     );
 }
+
+#[test]
+fn stack_result_with_a_siblings_head_is_refused() {
+    let lower = format!("7{}", "0".repeat(39));
+    let top = format!("8{}", "0".repeat(39));
+    let mut setup = Setup::new("stack-sibling-head");
+    setup.calls(&[
+        wait(json!({ "type": "review", "repo": "owner/repo", "pull_request": 8 })),
+        json!([passed_at(&lower), passed_at(&top)]),
+    ]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+    setup.made(&["priory/1-a"]);
+    setup.publish(&opened_on(7, "priory/1-a", "main"));
+    setup.publish(&opened_on(8, "priory/1", "priory/1-a"));
+    setup.until("inbox", |rows| rows.len() == 3);
+
+    setup.publish(&on_stack(
+        8,
+        "github.pull_request_review.submitted",
+        json!({ "state": "approved", "actor": "ana", "github_id": 300 }),
+    ));
+
+    setup.until("runs", |_| setup.replies().len() == 3);
+    let (refused, error) = reply(&setup.replies()[1]);
+    assert!(error, "{refused}");
+    assert_eq!(
+        refused,
+        format!(
+            "commit {lower} is not on github:owner/repo#8, whose head is {top}: it is the head of github:owner/repo#7. Send the commit you pushed to github:owner/repo#8; if you just pushed {lower} there, send the result again once the intake sees the push"
+        )
+    );
+    let (stored, error) = reply(&setup.replies()[2]);
+    assert!(!error, "{stored}");
+}

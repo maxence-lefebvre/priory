@@ -155,7 +155,9 @@ the current state of a `linear_state` wait, when it has `LINEAR_API_KEY`, and of
 wait, with `gh pr view`. One already met fires as `wait <id> fired: <issue> is already <state>` or
 `<pull request> is already merged`, so a Linear blocker already Done wakes the task within seconds.
 A read that fails leaves the wait open and logs `cannot read the current state of wait <id>`. The
-daemon reads each open wait once per start. A disk wait is checked at the next tick, and each tick
+daemon reads that wait again 30 seconds after the failed read started, until a read succeeds or the
+wait ends, and starts no new read of a wait while one still runs. It reads each other open wait
+once per start. A disk wait is checked at the next tick, and each tick
 measures the disk, `df` on `PRIORY_HOME`, only while a disk wait is open.
 
 A wait that fires queues one prompt ahead of the task's other queued prompts: the event's line, or
@@ -242,6 +244,19 @@ that made it fixes what the checks find. A task with neither commit is blocked. 
 result at all changed nothing, such as a runbook a label started, so it is done with no gate. The
 `result` tool refuses an outcome that leads to `done`, or to a step with `after = "merged"`,
 without `commit` while the task owns an unmerged pull request.
+
+The `result` tool also refuses a `commit` that belongs to another pull request. The intake must
+have seen the commit as the head of another pull request and never as the head of the gated one,
+and it must know another head for the gated one. A stack's gated pull request is its top. The refusal names the
+commit, the gated pull request, its head and the other pull request. The agent then sends the commit
+it pushed to the gated pull request, or sends the result again once the intake sees that push. The
+inbox's head can be older than the push, so the refusal never tells the agent to copy it. Without
+the refusal, the gate would wait for checks at a commit no event of its pull request carries, until
+`ci_timeout` asks a person.
+
+A commit the intake has not seen on any pull request passes, since the agent may have pushed it a
+moment before the intake heard the push. The gate then waits for the head to reach it. The check
+reads only the inbox, so the `result` tool needs no network.
 
 The daemon judges this wait when it stores it and at each new event about the pull request that
 the inbox kept, ignored or woke a task on, including events the agent already read and those an

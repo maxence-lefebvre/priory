@@ -1,0 +1,15 @@
+#!/bin/sh
+# Usage: "$PRIORY_FACTORY/bin/filed" ERROR_ID, as a model step's agent gets PRIORY_FACTORY
+# Prints the Linear issue whose title or description names the error tracker issue ERROR_ID, open,
+# closed or archived, and exits 0. Exits 1 when none does, and 2 when Linear cannot be read.
+# It only reads: the query holds no mutation, so the guard's linear-write does not match it.
+set -u
+[ $# -eq 1 ] || { echo "usage: bin/filed ERROR_ID" >&2; exit 2; }
+query='query($id: String!) { issues(first: 1, includeArchived: true, filter: { or: [{ title: { containsIgnoreCase: $id } }, { description: { containsIgnoreCase: $id } }] }) { nodes { identifier state { name } } } }'
+body=$(jq -nc --arg query "$query" --arg id "$1" '{query: $query, variables: {id: $id}}') || exit 2
+answer=$(curl -sS --fail https://api.linear.app/graphql \
+  -H "Authorization: ${LINEAR_API_KEY:?set LINEAR_API_KEY}" \
+  -H 'Content-Type: application/json' --data "$body") || exit 2
+found=$(printf '%s' "$answer" | jq -r '.data.issues.nodes[0] // empty | "\(.identifier) \(.state.name)"') || exit 2
+[ -n "$found" ] || exit 1
+echo "$found"

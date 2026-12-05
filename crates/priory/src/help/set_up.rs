@@ -12,7 +12,7 @@ pub const COMMANDS: &[Command] = &[
         verb: "help",
         summary: "Prints the commands, or one command's usage and flags",
         usage: &["priory help [COMMAND]"],
-        about: "Without COMMAND, prints the commands grouped by job. With one, prints its usage lines, what it does and its flags. --help or -h after any command, before a --, does the same. Both exit 0.",
+        about: "Without COMMAND, prints the commands grouped by job. With one, prints its usage lines, what it does and its flags, and ignores any words after it. --help or -h after any command, before a --, does the same. Both exit 0.",
         flags: &[],
     },
     Command {

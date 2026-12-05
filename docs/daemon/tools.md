@@ -28,16 +28,7 @@ embedder's 30 second timeout. A hook spools its signal instead ([signals.md](sig
 `priory mcp --outside` is the MCP server of a session Priory did not start, such as a person's own
 Claude Code session, which the [Claude Code plugin](../adapters/claude-plugin.md) starts. It serves
 seven tools, and none that ends a step or acts on a task:
-
-| Tool | Same as |
-| ---- | ------- |
-| `desk()` | `priory desk --json` |
-| `asks(all?)` | `priory asks --json`: the open asks, or every ask with `all` |
-| `task(id)` | `priory task ID --json` |
-| `ask(id, question, options, recommendation, tradeoff, ...)` | `priory ask ID JSON` |
-| `add(text, workflow?, band?, lane?, repo?)` | `priory add` |
-| `answer(ask, revision, answer)` | `priory answer --expected REVISION ASK ANSWER`, as this session |
-| `dismiss(ask, revision)` | `priory dismiss --expected REVISION ASK`, as this session |
+[Tools of `priory mcp --outside`](../reference/tools.md#tools-of-priory-mcp---outside) lists them.
 
 A call to any other tool is a JSON-RPC error, `unknown tool <name>`, and stores nothing. The server
 waits through a daemon restart as a run's server does. It exits 2 when `PRIORY_SESSION` is set,

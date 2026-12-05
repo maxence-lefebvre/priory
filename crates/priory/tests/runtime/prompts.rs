@@ -645,3 +645,48 @@ fn a_turn_a_person_typed_into_the_pane_gets_no_nudge() {
     assert_eq!(setup.typed().len(), 3, "{:?}", setup.typed());
     assert_eq!(setup.rows("outbox").len(), 2);
 }
+
+/// The errors starter's prompts call their factory script this way. The agent runs in the task's
+/// worktree, where a bare `bin/filed` does not exist.
+const FILED: &str = "\"$PRIORY_FACTORY/bin/filed\"";
+
+#[test]
+fn a_model_steps_agent_runs_a_factory_script_the_way_the_errors_starter_calls_it() {
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/errors");
+    for file in ["workflows/triage-errors.toml", "agents/triager/agent.md"] {
+        let text = fs::read_to_string(examples.join(file)).unwrap();
+        let calls = text.matches("bin/filed").count();
+        let escaped = FILED.replace('"', "\\\"");
+        let ours = text.matches(FILED).count() + text.matches(escaped.as_str()).count();
+        assert!(
+            calls > 0 && calls == ours,
+            "{file} calls bin/filed another way"
+        );
+    }
+    let mut setup = Setup::new("factory-script");
+    let bin = setup.dir.join("factory/bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(
+        bin.join("filed"),
+        "#!/bin/sh\necho \"ENG-7 Canceled for $1\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(bin.join("filed"), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(
+        setup.dir.join("fake/probe"),
+        format!("[ -e bin/filed ] || echo 'no bin/filed here'\n{FILED} ERR-1\n"),
+    )
+    .unwrap();
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.written("fake/probe.log");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut log = String::new();
+    while !log.ends_with("ERR-1\n") && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+        log = fs::read_to_string(setup.dir.join("fake/probe.log")).unwrap();
+    }
+    assert_eq!(log, "no bin/filed here\nENG-7 Canceled for ERR-1\n");
+}

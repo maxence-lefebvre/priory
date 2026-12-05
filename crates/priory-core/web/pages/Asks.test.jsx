@@ -44,6 +44,16 @@ test("the asks list draws its views, a table of groups and the selected row", (t
   assert.match(html, /<div class="keys">/);
 });
 
+test("a wide ask row links its question, so Tab reaches every ask", (t) => {
+  assert.match(draw(t, AsksList), /<tr data-href="\/asks\/3" aria-current="false">.*<td class="q"><span><a href="\/asks\/3">Which cluster for ENG-3\?<\/a><\/span>/);
+});
+
+test("the first ask's Previous is a disabled link that keeps its name", (t) => {
+  const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" } });
+  assert.match(html, /<span class="iconbtn" role="link" aria-disabled="true" aria-label="Previous ask">/);
+  assert.match(html, /<a class="iconbtn" href="\/asks\/5" aria-label="Next ask">/);
+});
+
 test("an ask whose task changed since the visit has a dot and a bold question, in the table and on a phone", (t) => {
   const asks = ASKS.map((one) => ({ ...one, changed: one.id === 5 ? "2026-11-25T11:00:00Z" : null }));
   assert.match(draw(t, AsksList, { asks }), /<tr data-href="\/asks\/3" aria-current="false">.*<tr class="changed" data-href="\/asks\/5" aria-current="false" ?><td><span class="sr">Changed\. <\/span>/);

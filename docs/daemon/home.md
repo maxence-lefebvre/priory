@@ -104,7 +104,8 @@ between the two, it answers that it may have applied the call.
 `signals.spool` holds the signals sent while no daemon listened or no reply came, each with its call
 id. The next daemon applies them first, each once. A start forgets an id only after it replayed the
 spools, and only when the id is over an hour older than that start: a client stops resending after
-30 seconds and a hook writes its spool within a minute.
+30 seconds and a hook writes its spool within a minute. A running daemon also forgets, once a
+minute, each id over an hour old that no spool holds, so a daemon that runs for days keeps few ids.
 
 `daemon.lock` allows one daemon per home: a second waits up to 5 seconds for it, then refuses.
 

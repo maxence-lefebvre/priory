@@ -200,6 +200,40 @@ else on this page holds as written.
 - **The end of a grant.** The daemon publishes `priory.run.revoked` once its run ends. The gateway
   also refuses a call once the task's claim names another runner.
 
+### The gateway process
+
+`priory gateway` runs on the diocese's machine. These are its limits and its records. See also
+[the diocese](../design/diocese.md#sign-in-and-tokens).
+
+- **Its address.** It listens on `127.0.0.1:7429`, or the loopback address `--listen` names, and
+  refuses any other. A TLS proxy or `tailscale funnel` fronts it.
+- **Signing in.** A cloud session sends the cloud key as `Authorization: Bearer` and its id as
+  `X-Priory-Session: cse_<id>`. The gateway reads the key from `PRIORY_CLOUD_KEY`, 32 hex digits,
+  and refuses to start with another value. A wrong key, or a tool call of a session with no live
+  grant, gets `401`. Any other request carries a grant's token as `Authorization: Bearer`, and a
+  missing, unknown, expired or revoked one gets `401`.
+- **Rates and sizes.** A grant may make 60 calls a minute, and all requests together 10 refused
+  ones, past which they get `429`. A method other than `POST` gets `405`, and a body over 64 KiB
+  gets `413` before it is read. A grant may hand over 6 new calls a minute; making a call again for
+  its reply does not count. At most 2 calls of one grant, and 128 in all, wait for a reply at once;
+  past that, a call is refused at once.
+- **A call.** It serves `whoami` to any grant, and `ask`, `wait` and `result` to a grant a runner
+  made for a cloud run. It hands each of those to that runner as `priory.run.called`, refuses it
+  once the task's claim names another runner, and answers with the runner's `priory.run.replied`,
+  or that the runner is away after 40 seconds. Before it hands a call over, it refuses arguments
+  that are not an object, that hold a key the tool's schema does not list or lack a required one,
+  or that are over 8 KiB as JSON. The runner checks the keys again.
+- **Its reads.** It reads grants, claims and replies from the log as the consumer `priory.gateway`
+  into `$PRIORY_HOME/diocese-gateway.db`, each second, and answers `503` to every request while its
+  last full read is over 10 seconds old. It skips a grant message it cannot record, such as one
+  whose hash another grant has, but stops at a revocation it cannot record, so it answers `503`
+  until it does. It deletes the calls and replies of each revoked or expired grant. A handler
+  thread that cannot open the state file or the log answers `503` with a fixed message, writes why
+  to stderr, and opens them again on its next request.
+- **Its audit.** It appends one JSON line per call, refusal and skipped message to
+  `$PRIORY_HOME/diocese-gateway.audit.jsonl`, without the token or the arguments, with at most 64
+  bytes of a tool or method name, and one line in all for the refusals past the limit in a minute.
+
 ## While the daemon is behind its log
 
 The daemon [holds work until it read the log to its end](README.md) after a start, after a lost log

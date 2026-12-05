@@ -143,7 +143,9 @@ Before it applies an answer, the daemon reads the screen again. It records the a
 applied: the run moved on)` when, since the call, the run ended, sent a hook event, changed its
 pane, stored a result, ask or wait, or was typed a prompt. A run whose earlier prompt is still
 `attempted` or `uncertain` cannot take a nudge, and a nudge the handler still answers is recorded
-as not applied.
+as not applied. A step gets at most 2 handler restarts before the task stores its next result, since
+each restart starts a new run with new calls. A third `restart` is recorded as not applied, and the
+run's stall then goes to the desk as a report.
 
 A run gets one handler call per stall and at most 3 in all. Each call stores the screen it read,
 so a restarted daemon does not call again on that screen. A daemon that stops mid-call kills the

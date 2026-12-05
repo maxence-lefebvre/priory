@@ -3,8 +3,10 @@
 This page explains how a factory could keep working while its person is away. Whenever the factory
 has headroom, a picker takes the next item from an ordered list of sources, requests a task for it,
 and stops when the headroom is gone. It holds what exists, the model, the config and its checks,
-what a person sees, the open questions with a recommendation for each, and the slices. Slices 1
-and 2 are on `main`: [Keep busy](../daemon/runs.md#keep-busy) explains them.
+what a person sees, the open questions with a recommendation for each, and the slices. Slices 1, 2,
+3, 5 and 6 are on `main`: [Keep busy](../daemon/runs.md#keep-busy) explains slices 1 to 3,
+[Focus](#focus) slice 5, and `examples/errors/` with [Write caps](../daemon/guard.md#write-caps)
+slice 6.
 
 Today every task starts from something that happened: a trigger's event, a request a person typed, a
 batch, or a report pick. Nothing asks "the factory has room, what should it do next?". A person who
@@ -116,10 +118,12 @@ The picker requests nothing for focus.
 A pick's request already takes `labels` (`docs/schemas/report.json`). Two things are new:
 
 1. A convention: a morning report sets the label `focus=<date>` on each task it requests, and
-   `priory tasks --label focus=2026-12-04` lists the day's focus. `priory tasks` takes no
-   `--label` today.
+   `priory tasks --label focus=2026-12-04` lists the day's focus.
 2. Focus defines what "related" means for the errors pool: the files the focus tasks' branches
-   change, and their lanes.
+   change, and their lanes. The triage reads them with
+   `priory tasks --label focus=<date> --json`: each task's `lane`, and the `branch` of each pull
+   request in its `stack`. A focus task with no pull request yet adds only its lane.
+   A focus task on another runner adds only its lane.
 
 A focus task that waits on an ask or a review does not block the pools. The picker looks only for
 a startable task, and an asleep task is not one.
@@ -198,9 +202,10 @@ and reads the focus once per run. Recommendation below.
 ### Order and starvation
 
 The picker walks the pools in their order. A lower pool's item gets a task while a higher pool has
-items only when every higher item's would-be task cannot start for a reason of its own: its lane is
-at `max_running`, its lane is at the review limit, or its lane's spend cap is reached. A reason that
-holds every task, such as the machine's room, a factory spend cap or the pause, stops the walk.
+items only when every higher item's would-be task cannot start for a reason of its own: its lane or
+trigger is at `max_running`, its lane or batch is at the review limit, or its lane's or trigger's
+spend cap is reached. A reason that holds every task, such as the machine's room, a factory spend
+cap, a usage cap, a runner's filter or the pause, stops the walk.
 
 So a backlog item in an idle lane runs while the errors pool waits on a full lane, and no capacity
 sits unused for order's sake. A higher pool never waits on a lower one. Starvation of the backlog is
@@ -328,8 +333,8 @@ today.
 - a `hands-off` zone while a pool trigger has no `lead`;
 - `from = "field"` without `field`, or with `prefix`, and `field` without `from = "field"`;
 - a `when` that a lane's `when` would refuse;
-- a step `max_per_run` or `max_per_day` below 1, or either key on a step that is not
-  `irreversible`.
+- a step `max_per_run` or `max_per_day` below 1, or either key on a step that is not an
+  irreversible model step with a `guard.allow`.
 
 It warns for a pool no trigger fills, and for a pool trigger with `staged = true`, whose tasks stop
 before writing.
@@ -395,17 +400,20 @@ and the pools' items are dropped.
 3. **The walk past a full lane, cooldown and drops.** A lower pool's item starts while a higher
    pool's items wait on their own lane, and `cooldown`. Tests: a full lane lets a lower pool's item
    start; a factory cap stops the walk; a failed item waits out its cooldown; a dropped item is
-   picked again after a zone change.
+   picked again after a zone change. Built.
 4. **The desk.** The `keep_busy` line, `skip`, `off` and `on`, the report a reload posts for a bad
    `keep-busy.toml`, from a web view design a
    person reviewed. Tests: CLI tests on each verb and the line's reasons.
 5. **Focus.** `priory tasks --label KEY=VALUE`, and the errors triage's read of the focus tasks.
    Tests: a pick's task with `focus=<date>` lists under the filter, and another date's does not.
+   Built.
 6. **The errors starter.** An `examples/` folder with the triage workflow, its schedule, the guard
    on tracker writes, `max_per_run`, `max_per_day` and the errors pool trigger. Tests: `priory
    check` on the folder; a fake agent that files one issue only in the filing step; a closed issue that
    names an error tracker issue stops its refiling; and a run with five matches files three, and a
-   day's runs stop at ten.
+   day's runs stop at ten. Built. The caps apply only where a step sets them, as `max_prs` does,
+   and the example sets 3 and 10. The example's `bin/filed` script does the dedupe, since Priory
+   does not read the issue tracker's closed issues.
 7. **Usage caps on the desk.** Slice 1 already stops the picker on any usage cap that holds. This
    slice names the stale reading in the desk's `keep_busy` line. Tests: a reading at the ceiling
    and a stale one show their reason on the line.

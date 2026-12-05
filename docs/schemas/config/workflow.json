@@ -255,6 +255,24 @@
           "description": "The step's id, unique in the workflow; `done` and `stop` are reserved.",
           "type": "string"
         },
+        "max_per_day": {
+          "description": "Irreversible model steps with a `guard.allow` only: the most guarded calls the step's own\n`guard.allow` grants the tasks of one trigger since local midnight. The guard denies the call\npast it. No cap when unset.",
+          "format": "uint",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "max_per_run": {
+          "description": "Irreversible model steps with a `guard.allow` only: the most guarded calls the step's own\n`guard.allow` grants one task, across every run and generation of the step. The guard denies\nthe call past it. No cap when unset.",
+          "format": "uint",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "next": {
           "additionalProperties": {
             "type": "string"

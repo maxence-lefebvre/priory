@@ -54,6 +54,8 @@ Schema: [`config/workflow.json`](../schemas/config/workflow.json).
 | `plan_requires` | array of `goal`, `testing`, `verification` | no | `[]` | Model steps only. The plan result fields this step's `prompt` or its agent's instructions must ask for. `priory check` refuses the step when neither mentions a named field. See `result` in [tools.md](tools.md#resultoutcome-summary-evidence-commit-reason-branches-risk-goal-testing-brief-verification-feedback-batch) | `["goal", "testing", "verification"]` |
 | `after` | `merged` | no | none | What the task waits for before it enters the step. `merged`: every pull request of the task's stack merged. Until then the task sleeps on the checks of [Done and checks](../daemon/waits.md#done-and-checks), and green checks alone do not move it on. See [Steps after the merge](#steps-after-the-merge) | `"merged"` |
 | `autonomous` | string | no | | Why an irreversible step may run without a person's approval | `"it only labels issues"` |
+| `max_per_run` | integer, at least 1 | no | no cap | Irreversible model steps with a `guard.allow` only. The most guarded calls the step's own `guard.allow` lets through in one task, across every run and generation of the step. The guard denies the call past it (see [guard.md](../daemon/guard.md#write-caps)) | `3` |
+| `max_per_day` | integer, at least 1 | no | no cap | Irreversible model steps with a `guard.allow` only. The most guarded calls the step's own `guard.allow` lets through since local midnight, across the tasks of the step's workflow that the same trigger requested. The guard denies the call past it | `10` |
 | `guard` | table | no | none allowed | Irreversible model steps only. `allow`: the guards whose calls the step's agent may make while the step is approved at the task's commit or `autonomous`. An `autonomous` step cannot name `gh-pr-merge` or `gh-pr-approve`, and no step can name `priory-person`, `priory-outside`, `connector-sign-in` or `unreadable`. See [guard.md](../daemon/guard.md) | `{ allow = ["gh-pr-comment"] }` |
 
 The outcomes of a step come from:
@@ -423,7 +425,8 @@ Errors about one step start with `` step `<id>`: `` and point at the step's line
 | `` step `<id>`: `record`: <path> leads outside the factory folder `` | A `record` path through `..` or a symbolic link that leaves the factory folder |
 | `` step `<id>`: `record`: <path> is not a file in the factory folder `` | A `record` path that does not exist or is a folder |
 | `` step `<id>`: `record`: <path> is not executable: chmod +x it `` | A `record` file without an execute bit |
-| ``invalid value: integer `0`, expected a nonzero usize`` | `max_prs` is 0 |
+| ``invalid value: integer `0`, expected a nonzero usize`` | `max_prs`, `max_per_run` or `max_per_day` is 0 |
+| `` step `<id>`: `max_per_run` caps the calls an irreversible model step's `guard.allow` grants, and this step grants none `` | `max_per_run` or `max_per_day` on a step whose calls the guard never caps: a code or human step, a step that is not irreversible, or one with no `guard.allow` |
 | `` `sandbox` names `<name>`, which `[sandboxes]` in factory.toml does not declare `` | `sandbox` names a sandbox `factory.toml` lacks |
 | `` `sandbox` turns on sandbox `<name>`, and `bwrap` is not on PATH: install bubblewrap, or remove `sandbox` `` | `priory check` ran on a machine without bubblewrap. The daemon does not refuse to start: it blocks each jailed task instead |
 | `` `guard.allow` names `<name>`, which is no built-in guard nor one of `[guard]` in factory.toml `` | A workflow's or a step's `guard.allow` names a guard that does not exist |

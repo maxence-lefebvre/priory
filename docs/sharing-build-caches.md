@@ -22,7 +22,7 @@ Install it on the machine, such as `cargo install sccache` or `nix profile add n
 A model step's agent runs in a tmux pane and takes the tmux server's environment. When no server
 runs on its socket, the daemon starts one with its own environment. A code step's `run` command
 takes the daemon's environment directly. So a variable you set for the daemon reaches every run on
-that machine. Priory adds only its own variables, such as `PRIORY_HOME` and `PRIORY_SESSION`. It
+that machine. Priory adds only its own variables, such as `PRIORY_HOME`, `PRIORY_SESSION` and `PRIORY_FACTORY`. It
 adds no cache variable, and no file in the factory sets one.
 
 ### sccache
