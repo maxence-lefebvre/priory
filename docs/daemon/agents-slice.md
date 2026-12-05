@@ -13,7 +13,9 @@ server from the first `tmux new-session`, so without it the server would stay in
 cgroup, and stopping the daemon's unit would end every run's pane. The daemon runs each `tmux
 new-session` through the same `systemd-run` command with `--slice=priory.slice`. When a server is
 already running, the client exits at once and its scope ends with it. The server stays outside the
-agents slice, so the agents' CPU quota never slows the daemon's tmux calls.
+agents slice, so the agents' CPU quota never slows the daemon's tmux calls. A `PRIORY_SLICE` with
+no dash, such as `scratch.slice`, has no parent slice, so the server's scope gets no `--slice` and
+lands in the user manager's default slice, `app.slice` on systemd 259.
 
 When the daemon starts, it caps the slice from the runner's `agents` share (see
 [runners.md](../reference/runners.md)) with `systemctl --user set-property --runtime`. A dash in a

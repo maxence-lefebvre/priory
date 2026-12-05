@@ -107,9 +107,13 @@ fn the_agents_slice_takes_its_name_from_priory_slice_and_its_caps_from_the_runne
     );
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
+    // A top-level slice has no parent outside its quota, so the server goes to the default slice.
     assert_eq!(
         fake_log(&setup, "systemd-run.log"),
-        scopes("scratch.slice", "scratch.slice")
+        [
+            "--user --scope --quiet --collect --expand-environment=no",
+            "--user --scope --quiet --collect --expand-environment=no --slice=scratch.slice"
+        ]
     );
     let cpus = std::thread::available_parallelism().unwrap().get();
     assert_eq!(
