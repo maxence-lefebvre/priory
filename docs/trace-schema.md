@@ -309,8 +309,8 @@ fields and `run`, the run that made the call.
 
 ## `factory.tool.allowed`
 
-The tool guard let through a run's irreversible call because its irreversible step's own
-`guard.allow` grants it. Write caps count these records (see
+The tool guard let through a run's irreversible call of a guard that its irreversible step's own
+`guard.allow` names, whether the step or the workflow's `guard.allow` granted it. Write caps count these records (see
 [guard.md](daemon/guard.md#write-caps)). Carries the task fields and `run`, the run that made the
 call.
 
