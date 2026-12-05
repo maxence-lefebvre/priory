@@ -210,8 +210,9 @@ figcaption { font: var(--type-caption) var(--font-ui); color: var(--text-3); mar
 .tour p:not(:has(img)) { max-width: 68ch; color: var(--text-2); }
 .tour p:has(img) { display: flex; gap: var(--space-4); align-items: flex-start; }
 .home .tour p img { min-width: 0; flex: 1 1 0; }
-.home .tour p img[src*="-1440-"] { flex-grow: 3.5; }
+.home .tour p img[src*="-390-"] { max-width: 280px; }
 .home .tour img[src$=".svg"] { max-width: 680px; border: 0; }
+.hero picture { display: none; }
 .tour ul { color: var(--text-2); font: var(--type-small) var(--font-ui); }
 .docmap ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3) var(--space-8); font: var(--type-small) var(--font-ui); color: var(--text-2); }
 
@@ -275,5 +276,7 @@ figcaption { font: var(--type-caption) var(--font-ui); color: var(--text-3); mar
   .steps, .problem, .docmap ul { grid-template-columns: 1fr; }
   .problem > p, .problem > ul { grid-column: 1; grid-row: auto; }
   .concepts { columns: 1; }
+  .tour p:has(img) { flex-direction: column; }
+  .home .tour p img { width: 100%; }
   footer { flex-direction: column; }
 }
