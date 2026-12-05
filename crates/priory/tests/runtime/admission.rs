@@ -1,4 +1,5 @@
 use super::*;
+use std::os::unix::fs::DirBuilderExt;
 
 #[test]
 fn two_tasks_that_fit_both_start_without_waiting_for_each_other() {
@@ -88,9 +89,14 @@ fn a_run_that_uses_its_promised_memory_does_not_count_it_twice() {
 fn teardown_kills_a_tmux_server_that_a_late_child_starts() {
     let setup = Setup::new("teardown-late-tmux");
     // As a daemon's child in its own process group, still starting a session when the test ends.
+    // Its own socket name: past the teardown tmux falls back to /tmp, where a daemon's server listens.
+    let late_tmux = format!(
+        "sleep 0.5; tmux -L priory-late-{} new-session -d sleep 100",
+        std::process::id()
+    );
     let mut late = setup
         .command("sh")
-        .args(["-c", "sleep 0.5; tmux new-session -d sleep 100"])
+        .args(["-c", &late_tmux])
         .process_group(0)
         .spawn()
         .unwrap();
@@ -100,7 +106,7 @@ fn teardown_kills_a_tmux_server_that_a_late_child_starts() {
     // Once the child is gone, so is any tmux client it ran: a server it started is running now.
     late.wait().unwrap();
 
-    // With TMUX_TMPDIR gone, tmux falls back to the shared /tmp socket, so look for what it inherited.
+    // With TMUX_TMPDIR gone, tmux falls back to /tmp, so look for what it inherited.
     let Some(left) = tmux_dir::inheriting(&dir) else {
         eprintln!(
             "skipped the check: this host has no /proc to find a server that outlived the test"
@@ -114,6 +120,59 @@ fn teardown_kills_a_tmux_server_that_a_late_child_starts() {
         left.is_empty(),
         "processes {left:?} outlived the test, a tmux server among them"
     );
+}
+
+/// A tmux server started in a new folder `prefix<name>` owned by `owner`, and its pid.
+fn left_server(prefix: &Path, name: &str, owner: &str) -> (PathBuf, String) {
+    let dir = PathBuf::from(format!("{}{name}", prefix.display()));
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    fs::write(tmux_dir::owner_file(&dir), owner).unwrap();
+    let tmux = |args: &[&str]| {
+        harness::command("tmux")
+            .env("TMUX_TMPDIR", &dir)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(tmux(&["new-session", "-d", "sleep 600"]).status.success());
+    let pid = tmux(&["display-message", "-p", "#{pid}"]).stdout;
+    (
+        dir.clone(),
+        String::from_utf8(pid).unwrap().trim().to_owned(),
+    )
+}
+
+#[test]
+fn a_new_test_kills_the_tmux_servers_a_killed_suite_left_and_spares_a_running_ones() {
+    if !Path::new("/proc/self/stat").exists() {
+        eprintln!("skipped: this host has no /proc to tell a gone test from a running one");
+        return;
+    }
+    let prefix = PathBuf::from(format!("/tmp/priory-sweep-{}-", std::process::id()));
+    let mut gone = harness::command("sleep").arg("600").spawn().unwrap();
+    let owner = tmux_dir::started(&gone.id().to_string()).unwrap();
+    gone.kill().unwrap();
+    gone.wait().unwrap();
+    let (left, left_pid) = left_server(&prefix, "left", &owner);
+    let running = tmux_dir::started(&std::process::id().to_string()).unwrap();
+    let (kept, kept_pid) = left_server(&prefix, "kept", &running);
+
+    tmux_dir::sweep(&prefix, Path::new("/nonexistent"));
+
+    let kept_alive = !exited(&kept_pid);
+    let _ = harness::command("kill").args(["-9", &kept_pid]).output();
+    let _ = fs::remove_dir_all(&kept);
+    let _ = fs::remove_file(tmux_dir::owner_file(&kept));
+    assert!(
+        exited(&left_pid),
+        "tmux server {left_pid} outlived the sweep"
+    );
+    assert!(!left.exists(), "{} outlived the sweep", left.display());
+    assert!(
+        !tmux_dir::owner_file(&left).exists(),
+        "its owner file outlived the sweep"
+    );
+    assert!(kept_alive, "the sweep killed the server of a running test");
 }
 
 #[test]

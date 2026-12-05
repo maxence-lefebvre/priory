@@ -331,13 +331,18 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
             Ok(()) => slice::cap(&slice, share.cpu, share.memory),
             Err(_) => Ok(()),
         })
-        .and_then(|()| slice::scope(&slice))
+        .and_then(|()| slice::scope(Some(&slice)))
         .unwrap_or_else(|error| {
             eprintln!(
                 "priory daemon: no systemd user manager, so runs start outside {slice} and only the room check caps them: {error}"
             );
             Vec::new()
         });
+    if !scope.is_empty() {
+        // Outside the agents slice too, so its CPU quota never stalls the daemon's tmux calls.
+        let server = slice::scope(slice::parent(&slice).as_deref());
+        runtime::start_servers_in(server.unwrap_or_default());
+    }
     sweep::clear_refusal(&home);
     let mut limits = (!scope.is_empty()).then(|| sweep::Limits::new(&slice, &home, claimed.err()));
     let mut starting = HashMap::new();

@@ -3,7 +3,7 @@
 
 use crate::runtime::{
     ClaudeCode, Harness, NESTED, as_one, changes, command_timeout, descends, fed_soon, fed_within,
-    git, kill, one_line, run, soon, tmux, tmux_socket, tmux_socket_fits, typable,
+    git, kill, new_session, one_line, run, soon, tmux, tmux_socket, tmux_socket_fits, typable,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -342,27 +342,18 @@ const EXIT: &str = "priory-cloud-exit-";
 /// server: the session loads the repository's `.mcp.json`, and nothing else from this machine.
 fn launch(start: &Start, dir: &Path, mark: &str) -> Command {
     let upload = ["CCR_FORCE_BUNDLE", "CCR_ENABLE_BUNDLE"];
-    let mut new = tmux();
-    new.args([
-        "new-session",
-        "-d",
-        "-x",
-        "200",
-        "-y",
-        "50",
-        "-s",
-        &start.tmux,
-    ])
-    .arg("-c")
-    .arg(dir)
-    .args(["--", "sh", "-c", SCRIPT, mark, "env"])
-    .args(
-        NESTED
-            .iter()
-            .chain(&upload)
-            .flat_map(|variable| ["-u", variable]),
-    )
-    .arg("claude");
+    let mut new = new_session();
+    new.args(["-d", "-x", "200", "-y", "50", "-s", &start.tmux])
+        .arg("-c")
+        .arg(dir)
+        .args(["--", "sh", "-c", SCRIPT, mark, "env"])
+        .args(
+            NESTED
+                .iter()
+                .chain(&upload)
+                .flat_map(|variable| ["-u", variable]),
+        )
+        .arg("claude");
     new.arg("--cloud").arg(description(start));
     new
 }

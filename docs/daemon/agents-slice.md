@@ -8,6 +8,15 @@ scope. `--expand-environment=no` keeps `${NAME}` in the agent's body, prompt and
 written. systemd 254 added the option, and older releases expand nothing, so the daemon omits it
 there.
 
+The tmux server gets a scope of its own, in the top-level slice `priory.slice`. tmux forks the
+server from the first `tmux new-session`, so without it the server would stay in the daemon's
+cgroup, and stopping the daemon's unit would end every run's pane. The daemon runs each `tmux
+new-session` through the same `systemd-run` command with `--slice=priory.slice`. When a server is
+already running, the client exits at once and its scope ends with it. The server stays outside the
+agents slice, so the agents' CPU quota never slows the daemon's tmux calls. A `PRIORY_SLICE` with
+no dash, such as `scratch.slice`, has no parent slice, so the server's scope gets no `--slice` and
+lands in the user manager's default slice, `app.slice` on systemd 259.
+
 When the daemon starts, it caps the slice from the runner's `agents` share (see
 [runners.md](../reference/runners.md)) with `systemctl --user set-property --runtime`. A dash in a
 slice name means nesting, so `CPUWeight=20` goes on `priory.slice`, beside the user's `app.slice`

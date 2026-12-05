@@ -64,14 +64,20 @@ pub fn claim(slice: &str, home: &Path) -> Result<(), String> {
         .map_err(at)
 }
 
+/// The top-level slice that holds `slice`, or `None` when `slice` is top-level: a dash nests a
+/// slice, so `priory-agents.slice` is in `priory.slice`.
+pub fn parent(slice: &str) -> Option<String> {
+    slice
+        .split_once('-')
+        .map(|(root, _)| format!("{root}.slice"))
+}
+
 /// Caps the user slice `slice` at `cpu` of this machine's CPUs and `memory` of its memory, below the
 /// user's own apps for CPU.
 pub fn cap(slice: &str, cpu: f64, memory: f64) -> Result<(), String> {
-    // A dash nests a slice, and CPU weights split the CPU between siblings, so the weight goes on the
-    // top-level slice, beside the user's app.slice.
-    let top = slice
-        .split_once('-')
-        .map_or_else(|| slice.to_owned(), |(root, _)| format!("{root}.slice"));
+    // CPU weights split the CPU between siblings, so the weight goes on the top-level slice, beside
+    // the user's app.slice.
+    let top = parent(slice).unwrap_or_else(|| slice.to_owned());
     set(&top, &["CPUWeight=20".to_owned()])?;
     set(
         slice,
@@ -229,8 +235,9 @@ pub fn control_group(slice: &str) -> Result<String, String> {
     Ok(path.trim().to_owned())
 }
 
-/// The command that starts a run in its own scope inside the user slice `slice`.
-pub fn scope(slice: &str) -> Result<Vec<String>, String> {
+/// The command that starts a process in its own scope inside the user slice `slice`, or in the
+/// user manager's default slice.
+pub fn scope(slice: Option<&str>) -> Result<Vec<String>, String> {
     let version = soon(Command::new("systemd-run").arg("--version"))?;
     let version = version
         .split_whitespace()
@@ -244,7 +251,8 @@ pub fn scope(slice: &str) -> Result<Vec<String>, String> {
     if version >= 254 {
         scope.push("--expand-environment=no".to_owned());
     }
-    scope.extend([format!("--slice={slice}"), "--".to_owned()]);
+    scope.extend(slice.map(|slice| format!("--slice={slice}")));
+    scope.push("--".to_owned());
     Ok(scope)
 }
 

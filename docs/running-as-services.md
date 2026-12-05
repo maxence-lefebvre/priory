@@ -232,9 +232,11 @@ loses what happened since the backup.
 The daemon's lock is per `PRIORY_HOME`. Give each state database one home: a `priory daemon
 --once` with another home would migrate a database that a daemon of the first home runs on.
 
-The daemon unit sets `KillMode=process`. The default, `control-group`, would also kill the tmux
-server the daemon started on a stop or restart: tmux stays in the unit's cgroup, so every agent
-would die with it. `process` signals only the daemon, so agents keep running and the new daemon
-reconnects to them. Systemd logs `Unit process ... (tmux: server) remains running after unit
-stopped`, which is expected. So `systemctl --user stop` leaves agents running. End one with
-`tmux kill-session -t =priory-<task id>` when you mean to.
+With a systemd user manager, the daemon starts its tmux server in a scope of its own (see [agents
+slice](daemon/agents-slice.md)). A stop or restart of the daemon's unit then leaves the server and
+every agent running, and the new daemon reconnects to them. So `systemctl --user stop` leaves
+agents running. End one with `tmux kill-session -t =priory-<task id>` when you mean to.
+
+The daemon unit also sets `KillMode=process`. With the default, `control-group`, a tmux server
+started by release 1.3.33 or earlier sits in the unit's cgroup, and a stop kills it with every agent.
+Set `KillMode=process` before you upgrade from such a release, or upgrade while no run is live.

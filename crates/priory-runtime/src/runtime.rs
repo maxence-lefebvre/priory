@@ -1451,6 +1451,28 @@ pub(crate) fn tmux() -> Command {
     Command::new("tmux")
 }
 
+static SERVER_SCOPE: OnceLock<Vec<String>> = OnceLock::new();
+
+/// Starts each later tmux server through `scope`, a `systemd-run --scope` command. A server forked
+/// from the daemon stays in the daemon's cgroup, so stopping the daemon's unit would end every run.
+pub fn start_servers_in(scope: Vec<String>) {
+    let _ = SERVER_SCOPE.set(scope);
+}
+
+/// `tmux new-session`, the one command that starts a server when none runs, in the server scope.
+pub(crate) fn new_session() -> Command {
+    let mut command = match SERVER_SCOPE.get().and_then(|scope| scope.split_first()) {
+        Some((program, args)) => {
+            let mut command = Command::new(program);
+            command.args(args).arg("tmux");
+            command
+        }
+        None => tmux(),
+    };
+    command.arg("new-session");
+    command
+}
+
 /// What a Claude Code session sets for its children. User settings such as `CLAUDE_CODE_USE_BEDROCK` stay.
 pub(crate) const NESTED: [&str; 12] = [
     "CLAUDECODE",
@@ -2097,19 +2119,9 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
         write_private(&file, text.as_bytes())
             .map_err(|error| format!("{}: {error}", file.display()))?;
     }
-    let mut command = tmux();
+    let mut command = new_session();
     command
-        .args([
-            "new-session",
-            "-d",
-            "-x",
-            "200",
-            "-y",
-            "50",
-            "-s",
-            launch.tmux,
-            "-c",
-        ])
+        .args(["-d", "-x", "200", "-y", "50", "-s", launch.tmux, "-c"])
         .arg(launch.dir)
         .arg("-e")
         .arg(format!("PRIORY_HOME={}", launch.home.display()))

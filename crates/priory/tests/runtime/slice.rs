@@ -10,7 +10,7 @@ fn a_run_starts_in_its_own_scope_inside_the_agents_slice_capped_at_90_percent() 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
     assert_eq!(
         fake_log(&setup, "systemd-run.log"),
-        ["--user --scope --quiet --collect --expand-environment=no --slice=priory-agents.slice"]
+        scopes("priory.slice", "priory-agents.slice")
     );
     let cpus = std::thread::available_parallelism().unwrap().get();
     // CPU weights split the CPU between siblings, so the weight goes on the top-level slice.
@@ -25,6 +25,37 @@ fn a_run_starts_in_its_own_scope_inside_the_agents_slice_capped_at_90_percent() 
         ]
     );
     assert_eq!(setup.rows("runs")[0][7], "-");
+}
+
+/// The `systemd-run` options of the tmux server's scope in `server`, then of the run's in `run`.
+fn scopes(server: &str, run: &str) -> [String; 2] {
+    [server, run].map(|slice| {
+        format!("--user --scope --quiet --collect --expand-environment=no --slice={slice}")
+    })
+}
+
+#[test]
+fn the_tmux_server_starts_in_its_own_scope_so_a_stop_of_the_daemons_unit_spares_it() {
+    let mut setup = Setup::new("slice-server");
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
+    assert_eq!(
+        fake_log(&setup, "systemd-run.log"),
+        scopes("priory.slice", "priory-agents.slice")
+    );
+    let pid = setup.tmux(&["display-message", "-p", "#{pid}"]);
+    let pid = String::from_utf8(pid.stdout).unwrap();
+    let Ok(environ) = fs::read(format!("/proc/{}/environ", pid.trim())) else {
+        eprintln!("skipped the check: this host has no /proc to read the tmux server's scope");
+        return;
+    };
+    let scope = environ
+        .split(|byte| *byte == 0)
+        .find_map(|variable| variable.strip_prefix(b"FAKE_SCOPE="));
+    assert_eq!(scope, Some(&b"priory.slice"[..]));
 }
 
 #[test]
@@ -55,7 +86,10 @@ fn a_systemd_older_than_254_starts_runs_without_the_expand_environment_option() 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
     assert_eq!(
         fake_log(&setup, "systemd-run.log"),
-        ["--user --scope --quiet --collect --slice=priory-agents.slice"]
+        [
+            "--user --scope --quiet --collect --slice=priory.slice",
+            "--user --scope --quiet --collect --slice=priory-agents.slice"
+        ]
     );
 }
 
@@ -73,9 +107,13 @@ fn the_agents_slice_takes_its_name_from_priory_slice_and_its_caps_from_the_runne
     );
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
+    // A top-level slice has no parent outside its quota, so the server goes to the default slice.
     assert_eq!(
         fake_log(&setup, "systemd-run.log"),
-        ["--user --scope --quiet --collect --expand-environment=no --slice=scratch.slice"]
+        [
+            "--user --scope --quiet --collect --expand-environment=no",
+            "--user --scope --quiet --collect --expand-environment=no --slice=scratch.slice"
+        ]
     );
     let cpus = std::thread::available_parallelism().unwrap().get();
     assert_eq!(
@@ -133,7 +171,7 @@ fn left_alone(setup: &Setup, why: &str) {
     assert!(fake_log(setup, "systemctl.log").is_empty());
     assert_eq!(
         fake_log(setup, "systemd-run.log"),
-        ["--user --scope --quiet --collect --expand-environment=no --slice=priory-agents.slice"]
+        scopes("priory.slice", "priory-agents.slice")
     );
     let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap();
     let line = format!("left the limits of priory-agents.slice alone: {why}");
