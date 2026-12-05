@@ -511,8 +511,15 @@ fn a_duplicate_that_fires_the_checks_gate_tells_the_other_running_task_once() {
         rows.iter()
             .any(|row| row[4].starts_with("wait 2 fired: Ana moved ENG-7 to Duplicate"))
     });
-    let printed = setup.hook_call(&other, "ls", None);
     let told = "Task 1 (linear:ENG-7) works on ENG-7, now a duplicate of ENG-9, your issue.";
+    // The hook gives the daemon 1 s for news and prints none when it answers later.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let printed = loop {
+        let printed = setup.hook_call(&other, "ls", None);
+        if printed.contains(told) || Instant::now() > deadline {
+            break printed;
+        }
+    };
     assert_eq!(printed.matches(told).count(), 1, "{printed}");
 }
 

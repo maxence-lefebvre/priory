@@ -2755,9 +2755,10 @@ fn serve_http(args: Vec<String>) -> ExitCode {
             reload::Polled::Refused(problems) => reload::report("serve", Err(&problems)),
             reload::Polled::Loaded(new, files) => {
                 let restart = reload::restart_only(&live, &new);
+                // Logged first, so the line is out before a client can see the change.
+                reload::report("serve", Ok(&restart));
                 server.update(&new);
                 watch.applied(&new, files);
-                reload::report("serve", Ok(&restart));
                 live = *new;
             }
         }

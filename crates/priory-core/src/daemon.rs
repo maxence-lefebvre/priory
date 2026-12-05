@@ -884,13 +884,14 @@ impl<'a> Live<'a> {
             return Ok(false);
         }
         let restart = reload::restart_only(self.factory(), &new);
+        // Logged first, so the line is out before a client can see the change.
+        reload::report("daemon", Ok(&restart));
         if let Some(server) = &self.server {
             server.update(&new);
         }
         self.watch.applied(&new, files);
         self.revision = runtime::revision(&new.dir);
         self.reloaded = Some(*new);
-        reload::report("daemon", Ok(&restart));
         reload::record(db, &self.trace(base), Ok(&restart))?;
         Ok(true)
     }
