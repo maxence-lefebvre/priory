@@ -8,21 +8,31 @@ use std::time::Duration;
 /// A test's `TMUX_TMPDIR`, under `/tmp` so the socket path stays within the 108 bytes of a Unix
 /// socket wherever the worktree lives. Dropping it kills every process that inherited it, its tmux
 /// server among them, and removes it. tmux falls back to `/tmp` when `TMUX_TMPDIR` is gone, so a
-/// process that escaped the kill would start its server on the shared default socket.
+/// process that escaped the kill would start its server on the shared default socket. A suite
+/// killed before its drops leaves its folders, so a new one sweeps every folder whose test is gone.
 pub struct TmuxDir(PathBuf);
+
+const PREFIX: &str = "/tmp/priory-test-";
+
+/// Where each folder names the test process that made it, as `<pid> <start time>`.
+const OWNER: &str = "owner";
+
+/// How old a folder with no owner must be to sweep: a test writes its owner right after the folder.
+const UNOWNED: Duration = Duration::from_secs(24 * 60 * 60);
 
 impl TmuxDir {
     /// The directory for the test whose files live in `data`, emptied of what a previous run left.
     pub fn new(data: &Path) -> Self {
         let mut hasher = DefaultHasher::new();
         data.hash(&mut hasher);
-        let dir = TmuxDir(PathBuf::from(format!(
-            "/tmp/priory-test-{:016x}",
-            hasher.finish()
-        )));
+        let dir = TmuxDir(PathBuf::from(format!("{PREFIX}{:016x}", hasher.finish())));
+        sweep(Path::new(PREFIX), &dir.0);
         dir.kill();
         let _ = fs::remove_dir_all(&dir.0);
         fs::DirBuilder::new().mode(0o700).create(&dir.0).unwrap();
+        if let Some(owner) = started(&std::process::id().to_string()) {
+            fs::write(dir.0.join(OWNER), owner).unwrap();
+        }
         dir
     }
 
@@ -71,6 +81,60 @@ impl Drop for TmuxDir {
         self.kill();
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+/// Kills and removes each folder named `prefix<anything>` but `kept` whose test process is gone.
+pub fn sweep(prefix: &Path, kept: &Path) {
+    let (Some(parent), Some(name)) = (prefix.parent(), prefix.file_name()) else {
+        return;
+    };
+    let Ok(entries) = fs::read_dir(parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let ours = entry
+            .file_name()
+            .as_encoded_bytes()
+            .starts_with(name.as_encoded_bytes());
+        if ours && path != kept && orphaned(&path) {
+            drop(TmuxDir(path));
+        }
+    }
+}
+
+/// Whether the test that made folder `dir` is gone: its owner no longer runs, or it never wrote
+/// one and the folder is older than `UNOWNED`, as folders of an older suite are.
+fn orphaned(dir: &Path) -> bool {
+    let Ok(metadata) = fs::symlink_metadata(dir) else {
+        return false;
+    };
+    // Another user's folder, or not a folder: never this suite's to remove.
+    if !metadata.is_dir()
+        || metadata.uid() != fs::metadata("/proc/self").map_or(u32::MAX, |m| m.uid())
+    {
+        return false;
+    }
+    match fs::read_to_string(dir.join(OWNER)) {
+        Ok(owner) => owner
+            .split_once(' ')
+            .is_none_or(|(pid, _)| started(pid).as_deref() != Some(owner.as_str())),
+        Err(_) => metadata
+            .modified()
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age > UNOWNED),
+    }
+}
+
+/// Process `pid` as `<pid> <start time>`, which a later process with the same pid does not match,
+/// or `None` once it is gone.
+pub fn started(pid: &str) -> Option<String> {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // The command name may hold spaces and parentheses, so the fields start after the last `)`.
+    let (_, fields) = stat.rsplit_once(')')?;
+    let start = fields.split_whitespace().nth(19)?;
+    Some(format!("{pid} {start}"))
 }
 
 /// The live processes that inherited `TMUX_TMPDIR` set to `dir`, or `None` without `/proc`. A

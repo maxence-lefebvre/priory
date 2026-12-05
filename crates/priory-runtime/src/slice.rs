@@ -64,15 +64,20 @@ pub fn claim(slice: &str, home: &Path) -> Result<(), String> {
         .map_err(at)
 }
 
+/// The top-level slice that holds `slice`: a dash nests a slice, so `priory-agents.slice` is in
+/// `priory.slice`.
+pub fn top(slice: &str) -> String {
+    slice
+        .split_once('-')
+        .map_or_else(|| slice.to_owned(), |(root, _)| format!("{root}.slice"))
+}
+
 /// Caps the user slice `slice` at `cpu` of this machine's CPUs and `memory` of its memory, below the
 /// user's own apps for CPU.
 pub fn cap(slice: &str, cpu: f64, memory: f64) -> Result<(), String> {
-    // A dash nests a slice, and CPU weights split the CPU between siblings, so the weight goes on the
-    // top-level slice, beside the user's app.slice.
-    let top = slice
-        .split_once('-')
-        .map_or_else(|| slice.to_owned(), |(root, _)| format!("{root}.slice"));
-    set(&top, &["CPUWeight=20".to_owned()])?;
+    // CPU weights split the CPU between siblings, so the weight goes on the top-level slice, beside
+    // the user's app.slice.
+    set(&top(slice), &["CPUWeight=20".to_owned()])?;
     set(
         slice,
         &[

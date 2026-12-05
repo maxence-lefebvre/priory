@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # A stand-in for `systemd-run --scope`: appends its options, one call per line, to
-# FAKE_DIR/systemd-run.log, then runs the command after `--` in its place, as a scope does.
+# FAKE_DIR/systemd-run.log, then runs the command after `--` in its place, as a scope does. The
+# command and its children see the --slice in FAKE_SCOPE, as a process sees its cgroup.
 # FAKE_DIR/systemd-version holds its version, 258 by default. Before 254 it refuses
 # --expand-environment; from 258 it expands ${NAME} in the command unless --expand-environment=no.
 # FAKE_DIR/no-systemd makes it fail as on a host with no systemd user manager.
@@ -17,6 +18,7 @@ expand=yes
 options=()
 while [ $# -gt 0 ] && [ "$1" != -- ]; do
   case "$1" in
+    --slice=*) export FAKE_SCOPE=${1#--slice=} ;;
     --expand-environment=*)
       if [ "$version" -lt 254 ]; then echo "systemd-run: unrecognized option '$1'" >&2; exit 1; fi
       expand=${1#*=} ;;

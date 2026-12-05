@@ -26,7 +26,8 @@ the one CI uses.
   network and terminal host.
 - Give each test that starts tmux a `TmuxDir` from `crates/priory/tests/tmux_dir` as its
   `TMUX_TMPDIR`. It keeps the socket under `/tmp`, short wherever the worktree lives, and dropping
-  it kills every process that inherited it, even when the test panics.
+  it kills every process that inherited it, even when the test panics. A suite killed before its
+  drops leaves its folders, so each new `TmuxDir` kills and removes every folder whose test is gone.
 - Start every process a test runs with `harness::priory()` or `harness::command(program)` from
   `crates/priory/tests/harness`, never `Command::new`. It drops the `PRIORY_*` and `HERDR_*`
   variables your shell exports, so the suite passes on your machine as it does in CI. It

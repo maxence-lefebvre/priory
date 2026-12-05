@@ -338,6 +338,10 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
             );
             Vec::new()
         });
+    if !scope.is_empty() {
+        // Outside the agents slice too, so its CPU quota never stalls the daemon's tmux calls.
+        runtime::start_servers_in(slice::scope(&slice::top(&slice)).unwrap_or_default());
+    }
     sweep::clear_refusal(&home);
     let mut limits = (!scope.is_empty()).then(|| sweep::Limits::new(&slice, &home, claimed.err()));
     let mut starting = HashMap::new();
