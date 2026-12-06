@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 160;
+pub(crate) const VERSION: i64 = 161;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2860,6 +2860,11 @@ const SCHEMA_160: &str = "CREATE INDEX IF NOT EXISTS pool_claims_by_pool ON pool
 PRAGMA user_version = 160;
 ";
 
+// The journal clock's first value is bounded by the latest task request: `apply` replays the clock
+// under that rule, so a runner that upgrades holds the clock a runner reading the log anew would.
+const SCHEMA_161: &str = "PRAGMA user_version = 161;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2881,7 +2886,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
-    SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160,
+    SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
 ];
 
 /// What a migration does to the releases before it.
@@ -2964,6 +2969,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 160 only adds an index on `pool_claims`.
     Kind::Additive,
+    // 161 replays the journal clock, which a release before it would move by the old rule.
+    Kind::Rebuild,
 ];
 
 /// The oldest schema that opens a file once the migrations `from` to `VERSION` ran on it, when
@@ -3325,8 +3332,9 @@ fn apply(db: &mut Connection, new: bool) -> Result<(), String> {
     if (1..132).contains(&found.version) {
         crate::journals::backfill(&tx).map_err(at)?;
     }
-    // A file older than the journal clock sets it as a runner reading the whole log would.
-    if (1..133).contains(&found.version) {
+    // A file older than the journal clock, or than its bounded first value, sets it as a runner
+    // reading the whole log would.
+    if (1..161).contains(&found.version) {
         crate::journals::replay_clock(&tx).map_err(at)?;
     }
     let broken: i64 = tx
@@ -6919,6 +6927,42 @@ mod inbox_lookups {
             clock,
             put.as_millisecond(),
             "a put moves it, a refused write does not"
+        );
+    }
+
+    #[test]
+    fn an_upgrade_from_160_replays_a_journal_clock_the_old_rule_set_ahead() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(&MIGRATIONS[..160].concat()).unwrap();
+        for (seq, kind, time) in [
+            (1, "factory.task.requested", "2026-11-26T09:00:00Z"),
+            (2, "priory.journal.appended", "2026-12-26T09:00:00Z"),
+            (3, "priory.journal.appended", "2026-11-26T10:00:00Z"),
+        ] {
+            db.execute(
+                "INSERT INTO inbox (seq, id, type, time, data, links, outcome)
+                 VALUES (?1, ?2, ?3, ?4, '{}', '[]', 'noted')",
+                params![seq, format!("m{seq}"), kind, time],
+            )
+            .unwrap();
+        }
+        let ahead: jiff::Timestamp = "2026-12-26T09:00:00Z".parse().unwrap();
+        db.execute(
+            "INSERT INTO journal_clock (one, at) VALUES (1, ?1)",
+            [ahead.as_millisecond()],
+        )
+        .unwrap();
+
+        apply(&mut db, false).unwrap();
+
+        let clock: i64 = db
+            .query_row("SELECT at FROM journal_clock", [], |row| row.get(0))
+            .unwrap();
+        let bound: jiff::Timestamp = "2026-11-27T09:00:00Z".parse().unwrap();
+        assert_eq!(
+            clock,
+            bound.as_millisecond(),
+            "the clock moves back to a day after the request"
         );
     }
 

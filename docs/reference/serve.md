@@ -894,8 +894,10 @@ read: any other method than `GET` gets `405`, and nothing changes.
 `/api/journals/{trigger}` returns `trigger`, `kinds` (each kind its entries use, sorted), `entries`
 and `next`. `entries` holds up to 50 entries, newest first, each with `id`, `kind`, `body`, `task`
 (empty for a person's import), `runner`, `written` and `task_id`: the number of this runner's
-newest task with that key, or `null`. `kind=KIND` keeps the entries of that kind. `next` is the `before` of the next page, or
-`null` on the last one.
+newest task with that key, or `null`. `kind=KIND` keeps the entries of that kind. This runner's own entries that the log has yet
+to carry back come first, then the applied ones. `next` is the `before` of the next page, or `null`
+on the last one: a log position, or a negative number while the pages still list this runner's own
+entries.
 
 `/api/journals/{trigger}/documents` returns `trigger` and `documents`, by name, each with `name`,
 `bytes`, `task`, `runner`, `written` and `task_id`. `/api/journals/{trigger}/documents/{name}`

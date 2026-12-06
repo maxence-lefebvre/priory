@@ -887,24 +887,31 @@ pub fn summary(body: &Value) -> String {
 /// import, or a task another runner holds.
 const TASK_ID: &str = "(SELECT max(id) FROM tasks WHERE key = task AND task != '')";
 
-/// A page of trigger `trigger`'s entries, newest first: those of kind `kind` when given, before
-/// log position `before` when given. `next` is the `before` of the page after, null at the end.
+/// A page of trigger `trigger`'s entries, newest first, this runner's own on their way before the
+/// applied ones: those of kind `kind` when given, after cursor `before` when given. A cursor of 0 or
+/// more is a log position, before which applied entries follow. A negative cursor is minus the row
+/// of an own entry, after which the older own entries and then every applied one follow. `next` is
+/// the `before` of the page after, null at the end.
 pub fn page(
     db: &Connection,
     trigger: &str,
     before: Option<i64>,
     kind: Option<&str>,
 ) -> rusqlite::Result<Value> {
-    let rows: Vec<(Value, Option<i64>)> = db
+    let rows: Vec<(Value, i64)> = db
         .prepare(&format!(
-            "SELECT id, kind, body, task, runner, written, seq, {TASK_ID}
+            "SELECT id, kind, body, task, runner, written, seq, {TASK_ID}, rowid
              FROM journal_entries
-             WHERE trigger = ?1 AND (?2 IS NULL OR kind = ?2) AND (?3 IS NULL OR seq < ?3)
+             WHERE trigger = ?1 AND (?2 IS NULL OR kind = ?2)
+               AND (?3 IS NULL OR (?3 >= 0 AND seq < ?3)
+                    OR (?3 < 0 AND (seq IS NOT NULL OR rowid < -?3)))
              ORDER BY seq IS NULL DESC, seq DESC, rowid DESC LIMIT ?4"
         ))?
         .query_map(params![trigger, kind, before, PAGE + 1], |row| {
             let body: String = row.get(2)?;
-            let seq: Option<i64> = row.get(6)?;
+            let seq = row
+                .get::<_, Option<i64>>(6)?
+                .unwrap_or(-row.get::<_, i64>(8)?);
             Ok((
                 json!({
                     "id": row.get::<_, String>(0)?,
@@ -921,17 +928,7 @@ pub fn page(
         .collect::<rusqlite::Result<_>>()?;
     let more = rows.len() > PAGE as usize;
     let rows = &rows[..rows.len().min(PAGE as usize)];
-    // A page of this runner's own entries on their way, which come first, ends past the newest
-    // applied one, so the next page starts there.
-    let next = match rows.last() {
-        Some((_, None)) if more => db.query_row(
-            "SELECT max(seq) + 1 FROM journal_entries WHERE trigger = ?1 AND (?2 IS NULL OR kind = ?2)",
-            params![trigger, kind],
-            |row| row.get::<_, Option<i64>>(0),
-        )?,
-        Some((_, seq)) => seq.filter(|_| more),
-        None => None,
-    };
+    let next = rows.last().map(|(_, cursor)| *cursor).filter(|_| more);
     let kinds: Vec<String> = db
         .prepare("SELECT DISTINCT kind FROM journal_entries WHERE trigger = ?1 ORDER BY kind")?
         .query_map([trigger], |row| row.get(0))?
@@ -1729,7 +1726,7 @@ mod tests {
     }
 
     #[test]
-    fn a_page_of_this_runners_own_entries_on_their_way_points_to_the_applied_ones() {
+    fn pages_list_every_own_entry_on_its_way_then_the_applied_ones() {
         let factory = factory();
         let mut db = runner("daily");
         let applied: Vec<Message> = (0..3)
@@ -1744,20 +1741,25 @@ mod tests {
                 json!({ "kind": "run", "body": { "own": n } }),
             );
         }
-        let first = page(&db, "daily", None, None).unwrap();
-        assert!(first["entries"][PAGE as usize - 1]["body"]["own"].is_number());
-        let rest = page(&db, "daily", first["next"].as_i64(), None).unwrap();
-        let bodies: Vec<&Value> = rest["entries"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|entry| &entry["body"])
-            .collect();
-        assert_eq!(
-            bodies,
-            [&json!({ "n": 2 }), &json!({ "n": 1 }), &json!({ "n": 0 })]
-        );
-        assert_eq!(rest["next"], Value::Null);
+        let mut seen = Vec::new();
+        let mut before = None;
+        loop {
+            let read = page(&db, "daily", before, None).unwrap();
+            seen.extend(
+                read["entries"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|entry| entry["body"].clone()),
+            );
+            match read["next"].as_i64() {
+                Some(next) => before = Some(next),
+                None => break,
+            }
+        }
+        let mut expected: Vec<Value> = (0..=PAGE).rev().map(|n| json!({ "own": n })).collect();
+        expected.extend((0..3).rev().map(|n| json!({ "n": n })));
+        assert_eq!(seen, expected);
     }
 
     #[test]

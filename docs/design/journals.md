@@ -311,12 +311,14 @@ through a `run` action's `PRIORY_TASK`.
     move the clock N days.
   - The clock is one row that every trigger shares. Its first value is the time of the first
     journal message that applied, at most one day after the latest `factory.task.requested`
-    before it in the log. The intake stamps that request, not the writer, and every runner
-    records it at the same place in the log, and compaction never deletes it. So a writer far
-    ahead at that moment cannot start the clock in the future. Before any request, as for a
+    before it in the log. A request carries its source event's time, not the journal writer's,
+    every runner records it at the same place in the log, and compaction never deletes it. So a
+    writer far ahead at that moment cannot start the clock in the future. An upgrade to schema
+    161 replays the clock under this rule, so a runner whose clock the old rule set ahead moves
+    it back and agrees with a runner that reads the log anew. Before any request, as for a
     person's import into a new factory, the clock stays unset and pruning by age deletes
     nothing. A request days older than the first write starts the clock behind, and it catches
-    up one day per message. The bound does not help when the intake's clock runs ahead with the
+    up one day per message. The bound does not help when the request's time runs ahead with the
     writer's. Postgres stamps each message with its server's time, but herdr-bus does not and the
     inbox does not keep it, so a replay could not use it.
   - Every runner must run the same version. A runner on 1.3.17 prunes nothing, so its 8 MB check
