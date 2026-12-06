@@ -15,7 +15,7 @@ first: since, kind, id, task, lane, what and the task's generation.
 | Kind | Id | What | Since |
 | ---- | -- | ---- | ----- |
 | `ask` | the ask | its question, then its options; `routed to <lead>: ` first for an ask a lead answers (see [tools.md](tools.md#hands-off)) | it was asked |
-| `delivery` | the outside ask | `the answer did not reach <session> after <N> tries: <error>`, until the ask is asked again, or `priory deliver` clears or retries it (see [asks.md](asks.md)) | its last try ended |
+| `delivery` | the outside ask | `the answer did not reach <session> after <N> tries: <error>`, with `1 try` when N is 1 and N the tries that ran, until the ask is asked again, or `priory deliver` clears or retries it (see [asks.md](asks.md)) | its last try ended |
 | `blocked` | the task | its reason | the task last changed state |
 | `failed` | the task | its reason, then `revive: priory revive <task>` | the task last changed state |
 | `prompt` | the outbox prompt | `a prompt was typed but never confirmed: <text>`, for an `uncertain` prompt (see [outbox.md](outbox.md#typing-a-prompt)) | it was attempted |
