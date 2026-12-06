@@ -241,9 +241,10 @@ fn a_judge_that_lost_its_calibration_holds_the_result_on_one_ask_that_names_it()
     assert_eq!(asks_json(&setup)["asks"].as_array().unwrap().len(), 1);
     assert_eq!(gate_scores(&setup).len(), 1, "the judge graded once");
 
-    let answered = setup.priory(&["answer", "1", "let it through", "--revision", "1"]);
+    let answered = setup.priory(&["answer", "1", " Let it through ", "--revision", "1"]);
 
     assert!(answered.status.success(), "{answered:?}");
+    assert_eq!(asks_json(&setup)["asks"][0]["answer"], "let it through");
     setup.until("tasks", |rows| rows[0][4] == "done");
     assert_eq!(results(&setup), 1);
     assert_eq!(setup.typed().len(), 1, "{:?}", setup.typed());

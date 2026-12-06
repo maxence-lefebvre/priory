@@ -270,8 +270,8 @@ every ask goes to a person.
 When a step's result grades a `plan` task red, yellow or green, and the grade leads to a model or
 code step, the task sleeps at the grading step on an ask, `<step>: approve the plan graded green?
 <the result's summary>`, with the options `approved` and `rejected`. `approved` moves the task to
-the step its grade leads to, and `rejected` drops it. Case and surrounding spaces do not matter, so
-` Rejected ` is `rejected`. Until a person answers, an event on the task's resources is kept for its
+the step its grade leads to, and `rejected` drops it. As for every ask, case and surrounding spaces
+do not matter, so ` Rejected ` is `rejected`. Until a person answers, an event on the task's resources is kept for its
 next run and wakes nothing.
 
 Any other text redirects the task. The task goes back to its grading step, with this prompt first:

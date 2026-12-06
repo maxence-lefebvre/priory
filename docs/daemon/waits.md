@@ -46,17 +46,18 @@ What an answer does depends on who asked:
   written answer voids every approval of the current generation, so each irreversible step that is
   not `autonomous` asks again (see [tools.md](tools.md#approvals)).
 - A `plan` task's approval ask takes a written answer too, which redirects the task. It sends the
-  task back to its grading step, as [tools.md](tools.md#plan) says. A near miss of an option, such
-  as `aproved`, is refused with `did you mean approved?`.
+  task back to its grading step, as [tools.md](tools.md#plan) says.
 - A hold's ask takes a written answer too. The hold and its ask stay open, and the text,
   `A person wrote on ask <id>: <text>`, waits as the prompt of the task's first run after the
   release; at a debate step, the step after the debate reads it. It also voids the task's
   approvals. A dropped task never gets the text.
 
-Every ask refuses a blank answer and one over 16 KiB. A human step's ask and a hold's ask also
-refuse text that looks like a mistyped option, by case, whitespace or a letter or two, as
-`ask 12 takes one of: approved, rejected; did you mean approved?`. A plan's approval and a debate's
-pick take only their options.
+Every ask refuses a blank answer and one over 16 KiB. An answer that matches an option, case and
+surrounding whitespace ignored, is that option: ` Approved ` answers `approved`, and
+`Approved: ship it` answers `approved` with a note. A step's ask and a hold's ask also refuse a
+lone word a letter or two from an option of 5 letters or more, and an option with an empty note, as
+`ask 12 takes one of: approved, rejected; did you mean approved?`. A debate's pick and a score
+gate's ask take only their options.
 
 ### Answered by auto
 

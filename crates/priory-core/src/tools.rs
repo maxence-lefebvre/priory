@@ -4917,10 +4917,7 @@ pub(crate) fn answer_in(
     let plan_gate = kind == "step"
         && asked.is_some_and(|asked| asked.decides == Decider::Model && asked.debate.is_none());
     let typed;
-    let answer = match options
-        .iter()
-        .find(|option| plan_gate && option.eq_ignore_ascii_case(answer.text.trim()))
-    {
+    let answer = match option_typed(&answer.text, &options) {
         Some(option) if *option != answer.text => {
             typed = Answer {
                 text: option.clone(),
@@ -4955,16 +4952,16 @@ pub(crate) fn answer_in(
         return Ok(applied);
     }
     let hold = crate::hold::of_ask(tx, answer.ask)?;
-    let (chosen, note) = match answer.text.split_once(':') {
-        Some((option, note))
-            if kind == "step"
-                && !options.contains(&answer.text)
-                && options.iter().any(|known| known == option.trim())
-                && !note.trim().is_empty() =>
-        {
-            (option.trim().to_owned(), Some(note.trim()))
-        }
-        _ => (answer.text.clone(), None),
+    let noted = answer
+        .text
+        .split_once(':')
+        .filter(|(_, note)| {
+            kind == "step" && !options.contains(&answer.text) && !note.trim().is_empty()
+        })
+        .and_then(|(option, note)| Some((option_typed(option, &options)?, note.trim())));
+    let (chosen, note) = match noted {
+        Some((known, note)) => (known.clone(), Some(note)),
+        None => (answer.text.clone(), None),
     };
     let runs = command
         .as_deref()
@@ -5261,6 +5258,12 @@ fn plan_changed(
         answer.revision,
         answer.revision + 1
     )))
+}
+
+/// The option that `text` is, case and surrounding whitespace ignored.
+fn option_typed<'a>(text: &str, options: &'a [String]) -> Option<&'a String> {
+    let typed = text.trim().to_lowercase();
+    options.iter().find(|option| option.to_lowercase() == typed)
 }
 
 /// The option that `text`, or its part before a colon, misspells: it differs from the option only
