@@ -310,9 +310,15 @@ through a `run` action's `PRIORY_TASK`.
   - The bound limits each message, not a writer. N messages from a writer whose clock runs ahead
     move the clock N days.
   - The clock is one row that every trigger shares. Its first value is the time of the first
-    journal message that applied, with no bound. A writer far ahead at that moment starts the
-    clock there, and every journal kept by age loses each correctly stamped entry as it applies.
-    A test pins this, so a fix changes it on purpose.
+    journal message that applied, at most one day after the latest `factory.task.requested`
+    before it in the log. The intake stamps that request, not the writer, and every runner
+    records it at the same place in the log, and compaction never deletes it. So a writer far
+    ahead at that moment cannot start the clock in the future. Before any request, as for a
+    person's import into a new factory, the clock stays unset and pruning by age deletes
+    nothing. A request days older than the first write starts the clock behind, and it catches
+    up one day per message. The bound does not help when the intake's clock runs ahead with the
+    writer's. Postgres stamps each message with its server's time, but herdr-bus does not and the
+    inbox does not keep it, so a replay could not use it.
   - Every runner must run the same version. A runner on 1.3.17 prunes nothing, so its 8 MB check
     counts entries the others deleted, and it refuses writes they apply.
   - Each runner prunes a trigger before and after it applies that trigger's write, and every

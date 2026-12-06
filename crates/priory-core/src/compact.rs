@@ -528,9 +528,9 @@ mod tests {
     #[test]
     fn compact_keeps_the_messages_that_move_a_journal_clock_that_trails_real_time() {
         // Weekly writes move the clock one day each, so it trails: without the first entry a new
-        // runner's clock would start six days later.
+        // runner's clock would start at the request's bound, three days later.
         let factory = factory();
-        let mut messages = vec![request(KEY, "daily")];
+        let mut messages = vec![request(KEY, "daily").time(at(48))];
         for week in 0..4 {
             messages.push(write(
                 JOURNAL_APPENDED,

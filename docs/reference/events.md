@@ -1623,7 +1623,9 @@ before it could read them applies them, in log order, when it upgrades.
 Each runner deletes the entries past their trigger's [`keep`](triggers.md#journal), as the trigger's
 last applied journal message carried it, or `90d` before one does. A count keeps the newest entries
 in log order. A duration compares each entry's time with the journal clock, which each applied
-journal message moves to its `time`, by at most one day, and never back. See
+journal message moves to its `time`, by at most one day, and never back. The first one sets it to
+its `time`, at most one day after the latest `factory.task.requested` before it in the log. Before
+any request, the clock stays unset and a duration deletes nothing. See
 [tools.md](tools.md#journal_appendkind-body-journal_readlast-since-kind-trigger-journal_putname-body-and-journal_getname-trigger).
 
 The two writes carry these:

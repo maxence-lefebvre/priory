@@ -6886,6 +6886,7 @@ mod inbox_lookups {
         let mut db = Connection::open_in_memory().unwrap();
         db.execute_batch(&MIGRATIONS[..132].concat()).unwrap();
         for (seq, kind, time, outcome) in [
+            (0, "factory.task.requested", "2026-11-26T09:00:00Z", "noted"),
             (
                 1,
                 "priory.journal.appended",
