@@ -377,6 +377,43 @@ fn results_that_wait_on_one_uncalibrated_judge_share_one_ask_whose_answer_grades
 }
 
 #[test]
+fn a_persons_written_answer_on_a_judges_ask_reruns_the_step_with_it_first() {
+    let (setup, _) = held_by_an_uncalibrated_judge("gate-judge-redirect", "name = \"demo\"\n");
+    setup.until("runs", |rows| rows[0][7] == "asleep");
+    let commit = setup.commit(1, "b.txt");
+    setup.calls(&[json!({ "name": "result", "arguments": {
+        "outcome": "passed", "summary": "Adds b.txt.", "commit": commit
+    } })]);
+
+    let answered = setup.priory(&["answer", "1", "Add b.txt too.", "--revision", "1"]);
+
+    assert_eq!(
+        String::from_utf8_lossy(&answered.stdout),
+        "ask gate-1-1 answered: task 1 back to step implement\n",
+        "{answered:?}"
+    );
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while asks_json(&setup)["asks"].as_array().unwrap().len() < 2 {
+        assert!(Instant::now() < deadline, "the new result raised no ask");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let typed = setup.typed();
+    assert!(
+        typed[1].starts_with(
+            "A person answered the gate that holds your result with an instruction instead of \
+             grading it again: Add b.txt too. Follow it, then end the step again.\n"
+        ),
+        "{typed:?}"
+    );
+    let asks = asks_json(&setup);
+    assert_eq!(asks["asks"][0]["answer"], "Add b.txt too.", "{asks}");
+    assert_eq!(asks["asks"][0]["redirected"], true, "{asks}");
+    assert_eq!(asks["asks"][1]["state"], "open", "{asks}");
+    assert_eq!(results(&setup), 0);
+    assert_eq!(gate_scores(&setup).len(), 2, "the new result was graded");
+}
+
+#[test]
 fn grade_again_after_a_calibration_lets_the_judge_grade_the_held_result() {
     let (setup, _) = held_by_an_uncalibrated_judge("gate-judge-regrade", "name = \"demo\"\n");
     let mut answers = AGREE_NINE.to_vec();

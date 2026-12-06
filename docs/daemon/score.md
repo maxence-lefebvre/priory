@@ -125,6 +125,20 @@ One ask serves every held result that waits on the same judges, whatever its tas
 - `grade again`: the scorers grade each held result again. A judge calibrated since then counts.
 - `let it through`: the daemon stores each held result as if its gate passed, this once.
 
+Case and surrounding spaces do not matter, so ` Let it through ` is `let it through`. Any other
+text from a person, or their own session, is an instruction. The daemon drops each held result
+that waits on the ask, and sends its task back to the gated step, with this prompt first:
+
+```text
+A person answered the gate that holds your result with an instruction instead of grading it again: <text>. Follow it, then end the step again.
+```
+
+The new result is graded as usual, so a judge that is still not calibrated asks again as a new
+ask. The ask keeps the text as its answer, with `redirected` set in `priory asks --json`. A lead's,
+`auto`'s or autopilot's text gets `ask <name> takes one of: grade again, let it through`. Text
+that misspells an option gets `did you mean`. While the turn of a run whose result waits on the
+ask has not ended, other text gets `ask <name> waits for the turn of task <id> to end`.
+
 A waiting agent holds no process. Once the run's turn has ended and the ask is open, the daemon
 ends the run as `asleep` and the task sleeps. The held result stays in the state, so the run keeps
 no room and no `max_running` place. While the ask is open, no scorer runs, and a `say`, an event

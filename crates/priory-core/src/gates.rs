@@ -5,6 +5,7 @@
 //! them.
 
 use crate::score::{self, Gauge, Judging, Run, Score, Verdict};
+use crate::tools::{Answer, redirect};
 use crate::trace::{self, Trace};
 use priory_factory::factory::{Decider, Factory, Intervention, ScoreKind, Step};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -724,18 +725,19 @@ fn wake(tx: &Transaction, task: i64, text: &str) -> rusqlite::Result<()> {
     crate::tools::set_ready(tx, task)
 }
 
-/// Records a person's answer to `ask`, when it is a gate's: the gate acts on it at its next tick.
-/// None for another ask.
+/// Records a person's answer to a gate's ask, so the gate acts on it at its next tick. Other text
+/// from a person or their session sends each task whose result waits on the ask back to its gated
+/// step with the text first. None for another ask.
 pub(crate) fn answered(
     tx: &Transaction,
-    ask: i64,
-    answer: &str,
-    by: &str,
+    trace: &Trace,
+    answer: &Answer,
+    options: &[String],
 ) -> rusqlite::Result<Option<Result<String, String>>> {
     let name: Option<String> = tx
         .query_row(
             "SELECT name FROM asks WHERE id = ?1 AND name LIKE 'gate-%' AND kind = 'agent'",
-            [ask],
+            [answer.ask],
             |row| row.get(0),
         )
         .optional()?
@@ -743,17 +745,79 @@ pub(crate) fn answered(
     let Some(name) = name else {
         return Ok(None);
     };
-    if answer != GRADE_AGAIN && answer != LET_THROUGH {
+    let record = || {
+        tx.execute(
+            "UPDATE asks SET answer = ?2, answered = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+               answered_by = ?3 WHERE id = ?1",
+            params![answer.ask, answer.text, answer.by],
+        )
+    };
+    if answer.text == GRADE_AGAIN || answer.text == LET_THROUGH {
+        record()?;
+        return Ok(Some(Ok(format!("ask {name} answered"))));
+    }
+    if !redirect::may_redirect(&answer.by) {
         return Ok(Some(Err(format!(
             "ask {name} takes one of: {GRADE_AGAIN}, {LET_THROUGH}"
         ))));
     }
+    if let Some(meant) = crate::tools::meant(&answer.text, options) {
+        return Ok(Some(Err(format!(
+            "ask {name} takes one of: {GRADE_AGAIN}, {LET_THROUGH}; did you mean {meant}?"
+        ))));
+    }
+    let held: Vec<(i64, i64, String, String, bool)> = {
+        let mut statement = tx.prepare(
+            "SELECT gates.id, gates.task, tasks.workflow, gates.step, runs.ended IS NULL
+             FROM gates JOIN tasks ON tasks.id = gates.task JOIN runs ON runs.id = gates.run
+             WHERE gates.ask = ?1 AND gates.state = 'grading' ORDER BY gates.id",
+        )?;
+        statement
+            .query_map([answer.ask], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    // A run whose turn has not ended yet still holds its agent, so its step cannot start again.
+    if let Some((_, task, ..)) = held.iter().find(|(.., live)| *live) {
+        return Ok(Some(Err(format!(
+            "ask {name} waits for the turn of task {task} to end: answer it again in a moment"
+        ))));
+    }
+    record()?;
     tx.execute(
-        "UPDATE asks SET answer = ?2, answered = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
-           answered_by = ?3 WHERE id = ?1",
-        params![ask, answer, by],
+        "INSERT OR IGNORE INTO redirects (ask) VALUES (?1)",
+        [answer.ask],
     )?;
-    Ok(Some(Ok(format!("ask {name} answered"))))
+    let instruction = format!(
+        "A person answered the gate that holds your result with an instruction instead of \
+         grading it again: {}. Follow it, then end the step again.",
+        answer.text.trim_end().trim_end_matches('.')
+    );
+    let mut steps = Vec::new();
+    for (id, task, workflow, step, _) in held {
+        end(
+            tx,
+            id,
+            "dropped",
+            Some("a person answered its ask with an instruction"),
+        )?;
+        redirect::rerun(tx, trace, task, &workflow, &step, &instruction)?;
+        steps.push(format!("task {task} back to step {step}"));
+    }
+    if steps.is_empty() {
+        return Ok(Some(Ok(format!("ask {name} answered"))));
+    }
+    Ok(Some(Ok(format!(
+        "ask {name} answered: {}",
+        steps.join(", ")
+    ))))
 }
 
 fn end(tx: &Transaction, id: i64, state: &str, reason: Option<&str>) -> rusqlite::Result<()> {
@@ -768,6 +832,54 @@ fn end(tx: &Transaction, id: i64, state: &str, reason: Option<&str>) -> rusqlite
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_person_or_their_session_writes_on_a_gates_ask() {
+        let groom = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/groom");
+        let factory = priory_factory::factory::load(&groom).0;
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: priory_runtime::transcript::usage,
+        };
+        let mut db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (key, workflow, step, state, band, lane, lane_derived, trigger,
+               source, entered)
+             VALUES ('cli:7', 'groom', 'groom', 'asleep', 'now', 'cli', 0, 'cli', '7',
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+             INSERT INTO asks (task, step, kind, name, question, options)
+             VALUES (1, 'groom', 'agent', 'gate-1-1', 'Gates hold results.',
+               '[\"grade again\",\"let it through\"]');",
+        )
+        .unwrap();
+        let tx = db.transaction().unwrap();
+
+        for by in ["agent:lead", crate::tools::AUTO, crate::tools::AUTOPILOT] {
+            let answer = Answer {
+                ask: 1,
+                text: "add a test first".to_owned(),
+                revision: 1,
+                run: false,
+                by: by.to_owned(),
+            };
+            assert_eq!(
+                crate::tools::answer_in(&tx, &answer, &trace, &|_, _| None).unwrap(),
+                Err("ask gate-1-1 takes one of: grade again, let it through".to_owned()),
+                "{by}"
+            );
+        }
+        let open: bool = tx
+            .query_row(
+                "SELECT answer IS NULL AND NOT EXISTS (SELECT 1 FROM redirects) FROM asks",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(open, "the ask stays open");
+    }
 
     #[test]
     fn a_grading_thread_that_panicked_refuses_the_result() {

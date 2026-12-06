@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-mod redirect;
+pub(crate) mod redirect;
 
 type Workflows = BTreeMap<String, Loaded<Workflow>>;
 
@@ -4948,7 +4948,7 @@ pub(crate) fn answer_in(
         }
         _ => answer,
     };
-    if let Some(applied) = crate::gates::answered(tx, answer.ask, &answer.text, &answer.by)? {
+    if let Some(applied) = crate::gates::answered(tx, trace, answer, &options)? {
         return Ok(applied);
     }
     let hold = crate::hold::of_ask(tx, answer.ask)?;
@@ -5268,7 +5268,7 @@ fn option_typed<'a>(text: &str, options: &'a [String]) -> Option<&'a String> {
 
 /// The option that `text`, or its part before a colon, misspells: it differs from the option only
 /// by case and whitespace, or is a lone word a letter or two away from one of 5 letters or more.
-fn meant<'a>(text: &str, options: &'a [String]) -> Option<&'a String> {
+pub(crate) fn meant<'a>(text: &str, options: &'a [String]) -> Option<&'a String> {
     let squeeze = |text: &str| -> Vec<char> {
         text.chars()
             .filter(|char| !char.is_whitespace())

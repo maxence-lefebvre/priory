@@ -1,4 +1,5 @@
-//! A person's instruction in place of a plan approval: the task goes back to its grading step.
+//! A person's instruction in place of a plan approval or a gate's ask: the task goes back to the
+//! step whose result waits on it.
 
 use super::{
     Answer, NOW, SESSION, by_person, drop_lead, enter, plan_changed, queue_first, void_approvals,
@@ -19,7 +20,7 @@ pub(super) fn redirect(
     at: &str,
     options: &[String],
 ) -> rusqlite::Result<Result<String, String>> {
-    if !by_person(&answer.by) && !answer.by.starts_with(SESSION) {
+    if !may_redirect(&answer.by) {
         return Ok(Err(format!(
             "ask {label} takes one of: {}",
             options.join(", ")
@@ -38,12 +39,12 @@ pub(super) fn redirect(
     )?;
     drop_lead(tx, answer.ask, &format!("ask {label} was answered first"))?;
     void_approvals(tx, task)?;
-    trace::ended_with(tx, trace, task, "redirected", None, Some("human"), None)?;
-    // Queued after the step's own prompt, the instruction leads the prompt the agent reads.
-    enter(tx, task, workflow, at, None, "", trace.factory)?;
-    queue_first(
+    rerun(
         tx,
+        trace,
         task,
+        workflow,
+        at,
         &format!(
             "A person answered your plan with an instruction instead of approving it: {}. \
              Revise your plan or your result to follow it, then end the step again.",
@@ -51,6 +52,26 @@ pub(super) fn redirect(
         ),
     )?;
     Ok(Ok(format!("ask {label} answered: back to step {at}")))
+}
+
+/// Whether `by` may answer an ask with an instruction: a person or their own session.
+pub(crate) fn may_redirect(by: &str) -> bool {
+    by_person(by) || by.starts_with(SESSION)
+}
+
+/// Sends `task` back to step `at` of `workflow` with `instruction` ahead of the step's own prompt.
+pub(crate) fn rerun(
+    tx: &Transaction,
+    trace: &Trace,
+    task: i64,
+    workflow: &str,
+    at: &str,
+    instruction: &str,
+) -> rusqlite::Result<()> {
+    trace::ended_with(tx, trace, task, "redirected", None, Some("human"), None)?;
+    // Queued after the step's own prompt, the instruction leads the prompt the agent reads.
+    enter(tx, task, workflow, at, None, "", trace.factory)?;
+    queue_first(tx, task, instruction).map(drop)
 }
 
 #[cfg(test)]
