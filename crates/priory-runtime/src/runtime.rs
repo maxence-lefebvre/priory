@@ -3427,8 +3427,12 @@ fn line_within(mut stream: &UnixStream, limit: Duration) -> Option<String> {
     let mut chunk = [0; 4096];
     loop {
         let room = LINE_CAP - line.len();
+        if room == 0 {
+            eprintln!("priory: dropped a socket connection whose line passed {LINE_CAP} bytes");
+            return None;
+        }
         let left = deadline.saturating_duration_since(Instant::now());
-        if room == 0 || left.is_zero() {
+        if left.is_zero() {
             return None;
         }
         stream.set_read_timeout(Some(left)).ok()?;

@@ -110,7 +110,27 @@ pub fn kill(pid: u32) {
         .status();
 }
 
+/// The status of `child` once it ended, after its group is killed with every child it left.
+#[cfg(target_os = "linux")]
+fn finished(child: &mut Child) -> std::io::Result<Option<std::process::ExitStatus>> {
+    match exited(child.id())? {
+        true => end_group(child).map(Some),
+        false => Ok(None),
+    }
+}
+
+/// `finished` that reaps before the kill: macOS's waitid with WNOWAIT may never report an exit.
+#[cfg(not(target_os = "linux"))]
+fn finished(child: &mut Child) -> std::io::Result<Option<std::process::ExitStatus>> {
+    let status = child.try_wait()?;
+    if status.is_some() {
+        kill(child.id());
+    }
+    Ok(status)
+}
+
 /// Whether the child `pid` ended, without reaping it.
+#[cfg(target_os = "linux")]
 fn exited(pid: u32) -> std::io::Result<bool> {
     loop {
         // SAFETY: an all-zero siginfo_t is valid, and waitid only writes into it.
@@ -152,20 +172,17 @@ impl Script {
     /// Its status and the tail of its output once it ended, killing its children, or killing it
     /// with them past its timeout; `None` while it runs.
     pub fn poll(&mut self) -> Option<(String, String)> {
-        let status = match exited(self.child.id()) {
-            Ok(false) if self.started.elapsed() < self.timeout => return None,
-            Ok(false) => {
+        // A script runs once; children it left in the background end with it.
+        let status = match finished(&mut self.child) {
+            Ok(Some(status)) => status.code().map_or_else(
+                || "killed by a signal".to_owned(),
+                |code| format!("exit {code}"),
+            ),
+            Ok(None) if self.started.elapsed() < self.timeout => return None,
+            Ok(None) => {
                 let _ = end_group(&mut self.child);
                 format!("timed out after {}s", self.timeout.as_secs())
             }
-            // A script runs once; children it left in the background end with it.
-            Ok(true) => match end_group(&mut self.child) {
-                Ok(status) => status.code().map_or_else(
-                    || "killed by a signal".to_owned(),
-                    |code| format!("exit {code}"),
-                ),
-                Err(error) => format!("cannot wait for it: {error}"),
-            },
             Err(error) => format!("cannot wait for it: {error}"),
         };
         Some((status, collect(&self.log)))
@@ -312,26 +329,19 @@ pub fn run_bounded(
         });
     }
     let cannot_wait = |error| Ended::CannotStart(format!("cannot wait for it: {error}"));
+    // Children it left in the background end with it, so its pipes close.
     let ended = loop {
-        let capped = over.load(Ordering::SeqCst);
-        let exited = match capped {
-            true => Ok(false),
-            false => exited(child.id()),
-        };
-        match exited {
-            Ok(false) if !capped && started.elapsed() < timeout => {
-                std::thread::sleep(Duration::from_millis(5));
+        if over.load(Ordering::SeqCst) {
+            let _ = end_group(&mut child);
+            break None;
+        }
+        match finished(&mut child) {
+            Ok(Some(status)) => break Some(status.code().map_or(Ended::Signal, Ended::Exit)),
+            Ok(None) if started.elapsed() >= timeout => {
+                let _ = end_group(&mut child);
+                break Some(Ended::TimedOut);
             }
-            // Children it left in the background end with it, so its pipes close.
-            Ok(exited) => {
-                let status = end_group(&mut child);
-                break match status {
-                    _ if capped => None,
-                    _ if !exited => Some(Ended::TimedOut),
-                    Ok(status) => Some(status.code().map_or(Ended::Signal, Ended::Exit)),
-                    Err(error) => Some(cannot_wait(error)),
-                };
-            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(5)),
             Err(error) => break Some(cannot_wait(error)),
         }
     };
