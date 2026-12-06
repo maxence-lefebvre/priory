@@ -2699,12 +2699,54 @@ fn a_webhook_then_a_poll_of_the_same_label_create_one_task() {
         polled_label(100, 41, "bug")
     ]));
 
+    // The skipped copy moves the stream, so the poll stores its position.
+    expected.push("factory.intake.baseline".into());
     assert_eq!(setup.kinds(), expected);
     succeeded(&setup.priory(&["daemon", &setup.factory(), "--once"]));
     assert_eq!(
         json_of(&setup, "tasks")["tasks"].as_array().unwrap().len(),
         1
     );
+}
+
+#[test]
+fn a_restart_past_the_lookback_publishes_no_change_a_webhook_reported() {
+    let mut setup = Setup::hooks("hook-restart-lookback");
+    setup.poll(json!([polled_label(100, 41, "bug")]));
+    let address = setup.start(&["serve", &setup.factory()]);
+    let body = issue_labeled("agent");
+    let signature = sign(&setup.secret, body.as_bytes());
+    assert_eq!(
+        deliver(&address, "issues", "d-1", Some(&signature), &body).0,
+        202
+    );
+    let events = json!([polled_label(101, 42, "agent"), polled_label(100, 41, "bug")]);
+    setup.poll(events.clone());
+    let before = setup.kinds();
+    let bus = rusqlite::Connection::open(setup.dir.join("bus.db")).unwrap();
+    // Older than the 7 days the duplicate check reads back.
+    bus.execute("UPDATE messages SET published = '2026-01-01T00:00:00Z'", [])
+        .unwrap();
+    drop(bus);
+
+    setup.poll(events);
+
+    assert_eq!(setup.kinds(), before);
+    let labeled = before
+        .iter()
+        .filter(|kind| *kind == "github.issues.labeled")
+        .count();
+    assert_eq!(labeled, 2, "#41 from the baseline and #42 from the webhook");
+    let mut assigned = polled_label(102, 42, "agent");
+    assigned["event"] = json!("assigned");
+
+    setup.poll(json!([
+        assigned,
+        polled_label(101, 42, "agent"),
+        polled_label(100, 41, "bug")
+    ]));
+
+    assert_eq!(setup.kinds(), before, "a dropped kind stores no position");
 }
 
 #[test]
@@ -3152,9 +3194,13 @@ fn a_poll_requests_the_task_a_crash_left_out_of_a_webhook() {
         polled_label(100, 41, "bug")
     ]));
 
-    expected.push("factory.task.requested".into());
+    expected.extend([
+        "factory.task.requested".into(),
+        "factory.intake.baseline".into(),
+    ]);
     assert_eq!(setup.kinds(), expected);
-    let request = setup.published().pop().unwrap();
+    let published = setup.published();
+    let request = &published[published.len() - 2];
     assert_eq!(request.data["source"], source.id.to_string());
 }
 

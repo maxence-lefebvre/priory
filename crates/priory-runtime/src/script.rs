@@ -110,6 +110,52 @@ pub fn kill(pid: u32) {
         .status();
 }
 
+/// The status of `child` once it ended, after its group is killed with every child it left.
+#[cfg(target_os = "linux")]
+fn finished(child: &mut Child) -> std::io::Result<Option<std::process::ExitStatus>> {
+    match exited(child.id())? {
+        true => end_group(child).map(Some),
+        false => Ok(None),
+    }
+}
+
+/// `finished` that reaps before the kill: macOS's waitid with WNOWAIT may never report an exit.
+#[cfg(not(target_os = "linux"))]
+fn finished(child: &mut Child) -> std::io::Result<Option<std::process::ExitStatus>> {
+    let status = child.try_wait()?;
+    if status.is_some() {
+        kill(child.id());
+    }
+    Ok(status)
+}
+
+/// Whether the child `pid` ended, without reaping it.
+#[cfg(target_os = "linux")]
+fn exited(pid: u32) -> std::io::Result<bool> {
+    loop {
+        // SAFETY: an all-zero siginfo_t is valid, and waitid only writes into it.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let options = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+        // SAFETY: `info` lives for the call. WNOWAIT leaves the child to `Child::wait`.
+        if unsafe { libc::waitid(libc::P_PID, pid, &mut info, options) } == 0 {
+            // Zeroed when no child of that pid has ended yet.
+            return Ok(info.si_signo == libc::SIGCHLD);
+        }
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+}
+
+/// Kills the group `child` leads, with every child it left, then reaps `child`. Unreaped, its pid
+/// still names this group, so the kill cannot reach a group that took the pid after it.
+fn end_group(child: &mut Child) -> std::io::Result<std::process::ExitStatus> {
+    kill(child.id());
+    let _ = child.kill();
+    child.wait()
+}
+
 impl Script {
     pub fn pid(&self) -> u32 {
         self.child.id()
@@ -126,22 +172,19 @@ impl Script {
     /// Its status and the tail of its output once it ended, killing its children, or killing it
     /// with them past its timeout; `None` while it runs.
     pub fn poll(&mut self) -> Option<(String, String)> {
-        let status = match self.child.try_wait() {
+        // A script runs once; children it left in the background end with it.
+        let status = match finished(&mut self.child) {
             Ok(Some(status)) => status.code().map_or_else(
                 || "killed by a signal".to_owned(),
                 |code| format!("exit {code}"),
             ),
             Ok(None) if self.started.elapsed() < self.timeout => return None,
             Ok(None) => {
-                kill(self.child.id());
-                let _ = self.child.kill();
-                let _ = self.child.wait();
+                let _ = end_group(&mut self.child);
                 format!("timed out after {}s", self.timeout.as_secs())
             }
             Err(error) => format!("cannot wait for it: {error}"),
         };
-        // A script runs once; children it left in the background end with it.
-        kill(self.child.id());
         Some((status, collect(&self.log)))
     }
 }
@@ -285,22 +328,23 @@ pub fn run_bounded(
             let _ = stdin.write_all(&input);
         });
     }
-    let pid = child.id();
+    let cannot_wait = |error| Ended::CannotStart(format!("cannot wait for it: {error}"));
+    // Children it left in the background end with it, so its pipes close.
     let ended = loop {
         if over.load(Ordering::SeqCst) {
+            let _ = end_group(&mut child);
             break None;
         }
-        match child.try_wait() {
+        match finished(&mut child) {
             Ok(Some(status)) => break Some(status.code().map_or(Ended::Signal, Ended::Exit)),
-            Ok(None) if started.elapsed() >= timeout => break Some(Ended::TimedOut),
+            Ok(None) if started.elapsed() >= timeout => {
+                let _ = end_group(&mut child);
+                break Some(Ended::TimedOut);
+            }
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
-            Err(error) => break Some(Ended::CannotStart(format!("cannot wait for it: {error}"))),
+            Err(error) => break Some(cannot_wait(error)),
         }
     };
-    // Children it left in the background end with it, so its pipes close.
-    kill(pid);
-    let _ = child.kill();
-    let _ = child.wait();
     let mut passed = None;
     let mut streams = Vec::new();
     for (name, kept, finished) in readers {
@@ -324,5 +368,56 @@ pub fn run_bounded(
         stdout,
         stderr: String::from_utf8_lossy(tail).trim().to_owned(),
         seconds: started.elapsed().as_secs_f64(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whether `pid` stops running within 5 s. A zombie counts: its exited parent left it to init.
+    fn gone(pid: &str) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let ps = Command::new("ps").args(["-o", "stat=", "-p", pid]).output();
+            let stat = String::from_utf8_lossy(&ps.unwrap().stdout)
+                .trim()
+                .to_owned();
+            if stat.is_empty() || stat.starts_with('Z') {
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn a_polled_script_that_ended_takes_its_background_children_with_it() {
+        let dir = std::env::temp_dir().join(format!("priory-script-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("poll.log");
+        let run = "sleep 30 & echo $!";
+        let mut script = spawn(run, &dir, &log, Duration::from_secs(20)).unwrap();
+        let (status, background) = loop {
+            if let Some(ended) = script.poll() {
+                break ended;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(status, "exit 0");
+        assert!(gone(&background), "sleep {background} still runs");
+    }
+
+    #[test]
+    fn a_bounded_script_that_ended_takes_its_background_children_with_it() {
+        let dir = std::env::temp_dir();
+        let argv = ["sh", "-c", "sleep 30 & echo $!"].map(str::to_owned);
+        let env = [("PATH".to_owned(), std::env::var_os("PATH").unwrap())];
+        let bounded = run_bounded(&argv, &env, &dir, b"", Duration::from_secs(20), 1 << 10);
+        assert_eq!(bounded.ended, Ended::Exit(0));
+        let background = String::from_utf8(bounded.stdout).unwrap();
+        assert!(gone(background.trim()), "sleep {background} still runs");
     }
 }

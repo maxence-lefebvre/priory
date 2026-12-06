@@ -61,7 +61,7 @@ review's thread comments are [unread](pull-requests.md#events), so an old review
 
 | Message | Id name |
 | ------- | ------- |
-| `factory.intake.baseline` | `factory.intake.baseline:{repo}:{stream}` |
+| `factory.intake.baseline` | `factory.intake.baseline:{repo}:{stream}` at the baseline, `factory.intake.baseline:{repo}:{stream}:{position}` after a later move |
 
 The events' ids are on their own pages.
 
@@ -142,15 +142,23 @@ marked `own` and starts a feedback task on itself.
 ## Where polling stops
 
 The intake keeps no state file. On start, it reads `factory.intake` back, newest first, to each
-stream's `factory.intake.baseline` message. Where polling stopped is the higher of:
+stream's newest `factory.intake.baseline` message. Where polling stopped is the higher of:
 
 - that message's `position`;
 - the position of the stream's newest source event.
 
-If that newest event is not a baseline, the intake republishes its task requests for the triggers in
-its `triggers` that the factory still defines. So a crash between a source event and its task
-requests loses nothing, and herdr-bus drops the repeats. A trigger added since gets no such task,
-because it is not in the list. Each poll then publishes, oldest first, the events after that point.
+If the stream's newest source event is not a baseline, the intake republishes its task requests for
+the triggers in its `triggers` that the factory still defines. So a crash between a source event and
+its task requests loses nothing, and herdr-bus drops the repeats. A trigger added since gets no such
+task, because it is not in the list. Each poll then publishes, oldest first, the events after that
+point.
+
+A webhook delivery does not count as a source event here, since it can arrive out of order. So when
+a poll skips its copy of a change a [webhook](webhooks.md#duplicates) reported first, and no newer
+poll copy follows it, the stream publishes another `factory.intake.baseline` message with the new
+position. Without it, a start would read every event since the last poll copy again. A change older
+than the webhook duplicate check's reach (7 days or 5,000 messages) would then publish a second time
+and request its task again.
 
 The review and check streams have no such point. Each poll reads the current reviews, comments and
 checks and publishes those not on the output yet. The intake remembers the ids it published, and herdr-bus

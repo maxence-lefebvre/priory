@@ -3431,20 +3431,30 @@ pub fn listen(home: &Path, lock: Lock) -> Result<Listening, String> {
     })
 }
 
-/// The first line `stream` sends, newline included, if it ends or the stream does within `limit`.
+/// The most bytes a line on the socket holds, newline included. Real lines stay under 100 KiB.
+const LINE_CAP: usize = 1 << 20;
+
+/// The first line `stream` sends, newline included, if it ends or the stream does within `limit`
+/// and it holds at most `LINE_CAP` bytes.
 fn line_within(mut stream: &UnixStream, limit: Duration) -> Option<String> {
     let deadline = Instant::now() + limit;
     let mut line = Vec::new();
     let mut chunk = [0; 4096];
-    while !line.contains(&b'\n') {
+    loop {
+        let room = LINE_CAP - line.len();
+        if room == 0 {
+            eprintln!("priory: dropped a socket connection whose line passed {LINE_CAP} bytes");
+            return None;
+        }
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return None;
         }
         stream.set_read_timeout(Some(left)).ok()?;
-        match stream.read(&mut chunk).ok()? {
-            0 => break,
-            read => line.extend_from_slice(&chunk[..read]),
+        let read = stream.read(&mut chunk[..room.min(4096)]).ok()?;
+        line.extend_from_slice(&chunk[..read]);
+        if read == 0 || chunk[..read].contains(&b'\n') {
+            break;
         }
     }
     let end = line.iter().position(|&byte| byte == b'\n');
@@ -3752,6 +3762,62 @@ mod tests {
             assert_eq!(names_id(text, "ABC-1"), named, "{text:?}");
         }
         assert!(!names_id("abc-1", ""));
+    }
+
+    #[test]
+    fn a_line_over_the_cap_is_dropped_and_the_socket_still_answers() {
+        let home = std::env::temp_dir().join(format!("priory-line-cap-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        fs::create_dir_all(&home).unwrap();
+        let listening = listen(&home, lock(&home).unwrap()).unwrap();
+        let answered = std::thread::spawn(move || {
+            let mut sizes = Vec::new();
+            for line in listening.lines.iter() {
+                sizes.push(line.text.len());
+                line.applied
+                    .send(r#"{"Ok":"answered"}"#.to_owned())
+                    .unwrap();
+                if line.text.contains("next") {
+                    return sizes;
+                }
+            }
+            sizes
+        });
+        let mut stream = UnixStream::connect(socket_path(&home)).unwrap();
+        stream
+            .set_write_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut oversized = vec![b'x'; 2 << 20];
+        oversized.push(b'\n');
+        // The daemon closes once it read the cap, so the rest of the write may fail.
+        let _ = stream.write_all(&oversized);
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut reply = Vec::new();
+        let _ = stream.read_to_end(&mut reply);
+        assert!(reply.is_empty(), "no reply to an oversized line");
+        let reply = call(&home, "next", Duration::from_secs(5)).unwrap();
+        assert_eq!(reply, r#"{"Ok":"answered"}"#);
+        let sizes = answered.join().unwrap();
+        assert_eq!(sizes.len(), 1, "only the second line arrived: {sizes:?}");
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_line_of_the_cap_comes_back_whole_and_one_byte_more_does_not() {
+        for (size, whole) in [(LINE_CAP, true), (LINE_CAP + 1, false)] {
+            let (mut client, daemon) = UnixStream::pair().unwrap();
+            let mut sent = vec![b'x'; size - 1];
+            sent.push(b'\n');
+            let writer = std::thread::spawn(move || {
+                let _ = client.write_all(&sent);
+            });
+            let line = line_within(&daemon, Duration::from_secs(5));
+            drop(daemon);
+            writer.join().unwrap();
+            assert_eq!(line.map(|line| line.len()), whole.then_some(size), "{size}");
+        }
     }
 
     #[test]

@@ -3,6 +3,7 @@ use herdr_bus::{Bus, Message, Output, Timestamp, Uuid};
 use priory_factory::factory::{Backend, Factory, FilterValue, Trigger};
 use priory_runtime::http::Reply;
 mod cloudwatch;
+mod curl;
 mod figma;
 mod gh;
 mod honeycomb;
@@ -813,6 +814,10 @@ fn publish_all(
     } in polled
     {
         let unread = events.iter().any(|event| threads.unread(&id(&event.name)));
+        // The newest position a poll copy on the output records for this stream.
+        let mut stored = None;
+        // Whether the poll skipped a copy of a change a webhook reported first.
+        let mut skipped = false;
         for event in events {
             let source = match judge(&event, triggers, viewer, threads, published, unread)? {
                 Judged::Unread | Judged::Published => continue,
@@ -844,6 +849,7 @@ fn publish_all(
                 if let Some(other) = delivered.iter().find(|other| same_change(other, &source)) {
                     counted("github", "poll", "duplicate");
                     dispatch(bus, triggers, other)?;
+                    skipped = true;
                     continue;
                 }
             }
@@ -851,16 +857,20 @@ fn publish_all(
                 && HOOKED_GITHUB.contains(&source.kind.as_str())
                 && !event.baseline;
             publish_polled(bus, &source, "github", missed)?;
+            stored = Some(position(&source.data, stream.1));
             dispatch(bus, triggers, &source)?;
         }
         let cursor = cursors.get(&stream).copied();
         let top = top.max(cursor).unwrap_or_default();
-        if cursor.is_none() {
+        match cursor {
             // Its next poll is still a baseline, so the unread event starts no task then.
-            if unread {
-                continue;
+            None if unread => continue,
+            None => publish(bus, &baseline(&stream, top))?,
+            // A start resumes from the output, which holds no copy of a change a webhook reported.
+            Some(cursor) if skipped && top > cursor && stored != Some(top) && !unread => {
+                publish(bus, &moved(&stream, top))?;
             }
-            publish(bus, &baseline(&stream, top))?;
+            Some(_) => {}
         }
         cursors.insert(stream, top);
     }
@@ -1024,6 +1034,12 @@ fn baseline((repo, kind): &Stream, position: u64) -> Message {
     Message::new(BASELINE, data)
         .id(id(&format!("{BASELINE}:{repo}:{kind}")))
         .subject(format!("{repo} {kind}"))
+}
+
+/// Marks where a stream stands after a poll skipped a webhook-reported change past its copies.
+fn moved(stream: &Stream, position: u64) -> Message {
+    let (repo, kind) = stream;
+    baseline(stream, position).id(id(&format!("{BASELINE}:{repo}:{kind}:{position}")))
 }
 
 /// Publishes a webhook's `message` and its task requests, and whether the output lacked the

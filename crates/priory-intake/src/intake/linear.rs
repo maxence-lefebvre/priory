@@ -1,3 +1,4 @@
+use super::curl::fed;
 use super::{
     BASELINE, OUTPUT, Watch, claim, dispatch, id, publish, publish_polled, recent, same_change,
 };
@@ -6,7 +7,6 @@ use herdr_bus::{Message, Timestamp};
 use priory_factory::factory::{FilterValue, Trigger};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write;
 use std::process::{Command, Stdio};
 
 pub(super) const KEY: &str = "LINEAR_API_KEY";
@@ -1002,7 +1002,7 @@ pub fn state(issue: &str) -> Option<Result<String, String>> {
 pub(super) fn graphql(key: &str, query: &str, variables: &Value) -> Result<Value, String> {
     let operation = query.split(['(', ' ']).nth(1).unwrap_or("query");
     let body = json!({ "query": query, "variables": variables }).to_string();
-    let mut child = Command::new("curl")
+    let child = Command::new("curl")
         .args([
             "--disable",
             "--silent",
@@ -1029,14 +1029,7 @@ pub(super) fn graphql(key: &str, query: &str, variables: &Value) -> Result<Value
         .map_err(|error| format!("Linear {operation}: curl: {error}"))?;
     let escaped = key.replace('\\', "\\\\").replace('"', "\\\"");
     let config = format!("header = \"Authorization: {escaped}\"\n");
-    child
-        .stdin
-        .take()
-        .expect("a piped stdin")
-        .write_all(config.as_bytes())
-        .map_err(|error| format!("Linear {operation}: curl: {error}"))?;
-    let output = child
-        .wait_with_output()
+    let output = fed(child, config.as_bytes())
         .map_err(|error| format!("Linear {operation}: curl: {error}"))?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     if !output.status.success() {
