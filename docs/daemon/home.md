@@ -80,7 +80,9 @@ daemon binds `<hash>.new` and renames it to
 socket is replaced. The daemon passes its `XDG_RUNTIME_DIR` to the agents' panes and MCP servers. A
 command you run yourself must see the same `PRIORY_HOME` and `XDG_RUNTIME_DIR`, or it reports `no
 priory daemon listens on <path>`. The daemon reads one connection at a time and drops one that sends
-no full line within 2 seconds, so a silent client cannot stop the others.
+no full line within 2 seconds, so a silent client cannot stop the others. It also drops a
+connection whose line passes 1 MiB, newline included, without a reply, so a client cannot fill its
+memory.
 
 On `SIGTERM` the daemon finishes the step of its tick in progress, takes no more connections,
 answers those it has within 20 seconds, and starts no run after it. A step can take as long as its
