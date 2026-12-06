@@ -24,8 +24,9 @@ Anything else is a failed try. A delivery keeps the session the ask had when it 
 ## Retries and failure
 
 A delivery is `queued`, `running`, `delivered` or `failed` (`delivery` in `priory asks --json`). A
-failed try is tried again 1, 2, 4, then 8 seconds later. A try past 3 minutes is killed and fails.
-The fifth failed try fails the delivery, with its exit status and output tail as `error`. The desk
+failed try is tried again 1, 2, 4, then 8 seconds later. The fifth failed try fails the delivery,
+with its exit status and output tail as `error`. A try past 3 minutes is killed and fails the
+delivery at once, since its command may have reached the session. The desk
 shows it until the asker asks the same ID again, or a person runs `priory deliver ASK --retry`,
 which queues it with 5 fresh tries unless the ask has a newer revision, or `--clear`.
 

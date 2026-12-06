@@ -181,12 +181,17 @@ impl Script {
             Ok(None) if self.started.elapsed() < self.timeout => return None,
             Ok(None) => {
                 let _ = end_group(&mut self.child);
-                format!("timed out after {}s", self.timeout.as_secs())
+                timed_out(self.timeout)
             }
             Err(error) => format!("cannot wait for it: {error}"),
         };
         Some((status, collect(&self.log)))
     }
+}
+
+/// The status [`Script::poll`] gives a script it killed past `timeout`.
+pub fn timed_out(timeout: Duration) -> String {
+    format!("timed out after {}s", timeout.as_secs())
 }
 
 /// The last `KEPT` bytes of `log`, read without loading the rest, then removes it.

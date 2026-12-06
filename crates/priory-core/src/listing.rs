@@ -183,7 +183,8 @@ const DESK: &str = concat!(
                UNION ALL
                SELECT 0, deliveries.ended, 'delivery', asks.name, NULL, NULL,
                  'the answer did not reach ' || asks.session || ' after ' || deliveries.tries
-                   || ' tries: ' || coalesce(deliveries.error, '')
+                   || CASE deliveries.tries WHEN 1 THEN ' try: ' ELSE ' tries: ' END
+                   || coalesce(deliveries.error, '')
                FROM deliveries JOIN asks ON asks.id = deliveries.ask
                WHERE deliveries.state = 'failed' AND deliveries.cleared IS NULL
                  AND deliveries.revision = asks.revision
