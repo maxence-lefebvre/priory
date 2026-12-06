@@ -149,6 +149,7 @@ Each inbox entry gets one of these outcomes:
 
 | Message | Outcome | Task |
 | ------- | ------- | ---- |
+| A schedule's task request first read later than its trigger's `late` | `late` | the active task on its key, unchanged; else none |
 | A schedule's or review request's task request, with an active task on its key | `woke` when it was asleep at a model step, now `ready`; else `coalesced` | that task |
 | A comment or review trigger's task request, with a parked task owning its pull request | `released` | that task, now `queued` |
 | A comment or review trigger's task request, with a task its comment reached or an active task owning its pull request | `coalesced` | that task, unchanged |
@@ -196,6 +197,7 @@ event did:
 | --------- | -------- | ------------- |
 | `woke` or `reopened` | `confirmed` | It woke or reopened the task, and its prompt was delivered |
 | `coalesced` | null | A schedule firing or review request the task already covered |
+| `late` | null | A schedule firing skipped because it came later than its trigger's `late` |
 | `released` | null | A trigger's request that released the parked task |
 | `said` | `queued` or `confirmed` | A repeated `priory request` for the task's key |
 | `ignored` | `confirmed` | The task's source event, which its first prompt carried |

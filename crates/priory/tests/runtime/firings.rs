@@ -309,3 +309,55 @@ fn the_task_inbox_shows_a_coalesced_firing() {
         ]
     );
 }
+
+#[test]
+fn a_firing_later_than_late_wakes_nothing_and_creates_nothing() {
+    let mut setup = support_day("tick-late");
+    fs::write(
+        setup.dir.join("factory/triggers/support-day.toml"),
+        format!("{SUPPORT_DAY}late = \"1h\"\n"),
+    )
+    .unwrap();
+    setup.calls(&[ask()]);
+    // 30m old at the pinned clock: it creates the task, as today.
+    setup.publish(&tick("2026-11-19T12:00:00Z"));
+    start_at(&mut setup, "2026-11-19T12:30:00Z");
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "asleep")
+    });
+
+    // 90m old: no wake. A keyless firing as old creates no task.
+    setup.publish(&tick("2026-11-19T11:00:00Z"));
+    let mut keyless = tick("2026-11-19T11:00:00Z");
+    keyless.data["key"] = json!("schedule:support-day@2026-11-19T11:00:00Z");
+    keyless.subject = Some("schedule:support-day@2026-11-19T11:00:00Z".into());
+    setup.publish(&keyless);
+    // 15m old: it wakes the asleep task, as today.
+    setup.publish(&tick("2026-11-19T12:15:00Z"));
+
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    assert_eq!(setup.rows("tasks").len(), 1);
+    let typed = setup.typed();
+    assert!(
+        typed[1].contains(r#""scheduled":"2026-11-19T12:15:00Z""#),
+        "{typed:?}"
+    );
+    assert_eq!(
+        inbox_of(&setup, "1"),
+        [
+            ["factory.task.requested", "woke", "confirmed"],
+            ["factory.task.requested", "late", "-"],
+            ["factory.task.requested", "created", "-"],
+        ]
+    );
+    let outcomes: Vec<_> = setup
+        .rows("inbox")
+        .into_iter()
+        .map(|row| row[4].clone())
+        .collect();
+    assert_eq!(
+        outcomes.iter().filter(|outcome| *outcome == "late").count(),
+        2,
+        "{outcomes:?}"
+    );
+}

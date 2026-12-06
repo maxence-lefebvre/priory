@@ -13,6 +13,7 @@ Its keys are in [triggers.md](../reference/triggers.md#schedule).
 | `timezone` | The IANA zone `at` is read in; the machine's zone when unset |
 | `days` | The weekdays it fires on; every day when unset |
 | `every` | Repeat at this interval after `at`, the same day. At least `1m`, the intake's poll |
+| `late` | The longest a firing may wait past its slot before it is skipped. At least `1m`. A firing never expires when unset |
 | `until` | The last firing of the day, inclusive: a time of day such as `"18:00"`, or a duration after `at` such as `"9h"`. The end of the day when unset, and a duration stops there too |
 | `key` | A fixed key, so every firing names the same task |
 | `prompt` | What a firing tells the asleep task it wakes |
@@ -24,6 +25,7 @@ at = "09:00"
 days = ["mon", "tue", "wed", "thu", "fri"]
 every = "1h"
 until = "18:00"
+late = "3h"
 timezone = "Europe/Paris"
 key = "support-day"
 prompt = "Sweep the support queue."
@@ -35,6 +37,18 @@ workflow = "support"
 Each poll publishes, per schedule trigger, its latest firing at or before now: the
 `schedule.fired` event, then one `factory.task.requested`. After missed slots, a restart publishes
 only the latest, once.
+
+With `late`, a firing is skipped once it is more than `late` past its slot. Lateness counts from
+the slot, not from the poll. A morning report with `at = "07:00"` and `late = "3h"`, on a laptop
+that wakes at 15:00, skips that day's firing, and the next slot fires as usual. Two places skip a
+late firing, and each logs one line that names the trigger and the slot:
+
+- The intake publishes no `schedule.fired` and no task request when its latest past slot is late,
+  such as after the intake was down, or on a new trigger's first poll.
+- The daemon judges each schedule task request when it first reads it, such as after the daemon was
+  off while another machine's intake fired on time. A late request starts no task, wakes no asleep
+  task and is coalesced into none. Its inbox entry is `late`, on the task its key names, if any (see
+  [routing.md](../daemon/routing.md#outcomes)).
 
 | The trigger has | The task request's key | So |
 | --------------- | ---------------------- | -- |
@@ -106,10 +120,14 @@ The firing's time names both ids, so a second poll in the same slot publishes no
 ## Limits
 
 - A new schedule trigger fires its latest past slot on its first poll, as a missed firing would.
-  A weekday 07:00 trigger whose intake first polls on a Sunday fires Friday's slot at once.
+  A weekday 07:00 trigger whose intake first polls on a Sunday fires Friday's slot at once, unless
+  `late` skips it.
 - Only the latest slot fires. A poll delayed past two slots, such as by a slow `gh`, skips the
   older one.
 - The last slot of a day fires even when its poll comes after `until`.
+- `late` covers only a firing's request. A task the request already created and that waits for room
+  starts when room frees up, however late.
+- The intake and each daemon judge `late` with their own clock, so a clock skew moves the cut-off.
 - Changing `at`, `every` or `until` names new slots, so the latest can fire at once.
 - `every` counts real time from `at`. A daylight saving change that day shifts later firings by the
   hour it adds or removes.

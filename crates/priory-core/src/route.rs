@@ -186,6 +186,23 @@ pub(crate) fn tick(message: &Message, factory: &Factory) -> bool {
     message.kind == TASK_REQUESTED && (data.get("scheduled").is_some() || review())
 }
 
+/// Whether `message` is a schedule's task request whose slot waited longer than its trigger's
+/// `late` by `now`.
+pub(crate) fn late(message: &Message, factory: &Factory, now: jiff::Timestamp) -> bool {
+    let data = &message.data;
+    let Some(scheduled) = data["scheduled"]
+        .as_str()
+        .and_then(|scheduled| scheduled.parse().ok())
+    else {
+        return false;
+    };
+    message.kind == TASK_REQUESTED
+        && factory
+            .triggers
+            .get(data["trigger"].as_str().unwrap_or_default())
+            .is_some_and(|trigger| trigger.value.expired(scheduled, now))
+}
+
 /// Whether `message` is a task request that a comment or review on a pull request made, which
 /// starts a task only when no active task owns that pull request.
 pub(crate) fn feedback(message: &Message, factory: &Factory) -> bool {

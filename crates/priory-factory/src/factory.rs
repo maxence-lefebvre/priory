@@ -1933,6 +1933,10 @@ pub struct Trigger {
         regex(pattern = r"^(([01]?[0-9]|2[0-3]):[0-5][0-9]|0*[1-9][0-9]*[smhd])$")
     )]
     pub until: Option<Until>,
+    /// The longest a schedule's firing may wait past its slot before it is skipped; never when unset.
+    #[serde(default, deserialize_with = "duration")]
+    #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
+    pub late: Option<Duration>,
     /// The IANA zone `at` is read in, such as `Europe/Paris`; the machine's own when unset.
     #[serde(default, deserialize_with = "time_zone")]
     #[schemars(with = "String")]
@@ -1983,6 +1987,13 @@ impl Trigger {
             .as_ref()
             .and_then(|journal| journal.keep)
             .unwrap_or(Keep::DEFAULT)
+    }
+
+    /// Whether a schedule's firing due at `scheduled` waited longer than `late` by `now`.
+    pub fn expired(&self, scheduled: jiff::Timestamp, now: jiff::Timestamp) -> bool {
+        self.late.is_some_and(|late| {
+            now.as_second().saturating_sub(scheduled.as_second()) > late.as_secs() as i64
+        })
     }
 
     /// The other triggers whose journals its runs may read.
@@ -4322,6 +4333,23 @@ mod tests {
         "description = \"Passed.\"\non = \"result\"\nkind = \"outcome\"\nexpect = [\"passed\"]\n";
 
     const HELD: &str = "description = \"Held.\"\non = \"merge\"\nkind = \"held\"\nafter = \"merged + 7d\"\nfails = [\"reverted\"]\n";
+
+    #[test]
+    fn a_firing_expires_only_past_late_counted_from_its_slot() {
+        let trigger = |late: &str| -> Trigger {
+            toml::from_str(&format!(
+                "source = \"schedule\"\nat = \"09:00\"\nworkflow = \"w\"\n{late}"
+            ))
+            .unwrap()
+        };
+        let slot: jiff::Timestamp = "2026-11-19T08:00:00Z".parse().unwrap();
+        let at = |now: &str| now.parse::<jiff::Timestamp>().unwrap();
+        let late = trigger("late = \"1h\"\n");
+        assert!(!late.expired(slot, at("2026-11-19T08:30:00Z")));
+        assert!(!late.expired(slot, at("2026-11-19T09:00:00Z")));
+        assert!(late.expired(slot, at("2026-11-19T10:00:00Z")));
+        assert!(!trigger("").expired(slot, at("2026-11-26T08:00:00Z")));
+    }
 
     #[test]
     fn a_claude_model_id_has_a_1m_window_from_the_4_6_models_on() {

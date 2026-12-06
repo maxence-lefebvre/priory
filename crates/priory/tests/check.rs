@@ -1273,6 +1273,41 @@ fn a_schedule_repeats_at_most_once_a_minute() {
 }
 
 #[test]
+fn a_schedule_waits_at_least_a_minute_before_it_skips_a_late_firing() {
+    let outcome = schedule(
+        "schedule-late-seconds",
+        &format!("{SCHEDULE}late = \"10s\"\n"),
+    );
+
+    assert_eq!(
+        (outcome.code, outcome.stderr.as_str()),
+        (
+            1,
+            "triggers/support-day.toml:11: `late` is shorter than the intake's 1-minute poll\n"
+        )
+    );
+}
+
+#[test]
+fn only_a_schedule_trigger_has_late() {
+    let linear =
+        "source = \"linear\"\non = \"issue.created\"\nworkflow = \"implement\"\nlate = \"3h\"\n";
+
+    let outcome = check(&factory(
+        "late-on-linear",
+        &with("triggers/agent-label.toml", linear),
+    ));
+
+    assert_eq!(
+        (outcome.code, outcome.stderr.as_str()),
+        (
+            1,
+            "triggers/agent-label.toml:4: only a schedule trigger has `late`\n"
+        )
+    );
+}
+
+#[test]
 fn a_github_trigger_without_on_names_its_source_line() {
     let trigger = TRIGGER.replace("on = \"issues.labeled\"\n", "");
 

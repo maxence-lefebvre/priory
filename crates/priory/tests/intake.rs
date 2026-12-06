@@ -2891,6 +2891,36 @@ fn a_restart_after_several_missed_slots_requests_one_task() {
 }
 
 #[test]
+fn a_firing_older_than_late_is_skipped_and_a_younger_one_fires() {
+    let late = format!("{SCHEDULE}late = \"1h\"\n");
+    let stale = scheduled("schedule-late-stale");
+    write(&stale.dir.join("factory/triggers/standup.toml"), &late);
+    let fresh = scheduled("schedule-late-fresh");
+    write(&fresh.dir.join("factory/triggers/standup.toml"), &late);
+
+    // The 09:00 Paris slot is 08:00Z: 2h old, then 30m old.
+    let skipped = stale.intake_at("2026-11-19T10:00:00Z");
+    succeeded(&fresh.intake_at("2026-11-19T08:30:00Z"));
+
+    succeeded(&skipped);
+    assert_eq!(
+        kinds(&stale.published()),
+        Vec::<&str>::new(),
+        "a late firing publishes nothing"
+    );
+    let stderr = String::from_utf8_lossy(&skipped.stderr);
+    assert!(
+        stderr.contains("schedule standup: skipped the 2026-11-19T08:00:00Z firing"),
+        "{stderr}"
+    );
+    let keys: Vec<_> = tasks(&fresh)
+        .into_iter()
+        .map(|task| task.data["key"].clone())
+        .collect();
+    assert_eq!(keys, ["schedule:standup@2026-11-19T08:00:00Z"]);
+}
+
+#[test]
 fn a_schedule_waits_for_its_time_and_its_days() {
     let setup = scheduled("schedule-days");
     let weekdays = format!("{SCHEDULE}days = [\"mon\", \"tue\", \"wed\", \"thu\", \"fri\"]\n");

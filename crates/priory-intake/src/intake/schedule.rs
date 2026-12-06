@@ -6,23 +6,32 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, ToSpan};
 use priory_factory::factory::{Trigger, Until};
 use serde_json::json;
+use std::collections::HashSet;
 
 pub(super) const FIRED: &str = "schedule.fired";
 
 /// Publishes each schedule's latest firing, under an id that names it so the log drops a repeat.
 /// A trigger with a `pre` script runs it for a new firing only, and on the intake's first poll for
-/// the latest one, which a stopped intake may not have decided.
+/// the latest one, which a stopped intake may not have decided. A firing older than the trigger's
+/// `late` is skipped, and logged once in `skipped`.
 pub(super) fn fire(
     bus: &dyn Log,
     triggers: &[(&str, &Trigger)],
     now: Timestamp,
     first: bool,
+    skipped: &mut HashSet<String>,
 ) -> Result<(), String> {
     for (name, trigger) in triggers {
         let Some(slot) = latest(trigger, now) else {
             continue;
         };
         let firing = format!("{name}@{slot}");
+        if trigger.expired(slot, now) {
+            if skipped.insert(firing) {
+                eprintln!("schedule {name}: skipped the {slot} firing, later than `late` at {now}");
+            }
+            continue;
+        }
         let data = json!({ "trigger": name, "scheduled": slot.to_string() });
         let source = Message::new(FIRED, data)
             .id(id(&format!("{FIRED}:{firing}")))
