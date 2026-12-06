@@ -223,8 +223,10 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory queue [DIR] [--json]`: prints the waiting tasks in start order, then the held ones. See
   [runs.md](../daemon/runs.md#queue).
 - `priory pools [DIR] [--json]`: prints each pool's items in pick order, with each item's zone
-  and why the picker passes over it, then the item it takes next. `--json` adds `picked_as`, the
-  zone a green item is picked in once the picker read who set it, and per pool `off` and `down`,
+  and why the picker passes over it, then `green: picked as green whoever set its label` when
+  `[zones.green]` has `trust = "any"`, then the item it takes next. `--json` adds `picked_as`, the
+  zone a green item is picked in once the picker read who set it, `green`, the `[zones.green]`
+  `trust` or null, and per pool `off` and `down`,
   the reason the picker skips it while the intake fails to poll its source for longer than
   `[intake] alarm_after`, or null. See
   [runs.md](../daemon/runs.md#keep-busy).

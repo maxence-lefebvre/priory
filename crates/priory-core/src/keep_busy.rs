@@ -7,7 +7,7 @@ use crate::starts::{Checks, Start, Who};
 use herdr_bus::Message;
 use priory_factory::factory::{Agent, Factory};
 use priory_factory::filters::Labels;
-use priory_factory::keep_busy::{Pool, Run, Zone, ZoneFrom, Zones};
+use priory_factory::keep_busy::{Pool, Run, Trust, Zone, ZoneFrom, Zones};
 use priory_factory::lanes::Subject;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
@@ -502,12 +502,12 @@ fn unstarted(db: &Connection) -> rusqlite::Result<u32> {
     )
 }
 
-/// The zone the picker takes `item` in. Only a person makes an item green: a green label that the
-/// factory's own login set, or whose setter cannot be read, counts as yellow. None when the read
-/// failed, which keeps the item out for an hour.
+/// The zone the picker takes `item` in. Unless green trusts any setter, only a person makes an
+/// item green: a green label that the factory's own login set, or whose setter cannot be read,
+/// counts as yellow. None when the read failed, which keeps the item out for an hour.
 fn picked_zone(db: &Connection, zones: &Zones, item: &Item) -> rusqlite::Result<Option<Zone>> {
     let zone = Zone::named(Some(&item.zone));
-    if zone != Zone::Green {
+    if zone != Zone::Green || zones.green_trust() == Some(Trust::Any) {
         return Ok(Some(zone));
     }
     if let Some(read) = &item.read_zone {
@@ -1019,6 +1019,7 @@ pub fn listing(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
         });
     Ok(json!({
         "depth": keep_busy.value.depth.get(),
+        "green": keep_busy.value.zones.green_trust().map(Trust::as_str),
         "unstarted": unstarted(db)?,
         "pools": pools,
         "next": next,

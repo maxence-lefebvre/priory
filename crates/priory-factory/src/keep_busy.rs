@@ -43,8 +43,9 @@ pub struct Zones {
     pub prefix: Option<String>,
     /// The issue field whose value names the zone. With `from = "field"` only.
     pub field: Option<String>,
-    /// How a green item's task runs. Without it, a green item is never picked.
-    pub green: Option<ZoneRule>,
+    /// How a green item's task runs, and whose green label it trusts. Without it, a green item is
+    /// never picked.
+    pub green: Option<GreenRule>,
     /// How a yellow item's task runs; `intervention = "plan"` when unset.
     pub yellow: Option<ZoneRule>,
 }
@@ -66,6 +67,40 @@ pub struct ZoneRule {
     pub intervention: Option<Intervention>,
     /// The workflow of the task; the pool trigger's when unset.
     pub workflow: Option<String>,
+}
+
+/// `[zones.green]`: how a green item's task runs, and whose green label the picker trusts.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GreenRule {
+    /// Who answers the task's asks; `hands-off` when unset.
+    pub intervention: Option<Intervention>,
+    /// The workflow of the task; the pool trigger's when unset.
+    pub workflow: Option<String>,
+    /// Whose green label makes an item green: `person`, a person other than the factory's own
+    /// login, or `any` setter, read from nowhere; `person` when unset.
+    #[serde(default)]
+    pub trust: Trust,
+}
+
+/// Whose green label the picker trusts.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Trust {
+    /// A person other than the factory's own login, as the issue's history says.
+    #[default]
+    Person,
+    /// Any setter: the picker reads no history.
+    Any,
+}
+
+impl Trust {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Trust::Person => "person",
+            Trust::Any => "any",
+        }
+    }
 }
 
 /// How the picked task of a zone runs, defaults applied.
@@ -96,21 +131,40 @@ impl Zones {
 
     /// How the picked task of `zone` runs; none for a zone that is never picked.
     pub fn run(&self, zone: Zone) -> Option<Run<'_>> {
-        let (rule, intervention) = match zone {
-            Zone::Green => (self.green.as_ref()?, Intervention::HandsOff),
-            Zone::Yellow => (self.yellow.as_ref().unwrap_or(&NO_RULE), Intervention::Plan),
+        let (intervention, workflow, default) = match zone {
+            Zone::Green => {
+                let rule = self.green.as_ref()?;
+                (rule.intervention, &rule.workflow, Intervention::HandsOff)
+            }
+            Zone::Yellow => {
+                let rule = self.yellow.as_ref().unwrap_or(&NO_RULE);
+                (rule.intervention, &rule.workflow, Intervention::Plan)
+            }
             Zone::Red => return None,
         };
         Some(Run {
-            intervention: rule.intervention.unwrap_or(intervention),
-            workflow: rule.workflow.as_deref(),
+            intervention: intervention.unwrap_or(default),
+            workflow: workflow.as_deref(),
         })
     }
 
-    fn rules(&self) -> impl Iterator<Item = (&'static str, &ZoneRule)> {
-        [("green", &self.green), ("yellow", &self.yellow)]
+    /// Whose green label the picker trusts; none while green is never picked.
+    pub fn green_trust(&self) -> Option<Trust> {
+        Some(self.green.as_ref()?.trust)
+    }
+
+    fn workflows(&self) -> impl Iterator<Item = (&'static str, &str)> {
+        let green = self
+            .green
+            .as_ref()
+            .and_then(|rule| rule.workflow.as_deref());
+        let yellow = self
+            .yellow
+            .as_ref()
+            .and_then(|rule| rule.workflow.as_deref());
+        [("green", green), ("yellow", yellow)]
             .into_iter()
-            .filter_map(|(name, rule)| Some((name, rule.as_ref()?)))
+            .filter_map(|(name, workflow)| Some((name, workflow?)))
     }
 }
 
@@ -344,10 +398,8 @@ fn check_zones(factory: &Factory, keep_busy: &Loaded<KeepBusy>, problems: &mut V
         }
         _ => {}
     }
-    for (name, rule) in zones.rules() {
-        if let Some(workflow) = &rule.workflow
-            && !factory.workflows.contains_key(workflow)
-        {
+    for (name, workflow) in zones.workflows() {
+        if !factory.workflows.contains_key(workflow) {
             refuse(format!(
                 "`[zones.{name}]` names workflow `{workflow}`, which does not exist"
             ));
@@ -388,6 +440,7 @@ pub fn warnings(factory: &Factory) -> Vec<Problem> {
     let Some(keep_busy) = &factory.keep_busy else {
         return warnings;
     };
+    warn_trusted_green(factory, keep_busy, &mut warnings);
     for pool in &keep_busy.value.pools {
         let filled = factory
             .triggers
@@ -405,6 +458,49 @@ pub fn warnings(factory: &Factory) -> Vec<Problem> {
         }
     }
     warnings
+}
+
+/// With `trust = "any"`, a hands-off green task that no person started can reach each
+/// `autonomous` irreversible step of the workflows it runs. With `person`, a person set the label.
+fn warn_trusted_green(
+    factory: &Factory,
+    keep_busy: &Loaded<KeepBusy>,
+    warnings: &mut Vec<Problem>,
+) {
+    let zones = &keep_busy.value.zones;
+    let Some(run) = zones.run(Zone::Green) else {
+        return;
+    };
+    if zones.green_trust() != Some(Trust::Any) || run.intervention != Intervention::HandsOff {
+        return;
+    }
+    let names: BTreeSet<&str> = match run.workflow {
+        Some(workflow) => BTreeSet::from([workflow]),
+        None => factory
+            .triggers
+            .values()
+            .filter(|trigger| trigger.value.pool.is_some())
+            .map(|trigger| trigger.value.workflow.as_str())
+            .collect(),
+    };
+    for name in names {
+        let Some(workflow) = factory.workflows.get(name) else {
+            continue;
+        };
+        let autonomous = workflow.value.steps.iter().filter(|step| {
+            step.effect == crate::factory::Effect::Irreversible && step.autonomous.is_some()
+        });
+        for step in autonomous {
+            warnings.push(problem(
+                keep_busy,
+                keep_busy.lines.field("zones"),
+                format!(
+                    "`[zones.green]` has `trust = \"any\"` and workflow `{name}` runs irreversible step `{}` autonomously: an item whose green label no person set can reach it with no person",
+                    step.id
+                ),
+            ));
+        }
+    }
 }
 
 fn pool_names(factory: &Factory) -> BTreeSet<&str> {
@@ -479,6 +575,23 @@ mod tests {
         let value = |name: &str| (name == "zone").then_some("yellow");
         assert_eq!(field.of(["zone:green"], value), Zone::Yellow);
         assert_eq!(field.of(["zone:green"], |_| None), Zone::Red);
+    }
+
+    #[test]
+    fn green_trusts_a_person_by_default_and_any_setter_on_request() {
+        let person: Zones = toml::from_str("[green]\n").unwrap();
+        assert_eq!(person.green_trust(), Some(Trust::Person));
+        let any: Zones = toml::from_str("[green]\ntrust = \"any\"\n").unwrap();
+        assert_eq!(any.green_trust(), Some(Trust::Any));
+        assert_eq!(Zones::default().green_trust(), None);
+        let refused = toml::from_str::<Zones>("[green]\ntrust = \"maybe\"\n").unwrap_err();
+        assert!(
+            refused
+                .message()
+                .contains("unknown variant `maybe`, expected `person` or `any`"),
+            "{refused}"
+        );
+        assert!(toml::from_str::<Zones>("[yellow]\ntrust = \"any\"\n").is_err());
     }
 
     proptest! {
