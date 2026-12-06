@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 161;
+pub(crate) const VERSION: i64 = 162;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2865,6 +2865,21 @@ PRAGMA user_version = 160;
 const SCHEMA_161: &str = "PRAGMA user_version = 161;
 ";
 
+// A pause can end by itself at `until`, an RFC 3339 UTC time to the second. A side table, unlike
+// ADD COLUMN, runs again on a file the upgrade tests set back to an older version. Its `since`
+// names the pause it ends, so an end an older release left behind ends no later pause.
+const SCHEMA_162: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS pause_ends (
+  id    INTEGER PRIMARY KEY CHECK (id = 1),
+  since TEXT NOT NULL,
+  until TEXT NOT NULL
+);
+",
+    bumps!("pause_ends"),
+    "PRAGMA user_version = 162;
+"
+);
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2887,6 +2902,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
+    SCHEMA_162,
 ];
 
 /// What a migration does to the releases before it.
@@ -2971,6 +2987,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 161 only replays the journal clock's value, which a release before it reads and moves alike,
     // except that it sets a still unset clock with no bound, as before.
+    Kind::Additive,
+    // 162 only adds `pause_ends`: a release before it keeps the pause until `unpause`.
     Kind::Additive,
 ];
 
@@ -5004,9 +5022,15 @@ pub(crate) fn running_in(db: &Connection, kind: &str, name: &str) -> rusqlite::R
     )
 }
 
-/// Pauses admissions with `reason`: no queued task starts until `unpause`. A second pause keeps
-/// the first one's start and takes the new reason.
-pub fn pause(db: &Connection, reason: Option<&str>) -> rusqlite::Result<String> {
+/// Pauses admissions with `reason`: no queued task starts until `unpause`, or until `until`, an RFC
+/// 3339 UTC time to the second. A second pause keeps the first one's start and takes the new
+/// reason and end.
+pub fn pause(
+    db: &Connection,
+    reason: Option<&str>,
+    until: Option<&str>,
+) -> rusqlite::Result<String> {
+    lift_pause(db)?;
     db.execute(
         &format!(
             "INSERT INTO pause (id, reason, since) VALUES (1, ?1, {NOW})
@@ -5014,15 +5038,71 @@ pub fn pause(db: &Connection, reason: Option<&str>) -> rusqlite::Result<String> 
         ),
         [reason],
     )?;
-    Ok("priory is paused: no queued task starts until `priory unpause`".to_owned())
+    match until {
+        Some(until) => db.execute(
+            "INSERT INTO pause_ends (id, since, until) SELECT 1, since, ?1 FROM pause WHERE true
+             ON CONFLICT (id) DO UPDATE SET since = excluded.since, until = ?1",
+            [until],
+        )?,
+        None => db.execute("DELETE FROM pause_ends", [])?,
+    };
+    Ok(match until {
+        Some(until) => {
+            format!(
+                "priory is paused until {until}: no queued task starts before then or `priory unpause`"
+            )
+        }
+        None => "priory is paused: no queued task starts until `priory unpause`".to_owned(),
+    })
 }
 
 /// Ends the pause, so queued tasks start again.
 pub fn unpause(db: &Connection) -> rusqlite::Result<String> {
+    lift_pause(db)?;
+    db.execute("DELETE FROM pause_ends", [])?;
     Ok(match db.execute("DELETE FROM pause", [])? {
         0 => "priory was not paused".to_owned(),
         _ => "priory is unpaused".to_owned(),
     })
+}
+
+/// The time a pause's end is compared with: `PRIORY_NOW` when set, so a test can stand at any time.
+fn pause_clock() -> String {
+    priory_intake::intake::now()
+        .unwrap_or_else(|_| jiff::Timestamp::now())
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
+        .to_string()
+}
+
+/// The pause if it still holds at `?1`: one without an end, or one whose end is later.
+const HOLDING: &str =
+    "FROM pause LEFT JOIN pause_ends USING (id, since) WHERE until IS NULL OR until > ?1";
+
+/// Deletes a pause whose end has passed, and logs that it ended. Readers skip such a pause anyway,
+/// so this only tidies the row.
+pub(crate) fn lift_pause(db: &Connection) -> rusqlite::Result<()> {
+    let ended: Option<(String, String)> = db
+        .query_row(
+            "DELETE FROM pause_ends WHERE until <= ?1 RETURNING until, since",
+            [pause_clock()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    if let Some((until, since)) = ended
+        && db.execute("DELETE FROM pause WHERE since = ?1", [&since])? > 0
+    {
+        eprintln!("priory: the pause ended at {until}");
+    }
+    Ok(())
+}
+
+/// Whether a pause holds admissions now.
+pub(crate) fn is_paused(db: &Connection) -> rusqlite::Result<bool> {
+    db.query_row(
+        &format!("SELECT EXISTS (SELECT 1 {HOLDING})"),
+        [pause_clock()],
+        |row| row.get(0),
+    )
 }
 
 /// Marks `task` ready again after a lifted hold, a revive or a reopen, so a pause holds it until its
@@ -5038,11 +5118,15 @@ pub(crate) fn restart(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
     .map(drop)
 }
 
-/// Why a queued task waits while admissions are paused: `waits: priory is paused[: <reason>]`.
+/// Why a queued task waits while admissions are paused:
+/// `waits: priory is paused[ until <end>][: <reason>]`.
 pub(crate) fn paused(db: &Connection) -> rusqlite::Result<Option<String>> {
     db.query_row(
-        "SELECT 'waits: priory is paused' || coalesce(': ' || reason, '') FROM pause",
-        [],
+        &format!(
+            "SELECT 'waits: priory is paused' || coalesce(' until ' || until, '')
+               || coalesce(': ' || reason, '') {HOLDING}"
+        ),
+        [pause_clock()],
         |row| row.get(0),
     )
     .optional()
@@ -5089,12 +5173,16 @@ pub fn seen(db: &Connection, visit: &Visit) -> rusqlite::Result<String> {
     Ok(format!("{person} looked at task {task} at {at}"))
 }
 
-/// The desk's line while admissions are paused: `paused since <since>[: <reason>]`.
-pub fn pause_banner(db: &Connection) -> rusqlite::Result<Option<String>> {
+/// The desk's line while admissions are paused, `paused since <since>[ until <end>][: <reason>]`,
+/// and the pause's end.
+pub fn pause_banner(db: &Connection) -> rusqlite::Result<Option<(String, Option<String>)>> {
     db.query_row(
-        "SELECT 'paused since ' || since || coalesce(': ' || reason, '') FROM pause",
-        [],
-        |row| row.get(0),
+        &format!(
+            "SELECT 'paused since ' || since || coalesce(' until ' || until, '')
+               || coalesce(': ' || reason, ''), until {HOLDING}"
+        ),
+        [pause_clock()],
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )
     .optional()
 }
@@ -5182,10 +5270,10 @@ pub(crate) fn actionable(
     let mut statement = db.prepare(
         "SELECT id, workflow, step, trigger, branch, worktree, repo,
            EXISTS (SELECT 1 FROM staged_tasks WHERE staged_tasks.task = tasks.id) FROM tasks
-         WHERE state = 'ready' OR state = 'queued' AND NOT EXISTS (SELECT 1 FROM pause)
+         WHERE state = 'ready' OR state = 'queued' AND NOT ?1
          ORDER BY id",
     )?;
-    let tasks = statement.query_map([], |row| {
+    let tasks = statement.query_map([is_paused(db)?], |row| {
         Ok(Due {
             task: row.get(0)?,
             workflow: row.get(1)?,
@@ -6960,6 +7048,69 @@ mod inbox_lookups {
             put.as_millisecond(),
             "a put moves it, a refused write does not"
         );
+    }
+
+    #[test]
+    fn an_upgrade_from_161_keeps_a_pause_with_no_end() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(&MIGRATIONS[..161].concat()).unwrap();
+        db.execute(
+            "INSERT INTO pause (id, reason, since) VALUES (1, 'cap', '2026-12-01T10:00:00Z')",
+            [],
+        )
+        .unwrap();
+
+        apply(&mut db, false).unwrap();
+        db.execute_batch("PRAGMA user_version = 161;").unwrap();
+        apply(&mut db, false).unwrap();
+
+        assert_eq!(
+            pause_banner(&db).unwrap(),
+            Some(("paused since 2026-12-01T10:00:00Z: cap".to_owned(), None))
+        );
+    }
+
+    #[test]
+    fn a_second_pause_keeps_the_start_and_takes_the_new_reason_and_end() {
+        let mut db = Connection::open_in_memory().unwrap();
+        apply(&mut db, false).unwrap();
+        pause(&db, Some("cap"), Some("2999-01-01T10:00:00Z")).unwrap();
+        db.execute("UPDATE pause SET since = '2026-12-01T10:00:00Z'", [])
+            .unwrap();
+
+        pause(&db, Some("lunch"), None).unwrap();
+
+        assert_eq!(
+            pause_banner(&db).unwrap(),
+            Some(("paused since 2026-12-01T10:00:00Z: lunch".to_owned(), None))
+        );
+        pause(&db, None, Some("2999-01-01T11:00:00Z")).unwrap();
+        assert_eq!(
+            paused(&db).unwrap().as_deref(),
+            Some("waits: priory is paused until 2999-01-01T11:00:00Z")
+        );
+    }
+
+    #[test]
+    fn a_pause_whose_end_passed_holds_nothing_and_its_row_goes() {
+        let mut db = Connection::open_in_memory().unwrap();
+        apply(&mut db, false).unwrap();
+        db.execute_batch(
+            "INSERT INTO pause (id, reason, since) VALUES (1, 'cap', '2000-01-01T10:00:00Z');
+             INSERT INTO pause_ends (id, since, until)
+             VALUES (1, '2000-01-01T10:00:00Z', '2000-01-01T11:00:00Z');",
+        )
+        .unwrap();
+
+        assert_eq!(pause_banner(&db).unwrap(), None);
+        assert_eq!(paused(&db).unwrap(), None);
+        assert!(!is_paused(&db).unwrap());
+        lift_pause(&db).unwrap();
+        let rows: i64 = db
+            .query_row("SELECT count(*) FROM pause", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(rows, 0);
+        assert_eq!(unpause(&db).unwrap(), "priory was not paused");
     }
 
     #[test]

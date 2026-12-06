@@ -177,9 +177,18 @@ pub const COMMANDS: &[Command] = &[
     Command {
         verb: "pause",
         summary: "Stops tasks from starting",
-        usage: &["priory pause [REASON]"],
-        about: "Stops new, revived, released and reopened tasks from starting, until priory unpause.",
-        flags: &[],
+        usage: &["priory pause [REASON] [--until TIME | --for DURATION]"],
+        about: "Stops new, revived, released and reopened tasks from starting, until priory unpause or the pause's end.",
+        flags: &[
+            (
+                "--until TIME",
+                "ends the pause by itself at TIME: the next HH:MM on this machine's clock, or an RFC 3339 instant, at most 7 days away",
+            ),
+            (
+                "--for DURATION",
+                "ends the pause by itself after DURATION, such as 2h, at most 7 days",
+            ),
+        ],
     },
     Command {
         verb: "unpause",

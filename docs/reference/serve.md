@@ -393,7 +393,8 @@ conversation that lacks its `id` or `created_at`, gets `400`.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
-| `paused` | string or null | `paused since <time>: <reason>` while admissions are paused |
+| `paused` | string or null | `paused since <time>: <reason>` while admissions are paused, or `paused since <time> until <end>: <reason>` for a pause with an end |
+| `paused_until` | string or null | The pause's end, an RFC 3339 UTC time, while a pause with an end holds |
 | `autopilot` | object or null | While [autopilot](../daemon/waits.md#autopilot) is on: `window`, `since`, `until`, `level`, `lanes`, and how many asks it `answered` and `left` here |
 | `caps` | array of strings | One line per spend cap reached whose new runs wait, such as `spend cap reached: lane core/intake spent $12.40 of its day cap of $10.00; its new runs wait for the next day` (see [spend.md](../daemon/spend.md)) |
 | `reviews` | array of strings | One line per lane or batch whose review limit holds a queued task, such as `review limit reached: lane core/intake has 5 pull requests waiting for a person, at the limit of 5; its new runs wait` (see [runs.md](../daemon/runs.md#review-limit)) |

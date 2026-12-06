@@ -779,7 +779,7 @@ fn host(upgrade: &Upgrade) -> Result<Host, String> {
 /// hooks wait for the restart. A cloud run whose session started outlives the daemon.
 pub(crate) fn busy(db: &Connection, none_live: bool) -> rusqlite::Result<Option<String>> {
     let count = |query: &str| db.query_row(query, [], |row| row.get::<_, i64>(0));
-    if count("SELECT count(*) FROM pause")? > 0 {
+    if crate::state::is_paused(db)? {
         return Ok(Some("priory is paused".to_owned()));
     }
     if count("SELECT count(*) FROM idle_compactions WHERE ended IS NULL")? > 0 {

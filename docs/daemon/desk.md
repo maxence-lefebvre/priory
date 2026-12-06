@@ -233,17 +233,25 @@ place it shows when its pull request merged.
 ## Pause
 
 `priory pause [REASON]` stops admissions: no `queued` task starts a run or its first code step
-until `priory unpause`. Live runs keep working, and an answer, a wait's event, `say` and `resume`
+until `priory unpause`. With `--until TIME` or `--for DURATION`, the pause also ends by itself at
+that time. Live runs keep working, and an answer, a wait's event, `say` and `resume`
 still wake their tasks, whose new runs start as usual.
 
 A pause also holds a task that a released hold, a revive or a reopen made `ready` again, until its
-next run starts, with the reason `waits: priory is paused: <reason>`. A hold or a revive that leaves
+next run starts, with the reason `waits: priory is paused: <reason>`, or
+`waits: priory is paused until <end>: <reason>` for a pause with an end. A hold or a revive that leaves
 the task `asleep` holds nothing: the answer or event that wakes it later starts its run as usual. A
 lead's or an investigator's task still starts: it answers a task that already ran (see
 [runs.md](runs.md#work-already-running)).
 
 The pause lives in the state file, so it survives a daemon restart, and `pause` and `unpause` work
-while the daemon is stopped. A second `pause` keeps the first one's start and takes the new reason.
+while the daemon is stopped. A second `pause` keeps the first one's start and takes the new reason
+and the new end, or no end when it gives none.
+
+Every reader compares the pause's end with the current time. Once the end has passed, the pause holds
+nothing, so queued tasks start on the next admission with no `unpause`. The daemon then deletes the
+row and logs `priory: the pause ended at <end>`. The desk's banner reads
+`paused since <since> until <end>: <reason>` while such a pause holds.
 
 ## Revive
 

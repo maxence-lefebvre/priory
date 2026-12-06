@@ -171,16 +171,7 @@ fn main() -> ExitCode {
             None,
             false,
         ),
-        Some("pause") => match (args.next(), args.next()) {
-            (reason, None) => {
-                let reason = reason.map(|reason| reason.to_string_lossy().into_owned());
-                let paused = state::open().and_then(|db| {
-                    state::pause(&db, reason.as_deref()).map_err(|error| error.to_string())
-                });
-                exit("pause", paused.map(|text| println!("{text}")))
-            }
-            _ => usage(),
-        },
+        Some("pause") => pause(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("autopilot") => {
             autopilot(args.map(|arg| arg.to_string_lossy().into_owned()).collect())
         }
@@ -2071,6 +2062,38 @@ fn snooze(args: Vec<String>) -> ExitCode {
     })
     .expect("a snooze serializes");
     send("snooze", &line)
+}
+
+/// `priory pause [REASON] [--until TIME | --for DURATION]`: TIME is the next `HH:MM` on this
+/// machine's clock or an RFC 3339 instant, and DURATION a span such as `2h`.
+fn pause(args: Vec<String>) -> ExitCode {
+    let (mut reason, mut at, mut span) = (None, None, None);
+    let mut args = args.iter().map(String::as_str);
+    while let Some(arg) = args.next() {
+        let (slot, value) = match arg {
+            "--until" => (&mut at, args.next()),
+            "--for" => (&mut span, args.next()),
+            flag if flag.starts_with("--") => return usage(),
+            text => (&mut reason, Some(text)),
+        };
+        match value {
+            Some(value) if slot.replace(value).is_none() => {}
+            _ => return usage(),
+        }
+    }
+    let paused = (|| {
+        let until = match (span, at) {
+            (Some(_), Some(_)) => return Err("give --until or --for, not both".to_owned()),
+            (None, None) => None,
+            (span, at) => {
+                let end = autopilot::until(span, at, intake::now()?, jiff::tz::TimeZone::system())?;
+                Some(end.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
+            }
+        };
+        let db = state::open()?;
+        state::pause(&db, reason, until.as_deref()).map_err(|error| error.to_string())
+    })();
+    exit("pause", paused.map(|text| println!("{text}")))
 }
 
 /// `priory pools [DIR] [--json]` lists each pool's items in pick order. `skip KEY [--until TIME]`

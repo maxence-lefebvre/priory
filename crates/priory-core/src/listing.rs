@@ -1855,8 +1855,10 @@ pub fn desk(
     let outsider = outsider_events(db, 0, Some((day.0, &day.1)))?
         .as_array()
         .map_or(0, Vec::len);
+    let (paused, paused_until) = state::pause_banner(db)?.unzip();
     Ok(json!({
-        "paused": state::pause_banner(db)?,
+        "paused": paused,
+        "paused_until": paused_until.flatten(),
         "autopilot": crate::autopilot::status(db)?,
         "caps": crate::spend::desk_lines(db)?,
         "reviews": crate::review::desk_lines(db)?,
