@@ -2737,6 +2737,16 @@ fn a_restart_past_the_lookback_publishes_no_change_a_webhook_reported() {
         .filter(|kind| *kind == "github.issues.labeled")
         .count();
     assert_eq!(labeled, 2, "#41 from the baseline and #42 from the webhook");
+    let mut assigned = polled_label(102, 42, "agent");
+    assigned["event"] = json!("assigned");
+
+    setup.poll(json!([
+        assigned,
+        polled_label(101, 42, "agent"),
+        polled_label(100, 41, "bug")
+    ]));
+
+    assert_eq!(setup.kinds(), before, "a dropped kind stores no position");
 }
 
 #[test]

@@ -815,6 +815,8 @@ fn publish_all(
         let unread = events.iter().any(|event| threads.unread(&id(&event.name)));
         // The newest position a poll copy on the output records for this stream.
         let mut stored = None;
+        // Whether the poll skipped a copy of a change a webhook reported first.
+        let mut skipped = false;
         for event in events {
             let source = match judge(&event, triggers, viewer, threads, published, unread)? {
                 Judged::Unread | Judged::Published => continue,
@@ -846,6 +848,7 @@ fn publish_all(
                 if let Some(other) = delivered.iter().find(|other| same_change(other, &source)) {
                     counted("github", "poll", "duplicate");
                     dispatch(bus, triggers, other)?;
+                    skipped = true;
                     continue;
                 }
             }
@@ -863,7 +866,7 @@ fn publish_all(
             None if unread => continue,
             None => publish(bus, &baseline(&stream, top))?,
             // A start resumes from the output, which holds no copy of a change a webhook reported.
-            Some(cursor) if top > cursor && stored != Some(top) && !unread => {
+            Some(cursor) if skipped && top > cursor && stored != Some(top) && !unread => {
                 publish(bus, &moved(&stream, top))?;
             }
             Some(_) => {}
@@ -1032,7 +1035,7 @@ fn baseline((repo, kind): &Stream, position: u64) -> Message {
         .subject(format!("{repo} {kind}"))
 }
 
-/// Marks where a stream stands after a poll whose newest event has no poll copy on the output.
+/// Marks where a stream stands after a poll skipped a webhook-reported change past its copies.
 fn moved(stream: &Stream, position: u64) -> Message {
     let (repo, kind) = stream;
     baseline(stream, position).id(id(&format!("{BASELINE}:{repo}:{kind}:{position}")))
