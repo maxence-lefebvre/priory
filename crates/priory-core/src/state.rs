@@ -2969,8 +2969,9 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 160 only adds an index on `pool_claims`.
     Kind::Additive,
-    // 161 replays the journal clock, which a release before it would move by the old rule.
-    Kind::Rebuild,
+    // 161 only replays the journal clock's value, which a release before it reads and moves alike,
+    // except that it sets a still unset clock with no bound, as before.
+    Kind::Additive,
 ];
 
 /// The oldest schema that opens a file once the migrations `from` to `VERSION` ran on it, when
