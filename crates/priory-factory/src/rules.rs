@@ -737,6 +737,7 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
                 ("days", value.days.is_some()),
                 ("every", value.every.is_some()),
                 ("until", value.until.is_some()),
+                ("late", value.late.is_some()),
                 ("timezone", value.timezone.is_some()),
                 ("prompt", value.prompt.is_some()),
             ];
@@ -2130,6 +2131,13 @@ fn check_schedule(trigger: &Loaded<Trigger>, problems: &mut Vec<Problem>) {
             trigger,
             trigger.lines.field("every"),
             "`every` is shorter than the intake's 1-minute poll".into(),
+        ));
+    }
+    if value.late.is_some_and(|late| late.as_secs() < 60) {
+        problems.push(problem(
+            trigger,
+            trigger.lines.field("late"),
+            "`late` is shorter than the intake's 1-minute poll".into(),
         ));
     }
     if matches!(value.until, Some(Until::At(until)) if until < at) {

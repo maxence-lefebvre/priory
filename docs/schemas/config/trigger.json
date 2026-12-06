@@ -419,6 +419,12 @@
         "null"
       ]
     },
+    "late": {
+      "default": null,
+      "description": "The longest a schedule's firing may wait past its slot before it is skipped; never when unset.",
+      "pattern": "^0*[1-9][0-9]*[smhd]$",
+      "type": "string"
+    },
     "lead": {
       "description": "The agent that answers asks of a `hands-off` task: a `claude-code` agent with a `shared`\nsession.",
       "type": [

@@ -3412,7 +3412,10 @@ pub(crate) fn handle(
     counter: Option<&crate::embed::Counter>,
 ) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let kill = handle_in(&tx, message, trace, counter)?;
+    let kill = match skipped_late(&tx, message, trace)? {
+        true => Vec::new(),
+        false => handle_in(&tx, message, trace, counter)?,
+    };
     tx.commit()?;
     Ok(kill)
 }
@@ -3440,6 +3443,34 @@ pub(crate) fn handle_in(
         return Ok(Vec::new());
     }
     route_in(tx, message, trace, counter)
+}
+
+/// Records a schedule's request first read later than its trigger's `late` as `late`, on the task
+/// its key names if any, and returns whether it did. Only the live read judges it: a replay of the
+/// log, or a request routed again, keeps the route it had on time.
+fn skipped_late(tx: &Transaction, message: &Message, trace: &Trace) -> rusqlite::Result<bool> {
+    let now = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    if !route::late(message, trace.factory, now) {
+        return Ok(false);
+    }
+    let seen = tx
+        .query_row(
+            "SELECT 1 FROM inbox WHERE id = ?1",
+            [message.id.to_string()],
+            |_| Ok(()),
+        )
+        .optional()?;
+    if seen.is_some() {
+        return Ok(false);
+    }
+    let owner = keyed(tx, route::resources(message).first())?;
+    record(tx, message, owner.map(|task| task.id), "late", None)?;
+    eprintln!(
+        "schedule {}: skipped the {} firing, later than `late` at {now}",
+        message.data["trigger"].as_str().unwrap_or("?"),
+        message.data["scheduled"].as_str().unwrap_or("?"),
+    );
+    Ok(true)
 }
 
 /// Moves what names a Linear issue moved to another team onto its new identifier `to`: the keys

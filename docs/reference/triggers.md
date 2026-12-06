@@ -393,6 +393,7 @@ Starts or wakes a task at a time of day. See [schedule.md](../intake/schedule.md
 | `days` | array of `mon` to `sun` | no | every day | The weekdays it fires on | `["mon", "fri"]` |
 | `every` | duration | no | once a day | How often it fires again after `at`, the same day. At least `1m` | `"1h"` |
 | `until` | `HH:MM` or duration | no | the end of the day | When its day of firings ends: a time of day, or a duration after `at` | `"18:00"`, `"9h"` |
+| `late` | duration | no | never | The longest a firing may wait past its slot before it is skipped. At least `1m` | `"3h"` |
 | `timezone` | string | no | the machine's zone | The IANA zone `at` is read in | `"Europe/Paris"` |
 | `key` | string | no | one task per firing | A fixed key: every firing names the same task, `schedule:<key>` | `"support-day"` |
 | `prompt` | string | no | | What a firing tells the asleep task it wakes | `"Sweep the support queue."` |
@@ -649,14 +650,15 @@ reads = ["daily-report"]
 | `` a Figma trigger's `key` is `file.key` `` | Another `key` |
 | `` only a GitHub, Linear or Slack trigger has `backfill` `` | `backfill` on a schedule, `cli`, `sentry`, `honeycomb`, `intercom`, `cloudwatch` or `figma` trigger |
 | `` only a Slack trigger names a `channel` `` | `channel` on another source |
-| `` only a schedule trigger has `<key>` `` | `at`, `days`, `every`, `until`, `timezone` or `prompt` on another source |
+| `` only a schedule trigger has `<key>` `` | `at`, `days`, `every`, `until`, `late`, `timezone` or `prompt` on another source |
 | `` a schedule trigger needs `at = "HH:MM"` `` | A schedule without `at` |
 | `` `every` is shorter than the intake's 1-minute poll `` | `every` under `1m` |
+| `` `late` is shorter than the intake's 1-minute poll `` | `late` under `1m` |
 | `` `until` is before `at`, so it never fires `` | A time-of-day `until` earlier than `at` |
 | `"<text>" is not a time of day such as "09:00"` | A bad `at` |
 | `"<text>" is not a day: use mon, tue, wed, thu, fri, sat or sun` | A bad entry in `days` |
 | `` `days` is empty, so it never fires `` | `days = []` |
-| `"<text>" is not a duration such as 90s, 15m or 2h` | A bad `every` |
+| `"<text>" is not a duration such as 90s, 15m or 2h` | A bad `every` or `late` |
 | `"<text>" is not a time of day such as "18:00" or a duration such as 8h` | A bad `until` |
 | `"<text>" is not a time zone such as "Europe/Paris"` | A `timezone` that is not an IANA name |
 | `` `intervention = "hands-off"` needs a `lead`: the agent that answers asks in the person's place `` | `hands-off` without `lead` |
