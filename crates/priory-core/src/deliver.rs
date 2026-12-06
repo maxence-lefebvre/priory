@@ -148,7 +148,7 @@ pub(crate) fn tick(
                     .then(|| {
                         script::kill(delivering.pid);
                         let output = script::collect(&file(home, delivering.id, "log"));
-                        (format!("timed out after {}s", TIMEOUT.as_secs()), output)
+                        (script::timed_out(TIMEOUT), output)
                     }),
                 // It may still run, and a kill needs proof that the pid is still its own.
                 Err(_) if Instant::now() < delivering.deadline => None,
@@ -266,16 +266,10 @@ fn settle(
 }
 
 fn record(db: &Connection, id: i64, status: &str, output: &str) -> rusqlite::Result<()> {
-    // The same text as `Script::poll` gives a command it killed at TIMEOUT.
-    let timed_out = format!("timed out after {}s", TIMEOUT.as_secs());
+    let timed_out = script::timed_out(TIMEOUT);
     let killed = format!("{timed_out}, so its command may have reached the session");
     let status = if status == timed_out { &killed } else { status };
-    if status == INTERRUPTED || status == killed {
-        db.execute(
-            "UPDATE deliveries SET tries = max(tries, ?2) WHERE id = ?1",
-            params![id, TRIES],
-        )?;
-    }
+    let last = status == INTERRUPTED || status == killed;
     if status == "exit 0" {
         db.execute(
             "UPDATE deliveries SET state = 'delivered', error = NULL,
@@ -291,11 +285,11 @@ fn record(db: &Connection, id: i64, status: &str, output: &str) -> rusqlite::Res
         .join(": ");
     db.execute(
         "UPDATE deliveries SET error = ?2,
-           state = CASE WHEN tries >= ?3 THEN 'failed' ELSE 'queued' END,
-           ended = CASE WHEN tries >= ?3 THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END,
+           state = CASE WHEN tries >= ?3 OR ?4 THEN 'failed' ELSE 'queued' END,
+           ended = CASE WHEN tries >= ?3 OR ?4 THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END,
            due = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', (1 << (tries - 1)) || ' seconds')
          WHERE id = ?1",
-        params![id, error, TRIES],
+        params![id, error, TRIES, last],
     )?;
     Ok(())
 }
@@ -309,21 +303,28 @@ fn file(home: &Path, id: i64, extension: &str) -> PathBuf {
 mod tests {
     use super::*;
 
-    fn running(db: &Connection) -> i64 {
+    /// A running first try of the delivery of outside ask `name`, asked from session `worker`.
+    fn running(db: &Connection, name: &str) -> i64 {
+        db.execute(
+            "INSERT INTO asks (task, step, kind, question, options, name, session)
+             VALUES (NULL, 'ask', 'outside', 'Ship?', '[]', ?1, 'worker')",
+            [name],
+        )
+        .unwrap();
         db.execute(
             "INSERT INTO deliveries (ask, revision, session, answer, state, tries)
-             VALUES (1, 1, 'worker', 'ship', 'running', 1)",
-            [],
+             VALUES (?1, 1, 'worker', 'ship', 'running', 1)",
+            [db.last_insert_rowid()],
         )
         .unwrap();
         db.last_insert_rowid()
     }
 
-    fn ended(db: &Connection, id: i64) -> (String, Option<String>) {
+    fn ended(db: &Connection, id: i64) -> (String, i64, Option<String>) {
         db.query_row(
-            "SELECT state, error FROM deliveries WHERE id = ?1",
+            "SELECT state, tries, error FROM deliveries WHERE id = ?1",
             [id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .unwrap()
     }
@@ -331,26 +332,38 @@ mod tests {
     #[test]
     fn a_timed_out_delivery_fails_after_one_try_and_a_failed_exit_is_tried_again() {
         let db = crate::state::memory();
-        db.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
         let home = Path::new("no-delivery-files");
-        let (killed, exited) = (running(&db), running(&db));
+        let (killed, exited) = (running(&db, "cache.ship"), running(&db, "cache.test"));
 
-        settle(&db, home, killed, "timed out after 180s", "sending").unwrap();
+        settle(&db, home, killed, &script::timed_out(TIMEOUT), "sending").unwrap();
         settle(&db, home, exited, "exit 3", "hc is down").unwrap();
 
+        let error = "timed out after 180s, so its command may have reached the session: sending";
         assert_eq!(
             ended(&db, killed),
-            (
-                "failed".to_owned(),
-                Some(
-                    "timed out after 180s, so its command may have reached the session: sending"
-                        .to_owned()
-                )
-            )
+            ("failed".to_owned(), 1, Some(error.to_owned()))
         );
         assert_eq!(
             ended(&db, exited),
-            ("queued".to_owned(), Some("exit 3: hc is down".to_owned()))
+            (
+                "queued".to_owned(),
+                1,
+                Some("exit 3: hc is down".to_owned())
+            )
+        );
+        let desk = crate::listing::desk(&db, home, true, "person", jiff::Timestamp::now()).unwrap();
+        let lines: Vec<&str> = desk["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|item| item["kind"] == "delivery")
+            .map(|item| item["what"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            lines,
+            [format!(
+                "the answer did not reach worker after 1 try: {error}"
+            )]
         );
     }
 }
