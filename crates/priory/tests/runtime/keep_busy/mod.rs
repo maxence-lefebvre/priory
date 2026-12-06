@@ -478,6 +478,9 @@ fn an_open_pull_request_whose_branch_names_the_issue_skips_its_item() {
         "pull request https://github.com/owner/repo/pull/11 is open"
     );
     setup.keys_stay(&[]);
+    // The search found nothing, so only the branch list could name it. It searched the quoted id.
+    let calls = fs::read_to_string(setup.dir.join("fake/gh.log")).unwrap();
+    assert!(calls.contains(r#""--search","\"ENG-6\"""#), "{calls}");
 }
 
 #[test]
@@ -485,12 +488,10 @@ fn a_pull_request_that_names_a_longer_id_leaves_the_item_pickable() {
     let mut setup = Setup::pooled("pool-longer-id");
     setup.calls(&[result("passed")]);
     // The search and the branch list both print it: it names ENG-60 and the words ENG and 6.
-    fs::write(
-        setup.dir.join("fake/branches"),
-        r#"[{"number":12,"url":"https://github.com/owner/repo/pull/12","title":"Fix ENG-60",
-            "body":"An ENG task, step 6","headRefName":"fix/eng-60-login"}]"#,
-    )
-    .unwrap();
+    let pull = r#"[{"number":12,"url":"https://github.com/owner/repo/pull/12","title":"Fix ENG-60",
+        "body":"An ENG task, step 6","headRefName":"fix/eng-60-login"}]"#;
+    fs::write(setup.dir.join("fake/searched"), pull).unwrap();
+    fs::write(setup.dir.join("fake/branches"), pull).unwrap();
     setup.enter("ENG-6", &["zone:yellow"], json!({}));
     setup.start();
 

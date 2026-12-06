@@ -1178,8 +1178,9 @@ pub fn revision(dir: &Path) -> Option<String> {
 }
 
 /// The URL of an open pull request of `repo` whose title, body or branch names `term` as
-/// `names_id` reads it, if one does. GitHub's search finds the candidates by title and body; the
-/// branches come from the 200 newest open ones. Both reads share the daemon loop's timeout.
+/// `names_id` reads it, if one does. GitHub's search for the quoted term finds the candidates by
+/// title and body, since it splits a bare `ENG-6` into `ENG` and `6`; the branches come from the
+/// 200 newest open ones. Both reads share the daemon loop's timeout.
 pub fn pull_request_naming(repo: &str, term: &str) -> Result<Option<String>, String> {
     as_one(|| naming(repo, term))
 }
@@ -1205,7 +1206,8 @@ fn naming(repo: &str, term: &str) -> Result<Option<String>, String> {
         })
     };
     let fields = "number,url,title,body,headRefName";
-    let searched = list(&["--search", term, "--json", fields, "--limit", "20"])?;
+    let phrase = format!("\"{term}\"");
+    let searched = list(&["--search", &phrase, "--json", fields, "--limit", "20"])?;
     if let Some(pull) = searched.iter().find(named) {
         return Ok(Some(url(pull)));
     }
@@ -3741,6 +3743,10 @@ mod tests {
             ("max/abc-123-fix", false),
             ("xabc-1", false),
             ("abc-12 then abc-1", true),
+            ("abc-1-2", true),
+            ("abc-1é", false),
+            ("éabc-1", false),
+            ("abc-1٣", false),
             ("", false),
         ] {
             assert_eq!(names_id(text, "ABC-1"), named, "{text:?}");
