@@ -45,6 +45,9 @@ What an answer does depends on who asked:
   `ask 12 takes one of: approved, rejected; no earlier model step reads a written answer`. A
   written answer voids every approval of the current generation, so each irreversible step that is
   not `autonomous` asks again (see [tools.md](tools.md#approvals)).
+- A `plan` task's approval ask takes a written answer too, which redirects the task. It sends the
+  task back to its grading step, as [tools.md](tools.md#plan) says. A near miss of an option, such
+  as `aproved`, is refused with `did you mean approved?`.
 - A hold's ask takes a written answer too. The hold and its ask stay open, and the text,
   `A person wrote on ask <id>: <text>`, waits as the prompt of the task's first run after the
   release; at a debate step, the step after the debate reads it. It also voids the task's

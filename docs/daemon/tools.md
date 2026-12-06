@@ -60,7 +60,8 @@ looked ends the request's line with `, added by session <session>`.
 `answer` and `dismiss` let the session decide an ask within the limit a [lead](#hands-off) and
 [auto](waits.md#answered-by-auto) have. The daemon refuses an ask that the same rule refuses, and
 also Priory's own asks, a graded plan's approval, a debate's pick, an outside ask that carries a
-command, and an outside ask the same session asked. The reply names the reason and says a person
+command, and an outside ask the same session asked. A graded plan's approval still takes the
+session's written [redirect](#plan), since a person approves the revised plan. The reply names the reason and says a person
 answers it ([reasons](../reference/tools.md#answerask-revision-answer-and-dismissask-revision)):
 
 ```text
@@ -269,8 +270,21 @@ every ask goes to a person.
 When a step's result grades a `plan` task red, yellow or green, and the grade leads to a model or
 code step, the task sleeps at the grading step on an ask, `<step>: approve the plan graded green?
 <the result's summary>`, with the options `approved` and `rejected`. `approved` moves the task to
-the step its grade leads to, and `rejected` drops it. Until a person answers, an event on the task's
-resources is kept for its next run and wakes nothing. A grade that leads to a human step, `done` or
+the step its grade leads to, and `rejected` drops it. Case and surrounding spaces do not matter, so
+` Rejected ` is `rejected`. Until a person answers, an event on the task's resources is kept for its
+next run and wakes nothing.
+
+Any other text redirects the task. The task goes back to its grading step, with this prompt first:
+
+```text
+A person answered your plan with an instruction instead of approving it: <text>. Revise your plan or your result to follow it, then end the step again.
+```
+
+The step's trace record has the outcome `redirected`. The ask keeps the text as its answer, with
+`redirected` set in `priory asks --json`, and the task page shows "Redirected <text> by <who>". The
+new result is graded again and asks for approval again as a new ask, so a person still approves
+the plan before any later step runs. Only a person, or their own session, redirects: a lead's, `auto`'s
+or autopilot's text gets `ask <id> takes one of: approved, rejected`. A grade that leads to a human step, `done` or
 `stop` moves on as usual. Outside `plan`, the factory's `critic` grades such a plan first, since no
 person reads it ([score.md](score.md#gates)).
 

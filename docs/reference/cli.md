@@ -171,7 +171,8 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   prints the open asks, and with `--json` the closed ones too. See
   [waits.md](../daemon/waits.md#asks-and-answers).
 - `priory answer [--revision N | --expected N] [--run] [--] [DIR] [RUNNER:]ASK OPTION-OR-TEXT`:
-  answers an ask. `--run` confirms an answer that runs the ask's command. `RUNNER:ASK` answers
+  answers an ask. `--run` confirms an answer that runs the ask's command. Text that is no option
+  redirects a `plan` task's approval ask (see [tools.md](../daemon/tools.md#plan)). `RUNNER:ASK` answers
   another runner's ask. Without a revision (`--revision N` or `--expected N`), it says the ask
   needs the one `priory asks` prints, and exits 2. While this machine holds the ask open, the
   error ends with the command to run, the current revision filled in:

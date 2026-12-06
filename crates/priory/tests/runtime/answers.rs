@@ -140,6 +140,11 @@ fn a_blank_or_mistyped_answer_on_a_human_step_is_refused_and_the_ask_stays_open(
         );
     }
     assert_eq!(
+        refused_answer(&setup, " Rejected "),
+        "priory answer: ask 1 takes one of: approved, rejected; did you mean rejected?\n",
+        "only a plan approval ignores case"
+    );
+    assert_eq!(
         refused_answer(&setup, &"a ".repeat(10_000)),
         "priory answer: ask 1 takes an answer of at most 16384 bytes, not 20000\n"
     );
@@ -169,20 +174,95 @@ fn a_blank_answer_on_an_agents_ask_is_refused() {
 }
 
 #[test]
-fn a_written_answer_on_a_plan_approval_is_refused_and_its_option_still_moves_the_task() {
-    let mut setup = intervened("written-plan", GRADED, "plan", "");
+fn a_written_answer_on_a_plan_approval_sends_the_task_back_to_its_grading_step() {
+    let mut setup = intervened("redirect-plan", GRADED, "plan", "");
     setup.calls(&[result("green")]);
     setup.publish(&requested(42));
     setup.start();
     debate::until_state(&setup, "asleep");
-    let ended = traced(&setup, "factory.step.ended").len();
+    setup.calls(&[result("green")]);
+
+    let answered = setup.priory(&[
+        "answer",
+        "1",
+        "film a way to reproduce first.",
+        "--revision",
+        "1",
+    ]);
 
     assert_eq!(
-        refused_answer(&setup, "split the migration out"),
-        "priory answer: ask 1 takes one of: approved, rejected\n"
+        String::from_utf8_lossy(&answered.stdout),
+        "ask 1 answered: back to step plan\n",
+        "{answered:?}"
     );
-    assert_eq!(traced(&setup, "factory.step.ended").len(), ended);
+    setup.until("asks", |rows| rows.iter().any(|row| row[0] == "2"));
+    assert!(
+        setup.typed()[1].starts_with(
+            "A person answered your plan with an instruction instead of approving it: film a way \
+             to reproduce first. Revise your plan or your result to follow it, then end the step \
+             again.\n"
+        ),
+        "{:?}",
+        setup.typed()
+    );
+    let tasks = debate::until_state(&setup, "asleep");
+    assert_eq!(tasks[3], "plan");
+    let asks = asks_json(&setup);
+    let ask = |id: i64| {
+        asks["asks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|ask| ask["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(ask(1)["answer"], "film a way to reproduce first.");
+    assert_eq!(ask(1)["answered_by"], "cli");
+    assert_eq!(ask(1)["redirected"], true);
+    assert_eq!(ask(2)["state"], "open");
+    assert_eq!(
+        ask(2)["options"],
+        serde_json::json!(["approved", "rejected"])
+    );
+    assert_eq!(ask(2)["redirected"], false);
+    let mut redirected = traced(&setup, "factory.step.ended");
+    redirected.retain(|event| event["data"]["outcome"] == "redirected");
+    assert_eq!(redirected.len(), 1, "{redirected:?}");
+    assert_eq!(redirected[0]["data"]["step"], "plan");
+    assert_eq!(redirected[0]["data"]["decider"], "human");
+}
+
+#[test]
+fn a_plan_approvals_options_ignore_case_and_space_and_a_typo_is_still_refused() {
+    let mut setup = intervened("plan-options", GRADED, "plan", "");
+    setup.calls(&[result("green")]);
+    setup.publish(&requested(42));
+    setup.start();
+    debate::until_state(&setup, "asleep");
+
+    assert_eq!(
+        refused_answer(&setup, "aproved"),
+        "priory answer: ask 1 takes one of: approved, rejected; did you mean approved?\n"
+    );
+    let rejected = setup.priory(&["answer", "1", " Rejected ", "--revision", "1"]);
+
+    assert!(rejected.status.success(), "{rejected:?}");
+    setup.until("tasks", |rows| rows[0][4] == "dropped");
+    assert_eq!(asks_json(&setup)["asks"][0]["answer"], "rejected");
+    assert_eq!(asks_json(&setup)["asks"][0]["redirected"], false);
+}
+
+#[test]
+fn an_approved_plan_moves_the_task_by_its_grade() {
+    let mut setup = intervened("plan-approved", GRADED, "plan", "");
+    setup.calls(&[result("green")]);
+    setup.publish(&requested(42));
+    setup.start();
+    debate::until_state(&setup, "asleep");
+
     let answered = setup.priory(&["answer", "1", "approved", "--revision", "1"]);
+
     assert!(answered.status.success(), "{answered:?}");
     setup.until("tasks", |rows| rows[0][3] == "regrade");
 }

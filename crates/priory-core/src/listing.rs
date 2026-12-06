@@ -358,7 +358,8 @@ fn asks_query() -> String {
      {IRREVERSIBLE} AS irreversible, {LETS} AS lets, tasks.merge_risk, tasks.grade,
      asks.kind != 'step' AND NOT EXISTS (SELECT 1 FROM holds
        WHERE holds.ask = asks.id AND holds.released IS NULL) AS dismissable,
-     EXISTS (SELECT 1 FROM ask_plans WHERE ask_plans.ask = asks.id) AS approves_plan, {}
+     EXISTS (SELECT 1 FROM ask_plans WHERE ask_plans.ask = asks.id) AS approves_plan,
+     EXISTS (SELECT 1 FROM redirects WHERE redirects.ask = asks.id) AS redirected, {}
    FROM asks LEFT JOIN tasks ON tasks.id = asks.task
    LEFT JOIN snoozes ON snoozes.kind = 'ask' AND snoozes.item = asks.id
    WHERE (?1 IS NULL OR asks.task = ?1
@@ -1178,6 +1179,8 @@ fn asks_of(
         object.insert("dismissable".to_owned(), dismissable.into());
         let approves_plan = object["approves_plan"].as_i64() == Some(1);
         object.insert("approves_plan".to_owned(), approves_plan.into());
+        let redirected = object["redirected"].as_i64() == Some(1);
+        object.insert("redirected".to_owned(), redirected.into());
     }
     if let Some(asks) = asks.as_array_mut() {
         risk_estimates(db, asks);

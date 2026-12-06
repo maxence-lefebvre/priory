@@ -366,7 +366,7 @@ and only an ask a lead could answer (see
 
 The `<reason>` is one of `it runs a command`, `step <step> approves irreversible step <step>`,
 `answering it can let irreversible step <step> run before a person decides again`, `Priory asked it,
-not an agent`, `it approves a graded plan`, `it picks a debate's answer`, `it carries a command`
+not an agent`, `it approves a graded plan` (for an option; other text [redirects](../daemon/tools.md#plan) the plan), `it picks a debate's answer`, `it carries a command`
 and `this session asked it` (an outside ask), and `its workflow <workflow> is no longer in the factory`. Any other refusal is the
 one `priory answer` or `priory dismiss` gives, such as `ask 14 is already answered: ship`.
 
