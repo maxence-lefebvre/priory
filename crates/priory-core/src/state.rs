@@ -2865,10 +2865,20 @@ PRAGMA user_version = 160;
 const SCHEMA_161: &str = "PRAGMA user_version = 161;
 ";
 
-// A pause can end by itself at `until`, an RFC 3339 UTC time to the second.
-const SCHEMA_162: &str = "ALTER TABLE pause ADD COLUMN until TEXT;
-PRAGMA user_version = 162;
-";
+// A pause can end by itself at `until`, an RFC 3339 UTC time to the second. A side table, unlike
+// ADD COLUMN, runs again on a file the upgrade tests set back to an older version. Its `since`
+// names the pause it ends, so an end an older release left behind ends no later pause.
+const SCHEMA_162: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS pause_ends (
+  id    INTEGER PRIMARY KEY CHECK (id = 1),
+  since TEXT NOT NULL,
+  until TEXT NOT NULL
+);
+",
+    bumps!("pause_ends"),
+    "PRAGMA user_version = 162;
+"
+);
 
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
@@ -2978,7 +2988,7 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 161 only replays the journal clock's value, which a release before it reads and moves alike,
     // except that it sets a still unset clock with no bound, as before.
     Kind::Additive,
-    // 162 only adds the pause's end: a release before it keeps the pause until `unpause`.
+    // 162 only adds `pause_ends`: a release before it keeps the pause until `unpause`.
     Kind::Additive,
 ];
 
@@ -4992,11 +5002,19 @@ pub fn pause(
     lift_pause(db)?;
     db.execute(
         &format!(
-            "INSERT INTO pause (id, reason, since, until) VALUES (1, ?1, {NOW}, ?2)
-             ON CONFLICT (id) DO UPDATE SET reason = ?1, until = ?2"
+            "INSERT INTO pause (id, reason, since) VALUES (1, ?1, {NOW})
+             ON CONFLICT (id) DO UPDATE SET reason = ?1"
         ),
-        [reason, until],
+        [reason],
     )?;
+    match until {
+        Some(until) => db.execute(
+            "INSERT INTO pause_ends (id, since, until) SELECT 1, since, ?1 FROM pause WHERE true
+             ON CONFLICT (id) DO UPDATE SET since = excluded.since, until = ?1",
+            [until],
+        )?,
+        None => db.execute("DELETE FROM pause_ends", [])?,
+    };
     Ok(match until {
         Some(until) => {
             format!(
@@ -5010,6 +5028,7 @@ pub fn pause(
 /// Ends the pause, so queued tasks start again.
 pub fn unpause(db: &Connection) -> rusqlite::Result<String> {
     lift_pause(db)?;
+    db.execute("DELETE FROM pause_ends", [])?;
     Ok(match db.execute("DELETE FROM pause", [])? {
         0 => "priory was not paused".to_owned(),
         _ => "priory is unpaused".to_owned(),
@@ -5024,20 +5043,23 @@ fn pause_clock() -> String {
         .to_string()
 }
 
-/// The rows of `pause` that still hold at `?1`: one without an end, or one whose end is later.
-const HOLDING: &str = "FROM pause WHERE until IS NULL OR until > ?1";
+/// The pause if it still holds at `?1`: one without an end, or one whose end is later.
+const HOLDING: &str =
+    "FROM pause LEFT JOIN pause_ends USING (id, since) WHERE until IS NULL OR until > ?1";
 
 /// Deletes a pause whose end has passed, and logs that it ended. Readers skip such a pause anyway,
 /// so this only tidies the row.
 pub(crate) fn lift_pause(db: &Connection) -> rusqlite::Result<()> {
-    let ended: Option<String> = db
+    let ended: Option<(String, String)> = db
         .query_row(
-            "DELETE FROM pause WHERE until <= ?1 RETURNING until",
+            "DELETE FROM pause_ends WHERE until <= ?1 RETURNING until, since",
             [pause_clock()],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    if let Some(until) = ended {
+    if let Some((until, since)) = ended
+        && db.execute("DELETE FROM pause WHERE since = ?1", [&since])? > 0
+    {
         eprintln!("priory: the pause ended at {until}");
     }
     Ok(())
@@ -7008,6 +7030,8 @@ mod inbox_lookups {
         .unwrap();
 
         apply(&mut db, false).unwrap();
+        db.execute_batch("PRAGMA user_version = 161;").unwrap();
+        apply(&mut db, false).unwrap();
 
         assert_eq!(
             pause_banner(&db).unwrap(),
@@ -7040,10 +7064,10 @@ mod inbox_lookups {
     fn a_pause_whose_end_passed_holds_nothing_and_its_row_goes() {
         let mut db = Connection::open_in_memory().unwrap();
         apply(&mut db, false).unwrap();
-        db.execute(
-            "INSERT INTO pause (id, reason, since, until)
-             VALUES (1, 'cap', '2000-01-01T10:00:00Z', '2000-01-01T11:00:00Z')",
-            [],
+        db.execute_batch(
+            "INSERT INTO pause (id, reason, since) VALUES (1, 'cap', '2000-01-01T10:00:00Z');
+             INSERT INTO pause_ends (id, since, until)
+             VALUES (1, '2000-01-01T10:00:00Z', '2000-01-01T11:00:00Z');",
         )
         .unwrap();
 
