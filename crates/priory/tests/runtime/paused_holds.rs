@@ -132,3 +132,98 @@ fn paused_holds_a_done_task_that_feedback_reopens_until_unpause() {
 
     waits_for_unpause(&setup);
 }
+
+/// A clock later than any test run, so a pause that ends there holds on the real clock.
+const T0: &str = "2030-01-01T10:00:00Z";
+const END: &str = "2030-01-01T10:00:02Z";
+
+/// `priory` with `args`, standing at the time `now`.
+fn at(setup: &Setup, now: &str, args: &[&str]) -> Exit {
+    setup
+        .command(env!("CARGO_BIN_EXE_priory"))
+        .env("PRIORY_NOW", now)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// The desk's `paused` and `paused_until`, at the time `now`.
+fn desk_pause(setup: &Setup, now: &str) -> (serde_json::Value, serde_json::Value) {
+    let desk = at(setup, now, &["desk", "--json"]);
+    assert!(desk.status.success(), "{desk:?}");
+    let desk: serde_json::Value = serde_json::from_slice(&desk.stdout).unwrap();
+    (desk["paused"].clone(), desk["paused_until"].clone())
+}
+
+#[test]
+fn a_pause_with_an_end_lifts_by_itself_once_the_clock_passes_it() {
+    let mut setup = Setup::new("pause-ends");
+    let paused = at(&setup, T0, &["pause", "lunch", "--for", "2s"]);
+    assert!(paused.status.success(), "{paused:?}");
+    assert!(
+        String::from_utf8_lossy(&paused.stdout).contains(&format!("paused until {END}")),
+        "{paused:?}"
+    );
+    let (banner, until) = desk_pause(&setup, "2030-01-01T10:00:01Z");
+    assert!(
+        banner
+            .as_str()
+            .is_some_and(|banner| banner.starts_with("paused since ")
+                && banner.ends_with(&format!(" until {END}: lunch"))),
+        "{banner}"
+    );
+    assert_eq!(until, END);
+    assert_eq!(
+        desk_pause(&setup, "2030-01-01T10:00:03Z"),
+        (serde_json::Value::Null, serde_json::Value::Null)
+    );
+
+    setup.publish(&requested(42));
+    setup.start();
+    let waits = format!("waits: priory is paused until {END}: lunch");
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[7] == waits)
+    });
+    assert!(setup.rows("runs").is_empty());
+    setup.crash();
+    setup.start_with(
+        Path::new(env!("CARGO_BIN_EXE_priory")),
+        &[("PRIORY_NOW", "2030-01-01T10:00:03Z")],
+    );
+
+    setup.until("runs", |rows| rows.len() == 1);
+    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap();
+    assert_eq!(
+        log.matches(&format!("the pause ended at {END}")).count(),
+        1,
+        "{log}"
+    );
+    assert_eq!(setup.banner(), None);
+}
+
+#[test]
+fn pause_refuses_a_past_end_and_both_flags() {
+    let setup = Setup::new("pause-refused");
+    for (args, error) in [
+        (
+            &["pause", "--until", "2030-01-01T09:00:00Z"][..],
+            "2030-01-01T09:00:00Z is not in the future",
+        ),
+        (
+            &["pause", "x", "--until", "11:00", "--for", "1h"][..],
+            "give --until or --for, not both",
+        ),
+    ] {
+        let refused = at(&setup, T0, args);
+
+        assert!(!refused.status.success(), "{args:?}");
+        assert!(
+            String::from_utf8_lossy(&refused.stderr).contains(error),
+            "{args:?}: {refused:?}"
+        );
+    }
+    assert_eq!(
+        desk_pause(&setup, T0),
+        (serde_json::Value::Null, serde_json::Value::Null)
+    );
+}

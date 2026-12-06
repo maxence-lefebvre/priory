@@ -2197,6 +2197,7 @@ fn tend(
     if runtime::stopping() {
         return Ok(());
     }
+    state::lift_pause(db)?;
     crate::cloud::tick(db, trace, kit)?;
     state::due(db, factory, &|worktree, branch| {
         runtime::kept_head(home, Path::new(worktree), branch)
