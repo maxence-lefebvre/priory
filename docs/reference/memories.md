@@ -143,8 +143,17 @@ step. It is a candidate like any other, with these fields:
 | `text` | `A person answered <option> at step <step>: <note>` |
 | `step` | `<workflow>/<step>` |
 
-A note that breaks the rules of `remember`, such as one that looks like it holds a credential or
-makes the file pass 4096 bytes, proposes no lesson. The task that was rejected sees its lesson at
+A person's review that requests changes on a task's pull request proposes a lesson with the same
+`description` and `step`, for the approval step of the task's latest approval
+([score.md](../daemon/score.md#lessons-from-a-pull-request-review)):
+
+| Field | Value |
+| ----- | ----- |
+| `name` | `lesson-<step>-review-<review>`, with `<review>` GitHub's review id |
+| `text` | `A person requested changes on pull request <repo>#<number> after step <step>: <body>` |
+
+A name already proposed proposes no second lesson. A note that breaks the rules of `remember`, such
+as one that looks like it holds a credential or makes the file pass 4096 bytes, proposes no lesson. The task that was rejected sees its lesson at
 once, as it sees any candidate it wrote. Other tasks see it once a person accepts it.
 
 A run gets the kit's memories, then the factory's, then the candidates it sees, each in log order: a

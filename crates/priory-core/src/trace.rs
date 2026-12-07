@@ -1310,6 +1310,47 @@ pub(crate) fn gate_ran(
     append(tx, trace, "factory.gate.ran", &time, data)
 }
 
+/// Appends a `factory.result.sent_back` record: the pre-review sent back the result of `run` of
+/// `task`, whose `outcome` at `step` led to the approval step `target`, at the task's `commit`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sent_back(
+    tx: &Transaction,
+    trace: &Trace,
+    task: i64,
+    run: i64,
+    step: &str,
+    outcome: &str,
+    target: &str,
+    commit: Option<&str>,
+    reason: &str,
+) -> rusqlite::Result<()> {
+    let (workflow, key, generation, time): (String, String, i64, String) = tx.query_row(
+        "SELECT workflow, key, generation, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         FROM tasks WHERE id = ?1",
+        [task],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    )?;
+    let mut data = json!({
+        "factory": trace.factory.name,
+        "factory_revision": trace.revision,
+        "workflow": workflow,
+        "task": task.to_string(),
+        "run": run.to_string(),
+        "key": key,
+        "generation": generation,
+        "step": step,
+        "machine": trace.machine,
+        "outcome": outcome,
+        "target": target,
+        "commit": commit,
+        "reason": reason,
+    });
+    if let Value::Object(fields) = &mut data {
+        fields.retain(|_, value| !value.is_null());
+    }
+    append(tx, trace, "factory.result.sent_back", &time, data)
+}
+
 /// Appends a `factory.run.scored` record: a scorer graded `score.run` of `task`.
 pub(crate) fn scored(
     tx: &Transaction,

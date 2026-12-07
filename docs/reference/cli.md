@@ -345,7 +345,8 @@ See [Columns](#columns).
   `priory report (reply COMMENT TEXT | resolve COMMENT | reopen COMMENT)`: picks an option of a
   report, comments on a row, or answers, resolves or reopens a comment.
 - `priory report [DIR] --workflow <name> [--since <instant-or-duration>] [--cost] [--by lane]`:
-  prints outcome counts and rates per step, or tokens and cost. See
+  prints outcome counts and rates per step, then the results the pre-review sent back, or tokens
+  and cost. See
   [trace.md](../daemon/trace.md#reports).
 - `priory report risk [DIR] [--workflow <name>] [--since <instant-or-duration>] [--by lane] [--json]`:
   prints, for each irreversible step, the share of tasks through it that were judged wrong. See

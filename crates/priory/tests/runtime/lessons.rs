@@ -307,3 +307,103 @@ fn uncalibrated_pre_review(name: &str, workflow: &str) -> (Setup, Vec<Vec<String
     let asks = setup.until("asks", |rows| rows.len() == 1);
     (setup, asks)
 }
+
+/// A review of task 1's pull request 7, `changes_requested` by its owner, with `extra` on top.
+fn review_of_7(extra: serde_json::Value) -> Message {
+    let mut data = json!({
+        "state": "changes_requested",
+        "body": "Add a test for the empty box.",
+        "actor": "ana",
+        "association": "OWNER",
+        "github_id": 300,
+    });
+    data.as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    on_pull("github.pull_request_review.submitted", data)
+}
+
+/// Task 1 of `LESSONED`, approved at `approve-pr` at a commit, once its pull request opened.
+fn opened(name: &str) -> Setup {
+    let setup = asked_to_open(name, LESSONED);
+    setup.commit(1, "widget.txt");
+    let answered = setup.priory(&["answer", "1", "open", "--revision", "1"]);
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("actions", |rows| rows.len() == 1);
+    setup
+}
+
+#[test]
+fn a_persons_review_that_requests_changes_proposes_one_lesson_for_the_approving_step() {
+    let setup = opened("lesson-reviewed");
+
+    let review = review_of_7(json!({}));
+    setup.publish(&review);
+    setup.publish(&review_of_7(json!({})));
+    setup.until("inbox", |rows| rows.len() == 3);
+
+    let candidates = setup.until_candidates(|candidates| {
+        candidates
+            .first()
+            .is_some_and(|candidate| candidate["state"] == "pending")
+    });
+    assert_eq!(candidates.len(), 1, "{candidates:?}");
+    let lesson = &candidates[0];
+    assert_eq!(lesson["name"], "lesson-approve-pr-review-300");
+    assert_eq!(lesson["step"], "implement/approve-pr");
+    assert_eq!(
+        lesson["text"],
+        "A person requested changes on pull request owner/repo#7 after step approve-pr: Add a test for the empty box."
+    );
+}
+
+#[test]
+fn a_bots_an_agents_an_outsiders_an_approving_or_an_empty_review_proposes_no_lesson() {
+    let setup = opened("lesson-reviewed-refused");
+    let refused = [
+        json!({ "github_id": 301, "actor": "ci[bot]" }),
+        json!({ "github_id": 302, "bot": true }),
+        json!({ "github_id": 303, "agent": true }),
+        json!({ "github_id": 304, "association": "NONE" }),
+        json!({ "github_id": 305, "state": "approved" }),
+        json!({ "github_id": 306, "body": " " }),
+    ];
+    for extra in refused {
+        setup.publish(&review_of_7(extra));
+    }
+    setup.publish(&review_of_7(json!({ "github_id": 307 })));
+
+    let candidates = setup.until_candidates(|candidates| !candidates.is_empty());
+    setup.until("inbox", |rows| rows.len() == 8);
+
+    let names: Vec<&serde_json::Value> = candidates.iter().map(|c| &c["name"]).collect();
+    assert_eq!(names, [&json!("lesson-approve-pr-review-307")]);
+}
+
+#[test]
+fn the_report_counts_a_result_the_pre_review_sent_back_that_a_person_approved_unchanged() {
+    let mut setup = Setup::with_workflow("pre-review-counted", LESSONED);
+    pre_review(
+        &setup,
+        LESSON_TESTS,
+        &["fail\nIt adds no test, which the lesson asks for."],
+    );
+    setup.calls(&[passed_with_evidence(), passed_with_evidence()]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("asks", |rows| rows.len() == 1);
+
+    let answered = setup.priory(&["answer", "1", "open", "--revision", "1"]);
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("actions", |rows| rows.len() == 1);
+
+    let report = setup.priory(&["report", "--workflow", "implement"]);
+    assert!(report.status.success(), "{report:?}");
+    let stdout = String::from_utf8(report.stdout).unwrap();
+    let table = stdout.split_once("\n\n").map(|(_, table)| table);
+    assert_eq!(
+        table,
+        Some("step\tsent_back\tapproved_unchanged\napprove-pr\t1\t1\n"),
+        "{stdout}"
+    );
+}

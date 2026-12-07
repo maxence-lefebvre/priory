@@ -3805,6 +3805,7 @@ pub(crate) fn route_in(
             .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
     }
     crate::grades::label(tx, trace, message)?;
+    crate::memories::reviewed(tx, trace, message)?;
     if message.kind == "linear.view.changed" {
         crate::post::report(tx, "linear", &refiltered(&message.data))?;
     }
