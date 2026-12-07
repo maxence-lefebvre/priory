@@ -17,7 +17,7 @@ fn an_answer_to_a_stale_revision_or_a_second_answer_is_refused() {
         "an agent's ask can be dismissed"
     );
     let stale = setup.priory(&["answer", "1", "sqlite", "--revision", "2"]);
-    let first = setup.priory(&["answer", "1", "sqlite", "--revision", "1"]);
+    let first = setup.priory(&["answer", "1", " SQLite ", "--revision", "1"]);
     let second = setup.priory(&["answer", "1", "postgres", "--revision", "1"]);
 
     assert!(!stale.status.success());
@@ -47,6 +47,7 @@ fn a_written_answer_on_a_human_step_sends_the_task_back_to_the_model_step_before
     setup.until("tasks", |rows| {
         rows.first().is_some_and(|row| row[4] == "asleep")
     });
+    setup.calls(&[result("unsure")]);
 
     let answered = setup.priory(&["answer", "1", "split the migration out", "--revision", "1"]);
 
@@ -73,10 +74,12 @@ fn a_written_answer_on_a_human_step_sends_the_task_back_to_the_model_step_before
     assert_eq!(written.len(), 1, "{written:?}");
     assert_eq!(written[0]["data"]["step"], "approve");
     assert_eq!(written[0]["data"]["decider"], "human");
+    setup.until("asks", |rows| rows.iter().any(|row| row[0] == "2"));
+    assert_eq!(debate::until_state(&setup, "asleep")[3], "approve");
 }
 
 #[test]
-fn an_option_typed_on_a_human_step_still_follows_its_next_edge() {
+fn an_option_typed_on_a_human_step_in_any_case_still_follows_its_next_edge() {
     let mut setup = Setup::with_workflow("written-option", STEPS);
     setup.calls(&[result("unsure")]);
     setup.publish(&requested(42));
@@ -85,9 +88,10 @@ fn an_option_typed_on_a_human_step_still_follows_its_next_edge() {
         rows.first().is_some_and(|row| row[4] == "asleep")
     });
 
-    let answered = setup.priory(&["answer", "1", "approved", "--revision", "1"]);
+    let answered = setup.priory(&["answer", "1", " Approved ", "--revision", "1"]);
 
     assert!(answered.status.success(), "{answered:?}");
+    assert_eq!(asks_json(&setup)["asks"][0]["answer"], "approved");
     let task = setup.priory(&["task", "1", "--json"]);
     let task: serde_json::Value = serde_json::from_slice(&task.stdout).unwrap();
     assert_eq!(task["step"], "implement");
@@ -127,13 +131,7 @@ fn a_blank_or_mistyped_answer_on_a_human_step_is_refused_and_the_ask_stays_open(
             "priory answer: ask 1 takes no blank answer\n"
         );
     }
-    for mistyped in [
-        "Approved",
-        " approved ",
-        "aproved",
-        "approved:",
-        "Approved: go",
-    ] {
+    for mistyped in ["aproved", "approved:"] {
         assert_eq!(
             refused_answer(&setup, mistyped),
             "priory answer: ask 1 takes one of: approved, rejected; did you mean approved?\n"
@@ -169,20 +167,95 @@ fn a_blank_answer_on_an_agents_ask_is_refused() {
 }
 
 #[test]
-fn a_written_answer_on_a_plan_approval_is_refused_and_its_option_still_moves_the_task() {
-    let mut setup = intervened("written-plan", GRADED, "plan", "");
+fn a_written_answer_on_a_plan_approval_sends_the_task_back_to_its_grading_step() {
+    let mut setup = intervened("redirect-plan", GRADED, "plan", "");
     setup.calls(&[result("green")]);
     setup.publish(&requested(42));
     setup.start();
     debate::until_state(&setup, "asleep");
-    let ended = traced(&setup, "factory.step.ended").len();
+    setup.calls(&[result("green")]);
+
+    let answered = setup.priory(&[
+        "answer",
+        "1",
+        "film a way to reproduce first.",
+        "--revision",
+        "1",
+    ]);
 
     assert_eq!(
-        refused_answer(&setup, "split the migration out"),
-        "priory answer: ask 1 takes one of: approved, rejected\n"
+        String::from_utf8_lossy(&answered.stdout),
+        "ask 1 answered: back to step plan\n",
+        "{answered:?}"
     );
-    assert_eq!(traced(&setup, "factory.step.ended").len(), ended);
+    setup.until("asks", |rows| rows.iter().any(|row| row[0] == "2"));
+    assert!(
+        setup.typed()[1].starts_with(
+            "A person answered your plan with an instruction instead of approving it: film a way \
+             to reproduce first. Revise your plan or your result to follow it, then end the step \
+             again.\n"
+        ),
+        "{:?}",
+        setup.typed()
+    );
+    let tasks = debate::until_state(&setup, "asleep");
+    assert_eq!(tasks[3], "plan");
+    let asks = asks_json(&setup);
+    let ask = |id: i64| {
+        asks["asks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|ask| ask["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(ask(1)["answer"], "film a way to reproduce first.");
+    assert_eq!(ask(1)["answered_by"], "cli");
+    assert_eq!(ask(1)["redirected"], true);
+    assert_eq!(ask(2)["state"], "open");
+    assert_eq!(
+        ask(2)["options"],
+        serde_json::json!(["approved", "rejected"])
+    );
+    assert_eq!(ask(2)["redirected"], false);
+    let mut redirected = traced(&setup, "factory.step.ended");
+    redirected.retain(|event| event["data"]["outcome"] == "redirected");
+    assert_eq!(redirected.len(), 1, "{redirected:?}");
+    assert_eq!(redirected[0]["data"]["step"], "plan");
+    assert_eq!(redirected[0]["data"]["decider"], "human");
+}
+
+#[test]
+fn a_plan_approvals_options_ignore_case_and_space_and_a_typo_is_still_refused() {
+    let mut setup = intervened("plan-options", GRADED, "plan", "");
+    setup.calls(&[result("green")]);
+    setup.publish(&requested(42));
+    setup.start();
+    debate::until_state(&setup, "asleep");
+
+    assert_eq!(
+        refused_answer(&setup, "aproved"),
+        "priory answer: ask 1 takes one of: approved, rejected; did you mean approved?\n"
+    );
+    let rejected = setup.priory(&["answer", "1", " Rejected ", "--revision", "1"]);
+
+    assert!(rejected.status.success(), "{rejected:?}");
+    setup.until("tasks", |rows| rows[0][4] == "dropped");
+    assert_eq!(asks_json(&setup)["asks"][0]["answer"], "rejected");
+    assert_eq!(asks_json(&setup)["asks"][0]["redirected"], false);
+}
+
+#[test]
+fn an_approved_plan_moves_the_task_by_its_grade() {
+    let mut setup = intervened("plan-approved", GRADED, "plan", "");
+    setup.calls(&[result("green")]);
+    setup.publish(&requested(42));
+    setup.start();
+    debate::until_state(&setup, "asleep");
+
     let answered = setup.priory(&["answer", "1", "approved", "--revision", "1"]);
+
     assert!(answered.status.success(), "{answered:?}");
     setup.until("tasks", |rows| rows[0][3] == "regrade");
 }
@@ -230,10 +303,6 @@ fn a_written_answer_voids_the_approval_so_the_approved_step_asks_again() {
         &[passed_with_evidence(), passed_with_evidence()],
     );
     setup.gone("priory-1");
-    assert_eq!(
-        refused_answer_to(&setup, "2", "Fine"),
-        "priory answer: ask 2 takes one of: fine, undo; did you mean fine?\n"
-    );
     setup.calls(&[passed_with_evidence()]);
 
     let answered = setup.priory(&["answer", "2", "fix the typo first", "--revision", "1"]);
@@ -478,7 +547,7 @@ fn text_on_a_hold_s_ask_voids_the_approval_of_the_held_step() {
 }
 
 #[test]
-fn a_short_option_refuses_only_itself_in_another_case() {
+fn text_near_a_short_option_is_a_written_answer() {
     for (option, text) in [("no", "now"), ("go", "No: use X")] {
         let workflow = STEPS
             .replace("\"approved\"", &format!("\"{option}\""))
@@ -489,19 +558,18 @@ fn a_short_option_refuses_only_itself_in_another_case() {
         setup.start();
         debate::until_state(&setup, "asleep");
 
-        assert_eq!(
-            refused_answer(&setup, &option.to_uppercase()),
-            format!(
-                "priory answer: ask 1 takes one of: {option}, rejected; did you mean {option}?\n"
-            )
-        );
         let answered = setup.priory(&["answer", "1", text, "--revision", "1"]);
-        assert!(answered.status.success(), "{answered:?}");
+
+        assert_eq!(
+            String::from_utf8_lossy(&answered.stdout),
+            "ask 1 answered: back to step plan\n",
+            "{answered:?}"
+        );
     }
 }
 
 #[test]
-fn a_mistyped_option_that_holds_a_colon_is_refused() {
+fn an_option_that_holds_a_colon_matches_in_another_case() {
     let workflow = STEPS
         .replace("\"approved\"", "\"ship: now\"")
         .replace("approved =", "\"ship: now\" =");
@@ -511,10 +579,11 @@ fn a_mistyped_option_that_holds_a_colon_is_refused() {
     setup.start();
     debate::until_state(&setup, "asleep");
 
-    assert_eq!(
-        refused_answer(&setup, "Ship: now"),
-        "priory answer: ask 1 takes one of: ship: now, rejected; did you mean ship: now?\n"
-    );
+    let answered = setup.priory(&["answer", "1", "Ship: Now", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    assert_eq!(asks_json(&setup)["asks"][0]["answer"], "ship: now");
+    setup.until("tasks", |rows| rows[0][3] == "implement");
 }
 
 #[test]

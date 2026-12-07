@@ -177,7 +177,7 @@ export const CONFIDENCE_BARS = { high: 3, medium: 2, low: 1 };
 
 /**
  * The answered asks of this runner's task `task`, newest answer first, as its page shows them: who
- * answered, the confidence and rationale the agent stated, and the recommendation when another option won.
+ * answered, whether the answer redirected a plan, the confidence and rationale the agent stated, and the recommendation when another option won.
  * @param {any[]} asks @param {number} task
  */
 export const answeredAsks = (asks, task) => asks
@@ -188,6 +188,7 @@ export const answeredAsks = (asks, task) => asks
     title: askHeading(ask),
     question: ask.question ?? null,
     answer: ask.answer,
+    redirected: ask.redirected === true,
     at: ask.answered_at ?? null,
     answerer: answererOf(ask.answered_by),
     by: answeredBy(ask.answered_by),

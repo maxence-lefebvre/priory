@@ -15,6 +15,8 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+pub(crate) mod redirect;
+
 type Workflows = BTreeMap<String, Loaded<Workflow>>;
 
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
@@ -4020,6 +4022,7 @@ pub(crate) fn outside_refusal(
     tx: &Transaction,
     ask: i64,
     session: Option<&str>,
+    text: Option<&str>,
     workflows: &Workflows,
 ) -> rusqlite::Result<Option<String>> {
     let found = tx
@@ -4065,8 +4068,12 @@ pub(crate) fn outside_refusal(
             Some(step) if step.debate.is_some() => {
                 return Ok(Some("it picks a debate's answer".to_owned()));
             }
+            // An instruction only sends the plan back to its author, so a person still approves.
             Some(step) if step.decides != Decider::Human => {
-                return Ok(Some("it approves a graded plan".to_owned()));
+                let options = PLAN_OPTIONS.map(str::to_owned);
+                return Ok(text
+                    .is_none_or(|text| meant(text, &options).is_some())
+                    .then(|| "it approves a graded plan".to_owned()));
             }
             _ => {}
         }
@@ -4906,6 +4913,21 @@ pub(crate) fn answer_in(
     if let Some(refused) = unfit(&label, &answer.text) {
         return Ok(Err(refused));
     }
+    let asked = step(workflows, &workflow, &at);
+    let plan_gate = kind == "step"
+        && asked.is_some_and(|asked| asked.decides == Decider::Model && asked.debate.is_none());
+    let typed;
+    let answer = match option_typed(&answer.text, &options) {
+        Some(option) if *option != answer.text => {
+            typed = Answer {
+                text: option.clone(),
+                by: answer.by.clone(),
+                ..*answer
+            };
+            &typed
+        }
+        _ => answer,
+    };
     // A step's answer carries the comments on its plan's lines as its note, or after its text.
     let commented;
     let answer = match crate::plan::comments_block(tx, answer.ask, answer.revision)? {
@@ -4926,27 +4948,26 @@ pub(crate) fn answer_in(
         }
         _ => answer,
     };
-    if let Some(applied) = crate::gates::answered(tx, answer.ask, &answer.text, &answer.by)? {
+    if let Some(applied) = crate::gates::answered(tx, trace, answer, &options)? {
         return Ok(applied);
     }
     let hold = crate::hold::of_ask(tx, answer.ask)?;
-    let (chosen, note) = match answer.text.split_once(':') {
-        Some((option, note))
-            if kind == "step"
-                && !options.contains(&answer.text)
-                && options.iter().any(|known| known == option.trim())
-                && !note.trim().is_empty() =>
-        {
-            (option.trim().to_owned(), Some(note.trim()))
-        }
-        _ => (answer.text.clone(), None),
+    let noted = answer
+        .text
+        .split_once(':')
+        .filter(|(_, note)| {
+            kind == "step" && !options.contains(&answer.text) && !note.trim().is_empty()
+        })
+        .and_then(|(option, note)| Some((option_typed(option, &options)?, note.trim())));
+    let (chosen, note) = match noted {
+        Some((known, note)) => (known.clone(), Some(note)),
+        None => (answer.text.clone(), None),
     };
     let runs = command
         .as_deref()
         .filter(|_| kind == "agent" || kind == "step")
         .and_then(|command| serde_json::from_str::<command::Command>(command).ok())
         .filter(|command| command.runs.contains(&chosen));
-    let asked = step(workflows, &workflow, &at);
     if (kind == "step" || hold.is_some())
         && !options.contains(&chosen)
         && let Some(meant) = meant(&chosen, &options)
@@ -4955,6 +4976,12 @@ pub(crate) fn answer_in(
             "ask {label} takes one of: {}; did you mean {meant}?",
             options.join(", ")
         )));
+    }
+    if plan_gate
+        && !options.contains(&chosen)
+        && let Some(task) = task
+    {
+        return redirect::redirect(tx, trace, answer, task, &label, &workflow, &at, &options);
     }
     let written = hold.is_some()
         || (kind == "step"
@@ -5233,9 +5260,15 @@ fn plan_changed(
     )))
 }
 
+/// The option that `text` is, case and surrounding whitespace ignored.
+fn option_typed<'a>(text: &str, options: &'a [String]) -> Option<&'a String> {
+    let typed = text.trim().to_lowercase();
+    options.iter().find(|option| option.to_lowercase() == typed)
+}
+
 /// The option that `text`, or its part before a colon, misspells: it differs from the option only
 /// by case and whitespace, or is a lone word a letter or two away from one of 5 letters or more.
-fn meant<'a>(text: &str, options: &'a [String]) -> Option<&'a String> {
+pub(crate) fn meant<'a>(text: &str, options: &'a [String]) -> Option<&'a String> {
     let squeeze = |text: &str| -> Vec<char> {
         text.chars()
             .filter(|char| !char.is_whitespace())

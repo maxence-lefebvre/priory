@@ -70,7 +70,7 @@ fields, and `lane` and `run` when it has them.
 | `run`              | no       | The agent run that produced the step; absent for `human` and `code` |
 | `decider`          | yes      | `code`, `model` or `human` |
 | `effect`           | yes      | `none`, `read`, `reversible` or `irreversible` |
-| `outcome`          | yes      | The label that chose the next step, such as `approved` or `failed`. `written` for a person's written answer to a human step, which sends the task back to the model step it ran last that is neither irreversible nor a debate |
+| `outcome`          | yes      | The label that chose the next step, such as `approved` or `failed`. `written` for a person's written answer to a human step, which sends the task back to the model step it ran last that is neither irreversible nor a debate. `redirected` for a written answer to a `plan` task's approval, which sends the task back to its grading step |
 | `grade`            | no       | For a `model` step whose outcome is `red`, `yellow` or `green`: that outcome |
 | `harness`, `model`, `tokens` | no | For `model` steps |
 | `kit_hash`         | no       | For `model` steps: a hash of the factory's skills, instructions and memories the run got; absent when it got none of them. See [skills.md](daemon/skills.md) |

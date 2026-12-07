@@ -242,7 +242,7 @@ test("each answered ask says who answered: auto, a session by its name, an agent
 test("an answered ask carries its answer, confidence as bars, rationale, trade-off, question, and the recommendation only when another option won", () => {
   const [auto, session, person] = answeredAsks(answered, 4);
   assert.deepEqual(auto, {
-    id: 41, title: "Keep the full response for clients without a cursor", question: answered[0].question, answer: "every order, as today",
+    id: 41, title: "Keep the full response for clients without a cursor", question: answered[0].question, answer: "every order, as today", redirected: false,
     at: "2026-11-20T11:22:00Z", answerer: "auto", by: "auto", confidence: "high", bars: 3,
     rationale: "The brief asks for it in so many words.", why: null, tradeoff: "Large merchants keep timing out.", recommended: null,
   });

@@ -194,9 +194,13 @@ pub fn decide(
     if let Err(refused) = tools::still_open(&tx, id, revision)? {
         return Ok(Err(refused));
     }
-    if let Some(why) =
-        tools::outside_refusal(&tx, id, call.session.as_deref(), &trace.factory.workflows)?
-    {
+    if let Some(why) = tools::outside_refusal(
+        &tx,
+        id,
+        call.session.as_deref(),
+        text.as_deref(),
+        &trace.factory.workflows,
+    )? {
         return Ok(Err(format!(
             "ask {named} waits for a person: {why}. A person answers it in the desk."
         )));
