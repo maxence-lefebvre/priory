@@ -4,7 +4,8 @@
 # connect. With FAKE_DIR/curl-status, it removes that file and prints its HTTP status as
 # `--write-out` does. Otherwise it appends {url, body} to FAKE_DIR/otlp.jsonl, reading the body from
 # `--data-binary @file`, and prints 200. An OTLP call with `--header @file` adds {args, headers}.
-# A call to Linear's API reads its config from stdin and prints FAKE_DIR/linear. A Web Push call,
+# A call to Linear's API reads its config from stdin, appends its body to FAKE_DIR/linear.log and
+# prints FAKE_DIR/linear. A Web Push call,
 # which is HTTPS only and sends its headers as `--header @file`, appends
 # {url, args, headers, body} to FAKE_DIR/push.jsonl, the body in base64, and prints the status in
 # FAKE_DIR/push-status, 201 without it. A call to an OTLP `/v1/metrics` goes to the real curl, the
@@ -33,6 +34,7 @@ done
 echo "$url" >> "$FAKE_DIR/curl.log"
 if [ "$url" = https://api.linear.app/graphql ]; then
   cat > /dev/null
+  printf '%s\n' "$body" >> "$FAKE_DIR/linear.log"
   cat "$FAKE_DIR/linear"
   exit 0
 fi

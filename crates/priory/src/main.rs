@@ -2192,6 +2192,9 @@ fn pools(mut args: Vec<String>) -> ExitCode {
             );
         }
     }
+    if listed["green"] == "any" {
+        println!("green: picked as green whoever set its label");
+    }
     match listed["next"]["key"].as_str() {
         Some(key) => println!("next: {key}"),
         None => println!("next: none"),

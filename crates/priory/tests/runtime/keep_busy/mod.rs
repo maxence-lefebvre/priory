@@ -707,6 +707,46 @@ fn a_green_label_the_factorys_own_login_set_last_is_picked_as_yellow() {
         ]
         .map(str::to_owned)
     );
+    assert!(linear_log(&setup).contains("query ZoneSetter"));
+    assert_eq!(setup.pools()["green"], "person");
+}
+
+/// Each body the daemon sent to Linear's API, one per line.
+fn linear_log(setup: &Setup) -> String {
+    fs::read_to_string(setup.dir.join("fake/linear.log")).unwrap_or_default()
+}
+
+#[test]
+fn a_green_label_any_setter_added_is_picked_as_green_with_no_read_when_green_trusts_any() {
+    let mut setup = zoned(
+        "zones-trust-any",
+        "[zones.green]\nworkflow = \"ship\"\ntrust = \"any\"\n",
+    );
+    set_by(&setup, "zone:green", "factory");
+    setup.calls(&[result("passed")]);
+    setup.enter("ENG-1", &["zone:green"], json!({}));
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+
+    setup.until_keys(|keys| keys.len() == 1);
+
+    assert_eq!(
+        zone_fields(&setup)[0],
+        [
+            "linear:ENG-1",
+            "ship",
+            "hands-off",
+            r#"{"pool":"backlog","zone":"green"}"#
+        ]
+        .map(str::to_owned)
+    );
+    assert!(!linear_log(&setup).contains("ZoneSetter"));
+    assert_eq!(setup.pools()["green"], "any");
+    let text = setup.priory(&["pools", setup.dir.join("factory").to_str().unwrap()]);
+    assert!(
+        String::from_utf8_lossy(&text.stdout)
+            .lines()
+            .any(|line| line == "green: picked as green whoever set its label")
+    );
 }
 
 #[test]

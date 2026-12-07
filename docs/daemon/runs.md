@@ -302,9 +302,11 @@ when:
   picked in. A drop from before Priory recorded the pick's zone holds until the unskip;
 - the read of who set its green label failed within the hour.
 
-Only a person makes an item green. Before it takes a green item, the picker asks Linear who added
-the label last, once per item. A green label that the factory's own login set, or whose setter it
-cannot read, counts as yellow ([keep-busy.md](../reference/keep-busy.md#zones) lists each case).
+By default, only a person makes an item green. Before it takes a green item, the picker asks Linear
+who added the label last, once per item. A green label that the factory's own login set, or whose
+setter it cannot read, counts as yellow ([keep-busy.md](../reference/keep-busy.md#zones) lists each
+case). With `trust = "any"` in `[zones.green]`, the picker reads no setter and takes every green
+item as green.
 
 An item whose task cannot start for a reason of its own passes the walk to the next item, in its
 pool and then in the lower pools: its lane or trigger at `max_running`, its lane or batch at the

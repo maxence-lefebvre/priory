@@ -150,12 +150,16 @@ step is `autonomous` with a reason a person wrote. The zone picks the workflow. 
 
 The picker reads the zone from a label by default: `zone:green`, `zone:yellow` or `zone:red`.
 `[zones]` in `keep-busy.toml` may name another prefix, or an issue tracker field, for every pool.
-An item with no zone, two zones or an unknown zone is red. A green read from a field counts as
-yellow, since who set a field cannot be read.
+An item with no zone, two zones or an unknown zone is red. By default, a green read from a field
+counts as yellow, since who set a field cannot be read.
 
-Only a person makes an item green. The picker reads the issue's history for who set the zone last.
-A zone that the factory's own login set counts as yellow at most, so a triage that files an issue
-cannot also clear it to run end to end.
+By default, only a person makes an item green. The picker reads the issue's history for who set the
+zone last. A zone that the factory's own login set counts as yellow at most, so a triage that files
+an issue cannot also clear it to run end to end. A factory whose Linear key is its person's own
+account, or whose grooming agent a person reviewed, sets `trust = "any"` in `[zones.green]`: the
+picker then trusts every green label and reads no history. Whoever can add the label can then start
+a hands-off task, so `priory check` warns when such a task reaches an `autonomous` irreversible
+step.
 
 Zones are not plan grades. A plan grade of green, yellow or red is an agent's verdict on one plan
 ([approve-by-confidence.md](approve-by-confidence.md)). A zone is a person's sorting of an issue
@@ -365,6 +369,7 @@ today.
 - a `depth` below 1;
 - a `[zones.red]` table, or a zone other than `green` and `yellow`;
 - a zone `intervention` other than `plan` or `hands-off`, or a zone `workflow` the factory lacks;
+- a `trust` other than `person` or `any`;
 - a `hands-off` zone while a pool trigger has no `lead`;
 - `from = "field"` without `field`, or with `prefix`, and `field` without `from = "field"`;
 - a `when` that a lane's `when` would refuse;

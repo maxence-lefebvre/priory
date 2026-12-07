@@ -43,8 +43,8 @@ the event that filled it:
 A red item is never picked. A yellow item is picked with `[zones.yellow]`, or with
 `intervention = "plan"` without it. A green item is picked only when `[zones.green]` exists.
 
-Only a person makes an item green. Before the picker takes a green item, it asks Linear who added
-the green label last: the actor of the newest history entry that added it, or the issue's creator
+By default, only a person makes an item green. Before the picker takes a green item, it asks Linear
+who added the green label last: the actor of the newest history entry that added it, or the issue's creator
 when no entry of its last 50 did. The item is picked as yellow, with yellow's intervention,
 workflow and `zone=yellow` label, when:
 
@@ -55,6 +55,10 @@ workflow and `zone=yellow` label, when:
 
 A failed read keeps the item out for an hour. The picker reads each green item once while it is in
 its pool. A zone change after the pick changes no task: the task keeps the zone it was picked in.
+
+With `trust = "any"` in `[zones.green]`, the picker reads no setter and picks every green item as
+green, from a label or a field, whoever set it. Whoever can add the green label can then start a
+hands-off task.
 
 ### `[zones]` keys
 
@@ -68,12 +72,13 @@ its pool. A zone change after the pick changes no task: the task keeps the zone 
 
 ### Zone keys
 
-`[zones.green]` and `[zones.yellow]` take:
+`[zones.green]` and `[zones.yellow]` take these keys, and `[zones.green]` also takes `trust`:
 
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `intervention` | `plan` or `hands-off` | no | `hands-off` for green, `plan` for yellow | Who answers the picked task's asks. A `hands-off` task's lead is its pool trigger's [`lead`](triggers.md#intervention-and-lead) | `"plan"` |
 | `workflow` | string | no | the pool trigger's `workflow` | The workflow of the picked task | `"implement-green"` |
+| `trust` | `person` or `any` | no | `person` | Whose green label makes an item green: a person other than the factory's own login, or any setter, with no read. `[zones.green]` only | `"any"` |
 
 A zone changes no approval. An irreversible step still waits for a person unless its workflow
 marks it `autonomous`.
@@ -148,9 +153,12 @@ pool = "backlog"               # fill the pool instead of requesting a task at o
 - a `share`, which `weight` replaced;
 - a `[zones.red]` table, or a zone other than `green` and `yellow`;
 - a zone `intervention` other than `plan` or `hands-off`, or a zone `workflow` the factory lacks;
+- a `trust` other than `person` or `any`, or a `trust` in `[zones.yellow]`;
 - `from = "field"` without `field`, or with `prefix`, and `field` without `from = "field"`;
 - a `hands-off` zone while a pool trigger has no `lead`;
 - a key this page does not list.
 
 It warns of a pool that no trigger fills, and of a pool trigger with `staged = true`, whose picked
-tasks stop before writing.
+tasks stop before writing. With `trust = "any"` and a `hands-off` green, it warns of each
+irreversible step marked `autonomous` in a workflow a green task runs: an item whose green label no
+person set can reach it with no person.

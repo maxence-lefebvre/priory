@@ -191,6 +191,16 @@ fn a_zone_check_refuses_each_rule_of_slice_two_with_its_line() {
             "keep-busy.toml:7: `[zones]` has `from = \"field\"`, which takes no `prefix`\n",
         ),
         (
+            "zones-trust",
+            "[zones.green]\ntrust = \"maybe\"\n",
+            "keep-busy.toml:8:9: unknown variant `maybe`, expected `person` or `any`\n",
+        ),
+        (
+            "zones-yellow-trust",
+            "[zones.yellow]\ntrust = \"any\"\n",
+            "keep-busy.toml:8:1: unknown field `trust`, expected `intervention` or `workflow`\n",
+        ),
+        (
             "zones-no-lead",
             "[zones.green]\n",
             "keep-busy.toml:7: `[zones.green]` is `hands-off`, so trigger `backlog`, which fills pool `backlog`, needs a `lead`: the agent that answers asks in the person's place\n",
@@ -294,4 +304,36 @@ fn a_pool_check_takes_a_weight_from_1_to_10_on_any_pool_and_refuses_a_share_or_a
             "{name}"
         );
     }
+}
+
+#[test]
+fn a_green_that_trusts_any_setter_warns_of_each_autonomous_irreversible_step_it_reaches() {
+    let trigger = format!("{POOL_TRIGGER}lead = \"lead\"\n");
+    let lead = AGENT.replace("session = \"per-task\"", "session = \"shared\"");
+    let keep_busy = format!("{KEEP_BUSY}\n[zones.green]\ntrust = \"any\"\n");
+    let autonomous = WORKFLOW.replace("approves = [\"open-pr\"]\n", "").replace(
+        "effect = \"irreversible\"",
+        "effect = \"irreversible\"\nautonomous = \"a person reviews the pull request\"",
+    );
+    let check_with = |name: &str, workflow: &str| {
+        let mut files: Vec<(&str, &str)> = valid();
+        files.retain(|(path, _)| *path != "workflows/implement.toml");
+        files.push(("workflows/implement.toml", workflow));
+        files.push(("triggers/backlog.toml", &trigger));
+        files.push(("keep-busy.toml", &keep_busy));
+        files.push(("agents/lead/agent.md", &lead));
+        check(&factory(name, &files))
+    };
+
+    let warned = check_with("zones-trust-autonomous", &autonomous);
+    let quiet = check_with("zones-trust-approved", WORKFLOW);
+
+    assert_eq!(
+        (warned.code, warned.stderr.as_str()),
+        (
+            0,
+            "warning: keep-busy.toml:7: `[zones.green]` has `trust = \"any\"` and workflow `implement` runs irreversible step `open-pr` autonomously: an item whose green label no person set can reach it with no person\n"
+        )
+    );
+    assert_eq!((quiet.code, quiet.stderr.as_str()), (0, ""));
 }

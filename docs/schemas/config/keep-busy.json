@@ -3,6 +3,39 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
+    "GreenRule": {
+      "additionalProperties": false,
+      "description": "`[zones.green]`: how a green item's task runs, and whose green label the picker trusts.",
+      "properties": {
+        "intervention": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Intervention"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who answers the task's asks; `hands-off` when unset."
+        },
+        "trust": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Trust"
+            }
+          ],
+          "description": "Whose green label makes an item green: `person`, a person other than the factory's own\nlogin, or `any` setter, read from nowhere; `person` when unset."
+        },
+        "workflow": {
+          "description": "The workflow of the task; the pool trigger's when unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Intervention": {
       "description": "Who answers a task's asks. Unset, every ask goes to a person.",
       "oneOf": [
@@ -62,6 +95,21 @@
       ],
       "type": "object"
     },
+    "Trust": {
+      "description": "Whose green label the picker trusts.",
+      "oneOf": [
+        {
+          "const": "person",
+          "description": "A person other than the factory's own login, as the issue's history says.",
+          "type": "string"
+        },
+        {
+          "const": "any",
+          "description": "Any setter: the picker reads no history.",
+          "type": "string"
+        }
+      ]
+    },
     "ZoneFrom": {
       "description": "Where an item's zone comes from.",
       "enum": [
@@ -117,13 +165,13 @@
         "green": {
           "anyOf": [
             {
-              "$ref": "#/definitions/ZoneRule"
+              "$ref": "#/definitions/GreenRule"
             },
             {
               "type": "null"
             }
           ],
-          "description": "How a green item's task runs. Without it, a green item is never picked."
+          "description": "How a green item's task runs, and whose green label it trusts. Without it, a green item is\nnever picked."
         },
         "prefix": {
           "description": "The prefix of a zone label; `zone:` when unset. With `from = \"label\"` only.",
