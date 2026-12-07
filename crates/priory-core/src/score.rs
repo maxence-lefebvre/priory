@@ -6,7 +6,7 @@ use crate::trace::{self, Trace};
 use priory_factory::factory::{Factory, ScoreKind, Scorer};
 use priory_runtime::runtime::git;
 use priory_runtime::{eval, room, runtime, script, transcript};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -75,6 +75,8 @@ impl Score {
 /// budget in dollars, if one was given, and what they spent of it.
 pub struct Judging {
     pub calibrations: BTreeMap<String, Result<Calibration, String>>,
+    /// Each intent scorer's calibration, or why its verdicts do not count in the report.
+    pub intents: BTreeMap<String, crate::intent::Calibrated>,
     pub budget: Option<f64>,
     pub spent: f64,
 }
@@ -88,8 +90,15 @@ impl Judging {
             .filter(|(_, scorer)| scorer.value.kind == ScoreKind::Judge)
             .map(|(name, _)| (name.clone(), judge::calibrated(db, factory, name)))
             .collect();
+        let intents = factory
+            .scorers
+            .iter()
+            .filter(|(_, scorer)| scorer.value.kind == ScoreKind::Intent)
+            .map(|(name, _)| (name.clone(), crate::intent::calibrated(db, factory, name)))
+            .collect();
         Judging {
             calibrations,
+            intents,
             budget,
             spent: 0.0,
         }
@@ -135,6 +144,71 @@ pub fn score(
     only: Option<&str>,
     budget: Option<f64>,
 ) -> Result<Vec<Score>, String> {
+    let names = chosen(factory, only)?;
+    let mut judging = Judging::new(db, factory, budget);
+    let scores = grade(db, factory, home, task, &names, &mut judging)?;
+    record(db, factory, task, &scores)?;
+    Ok(scores)
+}
+
+/// Scores each task of `trigger` whose current generation ended, in id order, as [`score`] does,
+/// with one `budget` for them all. It skips a task whose latest finished run each scorer already
+/// graded, so running it again calls no model twice.
+pub fn score_trigger(
+    db: &mut Connection,
+    factory: &Factory,
+    home: &Path,
+    trigger: &str,
+    only: Option<&str>,
+    budget: Option<f64>,
+) -> Result<Vec<(i64, Vec<Score>)>, String> {
+    let names = chosen(factory, only)?;
+    let mut judging = Judging::new(db, factory, budget);
+    let error = |error: rusqlite::Error| error.to_string();
+    let mut scored = Vec::new();
+    for task in unscored(db, trigger, &names).map_err(error)? {
+        let scores = grade(db, factory, home, task, &names, &mut judging)?;
+        record(db, factory, task, &scores)?;
+        scored.push((task, scores));
+    }
+    Ok(scored)
+}
+
+/// The ended tasks of `trigger` whose latest finished run some scorer of `names` has not graded.
+fn unscored(db: &Connection, trigger: &str, names: &[&str]) -> rusqlite::Result<Vec<i64>> {
+    let mut statement = db.prepare(
+        "SELECT id FROM tasks WHERE trigger = ?1 AND state IN ('done', 'failed', 'dropped')
+         ORDER BY id",
+    )?;
+    let ended = statement
+        .query_map([trigger], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<i64>>>()?;
+    let mut left = Vec::new();
+    for task in ended {
+        let Some(latest) = finished(db, task)?.last().map(|run| run.id) else {
+            continue;
+        };
+        for name in names {
+            let graded: bool = db.query_row(
+                "SELECT EXISTS (SELECT 1 FROM trace WHERE type = 'factory.run.scored'
+                   AND json_extract(event, '$.data.task') = ?1
+                   AND json_extract(event, '$.data.run') = ?2
+                   AND json_extract(event, '$.data.scorer') = ?3)",
+                params![task.to_string(), latest.to_string(), name],
+                |row| row.get(0),
+            )?;
+            if !graded {
+                left.push(task);
+                break;
+            }
+        }
+    }
+    Ok(left)
+}
+
+/// The scorers `priory score` runs: `only`, or every scorer but a `held` one, which grades a task
+/// once its moment comes, never on demand.
+fn chosen<'a>(factory: &'a Factory, only: Option<&'a str>) -> Result<Vec<&'a str>, String> {
     let names: Vec<&str> = match (only, only.and_then(|name| factory.scorers.get(name))) {
         (Some(name), Some(scorer)) if scorer.value.kind == ScoreKind::Held => {
             return Err(format!(
@@ -148,7 +222,6 @@ pub fn score(
         }
         (Some(name), Some(_)) => vec![name],
         (Some(name), None) => return Err(format!("no scorer {name} in scorers/")),
-        // A held scorer grades a task once its moment comes, never on demand.
         (None, _) => factory
             .scorers
             .iter()
@@ -159,26 +232,32 @@ pub fn score(
     if names.is_empty() {
         return Err("the factory has no scorers: add one to scorers/".to_owned());
     }
-    let mut judging = Judging::new(db, factory, budget);
-    let scores = grade(db, factory, home, task, &names, &mut judging)?;
+    Ok(names)
+}
+
+/// Appends one `factory.run.scored` record per score of `task`.
+fn record(
+    db: &mut Connection,
+    factory: &Factory,
+    task: i64,
+    scores: &[Score],
+) -> Result<(), String> {
     let error = |error: rusqlite::Error| error.to_string();
-    let machine = room::hostname();
     let trace = Trace {
         factory,
         revision: runtime::revision(&factory.dir),
         runner: None,
-        machine,
+        machine: room::hostname(),
         usage: transcript::usage,
     };
     // A deferred transaction that reads first cannot wait for the daemon's write: it fails at once.
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(error)?;
-    for score in &scores {
+    for score in scores {
         trace::scored(&tx, &trace, task, score, None).map_err(error)?;
     }
-    tx.commit().map_err(error)?;
-    Ok(scores)
+    tx.commit().map_err(error)
 }
 
 /// Scores the latest finished run of each step of `task` with each scorer `names` holds, and
@@ -192,7 +271,7 @@ pub fn grade(
     judging: &mut Judging,
 ) -> Result<Vec<Score>, String> {
     let error = |error: rusqlite::Error| error.to_string();
-    let gauges = gauges(factory, names, &judging.calibrations)?;
+    let gauges = gauges(factory, names, judging)?;
     let Some(found) = task_of(db, task).map_err(error)? else {
         return Err(format!("no task {task}"));
     };
@@ -216,15 +295,13 @@ pub struct Gauge {
     pub scorer: Scorer,
     /// For a judge: its call and the calibration its verdict rests on, or why it does not count.
     pub judge: Option<Result<(judge::Called, Calibration), String>>,
+    /// For an intent scorer: the calibration its verdicts rest on, or why they do not count.
+    pub intent: Option<crate::intent::Calibrated>,
 }
 
-/// The scorers `names` of `factory`, with each judge's call and its calibration from
-/// `calibrations`. Each name must be one of the factory's scorers.
-pub fn gauges(
-    factory: &Factory,
-    names: &[&str],
-    calibrations: &BTreeMap<String, Result<Calibration, String>>,
-) -> Result<Vec<Gauge>, String> {
+/// The scorers `names` of `factory`, with each judge's call and each judge's and intent scorer's
+/// calibration from `judging`. Each name must be one of the factory's scorers.
+pub fn gauges(factory: &Factory, names: &[&str], judging: &Judging) -> Result<Vec<Gauge>, String> {
     names
         .iter()
         .map(|name| {
@@ -232,17 +309,26 @@ pub fn gauges(
                 return Err(format!("no scorer {name} in scorers/"));
             };
             let judge = (scorer.value.kind == ScoreKind::Judge).then(|| {
-                let calibration = calibrations
+                let calibration = judging
+                    .calibrations
                     .get(*name)
                     .cloned()
                     .unwrap_or_else(|| Err("not calibrated".to_owned()))?;
                 let opened = judge::open(factory, name)?;
                 Ok((opened.called(), calibration))
             });
+            let intent = (scorer.value.kind == ScoreKind::Intent).then(|| {
+                judging
+                    .intents
+                    .get(*name)
+                    .cloned()
+                    .unwrap_or_else(|| Err("not calibrated".to_owned()))
+            });
             Ok(Gauge {
                 name: (*name).to_owned(),
                 scorer: scorer.value.clone(),
                 judge,
+                intent,
             })
         })
         .collect()
@@ -299,8 +385,9 @@ pub fn measure(
             (graded.verdict, graded.reason)
         }
         ScoreKind::Intent => {
-            let graded = crate::intent::grade(dir, &gauge.scorer, task, run);
+            let graded = crate::intent::grade(dir, &gauge.scorer, task, run, gauge.intent.as_ref());
             intent = graded.record;
+            judged = graded.judged;
             (graded.verdict, graded.reason)
         }
     };

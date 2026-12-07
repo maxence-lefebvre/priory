@@ -501,56 +501,118 @@ fn a_dismissal_ends_its_asks_wait_when_it_happens() {
     assert!((29.9..30.5).contains(&wait), "{wait}");
 }
 
-#[test]
-fn the_report_shows_the_share_of_ended_tasks_that_were_no_ops_and_the_attention_on_those_that_should_have_been()
- {
-    let setup = Setup::new("noop");
-    for id in 1..=4 {
+/// Seeds four tasks of trigger `agent-label` and one of `other`, ended on 2026-11-16 but task 4. Task
+/// 2 asked, was answered and opened a pull request, and a calibrated intent scorer found a no-op case
+/// for it. One that is not calibrated found one for task 5, which asked too.
+fn noops(setup: &Setup) {
+    for id in 1..=5 {
         setup.task(id, "implement", "lane-a", "2026-11-16T08:00:00Z");
     }
-    // Task 2 asks and is answered; an intent scorer found a no-op case for it.
+    // Task 2 asks, is answered and opens a pull request; a calibrated intent scorer found a no-op
+    // case for it. One that is not calibrated found one for task 5, which counts in no row.
     setup.ask(1, 2, "2026-11-16T09:00:00Z", Some("2026-11-16T09:20:00Z"));
-    let scored = json!({
-        "task": "2", "kind": "intent", "verdict": "fail", "evaluated": true,
-        "noop_case": "The issue is a question, not a bug.",
-    });
-    setup
-        .db()
-        .execute(
-            "INSERT INTO trace (id, type, time, event) VALUES
-             (lower(hex(randomblob(16))), 'factory.run.scored', '2026-11-16T13:00:00Z',
-              json_object('data', json(?1)))",
-            [scored.to_string()],
-        )
-        .unwrap();
+    setup.ask(2, 5, "2026-11-16T09:30:00Z", Some("2026-11-16T09:40:00Z"));
+    for (task, calibrated) in [("2", true), ("5", false)] {
+        let scored = json!({
+            "task": task, "kind": "intent", "verdict": "fail", "evaluated": true,
+            "calibrated": calibrated, "noop_case": "The issue is a question, not a bug.",
+        });
+        setup
+            .db()
+            .execute(
+                "INSERT INTO trace (id, type, time, event) VALUES
+                 (lower(hex(randomblob(16))), 'factory.run.scored', '2026-11-16T13:00:00Z',
+                  json_object('data', json(?1)))",
+                [scored.to_string()],
+            )
+            .unwrap();
+    }
     // Task 1 ends with nothing, task 3 ends with a commit, task 4 is still asleep.
     setup
         .db()
         .execute_batch(
             "UPDATE tasks SET trigger = 'agent-label' WHERE id IN (1, 2, 3, 4);
+             UPDATE tasks SET trigger = 'other' WHERE id = 5;
+             INSERT INTO pull_requests (task, resource, branch, base)
+               VALUES (2, 'https://github.com/o/r/pull/7', 'b', 'main');
              INSERT INTO runs (id, task, step, tmux, session, started, ended) VALUES
                (1, 3, 'work', 't', 's', '2026-11-16T09:00:00Z', '2026-11-16T10:00:00Z');
              INSERT INTO results (run, task, step, outcome, summary, commit_sha)
                VALUES (1, 3, 'work', 'passed', 'Fixed.', 'abc1234');
-             UPDATE tasks SET state = 'done' WHERE id IN (1, 2, 3);
+             UPDATE tasks SET state = 'done' WHERE id IN (1, 2, 3, 5);
              UPDATE task_ends SET ended = '2026-11-16T12:00:00.000Z';",
         )
         .unwrap();
+}
+
+#[test]
+fn the_report_shows_the_share_of_ended_tasks_that_were_no_ops_and_the_attention_on_those_that_should_have_been()
+ {
+    let setup = Setup::new("noop");
+    noops(&setup);
 
     let attention = setup.attention_json(&["--since", "2026-11-16T00:00:00Z"]);
     let text = setup.attention(&["--since", "2026-11-16T00:00:00Z"]);
 
     assert_eq!(
         attention["noop"],
-        json!([{
-            "trigger": "agent-label", "ended": 3, "noop": 1, "share": 1.0 / 3.0,
-            "should_have": 1, "should_have_person_minutes": 5.0,
-        }])
+        json!([
+            {
+                "trigger": "agent-label", "ended": 3, "noop": 1, "share": 1.0 / 3.0,
+                "should_have": 1, "should_have_weight": 3, "should_have_person_minutes": 5.0,
+            },
+            {
+                "trigger": "other", "ended": 1, "noop": 0, "share": 0.0,
+                "should_have": 0, "should_have_weight": 0, "should_have_person_minutes": 0.0,
+            },
+        ])
     );
     assert!(
         text.ends_with(
-            "trigger\tended\tno-op\tshare\tshould have\tperson minutes\nagent-label\t3\t1\t33%\t1\t5.0\n"
+            "trigger\tended\tno-op\tshare\tshould have\tweight\tperson minutes\nagent-label\t3\t1\t33%\t1\t3\t5.0\nother\t1\t0\t0%\t0\t0\t0.0\n"
         ),
         "{text}"
     );
+}
+
+#[test]
+fn the_daemon_posts_one_report_a_week_for_a_trigger_whose_should_have_tasks_pass_the_notice() {
+    let setup = Setup::new("notice");
+    noops(&setup);
+    let bus = herdr_bus::Bus::open(&setup.dir.join("bus.db")).unwrap();
+    bus.declare(&herdr_bus::Output::new("factory.intake"))
+        .unwrap();
+    let factory = setup.dir.join("factory");
+    let daemon = |notice: &str| {
+        fs::write(
+            factory.join("factory.toml"),
+            format!("name = \"demo\"\n\n[attention]\nnotice = {notice}\n"),
+        )
+        .unwrap();
+        succeeded(&setup.priory(&["daemon", factory.to_str().unwrap(), "--once"]));
+        let db = setup.db();
+        let mut statement = db
+            .prepare(
+                "SELECT subject, json_extract(data, '$.line') FROM inbox
+                 WHERE type = 'priory.report' ORDER BY seq",
+            )
+            .unwrap();
+        statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<Vec<(String, String)>, _>>()
+            .unwrap()
+    };
+
+    let under = daemon("1.0");
+    let past = daemon("0.1");
+    let again = daemon("0.1");
+
+    assert_eq!(under, vec![]);
+    let told = vec![(
+        "attention".to_owned(),
+        "trigger agent-label: tasks that should have been no-ops cost 5.0 of 10.0 person minutes this week (50%), past the notice at 10%".to_owned(),
+    )];
+    assert_eq!(past, told);
+    assert_eq!(again, told, "one report per trigger and week");
 }

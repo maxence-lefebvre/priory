@@ -834,11 +834,12 @@ fn recap(args: Vec<String>) -> ExitCode {
 /// `prices.toml`.
 /// `priory score [DIR] TASK [--scorer NAME] [--budget USD] [--json]`: grades the latest finished
 /// run of each step of the task with the factory's scorers, one row per run and scorer.
-/// `priory score [DIR] --calibrate SCORER --budget USD [--json]` measures a judge on its labeled
-/// cases instead.
+/// `priory score [DIR] --trigger NAME [--scorer NAME] [--budget USD] [--json]` grades each ended
+/// task of the trigger that is left to grade. `priory score [DIR] --calibrate SCORER [--budget USD]
+/// [--json]` measures a judge or an intent scorer on its labeled cases instead.
 fn score(args: Vec<String>) -> ExitCode {
     let (mut only, mut json, mut positional) = (None, false, Vec::new());
-    let (mut budget, mut calibrate) = (None, None);
+    let (mut budget, mut calibrate, mut trigger) = (None, None, None);
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -849,6 +850,10 @@ fn score(args: Vec<String>) -> ExitCode {
             },
             "--calibrate" => match args.next() {
                 Some(name) => calibrate = Some(name),
+                None => return usage(),
+            },
+            "--trigger" => match args.next() {
+                Some(name) => trigger = Some(name),
                 None => return usage(),
             },
             "--budget" => match args.next().and_then(|value| value.parse::<f64>().ok()) {
@@ -865,10 +870,24 @@ fn score(args: Vec<String>) -> ExitCode {
             [dir] => Some(dir.as_str()),
             _ => return usage(),
         };
-        if only.is_some() {
+        if only.is_some() || trigger.is_some() {
             return usage();
         }
         return calibrate_judge(&factory::folder(dir), &name, budget, json);
+    }
+    if let Some(trigger) = trigger {
+        let dir = match &positional[..] {
+            [] => None,
+            [dir] => Some(dir.as_str()),
+            _ => return usage(),
+        };
+        return score_trigger(
+            &factory::folder(dir),
+            &trigger,
+            only.as_deref(),
+            budget,
+            json,
+        );
     }
     let (dir, task) = match &positional[..] {
         [task] => (None, task),
@@ -909,13 +928,76 @@ fn score(args: Vec<String>) -> ExitCode {
     exit("score", scored)
 }
 
-/// `priory score [DIR] --calibrate SCORER --budget USD [--json]`.
-fn calibrate_judge(dir: &Path, name: &str, budget: Option<f64>, json: bool) -> ExitCode {
-    let Some(budget) = budget else {
-        eprintln!("priory score: give --budget USD, the most the calibration may spend");
+/// `priory score [DIR] --trigger NAME [--scorer NAME] [--budget USD] [--json]`, one row per task,
+/// run and scorer.
+fn score_trigger(
+    dir: &Path,
+    trigger: &str,
+    only: Option<&str>,
+    budget: Option<f64>,
+    json: bool,
+) -> ExitCode {
+    let Some(factory) = load(dir) else {
         return ExitCode::FAILURE;
     };
+    let scored = state::open().and_then(|mut db| {
+        let scored = priory_core::score::score_trigger(
+            &mut db,
+            &factory,
+            &runtime::home(),
+            trigger,
+            only,
+            budget,
+        )?;
+        let scores = || {
+            scored
+                .iter()
+                .flat_map(|(task, scores)| scores.iter().map(move |score| (task, score)))
+        };
+        let rows = serde_json::Value::Array(
+            scores()
+                .map(|(task, score)| {
+                    let mut row = score.json();
+                    row["task"] = json!(task);
+                    row
+                })
+                .collect(),
+        );
+        if json {
+            println!("{}", json!({ "scores": rows }));
+        } else if scored.is_empty() {
+            eprintln!("no ended task of trigger {trigger} is left to score");
+        } else {
+            let mut columns = vec!["task", "run", "step", "scorer", "verdict", "reason"];
+            if scores().any(|(_, score)| score.judged.is_some()) {
+                columns.push("agreement");
+            }
+            listing::print(&columns, &rows);
+        }
+        let spent: f64 = scores().map(|(_, score)| score.cost).sum();
+        if spent > 0.0 {
+            eprintln!("the judges spent ${spent:.4}");
+        }
+        Ok(())
+    });
+    exit("score", scored)
+}
+
+/// `priory score [DIR] --calibrate SCORER [--budget USD] [--json]`: a judge needs the budget, an
+/// intent scorer does not.
+fn calibrate_judge(dir: &Path, name: &str, budget: Option<f64>, json: bool) -> ExitCode {
     let Some(factory) = load(dir) else {
+        return ExitCode::FAILURE;
+    };
+    let intent = factory
+        .scorers
+        .get(name)
+        .is_some_and(|scorer| scorer.value.kind == factory::ScoreKind::Intent);
+    if intent {
+        return calibrate_intent(&factory, name, json);
+    }
+    let Some(budget) = budget else {
+        eprintln!("priory score: give --budget USD, the most the calibration may spend");
         return ExitCode::FAILURE;
     };
     let calibrated = state::open().and_then(|mut db| {
@@ -948,6 +1030,38 @@ fn calibrate_judge(dir: &Path, name: &str, budget: Option<f64>, json: bool) -> E
                 "the budget ran out before every labeled case ran, so nothing was stored: give a larger --budget"
                     .to_owned(),
             ),
+        }
+    });
+    exit("score", calibrated)
+}
+
+/// `priory score [DIR] --calibrate SCORER [--json]` on an intent scorer.
+fn calibrate_intent(factory: &factory::Factory, name: &str, json: bool) -> ExitCode {
+    let calibrated = state::open().and_then(|mut db| {
+        let measured = priory_core::intent::calibrate(&mut db, factory, name)?;
+        let rows: Vec<serde_json::Value> = measured.rows.iter().map(|row| row.json()).collect();
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "scorer": name,
+                    "cases": rows,
+                    "agreed": measured.agreed(),
+                    "of": measured.cases,
+                    "needs": measured.needs,
+                    "complete": measured.refused.is_none(),
+                })
+            );
+        } else {
+            listing::print(
+                &["case", "label", "verdict", "agreed", "reason"],
+                &serde_json::Value::Array(rows),
+            );
+            println!("{}", measured.line());
+        }
+        match &measured.refused {
+            None => Ok(()),
+            Some(refused) => Err(format!("{refused}, so nothing was stored")),
         }
     });
     exit("score", calibrated)

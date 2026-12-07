@@ -105,16 +105,21 @@ pub const COMMANDS: &[Command] = &[
         summary: "Grades a task's runs with the factory's scorers",
         usage: &[
             "priory score [DIR] TASK [--scorer NAME] [--budget USD] [--json]",
-            "priory score [DIR] --calibrate SCORER --budget USD [--json]",
+            "priory score [DIR] --trigger NAME [--scorer NAME] [--budget USD] [--json]",
+            "priory score [DIR] --calibrate SCORER [--budget USD] [--json]",
         ],
-        about: "Grades a task's finished runs with the factory's scorers. --calibrate measures a judge scorer against a person's labels.",
+        about: "Grades a task's finished runs with the factory's scorers. --trigger grades each ended task of a trigger that is left to grade. --calibrate measures a judge or intent scorer against a person's labels.",
         flags: &[
             ("--scorer NAME", "only this scorer"),
             ("--budget USD", "the most a judge may spend"),
             ("--json", "prints JSON"),
             (
+                "--trigger NAME",
+                "grades each ended task of this trigger that a scorer has not graded",
+            ),
+            (
                 "--calibrate SCORER",
-                "measures this judge scorer against a person's labels",
+                "measures this judge or intent scorer against a person's labels",
             ),
         ],
     },

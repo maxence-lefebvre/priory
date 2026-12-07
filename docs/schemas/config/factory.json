@@ -25,6 +25,23 @@
       },
       "type": "object"
     },
+    "Attention": {
+      "additionalProperties": false,
+      "description": "`[attention]`: when the daemon tells a person what a trigger's tasks cost them.",
+      "properties": {
+        "notice": {
+          "description": "The share of the week's person-minutes past which a trigger's tasks that should have been\nno-ops post a report, once per trigger and week, such as `0.1`; no report when unset.",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Autopilot": {
       "additionalProperties": false,
       "description": "What `priory autopilot` may answer while a person has it on.",
@@ -1470,6 +1487,9 @@
   "properties": {
     "asks": {
       "$ref": "#/definitions/Asks"
+    },
+    "attention": {
+      "$ref": "#/definitions/Attention"
     },
     "autopilot": {
       "$ref": "#/definitions/Autopilot"
