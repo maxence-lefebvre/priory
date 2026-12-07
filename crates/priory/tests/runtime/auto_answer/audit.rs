@@ -3,21 +3,10 @@
 
 use super::*;
 
-/// Sets `[auto_answer] audit = <one_in>` in the setup's `factory.toml`.
-fn audit(setup: &Setup, one_in: u32) {
-    let settings = setup.dir.join("factory/factory.toml");
-    let text = fs::read_to_string(&settings).unwrap();
-    fs::write(
-        &settings,
-        format!("{text}\n[auto_answer]\naudit = {one_in}\n"),
-    )
-    .unwrap();
-}
-
 #[test]
 fn one_of_two_eligible_asks_goes_to_a_person_listed_as_ordinary_until_answered() {
     let mut setup = auto_answering("audit-second", WORKFLOW, "high", "");
-    audit(&setup, 2);
+    audit_one_in(&setup, 2);
     setup.calls(&[
         confident_ask("high"),
         confident_ask("high"),
@@ -82,7 +71,7 @@ fn one_of_two_eligible_asks_goes_to_a_person_listed_as_ordinary_until_answered()
 #[test]
 fn autopilot_leaves_an_audit_sample() {
     let mut setup = auto_answering("audit-pilot", WORKFLOW, "high", "");
-    audit(&setup, 1);
+    audit_one_in(&setup, 1);
     setup.calls(&[confident_ask("high"), result("passed")]);
     setup.publish(&requested(42));
     setup.start();
@@ -102,7 +91,7 @@ fn an_audit_sample_of_a_hands_off_task_skips_its_lead() {
     let trigger = setup.dir.join("factory/triggers/agent-label.toml");
     let with_level = fs::read_to_string(&trigger).unwrap() + "auto_answer = \"high\"\n";
     fs::write(&trigger, with_level).unwrap();
-    audit(&setup, 1);
+    audit_one_in(&setup, 1);
     setup.calls(&[confident_ask("high")]);
     setup.publish(&requested(42));
 
@@ -119,7 +108,7 @@ fn an_audit_sample_of_a_hands_off_task_skips_its_lead() {
 #[test]
 fn a_plan_auto_would_approve_can_be_the_audit_sample() {
     let mut setup = auto_answering("audit-plan", GRADED, "high", "intervention = \"plan\"\n");
-    audit(&setup, 1);
+    audit_one_in(&setup, 1);
     setup.calls(&[json!({ "name": "result", "arguments": {
         "outcome": "green", "summary": "Plan: add a flag",
         "confidence": "high", "rationale": RATIONALE
