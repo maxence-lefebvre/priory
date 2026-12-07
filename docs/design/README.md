@@ -56,5 +56,6 @@ the terms, and the [PRD](../prd.md#milestones) holds the milestones.
 ## Designed
 
 - [Credentials per agent](agent-credentials.md)
+- [Desk alerts](desk-alerts.md)
 - [Kept runs](kept-sessions.md)
 - [Self-improving workflows](self-improving-workflows.md)
