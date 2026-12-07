@@ -54,8 +54,8 @@ twelve kinds of row share the last one. The banners and lines sit outside the ra
   `blocked` or `failed`, every other alarm, a queue stall that lasted 5 minutes, and a spend cap
   reached ([serve.md](../daemon/serve.md#notifications)). It carries only a title.
 - `[notify] desktop = true` runs `notify-send` once for each ask or alarm that becomes `next`
-  (`crates/priory-core/src/notify.rs:20`). The `notified` table (`crates/priory-core/src/state.rs:1240`)
-  records each item told, so nothing is told twice.
+  (`crates/priory-core/src/notify.rs:20`). The `notified` table
+  (`crates/priory-core/src/state.rs:1240`) records each item told, so nothing is told twice.
 - Nothing repeats. An item that nobody answers stays on the desk with no second notification and
   no change of rank.
 
@@ -144,7 +144,8 @@ What the model borrows:
    only another workplace, such as the engine room, can acknowledge (6.3.3).
 9. **Day and night** (MSC.1/Circ.1609, appendix 4, table 2). Acknowledging an alert and silencing
    alerts each take a single operator action. Toggling day and night mode takes a simple operator
-   action, which MSC.302(87) defines as at most two key presses. OpenBridge ships four palettes: bright, day, dusk and night.
+   action, which MSC.302(87) defines as at most two key presses. OpenBridge ships four palettes:
+   bright, day, dusk and night.
 10. **Alert standards as data.** OpenBridge's alert components take a standard as a tree: each
     priority lists the states it can be in, and each state sets its icon, its sort rank, its
     flashing and the actions it offers. The same components draw IEC 62923 and ANSI/ISA-18.2,
@@ -299,10 +300,11 @@ reading it. OpenBridge has four palettes, and S-Mode makes the day and night swi
 actions away. A desk read from a phone in bed has the same need.
 
 This is a later `DESIGN.md` change, not part of the model above. It would add `dusk` and `night` as
-values of `data-mode` beside `light` and `dark`, so every theme gains them and no theme changes its
-layout. Night lowers the luminance of every surface and keeps alarm color apart from wait color.
-It starts from a Claude Design artifact that a person reviews, as AGENTS.md asks for any web view
-work, and changes `design/tokens/themes.css` and the Appearance screen in the same pull request.
+values of `data-mode` beside `system`, `light` and `dark`, so every theme gains them and no theme
+changes its layout. `system` keeps following the device's light or dark setting. Night lowers the
+luminance of every surface and keeps alarm color apart from wait color. It starts from a Claude
+Design artifact that a person reviews, as AGENTS.md asks for any web view work. The palettes, the
+web view's Appearance screen and Herdr each come in their own slice.
 
 ## What stays as it is
 
@@ -333,27 +335,61 @@ work, and changes `design/tokens/themes.css` and the Appearance screen in the sa
 
 ## Later slices
 
-1. Not built. The priority field: `priority` on every item of `priory desk --json` and `/api/desk`,
-   derived from today's `urgency`, with the kinds this note moves (`delivery` to alarm, `pattern`
-   and the long `memory` grant to warning). `priory desk` prints the priority before the kind. The
-   reference pages list it. No view changes.
-2. Not built. Acknowledge: `priory ack KIND ID` and `POST /api/ack`, one item at a time, storing
+Each slice is one pull request. Every slice that changes the web view or Herdr starts from a
+Claude Design artifact that a person reviewed, before any code.
+
+1. Not built. The priority field: `priority` on every item of `priory desk --json` and
+   `/api/desk`, with the priority the model gives its kind. `priory desk` prints the priority
+   before the kind. The reference pages list it. Ranking, `next` and notifications stay as today,
+   so `delivery`, `pattern` and a long `memory` grant still rank with the rest for now.
+2. Not built. Rank by priority: alarms, then warnings, cautions and info. This changes `next`:
+   `delivery` ranks as an alarm and can come before an ask, and like every alarm it now sends a
+   Web Push and, as `next`, a desktop notification. `pattern` and a long `memory` grant rank as
+   warnings, after the asks.
+3. Not built. Only alarms, warnings and to-dos can be `next`. Today any ranked item can be `next`
+   when nothing ranks above it, including `held`, `retired`, `memories` and `sweep`. After this
+   slice they stay on the desk but are never `next`, so they never notify.
+4. Not built. Acknowledge: `priory ack KIND ID` and `POST /api/ack`, one item at a time, storing
    who and when, with `acknowledged_by` and `acknowledged_at` on the item and a trace record.
    Unacknowledged items sort first inside their priority.
-3. Not built. Repeats and escalation: `[desk] repeat` in `factory.toml`, 30 minutes by default;
-   the notifier sends again for an unacknowledged alarm, once for an ask, and turns a stall banner
-   older than 5 minutes into an alarm. `priory quiet --for DURATION` silences every repeat.
-4. Not built. Suppression by a known cause, for the pause first, then spend caps, pools, runners
-   and intake sources, each with a test that its folded items return when the cause clears.
-5. Not built. An aggregate of the asks at one human step, with one notification per new member.
-6. Not built. Hand to lead: `priory handover ASK` and its endpoint, under the `hands-off` rules.
-7. Not built. The web Desk: priority on every row, Acknowledge, Quiet for an hour, aggregate rows,
-   folded items under their cause, and Hand to lead. It needs a Claude Design artifact that a
-   person reviewed before any code.
-8. Not built. The Herdr Desk panel, as slice 7 fitted to a pane. It needs a reviewed Claude Design
-   artifact before any code.
-9. Not built. Dusk and night palettes as a `DESIGN.md` change, starting from a Claude Design
-   artifact that a person reviewed, then the web view and Herdr in one pull request each.
+5. Not built. Repeats: `[desk] repeat` in `factory.toml`, 30 minutes by default. The notifier
+   sends again for an unacknowledged alarm, and once for an ask.
+6. Not built. Quiet: `priory quiet --for DURATION` silences every repeat and notification until
+   the time ends, and acknowledges nothing.
+7. Not built. The stall as a desk item. Today a stall is a line before the rows, built from the
+   `stalls` table, and its push is a separate push queue entry sent once after 5 minutes. This
+   slice adds a `stall` row while the queue is stalled, ranked as a warning. After 5 minutes the
+   row ranks as an alarm, and that alarm's push replaces the separate stall push. The stall line
+   before the rows goes.
+8. Not built. Suppression by the pause: tasks whose reason is `waits: priory is paused` fold under
+   the pause line, with a test that they return when the pause ends.
+9. Not built. Suppression by a spend cap: tasks that wait on a reached cap fold under it, with a
+   test that they return when the cap clears.
+10. Not built. Suppression by a pool: keep busy lines of a pool that is skipped, off or down fold
+    under its pool line, with a test that they return when the pool comes back.
+11. Not built. Suppression by a runner cut off from the log: stalls of that runner's runs, and its
+    tasks that wait on the log, fold under its banner line, with a test that they return when the
+    runner reconnects.
+12. Not built. Suppression by an intake source: waits on a failing source's events fold under its
+    `intake` report, with a test that they return when the source polls again.
+13. Not built. An aggregate of the asks at one human step, with one notification per new member.
+14. Not built. Hand to lead: `priory handover ASK` and its endpoint, under the `hands-off` rules.
+15. Not built. The web Desk shows each row's priority. Needs a reviewed design first.
+16. Not built. The web Desk's Acknowledge action, after slice 4. Needs a reviewed design first.
+17. Not built. The web Desk's Quiet for an hour action, after slice 6. Needs a reviewed design
+    first.
+18. Not built. The web Desk's aggregate rows, after slice 13. Needs a reviewed design first.
+19. Not built. The web Desk's folded items under their cause, after slice 8. Needs a reviewed
+    design first.
+20. Not built. The web Desk's Hand to lead action, after slice 14. Needs a reviewed design first.
+21. Not built. The Herdr Desk panel: slices 15 to 20 fitted to a pane, as one pull request per
+    feature. Needs a reviewed design first.
+22. Not built. Dusk and night palettes in `DESIGN.md` and `design/tokens/themes.css`, as values
+    of `data-mode`. Needs a reviewed design first.
+23. Not built. The web view's Appearance screen offers dusk and night, after slice 22. Needs a
+    reviewed design first.
+24. Not built. Herdr uses the dusk and night palettes, after slice 22. Needs a reviewed design
+    first.
 
 ## Open questions
 
