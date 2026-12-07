@@ -248,17 +248,19 @@ fn the_desk_line_names_a_review_limit_and_is_null_without_keep_busy() {
 
 #[test]
 fn the_desk_names_who_green_trusts_and_shows_any_setter_with_no_line() {
-    let mut setup = Setup::pooled("pool-desk-trust");
+    let mut setup = zoned(
+        "pool-desk-trust",
+        "[zones.green]\nworkflow = \"ship\"\ntrust = \"any\"\n",
+    );
     let keep_busy = setup.dir.join("factory/keep-busy.toml");
     let green = |zones: &str| fs::write(&keep_busy, format!("{KEEP_BUSY}\n{zones}")).unwrap();
-    green("[zones.green]\ntrust = \"any\"\n");
     setup.start();
 
     let line = setup.until_keep_busy(|line| !line.is_null());
     assert_eq!(line["green"], "any", "{line}");
     assert_eq!(line["lines"], json!([]), "{line}");
 
-    green("[zones.green]\n");
+    green("[zones.green]\nworkflow = \"ship\"\n");
     setup.until_keep_busy(serde_json::Value::is_null);
     assert!(setup.priory(&["pause"]).status.success());
     setup.enter("ENG-5", &["zone:yellow"], json!({}));
