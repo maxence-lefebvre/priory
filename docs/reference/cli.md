@@ -36,7 +36,9 @@ does and the page that describes it.
   [workflows.md](workflows.md#debate-steps). A factory with `[sandboxes]` gets a table of each
   workflow with its sandbox, its kind and its `read`, `write` and `env`, or `-` for none. On a
   machine without `bwrap`, it refuses each workflow that turns a sandbox on. See
-  [sandboxes.md](../daemon/sandboxes.md).
+  [sandboxes.md](../daemon/sandboxes.md). A factory with `[secrets]` gets a table of each agent
+  with its secrets and the variables it gets, or `the person's own credentials` for an agent with
+  no `secrets`, and `credentials` in the JSON. See [secrets.md](../daemon/secrets.md).
 - `priory check [DIR] --repo PATH [--json]`: scores what an unattended agent needs from the
   repository at `PATH`, and prints each criterion missing with its fix. It only reads. `DIR` adds the
   factory's `gate`. See [readiness.md](readiness.md).
@@ -118,7 +120,8 @@ does and the page that describes it.
   publish. It publishes nothing and posts no report. It fails for a trigger without `[pre]`. See
   [pre.md](../intake/pre.md).
 - `priory daemon [DIR] [--once]`: routes events to tasks and runs agents. `--once` routes what is
-  pending, grades the tasks a `held` scorer is due to grade, starts no run and exits. On a state of an
+  pending, grades the tasks a `held` scorer is due to grade, posts the
+  [attention notices](../daemon/trace.md#attention-notices) that are due, starts no run and exits. On a state of an
   older schema it takes the daemon's lock and migrates it, so it is refused while a daemon runs.
   Otherwise it runs beside a running daemon. See [the daemon](../daemon/README.md).
 - `priory daemon --view-only [--diocese] [DIR]`: on a machine with no runner file, mirrors every
@@ -254,7 +257,8 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   task is held at the end of its turn, or at once with `--now`. See
   [runs.md](../daemon/runs.md#holds).
 - `priory release TASK [--expected REVISION]`: lets a held task go, or keeps a running task from
-  being held after its turn. While priory is paused, a released task waits for `priory unpause`.
+  being held after its turn. While priory is paused, a released task waits for the pause to end,
+  at `priory unpause` or at its `--until` or `--for` end.
 - `priory resume TASK`: resumes a blocked task. See [desk.md](../daemon/desk.md#resume).
 - `priory say [--generation N] TASK TEXT`: sends a task's agent a message, and wakes it if it sleeps. It
   reopens a done task whose pull request is open, and refuses any other ended task. A TEXT it
@@ -262,7 +266,8 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   [desk.md](../daemon/desk.md#say).
 - `priory cancel TASK [--expected REVISION]`: drops an active task and ends its run.
 - `priory revive TASK [--step STEP]`: restarts a failed or dropped task as a new generation. While
-  priory is paused, the task waits for `priory unpause`. See [desk.md](../daemon/desk.md#revive).
+  priory is paused, the task waits for the pause to end, and the reply names that end when the
+  pause has one. See [desk.md](../daemon/desk.md#revive).
 - `priory (resume | cancel | release | revive [--step STEP]) [--generation N] [DIR] RUNNER:KEY`,
   `priory say [--generation N] [DIR] (KEY | RUNNER:KEY) TEXT`: sends the action to another runner's task.
   See [runners.md](../daemon/runners.md#acting-on-another-runners-task). `say` also takes a task's
@@ -351,7 +356,8 @@ See [Columns](#columns).
   `priory report (reply COMMENT TEXT | resolve COMMENT | reopen COMMENT)`: picks an option of a
   report, comments on a row, or answers, resolves or reopens a comment.
 - `priory report [DIR] --workflow <name> [--since <instant-or-duration>] [--cost] [--by lane]`:
-  prints outcome counts and rates per step, or tokens and cost. See
+  prints outcome counts and rates per step, then the results the pre-review sent back, or tokens
+  and cost. See
   [trace.md](../daemon/trace.md#reports).
 - `priory report risk [DIR] [--workflow <name>] [--since <instant-or-duration>] [--by lane] [--json]`:
   prints, for each irreversible step, the share of tasks through it that were judged wrong. See
@@ -375,8 +381,13 @@ See [Columns](#columns).
   benchmark case.
 - `priory score [DIR] TASK [--scorer NAME] [--budget USD] [--json]`: grades a task's finished runs
   with the factory's scorers. See [score.md](../daemon/score.md).
-- `priory score [DIR] --calibrate SCORER --budget USD [--json]`: measures a judge scorer against a
-  person's labels.
+- `priory score [DIR] --trigger NAME [--scorer NAME] [--budget USD] [--limit N] [--json]`: grades
+  each task of the trigger whose current generation ended, skipping the runs each scorer already
+  graded. It stops after `N` tasks that call a model, 10 by default, and prints how many tasks are
+  left. Each row names its `task`. See [score.md](../daemon/score.md#every-ended-task-of-a-trigger).
+- `priory score [DIR] --calibrate SCORER [--budget USD] [--json]`: measures a judge or an intent
+  scorer against a person's labels. A judge needs `--budget`. See
+  [score.md](../daemon/score.md#calibration).
 - `priory calibrate triage [DIR] [--json]`: measures the triage decision model against a person's
   labeled cases. See [decisions.md](../daemon/decisions.md#calibration).
 - `priory bench capture [DIR] TASK --into FOLDER`, `priory bench replay [DIR] CASE --budget USD [--turn-timeout DURATION]`:

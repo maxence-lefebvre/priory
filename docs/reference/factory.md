@@ -46,6 +46,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `guard` | table | no | the built-in guards alone | Irreversible commands and MCP tools the tool guard denies on top of the built-in ones. See [`[guard]`](#guard) | |
 | `private` | table | no | no term is private | Terms no run may publish to the repositories it lists. See [`[private]`](#private) | |
 | `sandboxes` | table of tables | no | no sandbox | The jails a workflow can start its agents in, by name. See [`[sandboxes.<name>]`](#sandboxesname) | |
+| `secrets` | table of tables | no | no secret | The secrets an agent or a step can get, by name. See [`[secrets.<name>]`](#secretsname) | |
 | `trust_worktrees` | bool | no | `false`: a person trusts each folder by hand | The daemon records Claude Code's, Codex's and direnv's folder trust for each run's worktree and clone, for the repositories the factory names. When the worktree has an `.envrc` that passes the check against the commit the task started from or the default branch, and `direnv` is installed, the run starts in its environment. See [sessions.md](../daemon/sessions.md#trusting-the-worktrees-and-the-clone) | `true` |
 | `upgrade` | table | no | nothing is looked up or installed | Which releases the daemon installs by itself. See [`[upgrade]`](#upgrade) | |
 | `repos` | table of tables | no | no recipe runs | The setup, resume and teardown recipes, the cloud opt-in and the cloud setup script of each repository. See [`[repos]`](#repos) | |
@@ -284,6 +285,15 @@ See [serve.md](../daemon/serve.md#desktop-notifications).
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `desktop` | boolean | no | `false` | Whether the daemon runs `notify-send` with the title of each new next item on the desk that is an ask or an alarm | `true` |
+
+## `[attention]`
+
+See [trace.md](../daemon/trace.md#attention-notices).
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `notice` | number above 0, at most 1 | no | none: no notice | The share of the week's person-minutes past which the tasks of one trigger that should have been no-ops post one `attention` report, once per trigger and week | `0.1` |
+| `notice_minutes` | number, 0 or more | no | `60` | The person-minutes the week must total before a notice posts | `120` |
 
 ## `[serve]`
 
@@ -662,6 +672,25 @@ write = ["~/.cache/sccache"]
 env = ["RUSTC_WRAPPER", "SCCACHE_DIR"]
 ```
 
+## `[secrets.<name>]`
+
+A secret an agent or a step can get. The factory names the variable of the daemon's environment
+that holds it, never its value. An agent names it in [`secrets`](agents.md#frontmatter-keys), a step
+in [`secrets`](workflows.md#step-keys). See [secrets.md](../daemon/secrets.md).
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `env` | string | yes | | The variable of the daemon's environment that holds the value. Every run starts without it | `"PRIORY_GH_REVIEW"` |
+| `as` | string | yes | | The variable the run gets the value under. It cannot be one of the daemon's own secret variables, such as `PRIORY_TOKEN` | `"GH_TOKEN"` |
+| `repos` | array of strings | no | every repository | The repositories, each `owner/name` in any case, whose tasks' runs get it. `priory check` warns about an entry that no `[repos]` key, trigger or sweep names | `["owner/name"]` |
+
+```toml
+[secrets.github-review]
+env = "PRIORY_GH_REVIEW"
+as = "GH_TOKEN"
+repos = ["owner/name"]
+```
+
 ## `[decisions.triage]`
 
 A decision model that sorts a person's feedback on a task's pull request or issue before the
@@ -776,6 +805,8 @@ day = 10.0                                     # dollars the lane may spend in a
 | `missing: a factory needs factory.toml or factory.yaml` | The folder has neither file |
 | `` `writing` names <file>, which does not exist `` | `writing` points at a file that is not in the factory folder (a file that cannot be read says `cannot be read` and why) |
 | `` `gate` is empty `` | `gate` is blank, and `sh -c ""` exits 0, so it would pass every proof |
+| `` `[attention] notice` is <x>: give a share above 0 and at most 1, such as 0.1 `` | A `notice` out of range |
+| `` `[attention] notice_minutes` is <x>: give person-minutes of 0 or more, such as 60 `` | A negative `notice_minutes` |
 | `` the critic `<name>` is no scorer in scorers/ `` | `critic` names a scorer the factory lacks |
 | `` the critic `<name>` reads on = "<on>": a critic reads a plan, which names no commit, so use one on result `` | `critic` names a scorer on `diff` or `ask` |
 | `` the pre-review `<name>` is no scorer in scorers/ `` | `pre_review` names a scorer the factory lacks |
@@ -788,6 +819,9 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `[private] repos` `<repo>` needs to be `owner/name` `` | A `[private] repos` entry that is not a GitHub `owner/name` |
 | `` `[private]` term <n> needs a label `` | A blank `label` |
 | `` `[private]` label `<label>` is used twice `` | Two entries of `terms` with one label |
+| `` secret `<name>` has `env` `<value>`, which is not a variable name `` | `env` or `as` is not a letter or `_` followed by letters, digits or `_` |
+| `` secret `<name>` has `as` `<VAR>`, which holds a secret of the daemon `` | `as` names the server's token, a webhook secret or another variable the daemon reads |
+| `` secret `<name>` has `repos` entry `<repo>`, which is not `owner/name` `` | A `repos` entry that is not a GitHub `owner/name` |
 | `` `[private]` term `<label>` needs `text` or `regex` `` | An entry with neither, or with empty ones |
 | `` `[private]` term `<label>` has a regex that does not compile: <reason> `` | A `regex` the regex crate refuses |
 | `` `[private]` term `<label>` matches empty text `` | An empty `text`, or a `regex` such as `a*`, which would match every line |

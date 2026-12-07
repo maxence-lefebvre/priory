@@ -17,8 +17,10 @@ names a pull request or branch in it (see [watches.md](watches.md)):
   named yet, so the intake sees a pull request its worker opened with `gh pr create`.
 
 A closed or merged pull request ends its subscriptions. Its repository stays polled while a task
-whose subscription the close ended is active, or done for less than 7 days, so feedback after a
+whose subscription the close ended is active, or done for less than 8 days, so feedback after a
 merge still reaches that task (see [routing.md](../daemon/routing.md#feedback-on-a-merged-or-closed-pull-request)).
+Feedback reopens the task only when written less than 7 days after it was done. The extra day lets a
+poll that runs after day 7 still read feedback written just before it.
 After that, the repository stops being polled once nothing else names it, and only a webhook
 delivers that feedback. An active task's branch still names it until the task is done.
 

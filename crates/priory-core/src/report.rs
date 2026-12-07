@@ -43,9 +43,9 @@ pub fn start(db: &Connection, since: &str, now: &str) -> Result<String, String> 
     .ok_or_else(refused)
 }
 
-/// Prints each step's outcome counts for `workflow` since `since`. Each rate's denominator is the
-/// visits that reached the step: those that ended it, and active tasks still at it.
-/// With `by_lane`, each lane is counted apart, by the lane its task has now.
+/// Prints each step's outcome counts for `workflow` since `since`, then the pre-review's. Each
+/// rate's denominator is the visits that reached the step: those that ended it, and active tasks
+/// still at it. With `by_lane`, each lane is counted apart, by the lane its task has now.
 pub fn outcomes(db: &Connection, workflow: &str, since: &str, by_lane: bool) -> Result<(), String> {
     let start = start(db, since, "now")?;
     let lane = |table: &str| {
@@ -95,6 +95,58 @@ pub fn outcomes(db: &Connection, workflow: &str, since: &str, by_lane: bool) -> 
         crate::state::emit(&format!(
             "{lane}{step}\t{outcome}\t{count}\t{reached}\t{rate:.1}%"
         ));
+    }
+    pre_review(db, workflow, &start, by_lane)
+}
+
+/// Prints, per approval step of `workflow`, the results the pre-review sent back since `start`, and
+/// how many of them a person then approved at the commit the pre-review refused. Prints nothing
+/// when the pre-review sent none back.
+fn pre_review(db: &Connection, workflow: &str, start: &str, by_lane: bool) -> Result<(), String> {
+    let lane = if by_lane {
+        "coalesce(tasks.lane, '-')"
+    } else {
+        "''"
+    };
+    let mut statement = db
+        .prepare(&format!(
+            "WITH sent AS (
+               SELECT CAST(json_extract(trace.event, '$.data.task') AS INTEGER) AS task,
+                 json_extract(trace.event, '$.data.target') AS target,
+                 json_extract(trace.event, '$.data.commit') AS sha, trace.time AS time, {lane} AS lane
+               FROM trace LEFT JOIN tasks
+                 ON tasks.id = CAST(json_extract(trace.event, '$.data.task') AS INTEGER)
+               WHERE trace.type = 'factory.result.sent_back'
+               AND json_extract(trace.event, '$.data.workflow') = ?1 AND trace.time >= ?2)
+             SELECT lane, target, count(*), coalesce(sum(sha IS NOT NULL AND sha IS (
+               SELECT approvals.commit_sha FROM approvals JOIN asks ON asks.id = approvals.ask
+               WHERE approvals.task = sent.task AND asks.step = sent.target
+               AND approvals.created >= strftime('%Y-%m-%dT%H:%M:%SZ', sent.time)
+               ORDER BY approvals.id LIMIT 1)), 0)
+             FROM sent GROUP BY lane, target ORDER BY lane, target"
+        ))
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([workflow, start], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
+        })
+        .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
+        .map_err(|error| error.to_string())?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let lane_column = if by_lane { "lane\t" } else { "" };
+    crate::state::emit(&format!(
+        "\n{lane_column}step\tsent_back\tapproved_unchanged"
+    ));
+    for (lane, step, sent, unchanged) in rows {
+        let lane = if by_lane { format!("{lane}\t") } else { lane };
+        crate::state::emit(&format!("{lane}{step}\t{sent}\t{unchanged}"));
     }
     Ok(())
 }

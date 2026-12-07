@@ -800,7 +800,7 @@ fn fetch(
     (polled, failed)
 }
 
-/// The pull requests of `repo` that a task owned and that closed in the last 7 days: the watches of
+/// The pull requests of `repo` whose task is active or done for under 8 days: the watches of
 /// rank 3, whose reviews and comments the poll still reads.
 fn closed_pulls(watches: &[Watch], repo: &str) -> BTreeSet<u64> {
     watches

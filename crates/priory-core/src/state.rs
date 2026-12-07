@@ -3816,6 +3816,7 @@ pub(crate) fn route_in(
             .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
     }
     crate::grades::label(tx, trace, message)?;
+    crate::memories::reviewed(tx, trace, message)?;
     if message.kind == "linear.view.changed" {
         crate::post::report(tx, "linear", &refiltered(&message.data))?;
     }
@@ -4352,8 +4353,9 @@ pub fn ended(db: &Connection, key: &str) -> rusqlite::Result<u64> {
 /// was dropped, then the branch of each
 /// active task, or of a task done in the last 10 minutes whose branch no event named yet, so the
 /// intake sees a pull request its worker opened itself, then each pull request whose close ended a
-/// subscription of such a task. Each comes with its rank: 0 for an open wait or hold, 1 for an
-/// active task, 2 for one that ended, 3 for a closed pull request, whose feedback the intake reads.
+/// subscription of a task still active or done for under 8 days. Each comes with its rank: 0 for an
+/// open wait or hold, 1 for an active task, 2 for one that ended, 3 for a closed pull request, whose
+/// feedback the intake reads.
 pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
     db.prepare(
         "SELECT resource, since, rank FROM (
@@ -4386,7 +4388,8 @@ pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
              closed_subscriptions.created, 3
            FROM closed_subscriptions JOIN tasks ON tasks.id = closed_subscriptions.task
            WHERE tasks.state NOT IN ('failed', 'dropped')
-           AND NOT (tasks.state = 'done' AND julianday('now') - julianday(tasks.changed) >= ?1)
+           -- A day past the reopen window, so a poll reads feedback written just inside it.
+           AND NOT (tasks.state = 'done' AND julianday('now') - julianday(tasks.changed) >= ?1 + 1)
            AND EXISTS (SELECT 1 FROM inbox WHERE type = 'github.pull_request.closed'
              AND 'github:' || json_extract(data, '$.repo') || '#' || json_extract(data, '$.pull_request')
                = closed_subscriptions.resource)
@@ -5157,8 +5160,9 @@ pub fn pause(
     reason: Option<&str>,
     until: Option<&str>,
 ) -> rusqlite::Result<String> {
-    lift_pause(db)?;
-    db.execute(
+    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    lift_ended(&tx)?;
+    tx.execute(
         &format!(
             "INSERT INTO pause (id, reason, since) VALUES (1, ?1, {NOW})
              ON CONFLICT (id) DO UPDATE SET reason = ?1"
@@ -5166,13 +5170,14 @@ pub fn pause(
         [reason],
     )?;
     match until {
-        Some(until) => db.execute(
+        Some(until) => tx.execute(
             "INSERT INTO pause_ends (id, since, until) SELECT 1, since, ?1 FROM pause WHERE true
              ON CONFLICT (id) DO UPDATE SET since = excluded.since, until = ?1",
             [until],
         )?,
-        None => db.execute("DELETE FROM pause_ends", [])?,
+        None => tx.execute("DELETE FROM pause_ends", [])?,
     };
+    tx.commit()?;
     Ok(match until {
         Some(until) => {
             format!(
@@ -5185,9 +5190,12 @@ pub fn pause(
 
 /// Ends the pause, so queued tasks start again.
 pub fn unpause(db: &Connection) -> rusqlite::Result<String> {
-    lift_pause(db)?;
-    db.execute("DELETE FROM pause_ends", [])?;
-    Ok(match db.execute("DELETE FROM pause", [])? {
+    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    lift_ended(&tx)?;
+    tx.execute("DELETE FROM pause_ends", [])?;
+    let deleted = tx.execute("DELETE FROM pause", [])?;
+    tx.commit()?;
+    Ok(match deleted {
         0 => "priory was not paused".to_owned(),
         _ => "priory is unpaused".to_owned(),
     })
@@ -5208,6 +5216,13 @@ const HOLDING: &str =
 /// Deletes a pause whose end has passed, and logs that it ended. Readers skip such a pause anyway,
 /// so this only tidies the row.
 pub(crate) fn lift_pause(db: &Connection) -> rusqlite::Result<()> {
+    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    lift_ended(&tx)?;
+    tx.commit()
+}
+
+/// Deletes a pause whose end has passed, inside a transaction that a `pause` or `unpause` shares.
+fn lift_ended(db: &Transaction) -> rusqlite::Result<()> {
     let ended: Option<(String, String)> = db
         .query_row(
             "DELETE FROM pause_ends WHERE until <= ?1 RETURNING until, since",
@@ -7238,6 +7253,65 @@ mod inbox_lookups {
             .unwrap();
         assert_eq!(rows, 0);
         assert_eq!(unpause(&db).unwrap(), "priory was not paused");
+    }
+
+    thread_local! {
+        static CLI: std::cell::RefCell<Option<(Connection, rusqlite::Result<String>)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    /// Runs the CLI's `pause` on its own connection just as the daemon's statement `sql` starts.
+    fn pause_from_the_cli(event: rusqlite::trace::TraceEvent<'_>) {
+        let rusqlite::trace::TraceEvent::Stmt(_, sql) = event else {
+            return;
+        };
+        if sql
+            .trim_start()
+            .starts_with("DELETE FROM pause WHERE since")
+        {
+            CLI.with_borrow_mut(|cli| {
+                if let Some((db, outcome)) = cli {
+                    *outcome = pause(db, Some("new"), None);
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn a_pause_the_cli_sets_while_the_daemon_lifts_an_ended_one_holds() {
+        let dir = std::env::temp_dir().join(format!("priory-pause-race-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.db");
+        let _ = std::fs::remove_file(&path);
+        let daemon = migrate_at(&path).unwrap();
+        daemon
+            .execute_batch(
+                "INSERT INTO pause (id, reason, since) VALUES (1, 'old', '2000-01-01T10:00:00Z');
+                 INSERT INTO pause_ends (id, since, until)
+                 VALUES (1, '2000-01-01T10:00:00Z', '2000-01-01T11:00:00Z');",
+            )
+            .unwrap();
+        let cli = open_at(&path).unwrap();
+        cli.busy_timeout(Duration::ZERO).unwrap();
+        CLI.set(Some((cli, Ok(String::new()))));
+        daemon.trace_v2(
+            rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+            Some(pause_from_the_cli),
+        );
+
+        lift_pause(&daemon).unwrap();
+
+        daemon.trace_v2(rusqlite::trace::TraceEventCodes::empty(), None);
+        let (cli, during) = CLI.take().unwrap();
+        // A CLI that found the daemon writing waits for its busy timeout and pauses after it.
+        if during.is_err() {
+            pause(&cli, Some("new"), None).unwrap();
+        }
+        assert_eq!(
+            paused(&daemon).unwrap().as_deref(),
+            Some("waits: priory is paused: new")
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

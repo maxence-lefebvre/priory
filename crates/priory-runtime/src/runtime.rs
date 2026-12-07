@@ -1539,6 +1539,14 @@ pub struct Launch<'a> {
     pub scope: &'a [String],
     /// Variables the run gets on top of the daemon's own, each `NAME=value`.
     pub env: &'a [String],
+    /// The daemon's variables the run starts without, by name.
+    pub unset: &'a [String],
+    /// The factory's secret variables, which tmux's global environment loses too, so no later
+    /// session and no `tmux show-environment -g` reads them.
+    pub hidden: &'a [String],
+    /// The secrets the run gets, each a variable name and its value, through a file only its
+    /// wrapper reads.
+    pub secrets: &'a [(String, crate::secrets::Value)],
     /// The run takes a turn of a debate, so its MCP server serves `position`.
     pub debate: bool,
     /// A command that waits on the memory gate gives up at a limit, so the run's agent learns what
@@ -2160,7 +2168,21 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
         write_private(&file, text.as_bytes())
             .map_err(|error| format!("{}: {error}", file.display()))?;
     }
+    // A server started elsewhere holds them in its global environment, which the new pane and its
+    // `.envrc` inherit, so they go before the session starts. A server not yet running starts
+    // without them below, so this call's failure changes nothing.
+    if let Some((first, rest)) = launch.hidden.split_first() {
+        let mut unset = tmux();
+        unset.args(["set-environment", "-g", "-u", first]);
+        for name in rest {
+            unset.args([";", "set-environment", "-g", "-u", name]);
+        }
+        let _ = soon(&mut unset);
+    }
     let mut command = new_session();
+    for name in launch.hidden {
+        command.env_remove(name);
+    }
     command
         .args(["-d", "-x", "200", "-y", "50", "-s", launch.tmux, "-c"])
         .arg(launch.dir)
@@ -2181,6 +2203,15 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
             .arg(format!("DIRENV_CONFIG={}", folder.display()));
     }
     command.arg("--");
+    let secrets = (!launch.secrets.is_empty()).then(|| match launch.jail {
+        Some(_) => crate::jail::secrets_file(launch.home, launch.session),
+        None => crate::secrets::file(launch.home, launch.session),
+    });
+    if let Some(file) = secrets.as_ref().filter(|_| launch.jail.is_none()) {
+        command
+            .args(["sh", "-c", crate::secrets::WRAPPER])
+            .arg(file);
+    }
     if let Some(prompt) = launch.prompt {
         // tmux refuses a command over about 16 KiB, so the prompt reaches the harness through a file.
         let file = launch.home.join("prompts").join(launch.session);
@@ -2226,18 +2257,33 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
     command
         .arg("env")
         .args(NESTED.iter().flat_map(|name| ["-u", name]))
+        .args(launch.unset.iter().flat_map(|name| ["-u", name.as_str()]))
         .arg(harness.program())
         .args(harness.args(&exe, launch)?);
     if launch.prompt.is_some() {
         command.arg("--");
     }
     command.args([";", "set-option", "-p", "@priory", launch.session]);
+    for name in launch.hidden {
+        command.args([";", "set-environment", "-g", "-u", name.as_str()]);
+    }
     let shown = format!("{command:?}");
     let failed = |reason: String| NotStarted {
         reason,
         command: Some(shown.clone()),
     };
-    let output = fed_within(&mut command, None, command_timeout())
+    if let Some(file) = &secrets {
+        crate::secrets::write(file, launch.secrets).map_err(&failed)?;
+    }
+    let output = fed_within(&mut command, None, command_timeout());
+    // The wrapper removes the file once the session runs; a session that never ran leaves it.
+    if let Some(file) = secrets
+        .as_ref()
+        .filter(|_| !matches!(&output, Ok(Some(output)) if output.status.success()))
+    {
+        let _ = fs::remove_file(file);
+    }
+    let output = output
         .map_err(|error| failed(format!("tmux new-session could not run: {error}")))?
         .ok_or_else(|| {
             failed(format!(
@@ -3432,9 +3478,10 @@ pub fn listen(home: &Path, lock: Lock) -> Result<Listening, String> {
     let bound = path.with_extension("new");
     let _ = fs::remove_file(&bound);
     let listener = UnixListener::bind(&bound).map_err(at)?;
+    // Before the socket shows: a SIGTERM sent to a daemon that listens must reach its stop.
+    CAUGHT.clone()?;
     fs::rename(&bound, &path).map_err(at)?;
     let _ = fs::remove_file(stopping_path(&path));
-    CAUGHT.clone()?;
     let (sender, lines) = mpsc::channel();
     let open = Arc::new(Open::default());
     let (listening, opened) = (Left::new(&open), open.clone());
@@ -4327,6 +4374,9 @@ mod tests {
             permission_mode: "dontAsk",
             scope: &[],
             env: &[],
+            unset: &[],
+            hidden: &[],
+            secrets: &[],
             debate: false,
             gives_up: false,
             servers,

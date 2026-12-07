@@ -409,7 +409,8 @@ so it waits for no checks at `done`.
 A `run` action runs the step's `run` command with `sh -c`, so a script can decide a step without an
 agent. It runs in the task's worktree when it has one, restored if the sweep removed it, else in
 the factory folder. Its environment adds `PRIORY_TASK`, and `PRIORY_HOME`, `PRIORY_DB` and
-`PRIORY_FACTORY` as absolute paths.
+`PRIORY_FACTORY` as absolute paths. It loses the factory's own secret variables, and gets the secrets
+the step's `secrets` names ([secrets.md](secrets.md)).
 
 The daemon stores the action and the task as `running` before the command starts. The shell waits
 until the daemon has recorded its process group, and exits without running the command if the

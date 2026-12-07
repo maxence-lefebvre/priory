@@ -157,4 +157,57 @@ mod tests {
             )]
         );
     }
+
+    /// Task 1 on github:o/n#1, done at `done`, whose merged pull request github:o/n#11 closed.
+    fn done_with_a_merged_pull(db: &rusqlite::Connection, done: &str) {
+        db.execute_batch(&format!(
+            "INSERT INTO tasks (key, workflow, step, state, trigger, source)
+               VALUES ('github:o/n#1', 'w', 'done', 'done', 't', 's');
+             UPDATE tasks SET changed = {done} WHERE id = 1;
+             INSERT INTO closed_subscriptions (task, resource, created)
+               VALUES (1, 'github:o/n#11', '2026-11-01T09:00:00Z');
+             INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+               VALUES ('close', 'github.pull_request.closed', 'o/n#11', '2026-11-01T09:00:00Z',
+                 '{{\"repo\":\"o/n\",\"pull_request\":11,\"merged\":true}}', '[]', 'kept');"
+        ))
+        .unwrap();
+    }
+
+    fn watches_closed(db: &rusqlite::Connection) -> bool {
+        crate::state::watched(db)
+            .unwrap()
+            .iter()
+            .any(|(resource, _, rank)| resource == "github:o/n#11" && *rank == 3)
+    }
+
+    #[test]
+    fn a_closed_pull_request_stays_watched_past_7_days_so_feedback_written_before_then_is_read() {
+        let db = crate::state::memory();
+        done_with_a_merged_pull(
+            &db,
+            "strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days', '-1 hours')",
+        );
+
+        assert!(watches_closed(&db));
+    }
+
+    #[test]
+    fn feedback_on_a_merged_pull_request_reopens_its_task_only_when_written_under_7_days_after_done()
+     {
+        let mut db = crate::state::memory();
+        done_with_a_merged_pull(&db, "'2026-11-01T10:00:00.000Z'");
+        let comment = |at: &str| {
+            herdr_bus::Message::new(
+                priory_intake::intake::COMMENTED,
+                json!({ "repo": "o/n", "pull_request": 11, "pull_state": "merged" }),
+            )
+            .time(at.parse().unwrap())
+        };
+        let tx = db.transaction().unwrap();
+
+        let reopened = ["2026-11-08T09:59:59Z", "2026-11-08T10:00:00Z"]
+            .map(|at| crate::tools::reopenable(&tx, &comment(at)).unwrap());
+
+        assert_eq!(reopened, [Some(1), None]);
+    }
 }
