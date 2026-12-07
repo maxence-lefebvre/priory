@@ -29,8 +29,9 @@
         },
         "weight": {
           "default": null,
-          "description": "How many turns the lane takes under `[queue] fair = \"lane\"` for each turn of a lane of\nweight 1.",
+          "description": "How many turns the lane takes under `[queue] fair = \"lane\"` for each turn of a lane of\nweight 1: from 1 to 10.",
           "format": "uint32",
+          "maximum": 10,
           "minimum": 1,
           "type": [
             "integer",

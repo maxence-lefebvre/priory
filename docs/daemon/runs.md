@@ -191,7 +191,8 @@ every task behind it.
 
 `fair = "trigger"` takes turns between triggers in the same way, for a factory whose lanes do not
 match its sources: the oldest task of each trigger first, then the trigger whose last run started
-longest ago.
+longest ago. A task with no trigger file, such as one from `priory request` or `priory add`, has
+the trigger `cli`. So all such tasks share one turn.
 
 ### Weights
 
@@ -229,11 +230,15 @@ window. With several runners, each daemon counts only its own runs.
 
 ### A lane's tasks at once
 
-`priory move --lane LANE`, `priory hold --lane LANE` and `priory release --lane LANE` act on every
-`queued` or `ready` task of a lane, or for `release` on every held one, in one change: a refusal for
-one task applies to none. A running task is left as it is. `move --lane` keeps the lane's order:
-with `--top`, its first task goes to the top of the band and the others follow. `hold --lane` takes
-only `--reason` and `--until`. See [cli.md](../reference/cli.md).
+`priory move --lane LANE` and `priory hold --lane LANE` act on every `queued` or `ready` task of a
+lane in one change: a refusal for one task applies to none. A running task is left as it is.
+`move --lane` keeps the lane's order: with `--top`, its first task goes to the top of the band and
+the others follow. `hold --lane` takes only `--reason` and `--until`.
+
+`priory release --lane LANE` releases only the tasks that `hold --lane` holds. A task held another
+way, such as with `--merge` or `--after`, stays held until its own conditions are met or a person
+runs `priory release TASK`. A task held again with `priory hold TASK` after a lane hold is held
+another way. See [cli.md](../reference/cli.md).
 
 ### Review limit
 

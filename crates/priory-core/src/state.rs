@@ -2892,11 +2892,16 @@ const SCHEMA_163: &str = concat!(
 "
 );
 
-/// Each lane's `weight` from `lanes.toml`, a row only when set, and the index trigger turns read.
+/// Each lane's `weight` from `lanes.toml`, a row only when set, the index trigger turns read, and
+/// each hold row `priory hold --lane` wrote, which only `priory release --lane` releases.
 const SCHEMA_164: &str = "
 CREATE TABLE IF NOT EXISTS lane_weights (
   lane   TEXT PRIMARY KEY,
   weight INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lane_holds (
+  hold INTEGER PRIMARY KEY REFERENCES holds (id),
+  lane TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS tasks_by_trigger ON tasks (band, trigger);
 PRAGMA user_version = 164;
@@ -3014,7 +3019,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 163 only adds `redirects`: a release before it shows a redirect as a plain answer.
     Kind::Additive,
-    // 164 only adds `lane_weights` and an index: a release before it orders lanes unweighted.
+    // 164 only adds `lane_weights`, `lane_holds` and an index: a release before it orders lanes
+    // unweighted, and releases a lane's holds one task at a time.
     Kind::Additive,
 ];
 

@@ -1399,6 +1399,7 @@ enum Person {
     Dismiss(Called<Dismiss>),
     Act(Act),
     Overturn(crate::overturn::Line),
+    LaneAct(crate::bulk::LaneLine),
 }
 
 impl Person {
@@ -1409,6 +1410,7 @@ impl Person {
             Input::Dismiss(dismiss) => Some(Person::Dismiss(dismiss)),
             Input::Act(act) => Some(Person::Act(act)),
             Input::Overturn(line) => Some(Person::Overturn(line)),
+            Input::LaneAct(line) => Some(Person::LaneAct(line)),
             _ => None,
         }
     }
@@ -1426,6 +1428,7 @@ impl Person {
             Person::Dismiss(dismiss) => (tools::dismiss(db, dismiss, trace.factory)?, None),
             Person::Act(act) => tools::act(db, act, trace)?,
             Person::Overturn(line) => crate::overturn::apply(db, line, trace)?,
+            Person::LaneAct(line) => (crate::bulk::apply(db, &line.lane_act, trace.factory)?, None),
         })
     }
 }
@@ -1865,10 +1868,6 @@ fn take_line(
             Ok((replied(crate::batch::apply(db, &line.batch_edit)), None))
         }
         Ok(Input::Move(line)) => Ok((replied(state::move_line(db, line.r#move)), None)),
-        Ok(Input::LaneAct(line)) => Ok((
-            replied(crate::bulk::apply(db, &line.lane_act, trace.factory)?),
-            None,
-        )),
         Ok(Input::Keyboard(line)) => Ok((
             replied(crate::keyboard::take(db, &line.keyboard, trace)?),
             None,
@@ -1995,6 +1994,10 @@ fn take_line(
         }
         Ok(Input::Overturn(line)) => {
             let (reply, kill) = Person::Overturn(line).apply(db, trace)?;
+            Ok((replied(reply), kill))
+        }
+        Ok(Input::LaneAct(line)) => {
+            let (reply, kill) = Person::LaneAct(line).apply(db, trace)?;
             Ok((replied(reply), kill))
         }
         Ok(Input::Snooze(snooze)) => Ok((replied(snooze::snooze(db, &snooze, trace)?), None)),

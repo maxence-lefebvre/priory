@@ -258,7 +258,8 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory move --lane LANE [--band <band>] [--top] [--expected REVISION]`,
   `priory hold --lane LANE --reason TEXT [--until TIME] [--expected REVISION]` and
   `priory release --lane LANE [--expected REVISION]`: move or hold every `queued` or `ready` task of
-  a lane, or release every held one, in one change. A running task is left as it is. See
+  a lane, or release every task that `hold --lane` held, in one change. A task held another way
+  stays held. A running task is left as it is. See
   [runs.md](../daemon/runs.md#a-lanes-tasks-at-once).
 - `priory resume TASK`: resumes a blocked task. See [desk.md](../daemon/desk.md#resume).
 - `priory say [--generation N] TASK TEXT`: sends a task's agent a message, and wakes it if it sleeps. It

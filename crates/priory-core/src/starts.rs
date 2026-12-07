@@ -147,7 +147,10 @@ pub(crate) fn desk_lines(db: &Connection) -> rusqlite::Result<Vec<String>> {
     for kind in ["lane", "trigger"] {
         let prefix = format!("waits for its {kind}: ");
         let mut statement = db.prepare(&format!(
-            "SELECT {kind}, substr(max(reason), length(?1) + 1), count(*) FROM tasks
+            // SQLite takes the bare `reason` from the row whose running count is largest, so
+            // `10 of 10` wins over `9 of 9`.
+            "SELECT {kind}, substr(reason, length(?1) + 1), count(*),
+               max(CAST(substr(reason, length(?1) + 1) AS INTEGER)) FROM tasks
              WHERE state IN ('queued', 'ready') AND substr(reason, 1, length(?1)) = ?1
              GROUP BY {kind} ORDER BY {kind}"
         ))?;
@@ -169,4 +172,26 @@ pub(crate) fn desk_lines(db: &Connection) -> rusqlite::Result<Vec<String>> {
         lines.extend(rows.collect::<rusqlite::Result<Vec<_>>>()?);
     }
     Ok(lines)
+}
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::Connection;
+
+    #[test]
+    fn a_desk_line_shows_the_largest_running_count_by_number() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE tasks (lane TEXT, trigger TEXT, state TEXT, reason TEXT);
+             INSERT INTO tasks VALUES
+               ('a/x', 'cli', 'queued', 'waits for its lane: 9 of 9 running'),
+               ('a/x', 'cli', 'ready', 'waits for its lane: 10 of 10 running');",
+        )
+        .unwrap();
+
+        assert_eq!(
+            super::desk_lines(&db).unwrap(),
+            ["lane a/x at max_running: 10 of 10 running; 2 tasks wait"]
+        );
+    }
 }

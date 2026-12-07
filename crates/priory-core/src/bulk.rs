@@ -24,17 +24,25 @@ pub struct LaneAct {
     pub expected: Option<i64>,
 }
 
-/// The lane's tasks in `states`, in the order the queue starts them.
-fn tasks_of(tx: &Transaction, lane: &str, states: &str) -> rusqlite::Result<Vec<i64>> {
+/// The lane's tasks that match `filter`, in the order the queue starts them.
+fn tasks_of(tx: &Transaction, lane: &str, filter: &str) -> rusqlite::Result<Vec<i64>> {
     tx.prepare(&format!(
-        "SELECT id FROM tasks WHERE lane = ?1 AND state IN {states} ORDER BY {START_ORDER}"
+        "SELECT id FROM tasks WHERE lane = ?1 AND {filter} ORDER BY {START_ORDER}"
     ))?
     .query_map([lane], |row| row.get(0))?
     .collect()
 }
 
-/// Holds every queued or ready task of the lane, or releases every held one, in one transaction:
-/// a refusal of one task applies to none.
+/// Whether the task in scope is held by `priory hold --lane` alone: it has an open hold row, and
+/// each one is in `lane_holds`.
+const LANE_HELD: &str = "EXISTS (SELECT 1 FROM holds JOIN lane_holds ON lane_holds.hold = holds.id
+    WHERE holds.task = tasks.id AND holds.released IS NULL)
+  AND NOT EXISTS (SELECT 1 FROM holds WHERE holds.task = tasks.id AND holds.released IS NULL
+    AND holds.id NOT IN (SELECT hold FROM lane_holds))";
+
+/// Holds every queued or ready task of the lane, or releases every task that a lane hold alone
+/// holds, in one transaction: a refusal of one task applies to none. A task held another way,
+/// such as until a pull request merges, stays held.
 pub(crate) fn apply(
     db: &mut Connection,
     line: &LaneAct,
@@ -45,9 +53,9 @@ pub(crate) fn apply(
         return Ok(Err(stale));
     }
     let lane = &line.lane;
-    let (states, verb) = match (line.act.as_str(), &line.hold) {
-        ("hold", Some(_)) => ("('queued', 'ready')", "held"),
-        ("release", None) => ("('held')", "released"),
+    let tasks = match (line.act.as_str(), &line.hold) {
+        ("hold", Some(_)) => tasks_of(&tx, lane, "state IN ('queued', 'ready')")?,
+        ("release", None) => tasks_of(&tx, lane, &format!("state = 'held' AND {LANE_HELD}"))?,
         _ => {
             return Ok(Err(format!(
                 "a lane takes hold with a reason, or release, not {}",
@@ -55,10 +63,11 @@ pub(crate) fn apply(
             )));
         }
     };
-    let tasks = tasks_of(&tx, lane, states)?;
     if tasks.is_empty() {
-        let none = if verb == "held" { "queued" } else { "held" };
-        return Ok(Err(format!("lane {lane} has no {none} task")));
+        return Ok(Err(match line.hold {
+            Some(_) => format!("lane {lane} has no queued task"),
+            None => format!("lane {lane} has no task held by priory hold --lane"),
+        }));
     }
     for task in &tasks {
         let done = match &line.hold {
@@ -68,8 +77,21 @@ pub(crate) fn apply(
         if let Err(refused) = done {
             return Ok(Err(refused));
         }
+        if line.hold.is_some() {
+            // `hold` closed the task's earlier rows, so its open rows are the ones it just wrote.
+            tx.execute(
+                "INSERT INTO lane_holds (hold, lane)
+                 SELECT id, ?2 FROM holds WHERE task = ?1 AND released IS NULL",
+                rusqlite::params![task, lane],
+            )?;
+        }
     }
     tx.commit()?;
+    let verb = if line.hold.is_some() {
+        "held"
+    } else {
+        "released"
+    };
     Ok(Ok(format!("{} of lane {lane}: {verb}", listed(&tasks))))
 }
 
@@ -87,7 +109,7 @@ pub fn move_lane(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(error)?;
     state::expect_revision(&tx, expected)?;
-    let mut tasks = tasks_of(&tx, lane, "('queued', 'ready')").map_err(error)?;
+    let mut tasks = tasks_of(&tx, lane, "state IN ('queued', 'ready')").map_err(error)?;
     if tasks.is_empty() {
         return Err(format!("lane {lane} has no queued task"));
     }

@@ -1873,6 +1873,22 @@ fn fair_lanes_and_max_running_pass_and_a_bad_one_names_its_line() {
             &trigger,
         ),
     );
+    let heaviest = run(
+        "weight-ten",
+        files(
+            settings,
+            &lanes.replace("weight = 3", "weight = 10"),
+            &trigger,
+        ),
+    );
+    let too_heavy = run(
+        "weight-eleven",
+        files(
+            settings,
+            &lanes.replace("weight = 3", "weight = 11"),
+            &trigger,
+        ),
+    );
     let zero = run(
         "max-running-zero",
         files(settings, &lanes, &trigger.replace("= 3", "= 0")),
@@ -1905,6 +1921,16 @@ fn fair_lanes_and_max_running_pass_and_a_bad_one_names_its_line() {
                 .contains("`weight` is 0: give at least 1, or hold the lane's tasks instead"),
         "{}",
         no_weight.stderr
+    );
+    assert_eq!((heaviest.code, heaviest.stderr.as_str()), (0, ""));
+    assert_eq!(too_heavy.code, 1);
+    assert!(
+        too_heavy.stderr.starts_with("lanes.toml:")
+            && too_heavy.stderr.contains(
+                "`weight` is 11: give at most 10, or move the other lanes' tasks to a lower band"
+            ),
+        "{}",
+        too_heavy.stderr
     );
     assert_eq!(zero.code, 1);
     assert!(

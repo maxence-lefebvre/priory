@@ -288,7 +288,10 @@ pub const COMMANDS: &[Command] = &[
         ],
         about: "Lets a held task go, or keeps a running task from being held after its turn. While priory is paused, a released task waits for priory unpause.",
         flags: &[
-            ("--lane LANE", "lets every held task of the lane go"),
+            (
+                "--lane LANE",
+                "lets go every task of the lane that hold --lane held; other holds stay",
+            ),
             (
                 "--expected REVISION",
                 "refuses it once the state's revision differs",

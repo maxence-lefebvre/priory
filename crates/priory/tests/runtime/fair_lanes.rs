@@ -67,6 +67,27 @@ fn a_queue_fair_by_trigger_takes_turns_between_triggers_of_one_lane() {
 }
 
 #[test]
+fn a_queue_fair_by_trigger_gives_the_tasks_without_a_trigger_file_one_turn() {
+    let setup = fair_by("fair-trigger-cli", "trigger", "");
+    for (issue, trigger) in [
+        (42, "cli"),
+        (43, "cli"),
+        (44, "cli"),
+        (45, "nightly"),
+        (46, "nightly"),
+    ] {
+        let mut message = requested_lane(issue, "a/x");
+        message.data["trigger"] = json!(trigger);
+        setup.publish(&message);
+    }
+
+    route(&setup);
+
+    // The three requests share the turns of one trigger, `cli`, beside `nightly`.
+    assert_eq!(places(&setup), ["1 1", "4 2", "2 3", "5 4", "3 5"]);
+}
+
+#[test]
 fn move_lane_moves_every_queued_task_of_the_lane_and_no_other() {
     let setup = Setup::new("move-lane");
     let settings = "name = \"demo\"\nbands = [\"urgent\", \"normal\"]\n";
@@ -116,13 +137,19 @@ fn hold_and_release_lane_act_on_its_waiting_tasks_and_leave_its_running_one() {
         (44, "a/x"),
         (45, "b/y"),
         (46, "b/y"),
+        (47, "a/x"),
     ] {
         setup.publish(&requested_lane(issue, lane));
     }
     setup.start();
     setup.until("tasks", |rows| {
-        with(rows, 4, "running") == 2 && rows.len() == 5
+        with(rows, 4, "running") == 2 && rows.len() == 6
     });
+    person(
+        &setup,
+        "hold",
+        &["6", "--reason", "after 7", "--merge", "7"],
+    );
 
     let held = person(&setup, "hold", &["--lane", "a/x", "--reason", "later"]);
 
@@ -138,18 +165,39 @@ fn hold_and_release_lane_act_on_its_waiting_tasks_and_leave_its_running_one() {
     };
     assert_eq!(
         states(&setup),
-        ["1 running", "2 held", "3 held", "4 running", "5 queued"]
+        [
+            "1 running",
+            "2 held",
+            "3 held",
+            "4 running",
+            "5 queued",
+            "6 held"
+        ]
     );
 
     let released = person(&setup, "release", &["--lane", "a/x"]);
 
+    // Task 6 waits on its pull request, which no lane hold made.
     assert_eq!(released, "tasks 2, 3 of lane a/x: released\n");
     assert_eq!(
         states(&setup),
-        ["1 running", "2 queued", "3 queued", "4 running", "5 queued"]
+        [
+            "1 running",
+            "2 queued",
+            "3 queued",
+            "4 running",
+            "5 queued",
+            "6 held"
+        ]
+    );
+    let again = setup.priory(&["release", "--lane", "a/x"]);
+    assert_eq!(
+        String::from_utf8_lossy(&again.stderr),
+        "priory release: lane a/x has no task held by priory hold --lane\n"
     );
     setup.release("hold-stop");
     setup.until("tasks", |rows| with(rows, 4, "done") == 5);
+    assert_eq!(states(&setup)[5], "6 held");
 }
 
 #[test]
