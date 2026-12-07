@@ -492,6 +492,13 @@
           "pattern": "^0*[1-9][0-9]*[smhd]$",
           "type": "string"
         },
+        "index": {
+          "description": "The index file of the memories that the daily pull request writes for interactive sessions,\nwithout `[memories]`; none when unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "instructions": {
           "description": "The instructions file inside the repository; `instructions.md` when unset.",
           "type": [
@@ -603,6 +610,13 @@
           "description": "How often a runner fetches the ref again; every 5 minutes when unset.",
           "pattern": "^0*[1-9][0-9]*[smhd]$",
           "type": "string"
+        },
+        "index": {
+          "description": "The index file of the memories that the daily pull request writes for interactive sessions;\nnone when unset.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "path": {
           "description": "The memories folder inside the repository; `memories` when unset.",

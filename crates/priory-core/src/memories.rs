@@ -379,7 +379,9 @@ pub(crate) fn layer(
            FROM memory_candidates WHERE accepted IS NOT NULL AND dropped IS NULL
            UNION ALL
            SELECT name, description, text, step, coalesce(logged, 9223372036854775807), rowid
-           FROM memory_candidates WHERE task = ?1 AND dropped IS NULL)
+           FROM memory_candidates WHERE task = ?1 AND dropped IS NULL) AS candidate
+         WHERE NOT EXISTS (SELECT 1 FROM memory_takeovers AS taken
+           WHERE taken.name = candidate.name AND candidate.at <= taken.accepted)
          ORDER BY at, written",
     )?
     .query_map([task], |row| {
@@ -395,6 +397,37 @@ pub(crate) fn layer(
         Ok((name, memory))
     })?
     .collect()
+}
+
+/// Records, for each name, the last accept whose memory file `fetched`'s history held byte for
+/// byte: from there on the repository's file of that name reaches runs, and every candidate and
+/// forget of the name up to that accept stops overriding it. A forget's accept takes over nothing.
+pub(crate) fn take_over(db: &Connection, fetched: &crate::kit::Fetched) -> rusqlite::Result<()> {
+    let accepted = db
+        .prepare(
+            "SELECT name, description, text, step, accepted FROM memory_candidates
+             WHERE accepted IS NOT NULL AND dropped IS NULL AND text IS NOT NULL",
+        )?
+        .query_map([], |row| {
+            let name: String = row.get(0)?;
+            let description: String = row.get(1)?;
+            let text: String = row.get(2)?;
+            let step: Option<String> = row.get(3)?;
+            let bytes = file(&name, &description, step.as_deref(), &text).into_bytes();
+            Ok((name, bytes, row.get::<_, i64>(4)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (name, bytes, at) in accepted {
+        if fetched.held(&name, &bytes) {
+            db.execute(
+                "INSERT INTO memory_takeovers (name, accepted) VALUES (?1, ?2)
+                 ON CONFLICT (name) DO UPDATE SET accepted = excluded.accepted
+                 WHERE excluded.accepted > memory_takeovers.accepted",
+                params![name, at],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// `memory(name)`: the file of the memory `name` as the caller's task sees it now.
@@ -490,6 +523,7 @@ impl<'a> Held<'a> {
     ) -> rusqlite::Result<(BTreeMap<String, String>, bool)> {
         let mut texts = BTreeMap::new();
         let checkout = |table: &str, column: &str| -> rusqlite::Result<Option<PathBuf>> {
+            let memories = table == "memories_repo";
             let commit: Option<String> = db
                 .query_row(&format!("SELECT {column} FROM {table}"), [], |row| {
                     row.get(0)
@@ -497,7 +531,7 @@ impl<'a> Held<'a> {
                 .optional()?
                 .flatten();
             Ok(commit
-                .map(|commit| home.join("kit").join(commit))
+                .map(|commit| crate::kit::checkout(home, &commit, memories))
                 .filter(|dir| dir.is_dir()))
         };
         let kit = checkout("kit", "kit_commit")?;
@@ -629,6 +663,7 @@ struct Winner {
     name: String,
     /// The memory's file, or none for a forget.
     file: Option<Vec<u8>>,
+    description: Option<String>,
     key: String,
     runner: Option<String>,
     decided: String,
@@ -641,7 +676,10 @@ fn winners(db: &Connection) -> rusqlite::Result<(Vec<Winner>, Option<String>)> {
     let rows = db
         .prepare(
             "SELECT id, name, description, text, key, runner, decided, step FROM memory_candidates
-             WHERE accepted IS NOT NULL AND dropped IS NULL ORDER BY accepted",
+             AS candidate WHERE accepted IS NOT NULL AND dropped IS NULL
+             AND NOT EXISTS (SELECT 1 FROM memory_takeovers AS taken
+               WHERE taken.name = candidate.name AND candidate.accepted <= taken.accepted)
+             ORDER BY accepted",
         )?
         .query_map([], |row| {
             let name: String = row.get(1)?;
@@ -649,9 +687,10 @@ fn winners(db: &Connection) -> rusqlite::Result<(Vec<Winner>, Option<String>)> {
             let step: Option<String> = row.get(7)?;
             Ok(Winner {
                 id: row.get(0)?,
-                file: kept.map(|(description, text)| {
-                    file(&name, &description, step.as_deref(), &text).into_bytes()
+                file: kept.as_ref().map(|(description, text)| {
+                    file(&name, description, step.as_deref(), text).into_bytes()
                 }),
+                description: kept.map(|(description, _)| description),
                 name,
                 key: row.get(4)?,
                 runner: row.get(5)?,
@@ -679,7 +718,7 @@ pub(crate) fn open_pull_request(
 ) -> Result<crate::tools::Done, Box<dyn std::error::Error>> {
     let failed = crate::daemon::failed;
     let settings = factory.settings.as_ref().map(|s| &s.value);
-    // (repository, ref, memories folder, whether it is the memories repository, its name)
+    // (repository, ref, memories folder, index, whether it is the memories repository, its name)
     let target = match (
         settings.and_then(|s| s.memories.as_ref()),
         settings.and_then(|s| s.kit.as_ref()),
@@ -688,12 +727,21 @@ pub(crate) fn open_pull_request(
             memories.repo.as_str(),
             memories.reference(),
             memories.path(),
+            memories.index.as_deref(),
             true,
             "the memories repository",
         ),
         (None, Some(kit)) => {
             let [_, _, (_, folder)] = kit.paths();
-            (kit.repo.as_str(), kit.reference(), folder, false, "the kit")
+            let index = kit.index.as_deref();
+            (
+                kit.repo.as_str(),
+                kit.reference(),
+                folder,
+                index,
+                false,
+                "the kit",
+            )
         }
         (None, None) => {
             return Ok(failed(
@@ -701,7 +749,7 @@ pub(crate) fn open_pull_request(
             ));
         }
     };
-    let (target_repo, reference, folder, memories, name) = target;
+    let (target_repo, reference, folder, index, memories, name) = target;
     let Some(repo) = repo else {
         return Ok(failed(format!(
             "the task names no repo: {name}'s GitHub owner/name"
@@ -716,7 +764,7 @@ pub(crate) fn open_pull_request(
         "" | "." => format!("{name}.md"),
         folder => format!("{folder}/{name}.md"),
     };
-    let files: Vec<(String, Option<Vec<u8>>)> = winners
+    let mut files: Vec<(String, Option<Vec<u8>>)> = winners
         .iter()
         .map(|winner| (path(&winner.name), winner.file.clone()))
         .collect();
@@ -726,9 +774,27 @@ pub(crate) fn open_pull_request(
         .map_err(|error| format!("candidate time {last:?}: {error}"))?;
     let (url, mirror) = crate::kit::place(target_repo, memories, factory, home)?;
     let message = format!("Move the memories accepted on Priory into {name}\n");
-    let made = match priory_runtime::runtime::kit_commit(
-        &mirror, &url, reference, &files, &message, &date,
-    ) {
+    let base = match priory_runtime::runtime::kit_base(&mirror, &url, reference) {
+        Ok(base) => base,
+        Err(error) => return Ok(failed(error)),
+    };
+    if let Some(index) = index {
+        let mut held = match crate::kit::base_memories(factory, home, &mirror, &base, memories) {
+            Ok(held) => held,
+            Err(error) => return Ok(failed(error)),
+        };
+        for winner in &winners {
+            match &winner.description {
+                Some(description) => held.insert(winner.name.clone(), description.clone()),
+                None => held.remove(&winner.name),
+            };
+        }
+        files.push((
+            index.to_owned(),
+            Some(index_file(index, folder, &held).into_bytes()),
+        ));
+    }
+    let made = match priory_runtime::runtime::kit_commit(&mirror, &base, &files, &message, &date) {
         Ok(Some(made)) => made,
         Ok(None) => return Ok(unchanged()),
         Err(error) => return Ok(failed(error)),
@@ -788,6 +854,41 @@ pub(crate) fn open_pull_request(
             ..failed(error)
         },
     })
+}
+
+/// The index file at `index` for an interactive session: the memories folder `folder`, named from
+/// the index's own folder, then one line per memory with its file name and description.
+fn index_file(index: &str, folder: &str, memories: &BTreeMap<String, String>) -> String {
+    let parts = |path: &str| -> Vec<String> {
+        path.split('/')
+            .filter(|part| !part.is_empty() && *part != ".")
+            .map(str::to_owned)
+            .collect()
+    };
+    let from = parts(index);
+    let from = &from[..from.len().saturating_sub(1)];
+    let to = parts(folder);
+    let shared = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let relative: Vec<String> = std::iter::repeat_n("..".to_owned(), from.len() - shared)
+        .chain(to[shared..].iter().cloned())
+        .collect();
+    let relative = match relative.join("/") {
+        joined if joined.is_empty() => ".".to_owned(),
+        joined => joined,
+    };
+    let mut text = format!(
+        "# Memories\n\nWhat the factory learned, one fact per file in `{relative}/`, beside this \
+         file. Read a memory's file when its description fits your task. Priory writes this index \
+         with each pull request of accepted memories.\n"
+    );
+    if !memories.is_empty() {
+        text.push('\n');
+    }
+    for (name, description) in memories {
+        let description = description.split_whitespace().collect::<Vec<_>>().join(" ");
+        text.push_str(&format!("- {name}.md: {description}\n"));
+    }
+    text
 }
 
 fn unchanged() -> crate::tools::Done {

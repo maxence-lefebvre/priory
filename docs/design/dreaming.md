@@ -8,9 +8,11 @@ nothing. It holds the model, the first code slice with its tests, the slices aft
 questions with a recommendation for each.
 
 Status: partly built. The first slice, the nightly dream behind the existing gate, is on main
-([setting-up-a-nightly-dream.md](../setting-up-a-nightly-dream.md)), and so is later slice 1, the
-budget inside a turn ([health.md](../daemon/health.md#inside-a-turn)). Later slices 2 to 6 are not
-built.
+([setting-up-a-nightly-dream.md](../setting-up-a-nightly-dream.md)), and so are later slices 1 to 5:
+the budget inside a turn ([health.md](../daemon/health.md#inside-a-turn)), the kit's takeover of a
+name and the index ([skills.md](../daemon/skills.md#the-kit-takes-over-a-name)), the checkout of
+the named paths ([skills.md](../daemon/skills.md#a-kit-repository)), and the code step before the
+dream ([memories.md](../reference/memories.md#priory-recap)). Later slice 6 is not built.
 
 ## What existed when this note was written
 
@@ -384,20 +386,31 @@ Tests, through the CLI, with the fake `claude`:
    whose gate holds it, is left to its turn end, where an overrun stands. So is a run that no one
    may stop, as for a spend cap: one at an irreversible step, one whose keyboard a person holds, one
    in a shared session, or one a person watches in tmux.
-2. Not built. The kit takes over a name once it holds an accepted candidate's text, so a later edit
-   in the kit reaches runs. [skills.md](../daemon/skills.md#limits) lists this as not built.
-   Removing that one candidate is not enough: an older accepted candidate of the same name would
-   show again. So each name records the accept up to which the kit has taken over, and every
-   candidate and forget of the name up to it stops overriding the kit. The candidates stay in the
-   state as history, which the repeat rule reads.
-3. Not built. An index for interactive sessions: `[kit] index = "claude/MEMORY.md"` names a file
-   that `open-memories-pr` writes with the pull request, one line per memory with its name and
-   description, as the index runs get. The person's `CLAUDE.md` imports it.
-4. Not built. A kit checkout of the three paths `[kit]` names. It copies fewer files, and it does
-   not hide the rest: the bare mirror under Priory home still holds the whole repository, and a run
-   with a shell can read it.
-5. Not built. A code step before the dream that runs `priory recap` and ends the task when the day
-   is empty, so a quiet night starts no model. See open question 1.
+2. Built. The kit takes over a name once it holds an accepted candidate's text, so a later edit
+   in the kit reaches runs. [skills.md](../daemon/skills.md#the-kit-takes-over-a-name) describes
+   it. Choices this note left open: "holds" means any commit in the history of the ref runs get
+   held the candidate's file byte for byte, in the kit's memories folder or the memories
+   repository's, so a merge followed by a hand edit before the next fetch still counts. Each
+   runner records the takeover in its own state file at each fetch, and nothing goes on the log,
+   since every runner reads the same history. An accepted forget takes nothing over.
+3. Built. An index for interactive sessions:
+   [skills.md](../daemon/skills.md#an-index-for-interactive-sessions) describes it. It differs in
+   one way: `index` is a key of the table the pull request writes to, `[memories]`, or `[kit]`
+   without `[memories]`, and `priory check` refuses `[kit] index` beside `[memories]`. The index
+   names the memories folder relative to its own folder, and lists the folder's memories after the
+   commit, the repository's own included.
+4. Built. A kit checkout of the three paths `[kit]` names, and a memories repository checkout of
+   its one path, under `<commit>-memories` since the two may share a commit.
+   [skills.md](../daemon/skills.md#a-kit-repository) describes it. The bare mirror still holds the
+   whole repository, and a run with a shell can read it.
+5. Built. A code step before the dream runs `priory recap --outcome` and ends the task when the
+   day is empty, so a quiet night starts no model.
+   [memories.md](../reference/memories.md#priory-recap) describes the flag. Choices this note left
+   open: a day is empty when it holds no result, answer, `say` or failed or blocked task. Steps'
+   ends do not count, since a nightly code step such as `patterns` writes one every night, and
+   neither do the records of the dream's own key, since its last night's result falls in the
+   window. The agent still runs its own `priory recap`, so no file passes between the steps, and
+   open question 1 stands as recommended.
 6. Not built. A weekly dream over the memories themselves, which proposes `forget` for a memory no
    result used and a merge of two that say the same.
 
@@ -408,7 +421,8 @@ Tests, through the CLI, with the fake `claude`:
    outside the worktree, which needs a read permission and a path the prompt names.
    Recommendation: the agent runs the one command, in the first slice. Its permissions allow
    nothing else, and an empty night costs one short turn. Build slice 5 if `priory costs` shows
-   empty nights matter.
+   empty nights matter. Slice 5 is built: a code step decides only whether the night is empty,
+   and the agent still runs the command.
 2. **Should the dream read transcripts?** They hold the most: every wrong turn an agent took.
    They also hold every secret a command printed, and a day of them is millions of tokens.
    Recommendation: no. Results, answers and `say` are what agents and people chose to write down.

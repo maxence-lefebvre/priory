@@ -221,7 +221,7 @@ is recorded as before, since two runners can write the same text before either r
 ### `priory recap`
 
 ```sh
-priory recap [--since <instant-or-duration>] [--max-bytes N]
+priory recap [--since <instant-or-duration>] [--max-bytes N] [--outcome]
 ```
 
 `priory recap` prints what a nightly dream reads: the records of the window, `24h` back from now by
@@ -248,6 +248,12 @@ file or an environment variable. It replaces each credential shape that `remembe
 The output is at most `--max-bytes` bytes, `200000` by default. When the window holds more, it keeps
 the candidate names and the newest records, and ends with `Left out the <n> oldest of <total>
 records to stay under <N> bytes.`
+
+With `--outcome`, it prints one line instead, for a code step's outcome: `empty` when the window
+holds no result, answer, person's line or failed or blocked task, else `day`. Steps' ends and
+candidate names do not count. Neither do the records of any task whose key is the key of the task
+`PRIORY_TASK` names, so a dream's earlier nights do not keep the next one busy. A code step's
+command gets `PRIORY_TASK` (see [tools.md](../daemon/tools.md#code-steps)).
 | `no memory <name> reaches your task: your instructions' index lists those that do` | `memory` names a memory the caller's task does not see |
 
 A runner applies the same rules to each `priory.memory.written` it reads, since anyone who can

@@ -178,7 +178,8 @@ runner wins its claim and runs the step (see [runners.md](runners.md#claims)). T
 2. Takes, for each name, the accepted candidate whose accept came last in log order. A pending,
    dropped or retired candidate never goes in.
 3. On top of the ref's commit, writes each accepted memory to the memories folder, byte for byte the
-   file runs get, and removes the file of each accepted forget.
+   file runs get, and removes the file of each accepted forget. With an `index` key, it also writes
+   that file (see [An index for interactive sessions](#an-index-for-interactive-sessions)).
 4. When that changes no file, ends `unchanged` and pushes nothing, so after a merge the next firing
    proposes nothing.
 5. Otherwise pushes the commit to the kit's `priory/memories` branch with git's own credentials,
@@ -192,12 +193,40 @@ accept, so the same memories on the same ref make the same commit. The step need
 signed-in `gh` on the runner that wins the claim. A runner without them ends the step `failed`, with
 git's or gh's error.
 
+### The kit takes over a name
+
+Once the kit holds an accepted memory, the kit's file of that name is the one to edit. So each time
+a runner fetches the kit or the memories repository, it reads the history of the memories folder up
+to the commit runs get. For each accepted candidate whose file, byte for byte, some commit of that
+history held at `<folder>/<name>.md`, the repository takes the name over up to that accept. Every
+candidate and forget of the name written or accepted up to it stops overriding the repository's
+file:
+
+- A person merges the pull request, then edits the memory in git. The next fetch gives runs the
+  edit, and the next pull request proposes nothing for that name.
+- A candidate accepted after the takeover overrides the file again, until the kit holds its text
+  too.
+- The candidates stay in the state file, so the repeat rule and `priory memories --all` still read
+  them.
+
+Each runner decides from its own fetch, so a takeover reaches each runner within its `every`. An
+accepted forget takes nothing over: it hides the name until a later accept of that name is taken
+over. A factory memory of the name still hides the kit's file after a takeover, as it does any kit
+memory.
+
+### An index for interactive sessions
+
+A person who uses the kit as their own repository of instructions can import an index of its
+memories into their `CLAUDE.md`. `index` under `[memories]`, or under `[kit]` without `[memories]`,
+names that file (see [factory.md](../reference/factory.md#kit)). Each pull request writes it in the
+same commit: a short header that names the memories folder relative to the index file, then
+`- <name>.md: <description>` for each memory the folder holds after the commit, sorted by name.
+An index that already matches changes nothing, so a merged pull request still ends the next firing
+`unchanged`.
+
 ### Limits
 
-- An accepted candidate stays in the state file once the kit holds it, and still overrides the
-  kit's file of its name. So a later edit of that file in git reaches no run, and the next pull
-  request proposes the candidate's text again, until a person retires the candidate. A retire does
-  not change a pull request already open: close it.
+- A retire does not change a pull request already open: close it.
 - `priory/memories` is Priory's own branch: each firing rebuilds it, so a commit pushed to it is
   lost.
 - The kit's `ref` must be a branch, or unset, for the pull request to open onto it.
@@ -224,9 +253,14 @@ ref at daemon start, before it starts any run, and again every `every`, off the 
 new commit applies to runs that start after the fetch. A live run keeps the files it started with,
 and a resumed session's next run gets the newer commit.
 
-The fetch goes into a bare mirror, `$PRIORY_HOME/kit/repos/<hash>.git`. The runner checks the commit
-out into `$PRIORY_HOME/kit/<commit>/`, read-only, and loads its files as `priory check` loads a
-factory's. A symbolic link in the kit becomes a file that holds its target.
+The fetch goes into a bare mirror, `$PRIORY_HOME/kit/repos/<hash>.git`. The runner checks out the
+three paths `[kit]` names, the skills folder, the instructions file and the memories folder, of the
+commit into `$PRIORY_HOME/kit/<commit>/`, read-only, and loads them as `priory check` loads a
+factory's files. No other file of the commit is checked out. A symbolic link in the kit becomes a
+file that holds its target.
+
+The bare mirror still holds the whole repository, and a run with a shell can read it. So keep no
+secret and no private note in a kit repository.
 
 Offline is normal, so a failed fetch never blocks runs. A runner that had a good commit keeps it,
 even across a restart, and one with no good commit yet starts runs without the kit. A commit whose
@@ -250,7 +284,8 @@ there, so the frequent commits of accepted memories stay out of the skills' hist
 repositories can be shared with different people.
 
 Each runner fetches, checks out and checks it as it does the kit, in a mirror of its own even when it
-names the kit's URL. A failed fetch keeps the last good commit, or starts runs without the
+names the kit's URL. The checkout holds only the memories folder, under
+`$PRIORY_HOME/kit/<commit>-memories/`. A failed fetch keeps the last good commit, or starts runs without the
 repository's memories, and the desk says so after the kit's banner, as
 `the memories repository fails to fetch since ...`.
 

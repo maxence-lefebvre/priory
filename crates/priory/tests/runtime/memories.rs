@@ -568,11 +568,11 @@ fn a_run_gets_the_memories_repositorys_memories_after_the_kits_and_before_the_fa
     assert!(
         setup
             .dir
-            .join(format!("home/kit/{scriptorium}/memories"))
+            .join(format!("home/kit/{scriptorium}-memories/memories"))
             .is_dir(),
         "the memories repository's commit is checked out"
     );
-    assert_read_only(&setup.dir.join(format!("home/kit/{scriptorium}")));
+    assert_read_only(&setup.dir.join(format!("home/kit/{scriptorium}-memories")));
     let runs = setup.rows("runs");
     assert_eq!([&runs[0][9], &runs[0][10]], [&kit, &scriptorium]);
 }
@@ -729,4 +729,124 @@ fn the_daily_pull_request_goes_to_the_memories_repository_when_the_factory_names
     );
     let body = &gh[1][gh[1].iter().position(|arg| arg == "--body").unwrap() + 1];
     assert!(body.contains("memories repository"), "{body}");
+}
+
+#[test]
+fn once_the_kit_held_an_accepted_memory_a_later_edit_in_the_kit_reaches_runs_and_no_pull_request_undoes_it()
+ {
+    let mut a = runner("takeover", "a", None);
+    a.kit_repo();
+    a.memories_pr();
+    let exe = Path::new(env!("CARGO_BIN_EXE_priory"));
+    a.calls(&[json!([
+        remember("kit-fact", "The kit moved to Mercurial."),
+        ask()
+    ])]);
+    a.publish(&requested(1));
+    a.start_with(exe, &[("PRIORY_NOW", T0)]);
+    let candidates = a.until_candidates(|candidates| {
+        candidates.len() == 1 && candidates[0]["state"] == "pending"
+    });
+    let id = candidate(&candidates, "kit-fact", Some("The kit moved to Mercurial."));
+    a.decide("accept", &id);
+    a.publish(&memories_day("2026-11-22T06:00:00Z"));
+    assert_eq!(a.until_actions(1)[0][4], "opened");
+
+    let work = a.dir.join("kit-work");
+    let bare = a.dir.join("kit.git");
+    for args in [
+        &["fetch", "-q", bare.to_str().unwrap(), "priory/memories"][..],
+        &["reset", "-q", "--hard", "FETCH_HEAD"],
+    ] {
+        assert!(git(&work).args(args).status().unwrap().success());
+    }
+    fs::write(
+        work.join("memories/kit-fact.md"),
+        "---\nname: kit-fact\ndescription: What the kit knows.\n---\nThe kit moved back to git.\n",
+    )
+    .unwrap();
+    let edited = a.kit_commit("a person edits the merged memory");
+    assert!(
+        git(&work)
+            .args(["push", "-q", bare.to_str().unwrap(), "main"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    a.until_kit(&edited);
+    a.publish(&requested(2));
+
+    assert_eq!(
+        remembered(&a.claude_args(1)),
+        [(
+            "kit-fact.md".to_owned(),
+            "The kit moved back to git.".to_owned()
+        )],
+        "the kit took the name over once its history held the accepted text"
+    );
+    a.publish(&memories_day("2026-11-23T06:00:00Z"));
+    assert_eq!(
+        a.until_actions(2)[1][4],
+        "unchanged",
+        "the pull request proposes the candidate's text no more"
+    );
+    assert_eq!(
+        a.until_candidates(|candidates| candidates.len() == 1)[0]["state"],
+        "accepted",
+        "the candidate stays as history"
+    );
+}
+
+#[test]
+fn the_daily_pull_request_writes_the_kits_index_of_every_memory_for_interactive_sessions() {
+    let mut a = runner("memories-index", "a", None);
+    a.kit_repo();
+    a.memories_pr();
+    let toml = a.dir.join("factory/factory.toml");
+    let kit = fs::read_to_string(&toml).unwrap();
+    fs::write(&toml, format!("{kit}index = \"claude/MEMORY.md\"\n")).unwrap();
+    let exe = Path::new(env!("CARGO_BIN_EXE_priory"));
+    a.calls(&[json!([
+        remember("release-day", "Releases go out on Tuesdays."),
+        ask()
+    ])]);
+    a.publish(&requested(1));
+    a.start_with(exe, &[("PRIORY_NOW", T0)]);
+    let candidates = a.until_candidates(|candidates| {
+        candidates.len() == 1 && candidates[0]["state"] == "pending"
+    });
+    a.decide(
+        "accept",
+        &candidate(
+            &candidates,
+            "release-day",
+            Some("Releases go out on Tuesdays."),
+        ),
+    );
+    a.publish(&memories_day("2026-11-22T06:00:00Z"));
+
+    assert_eq!(a.until_actions(1)[0][4], "opened");
+    assert_eq!(
+        a.kit_git(&["show", "priory/memories:claude/MEMORY.md"])
+            .expect("the index is in the commit"),
+        "# Memories\n\nWhat the factory learned, one fact per file in `../memories/`, beside this \
+         file. Read a memory's file when its description fits your task. Priory writes this index \
+         with each pull request of accepted memories.\n\n\
+         - kit-fact.md: What the kit knows.\n\
+         - release-day.md: What release-day says.\n"
+    );
+    let pushed = a.kit_git(&["rev-parse", "priory/memories"]).unwrap();
+    assert!(
+        git(&a.dir.join("kit.git"))
+            .args(["update-ref", "refs/heads/main", pushed.trim()])
+            .status()
+            .unwrap()
+            .success()
+    );
+    a.publish(&memories_day("2026-11-23T06:00:00Z"));
+    assert_eq!(
+        a.until_actions(2)[1][4],
+        "unchanged",
+        "a merged index changes nothing"
+    );
 }

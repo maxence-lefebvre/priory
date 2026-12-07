@@ -162,7 +162,7 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
         }
         if let Some(kit) = &settings.value.kit {
             let at = settings.lines.field("kit");
-            for message in kit_problems(kit) {
+            for message in kit_problems(kit, settings.value.memories.is_some()) {
                 problems.push(problem(settings, at, message));
             }
         }
@@ -3350,9 +3350,33 @@ fn has_go(workflow: &Workflow) -> bool {
 
 /// What `priory check` refuses in `[kit]`: an empty repository or ref, one git would read as an
 /// option, and a path that leaves the repository.
-fn kit_problems(kit: &crate::factory::Kit) -> Vec<String> {
+fn kit_problems(kit: &crate::factory::Kit, memories: bool) -> Vec<String> {
     let mut problems = repo_problems("kit", &kit.repo, kit.reference.as_deref());
     problems.extend(path_problems("kit", "a kit path", &kit.paths()));
+    if let Some(index) = kit.index.as_deref() {
+        if memories {
+            problems.push(
+                "`[kit]` `index` is unused beside `[memories]`, where the pull request goes: set `[memories]` `index`".to_owned(),
+            );
+        }
+        problems.extend(index_problems("kit", index, kit.paths()[2].1));
+    }
+    problems
+}
+
+/// An `index` of `[table]` that leaves the repository, or that sits in the memories folder
+/// `folder` under any name but `MEMORY.md`, the one file that folder skips.
+fn index_problems(table: &str, index: &str, folder: &str) -> Vec<String> {
+    let mut problems = path_problems(table, "an index path", &[("index", index)]);
+    let path = std::path::Path::new(index);
+    let inside = path
+        .parent()
+        .is_some_and(|parent| parent == std::path::Path::new(folder.trim_end_matches('/')));
+    if problems.is_empty() && inside && path.file_name() != Some("MEMORY.md".as_ref()) {
+        problems.push(format!(
+            "`[{table}]` `index` is `{index}`, in the memories folder: name it `MEMORY.md`, the one file that folder skips"
+        ));
+    }
     problems
 }
 
@@ -3364,6 +3388,9 @@ fn memories_problems(memories: &crate::factory::MemoriesRepo) -> Vec<String> {
         "a memories path",
         &[("path", memories.path())],
     ));
+    if let Some(index) = memories.index.as_deref() {
+        problems.extend(index_problems("memories", index, memories.path()));
+    }
     problems
 }
 

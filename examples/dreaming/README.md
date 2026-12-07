@@ -1,7 +1,9 @@
 # Dreaming
 
-At 03:00, an agent reads what the day's tasks concluded and what people answered, with
-`priory recap`, and proposes at most five memories with `remember`. In the morning, the desk's
+At 03:00, a code step runs `priory recap --outcome`. A night with no result, answer, `say` or
+failed task since the last dream ends there and starts no model. Otherwise an agent reads what the
+day's tasks concluded and what people answered, with `priory recap`, and proposes at most five
+memories with `remember`. In the morning, the desk's
 `memories` row lists them, and you accept or drop each one. At 06:00, a code step opens one pull
 request on your kit repository with the memories you accepted.
 
@@ -12,8 +14,8 @@ runs no model.
 ## What it needs
 
 `claude` on `PATH`, `gh` logged in with push access to the kit repository, and `PRIORY_DB` set for
-the intake and the daemon. The agent runs `priory recap`, so put Priory's binary on the daemon's
-`PATH`. Replace `owner/abbey` in `factory.toml` and every trigger with your kit repository, and
+the intake and the daemon. The code step and the agent run `priory recap`, so put Priory's binary
+on the daemon's `PATH`. Replace `owner/abbey` in `factory.toml` and every trigger with your kit repository, and
 rename `runners/my-machine.toml` after your machine's Tailscale hostname.
 
 `prices.toml` prices `claude-sonnet-5-5`, the model `sonnet` names today. The dream step's

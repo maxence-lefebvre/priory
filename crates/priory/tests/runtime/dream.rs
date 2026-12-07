@@ -224,9 +224,10 @@ fn dream_night(scheduled: &str) -> Message {
 #[test]
 fn a_nightly_dream_proposes_candidates_that_reach_other_tasks_only_once_accepted() {
     let mut setup = Setup::new("dream");
+    let busy_day = DREAM.replace("priory recap --outcome", "echo day");
     for (path, content) in [
         ("factory/agents/dreamer/agent.md", DREAMER),
-        ("factory/workflows/dream.toml", DREAM),
+        ("factory/workflows/dream.toml", busy_day.as_str()),
         (
             "factory/prices.toml",
             "[claude-fake-5]\ninput = 1.0\noutput = 1.0\ncache_read = 0.0\ncache_write = 0.0\n",
@@ -294,5 +295,58 @@ fn a_nightly_dream_proposes_candidates_that_reach_other_tasks_only_once_accepted
             .map(|(name, _)| name)
             .collect::<Vec<_>>(),
         ["release-day.md", "staging-vpn.md"]
+    );
+}
+
+#[test]
+fn a_quiet_night_ends_before_any_model_runs_and_a_night_after_a_result_starts_the_dreamer() {
+    let mut setup = Setup::new("dream-look");
+    let exe = env!("CARGO_BIN_EXE_priory");
+    let dream = DREAM.replace("run = \"priory recap", &format!("run = \"{exe} recap"));
+    for (path, content) in [
+        ("factory/agents/dreamer/agent.md", DREAMER),
+        ("factory/workflows/dream.toml", dream.as_str()),
+        (
+            "factory/prices.toml",
+            "[claude-fake-5]\ninput = 1.0\noutput = 1.0\ncache_read = 0.0\ncache_write = 0.0\n",
+        ),
+    ] {
+        fs::write(setup.dir.join(path), content).unwrap();
+    }
+    setup.calls(&[result("passed"), result("nothing")]);
+    setup.publish(&dream_night("2026-11-22T03:00:00Z"));
+    setup.start();
+
+    setup.until_task("done");
+    assert!(setup.rows("runs").is_empty(), "a quiet night starts no run");
+
+    setup.publish(&requested(1));
+    setup.until("tasks", |rows| rows.len() == 2 && rows[1][4] == "done");
+    std::thread::sleep(Duration::from_millis(1100));
+    let since = jiff::Timestamp::from_second(jiff::Timestamp::now().as_second()).unwrap();
+    setup.publish(&dream_night("2026-11-23T03:00:00Z"));
+    let tasks = setup.until("tasks", |rows| rows.len() == 3 && rows[2][4] == "done");
+    let runs = setup.rows("runs");
+    assert_eq!(
+        runs.len(),
+        2,
+        "a day with a result starts the dreamer: {runs:?}"
+    );
+
+    let outcome = |task: Option<&str>| {
+        let mut command = setup.command(exe);
+        command.args(["recap", "--outcome", "--since", &since.to_string()]);
+        if let Some(task) = task {
+            command.env("PRIORY_TASK", task);
+        }
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(outcome(None), "day\n", "the dream's own result is a record");
+    assert_eq!(
+        outcome(Some(&tasks[2][0])),
+        "empty\n",
+        "a dream counts no record of its own key's tasks"
     );
 }
