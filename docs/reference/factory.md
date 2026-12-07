@@ -673,7 +673,7 @@ in [`secrets`](workflows.md#step-keys). See [secrets.md](../daemon/secrets.md).
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `env` | string | yes | | The variable of the daemon's environment that holds the value. Every run starts without it | `"PRIORY_GH_REVIEW"` |
 | `as` | string | yes | | The variable the run gets the value under. It cannot be one of the daemon's own secret variables, such as `PRIORY_TOKEN` | `"GH_TOKEN"` |
-| `repos` | array of strings | no | every repository | The repositories, each `owner/name`, whose tasks' runs get it | `["owner/name"]` |
+| `repos` | array of strings | no | every repository | The repositories, each `owner/name` in any case, whose tasks' runs get it. `priory check` warns about an entry that no `[repos]` key, trigger or sweep names | `["owner/name"]` |
 
 ```toml
 [secrets.github-review]

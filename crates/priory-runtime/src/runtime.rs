@@ -2168,6 +2168,17 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
         write_private(&file, text.as_bytes())
             .map_err(|error| format!("{}: {error}", file.display()))?;
     }
+    // A server started elsewhere holds them in its global environment, which the new pane and its
+    // `.envrc` inherit, so they go before the session starts. A server not yet running starts
+    // without them below, so this call's failure changes nothing.
+    if let Some((first, rest)) = launch.hidden.split_first() {
+        let mut unset = tmux();
+        unset.args(["set-environment", "-g", "-u", first]);
+        for name in rest {
+            unset.args([";", "set-environment", "-g", "-u", name]);
+        }
+        let _ = soon(&mut unset);
+    }
     let mut command = new_session();
     for name in launch.hidden {
         command.env_remove(name);
@@ -2192,9 +2203,11 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
             .arg(format!("DIRENV_CONFIG={}", folder.display()));
     }
     command.arg("--");
-    let secrets =
-        (!launch.secrets.is_empty()).then(|| crate::secrets::file(launch.home, launch.session));
-    if let Some(file) = &secrets {
+    let secrets = (!launch.secrets.is_empty()).then(|| match launch.jail {
+        Some(_) => crate::jail::secrets_file(launch.home, launch.session),
+        None => crate::secrets::file(launch.home, launch.session),
+    });
+    if let Some(file) = secrets.as_ref().filter(|_| launch.jail.is_none()) {
         command
             .args(["sh", "-c", crate::secrets::WRAPPER])
             .arg(file);

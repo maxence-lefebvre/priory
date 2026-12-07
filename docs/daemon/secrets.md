@@ -6,16 +6,17 @@ agent or step names. To set one up, follow [How to give an agent its own token](
 ## The factory's own secrets
 
 The daemon reads a few secrets of its own from its environment: the server's token, each webhook's
-secret, the Slack app token, the log's URL, the OTLP headers and the triage model's key. Their
-variables are the defaults or the names `factory.toml` gives, such as `[serve] token_env`.
+secret, the Slack app token and the log's URL. Their variables are the defaults or the names
+`factory.toml` gives, such as `[serve] token_env`.
 
 No run needs them. Every run starts without each of these variables, and without the `env` of every
-declared secret. The `run` action and a step's `record` command start without them too. tmux's
-global environment loses them when the daemon starts a run, so a later session and
-`tmux show-environment -g` do not read them either.
+declared secret. So does every other command the daemon starts for a task: a `run` action, a step's
+`record` command, the command an answer runs, and a repository's recipes. Before tmux starts a run's
+session, the daemon removes them from tmux's global environment, so the session, its `.envrc` and
+`tmux show-environment -g` do not see them, even on a tmux server started elsewhere.
 
-`[serve] redact_env` only hides values on the screen. A run keeps those variables, since a person
-may list one that the harness needs.
+`[serve] redact_env`, `[telemetry] headers_env` and `[decisions.triage] key_env` only hide values on
+the screen. A run keeps those variables, since a harness may need one, such as a model's API key.
 
 ## A declared secret
 
@@ -40,8 +41,10 @@ environment, as before, so a factory moves one agent at a time.
 
 ## One repository's secret
 
-A secret with `repos` serves only the tasks of those repositories. A run of a task in another
-repository does not get it, and its `as` variable stays unset for an agent that sets `secrets`.
+A secret with `repos` serves only the tasks of those repositories, compared without case, as GitHub
+compares them. A run of a task in another repository does not get it, and its `as` variable stays
+unset for an agent that sets `secrets`. `priory check` warns about a `repos` entry that no `[repos]`
+key, trigger or sweep names, since a typo there gives no run the secret.
 
 So one agent can name two secrets under one `as`, one per repository, and each run gets the one of
 its task's repository. `priory check` refuses two secrets of one agent or step under one `as` when
@@ -60,11 +63,13 @@ For an agent's run, the daemon writes `export NAME='value'` lines to a file unde
 `$PRIORY_HOME/secrets/`, with mode `0600`. The pane's first command is a small `sh` that reads the
 file, removes it and execs the rest of the command. So no value is on tmux's command line, in `ps`,
 in the session's environment, in the MCP or hooks settings, in the trace or in the daemon's log. A
-run in a [sandbox](sandboxes.md) keeps its secrets' `as` variables through the jail. When tmux
+run in a [sandbox](sandboxes.md) gets the file in its spool folder instead, and the `sh` runs inside
+the jail, after the jail clears the environment, so no value is on the jail's command lines either. When tmux
 cannot start the session, the daemon removes the file itself.
 
 A `run` action's command and a `record` command get their values from the daemon as process
-environment, never as arguments. A missing value fails the `run` action with `cannot start:` and
+environment, never as arguments. The command an answer runs gets the secrets of the agent whose run
+asked it. A recipe gets none. A missing value fails the `run` action with `cannot start:` and
 the reason, and ends the `record` command as `failed`.
 
 The screen's redaction hides each declared secret's value, as it hides the factory's own secrets

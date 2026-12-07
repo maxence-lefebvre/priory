@@ -2886,34 +2886,22 @@ fn start_command(
     let id = tools::launched(db, due.task, step)?;
     let folder = std::path::absolute(&factory.dir)?;
     let dir = due.worktree.as_deref().map(Path::new).unwrap_or(&folder);
-    let secrets = match crate::secrets::resolve(
+    let env = match crate::secrets::command_env(
+        home,
         factory,
+        due.task,
         &format!("step {}", step.id),
         step.secrets.as_deref(),
         repo_of(factory, &due.trigger, due.repo.as_deref()),
     ) {
-        Ok(secrets) => secrets,
+        Ok(env) => env,
         Err(error) => {
             tools::ran(db, trace, id, &format!("cannot start: {error}"), "", "")?;
             return Ok(());
         }
     };
-    let own = command_env(home, factory, due.task)?;
-    let env: Vec<_> = own
-        .iter()
-        .map(|(name, value)| (*name, value.as_os_str()))
-        .chain(
-            secrets
-                .given
-                .iter()
-                .map(|(name, value)| (name.as_str(), std::ffi::OsStr::new(value.expose()))),
-        )
-        .collect();
     let run = step.run.as_deref().unwrap_or_default();
-    let argv: Vec<&str> = std::iter::once("env")
-        .chain(secrets.unset.iter().flat_map(|name| ["-u", name.as_str()]))
-        .chain(["sh", "-c", run, "sh"])
-        .collect();
+    let argv = ["sh", "-c", run, "sh"];
     let (out, err) = outputs_of(home, id);
     let timeout = step.timeout.unwrap_or(factory.command_timeout());
     match script::spawn_held(&argv, &env, dir, &out, &err, timeout) {
@@ -2925,22 +2913,6 @@ fn start_command(
         Err(error) => tools::ran(db, trace, id, &format!("cannot start: {error}"), "", "")?,
     }
     Ok(())
-}
-
-/// The environment a `run` action's or an answer's command gets: the task, Priory home, the state
-/// file and the factory folder, each absolute.
-pub(crate) fn command_env(
-    home: &Path,
-    factory: &Factory,
-    task: i64,
-) -> Result<[(&'static str, std::ffi::OsString); 4], Error> {
-    let state_file = std::path::absolute(std::env::var_os("PRIORY_DB").unwrap_or_default())?;
-    Ok([
-        ("PRIORY_TASK", task.to_string().into()),
-        ("PRIORY_HOME", std::path::absolute(home)?.into()),
-        ("PRIORY_DB", state_file.into()),
-        ("PRIORY_FACTORY", std::path::absolute(&factory.dir)?.into()),
-    ])
 }
 
 /// Starts the command of each answer stored to run it, in the folder it was asked with, bounded by
@@ -2980,11 +2952,13 @@ fn start_answers(
                 }
             }
         }
-        let env = command_env(home, trace.factory, task)?;
-        let env: Vec<_> = env
-            .iter()
-            .map(|(name, value)| (*name, value.as_os_str()))
-            .collect();
+        let env = match answer_env(db, trace.factory, home, id, task)? {
+            Ok(env) => env,
+            Err(error) => {
+                tools::ran(db, trace, id, &format!("cannot start: {error}"), "", "")?;
+                continue;
+            }
+        };
         let program = ran.program();
         let argv: Vec<&str> = std::iter::once(program.as_str())
             .chain(ran.argv[1..].iter().map(String::as_str))
@@ -3003,6 +2977,32 @@ fn start_answers(
         }
     }
     Ok(())
+}
+
+/// The environment of answer `id`'s command: the secrets the agent whose run asked it names, for
+/// the task's repository.
+fn answer_env(
+    db: &Connection,
+    factory: &Factory,
+    home: &Path,
+    id: i64,
+    task: i64,
+) -> Result<Result<script::Env, String>, Error> {
+    let (trigger, repo, agent): (String, Option<String>, Option<String>) = db.query_row(
+        "SELECT t.trigger, t.repo, r.agent FROM actions a JOIN tasks t ON t.id = a.task
+         LEFT JOIN asks k ON k.id = a.ask LEFT JOIN runs r ON r.id = k.run WHERE a.id = ?1",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    let named = agent
+        .as_deref()
+        .and_then(|agent| factory.agents.get(agent))
+        .and_then(|agent| agent.value.secrets.as_deref());
+    let who = format!("the command of answer {id}");
+    let repo = repo_of(factory, &trigger, repo.as_deref());
+    Ok(crate::secrets::command_env(
+        home, factory, task, &who, named, repo,
+    ))
 }
 
 /// Where `run` action `id` writes its stdout and its stderr.

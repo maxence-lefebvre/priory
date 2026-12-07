@@ -181,6 +181,16 @@ fn a_run_gets_the_secret_of_its_tasks_repository_among_two_under_one_as() {
 }
 
 #[test]
+fn a_run_gets_the_secret_of_its_tasks_repository_written_in_another_case() {
+    let factory = PER_REPO.replace("owner/repo", "Owner/Repo");
+    let mut setup = named("secrets-repo-case", &factory, Some("\"here\""));
+
+    let (token, _) = setup.harness_saw(&DAEMON);
+
+    assert_eq!(token, format!("{VALUE}\n"));
+}
+
+#[test]
 fn a_run_whose_secret_serves_another_repository_gets_none_and_loses_the_daemons_as_variable() {
     let mut setup = named("secrets-other-repo", PER_REPO, Some("\"there\""));
 
@@ -245,4 +255,156 @@ fn priory_screen_hides_a_declared_secrets_value() {
     assert!(cli.status.success(), "{cli:?}");
     let shown = String::from_utf8(cli.stdout).unwrap();
     assert_eq!(shown.lines().next(), Some("gh token [redacted] here"));
+}
+
+/// Each fake value of `values` that `seen` shows, by its variable.
+fn shown<'a>(seen: &str, values: &[(&'a str, &str)]) -> Vec<&'a str> {
+    values
+        .iter()
+        .filter(|(_, value)| seen.contains(value))
+        .map(|(name, _)| *name)
+        .collect()
+}
+
+#[test]
+fn an_answers_command_gets_its_agents_secret_and_no_other_secret() {
+    let mut setup = named(
+        "secrets-answer",
+        &format!("{PER_REPO}\n[asks.targets]\nops = \"ops\"\n"),
+        Some("\"here\""),
+    );
+    let ops = setup.dir.join("factory/ops");
+    fs::create_dir_all(&ops).unwrap();
+    fs::write(ops.join("go"), "#!/bin/sh\nenv > env.log\n").unwrap();
+    fs::set_permissions(ops.join("go"), fs::Permissions::from_mode(0o755)).unwrap();
+    setup.calls(&[command_ask(json!({ "argv": ["./go"], "target": "ops" }))]);
+    setup.publish(&requested(42));
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &DAEMON);
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "asleep")
+    });
+
+    let answered = setup.priory(&["answer", "--run", "1", "deploy", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    setup.written("factory/ops/env.log");
+    let seen = fs::read_to_string(ops.join("env.log")).unwrap();
+    assert!(seen.contains(&format!("GH_TOKEN={VALUE}\n")), "{seen}");
+    assert_eq!(
+        shown(&seen, &DAEMON[..5]),
+        ["FAKE_REVIEW_TOKEN"],
+        "only the agent's own secret, under GH_TOKEN"
+    );
+}
+
+#[test]
+fn a_setup_recipe_gets_no_secret_of_the_factory() {
+    let mut setup = named("secrets-recipe", TWO, Some("\"review\""));
+    let log = setup.dir.join("fake/recipe-env.log");
+    let factory = format!(
+        "{TWO}\n[repos.\"owner/repo\"]\nsetup = {{ shell = \"env > '{}'\" }}\n",
+        log.display()
+    );
+    fs::write(setup.dir.join("factory/factory.toml"), factory).unwrap();
+
+    setup.harness_saw(&DAEMON);
+
+    let seen = fs::read_to_string(&log).unwrap();
+    assert!(seen.contains("OTHER_VARIABLE=kept"), "{seen}");
+    assert_eq!(
+        shown(&seen, &DAEMON[..5]),
+        ["GH_TOKEN"],
+        "only the daemon's own GH_TOKEN"
+    );
+}
+
+#[test]
+fn a_jailed_run_gets_its_secret_with_no_value_on_any_command_line() {
+    let mut setup = named("secrets-jail", TWO, Some("\"review\""));
+    let fake = setup.dir.join("fake");
+    let factory = format!(
+        "{TWO}\n[sandboxes.jail]\nkind = \"bwrap\"\nwrite = [\"{}\"]\nenv = [\"FAKE_DIR\"]\n",
+        fake.display()
+    );
+    fs::write(setup.dir.join("factory/factory.toml"), factory).unwrap();
+    let workflow = setup.dir.join("factory/workflows/implement.toml");
+    let jailed = format!(
+        "sandbox = \"jail\"\n{}",
+        fs::read_to_string(&workflow).unwrap()
+    );
+    fs::write(&workflow, jailed).unwrap();
+    // Each `env` the run's start execs logs its own command line, as `ps` would show it.
+    let shim = setup.dir.join("shim");
+    fs::create_dir_all(&shim).unwrap();
+    fs::write(
+        shim.join("env"),
+        "#!/bin/sh\ntr '\\0' ' ' < /proc/$$/cmdline >> \"$FAKE_DIR/cmdlines.log\"\necho >> \"$FAKE_DIR/cmdlines.log\"\nPATH=${PATH#*:} exec env \"$@\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(shim.join("env"), fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::join_paths(
+        [
+            shim,
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake"),
+        ]
+        .into_iter()
+        .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let mut env = DAEMON.to_vec();
+    env.push(("PATH", path.to_str().unwrap()));
+
+    let (token, _) = setup.harness_saw(&env);
+
+    assert_eq!(token, format!("{VALUE}\n"));
+    let cmdlines = fs::read_to_string(fake.join("cmdlines.log")).unwrap();
+    assert!(cmdlines.contains("env -i"), "{cmdlines}");
+    let leaked = holding(&setup.dir, VALUE);
+    assert!(leaked.is_empty(), "{leaked:?}");
+}
+
+#[test]
+fn a_tmux_server_started_elsewhere_gives_the_first_runs_envrc_none_of_the_daemons_secrets() {
+    let mut setup = trusting("secrets-tmux-global");
+    let work = setup.dir.join("work");
+    fs::write(
+        work.join(".envrc"),
+        "printf '%s\\n' \"${PRIORY_TOKEN-unset}\" > \"$FAKE_DIR/envrc.log\"\n",
+    )
+    .unwrap();
+    let bare = setup.dir.join("origin/owner/repo.git");
+    for args in [
+        &["add", ".envrc"][..],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            "envrc",
+        ],
+        &["push", "-q", bare.to_str().unwrap(), "main"],
+    ] {
+        assert!(git(&work).args(args).status().unwrap().success());
+    }
+    let elsewhere = setup
+        .command("tmux")
+        .env("PRIORY_TOKEN", SERVE)
+        .args(["new-session", "-d", "-s", "elsewhere", "sleep 600"])
+        .output()
+        .unwrap();
+    assert!(elsewhere.status.success(), "{elsewhere:?}");
+    assert!(setup.tmux_out(&["show-environment", "-g"]).contains(SERVE));
+    setup.hold("hold-stop");
+    setup.publish(&requested(42));
+
+    start_direnv(&mut setup, true, "", &[("PRIORY_TOKEN", SERVE)]);
+
+    setup.written("fake/envrc.log");
+    assert_eq!(
+        fs::read_to_string(setup.dir.join("fake/envrc.log")).unwrap(),
+        "unset\n"
+    );
+    assert!(!setup.tmux_out(&["show-environment", "-g"]).contains(SERVE));
 }

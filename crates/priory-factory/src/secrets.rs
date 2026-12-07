@@ -24,7 +24,7 @@ impl Secret {
     pub fn serves(&self, repo: Option<&str>) -> bool {
         match (&self.repos, repo) {
             (None, _) => true,
-            (Some(repos), Some(repo)) => repos.iter().any(|listed| listed == repo),
+            (Some(repos), Some(repo)) => repos.iter().any(|listed| same_repo(listed, repo)),
             (Some(_), None) => false,
         }
     }
@@ -32,10 +32,41 @@ impl Secret {
     /// Whether a task's run could get both, so they must not share an `as`.
     fn overlaps(&self, other: &Secret) -> bool {
         match (&self.repos, &other.repos) {
-            (Some(mine), Some(theirs)) => mine.iter().any(|repo| theirs.contains(repo)),
+            (Some(mine), Some(theirs)) => mine
+                .iter()
+                .any(|repo| theirs.iter().any(|other| same_repo(repo, other))),
             _ => true,
         }
     }
+}
+
+/// Whether two `owner/name` repositories are the same one: GitHub ignores their case.
+fn same_repo(one: &str, other: &str) -> bool {
+    one.eq_ignore_ascii_case(other)
+}
+
+/// One `priory check` warning for each `repos` entry of a declared secret that names no repository
+/// the factory names: a `[repos]` key, the sweeper's or a trigger's.
+pub(crate) fn warnings(factory: &Factory) -> Vec<Problem> {
+    let Some(settings) = &factory.settings else {
+        return Vec::new();
+    };
+    let at = settings.lines.field("secrets");
+    let mut warnings = Vec::new();
+    for (name, secret) in factory.secrets() {
+        for repo in secret.repos.iter().flatten() {
+            if owner_name(repo) && !factory.named_repos().any(|named| same_repo(named, repo)) {
+                warnings.push(problem(
+                    settings,
+                    at,
+                    format!(
+                        "secret `{name}` has `repos` entry `{repo}`, which no `[repos]` key, trigger or sweep names, so a run gets it only for a task that names that repository"
+                    ),
+                ));
+            }
+        }
+    }
+    warnings
 }
 
 /// What a run starts with: the variables it loses, and each secret it gets.
@@ -123,7 +154,8 @@ pub(crate) fn problems(factory: &Factory) -> Vec<Problem> {
     let declared = factory.secrets();
     if let Some(settings) = &factory.settings {
         let at = settings.lines.field("secrets");
-        let daemon = factory.daemon_secret_envs();
+        let mut daemon = factory.daemon_secret_envs();
+        daemon.extend(factory.shared_secret_envs());
         for (name, secret) in declared {
             for message in declared_problems(name, secret, &daemon) {
                 problems.push(problem(settings, at, message));

@@ -1245,6 +1245,7 @@ pub fn warnings(factory: &Factory, host: Option<&str>) -> Vec<Problem> {
     warnings.extend(caps_warnings(factory));
     warnings.extend(usage_warnings(factory));
     warnings.extend(cloud_warnings(factory));
+    warnings.extend(crate::secrets::warnings(factory));
     warnings.extend(crate::keep_busy::warnings(factory));
     if let Some(settings) = &factory.settings
         && factory.intake_elsewhere(host).is_none()

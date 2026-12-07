@@ -61,7 +61,7 @@ fn two_secrets_under_one_as_pass_for_different_repositories_and_fail_for_the_sam
     let per_repo = |there: &str| {
         format!(
             "name = \"demo\"\n\n[secrets.here]\nenv = \"FAKE_HERE\"\nas = \"GH_TOKEN\"\nrepos = [\"owner/repo\"]\n\n\
-             [secrets.there]\nenv = \"FAKE_THERE\"\nas = \"GH_TOKEN\"\nrepos = [{there}]\n"
+             [secrets.there]\nenv = \"FAKE_THERE\"\nas = \"GH_TOKEN\"\nrepos = [{there}]\n\n[repos.\"owner/other\"]\nbuild = []\n"
         )
     };
 
@@ -143,5 +143,29 @@ fn explain_lists_each_agents_secrets_and_the_variables_it_gets() {
             "agent\tsecrets\tgets\nimplementer\treview\tGH_TOKEN\nreviewer\t-\tthe person's own credentials\n"
         ),
         "{stdout}"
+    );
+}
+
+#[test]
+fn a_repos_entry_matches_its_repository_in_any_case_and_one_no_repository_names_warns() {
+    let factory = "name = \"demo\"\n\n[secrets.here]\nenv = \"FAKE_HERE\"\nas = \"GH_TOKEN\"\nrepos = [\"Owner/Repo\", \"owner/nowhere\"]\n\n\
+                   [secrets.there]\nenv = \"FAKE_THERE\"\nas = \"GH_TOKEN\"\nrepos = [\"OWNER/REPO\"]\n";
+
+    let alone = checked("secrets-repos-case", factory, &agent("\"here\""));
+    let both = checked(
+        "secrets-repos-case-overlap",
+        factory,
+        &agent("\"here\", \"there\""),
+    );
+
+    let warned = "warning: factory.toml:3: secret `here` has `repos` entry `owner/nowhere`, which no `[repos]` key, trigger or sweep names, so a run gets it only for a task that names that repository\n";
+    assert_eq!((alone.code, alone.stderr.as_str()), (0, warned));
+    assert_eq!(both.code, 1);
+    assert!(
+        both.stderr.contains(
+            "agents/implementer/agent.md:4: agent `implementer` gets `GH_TOKEN` from both secret `here` and secret `there`\n"
+        ),
+        "{}",
+        both.stderr
     );
 }

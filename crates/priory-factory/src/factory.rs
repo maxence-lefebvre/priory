@@ -3174,13 +3174,27 @@ impl Factory {
 
     /// Whether the factory names `repo`: a trigger's, the sweeper's, or a `[repos]` key.
     pub fn names_repo(&self, repo: &str) -> bool {
+        self.named_repos().any(|named| named == repo)
+    }
+
+    /// The repositories the factory names, each as written: the `[repos]` keys, the sweeper's
+    /// and the triggers'.
+    pub fn named_repos(&self) -> impl Iterator<Item = &str> {
         let settings = self.settings.as_ref().map(|settings| &settings.value);
-        settings.is_some_and(|settings| {
-            settings.repos.contains_key(repo) || settings.sweep.repo.as_deref() == Some(repo)
-        }) || self
-            .triggers
-            .values()
-            .any(|trigger| trigger.value.repo.as_deref() == Some(repo))
+        settings
+            .into_iter()
+            .flat_map(|settings| {
+                settings
+                    .repos
+                    .keys()
+                    .map(String::as_str)
+                    .chain(settings.sweep.repo.as_deref())
+            })
+            .chain(
+                self.triggers
+                    .values()
+                    .filter_map(|trigger| trigger.value.repo.as_deref()),
+            )
     }
 
     /// The defaults of `priory add`; none makes it need `--workflow`.
@@ -3402,9 +3416,11 @@ impl Factory {
     }
 
     /// The environment variables that hold a secret the factory reads, defaults included, then the
-    /// declared secrets' `env`, then the ones `[serve] redact_env` lists.
+    /// declared secrets' `env`, then the ones a harness may read too, then the ones
+    /// `[serve] redact_env` lists.
     pub fn secret_envs(&self) -> Vec<String> {
         let mut names = self.own_secret_envs();
+        names.extend(self.shared_secret_envs());
         names.extend(
             self.serve()
                 .iter()
@@ -3424,7 +3440,7 @@ impl Factory {
     /// The environment variables that hold a secret the daemon itself reads, defaults included.
     pub fn daemon_secret_envs(&self) -> Vec<String> {
         let serve = self.serve();
-        let mut names = vec![
+        vec![
             serve.map_or_else(token_env, |serve| serve.token_env.clone()),
             self.github_webhook()
                 .map_or_else(secret_env, |hook| hook.secret_env.clone()),
@@ -3443,8 +3459,18 @@ impl Factory {
             self.slack_shortcut()
                 .map_or_else(app_token_env, |shortcut| shortcut.token_env.clone()),
             self.log().url_env().to_owned(),
-        ];
-        names.extend(self.otlp_headers_env().map(str::to_owned));
+        ]
+    }
+
+    /// The environment variables that hold a secret both the daemon and a harness may read, such
+    /// as a model's API key: runs keep them, as they keep `[serve] redact_env`'s, and screens hide
+    /// their values.
+    pub fn shared_secret_envs(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .otlp_headers_env()
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
         names.extend(self.triage().map(|decision| decision.key_env.clone()));
         names
     }
@@ -4441,6 +4467,38 @@ mod tests {
 
     fn load_benchmark(text: &[u8], case: usize) {
         load_file("benchmarks", text, case);
+    }
+
+    #[test]
+    fn a_run_keeps_the_model_key_and_the_telemetry_headers_and_screens_hide_them() {
+        let dir = std::env::temp_dir().join(format!("priory-shared-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("factory.toml"),
+            "name = \"demo\"\n\n[telemetry]\notlp = \"http://127.0.0.1:4318\"\nheaders_env = \"FAKE_HEADERS\"\n\n\
+             [decisions.triage]\nrun = \"python3 jev.py\"\nevaluation = \"triage.eval.toml\"\nkey_env = \"FAKE_MODEL_KEY\"\n",
+        )
+        .unwrap();
+        let (factory, _) = load(&dir);
+        let _ = fs::remove_dir_all(&dir);
+
+        let unset = factory.scrub(None, None).unset;
+        let hidden = factory.secret_envs();
+
+        for name in ["FAKE_HEADERS", "FAKE_MODEL_KEY"] {
+            assert!(
+                !unset.iter().any(|unset| unset == name),
+                "{name}: {unset:?}"
+            );
+            assert!(
+                hidden.iter().any(|hidden| hidden == name),
+                "{name}: {hidden:?}"
+            );
+        }
+        assert!(
+            unset.iter().any(|unset| unset == "PRIORY_TOKEN"),
+            "{unset:?}"
+        );
     }
 
     /// Loads and checks a factory whose `folder` holds one file, `text`.
