@@ -11,10 +11,10 @@ fn agent(secrets: &str) -> String {
     )
 }
 
-fn checked(name: &str, factory: &str, agent: &str) -> Outcome {
+fn checked(name: &str, settings: &str, agent: &str) -> Outcome {
     let mut files = with("agents/implementer/agent.md", agent);
     files.retain(|(path, _)| *path != "factory.toml");
-    files.push(("factory.toml", factory));
+    files.push(("factory.toml", settings));
     check(&factory(name, &files))
 }
 
@@ -121,7 +121,8 @@ fn a_cloud_agent_cannot_take_secrets() {
 
 #[test]
 fn explain_lists_each_agents_secrets_and_the_variables_it_gets() {
-    let mut files = with("agents/implementer/agent.md", &agent("\"review\""));
+    let implementer = agent("\"review\"");
+    let mut files = with("agents/implementer/agent.md", &implementer);
     files.retain(|(path, _)| *path != "factory.toml");
     files.push(("factory.toml", SECRETS));
     files.push((
