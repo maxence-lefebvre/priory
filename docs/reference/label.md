@@ -21,7 +21,7 @@ priory label [DIR] TASK wrong --clear
 | `--clear` | | Withdraws every mark of the task. It takes neither `--evidence` nor `--happened` |
 
 A mark appends a `factory.step.labeled` record with label `marked-wrong`, `evidence` the URL and
-`happened` the date. The same mark twice writes one record. It prints:
+`happened` the date. The same mark twice, with the same evidence and `--happened`, writes one record. It prints:
 
 ```text
 task 27 marked wrong: https://github.com/example/app/pull/91
