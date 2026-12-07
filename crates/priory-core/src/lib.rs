@@ -76,6 +76,7 @@ mod scoped;
 pub mod score;
 pub mod screen;
 pub mod search;
+pub mod secrets;
 pub mod sections;
 pub mod serve;
 mod shared;

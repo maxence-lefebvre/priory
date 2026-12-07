@@ -5757,6 +5757,21 @@ fn print_explanation(factory: &factory::Factory, json: bool) {
             if !investigators.is_empty() {
                 flows.insert("investigators".to_owned(), investigators.into());
             }
+            let credentials: Vec<_> = priory_factory::secrets::credentials(factory)
+                .into_iter()
+                .map(|row| {
+                    serde_json::json!({
+                        "agent": row.agent,
+                        "secrets": row.secrets,
+                        "gets": row.gets.iter().map(|(name, repos)| {
+                            serde_json::json!({ "env": name, "repos": repos })
+                        }).collect::<Vec<_>>(),
+                    })
+                })
+                .collect();
+            if !credentials.is_empty() {
+                flows.insert("credentials".to_owned(), credentials.into());
+            }
         }
         state::emit(&flows.to_string());
         return;
@@ -5907,6 +5922,41 @@ fn print_explanation(factory: &factory::Factory, json: bool) {
                 None => state::emit(&format!("{}\t-\t-\t-\t-\t-", cell(name))),
             }
         }
+    }
+    let credentials = priory_factory::secrets::credentials(factory);
+    if !credentials.is_empty() {
+        state::emit("");
+        state::emit("agent\tsecrets\tgets");
+    }
+    for row in &credentials {
+        let (secrets, gets) = match row.secrets {
+            None => ("-".to_owned(), "the person's own credentials".to_owned()),
+            Some(secrets) => (
+                secrets.join(", "),
+                row.gets
+                    .iter()
+                    .map(|(name, repos)| match repos {
+                        None => (*name).to_owned(),
+                        Some(repos) => format!("{name} ({})", repos.join(", ")),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ),
+        };
+        let none = |text: String| {
+            if text.is_empty() {
+                "none".to_owned()
+            } else {
+                text
+            }
+        };
+        let (secrets, gets) = (none(secrets), none(gets));
+        state::emit(&format!(
+            "{}\t{}\t{}",
+            cell(row.agent),
+            cell(&secrets),
+            cell(&gets)
+        ));
     }
     let debates: Vec<_> = factory
         .workflows

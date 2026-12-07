@@ -13,7 +13,7 @@ Its keys are in [triggers.md](../reference/triggers.md#schedule).
 | `timezone` | The IANA zone `at` is read in; the machine's zone when unset |
 | `days` | The weekdays it fires on; every day when unset |
 | `every` | Repeat at this interval after `at`, the same day. At least `1m`, the intake's poll |
-| `late` | The longest a firing may wait past its slot before it is skipped. At least `1m`. A firing never expires when unset |
+| `late` | The longest a firing may wait past its slot before it is skipped. At least `5m`, so a firing the intake sees a poll late still fires. A firing never expires when unset |
 | `until` | The last firing of the day, inclusive: a time of day such as `"18:00"`, or a duration after `at` such as `"9h"`. The end of the day when unset, and a duration stops there too |
 | `key` | A fixed key, so every firing names the same task |
 | `prompt` | What a firing tells the asleep task it wakes |

@@ -308,8 +308,10 @@ fn bench_replay_killed_with_sigkill_takes_its_daemon_and_agents_down_and_the_nex
     replay.kill().unwrap();
     replay.wait().unwrap();
 
+    // An exiting daemon no longer reads as running, but keeps its pid until it is reaped.
+    let gone = || priory_runtime::owner::started(&daemon).is_none() && running().is_empty();
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !running().is_empty() && Instant::now() < deadline {
+    while !gone() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(100));
     }
     assert!(

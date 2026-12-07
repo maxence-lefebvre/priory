@@ -47,6 +47,7 @@ Schema: [`config/workflow.json`](../schemas/config/workflow.json).
 | `command` | table | no | none | Human steps only: a command an answer runs once. `argv`, the program and its arguments; `target`, `worktree` or a name in [`[asks.targets]`](factory.md#asks), default `worktree`; `runs`, the options that run it. See [Runbooks](#runbooks) | `{ argv = ["cargo", "test"], target = "repo", runs = ["run"] }` |
 | `action` | string | code steps | | The built-in action: `open-pr`, `open-issue`, `open-memories-pr`, `run` or `start-batch` | `"open-pr"` |
 | `run` | string | `run` actions | | The command a `run` action runs with `sh -c` | `"scripts/poll.sh"` |
+| `secrets` | array of strings | no | none | `run` actions and steps with `record` only. The secrets of [`factory.toml`](factory.md#secretsname) that the `run` command or the `record` command gets, by name, each under its `as` variable. See [secrets.md](../daemon/secrets.md) | `["deploy-token"]` |
 | `next` | table of strings | yes | | Each outcome and where it leads: a step id, `done` or `stop` | `{ passed = "done", failed = "stop" }` |
 | `by` | table of `code`, `model`, `human` or `asleep` | no | the step's `decides` | Who decides an outcome's edge, where it differs from the step's decider | `{ passed = "asleep" }` |
 | `proof` | table of `gate-passed` | no | none: every outcome is the agent's word | Model steps only. The proof the daemon checks before it accepts an outcome, by outcome. `gate-passed`: the factory's [`gate`](factory.md#top-level-keys) passed at the head of the task's branch. See Proofs in [tools.md](../daemon/tools.md#proofs) | `{ passed = "gate-passed" }` |
@@ -355,6 +356,9 @@ Errors about one step start with `` step `<id>`: `` and point at the step's line
 | `` unknown field `<key>`, expected one of ... `` | A key the tables above do not list |
 | `` unknown variant `<value>`, expected one of ... `` | A `decides` or `effect` value not listed above |
 | `` step id `<id>` is reserved for the end of a workflow `` | A step is named `done` or `stop` |
+| `` step `<id>` of workflow `<name>` names secret `<secret>`, which `factory.toml` does not declare `` | A step's `secrets` names no `[secrets.<name>]` |
+| `` step `<id>` of workflow `<name>` gets `<VAR>` from both secret `<a>` and secret `<b>` `` | Two secrets of one step share an `as`, and a repository could give both |
+| `` step `<id>` of workflow `<name>` names `secrets`, which only a `run` action or a `record` command gets `` | `secrets` on a step that has neither |
 | `` step `<id>` is defined twice `` | Two steps share an id |
 | `` agent `<agent>` runs in the cloud, so the step cannot have <key>: Priory never sees the session's work `` | A step whose agent has `harness = "claude-cloud"` has a `proof`, a `guard`, `plan_requires`, a `gate`, a `budget`, `attach` or `checkout = "detached"`. See [cloud.md](../daemon/cloud.md) |
 | `` agent `<agent>` runs in the cloud, so the step's `effect` cannot be `<effect>`: Priory pushes the task's branch before the session starts `` | A cloud step's `effect` is `none` or `read` |
