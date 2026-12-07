@@ -418,7 +418,7 @@ fn a_bots_an_agents_an_outsiders_an_unknown_authors_an_approving_or_an_empty_rev
     setup.until("inbox", |rows| rows.len() == 10);
 
     let names: Vec<&serde_json::Value> = candidates.iter().map(|c| &c["name"]).collect();
-    assert_eq!(names, [&json!("lesson-approve-pr-review-307")]);
+    assert_eq!(names, [&json!("lesson-approve-pr-review-307-task-1")]);
 }
 
 #[test]
