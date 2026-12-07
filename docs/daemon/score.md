@@ -12,8 +12,30 @@ that step whose turn ended with a result or an ask. It prints one row per run an
 verdict, `pass`, `fail`, `not applicable` or `error`, and one line of why. `--scorer` runs one
 scorer, and refuses a `held` one, which only the daemon runs. `--budget` is the most the judges may
 spend, in dollars. Without it, a judge answers `error: a judge costs money: give --budget USD`, and
-the other scorers run. When a judge scored, the table gains an `agreement` column, and the command
-prints what the judges spent on stderr.
+the other scorers run. When a judge or a calibrated intent scorer scored, the table gains an
+`agreement` column, and the command prints what the judges spent on stderr.
+
+### Every ended task of a trigger
+
+`priory score [DIR] --trigger NAME` grades each task of the trigger whose current generation is
+done, failed or dropped, in id order, as `priory score TASK` grades one. `--scorer` and `--budget`
+work as for one task, and one budget covers every task. Each row names its `task`.
+
+The command grades only the runs a scorer has not graded yet, so running it again calls no model
+whose verdict stands. A verdict of `error` grades nothing: a judge without `--budget` or
+calibration, a judge over the budget, and a model call that failed are all tried again on the next
+run. An error that does not depend on a model, such as `the result names no commit`, is recorded
+again on each run.
+
+The first run on a trigger can call a model once per ended task. `--limit N` stops the command
+after `N` tasks that called a model, 10 by default, and it also stops once the judges spent the
+budget. A task whose scorers call no model does not count. The command then prints
+`<n> ended tasks of trigger <name> are left to score: run it again to score more` on stderr, and
+`--json` gives the count as `left`. Run it again to grade the next tasks.
+
+A weekly timer can run
+`priory score --trigger agent-label --scorer intent` before the
+[attention report](trace.md#no-op-tasks) is read.
 
 ## A `command` scorer's checkout
 
@@ -76,6 +98,9 @@ under 80%`. When the budget runs out first, the command stores nothing and fails
 
 The calibration lives in this machine's state. `priory score` and `priory bench` read the latest
 record whose scorer, model and hashes match the judge as it is now.
+
+An [intent scorer](#an-intent-scorer) is calibrated the same way, with no `--budget`, since Priory
+prices no decision model call. See [Calibrating an intent scorer](#calibrating-an-intent-scorer).
 
 ## Gates
 
@@ -226,8 +251,27 @@ named a commit or the task opened a pull request. The verdict follows the answer
 `UNKNOWN` is an answer the model gave. A call that fails, runs past `timeout`, or does not answer
 every question is `error: not evaluated: <why>`, and its record holds `"evaluated": false`. In a
 [gate](#gates), the scorer grades the held result as the task's latest run, and a commit the result
-names counts as a write. Unlike a judge, it is not calibrated against a person's labels.
-[The attention report](trace.md#no-op-tasks) counts the tasks it found a no-op case for.
+names counts as a write. [The attention report](trace.md#no-op-tasks) counts the tasks it found a
+no-op case for, once it is calibrated.
+
+### Calibrating an intent scorer
+
+An intent scorer's verdict always stands as a score and in a gate. It counts in the attention report
+only once its answers are measured against a person's, as a judge's are. Its `evaluation` file holds
+cases that each give the trigger's `intent` and `noop`, the request, the result, and whether the task
+`asked` and `wrote` ([scorers.md](../reference/scorers.md#labeled-cases)).
+
+`priory score --calibrate SCORER` grades each case with the decision model, prints one row per case,
+then the agreement, such as `9/10 labeled cases, 90%, needs 80%: calibrated`. When every call
+answered, all from one model, it appends a `factory.scorer.calibrated` record with `kind` `intent`,
+that model, and the SHA-256 of the decision model file and of the evaluation file. A failed call,
+or answers from two models, store nothing, and the command fails with
+`the call for <case> failed, so nothing was stored`.
+
+Each later score of the scorer carries `calibrated` in its record: `true` when the latest
+calibration for the current decision model file and cases reached `agreement`, and the model it
+measured answered this call. A decision model that moves to a new model needs a new calibration.
+Editing the decision model file or the cases does too.
 
 ## Pre-review
 

@@ -41,6 +41,7 @@ cases = ["cases/eng-412", "cases/eng-431", "cases/app-57"]   # beside this file
 | `` no workflow `<name>` in workflows/ `` | `workflow` names no workflow |
 | `` no scorer `<name>` in scorers/ `` | `primary` or an entry of `scorers` names no scorer |
 | `` the primary scorer `<name>` reads asks, which not every replay makes: use one on result or diff `` | `primary` names a scorer with `on = "ask"` |
+| `` the scorer `<name>` reads what followed a merge, and a replay never merges: use one on result, diff or ask `` | `primary` or an entry of `scorers` names a scorer with `on = "merge"` |
 | `` a benchmark needs `cases`: folders that priory bench capture wrote `` | `cases` is empty |
 | `` the case <path> is not inside the benchmarks folder `` | A case path is absolute or climbs out with `..` |
 | `` unknown field `<key>`, expected one of ... `` | A key the table above does not list |

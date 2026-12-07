@@ -27,6 +27,7 @@ $PRIORY_HOME/
   moved.json                   the last removal that left files elsewhere (see sweep.md)
   slice.json                   the agents slice's last restore or refusal (see agents-slice.md)
   tick.json                    the last loop tick over 10 seconds (see Long ticks)
+  unit.json                    why a stop of the daemon's unit would end live runs (see desk.md)
   fetches/owner/name.json      the failing fetch of owner/name's clone (see sweep.md)
 ```
 

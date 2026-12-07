@@ -5298,6 +5298,57 @@ fn an_intent_scorer_reads_results_with_a_decision_model_in_the_factory_folder() 
 }
 
 #[test]
+fn an_intent_scorers_labeled_cases_each_name_an_intent_or_a_noop_case() {
+    use std::os::unix::fs::PermissionsExt;
+    let scorer = "description = \"I.\"\non = \"result\"\nkind = \"intent\"\nrun = \"scripts/decide\"\nevaluation = \"intent.eval.toml\"\nagreement = 0.9\n";
+    let intent = "intent = \"Fix each labeled bug.\"\n";
+    let good: String = labeled(5, 5).replace("verdict", &format!("{intent}verdict"));
+    let bare = format!(
+        "{}{}",
+        labeled(5, 4).replace("verdict", &format!("{intent}verdict")),
+        labeled(0, 1).replace("c0", "bare")
+    );
+    let outcomes: Vec<_> = [("intent-cases-ok", good), ("intent-cases-bare", bare)]
+        .into_iter()
+        .map(|(name, cases)| {
+            let mut files = valid();
+            files.extend_from_slice(&[
+                ("scorers/intent.toml", scorer),
+                ("scorers/intent.eval.toml", &cases),
+                ("scripts/decide", "#!/bin/sh\nexit 0\n"),
+            ]);
+            let dir = factory(name, &files);
+            fs::set_permissions(
+                dir.join("scripts/decide"),
+                fs::Permissions::from_mode(0o755),
+            )
+            .unwrap();
+            check(&dir)
+        })
+        .collect();
+    let outcome = with_scorers(
+        "intent-cases-outcome",
+        &[(
+            "scorers/wrong.toml",
+            "description = \"W.\"\non = \"result\"\nkind = \"outcome\"\nexpect = [\"passed\"]\nagreement = 0.9\n",
+        )],
+    );
+
+    assert_eq!((outcomes[0].code, outcomes[0].stderr.as_str()), (0, ""));
+    assert_eq!(
+        (outcomes[1].code, outcomes[1].stderr.as_str()),
+        (
+            1,
+            "scorers/intent.toml:5: `evaluation` intent.eval.toml: case bare names no `intent` and no `noop`: an intent scorer grades nothing without them\n"
+        )
+    );
+    assert_eq!(
+        outcome.stderr,
+        "scorers/wrong.toml:5: `agreement` is for kind `judge` or `intent`, not `outcome`\n"
+    );
+}
+
+#[test]
 fn a_factory_folder_that_does_not_exist_is_named() {
     let dir = factory("no-such-folder", &[]).join("exampel");
 

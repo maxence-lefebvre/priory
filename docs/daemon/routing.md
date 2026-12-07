@@ -214,8 +214,8 @@ routing chose has `task` naming that task, and this task's own `outcome` and `pr
 that wakes a task from its checks gate shows no `wait`.
 
 `priory task ID` prints the same as one line per event, such as `kept, still queued`, `woke,
-delivered as prompt` or `kept, for its next run (routed to task 2)`, after one `kept on origin` line
-per cloud branch a [branch cleanup](cloud.md#branch-cleanup) kept.
+delivered as prompt`, `kept, for its next run` or `kept (routed to task 2)`, after one
+`kept on origin` line per cloud branch a [branch cleanup](cloud.md#branch-cleanup) kept.
 
 ## The first prompt
 
@@ -249,10 +249,11 @@ actions, and the Desk counts each kind over the last 24 hours (see
 ## Events no agent read
 
 A task that is not running reads a `kept` event only at its next run, which may be hours away, or
-never if the task ends first. So the unrouted listing has a third group, `unheard`: per task, the
+never if the task ends first. So the unrouted listing has a fourth group, `unheard`: per task, the
 events it kept that no prompt carries and no wait took, once they are 5 minutes old. Only what
-people say, edit and close counts, not the agent's own comments, checks or pushes, nor an item
-triage settled (see [decisions.md](decisions.md#triage)).
+people say, edit and close counts, not a comment, review or thread comment that the login `gh` runs
+as wrote (`own`), nor checks, pushes or an item triage settled (see
+[decisions.md](decisions.md#triage)).
 
 Each group names a command: `priory say ID` for an asleep or blocked task, or the owned group's
 command for an ended one. A task that waits on a step's ask gets none, since the ask shows the
@@ -365,8 +366,9 @@ checks gate, is `coalesced`, and nothing is typed. So firings never stack up.
 ## Feedback reopens a done task
 
 Feedback is a pull request review (unless `approved` or `dismissed`), comment or review thread
-comment, a GitHub issue comment, a Linear comment, or a Slack thread reply. When no active task owns
-a resource it names, it reopens the newest done task that:
+comment, a GitHub issue comment, a Linear comment, or a Slack thread reply. An item a decision
+model sorted `nothing-to-do` is not feedback. When no active task owns a resource it names, it
+reopens the newest done task that:
 
 - owns the pull request it is on, as its key, through `open-pr`, a claim, a wait or a
   subscription, or subscribes to the issue, Linear issue or Slack thread, as every task does to its
@@ -432,8 +434,9 @@ github:owner/name#57 is merged: reply on it, and make any change in a new pull r
 
 The feedback changes neither the pull request's state nor its `closed_subscriptions`: only a later
 event that reads it open gives them back. The agent replies on the closed pull request as on an
-open one, ending its reply with `<!-- agent-comment -->`. That reply was written before the task
-was done, so it reopens nothing.
+open one, ending its reply with `<!-- agent-comment -->`. A reply with that marker reopens
+nothing, whatever time GitHub gives it. `unsubscribe` ends a subscription that a close set aside, so
+the task hears no more feedback on that pull request.
 
 ## Feedback on a failed or dropped task
 
