@@ -62,7 +62,10 @@ pub struct Called<T> {
 impl<T: serde::Serialize> Called<T> {
     /// What this call got when it applied before, or why it is refused as another write's. None
     /// when it has no id or never applied.
-    fn before(&self, tx: &Transaction) -> rusqlite::Result<Option<Result<String, String>>> {
+    pub(crate) fn before(
+        &self,
+        tx: &Transaction,
+    ) -> rusqlite::Result<Option<Result<String, String>>> {
         let Some(call) = self.call else {
             return Ok(None);
         };
@@ -80,7 +83,7 @@ impl<T: serde::Serialize> Called<T> {
     }
 
     /// Records that this call applied with `reply`, and forgets the calls no client resends.
-    fn applied(&self, tx: &Transaction, reply: &str) -> rusqlite::Result<()> {
+    pub(crate) fn applied(&self, tx: &Transaction, reply: &str) -> rusqlite::Result<()> {
         let Some(call) = self.call else {
             return Ok(());
         };

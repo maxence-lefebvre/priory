@@ -204,8 +204,8 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 | -------- | ---- |
 | `POST /api/asks/{id}/answer` | `revision`, an integer, and one of `option` or `text`, a string. Both become the answer: a human step's ask and a `plan` task's approval take one of their options, `OPTION: NOTE` or a written answer, and a score gate's ask takes one of its options or a written answer (see [waits.md](../daemon/waits.md#asks-and-answers)). `run`, a boolean, default `false`: `true` confirms an answer that runs the ask's command, as `priory answer --run` does. Without it, that answer gets `422`. `call`, optional, as below |
 | `POST /api/asks/{id}/dismiss` | `revision`, an integer, and optionally `call` |
-| `POST /api/asks/{id}/comments` | `revision`, an integer; `file`, the path of a part of `plan_file`, or null for the result's summary; `first` and `last`, its 1-based line range; `quote`, the text of those lines joined by newlines, of at most 4 KB; and `body`, a string that is not blank, of at most 4 KB |
-| `POST /api/asks/{id}/comments/{comment}/delete` | `revision`, an integer |
+| `POST /api/asks/{id}/comments` | `revision`, an integer; `file`, the path of a part of `plan_file`, or null for the result's summary; `first` and `last`, its 1-based line range; `quote`, the text of those lines joined by newlines, of at most 4 KB; and `body`, a string that is not blank, of at most 4 KB. `call`, optional, as below |
+| `POST /api/asks/{id}/comments/{comment}/delete` | `revision`, an integer, and optionally `call` |
 | `POST /api/snooze` | `kind` (`ask`, `blocked`, `failed` or `prompt`) and `id`, an integer, or for an ask also its name, such as `review-7`, then one of: `for`, a duration such as `1h`; `until`, an RFC 3339 time; or `"clear": true` |
 | `POST /api/request` | `text`, a string, then optionally `workflow`, `band`, `lane` and `repo`, strings, `intervention`, `plan` or `hands-off`, and `auto_answer`, `high` or `medium`. Optionally `relates`, an array of `{"kind", "task"}` with `kind` one of `builds-on`, `fixes`, `takes-up` or `relates`, as `--relates KIND:TASK`, and `labels`, an array of `key=value` strings, as `--label`. What it leaves unset comes from `[request]` and the URLs in `text`, as for [`priory add`](../intake/cli.md#priory-add) |
 | `POST /api/tasks/{id}/resume` | `{}` |
@@ -245,8 +245,10 @@ runs the ask's command without `run: true` gets `422`, whose error says `Runs on
 it publishes the write on the log for that runner and replies `202`. The runner applies it when it
 reads the log, even after time away, and the ask's `submissions` then show the outcome. See
 [runners.md](../daemon/runners.md#every-runners-asks). A comment on that runner's plan, or the
-removal of one, is checked the same way, and a comment whose lines differ from its quote in the
-posted plan gets `422`. It shows in the ask's `plan_file` once that runner posts the ask again. In `/api/tasks/{id}`, `{id}` is
+removal of one, is checked the same way. A comment gets `422` when its lines differ from its quote
+in the posted plan, when its `body` is blank or its `body` or `quote` is over 4 KB, and when the
+posted plan already holds 20 comments on that revision. It shows in the ask's `plan_file` once that
+runner posts the ask again, and the ask's `comment_submissions` show a refusal. In `/api/tasks/{id}`, `{id}` is
 the task's number.
 
 In `/api/tasks/{runner}:{key}/{act}`, `{act}` is `resume`, `revive`, `cancel`, `release` or `say`,
@@ -566,6 +568,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `runner` | string, absent with one runner | In a factory of several runners, the runner that owns the ask |
 | `last_seen` | string or null | Another runner's ask only: when its runner was last alive, from its last `priory.runner.alive` |
 | `submissions` | array | Another runner's ask only: every answer and dismiss sent to it from any machine, oldest first: `submission`, `verb` (`answer` or `dismiss`), `revision`, `text`, `sent`, then `outcome` (`answered`, `dismissed` or `refused`), `why` and `applied`, null until its runner applied it |
+| `comment_submissions` | array | Another runner's ask only: every [comment on its plan](../daemon/asks.md#comments-on-a-plan) and removal sent to it from any machine, oldest first: `submission`, `verb` (`comment` or `uncomment`), `revision`, `comment` (the removed comment's id, else null), `file`, `first`, `last`, `body`, `sent`, then `outcome` (`commented`, `uncommented` or `refused`), `why` and `applied`, null until its runner applied it |
 
 In a factory of several runners, `asks` also lists every other runner's asks from their last
 [`priory.ask.posted`](events.md#prioryaskposted), with `<runner>:<ask>` as `id`. Their `task` is the

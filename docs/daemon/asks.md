@@ -123,8 +123,11 @@ A new revision keeps the earlier comments. The web view shows each under its lin
 still hold its quote, else where the quote now matches once, else under "Resolved". Only the
 answered revision's comments go with the answer.
 
-A comment carries no call id, so after a dropped connection the web view says to wait for the
-plan to refresh before sending it again.
+Each comment and removal carries a call id, as an answer does. After a dropped connection the
+person sends it again, and Priory applies it once.
+
+In the block, each comment's lines start with `>` and the person's text starts each line with `| `.
+So no line of a comment reads as another comment's header or as Priory's closing instruction.
 
 Known limits:
 

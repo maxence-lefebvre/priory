@@ -134,7 +134,7 @@ fn an_answer_with_comments_refuses_lines_the_plan_lacks_and_carries_the_rest_to_
     );
     let (answer, comments) = stored_answer(&a);
     assert!(
-        answer.contains("Comment 1, The result's summary, line 2:\n> - a table\nWhy a table?"),
+        answer.contains("Comment 1, The result's summary, line 2:\n> - a table\n| Why a table?"),
         "{answer}"
     );
     assert_eq!(comments, vec![(2, 2, "Why a table?".to_owned())]);
@@ -165,6 +165,102 @@ fn an_answer_with_comments_to_another_runners_ask_reaches_that_runner() {
     );
     a.until("tasks", |rows| rows[0][4] == "dropped");
     let (answer, comments) = stored_answer(&a);
-    assert!(answer.contains("> - a table\nWhy a table?"), "{answer}");
+    assert!(answer.contains("> - a table\n| Why a table?"), "{answer}");
     assert_eq!(comments, vec![(2, 2, "Why a table?".to_owned())]);
+}
+
+#[test]
+fn a_comment_resent_with_its_call_id_lands_once_on_its_runner() {
+    let (a, _b, id, address) = planned_on_a("remote-comment-call");
+    let path = format!("/api/asks/{id}/comments");
+    let send = |body: &str, call: Option<&str>| {
+        let body = json!({ "revision": 1, "file": null, "first": 2, "last": 2,
+          "quote": "- a table", "body": body, "call": call });
+        runner_http(&address, "POST", &path, &body.to_string())
+    };
+    let call = "6f1c1d2e-3b4a-4c5d-8e6f-7a8b9c0d1e2f";
+
+    let (first, sent) = send("Why a table?", Some(call));
+    until_ask(&address, &id, |ask| {
+        ask["plan_file"]["comments"].as_array().unwrap().len() == 1
+    });
+    let (again, resent) = send("Why a table?", Some(call));
+    let (other, _) = send("And its index?", None);
+
+    assert_eq!((first, again, other), (202, 202, 202));
+    assert_eq!(sent["submission"], resent["submission"]);
+    let shown = until_ask(&address, &id, |ask| {
+        ask["plan_file"]["comments"].as_array().unwrap().len() == 2
+    });
+    let (_, held) = stored_answer(&a);
+    assert_eq!(
+        held,
+        vec![
+            (2, 2, "Why a table?".to_owned()),
+            (2, 2, "And its index?".to_owned())
+        ]
+    );
+    let sent: Vec<_> = shown["comment_submissions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|sent| (sent["verb"].clone(), sent["outcome"].clone()))
+        .collect();
+    assert_eq!(sent.len(), 2, "{shown}");
+}
+
+#[test]
+fn a_runners_refusal_of_a_relayed_removal_shows_on_the_hub() {
+    let (_a, _b, id, address) = planned_on_a("remote-comment-refused");
+
+    let (sent, _) = runner_http(
+        &address,
+        "POST",
+        &format!("/api/asks/{id}/comments/99/delete"),
+        r#"{"revision": 1}"#,
+    );
+
+    assert_eq!(sent, 202);
+    let shown = until_ask(&address, &id, |ask| {
+        ask["comment_submissions"][0]["outcome"] == "refused"
+    });
+    let refused = &shown["comment_submissions"][0];
+    assert_eq!(
+        (&refused["verb"], &refused["comment"], &refused["revision"]),
+        (&json!("uncomment"), &json!(99), &json!(1))
+    );
+    assert!(
+        refused["why"].as_str().is_some_and(|why| !why.is_empty()),
+        "{refused}"
+    );
+}
+
+#[test]
+fn the_hub_refuses_a_comment_too_long_or_for_a_runner_it_does_not_know() {
+    let (_a, _b, id, address) = planned_on_a("remote-comment-hub-refuses");
+    let comment = |ask: &str, body: &str| {
+        let body = json!({ "revision": 1, "file": null, "first": 2, "last": 2,
+          "quote": "- a table", "body": body });
+        runner_http(
+            &address,
+            "POST",
+            &format!("/api/asks/{ask}/comments"),
+            &body.to_string(),
+        )
+    };
+
+    let (long, too_long) = comment(&id, &"x".repeat(5000));
+    let (unknown, unknown_runner) = comment("zz:1", "Why a table?");
+
+    assert_eq!(
+        (long, &too_long["error"]),
+        (
+            422,
+            &json!("a comment takes a text and a quote of at most 4 KB each")
+        )
+    );
+    assert_eq!(
+        (unknown, &unknown_runner["error"]),
+        (404, &json!("runner zz has no runner file in runners/"))
+    );
 }

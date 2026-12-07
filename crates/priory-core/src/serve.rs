@@ -1000,6 +1000,8 @@ struct PlanCommentBody {
     last: usize,
     quote: String,
     body: String,
+    /// The same for each send of one press, so a resend stores one comment.
+    call: Option<uuid::Uuid>,
 }
 
 #[derive(serde::Deserialize)]
@@ -1628,7 +1630,12 @@ fn write_line(
                 quote: body.quote,
                 body: body.body,
             };
-            Ok((line(&comment), Sent::Ask(ask, comment.revision)))
+            let revision = comment.revision;
+            let comment = tools::Called {
+                write: comment,
+                call: body.call,
+            };
+            Ok((line(&comment), Sent::Ask(ask, revision)))
         }
         Write::PlanUncomment(ask, comment) => {
             let body: DismissBody = serde_json::from_slice(body).map_err(bad)?;
@@ -1636,10 +1643,13 @@ fn write_line(
             let comment = comment
                 .parse()
                 .map_err(|_| Reply::error(404, &format!("there is no comment {comment}")))?;
-            let removal = crate::plan::UncommentLine {
-                plan_uncomment: comment,
-                ask,
-                revision: body.revision,
+            let removal = tools::Called {
+                write: crate::plan::UncommentLine {
+                    plan_uncomment: comment,
+                    ask,
+                    revision: body.revision,
+                },
+                call: body.call,
             };
             Ok((line(&removal), Sent::Ask(ask, body.revision)))
         }

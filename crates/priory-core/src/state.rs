@@ -2892,8 +2892,10 @@ const SCHEMA_163: &str = concat!(
 "
 );
 
-// An agent's reply under a comment on a plan, from its next result. A new or removed comment raises
-// its ask's version, so the runner posts the ask again and another runner's view shows it.
+// An agent's reply under a comment on a plan, from its next result. Each comment or removal sent to
+// another runner's ask is kept with what that runner made of it. A new or removed comment raises its
+// ask's version in code, not in a trigger: a trigger on `ask_comments` would change an older
+// release's writes.
 const SCHEMA_164: &str = concat!(
     "CREATE TABLE IF NOT EXISTS ask_comment_replies (
   comment INTEGER PRIMARY KEY,
@@ -2901,16 +2903,26 @@ const SCHEMA_164: &str = concat!(
   reply   TEXT NOT NULL,
   at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
-CREATE TRIGGER IF NOT EXISTS ask_version_commented AFTER INSERT ON ask_comments BEGIN
-  INSERT INTO ask_versions (ask, version) VALUES (NEW.ask, 2)
-    ON CONFLICT (ask) DO UPDATE SET version = version + 1;
-END;
-CREATE TRIGGER IF NOT EXISTS ask_version_uncommented AFTER DELETE ON ask_comments BEGIN
-  INSERT INTO ask_versions (ask, version) VALUES (OLD.ask, 2)
-    ON CONFLICT (ask) DO UPDATE SET version = version + 1;
-END;
+CREATE TABLE IF NOT EXISTS remote_comment_submissions (
+  submission TEXT PRIMARY KEY,
+  runner     TEXT NOT NULL,
+  ask        INTEGER NOT NULL,
+  revision   INTEGER,
+  verb       TEXT NOT NULL CHECK (verb IN ('comment', 'uncomment')),
+  comment    INTEGER,
+  file       TEXT,
+  first      INTEGER,
+  last       INTEGER,
+  body       TEXT,
+  sent       TEXT NOT NULL,
+  outcome    TEXT CHECK (outcome IN ('commented', 'uncommented', 'refused')),
+  why        TEXT,
+  applied    TEXT
+);
+CREATE INDEX IF NOT EXISTS remote_comment_submissions_by_ask
+  ON remote_comment_submissions (runner, ask);
 ",
-    bumps!("ask_comment_replies"),
+    bumps!("ask_comment_replies", "remote_comment_submissions"),
     "PRAGMA user_version = 164;
 "
 );
@@ -3027,8 +3039,7 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 163 only adds `redirects`: a release before it shows a redirect as a plain answer.
     Kind::Additive,
-    // 164 only adds `ask_comment_replies`, and triggers that post an ask again, which a release
-    // before it posts as it would any other change.
+    // 164 only adds `ask_comment_replies` and `remote_comment_submissions`.
     Kind::Additive,
 ];
 

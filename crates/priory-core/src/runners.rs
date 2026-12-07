@@ -220,10 +220,13 @@ pub(crate) fn handle(
                 apply(tx, message, me, trace)?
             }
         }
-        COMMENTED | UNCOMMENTED => match text("runner") == me {
-            true => apply(tx, message, me, trace)?,
-            false => "elsewhere",
-        },
+        COMMENTED | UNCOMMENTED => {
+            comment_submitted(tx, message)?;
+            match text("runner") == me {
+                true => apply(tx, message, me, trace)?,
+                false => "elsewhere",
+            }
+        }
         ACT_APPLIED => {
             acted_outcome(tx, message)?;
             "noted"
@@ -553,24 +556,65 @@ fn submitted(tx: &Transaction, message: &Message) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Records what the owner made of a submission.
+/// Records a comment or its removal sent to another runner's ask, pending until that runner
+/// applies it.
+fn comment_submitted(tx: &Transaction, message: &Message) -> rusqlite::Result<()> {
+    let data = &message.data;
+    let (Some(runner), Some(ask)) = (data["runner"].as_str(), data["ask"].as_i64()) else {
+        return Ok(());
+    };
+    let verb = if message.kind == COMMENTED {
+        "comment"
+    } else {
+        "uncomment"
+    };
+    tx.execute(
+        "INSERT OR IGNORE INTO remote_comment_submissions
+           (submission, runner, ask, revision, verb, comment, file, first, last, body, sent)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        params![
+            submission(message),
+            runner,
+            ask,
+            data["revision"].as_i64(),
+            verb,
+            data["comment"].as_i64(),
+            data["file"].as_str(),
+            data["first"].as_i64(),
+            data["last"].as_i64(),
+            data["body"].as_str(),
+            message.time.to_string()
+        ],
+    )?;
+    Ok(())
+}
+
+/// Records what the owner made of a submission: an answer, a dismiss, a comment or a removal.
 fn outcome(tx: &Transaction, message: &Message) -> rusqlite::Result<()> {
     let data = &message.data;
     let outcome = data["outcome"].as_str();
-    if !matches!(outcome, Some("answered" | "dismissed" | "refused")) {
-        return Ok(());
+    let tables: &[&str] = match outcome {
+        Some("answered" | "dismissed") => &["remote_submissions"],
+        Some("commented" | "uncommented") => &["remote_comment_submissions"],
+        // A refusal names no verb, and its submission is in one of the two.
+        Some("refused") => &["remote_submissions", "remote_comment_submissions"],
+        _ => return Ok(()),
+    };
+    for table in tables {
+        tx.execute(
+            &format!(
+                "UPDATE {table} SET outcome = ?2, why = ?3, applied = ?4
+                 WHERE submission = ?1 AND runner = ?5 AND outcome IS NULL"
+            ),
+            params![
+                data["submission"].as_str(),
+                outcome,
+                data["why"].as_str(),
+                message.time.to_string(),
+                data["runner"].as_str()
+            ],
+        )?;
     }
-    tx.execute(
-        "UPDATE remote_submissions SET outcome = ?2, why = ?3, applied = ?4
-         WHERE submission = ?1 AND runner = ?5 AND outcome IS NULL",
-        params![
-            data["submission"].as_str(),
-            outcome,
-            data["why"].as_str(),
-            message.time.to_string(),
-            data["runner"].as_str()
-        ],
-    )?;
     Ok(())
 }
 
@@ -1882,6 +1926,14 @@ fn remote_row(
         db,
         "SELECT submission, verb, revision, text, sent, outcome, why, applied
          FROM remote_submissions WHERE runner = ?1 AND ask = ?2 ORDER BY sent, submission",
+        params![runner, ask],
+    )?;
+    listed["comment_submissions"] = crate::listing::rows(
+        db,
+        "SELECT submission, verb, revision, comment, file, first, last, body, sent, outcome, why,
+                applied
+         FROM remote_comment_submissions WHERE runner = ?1 AND ask = ?2
+         ORDER BY sent, submission",
         params![runner, ask],
     )?;
     Ok(listed)
