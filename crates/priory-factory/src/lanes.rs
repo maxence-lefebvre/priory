@@ -35,6 +35,20 @@ pub struct Lane {
     #[serde(default, deserialize_with = "crate::factory::max_running")]
     #[schemars(range(min = 1))]
     pub max_running_outside: Option<u32>,
+    /// How many turns the lane takes under `[queue] fair = "lane"` for each turn of a lane of
+    /// weight 1.
+    #[serde(default, deserialize_with = "weight")]
+    #[schemars(range(min = 1))]
+    pub weight: Option<u32>,
+}
+
+fn weight<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<u32>, D::Error> {
+    match u32::deserialize(deserializer)? {
+        0 => Err(serde::de::Error::custom(
+            "`weight` is 0: give at least 1, or hold the lane's tasks instead",
+        )),
+        weight => Ok(Some(weight)),
+    }
 }
 
 impl Lane {
@@ -81,6 +95,14 @@ pub struct Subject<'a> {
 }
 
 impl Lanes {
+    /// Each lane that sets a `weight`, with it.
+    pub fn weights(&self) -> Vec<(&str, u32)> {
+        self.lane
+            .iter()
+            .filter_map(|(name, lane)| Some((name.as_str(), lane.weight?)))
+            .collect()
+    }
+
     /// The lane of the first matching rule, else the fallback, else `{team}/misc`.
     pub fn lane(&self, subject: &Subject) -> String {
         self.rules
