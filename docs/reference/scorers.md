@@ -302,8 +302,13 @@ verdict = "fail"
 | `` `evaluation` <path>: a judge needs at least 10 labeled cases, 3 of them pass and 3 fail: this file has <n> (<p> pass, <f> fail) `` | Too few labeled cases, or too few of one verdict |
 | `` `evaluation` <path>: two cases named <name> `` | Two labeled cases share a name |
 | `` `agreement` is <x>: give a share above 0 and at most 1, such as 0.8 `` | An `agreement` out of range |
+| `` `<key>` is for kind `held`, not `<kind>` `` | `after` or `fails` on another kind |
+| `` a `held` scorer needs `after`: when to grade, such as "merged + 7d" `` | A `held` scorer with no `after` |
+| `` a `held` scorer needs `fails`: some of changes-requested, red-after-merge, reverted, marked-wrong, fixed `` | A `held` scorer with no `fails` |
+| `` `<signal>` is no signal a `held` scorer reads: use changes-requested, red-after-merge, reverted, marked-wrong, fixed `` | A `fails` entry that names something else |
+| `` a `held` scorer takes no `expect`: name what fails it in `fails` `` | A `held` scorer with `expect` |
+| `` unknown field `<key>`, expected one of ... `` | A key the table above does not list |
 
 `priory check` also warns, and passes, when a judge's `model` is the model of an agent of the
 factory, since a model tends to prefer its own work:
 `` warning: scorers/<name>.toml:<line>: the judge's model `<model>` is also the model of agent `<agent>`: a model tends to prefer its own work ``.
-| `` unknown field `<key>`, expected one of ... `` | A key the table above does not list |
