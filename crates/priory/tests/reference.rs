@@ -771,6 +771,63 @@ fn the_serve_page_lists_every_endpoint_and_nothing_else() {
     );
 }
 
+/// The path of each `asset!` in the server's web view table, outside its tests.
+fn served_web_files() -> BTreeSet<String> {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../priory-core/src/serve.rs");
+    let source = fs::read_to_string(source).unwrap();
+    let source = source.split("#[cfg(test)]").next().unwrap();
+    source
+        .split("asset!(")
+        .skip(1)
+        .map(|call| call.split('"').nth(1).unwrap().to_owned())
+        .collect()
+}
+
+/// The paths of `serve.md`'s web view files table, from each row but the page's fallback.
+fn documented_web_files(page: &str) -> BTreeSet<String> {
+    page.lines()
+        .skip_while(|line| *line != "## Web view files")
+        .skip_while(|line| !line.starts_with("| Path |"))
+        .skip(2)
+        .take_while(|line| line.starts_with('|'))
+        .map(|line| line.split('|').nth(1).unwrap().trim())
+        .filter(|cell| !cell.starts_with("any other path"))
+        .flat_map(|cell| cell.split('`').skip(1).step_by(2))
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn the_serve_page_lists_every_web_view_file_and_nothing_else() {
+    let page = fs::read_to_string(reference().join("serve.md")).unwrap();
+    let documented = documented_web_files(&page);
+    let served = served_web_files();
+    // A path with a `<placeholder>` covers every served path with its prefix and suffix.
+    let covers = |path: &str, file: &str| match path.split_once('<') {
+        Some((prefix, rest)) => {
+            let suffix = rest.split_once('>').unwrap().1;
+            file.starts_with(prefix) && file.ends_with(suffix)
+        }
+        None => path == file,
+    };
+    let missing: Vec<_> = served
+        .iter()
+        .filter(|file| !documented.iter().any(|path| covers(path, file)))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "serve.md's web view files miss: {missing:#?}"
+    );
+    let unknown: Vec<_> = documented
+        .iter()
+        .filter(|path| !served.iter().any(|file| covers(path, file)))
+        .collect();
+    assert!(
+        unknown.is_empty(),
+        "serve.md lists web view files the server does not serve: {unknown:#?}"
+    );
+}
+
 /// The tools `priory mcp` lists with `args`.
 fn listed_tools(args: &[&str]) -> Vec<serde_json::Value> {
     use std::io::Write;
