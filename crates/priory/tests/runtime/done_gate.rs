@@ -350,7 +350,7 @@ fn an_approving_or_dismissed_review_neither_wakes_the_done_gate_nor_reopens_a_do
 }
 
 #[test]
-fn a_comment_on_the_merged_pull_request_of_a_done_task_reopens_nothing() {
+fn a_comment_that_names_no_pull_request_state_on_a_merged_pull_request_reopens_nothing() {
     let setup = gated("reopen-merged");
     setup.publish(&closed());
     setup.until("tasks", |rows| rows[0][4] == "done");

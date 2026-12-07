@@ -2038,6 +2038,38 @@ fn reopened_by(resource: &str, place: Option<&str>, kind: &str, data: &Value) ->
         .to_owned()
 }
 
+/// `merged` or `closed` when `data` is feedback of `kind` on a pull request the intake read as
+/// merged or closed.
+pub(crate) fn closed_pull(kind: &str, data: &Value) -> Option<&'static str> {
+    if !FEEDBACK.contains(&kind) {
+        return None;
+    }
+    match data["pull_state"].as_str() {
+        Some("merged") => Some("merged"),
+        Some("closed") => Some("closed"),
+        _ => None,
+    }
+}
+
+/// The line that tells the agent feedback of `kind` in `data` is on a merged or closed pull request,
+/// so it replies there and makes any change in a new pull request.
+pub(crate) fn after_close(kind: &str, data: &Value) -> Option<String> {
+    let state = closed_pull(kind, data)?;
+    let resource = route::pull_request(data["repo"].as_str()?, data["pull_request"].as_u64()?);
+    let branch = |field: &str, none: &str| {
+        data[field]
+            .as_str()
+            .map_or(none.to_owned(), |branch| format!("`{branch}`"))
+    };
+    let (base, head) = (
+        branch("base_branch", "its base branch"),
+        branch("head_branch", "its branch"),
+    );
+    Some(format!(
+        "{resource} is {state}: reply on it, and make any change in a new pull request from {base}, not by pushing to {head}."
+    ))
+}
+
 /// Whether `data` asks the agent for nothing: an approval, a dismissal, or an item a calibrated
 /// decision model sorted `nothing-to-do`.
 fn settles(kind: &str, data: &Value) -> bool {
@@ -6373,6 +6405,8 @@ fn regenerate(tx: &Transaction, task: i64, generation: i64) -> rusqlite::Result<
 /// Linear issue or Slack thread it is on, done before the feedback was written, with no close of
 /// that pull request in the inbox since it was last read open, no merged pull request and no
 /// active task on its key. Feedback the intake read on an open pull request is itself that read.
+/// Feedback on a pull request the intake read as merged or closed skips the close and merge rules,
+/// and reaches a task whose subscription the close ended.
 pub(crate) fn reopenable(
     tx: &Transaction,
     message: &herdr_bus::Message,
@@ -6381,14 +6415,19 @@ pub(crate) fn reopenable(
     let Some(resource) = feedback_on(&message.kind, data) else {
         return Ok(None);
     };
-    // A pull request the intake read as closed may reopen nothing before its close arrives.
-    if settles(&message.kind, data) || data["open"] == false {
+    // Feedback on a pull request the intake read as merged or closed reaches its owner; any other
+    // read as closed may reopen nothing before its close arrives.
+    let closed = closed_pull(&message.kind, data).is_some();
+    if settles(&message.kind, data) || (data["open"] == false && !closed) {
         return Ok(None);
     }
     // Pull request feedback reaches what the task owns; a comment elsewhere, its subscriptions only.
-    let owner = match FEEDBACK.contains(&message.kind.as_str()) {
-        true => "owned",
-        false => "subscriptions",
+    let owner = match (FEEDBACK.contains(&message.kind.as_str()), closed) {
+        (true, true) => {
+            "(SELECT task, resource FROM owned UNION SELECT task, resource FROM closed_subscriptions)"
+        }
+        (true, false) => "owned",
+        (false, _) => "subscriptions",
     };
     tx.query_row(
         &format!(
@@ -6405,7 +6444,8 @@ pub(crate) fn reopenable(
                      json_extract(open.data, '$.issue')) = ?1)))
              AND NOT EXISTS (SELECT 1 FROM tasks AS other WHERE other.key = tasks.key
                AND other.state NOT IN ('done', 'failed', 'dropped'))
-             AND NOT EXISTS (SELECT 1 FROM pull_requests WHERE task = tasks.id AND state = 'merged')
+             AND (?6 OR NOT EXISTS (SELECT 1 FROM pull_requests WHERE task = tasks.id
+               AND state = 'merged'))
              ORDER BY tasks.id DESC LIMIT 1"
         ),
         params![
@@ -6413,7 +6453,8 @@ pub(crate) fn reopenable(
             message.time.to_string(),
             CLOSED,
             ISSUE_CLOSED,
-            data["open"] == true
+            data["open"] == true || closed,
+            closed
         ],
         |row| row.get(0),
     )
@@ -6476,7 +6517,10 @@ pub(crate) fn reopen(tx: &Transaction, trace: &Trace, task: i64, seq: i64) -> ru
     let generation = reenter(tx, trace, task, &workflow, &at, generation, &resource)?;
     let place = crate::stack::place(tx, task, &resource)?;
     let said = reopened_by(&resource, place.as_deref(), &kind, &data);
-    let text = format!("Feedback reopened this done task as generation {generation}: {said}");
+    let mut text = format!("Feedback reopened this done task as generation {generation}: {said}");
+    if let Some(note) = after_close(&kind, &data) {
+        text = format!("{text}\n{note}");
+    }
     wake_on(tx, task, &text, Some(seq))?;
     crate::state::restart(tx, task)?;
     let pull_request = FEEDBACK

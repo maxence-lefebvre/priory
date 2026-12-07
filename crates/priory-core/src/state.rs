@@ -3655,6 +3655,11 @@ pub(crate) fn route_in(
         (false, Some(review)) => (keyed(tx, Some(&review))?, owners(tx, &resources)?),
         (false, None) => (None, owners(tx, &resources)?),
     };
+    let closed = crate::tools::closed_pull(&message.kind, &message.data).is_some();
+    let owners = match closed {
+        true => with_closed(tx, owners, &resources)?,
+        false => owners,
+    };
     let owner = keyed.as_ref().or(owners.first());
     // A failed or dropped task keeps its pull request: `priory revive` brings it back.
     let ended = feedback && owner.is_none() && key_ended(tx, resources.first())?;
@@ -3780,12 +3785,7 @@ pub(crate) fn route_in(
         _ => false,
     };
     let outbox = if let Some(task) = task.filter(|_| running && !debating && outcome == "kept") {
-        let text = line(
-            &message.kind,
-            message.subject.as_deref(),
-            &message.data.to_string(),
-        );
-        let mut text = placed(tx, task, &resources, &text)?;
+        let mut text = placed(tx, task, &resources, &heard_line(message))?;
         if crate::triage::item(&message.kind, &message.data).is_some() {
             text = format!("{text}\n{}", crate::triage::RULE);
         }
@@ -3836,7 +3836,7 @@ pub(crate) fn route_in(
         let heard = match delivered(tx, other.id, message, &resources, None, factory)? {
             Some(heard) => Some(heard),
             // A task that cannot hear it now keeps it for its next run, as the first owner does.
-            None if subscribes(tx, other.id, &resources, &message.kind)? => {
+            None if subscribes(tx, other.id, &resources, &message.kind, closed)? => {
                 told(tx, other.id, message)?;
                 Some(("kept", None))
             }
@@ -4055,7 +4055,8 @@ fn delivered(
     kept: Option<i64>,
     factory: &Factory,
 ) -> rusqlite::Result<Option<(&'static str, Option<i64>)>> {
-    if !subscribes(tx, task, resources, &message.kind)? {
+    let closed = crate::tools::closed_pull(&message.kind, &message.data).is_some();
+    if !subscribes(tx, task, resources, &message.kind, closed)? {
         return Ok(None);
     }
     let queued = |tx: &Transaction| -> rusqlite::Result<Option<i64>> {
@@ -4065,11 +4066,7 @@ fn delivered(
             |row| row.get(0),
         )
     };
-    let line = line(
-        &message.kind,
-        message.subject.as_deref(),
-        &message.data.to_string(),
-    );
+    let line = heard_line(message);
     // An event the task keeps that was written while it ran, such as the agent's own comment,
     // wakes nothing: its next wake carries it. To the second, as waits: the last second is after.
     // A comment the intake knows no agent wrote is a person's, whenever it was written.
@@ -4100,6 +4097,43 @@ fn delivered(
         return Ok(Some(("kept", Some(tx.last_insert_rowid()))));
     }
     Ok(None)
+}
+
+/// The line a task's prompt carries for `message`, and for feedback on a merged or closed pull
+/// request, the line that says so.
+fn heard_line(message: &Message) -> String {
+    let text = line(
+        &message.kind,
+        message.subject.as_deref(),
+        &message.data.to_string(),
+    );
+    match crate::tools::after_close(&message.kind, &message.data) {
+        Some(note) => format!("{text}\n{note}"),
+        None => text,
+    }
+}
+
+/// `owners`, then each other active task whose subscription to any of `resources` a close ended.
+fn with_closed(
+    tx: &Transaction,
+    mut owners: Vec<Task>,
+    resources: &[String],
+) -> rusqlite::Result<Vec<Task>> {
+    let resources = serde_json::to_string(resources).expect("resources serialize");
+    let closed: Vec<i64> = tx
+        .prepare(
+            "SELECT DISTINCT tasks.id FROM closed_subscriptions JOIN tasks ON tasks.id = task
+             WHERE resource IN (SELECT value FROM json_each(?1))
+             AND tasks.state NOT IN ('done', 'failed', 'dropped') ORDER BY tasks.id",
+        )?
+        .query_map([resources], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in closed {
+        if !owners.iter().any(|owner| owner.id == id) {
+            owners.push(Task { id });
+        }
+    }
+    Ok(owners)
 }
 
 /// Adds what a person said in `message` to the open step ask of `task`, since no agent runs while
@@ -4146,21 +4180,24 @@ fn placed(
 
 /// Whether `task` subscribes to any of `resources` with no open wait on them: a wait on the
 /// resource decides which of its events wake the task. Its own key's subscription takes only
-/// events of `OWN_KEY` kinds.
+/// events of `OWN_KEY` kinds. Feedback on a `closed` pull request takes the subscriptions its
+/// close ended too.
 fn subscribes(
     tx: &Transaction,
     task: i64,
     resources: &[String],
     kind: &str,
+    closed: bool,
 ) -> rusqlite::Result<bool> {
     let resources = serde_json::to_string(resources).expect("resources serialize");
     tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM subscriptions WHERE task = ?1
-           AND resource IN (SELECT value FROM json_each(?2))
+        "SELECT EXISTS (SELECT 1 FROM (SELECT task, resource, chosen FROM subscriptions
+             UNION ALL SELECT task, resource, chosen FROM closed_subscriptions WHERE ?4)
+           WHERE task = ?1 AND resource IN (SELECT value FROM json_each(?2))
            AND (?3 OR chosen OR resource IS NOT (SELECT key FROM tasks WHERE id = ?1)))
          AND NOT EXISTS (SELECT 1 FROM waits WHERE task = ?1 AND fired IS NULL AND withdrawn IS NULL
            AND resource IN (SELECT value FROM json_each(?2)))",
-        params![task, resources, OWN_KEY.contains(&kind)],
+        params![task, resources, OWN_KEY.contains(&kind), closed],
         |row| row.get(0),
     )
 }
@@ -4303,8 +4340,9 @@ pub fn ended(db: &Connection, key: &str) -> rusqlite::Result<u64> {
 /// been dropped, nor been done for 7 days, and the own key of the newest task on a key that failed or
 /// was dropped, then the branch of each
 /// active task, or of a task done in the last 10 minutes whose branch no event named yet, so the
-/// intake sees a pull request its worker opened itself. Each comes with its rank: 0 for an open wait
-/// or hold, 1 for an active task, 2 for one that ended.
+/// intake sees a pull request its worker opened itself, then each pull request whose close ended a
+/// subscription of such a task. Each comes with its rank: 0 for an open wait or hold, 1 for an
+/// active task, 2 for one that ended, 3 for a closed pull request, whose feedback the intake reads.
 pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
     db.prepare(
         "SELECT resource, since, rank FROM (
@@ -4332,6 +4370,15 @@ pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
              AND tasks.key GLOB 'slack:*' AND julianday('now') - julianday(tasks.changed) >= 7)
            -- Feedback reopens a done task for a week; after that its subscriptions only grow the list.
            AND NOT (tasks.state = 'done' AND julianday('now') - julianday(tasks.changed) >= 7)
+           UNION ALL
+           SELECT 4, closed_subscriptions.rowid, closed_subscriptions.resource,
+             closed_subscriptions.created, 3
+           FROM closed_subscriptions JOIN tasks ON tasks.id = closed_subscriptions.task
+           WHERE tasks.state NOT IN ('failed', 'dropped')
+           AND NOT (tasks.state = 'done' AND julianday('now') - julianday(tasks.changed) >= 7)
+           AND EXISTS (SELECT 1 FROM inbox WHERE type = 'github.pull_request.closed'
+             AND 'github:' || json_extract(data, '$.repo') || '#' || json_extract(data, '$.pull_request')
+               = closed_subscriptions.resource)
            UNION ALL
            SELECT 3, owns.rowid, owns.resource, tasks.changed,
              CASE WHEN tasks.state IN ('done', 'failed', 'dropped') THEN 2 ELSE 1 END FROM owns

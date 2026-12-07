@@ -310,7 +310,8 @@ pub struct Watch {
     pub resource: String,
     pub since: Timestamp,
     /// Which the intake reads first when a source limits its reads: 0 for an open wait or hold, 1
-    /// for an active task, 2 for a task that ended.
+    /// for an active task, 2 for a task that ended, 3 for a pull request a task owned that closed in
+    /// the last 7 days, whose reviews and comments the intake still reads.
     pub rank: u8,
 }
 
@@ -538,7 +539,7 @@ pub fn run(
                 (Vec::new(), false)
             }
         };
-        let (found, errors) = fetch(&polled, &cursors, &merges, &mut unchecked);
+        let (found, errors) = fetch(&polled, &cursors, &merges, &watching, &mut unchecked);
         // A publish error ends the intake: its restart recovers the source it left behind.
         let hooked = factory.github_webhook().is_some().then_some(&repos);
         let unread = publish_all(
@@ -780,17 +781,32 @@ fn fetch(
     repos: &BTreeSet<&str>,
     cursors: &Cursors,
     merges: &[Merge],
+    watches: &[Watch],
     unchecked: &mut HashSet<String>,
 ) -> (Vec<Polled>, Vec<String>) {
     let mut polled = Vec::new();
     let mut failed = Vec::new();
     for repo in repos {
-        match issues::fetch_repo(repo, cursors, merges, unchecked) {
+        let closed = closed_pulls(watches, repo);
+        match issues::fetch_repo(repo, cursors, merges, &closed, unchecked) {
             Ok(found) => polled.extend(found),
             Err(error) => failed.push(error),
         }
     }
     (polled, failed)
+}
+
+/// The pull requests of `repo` that a task owned and that closed in the last 7 days: the watches of
+/// rank 3, whose reviews and comments the poll still reads.
+fn closed_pulls(watches: &[Watch], repo: &str) -> BTreeSet<u64> {
+    watches
+        .iter()
+        .filter(|watch| watch.rank == 3)
+        .filter_map(|watch| {
+            let pull = watch.resource.strip_prefix("github:")?.strip_prefix(repo)?;
+            pull.strip_prefix('#')?.parse().ok()
+        })
+        .collect()
 }
 
 /// Publishes what a GitHub poll found. `hooked` holds the repositories a GitHub webhook reports, when
@@ -1176,7 +1192,7 @@ pub fn try_trigger(factory: &Factory, name: &str) -> Result<Tried, String> {
             *cursor = (*cursor).max(position(&source.data, stream.1));
         }
     }
-    let polled = issues::fetch_repo(repo, &cursors, &[], &mut HashSet::new())?;
+    let polled = issues::fetch_repo(repo, &cursors, &[], &BTreeSet::new(), &mut HashSet::new())?;
     let events = || polled.iter().flat_map(|polled| &polled.events);
     let viewer = viewer(events().map(|event| event.kind));
     // The intake rereads comments and reviews on every poll, however old, and the log's id
@@ -1350,7 +1366,7 @@ impl Observed {
                 && commenter
                 && !outsider
                 && !agent
-                && self.data["open"] != false
+                && (self.data["open"] != false || trigger.closed == Some(true))
                 && (!self.baseline || trigger.backfill == Some(true))
         };
         triggers

@@ -1449,6 +1449,7 @@ fn a_submitted_review_and_a_completed_check_publish_once() {
             "commit": "fff000",
             "actor": "reviewer",
             "open": true,
+            "pull_state": "open",
             "time": "2026-11-17T12:00:00Z",
             "github_id": 501,
             "baseline": false,
@@ -1981,6 +1982,7 @@ fn a_comment_and_a_thread_comment_on_a_watched_pull_request_publish_once_and_bot
             "base_branch": "main",
             "actor": "ana",
             "open": true,
+            "pull_state": "open",
             "body": "Can you split this?",
             "time": "2026-11-17T12:00:00Z",
             "github_id": 701,
@@ -1999,6 +2001,7 @@ fn a_comment_and_a_thread_comment_on_a_watched_pull_request_publish_once_and_bot
             "base_branch": "main",
             "actor": "ana",
             "open": true,
+            "pull_state": "open",
             "body": "Rename this.\nIt reads better.",
             "path": "src/lib.rs",
             "line": 12,
@@ -2008,6 +2011,97 @@ fn a_comment_and_a_thread_comment_on_a_watched_pull_request_publish_once_and_bot
             "baseline": false,
             "triggers": []
         })
+    );
+}
+
+#[test]
+fn comments_on_a_pull_request_merged_before_the_poll_publish_with_its_state() {
+    let setup = Setup::baseline("pr-merged-comments");
+    let mut merged = pull(43, true, json!([]), json!([]));
+    merged["comments"] = json!({ "nodes": [{
+        "databaseId": 904,
+        "body": "Thanks, one more thing.",
+        "url": "https://github.com/owner/repo/pull/43#issuecomment-904",
+        "createdAt": "2026-11-17T12:12:00Z",
+        "author": { "login": "ana", "__typename": "User" },
+        "authorAssociation": "MEMBER"
+    }] });
+    let mut later = review_comment(803, Some(802), "ana", "User");
+    later["created_at"] = json!("2026-11-17T12:11:00Z");
+    // The close was published by an earlier poll: no event of this one names pull request 43.
+    setup.answer(&[
+        (PULLS, pulls(&[merged])),
+        (
+            REVIEW_COMMENTS,
+            json!([later, review_comment(802, None, "ana", "User")]),
+        ),
+        (
+            ISSUE_COMMENTS,
+            json!([issue_comment(904, 43, "pull", "User")]),
+        ),
+    ]);
+
+    succeeded(&setup.intake());
+
+    let published = setup.published();
+    assert_eq!(
+        kinds(&published[1..]),
+        [
+            "github.pull_request_review_comment",
+            "github.pull_request_review_comment",
+            "github.pull_request.comment"
+        ]
+    );
+    for stored in &published[1..] {
+        let data = &stored.message.data;
+        assert_eq!(
+            [&data["open"], &data["pull_state"]],
+            [&json!(false), &json!("merged")]
+        );
+    }
+}
+
+#[test]
+fn a_review_with_no_comment_on_a_watched_closed_pull_request_publishes() {
+    let setup = Setup::baseline("pr-closed-review");
+    let mut closed = pull(43, false, json!([]), json!([]));
+    closed["state"] = json!("CLOSED");
+    closed["reviews"] = json!({ "nodes": [{
+        "databaseId": 601,
+        "state": "COMMENTED",
+        "body": "",
+        "submittedAt": "2026-11-17T12:20:00Z",
+        "url": "https://github.com/owner/repo/pull/43#pullrequestreview-601",
+        "author": { "login": "ana", "__typename": "User" },
+        "authorAssociation": "MEMBER"
+    }] });
+    setup.answer(&[(PULLS, pulls(&[closed]))]);
+    // A task that owned pull request 43 is done since its close, so its runner watches it last.
+    let watch = Message::new(
+        "priory.watch.posted",
+        json!({
+            "runner": "desktop",
+            "watches": [{ "resource": "github:owner/repo#43", "since": "2026-11-17T10:00:00Z", "rank": 3 }]
+        }),
+    )
+    .subject("desktop");
+    Bus::open(&setup.dir.join("bus.db"))
+        .unwrap()
+        .publish("factory.intake", &watch)
+        .unwrap();
+
+    succeeded(&setup.command().env_remove("PRIORY_DB").output().unwrap());
+
+    let reviews: Vec<_> = setup
+        .published()
+        .into_iter()
+        .filter(|stored| stored.message.kind == "github.pull_request_review.submitted")
+        .map(|stored| stored.message.data)
+        .collect();
+    assert_eq!(reviews.len(), 1, "{reviews:?}");
+    assert_eq!(
+        [&reviews[0]["state"], &reviews[0]["pull_state"]],
+        [&json!("commented"), &json!("closed")]
     );
 }
 

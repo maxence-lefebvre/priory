@@ -12,6 +12,7 @@
     "base_branch": "main",
     "actor": "octocat",
     "open": true,
+    "pull_state": "open",
     "body": "Can you split the export fix from the rename?",
     "time": "2026-11-17T16:45:10Z",
     "github_id": 2561579801,

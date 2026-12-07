@@ -618,6 +618,18 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
         check_auto_answer(trigger, &mut problems);
         check_pre(factory, trigger, &mut problems);
         check_intent(trigger, &mut problems);
+        let feedback =
+            trigger.value.source == "github" && FEEDBACK.contains(&trigger.value.on.as_str());
+        if trigger.value.closed.is_some() && !feedback {
+            problems.push(problem(
+                trigger,
+                trigger.lines.field("closed"),
+                format!(
+                    "only a GitHub `{}` trigger has `closed`",
+                    FEEDBACK.join("`, `")
+                ),
+            ));
+        }
         match trigger.value.source.as_str() {
             "github" => check_github(trigger, &mut problems),
             "linear" | "linear.view" | "linear.project" => check_linear(trigger, &mut problems),

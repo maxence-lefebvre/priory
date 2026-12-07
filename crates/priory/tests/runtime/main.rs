@@ -45,6 +45,7 @@ mod budgets;
 mod checks;
 mod claimed_pull_requests;
 mod claims;
+mod closed_feedback;
 mod cloud_backlog;
 mod cloud_feedback;
 mod cloud_start;

@@ -11,7 +11,7 @@ request was retargeted (see [Stacks in routing.md](../daemon/routing.md#stacks))
 | ----- | --------- | ------ |
 | opened | the repository's `issues` list | `github.issues.opened` |
 | label added, closed | the repository's `issues/events` | `github.issues.labeled` |
-| reviews and comments | a GraphQL query of every open pull request, and every pull request a new event above names | `github.pull_request_review.submitted` |
+| reviews and comments | a GraphQL query of every open pull request, every pull request that a new event above or a comment among the repository's newest 100 names, and every closed pull request a task owned in the last 7 days | `github.pull_request_review.submitted` |
 | review thread comments | the repository's `pulls/comments`, newest 100, kept for the pull requests the query read | `github.pull_request_review.submitted` |
 | check runs and snapshots | the same query, on each pull request's head commit | `github.check_run.completed` |
 | check runs at a merge | the commit's `check-runs`, for each task pull request merged in the last 7 days | `github.check_run.completed` |
@@ -30,8 +30,8 @@ A `github` trigger can start a task from five pull request events. Its keys are 
 | `pull_request.opened` | none | `pull_request.number` |
 | `pull_request.comment`, `pull_request_review_comment`, `pull_request_review.submitted` | `author`, and `commenter`, optional | `pull_request.number` |
 
-A comment or review matches a trigger when its pull request is open and the pull request's
-`author` is the filter's `author`.
+A comment or review matches a trigger when its pull request is open, or the trigger sets
+`closed = true`, and the pull request's `author` is the filter's `author`.
 With `commenter`, the comment's `actor` must be that login too. Without it, a bot's review matches
 no trigger. A comment or review by someone without write access, whose `association` is not
 `OWNER`, `MEMBER` or `COLLABORATOR`, matches no trigger either, and neither does one marked `agent`.
@@ -235,6 +235,11 @@ Each message id is the UUIDv5 of a name:
 - Reviews and checks are read for open pull requests and for any pull request a new issue event
   names, such as its `closed` event. A check that completes after its pull request closed and a
   poll passed is missed.
+- After a close, a pull request's comments are read while they are among the repository's newest
+  100. Its reviews with no comment are read for 7 days after its owning task was done, and later
+  only by webhook. A repository nothing else names stops being polled after those 7 days.
+- A comment on a closed pull request makes each poll read that pull request again until the comment
+  leaves the newest 100: up to one more GraphQL request per poll, for 25 pull requests.
 - The query reads the last 50 reviews, the last 50 comments and the first 100 checks of the head
   commit per pull request.
 - A poll reads the repository's newest 100 review thread comments. More than 100 between two polls

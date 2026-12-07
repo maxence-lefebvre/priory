@@ -277,6 +277,7 @@ pub(super) fn reviews_and_checks<'a>(
             }
             associate(&mut observed.data, &json!(review.author_association));
             observed.data["open"] = json!(pull.state == "OPEN");
+            observed.data["pull_state"] = json!(pull.pull_state());
             pull.author(&mut observed.data);
             reviews.push(observed);
         }
@@ -1003,10 +1004,20 @@ impl Pull {
             "head_sha": self.head_ref_oid,
             "base_branch": self.base_ref_name,
             "open": self.state == "OPEN",
+            "pull_state": self.pull_state(),
         });
         self.head_repo(&mut branches);
         self.author(&mut branches);
         branches
+    }
+
+    /// `open`, `merged` or `closed`, from GraphQL's `OPEN`, `MERGED` or `CLOSED`.
+    fn pull_state(&self) -> &'static str {
+        match self.state.as_str() {
+            "OPEN" => "open",
+            "MERGED" => "merged",
+            _ => "closed",
+        }
     }
 
     /// Sets `author` on `data` to the login that opened the pull request, when GitHub names one.
@@ -1037,7 +1048,13 @@ pub(super) fn comment(
     let name = format!("github:{repo}:{path}/comments:{}", data["github_id"]);
     data["repo"] = json!(repo);
     data["pull_request"] = json!(number);
-    for field in ["head_branch", "head_sha", "base_branch", "open"] {
+    for field in [
+        "head_branch",
+        "head_sha",
+        "base_branch",
+        "open",
+        "pull_state",
+    ] {
         data[field] = branches[field].clone();
     }
     for field in ["head_repo", "author"] {

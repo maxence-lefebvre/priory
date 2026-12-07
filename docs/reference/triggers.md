@@ -86,7 +86,8 @@ backfill = false               # true: the first poll's events start tasks too
 
 A `github` trigger with `on = "pull_request.comment"`, `"pull_request_review_comment"` or
 `"pull_request_review.submitted"` starts a task when someone comments on or reviews an open pull
-request of `repo` that `author` opened. Its task is keyed to the pull request and subscribes to it,
+request of `repo` that `author` opened. With `closed = true`, a merged or closed pull request
+counts too. Its task is keyed to the pull request and subscribes to it,
 so later comments reach that task. A pull request that an active task already owns gets no new
 task: its comments go to that task (see
 [routing.md](../daemon/routing.md#comments-on-a-pull-request-no-task-owns)). A bot's review starts
@@ -104,6 +105,7 @@ several runners, a comment reaches the task that owns its pull request on whiche
 | `on` | string | yes | | `pull_request.comment` for a comment on the conversation, `pull_request_review_comment` for a comment in a review thread, `pull_request_review.submitted` for a review | `"pull_request.comment"` |
 | `filter` | table | yes | | `author`: the GitHub login that opened the pull request. `commenter`, optional: the login that wrote the comment or review | `{ author = "octocat" }` |
 | `key` | string | no | the number | `pull_request.number`. The task key is `github:owner/name#42` | `"pull_request.number"` |
+| `closed` | boolean | no | `false` | Whether feedback on a merged or closed pull request starts a task too. Feedback on a pull request a task owned reaches that task without it | `true` |
 
 One trigger takes one `on`, so comments, thread comments and reviews take a file each. This one
 starts a task for each conversation comment on a pull request that `octocat` opened. Save it as

@@ -1084,6 +1084,32 @@ fn only_a_github_linear_or_slack_trigger_has_backfill() {
 }
 
 #[test]
+fn only_a_github_feedback_trigger_has_closed() {
+    let feedback = "source = \"github\"\nrepo = \"owner/repo\"\non = \"pull_request.comment\"\n\
+        filter = { author = \"sam\" }\nworkflow = \"implement\"\nkey = \"pull_request.number\"\nclosed = true\n";
+    let labeled = format!("{TRIGGER}closed = true\n");
+
+    let taken = check(&factory(
+        "closed-feedback",
+        &with("triggers/agent-label.toml", feedback),
+    ));
+    let refused = check(&factory(
+        "closed-labeled",
+        &with("triggers/agent-label.toml", &labeled),
+    ));
+
+    assert_eq!(taken.code, 0, "{}", taken.stderr);
+    assert_eq!(refused.code, 1);
+    assert!(
+        refused.stderr.ends_with(
+            "only a GitHub `pull_request.comment`, `pull_request_review_comment`, `pull_request_review.submitted` trigger has `closed`\n"
+        ),
+        "{}",
+        refused.stderr
+    );
+}
+
+#[test]
 fn a_pull_request_trigger_starts_from_opened_or_labeled() {
     let labeled = TRIGGER
         .replace("issues.labeled", "pull_request.labeled")
