@@ -554,6 +554,7 @@ next = {{ found = "done", running = "done", ok = "stop", failed = "stop" }}
 }
 
 /// Starts task 1 on a run step of `command` and returns once its action ended.
+#[track_caller]
 pub(crate) fn ran(name: &str, command: &str, timeout: &str) -> (Setup, Vec<Vec<String>>) {
     let mut setup = Setup::with_workflow(name, &run_step(command, timeout));
     setup.publish(&requested(42));
