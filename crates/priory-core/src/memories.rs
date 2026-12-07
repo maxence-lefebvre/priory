@@ -399,13 +399,14 @@ pub(crate) fn layer(
     .collect()
 }
 
-/// Records, for each name, the last accept whose memory file `fetched`'s history held byte for
-/// byte: from there on the repository's file of that name reaches runs, and every candidate and
-/// forget of the name up to that accept stops overriding it. A forget's accept takes over nothing.
+/// Records, for each name, the last accept whose memory file `fetched` holds byte for byte, at its
+/// commit or written by a commit at or after the accept: from there on the repository's file of
+/// that name reaches runs, and every candidate and forget of the name up to that accept stops
+/// overriding it. A forget's accept takes over nothing.
 pub(crate) fn take_over(db: &Connection, fetched: &crate::kit::Fetched) -> rusqlite::Result<()> {
     let accepted = db
         .prepare(
-            "SELECT name, description, text, step, accepted FROM memory_candidates
+            "SELECT name, description, text, step, accepted, decided FROM memory_candidates
              WHERE accepted IS NOT NULL AND dropped IS NULL AND text IS NOT NULL",
         )?
         .query_map([], |row| {
@@ -414,11 +415,15 @@ pub(crate) fn take_over(db: &Connection, fetched: &crate::kit::Fetched) -> rusql
             let text: String = row.get(2)?;
             let step: Option<String> = row.get(3)?;
             let bytes = file(&name, &description, step.as_deref(), &text).into_bytes();
-            Ok((name, bytes, row.get::<_, i64>(4)?))
+            let decided: Option<String> = row.get(5)?;
+            let since = decided
+                .and_then(|decided| decided.parse::<jiff::Timestamp>().ok())
+                .map_or(i64::MAX, |decided| decided.as_second());
+            Ok((name, bytes, row.get::<_, i64>(4)?, since))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    for (name, bytes, at) in accepted {
-        if fetched.held(&name, &bytes) {
+    for (name, bytes, at, since) in accepted {
+        if fetched.held(&name, &bytes, since) {
             db.execute(
                 "INSERT INTO memory_takeovers (name, accepted) VALUES (?1, ?2)
                  ON CONFLICT (name) DO UPDATE SET accepted = excluded.accepted

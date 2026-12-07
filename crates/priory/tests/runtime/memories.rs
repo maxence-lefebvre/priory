@@ -333,7 +333,7 @@ workflow = "memories"
 "#;
 
 /// A firing of the daily `kit-memories` schedule, at `scheduled`.
-fn memories_day(scheduled: &str) -> Message {
+pub(crate) fn memories_day(scheduled: &str) -> Message {
     let key = "schedule:kit-memories";
     Message::new(
         "factory.task.requested",
@@ -353,7 +353,7 @@ fn memories_day(scheduled: &str) -> Message {
 
 impl Setup {
     /// Adds the `memories` workflow and the daily schedule that starts it.
-    fn memories_pr(&self) {
+    pub(crate) fn memories_pr(&self) {
         for (path, content) in [
             ("factory/workflows/memories.toml", MEMORIES_PR),
             ("factory/triggers/kit-memories.toml", KIT_MEMORIES),
@@ -372,7 +372,7 @@ impl Setup {
     }
 
     /// Waits until this runner recorded `count` actions that ended, and returns them.
-    fn until_actions(&self, count: usize) -> Vec<Vec<String>> {
+    pub(crate) fn until_actions(&self, count: usize) -> Vec<Vec<String>> {
         self.until("actions", |rows| {
             rows.len() == count && rows.iter().all(|row| row[4] != "running")
         })

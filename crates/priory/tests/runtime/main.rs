@@ -116,6 +116,7 @@ mod starts;
 mod steps;
 mod subscriptions;
 mod sweep;
+mod takeover;
 mod telemetry;
 mod triage;
 mod trust;

@@ -32,16 +32,24 @@ fn digest<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> String {
 pub(crate) struct Fetched {
     pub(crate) commit: String,
     files: KitFiles,
-    /// Each memory file its memories folder held in the commit's history, by name, once per text.
-    history: BTreeMap<String, Vec<Vec<u8>>>,
+    /// Each memory file its memories folder held in the commit's history, by name, once per text,
+    /// with the Unix time of the newest commit that wrote it.
+    history: BTreeMap<String, Vec<(Vec<u8>, i64)>>,
 }
 
 impl Fetched {
-    /// Whether the memories folder held `bytes` as the file of memory `name` at some commit.
-    pub(crate) fn held(&self, name: &str, bytes: &[u8]) -> bool {
-        self.history
+    /// Whether the memories folder holds `bytes` as the file of memory `name` now, or a commit at
+    /// or after the Unix time `since` wrote it there.
+    pub(crate) fn held(&self, name: &str, bytes: &[u8], since: i64) -> bool {
+        self.files
+            .memories
             .get(name)
-            .is_some_and(|versions| versions.iter().any(|version| version == bytes))
+            .is_some_and(|memory| memory.value.bytes == bytes)
+            || self.history.get(name).is_some_and(|versions| {
+                versions
+                    .iter()
+                    .any(|(version, time)| version == bytes && *time >= since)
+            })
     }
 }
 
@@ -672,8 +680,8 @@ fn load(
         ));
     }
     let folder = settings.memories_folder();
-    let mut history: BTreeMap<String, Vec<Vec<u8>>> = BTreeMap::new();
-    for (path, bytes) in runtime::kit_history(mirror, &commit, folder)? {
+    let mut history: BTreeMap<String, Vec<(Vec<u8>, i64)>> = BTreeMap::new();
+    for (path, bytes, time) in runtime::kit_history(mirror, &commit, folder)? {
         let name = match folder {
             "" | "." => Some(path.as_str()),
             folder => path
@@ -683,7 +691,10 @@ fn load(
         .and_then(|rest| rest.strip_suffix(".md"))
         .filter(|name| !name.contains('/'));
         if let Some(name) = name {
-            history.entry(name.to_owned()).or_default().push(bytes);
+            history
+                .entry(name.to_owned())
+                .or_default()
+                .push((bytes, time));
         }
     }
     Ok(Fetched {

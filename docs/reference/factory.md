@@ -170,7 +170,8 @@ See [skills.md](../daemon/skills.md#a-kit-repository) for when each runner fetch
 
 A missing folder or file gives nothing. Each path is relative and stays inside the repository. A
 runner checks out only the `skills`, `instructions` and `memories` paths. An `index` inside the
-memories folder must be named `MEMORY.md`, the one file that folder skips, and `priory check`
+memories folder must be named `MEMORY.md`, the one file that folder skips. An `index` must not be
+the `instructions` file or sit under the `skills` folder, since runs read both. `priory check`
 refuses `[kit]` `index` beside `[memories]`, where the pull request goes.
 
 Without `[memories]`, an `open-memories-pr` code step writes accepted memories to the `memories`
@@ -192,7 +193,8 @@ history. See [skills.md](../daemon/skills.md#a-memories-repository).
 | `every` | duration | no | `"5m"` | How often each runner fetches the ref again | `"10m"` |
 
 A missing folder gives nothing. Each path is relative and stays inside the repository. A runner
-checks out only `path`. An `index` inside the memories folder must be named `MEMORY.md`. The kit's own
+checks out only `path`. An `index` inside the memories folder must be named `MEMORY.md`. When `repo`
+is the kit's, an `index` must not be the kit's `instructions` file or sit under its `skills` folder. The kit's own
 `memories` folder still counts.
 
 With `[memories]`, an `open-memories-pr` code step writes accepted memories to `path` in this
@@ -823,6 +825,8 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `[<table>]` `index` is `<path>`: an index path is relative and stays inside the repository `` | `index` of `[kit]` or `[memories]` is empty, absolute, or holds `.` or `..` |
 | `` `[<table>]` `index` is `<path>`, in the memories folder: name it `MEMORY.md`, the one file that folder skips `` | `index` sits in the memories folder under another name, which the loader would read as a memory |
 | `` `[kit]` `index` is unused beside `[memories]`, where the pull request goes: set `[memories]` `index` `` | `[kit] index` is set and so is `[memories]` |
+| `` `[<table>]` `index` is `<path>`, the kit's instructions file, which runs read: name another file `` | `index` of `[kit]`, or of `[memories]` in the kit's repository, is the kit's `instructions` file |
+| `` `[<table>]` `index` is `<path>`, in the kit's skills folder, which runs read: name a file outside it `` | `index` of `[kit]`, or of `[memories]` in the kit's repository, sits under the kit's `skills` folder |
 | `` the sweeper agent `<name>` does not exist `` | `[sweep] agent` names no folder under `agents/` |
 | `` `[asks] deliver`: <path> is not a file in the factory folder `` | `deliver` names no file under the factory folder |
 | `` `[asks] deliver`: <path> is not executable: chmod +x it `` | The `deliver` file has no execute bit |

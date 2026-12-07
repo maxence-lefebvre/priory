@@ -197,15 +197,17 @@ git's or gh's error.
 
 Once the kit holds an accepted memory, the kit's file of that name is the one to edit. So each time
 a runner fetches the kit or the memories repository, it reads the history of the memories folder up
-to the commit runs get. For each accepted candidate whose file, byte for byte, some commit of that
-history held at `<folder>/<name>.md`, the repository takes the name over up to that accept. Every
-candidate and forget of the name written or accepted up to it stops overriding the repository's
-file:
+to the commit runs get. An accepted candidate's file counts as held when, byte for byte, the commit
+runs get holds it at `<folder>/<name>.md`, or a commit made at or after the accept wrote it there.
+For each held one, the repository takes the name over up to that accept. Every candidate and forget
+of the name written or accepted up to it stops overriding the repository's file:
 
 - A person merges the pull request, then edits the memory in git. The next fetch gives runs the
   edit, and the next pull request proposes nothing for that name.
 - A candidate accepted after the takeover overrides the file again, until the kit holds its text
   too.
+- A file that only an older commit held takes nothing over. A candidate that brings back a text
+  the kit deleted or replaced before the accept keeps reaching runs until the kit holds it again.
 - The candidates stay in the state file, so the repeat rule and `priory memories --all` still read
   them.
 

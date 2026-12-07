@@ -388,9 +388,10 @@ Tests, through the CLI, with the fake `claude`:
    in a shared session, or one a person watches in tmux.
 2. Built. The kit takes over a name once it holds an accepted candidate's text, so a later edit
    in the kit reaches runs. [skills.md](../daemon/skills.md#the-kit-takes-over-a-name) describes
-   it. Choices this note left open: "holds" means any commit in the history of the ref runs get
-   held the candidate's file byte for byte, in the kit's memories folder or the memories
-   repository's, so a merge followed by a hand edit before the next fetch still counts. Each
+   it. Choices this note left open: "holds" means the commit runs get holds the candidate's file
+   byte for byte, in the kit's memories folder or the memories repository's, or a commit made at
+   or after the accept wrote it there. So a merge followed by a hand edit before the next fetch
+   still counts, and a text the history held only before the accept counts for nothing. Each
    runner records the takeover in its own state file at each fetch, and nothing goes on the log,
    since every runner reads the same history. An accepted forget takes nothing over.
 3. Built. An index for interactive sessions:

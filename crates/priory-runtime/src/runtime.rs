@@ -2465,18 +2465,18 @@ pub fn kit_fetch(mirror: &Path, repo: &str, reference: &str) -> Result<String, S
 }
 
 /// Every version that `folder` of the bare mirror `mirror` held in the history of `commit`: each
-/// file's path and bytes, once per distinct content.
+/// file's path, bytes and the Unix time of the newest commit that wrote it, once per distinct content.
 pub fn kit_history(
     mirror: &Path,
     commit: &str,
     folder: &str,
-) -> Result<Vec<(String, Vec<u8>)>, String> {
+) -> Result<Vec<(String, Vec<u8>, i64)>, String> {
     let log = kit_git(
         "git log",
         git(mirror).args([
             "log",
             "--no-renames",
-            "--format=",
+            "--format=%ct",
             "--raw",
             "--no-abbrev",
             commit,
@@ -2484,21 +2484,32 @@ pub fn kit_history(
             &format!(":(literal){folder}"),
         ]),
     )?;
-    let mut versions: Vec<(String, String)> = log
-        .lines()
-        .filter_map(|line| {
-            let (meta, path) = line.split_once('\t')?;
-            let blob = meta.split_whitespace().nth(3)?;
-            (blob.bytes().any(|byte| byte != b'0')).then(|| (blob.to_owned(), path.to_owned()))
-        })
-        .collect();
-    versions.sort();
-    versions.dedup();
+    let mut versions: std::collections::BTreeMap<(String, String), i64> =
+        std::collections::BTreeMap::new();
+    let mut time = 0;
+    for line in log.lines() {
+        if let Ok(at) = line.parse() {
+            time = at;
+            continue;
+        }
+        let Some((meta, path)) = line.split_once('\t') else {
+            continue;
+        };
+        let Some(blob) = meta.split_whitespace().nth(3) else {
+            continue;
+        };
+        if blob.bytes().any(|byte| byte != b'0') {
+            let newest = versions
+                .entry((blob.to_owned(), path.to_owned()))
+                .or_insert(time);
+            *newest = (*newest).max(time);
+        }
+    }
     if versions.is_empty() {
         return Ok(Vec::new());
     }
     let ids = versions
-        .iter()
+        .keys()
         .map(|(blob, _)| format!("{blob}\n"))
         .collect::<String>();
     let batch = kit_git_bytes(
@@ -2508,7 +2519,7 @@ pub fn kit_history(
     )?;
     let mut rest = batch.as_slice();
     let mut files = Vec::new();
-    for (_, path) in versions {
+    for ((_, path), time) in versions {
         let end = rest
             .iter()
             .position(|&byte| byte == b'\n')
@@ -2522,7 +2533,7 @@ pub fn kit_history(
         let body = rest
             .get(end + 1..end + 1 + size)
             .ok_or("git cat-file: short output")?;
-        files.push((path, body.to_vec()));
+        files.push((path, body.to_vec(), time));
         rest = rest.get(end + 2 + size..).unwrap_or_default();
     }
     Ok(files)
