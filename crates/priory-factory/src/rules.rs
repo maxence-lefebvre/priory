@@ -379,6 +379,34 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
                     .to_owned(),
             ));
         }
+        if let Some(share) = settings
+            .value
+            .attention
+            .notice
+            .filter(|share| !(*share > 0.0 && *share <= 1.0))
+        {
+            problems.push(problem(
+                settings,
+                settings.lines.field("attention"),
+                format!(
+                    "`[attention] notice` is {share}: give a share above 0 and at most 1, such as 0.1"
+                ),
+            ));
+        }
+        if let Some(minutes) = settings
+            .value
+            .attention
+            .notice_minutes
+            .filter(|minutes| !(*minutes >= 0.0 && minutes.is_finite()))
+        {
+            problems.push(problem(
+                settings,
+                settings.lines.field("attention"),
+                format!(
+                    "`[attention] notice_minutes` is {minutes}: give person-minutes of 0 or more, such as 60"
+                ),
+            ));
+        }
         if let Some(decision) = &settings.value.decisions.triage {
             let line = settings.lines.field("decisions");
             let mut refuse = |message: String| problems.push(problem(settings, line, message));
@@ -986,17 +1014,29 @@ fn check_scorer(factory: &Factory, scorer: &Loaded<Scorer>, problems: &mut Vec<P
     if value.kind == ScoreKind::Judge {
         check_judge(factory, scorer, problems);
     } else {
-        for (field, set) in [
-            ("model", value.model.is_some()),
-            ("prompt", value.prompt.is_some()),
-            ("evaluation", value.evaluation.is_some()),
-            ("agreement", value.agreement.is_some()),
+        if value.kind == ScoreKind::Intent {
+            check_cases(factory, scorer, problems);
+        }
+        let intent = value.kind == ScoreKind::Intent;
+        for (field, set, kinds) in [
+            ("model", value.model.is_some(), "`judge`"),
+            ("prompt", value.prompt.is_some(), "`judge`"),
+            (
+                "evaluation",
+                value.evaluation.is_some() && !intent,
+                "`judge` or `intent`",
+            ),
+            (
+                "agreement",
+                value.agreement.is_some() && !intent,
+                "`judge` or `intent`",
+            ),
         ] {
             if set {
                 problems.push(problem(
                     scorer,
                     scorer.lines.field(field),
-                    format!("`{field}` is for kind `judge`, not `{kind}`"),
+                    format!("`{field}` is for kind {kinds}, not `{kind}`"),
                 ));
             }
         }
@@ -1170,29 +1210,54 @@ fn check_judge(factory: &Factory, scorer: &Loaded<Scorer>, problems: &mut Vec<Pr
             }
         }
     }
-    match &value.evaluation {
-        None => problems.push(problem(
+    if value.evaluation.is_none() {
+        problems.push(problem(
             scorer,
             at("kind"),
             "a `judge` scorer needs `evaluation`: a file beside it with its labeled cases"
                 .to_owned(),
-        )),
-        Some(file) => match beside(factory, scorer, file) {
+        ));
+    }
+    check_cases(factory, scorer, problems);
+}
+
+/// Checks a judge's or an intent scorer's `evaluation` file, when it names one, and `agreement`.
+fn check_cases(factory: &Factory, scorer: &Loaded<Scorer>, problems: &mut Vec<Problem>) {
+    let value = &scorer.value;
+    let at = |field| scorer.lines.field(field).or(scorer.lines.field("kind"));
+    if let Some(file) = &value.evaluation {
+        match beside(factory, scorer, file) {
             Err(why) => problems.push(problem(
                 scorer,
                 at("evaluation"),
                 format!("`evaluation` names {why}"),
             )),
-            Ok(path) => {
-                if let Err(why) = labels::load(&path) {
-                    problems.push(problem(
-                        scorer,
-                        at("evaluation"),
-                        format!("`evaluation` {}: {why}", file.display()),
-                    ));
+            Ok(path) => match labels::load(&path) {
+                Err(why) => problems.push(problem(
+                    scorer,
+                    at("evaluation"),
+                    format!("`evaluation` {}: {why}", file.display()),
+                )),
+                Ok(labels) if value.kind == ScoreKind::Intent => {
+                    let bare = labels
+                        .cases
+                        .iter()
+                        .find(|case| case.intent.is_none() && case.noop.is_empty());
+                    if let Some(case) = bare {
+                        problems.push(problem(
+                            scorer,
+                            at("evaluation"),
+                            format!(
+                                "`evaluation` {}: case {} names no `intent` and no `noop`: an intent scorer grades nothing without them",
+                                file.display(),
+                                case.name
+                            ),
+                        ));
+                    }
                 }
-            }
-        },
+                Ok(_) => {}
+            },
+        }
     }
     if let Some(agreement) = value.agreement
         && !(agreement > 0.0 && agreement <= 1.0)

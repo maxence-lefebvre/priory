@@ -118,7 +118,8 @@ does and the page that describes it.
   publish. It publishes nothing and posts no report. It fails for a trigger without `[pre]`. See
   [pre.md](../intake/pre.md).
 - `priory daemon [DIR] [--once]`: routes events to tasks and runs agents. `--once` routes what is
-  pending, grades the tasks a `held` scorer is due to grade, starts no run and exits. On a state of an
+  pending, grades the tasks a `held` scorer is due to grade, posts the
+  [attention notices](../daemon/trace.md#attention-notices) that are due, starts no run and exits. On a state of an
   older schema it takes the daemon's lock and migrates it, so it is refused while a daemon runs.
   Otherwise it runs beside a running daemon. See [the daemon](../daemon/README.md).
 - `priory daemon --view-only [--diocese] [DIR]`: on a machine with no runner file, mirrors every
@@ -379,8 +380,13 @@ See [Columns](#columns).
   benchmark case.
 - `priory score [DIR] TASK [--scorer NAME] [--budget USD] [--json]`: grades a task's finished runs
   with the factory's scorers. See [score.md](../daemon/score.md).
-- `priory score [DIR] --calibrate SCORER --budget USD [--json]`: measures a judge scorer against a
-  person's labels.
+- `priory score [DIR] --trigger NAME [--scorer NAME] [--budget USD] [--limit N] [--json]`: grades
+  each task of the trigger whose current generation ended, skipping the runs each scorer already
+  graded. It stops after `N` tasks that call a model, 10 by default, and prints how many tasks are
+  left. Each row names its `task`. See [score.md](../daemon/score.md#every-ended-task-of-a-trigger).
+- `priory score [DIR] --calibrate SCORER [--budget USD] [--json]`: measures a judge or an intent
+  scorer against a person's labels. A judge needs `--budget`. See
+  [score.md](../daemon/score.md#calibration).
 - `priory calibrate triage [DIR] [--json]`: measures the triage decision model against a person's
   labeled cases. See [decisions.md](../daemon/decisions.md#calibration).
 - `priory bench capture [DIR] TASK --into FOLDER`, `priory bench replay [DIR] CASE --budget USD [--turn-timeout DURATION]`:

@@ -314,6 +314,7 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         }
         runners::flush(&db, &*bus)?;
         crate::held::tick(&mut db, &trace, intake::now()?)?;
+        crate::report::attention::notice(&db, factory, &intake::now()?.to_string())?;
         match state::waiting(&db)? {
             0 => {}
             1 => println!("1 task waits: --once only routes; a running daemon starts it"),
@@ -734,6 +735,7 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         if held.is_none_or(|at| at.elapsed() >= HELD) {
             held = Some(Instant::now());
             crate::held::tick(&mut db, &trace, intake::now()?)?;
+            crate::report::attention::notice(&db, factory, &intake::now()?.to_string())?;
         }
         if forgot.elapsed() >= FORGET {
             forgot = Instant::now();

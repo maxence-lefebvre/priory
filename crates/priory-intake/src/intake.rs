@@ -499,8 +499,8 @@ pub fn run(
     // Merge commits that have no check runs past the grace period, so they are not read again.
     let mut unchecked = HashSet::new();
     let mut known = pulls::Known::default();
-    // The firings skipped as late, so each is logged once.
-    let mut skipped = HashSet::new();
+    // Each schedule's last slot published or skipped, so each slot is decided once.
+    let mut handled = HashMap::new();
     let mut first = true;
     loop {
         let tick = std::time::Instant::now();
@@ -532,7 +532,7 @@ pub fn run(
                 Err(error) => failed.entry("slack").or_default().push(error),
             }
         }
-        schedule::fire(bus, &schedules, now()?, first, &mut skipped)?;
+        schedule::fire(bus, &schedules, now()?, first, &mut handled)?;
         first = false;
         let waited = watching.iter().filter_map(pull_request_repo);
         let polled: BTreeSet<&str> = repos.iter().copied().chain(waited).collect();
