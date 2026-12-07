@@ -226,9 +226,11 @@ pub const COMMANDS: &[Command] = &[
         summary: "Moves a task to another band or place in the queue",
         usage: &[
             "priory move TASK [--band <band>] [--top | --before TASK | --after TASK] [--expected REVISION]",
+            "priory move --lane LANE [--band <band>] [--top] [--expected REVISION]",
         ],
-        about: "Moves a task to another band or place in the queue.",
+        about: "Moves a task, or every queued task of a lane, to another band or place in the queue.",
         flags: &[
+            ("--lane LANE", "moves every queued task of the lane, in order"),
             ("--band <band>", "the band to move it to"),
             ("--top", "to the top of its band"),
             ("--before TASK", "before another task"),
@@ -244,9 +246,14 @@ pub const COMMANDS: &[Command] = &[
         summary: "Holds a task back until its conditions are met",
         usage: &[
             "priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--now] [--expected REVISION]",
+            "priory hold --lane LANE --reason TEXT [--until TIME] [--expected REVISION]",
         ],
         about: "Holds a task back until a time, another task's end, a merge or its last open blocker. A running task is held at the end of its turn.",
         flags: &[
+            (
+                "--lane LANE",
+                "holds every queued task of the lane, and no running one",
+            ),
             ("--reason TEXT", "why, shown on the desk"),
             ("--until TIME", "until a time"),
             (
@@ -272,12 +279,18 @@ pub const COMMANDS: &[Command] = &[
     Command {
         verb: "release",
         summary: "Lets a held task go",
-        usage: &["priory release TASK [--expected REVISION]"],
+        usage: &[
+            "priory release TASK [--expected REVISION]",
+            "priory release --lane LANE [--expected REVISION]",
+        ],
         about: "Lets a held task go, or keeps a running task from being held after its turn. While priory is paused, a released task waits for priory unpause.",
-        flags: &[(
-            "--expected REVISION",
-            "refuses it once the state's revision differs",
-        )],
+        flags: &[
+            ("--lane LANE", "lets every held task of the lane go"),
+            (
+                "--expected REVISION",
+                "refuses it once the state's revision differs",
+            ),
+        ],
     },
     Command {
         verb: "resume",

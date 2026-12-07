@@ -1501,6 +1501,7 @@ enum Input {
     Read(crate::post::ReadLine),
     BatchEdit(crate::batch::EditLine),
     Move(state::MoveLine),
+    LaneAct(crate::bulk::LaneLine),
     Keyboard(crate::keyboard::TakeLine),
     KeyboardReturn(crate::keyboard::ReturnLine),
     Keys(crate::keyboard::KeysLine),
@@ -1864,6 +1865,10 @@ fn take_line(
             Ok((replied(crate::batch::apply(db, &line.batch_edit)), None))
         }
         Ok(Input::Move(line)) => Ok((replied(state::move_line(db, line.r#move)), None)),
+        Ok(Input::LaneAct(line)) => Ok((
+            replied(crate::bulk::apply(db, &line.lane_act, trace.factory)?),
+            None,
+        )),
         Ok(Input::Keyboard(line)) => Ok((
             replied(crate::keyboard::take(db, &line.keyboard, trace)?),
             None,

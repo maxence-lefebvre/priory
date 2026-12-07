@@ -6616,7 +6616,7 @@ pub fn move_task(
     tx.commit().map_err(|error| error.to_string())
 }
 
-fn moved(
+pub(crate) fn moved(
     tx: &Transaction,
     task: i64,
     band: Option<&str>,

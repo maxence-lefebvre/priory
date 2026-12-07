@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 
+mod bulk;
 mod follow;
 mod help;
 
@@ -5020,6 +5021,9 @@ fn search(args: Vec<String>) -> ExitCode {
 
 /// Sets a task's band and its place in the band's person order.
 fn move_task(args: Vec<String>) -> ExitCode {
+    if bulk::names_lane(&args) {
+        return bulk::lane_verb("move", args);
+    }
     let Some((expected, args)) = expected(args) else {
         return usage();
     };
@@ -5064,6 +5068,9 @@ fn move_task(args: Vec<String>) -> ExitCode {
 
 /// Sends `priory hold TASK --reason TEXT [CONDITION]` to the daemon, which applies it.
 fn hold(args: Vec<String>) -> ExitCode {
+    if bulk::names_lane(&args) {
+        return bulk::lane_verb("hold", args);
+    }
     let mut args = args.into_iter();
     let Some(task) = args.next() else {
         return usage();
@@ -5110,6 +5117,9 @@ fn hold(args: Vec<String>) -> ExitCode {
 /// the daemon, which applies it. Each but `hold` also takes `[DIR] RUNNER:KEY [--generation N]`,
 /// another runner's task, which it publishes on the log for that runner to apply.
 fn act(act: &str, mut args: Vec<String>, hold: Option<factory::Hold>, now: bool) -> ExitCode {
+    if act == "release" && bulk::names_lane(&args) {
+        return bulk::lane_verb(act, args);
+    }
     // Taken first, so a text such as `--step` stays text.
     let text = match act {
         "say" if (2..=5).contains(&args.len()) => args.pop(),
