@@ -15,6 +15,7 @@
     "commit": "4b2ee8eb670ba9f77d54d59ab97ced618f024fb9",
     "actor": "octocat",
     "open": true,
+    "pull_state": "open",
     "time": "2026-11-17T16:40:03Z",
     "github_id": 2561579718,
     "baseline": false,

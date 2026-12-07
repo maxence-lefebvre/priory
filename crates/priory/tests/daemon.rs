@@ -629,6 +629,7 @@ fn pull_comment(number: u64, id: u64) -> Message {
             "actor": "ana",
             "author": "sam",
             "open": true,
+            "pull_state": "open",
             "body": "Why this name?",
             "github_id": id,
             "time": "2026-11-23T10:00:00Z",

@@ -112,7 +112,7 @@
           ]
         },
         "open": {
-          "description": "Whether the pull request was open when the intake read it; a done task reopens only\nfor feedback on an open one.",
+          "description": "Whether the pull request was open when the intake read it.",
           "type": "boolean"
         },
         "own": {
@@ -131,6 +131,13 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "pull_state": {
+          "description": "`open`, `merged` or `closed`: the pull request's state when the intake read it. Feedback on\na merged or closed pull request still reaches the task that owned it, for 7 days after that\ntask ended. An older intake leaves it out.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "repo": {
           "description": "`owner/name`.",

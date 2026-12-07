@@ -1910,6 +1910,9 @@ pub struct Trigger {
     pub labels: Option<BTreeMap<String, String>>,
     /// Whether the events of the first poll start tasks too.
     pub backfill: Option<bool>,
+    /// Whether feedback on a merged or closed pull request starts a task too; a feedback trigger
+    /// starts one only on an open pull request when unset.
+    pub closed: Option<bool>,
     /// The local time of day a schedule fires, `HH:MM`.
     #[serde(default, deserialize_with = "time_of_day")]
     #[schemars(with = "String", regex(pattern = r"^([01]?[0-9]|2[0-3]):[0-5][0-9]$"))]

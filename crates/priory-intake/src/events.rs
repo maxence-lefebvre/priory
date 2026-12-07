@@ -264,9 +264,13 @@ pub struct ReviewSubmitted {
     /// The GitHub login who opened the pull request; absent when GitHub does not say.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
-    /// Whether the pull request was open when the intake read it; a done task reopens only
-    /// for feedback on an open one.
+    /// Whether the pull request was open when the intake read it.
     pub open: bool,
+    /// `open`, `merged` or `closed`: the pull request's state when the intake read it. Feedback on
+    /// a merged or closed pull request still reaches the task that owned it, for 7 days after that
+    /// task ended. An older intake leaves it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pull_state: Option<String>,
     /// GitHub's review id.
     pub github_id: u64,
     /// GitHub's `author_association` of the author, such as `OWNER`, `COLLABORATOR` or `NONE`.
@@ -303,9 +307,13 @@ pub struct PullRequestComment {
     /// The GitHub login who opened the pull request; absent when GitHub does not say.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
-    /// Whether the pull request was open when the intake read it; a done task reopens only
-    /// for feedback on an open one.
+    /// Whether the pull request was open when the intake read it.
     pub open: bool,
+    /// `open`, `merged` or `closed`: the pull request's state when the intake read it. Feedback on
+    /// a merged or closed pull request still reaches the task that owned it, for 7 days after that
+    /// task ended. An older intake leaves it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pull_state: Option<String>,
     /// The comment's Markdown, as written.
     pub body: String,
     /// GitHub's comment id.
@@ -343,9 +351,13 @@ pub struct ReviewThreadComment {
     /// The GitHub login who opened the pull request; absent when GitHub does not say.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
-    /// Whether the pull request was open when the intake read it; a done task reopens only
-    /// for feedback on an open one.
+    /// Whether the pull request was open when the intake read it.
     pub open: bool,
+    /// `open`, `merged` or `closed`: the pull request's state when the intake read it. Feedback on
+    /// a merged or closed pull request still reaches the task that owned it, for 7 days after that
+    /// task ended. An older intake leaves it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pull_state: Option<String>,
     /// The comment's Markdown, as written.
     pub body: String,
     /// The file the thread is on.
@@ -1251,7 +1263,8 @@ pub struct Watched {
     /// The time the intake reads it from, RFC 3339.
     pub since: String,
     /// Which the intake reads first when a source limits its reads: 0 for an open wait or hold, 1
-    /// for an active task, 2 for a task that ended.
+    /// for an active task, 2 for a task that ended, 3 for a pull request a task owned that closed in
+    /// the last 7 days, whose reviews and comments the intake still reads.
     pub rank: u8,
 }
 

@@ -100,7 +100,9 @@ pull request. When the pull request's newest task failed or was dropped, the req
 and `priory revive` brings that task back. Otherwise it creates a task keyed by the pull request,
 which subscribes to it. So a second comment goes to that task, and the trigger's second request
 is `coalesced` on it. A `priory request --key github:owner/name#42` keys and subscribes its task the
-same way (see [cli.md](../intake/cli.md)).
+same way (see [cli.md](../intake/cli.md)). A trigger requests a task for a comment on a merged or
+closed pull request only with `closed = true`. Without it, such a comment starts no task, so a
+"thanks" on an old pull request costs nothing.
 
 ### Parked pull requests
 
@@ -233,7 +235,7 @@ If one of these cases holds, raise no ask and write nothing: end the step with a
 
 An event is unrouted when its outcome is `ignored`, no task took it, it is not a created task's
 source event, and it names a resource. Most are noise. The ones that matter concern a task that has
-ended, such as a review on a done task's merged pull request. So `priory inbox --unrouted` and
+ended, such as a comment on a done task's issue after the task unsubscribed. So `priory inbox --unrouted` and
 `/api/inbox?unrouted=1` group them: per resource a task once owned, with the command that routes
 the next event (`priory revive`, `priory add` or `priory subscribe`); the requests a `pre` script
 dropped, each judged once (see [pre.md](../intake/pre.md#one-decision-per-event)); and one count
@@ -372,9 +374,12 @@ a resource it names, it reopens the newest done task that:
 - became done at or before the feedback's `time`, to the second;
 - has no close of that pull request or issue in the inbox since the last event that read it open,
   and the feedback's `open` is not `false`, so a close published after it reopens nothing;
-- has no merged pull request, so a "Shipped, thanks" a week later starts no new generation on a
-  merged branch;
+- has no merged pull request, so a comment on another of its pull requests starts no new
+  generation on a merged branch;
 - shares its key with no active task.
+
+Feedback on a merged or closed pull request skips the close and merge rules (see
+[Feedback on a merged or closed pull request](#feedback-on-a-merged-or-closed-pull-request)).
 
 The task goes back, as its next generation, to its workflow's `reopen` step, else the model step
 whose result led to the `open-pr` that opened the pull request, else the step it was done at. Like
@@ -397,6 +402,38 @@ only while something watches it (see [watches.md](../intake/watches.md)). It pub
 comment, but a person who comments as the account Priory acts as reopens the task like anyone
 else. Only an author whose `author_association` is `OWNER`, `MEMBER` or `COLLABORATOR` reopens or
 wakes a task. A stranger's comment stays `outsider`, and no factory setting lets it through.
+
+## Feedback on a merged or closed pull request
+
+A person often reviews a pull request right after it merges. The intake reads that feedback (see
+[github-polling.md](../intake/github-polling.md#what-it-watches)), and each review or comment
+says the pull request's `pull_state`: `open`, `merged` or `closed`.
+
+A close moves the subscriptions on the pull request to `closed_subscriptions`. Feedback whose
+`pull_state` is `merged` or `closed` reaches the tasks those rows name, and the tasks that own the
+pull request, by task state as on an open one:
+
+- A running task gets a queued prompt, and an asleep one wakes.
+- A blocked or held task keeps its state, and its next run reads the feedback.
+- A done task reopens by the rules in [Feedback reopens a done task](#feedback-reopens-a-done-task),
+  except two: a close of the pull request in the inbox and a merged pull request of the task do not
+  stop it. So feedback read as closed reopens the task even before its close event arrives. It
+  reopens only when written less than 7 days after the task was done. Later feedback stays in the
+  unrouted inbox.
+- A failed or dropped task stays as it is.
+
+The task reopens at its workflow's `reopen` step, else the model step whose result opened the pull
+request, else the step it was done at. Each prompt line for this feedback adds one more line, so
+the agent pushes nothing to a merged branch:
+
+```text
+github:owner/name#57 is merged: reply on it, and make any change in a new pull request from `main`, not by pushing to `priory/7`.
+```
+
+The feedback changes neither the pull request's state nor its `closed_subscriptions`: only a later
+event that reads it open gives them back. The agent replies on the closed pull request as on an
+open one, ending its reply with `<!-- agent-comment -->`. That reply was written before the task
+was done, so it reopens nothing.
 
 ## Feedback on a failed or dropped task
 
