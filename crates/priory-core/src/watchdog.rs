@@ -24,16 +24,17 @@ fn noting() -> MutexGuard<'static, ()> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Records `what` for the desk before it logs it, so a reader of the log line finds the desk updated.
 fn note(home: &Path, what: String) {
-    eprintln!("priory daemon: {what}");
     let file = home.join("tick.json");
     let at = jiff::Timestamp::now();
-    let json = serde_json::to_vec(&Noted { at, what }).expect("serializes");
+    let json = serde_json::to_vec(&Noted { at, what: what.clone() }).expect("serializes");
     let staging: PathBuf = file.with_extension("json.partial");
     let written = std::fs::write(&staging, json).and_then(|()| std::fs::rename(&staging, &file));
     if let Err(error) = written {
         eprintln!("priory daemon: recording {}: {error}", file.display());
     }
+    eprintln!("priory daemon: {what}");
 }
 
 /// Watches the loop from a thread, which still speaks while a tick holds the loop. Each long tick
