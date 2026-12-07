@@ -278,6 +278,24 @@ fn every_event_type_has_an_example_that_matches_its_schema() {
     assert_eq!(kinds, files(&schemas, &schemas));
 }
 
+#[test]
+fn pull_request_feedback_from_an_intake_older_than_pull_state_still_matches_its_schema() {
+    let dir = examples().join("events");
+    for kind in [
+        "github.pull_request.comment",
+        "github.pull_request_review.submitted",
+        "github.pull_request_review_comment",
+    ] {
+        let file = dir.join(format!("{kind}.json"));
+        let mut message: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+        message["data"]
+            .as_object_mut()
+            .unwrap()
+            .remove("pull_state");
+        conform::conforms(&message);
+    }
+}
+
 /// One `` ### `<type>` `` entry of `events.md`.
 struct EventEntry {
     kind: String,

@@ -2026,22 +2026,26 @@ fn comments_on_a_pull_request_merged_before_the_poll_publish_with_its_state() {
         "author": { "login": "ana", "__typename": "User" },
         "authorAssociation": "MEMBER"
     }] });
-    let mut later = review_comment(803, Some(802), "ana", "User");
+    let member = |mut comment: serde_json::Value| {
+        comment["author_association"] = json!("MEMBER");
+        comment
+    };
+    let mut later = member(review_comment(803, Some(802), "ana", "User"));
     later["created_at"] = json!("2026-11-17T12:11:00Z");
     // The close was published by an earlier poll: no event of this one names pull request 43.
     setup.answer(&[
         (PULLS, pulls(&[merged])),
         (
             REVIEW_COMMENTS,
-            json!([later, review_comment(802, None, "ana", "User")]),
+            json!([later, member(review_comment(802, None, "ana", "User"))]),
         ),
         (
             ISSUE_COMMENTS,
-            json!([issue_comment(904, 43, "pull", "User")]),
+            json!([member(issue_comment(904, 43, "pull", "User"))]),
         ),
     ]);
 
-    succeeded(&setup.intake());
+    succeeded(&setup.intake_at("2026-11-18T12:00:00Z"));
 
     let published = setup.published();
     assert_eq!(
@@ -2059,6 +2063,37 @@ fn comments_on_a_pull_request_merged_before_the_poll_publish_with_its_state() {
             [&json!(false), &json!("merged")]
         );
     }
+}
+
+#[test]
+fn old_or_outsiders_comments_on_a_closed_pull_request_publish_nothing_and_query_nothing() {
+    let setup = Setup::baseline("pr-merged-old-comments");
+    let mut merged = pull(43, true, json!([]), json!([]));
+    merged["comments"] = json!({ "nodes": [{
+        "databaseId": 904,
+        "body": "Thanks!",
+        "url": "https://github.com/owner/repo/pull/43#issuecomment-904",
+        "createdAt": "2026-11-17T12:00:00Z",
+        "author": { "login": "ana", "__typename": "User" },
+        "authorAssociation": "MEMBER"
+    }] });
+    let mut old = review_comment(802, None, "ana", "User");
+    old["author_association"] = json!("MEMBER");
+    let mut outsider = issue_comment(905, 43, "pull", "User");
+    outsider["created_at"] = json!("2026-11-25T11:00:00Z");
+    outsider["author_association"] = json!("NONE");
+    setup.answer(&[
+        (PULLS, pulls(&[merged])),
+        (REVIEW_COMMENTS, json!([old])),
+        (ISSUE_COMMENTS, json!([outsider])),
+    ]);
+    setup.count("graphql -f", 0, "");
+
+    // 8 days after the member's comment, 1 day after the outsider's.
+    succeeded(&setup.intake_at("2026-11-25T12:00:00Z"));
+
+    assert_eq!(setup.calls("graphql -f"), 0);
+    assert_eq!(kinds(&setup.published()[1..]), [] as [&str; 0]);
 }
 
 #[test]
@@ -2090,7 +2125,10 @@ fn a_review_with_no_comment_on_a_watched_closed_pull_request_publishes() {
         .publish("factory.intake", &watch)
         .unwrap();
 
-    succeeded(&setup.command().env_remove("PRIORY_DB").output().unwrap());
+    let mut poll = setup.command();
+    poll.env_remove("PRIORY_DB")
+        .env("PRIORY_NOW", "2026-11-18T12:00:00Z");
+    succeeded(&poll.output().unwrap());
 
     let reviews: Vec<_> = setup
         .published()

@@ -334,3 +334,56 @@ fn on_a_merged_pull_request_only_a_persons_comment_written_after_done_reopens_it
         setup.typed()
     );
 }
+
+/// How many events `priory inbox --unrouted` lists as reaching no task.
+fn unrouted(setup: &Setup) -> u64 {
+    let output = setup.priory(&["inbox", "--unrouted", "--json"]);
+    assert!(output.status.success(), "{output:?}");
+    let listed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let owned: usize = listed["unrouted"]["owned"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|owned| owned["events"].as_array().unwrap().len())
+        .sum();
+    let other: u64 = listed["unrouted"]["other"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|other| other["events"].as_u64().unwrap())
+        .sum();
+    owned as u64 + other
+}
+
+/// A comment on merged pull request 7, written `days` after now.
+fn comment_days_later(days: i64) -> Message {
+    let written = herdr_bus::Timestamp::now().as_second() + days * 86_400;
+    after("merged", commented()).time(herdr_bus::Timestamp::from_second(written).unwrap())
+}
+
+#[test]
+fn a_comment_8_days_after_its_owner_ended_reopens_nothing_and_stays_unrouted() {
+    let setup = done_then_closed("closed-too-late", true);
+    let before = unrouted(&setup);
+
+    setup.publish(&comment_days_later(8));
+
+    setup.until("inbox", |rows| rows.len() == 3);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(setup.rows("tasks")[0][4], "done");
+    assert_eq!(unrouted(&setup), before + 1);
+}
+
+#[test]
+fn a_comment_1_day_after_its_owner_ended_reopens_it() {
+    let setup = done_then_closed("closed-in-time", true);
+
+    setup.publish(&comment_days_later(1));
+
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    assert!(
+        setup.typed()[1].starts_with("Feedback reopened this done task as generation 2"),
+        "{:?}",
+        setup.typed()
+    );
+}

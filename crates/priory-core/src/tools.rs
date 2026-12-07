@@ -6406,7 +6406,7 @@ fn regenerate(tx: &Transaction, task: i64, generation: i64) -> rusqlite::Result<
 /// that pull request in the inbox since it was last read open, no merged pull request and no
 /// active task on its key. Feedback the intake read on an open pull request is itself that read.
 /// Feedback on a pull request the intake read as merged or closed skips the close and merge rules,
-/// and reaches a task whose subscription the close ended.
+/// and reaches a task whose subscription the close ended, if that task ended under 7 days before.
 pub(crate) fn reopenable(
     tx: &Transaction,
     message: &herdr_bus::Message,
@@ -6446,6 +6446,7 @@ pub(crate) fn reopenable(
                AND other.state NOT IN ('done', 'failed', 'dropped'))
              AND (?6 OR NOT EXISTS (SELECT 1 FROM pull_requests WHERE task = tasks.id
                AND state = 'merged'))
+             AND (NOT ?6 OR julianday(?2) - julianday(tasks.changed) < ?7)
              ORDER BY tasks.id DESC LIMIT 1"
         ),
         params![
@@ -6454,7 +6455,8 @@ pub(crate) fn reopenable(
             CLOSED,
             ISSUE_CLOSED,
             data["open"] == true || closed,
-            closed
+            closed,
+            priory_intake::intake::CLOSED_FEEDBACK_DAYS
         ],
         |row| row.get(0),
     )

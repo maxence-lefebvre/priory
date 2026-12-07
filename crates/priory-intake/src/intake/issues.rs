@@ -4,9 +4,10 @@ use super::pulls::{
     thread_comment, thread_comments,
 };
 use super::{
-    CHECKED, Cursors, ISSUE_CLOSED, ISSUE_COMMENTED, LABELED, Merge, OPENED, Observed, PR_CLOSED,
-    PR_LABELED, PR_OPENED, Polled, REVIEWED, THREAD_COMMENTED,
+    CHECKED, CLOSED_FEEDBACK_DAYS, Cursors, ISSUE_CLOSED, ISSUE_COMMENTED, LABELED, Merge, OPENED,
+    Observed, PR_CLOSED, PR_LABELED, PR_OPENED, Polled, REVIEWED, THREAD_COMMENTED,
 };
+use jiff::{SignedDuration, Timestamp};
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -161,11 +162,19 @@ pub(super) fn fetch_repo(
     let open = open_pulls(repo)?;
     let threads = thread_comments(repo)?;
     let comments = issue_comments(repo)?;
-    // Feedback on a pull request that closed before this poll comes with that pull request's query.
+    let since = super::now()? - SignedDuration::from_hours(24 * i64::from(CLOSED_FEEDBACK_DAYS));
+    // Feedback on a pull request that closed before this poll comes with that pull request's query,
+    // when it could reach a task: a member wrote it within the window.
     let late: BTreeSet<u64> = threads
         .iter()
+        .filter(|found| reaches(found, since))
         .filter_map(thread_pull)
-        .chain(comments.iter().filter_map(comment_pull))
+        .chain(
+            comments
+                .iter()
+                .filter(|found| reaches(found, since))
+                .filter_map(comment_pull),
+        )
         .chain(owned_closed.iter().copied())
         .filter(|number| !pulls.contains_key(number))
         .filter(|number| !open.iter().any(|pull| pull.number == *number))
@@ -230,6 +239,13 @@ pub(super) fn fetch_repo(
         let time = event.data["time"].as_str().unwrap_or_default().to_owned();
         (time, event.data["github_id"].as_u64())
     };
+    // Older feedback on a pull request that closed before this poll reaches no task.
+    reviews.retain(|event| {
+        let named = event.data["pull_request"]
+            .as_u64()
+            .is_some_and(|number| numbers.contains(&number));
+        event.data["pull_state"] == "open" || named || !older(&event.data["time"], since)
+    });
     reviews.sort_by_key(order);
     let top = |events: &[Observed]| {
         events
@@ -260,6 +276,22 @@ pub(super) fn fetch_repo(
             top: issues_top,
         },
     ])
+}
+
+/// Whether a comment from the REST API could reach a task once its pull request closed: an owner,
+/// member or collaborator wrote it at `since` or later.
+fn reaches(found: &serde_json::Value, since: Timestamp) -> bool {
+    let member = found["author_association"]
+        .as_str()
+        .is_some_and(|association| ["OWNER", "MEMBER", "COLLABORATOR"].contains(&association));
+    member && !older(&found["created_at"], since)
+}
+
+/// Whether `time` is an RFC 3339 time before `since`.
+fn older(time: &serde_json::Value, since: Timestamp) -> bool {
+    time.as_str()
+        .and_then(|time| time.parse::<Timestamp>().ok())
+        .is_some_and(|time| time < since)
 }
 
 /// The pull request a person's review thread comment from `pulls/comments` is on.

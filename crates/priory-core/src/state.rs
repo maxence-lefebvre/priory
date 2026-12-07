@@ -5,7 +5,7 @@ use herdr_bus::Message;
 use priory_factory::explain;
 use priory_factory::factory::{Factory, Fair, Loaded, Session, Workflow};
 use priory_factory::lanes::{Lanes, Subject};
-use priory_intake::intake::{CHECKED, ISSUE_CLOSED, PR_CLOSED as CLOSED};
+use priory_intake::intake::{CHECKED, CLOSED_FEEDBACK_DAYS, ISSUE_CLOSED, PR_CLOSED as CLOSED};
 use priory_runtime::room::Room;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::collections::BTreeMap;
@@ -4369,13 +4369,13 @@ pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
            WHERE NOT (tasks.state IN ('done', 'failed', 'dropped') AND subscriptions.resource = tasks.key
              AND tasks.key GLOB 'slack:*' AND julianday('now') - julianday(tasks.changed) >= 7)
            -- Feedback reopens a done task for a week; after that its subscriptions only grow the list.
-           AND NOT (tasks.state = 'done' AND julianday('now') - julianday(tasks.changed) >= 7)
+           AND NOT (tasks.state = 'done' AND julianday('now') - julianday(tasks.changed) >= ?1)
            UNION ALL
            SELECT 4, closed_subscriptions.rowid, closed_subscriptions.resource,
              closed_subscriptions.created, 3
            FROM closed_subscriptions JOIN tasks ON tasks.id = closed_subscriptions.task
            WHERE tasks.state NOT IN ('failed', 'dropped')
-           AND NOT (tasks.state = 'done' AND julianday('now') - julianday(tasks.changed) >= 7)
+           AND NOT (tasks.state = 'done' AND julianday('now') - julianday(tasks.changed) >= ?1)
            AND EXISTS (SELECT 1 FROM inbox WHERE type = 'github.pull_request.closed'
              AND 'github:' || json_extract(data, '$.repo') || '#' || json_extract(data, '$.pull_request')
                = closed_subscriptions.resource)
@@ -4389,7 +4389,9 @@ pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
                  'github:' || json_extract(inbox.data, '$.repo') || '@' || json_extract(inbox.data, '$.head_branch'))))
          ) WHERE since IS NOT NULL ORDER BY source, id",
     )?
-    .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+    .query_map([CLOSED_FEEDBACK_DAYS], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+    })?
     .collect()
 }
 

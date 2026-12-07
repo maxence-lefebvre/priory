@@ -53,7 +53,7 @@ Pull request feedback, a review or a comment, carries these:
 | ----- | ---- | ------- |
 | `author` | string, optional | The login that opened the pull request; absent when GitHub does not say |
 | `open` | boolean | Whether the pull request was open when the intake read it |
-| `pull_state` | string | `open`, `merged` or `closed`, when the intake read it. Feedback on a merged or closed pull request still reaches the task that owned it (see [routing.md](../daemon/routing.md#feedback-on-a-merged-or-closed-pull-request)) |
+| `pull_state` | string, optional | `open`, `merged` or `closed`, when the intake read it; absent from an older intake's events. Feedback on a merged or closed pull request still reaches the task that owned it (see [routing.md](../daemon/routing.md#feedback-on-a-merged-or-closed-pull-request)) |
 
 Feedback, on an issue too, carries these:
 

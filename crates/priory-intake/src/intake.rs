@@ -685,6 +685,9 @@ fn pull_request_repo(watch: &Watch) -> Option<&str> {
     pull.split(['#', '@']).next()
 }
 
+/// The days after its task ended that feedback on a merged or closed pull request still reaches it.
+pub const CLOSED_FEEDBACK_DAYS: u32 = 7;
+
 /// The time, or `PRIORY_NOW` when set, so a test can stand at any time.
 pub fn now() -> Result<Timestamp, String> {
     match std::env::var("PRIORY_NOW") {

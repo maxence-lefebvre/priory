@@ -417,7 +417,9 @@ pull request, by task state as on an open one:
 - A blocked or held task keeps its state, and its next run reads the feedback.
 - A done task reopens by the rules in [Feedback reopens a done task](#feedback-reopens-a-done-task),
   except two: a close of the pull request in the inbox and a merged pull request of the task do not
-  stop it. So feedback read as closed reopens the task even before its close event arrives.
+  stop it. So feedback read as closed reopens the task even before its close event arrives. It
+  reopens only when written less than 7 days after the task was done. Later feedback stays in the
+  unrouted inbox.
 - A failed or dropped task stays as it is.
 
 The task reopens at its workflow's `reopen` step, else the model step whose result opened the pull
