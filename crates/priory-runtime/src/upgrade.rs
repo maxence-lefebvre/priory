@@ -202,6 +202,22 @@ pub fn lock(home: &Path, wait: Duration) -> Result<Option<File>, String> {
     Ok(Some(file))
 }
 
+/// The line a process gets when it would begin an upgrade while another one runs.
+pub const RUNS: &str = "an upgrade of priory runs already: try again once it ended";
+
+/// Begins an upgrade under the helper's lock: puts `helper` in place and writes `journal`, unless
+/// another process began one first.
+pub fn claim(home: &Path, journal: &Journal, helper: &Path) -> Result<(), String> {
+    let Some(_lock) = lock(home, Duration::from_secs(1))? else {
+        return Err(RUNS.to_owned());
+    };
+    if read(home)?.is_some() {
+        return Err(RUNS.to_owned());
+    }
+    copy(helper, &self::helper(home))?;
+    write(home, journal)
+}
+
 /// The line a person, or a verb, gets while an upgrade holds the databases.
 pub const IN_PROGRESS: &str = "an upgrade of priory is in progress: try again in a few minutes";
 

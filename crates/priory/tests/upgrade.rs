@@ -1795,3 +1795,70 @@ fn a_rollback_puts_the_kept_binary_and_backups_back() {
     assert!(store["refused"][CURRENT].is_string(), "{store}");
     assert!(store["kept"][0]["installed"].is_null(), "{store}");
 }
+
+#[test]
+fn a_rollback_restores_nothing_while_an_upgrade_holds_the_lock_or_a_backup_is_gone() {
+    let setup = Setup::new("person-rollback-refused", "");
+    let new = fake(CURRENT, "exit 0", ":");
+    setup.upgrade(&new, |journal| journal["migrates_state"] = json!(true));
+    setup.helper();
+    assert_eq!(setup.installed(), new, "{}", setup.logs());
+    setup.wait("the new daemon answers", || setup.answers());
+    succeeded(&setup.priory(&["post", "marker", "after"]));
+    let unchanged = |name: &str| {
+        assert_eq!(setup.installed(), new, "{name}");
+        assert!(!setup.path("home/upgrade/journal.json").exists(), "{name}");
+        let store = setup.store();
+        assert!(store["refused"][CURRENT].is_null(), "{name}: {store}");
+        assert!(store["kept"][0]["installed"].is_object(), "{name}: {store}");
+        let inbox = setup.priory(&["inbox"]);
+        let inbox = String::from_utf8_lossy(&inbox.stdout).into_owned();
+        assert!(inbox.contains("after"), "{name}: {inbox}");
+    };
+
+    let lock = fs::File::create(setup.path("home/upgrade/lock")).unwrap();
+    lock.lock().unwrap();
+    let locked = setup.priory(&["upgrade", "--rollback", "--yes"]);
+    drop(lock);
+
+    let error = String::from_utf8_lossy(&locked.stderr);
+    assert!(
+        !locked.status.success() && error.contains("runs already"),
+        "{error}"
+    );
+    unchanged("locked");
+
+    let backup = setup.path("priory.db.backup");
+    fs::remove_file(&backup).unwrap();
+    let gone = setup.priory(&["upgrade", "--rollback", "--yes"]);
+
+    let error = String::from_utf8_lossy(&gone.stderr);
+    assert!(!gone.status.success(), "{error}");
+    let named = format!("{} is gone", backup.display());
+    assert!(
+        error.contains("restores nothing") && error.contains(&named),
+        "{error}"
+    );
+    unchanged("gone");
+}
+
+#[test]
+fn a_person_s_release_does_not_write_the_files_of_the_daemon_s_look() {
+    let setup = Setup::new("person-release-files", "");
+    let binary = fake(&next(), "exit 0", ":");
+    setup.releases(&binary, &sha256(binary.as_bytes()), "{\"attestations\":[]}");
+    setup.serve();
+    setup.wait("the daemon answers", || setup.answers());
+    // What the daemon's look leaves in place while it downloads.
+    for name in ["download", "answer"] {
+        fs::create_dir(setup.path("home/upgrade").join(name)).unwrap();
+    }
+
+    let output = setup.priory(&["upgrade", "--release", &format!("v{}", next())]);
+
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("GitHub holds no attestation"), "{error}");
+    for name in ["download", "answer"] {
+        assert!(setup.path("home/upgrade").join(name).is_dir(), "{name}");
+    }
+}

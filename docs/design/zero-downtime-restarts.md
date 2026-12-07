@@ -177,8 +177,9 @@ showed. Now only the daemon does, as it starts:
 - The lock is per `PRIORY_HOME`, not per state file, so two homes must not share one database.
 - The file's `application_id` holds its floor: the oldest schema whose binaries may open it. A binary
   opens a newer file when its own schema is at least the floor. 0 lets in that schema alone.
-- A standalone `priory serve` keeps connections open, as the daemon does. `priory upgrade` restarts
-  it after the daemon, and it refuses to start on a schema it does not know.
+- A standalone `priory serve` keeps connections open, as the daemon does. The upgrade's helper
+  restarts only the daemon and the intake, so it puts off a release that migrates while a serve
+  holds a database. A serve refuses to start on a schema it does not know.
 - A migration still runs in one transaction. Under WAL, readers keep reading through it, and other
   writers wait up to their 5 second busy timeout. A migration that would take longer, such as a
   backfill over every trace record, splits in two: a quick schema change at start, then a backfill

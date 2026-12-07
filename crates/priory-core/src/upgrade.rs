@@ -207,6 +207,18 @@ enum Origin {
     Build,
 }
 
+impl Origin {
+    /// The file in the upgrade folder that its download of `what` writes, so a person's fetch and
+    /// the daemon's look never write the same one.
+    fn file(self, home: &Path, what: &str) -> PathBuf {
+        let name = match self {
+            Origin::Look => what.to_owned(),
+            Origin::Release | Origin::Build => format!("person-{what}"),
+        };
+        journal::dir(home).join(name)
+    }
+}
+
 /// Whether a person chose what is staged, so the daemon looks for no other release meanwhile.
 fn chosen(home: &Path) -> Result<bool, String> {
     let staged = read_json::<Staged>(&staged_file(home))?;
@@ -417,8 +429,7 @@ impl<'a> Upgrader<'a> {
             return Ok(());
         };
         let journal = plan(home, staged, rehearsal, host, units, trace.factory)?;
-        let started = journal::copy(&journal.exe, &journal::helper(home))
-            .and_then(|()| journal::write(home, &journal))
+        let started = journal::claim(home, &journal, &journal.exe)
             .and_then(|()| {
                 println!("priory daemon: upgrading to {}", journal.to);
                 journal::start(home, &journal)
@@ -671,14 +682,18 @@ fn find(
         return Ok(None);
     }
     journal::private(home)?;
-    let releases = get(home, &format!("{}/releases?per_page=100", api()))?;
+    let releases = get(
+        home,
+        Origin::Look,
+        &format!("{}/releases?per_page=100", api()),
+    )?;
     let Some(version) = newest(&releases, channel, store)? else {
         return Ok(None);
     };
     if staged.is_some_and(|staged| staged.version == version) {
         return Ok(None);
     }
-    fetch(home, version).map(Some)
+    fetch(home, version, Origin::Look).map(Some)
 }
 
 fn api() -> String {
@@ -686,20 +701,19 @@ fn api() -> String {
 }
 
 /// Downloads a small answer of GitHub's.
-fn get(home: &Path, url: &str) -> Result<Vec<u8>, String> {
-    let answer = journal::dir(home).join("answer");
+fn get(home: &Path, origin: Origin, url: &str) -> Result<Vec<u8>, String> {
+    let answer = origin.file(home, "answer");
     download(url, &answer, ANSWER_MAX)?;
     fs::read(&answer).map_err(|error| error.to_string())
 }
 
 /// Downloads the release `version` for this machine, checks it and the running binary, and stages it.
-fn fetch(home: &Path, version: String) -> Result<Staged, String> {
+fn fetch(home: &Path, version: String, origin: Origin) -> Result<Staged, String> {
     let target = target().ok_or("no Linux release is built for this machine")?;
-    let dir = journal::dir(home);
-    let get = |url: &str| get(home, url);
+    let get = |url: &str| get(home, origin, url);
     let name = format!("priory-{target}");
     let asset = format!("https://github.com/{REPOSITORY}/releases/download/v{version}/{name}");
-    let binary = dir.join("download");
+    let binary = origin.file(home, "download");
     download(&asset, &binary, BINARY_MAX)?;
     let sha256 = swap::digest(&binary)?;
     let refused = |reason: &str| format!("{UNVERIFIED}, v{version}: {reason}");
@@ -729,7 +743,7 @@ fn fetch(home: &Path, version: String) -> Result<Staged, String> {
         version,
         sha256,
         since: Timestamp::now(),
-        origin: Origin::Look,
+        origin,
     })
 }
 

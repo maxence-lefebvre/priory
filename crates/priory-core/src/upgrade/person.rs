@@ -26,7 +26,7 @@ pub fn stage_build(path: &Path) -> Result<(), String> {
     let version = not_older(version)?;
     let home = runtime::home();
     prepare(&home)?;
-    let copy = journal::dir(&home).join("download");
+    let copy = Origin::Build.file(&home, "download");
     journal::copy(path, &copy)?;
     fs::set_permissions(&copy, fs::Permissions::from_mode(0o755))
         .and_then(|()| fs::rename(&copy, staged_binary(&home)))
@@ -48,10 +48,7 @@ pub fn stage_release(version: &str) -> Result<(), String> {
     let version = not_older(version.strip_prefix('v').unwrap_or(version))?;
     let home = runtime::home();
     prepare(&home)?;
-    let staged = Staged {
-        origin: Origin::Release,
-        ..fetch(&home, version)?
-    };
+    let staged = fetch(&home, version, Origin::Release)?;
     stage(&home, &staged)?;
     println!(
         "staged priory {}, a verified release: {LATER}",
@@ -76,7 +73,7 @@ fn not_older(version: &str) -> Result<String, String> {
 /// Checks that a daemon can take the target, and drops what it had staged.
 fn prepare(home: &Path) -> Result<(), String> {
     if journal::read(home)?.is_some() {
-        return Err("an upgrade of priory runs already: try again once it ended".to_owned());
+        return Err(journal::RUNS.to_owned());
     }
     journal::version(home).map_err(|error| {
         format!("no priory daemon answers, and the daemon installs the upgrade: {error}")
@@ -108,7 +105,7 @@ fn reason(fault: Fault) -> String {
 pub fn roll_back(yes: bool) -> Result<(), String> {
     let home = runtime::home();
     if journal::read(&home)?.is_some() {
-        return Err("an upgrade of priory runs already: try again once it ended".to_owned());
+        return Err(journal::RUNS.to_owned());
     }
     let store = Store::read(&home)?;
     let found = store
@@ -123,15 +120,30 @@ pub fn roll_back(yes: bool) -> Result<(), String> {
         return Err(format!("{} is gone", journal.kept.display()));
     }
     let (from, to) = (&journal.from, &journal.to);
+    let restored: Vec<&Path> = [
+        (journal.migrates_state, &journal.state_backup),
+        (journal.migrates_bus, &journal.bus_backup),
+    ]
+    .into_iter()
+    .filter(|(migrated, _)| journal.opened && *migrated)
+    .map(|(_, backup)| backup.as_path())
+    .collect();
+    let gone: Vec<String> = restored
+        .iter()
+        .filter(|backup| !backup.exists())
+        .map(|backup| backup.display().to_string())
+        .collect();
+    if !gone.is_empty() {
+        return Err(format!(
+            "priory cannot roll back to {from}, so it restores nothing: {} is gone",
+            gone.join(" and ")
+        ));
+    }
     println!(
         "this puts priory {from} back at {}, and refuses {to} from then on",
         journal.exe.display()
     );
-    let migrated = [
-        (journal.migrates_state, &journal.state_backup),
-        (journal.migrates_bus, &journal.bus_backup),
-    ];
-    for (_, backup) in migrated.iter().filter(|(migrated, _)| *migrated) {
+    for backup in &restored {
         let backup = backup.display();
         println!("it restores {backup}, which loses every change since the upgrade to {to}");
     }
@@ -146,8 +158,7 @@ pub fn roll_back(yes: bool) -> Result<(), String> {
     journal.refuse = true;
     journal.ready_by = None;
     // The old binary runs its own rollback, as it would have run the upgrade.
-    journal::copy(&journal.kept, &journal::helper(&home))?;
-    journal::write(&home, &journal)?;
+    journal::claim(&home, &journal, &journal.kept)?;
     if let Err(error) = journal::start(&home, &journal) {
         if journal::lock(&home, Duration::ZERO)?.is_some() {
             journal::remove(&home)?;
