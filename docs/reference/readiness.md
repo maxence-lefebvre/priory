@@ -4,7 +4,8 @@
 checked out at `PATH`. It prints each criterion as met, missing or unknown, with how to fix it. It
 only reads: it writes no file, and its only `gh` calls are reads of GitHub's REST API.
 
-`DIR` is the factory folder. The `gate` criterion needs it. Without `DIR`, `gate` is unknown.
+`DIR` is the factory folder. The `gate` criterion needs it. Without `DIR`, it reads the factory that
+`PRIORY_FACTORY` names. With neither, `gate` is unknown.
 
 Schema of `--json`: [`readiness.json`](../schemas/readiness.json).
 

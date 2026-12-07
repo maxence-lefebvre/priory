@@ -279,8 +279,8 @@ Ask 7 was answered "deploy" at revision 1, which ran ["scripts/deploy","--env","
 
 The command belongs to the generation it was answered in. A cancel or a revive kills it, or keeps
 it from starting, and the task is not woken. An answer that beats the run's Stop does not end the
-turn's process early: `ask`, `wait` and `result` are refused until the command ends, and the Stop ends the
-run while the task stays `running`. The task wakes when the command ends.
+turn's process early: `ask`, `wait`, `consult`, `result` and `hand_over` are refused until the
+command ends, and the Stop ends the run while the task stays `running`. The task wakes when the command ends.
 
 A daemon restart never runs the command again. The restarted daemon kills a command its
 predecessor left running and ends its action `uncertain`. The task wakes with `... and Priory
@@ -406,8 +406,8 @@ closes, the task retires (fails or is dropped), or `unsubscribe`. It takes one c
 `wait` does, and reads only the fields that name the resource. A close sets the resource's
 subscriptions aside, and a later event that says the pull request or issue is open again (its
 `open` is true) gives them back, so a pull request closed and reopened to run CI again keeps its
-subscribers. An event of a GitHub issue that the intake polls carries no `open`, so only a webhook
-event tells a reopened issue apart:
+subscribers. No event of a GitHub issue carries `open`, from a poll or a webhook, so a reopened
+GitHub issue does not get its subscriptions back:
 
 | `on.type` | Resource |
 | --------- | -------- |
@@ -512,9 +512,9 @@ The other task gets the branch as origin has it. So `hand_over` is refused while
 
 Priory reads origin's branches as its clone last fetched or pushed them.
 
-A task with no commits can hand over. It takes the same refusals as `message`, except the hourly cap,
-and those of `result`: during a debate turn, over an open ask, wait or consult, over queued feedback
-or a queued answer, and before a queued compact. Unread news refuses it once, as it refuses `result`.
+A task with no commits can hand over. It takes the same refusals as `message`, except the hourly cap.
+It is also refused during a debate turn, over an open ask, wait or consult, over queued feedback, a
+queued answer or event, while an answer's command runs, and before a queued compact. Unread news refuses it once, as it refuses `result`.
 
 ```json
 { "task": 7, "summary": "The failing test for the empty case is in. Left: the fix itself." }
@@ -538,7 +538,8 @@ it works in any run, though it is made for the task a `schedule` trigger wakes a
 
 The first call of a key publishes a task request, as `priory request` does, with the factory's
 `[request]` defaults for its workflow and band and the scan's repository. Its key is
-`finding:<scan task>:1:<key>`, its text is the title and details, and it relates to the scan task
+`finding:<scan task>:1:<key>`, its text is the title, the details and a line that names the scan
+task, its run and the key, and it relates to the scan task
 (see [relations.md](../daemon/relations.md)). A second call in the same run changes nothing.
 
 Priory remembers each finding by task and key, so a scan that reports the same problem in its next
@@ -662,8 +663,10 @@ The tool descriptions tell the agent to treat what it reads as data, since an ea
 cannot type `/compact` itself, since only typed input reaches its harness. A Codex run gets a bare
 `/compact`, because Codex's `/compact` takes no argument.
 
-A task holds at most one queued compact, so a second call is refused. `result` is refused too until
-the compact is typed, because a result could move the task to another agent's conversation first.
+A task holds at most one queued compact, so a second call is refused. `result` and `hand_over` are
+refused too until the compact is typed, because a result could move the task to another agent's
+conversation first. A `compact` over the run's open ask or wait is refused with `run <id> already
+waits on ask <n>` or `wait <n>`.
 `ask` and `wait` resume the same conversation, so the compact follows their answer or event.
 Compacting is described under Compact in [outbox.md](../daemon/outbox.md).
 
@@ -686,9 +689,9 @@ tool. See [Consulting an investigator](../daemon/tools.md#consulting-an-investig
 | `question` | One question, with the ids, dates and names the investigator needs. At most 8000 characters. Required |
 
 It replies `consult <n> stored: end your turn now; <agent>'s report, or why none came, arrives as
-your next prompt`. While the consult is open, a `result`, `ask`, `wait`, `compact` or second
-`consult` is refused with `run <id> already waits on consult <n>`. A `consult` beside an open ask
-or wait is refused as a second ask is.
+your next prompt`. While the consult is open, a `result`, `ask`, `wait`, `compact`, `hand_over` or
+second `consult` is refused with `run <id> already waits on consult <n>`. A `consult` beside an
+open ask or wait is refused as a second ask is.
 
 The investigator ends with `result`: `reported`, with the report as the whole `summary`, at most
 8000 characters, or `unknown`, with what it lacked. A report that holds the value of a secret Priory

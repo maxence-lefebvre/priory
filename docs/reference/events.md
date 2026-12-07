@@ -1070,7 +1070,9 @@ trigger. The source event is still published before it. Subject: the request's k
 
 ### `factory.intake.baseline`
 
-A marker of where a stream stands, published after a poll that moved it. The daemon reads the
+A marker of where a stream stands. A GitHub issue or pull request stream publishes one at its
+first poll, and again when a poll skips its copy of a change that a webhook reported first. Other
+streams publish one after a poll that moved them. The daemon reads the
 `order` of a Linear view's or project's members; other consumers can ignore it. See
 [github-polling.md](../intake/github-polling.md). Subject: `owner/name <stream>` for GitHub, the
 stream otherwise.
