@@ -2894,13 +2894,14 @@ const SCHEMA_163: &str = concat!(
 
 /// Each lane's `weight` from `lanes.toml`, a row only when set, the index trigger turns read, and
 /// each hold row `priory hold --lane` wrote, which only `priory release --lane` releases.
+/// `lane_holds.hold` has no foreign key, so a release before 164 meets no new constraint on `holds`.
 const SCHEMA_164: &str = "
 CREATE TABLE IF NOT EXISTS lane_weights (
   lane   TEXT PRIMARY KEY,
   weight INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS lane_holds (
-  hold INTEGER PRIMARY KEY REFERENCES holds (id),
+  hold INTEGER PRIMARY KEY,
   lane TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS tasks_by_trigger ON tasks (band, trigger);
