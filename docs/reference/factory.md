@@ -47,6 +47,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `private` | table | no | no term is private | Terms no run may publish to the repositories it lists. See [`[private]`](#private) | |
 | `sandboxes` | table of tables | no | no sandbox | The jails a workflow can start its agents in, by name. See [`[sandboxes.<name>]`](#sandboxesname) | |
 | `trust_worktrees` | bool | no | `false`: a person trusts each folder by hand | The daemon records Claude Code's, Codex's and direnv's folder trust for each run's worktree and clone, for the repositories the factory names. When the worktree has an `.envrc` that passes the check against the commit the task started from or the default branch, and `direnv` is installed, the run starts in its environment. See [sessions.md](../daemon/sessions.md#trusting-the-worktrees-and-the-clone) | `true` |
+| `patterns` | table | no | a pattern shows on the desk from 2 tasks | When a failure pattern shows on the desk. See [`[patterns]`](#patterns) | |
 | `upgrade` | table | no | nothing is looked up or installed | Which releases the daemon installs by itself. See [`[upgrade]`](#upgrade) | |
 | `repos` | table of tables | no | no recipe runs | The setup, resume and teardown recipes, the cloud opt-in and the cloud setup script of each repository. See [`[repos]`](#repos) | |
 
@@ -70,6 +71,15 @@ picker fills an idle queue from, and the zones that set how each picked task run
 | `age` | duration | no | none: no task moves | How long a task waits in the queue for each band it moves up in start order, up to the highest band not in `preempt` | `"24h"` |
 | `review_limit` | integer, at least 1 | no | no limit | How many pull requests of a lane, or of a batch, may wait for a person before its new tasks wait to start. A task of the first band never waits | `5` |
 | `fair` | `lane` | no | oldest first | What the queue takes turns between inside a band, among the tasks no person ordered | `"lane"` |
+
+## `[patterns]`
+
+See [patterns.md](../daemon/patterns.md) for what a failure pattern is. The daemon records the key
+in the state when it starts and on each reload, so the desk and `priory patterns` read it.
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `least` | integer, at least 2 | no | `2` | The fewest tasks an open pattern holds before the desk and `priory patterns` show it. One task is already its own `failed` or `blocked` row, so `priory check` refuses 0 and 1 | `3` |
 
 ## `[cloud]`
 

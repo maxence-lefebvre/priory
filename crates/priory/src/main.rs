@@ -1280,10 +1280,11 @@ fn patterns(args: Vec<String>) -> ExitCode {
     match words[..] {
         [] if since.is_none() && into.is_none() => {
             let listed = state::open().and_then(|db| {
+                let least = priory_core::patterns::least(&db).map_err(|error| error.to_string())?;
                 let patterns = priory_core::patterns::patterns(&db)
                     .map_err(|error| error.to_string())?
                     .into_iter()
-                    .filter(|pattern| all || priory_core::patterns::shown(pattern))
+                    .filter(|pattern| all || priory_core::patterns::shown(pattern, least))
                     .collect::<Vec<_>>();
                 if json {
                     let listed: Vec<Value> = patterns

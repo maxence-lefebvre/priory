@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 163;
+pub(crate) const VERSION: i64 = 165;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2892,6 +2892,49 @@ const SCHEMA_163: &str = concat!(
 "
 );
 
+// Each time a task stops as `failed` or `blocked`, or its reason changes while stopped, so
+// `priory patterns find` sees a stop that a resume ended before it ran. It fills itself once from
+// the tasks stopped now, at their `changed`, so the first `find` after it sees what it saw before.
+const SCHEMA_164: &str = "CREATE TABLE IF NOT EXISTS task_stops (
+  seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+  task       INTEGER NOT NULL,
+  generation INTEGER NOT NULL,
+  workflow   TEXT NOT NULL,
+  step       TEXT NOT NULL,
+  state      TEXT NOT NULL,
+  reason     TEXT,
+  stopped    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS task_stops_by_time ON task_stops (stopped);
+INSERT INTO task_stops (task, generation, workflow, step, state, reason, stopped)
+  SELECT id, generation, workflow, step, state, reason,
+    coalesce(changed, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+  FROM tasks WHERE state IN ('failed', 'blocked')
+    AND NOT EXISTS (SELECT 1 FROM task_stops WHERE task_stops.task = tasks.id
+      AND task_stops.generation = tasks.generation);
+CREATE TRIGGER IF NOT EXISTS task_stopped AFTER UPDATE OF state, reason ON tasks
+  WHEN NEW.state IN ('failed', 'blocked')
+    AND (NEW.state IS NOT OLD.state OR NEW.reason IS NOT OLD.reason)
+BEGIN
+  INSERT INTO task_stops (task, generation, workflow, step, state, reason, stopped)
+    VALUES (NEW.id, NEW.generation, NEW.workflow, NEW.step, NEW.state, NEW.reason,
+      strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
+END;
+PRAGMA user_version = 164;
+";
+
+// The factory's `[patterns] least`, so the desk and `priory patterns` read it without the factory.
+const SCHEMA_165: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS pattern_least (
+  id    INTEGER PRIMARY KEY CHECK (id = 1),
+  least INTEGER NOT NULL
+);
+",
+    bumps!("pattern_least"),
+    "PRAGMA user_version = 165;
+"
+);
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2914,7 +2957,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
-    SCHEMA_162, SCHEMA_163,
+    SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165,
 ];
 
 /// What a migration does to the releases before it.
@@ -3003,6 +3046,11 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 162 only adds `pause_ends`: a release before it keeps the pause until `unpause`.
     Kind::Additive,
     // 163 only adds `redirects`: a release before it shows a redirect as a plain answer.
+    Kind::Additive,
+    // 164 adds a trigger on `tasks` that fills `task_stops`, which a release before it would not
+    // keep current.
+    Kind::Rebuild,
+    // 165 only adds `pattern_least`: a release before it shows a pattern from 2 tasks, as before.
     Kind::Additive,
 ];
 
@@ -4249,6 +4297,16 @@ pub(crate) fn bands(
         [bands.last()],
     )?;
     tx.commit()
+}
+
+/// Records `[patterns] least`, so the desk and `priory patterns` read it without the factory.
+pub(crate) fn pattern_least(db: &Connection, least: u32) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO pattern_least (id, least) VALUES (1, ?1)
+         ON CONFLICT (id) DO UPDATE SET least = ?1 WHERE least IS NOT ?1",
+        [least],
+    )
+    .map(drop)
 }
 
 /// Records `[queue] fair`, so listings show the order the daemon starts tasks in without the

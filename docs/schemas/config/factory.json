@@ -654,6 +654,23 @@
       },
       "type": "object"
     },
+    "Patterns": {
+      "additionalProperties": false,
+      "description": "`[patterns]`: when a failure pattern shows on the desk.",
+      "properties": {
+        "least": {
+          "default": null,
+          "description": "The fewest tasks an open pattern holds before the desk shows it; 2 when unset.",
+          "format": "uint32",
+          "minimum": 2,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Private": {
       "additionalProperties": false,
       "description": "The factory's private terms, and the repositories they must stay out of.",
@@ -1629,6 +1646,9 @@
           "type": "null"
         }
       ]
+    },
+    "patterns": {
+      "$ref": "#/definitions/Patterns"
     },
     "pre_review": {
       "description": "The judge that reads a step's lessons before an approval step asks a person: a result that\nrepeats one goes back to the agent once. It can only send the result back.",

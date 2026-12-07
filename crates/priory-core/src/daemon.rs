@@ -266,6 +266,7 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
     tools::backfill_endings(&mut db, &factory.workflows)?;
     state::bands(&mut db, &factory.bands(), factory.age())?;
     state::fairness(&db, factory.fair())?;
+    state::pattern_least(&db, factory.pattern_least())?;
     state::irreversible_asks(&mut db, &factory.workflows)?;
     state::wake_bands(&mut db, &factory.workflows)?;
     let embedder = factory.search().embedder().map(|spec| embed::name(&spec));
@@ -552,6 +553,7 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
             let factory = live.factory();
             state::bands(&mut db, &factory.bands(), factory.age())?;
             state::fairness(&db, factory.fair())?;
+            state::pattern_least(&db, factory.pattern_least())?;
             state::irreversible_asks(&mut db, &factory.workflows)?;
             state::wake_bands(&mut db, &factory.workflows)?;
             // A reload that jails a workflow probes as a start would.

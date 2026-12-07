@@ -43,12 +43,17 @@ struct Setup {
 impl Setup {
     /// A factory with `tasks` tasks of workflow `implement`, numbered from 1.
     fn new(name: &str, tasks: u64) -> Self {
+        Self::with(name, tasks, "name = \"demo\"")
+    }
+
+    /// A factory whose `factory.toml` is `settings`, with `tasks` tasks of workflow `implement`.
+    fn with(name: &str, tasks: u64, settings: &str) -> Self {
         let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
             .join("patterns")
             .join(name);
         priory_runtime::runtime::remove_sealed(&dir);
         for (path, content) in [
-            ("factory/factory.toml", "name = \"demo\""),
+            ("factory/factory.toml", settings),
             ("factory/workflows/implement.toml", WORKFLOW),
         ] {
             let file = dir.join(path);
@@ -112,6 +117,19 @@ impl Setup {
         self.sql(
             "UPDATE tasks SET changed = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?2) WHERE id = ?1",
             &[&task, &format!("-{minutes} minutes")],
+        );
+        self.sql(
+            "UPDATE task_stops SET stopped = (SELECT changed FROM tasks WHERE id = ?1)
+             WHERE seq = (SELECT max(seq) FROM task_stops WHERE task = ?1)",
+            &[&task],
+        );
+    }
+
+    /// Resumes `task`, as an answer to its block does.
+    fn resume(&self, task: i64) {
+        self.sql(
+            "UPDATE tasks SET state = 'ready', reason = NULL WHERE id = ?1",
+            &[&task],
         );
     }
 
@@ -453,4 +471,82 @@ fn a_dismissed_pattern_never_comes_back() {
         String::from_utf8_lossy(&unknown.stderr),
         "priory patterns show: no pattern ffffffff: list them with `priory patterns --all`\n"
     );
+}
+
+#[test]
+fn find_sees_a_task_that_blocked_and_was_resumed_before_it_ran() {
+    let setup = Setup::new("resumed", 1);
+    setup.stop(
+        1,
+        "blocked",
+        "implement",
+        "a permission prompt asked for Bash(rm)",
+        5,
+    );
+    setup.resume(1);
+
+    let found = setup.find(&[]);
+
+    assert!(found.starts_with("1 new match from "), "{found}");
+    let pattern = setup.pattern("implement");
+    assert_eq!(pattern["tasks"], json!([1]));
+    assert_eq!(pattern["text"], "a permission prompt asked for Bash(rm)");
+}
+
+#[test]
+fn a_task_that_blocks_again_counts_once_per_reason() {
+    let setup = Setup::new("blocks-again", 1);
+    setup.stop(1, "blocked", "implement", TESTS_FAILED, 5);
+    setup.resume(1);
+    setup.stop(1, "blocked", "implement", TESTS_FAILED_AGAIN, 4);
+    setup.resume(1);
+    setup.stop(1, "blocked", "implement", "disk full", 3);
+
+    let found = setup.find(&[]);
+
+    assert!(found.starts_with("2 new matches from "), "{found}");
+    assert_eq!(setup.listed(true).len(), 2);
+}
+
+#[test]
+fn a_factory_sets_the_fewest_tasks_a_pattern_needs_on_the_desk() {
+    let setup = Setup::with("least", 3, "name = \"demo\"\n\n[patterns]\nleast = 3\n");
+    setup.stop(1, "failed", "implement", TESTS_FAILED, 2);
+    setup.stop(2, "failed", "implement", TESTS_FAILED_AGAIN, 1);
+    setup.find(&[]);
+    let two = (setup.desk(), setup.listed(false));
+    setup.stop(3, "failed", "implement", TESTS_FAILED, 0);
+    setup.find(&[]);
+
+    assert_eq!(two, (vec![], vec![]));
+    let desk = setup.desk();
+    assert_eq!(desk.len(), 1, "{desk:?}");
+    assert!(
+        desk[0]["what"]
+            .as_str()
+            .unwrap()
+            .starts_with("implement/implement: 3 tasks stopped for one reason"),
+        "{desk:?}"
+    );
+    assert_eq!(setup.listed(false).len(), 1);
+}
+
+#[test]
+fn check_refuses_a_pattern_least_below_two() {
+    let setup = Setup::new("least-one", 0);
+    fs::write(
+        setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[patterns]\nleast = 1\n",
+    )
+    .unwrap();
+
+    let output = setup.priory(&["check", &setup.factory()]);
+
+    assert!(!output.status.success());
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(said.contains("`least` is 1: give at least 2"), "{said}");
 }
