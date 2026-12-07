@@ -32,10 +32,11 @@ records of its id, so it needs no table, and a second run over one window record
 stopped task counts once per generation and reason. The text is redacted of credential shapes
 before it is recorded.
 
-The state logs each stop when it happens: each time a task becomes `failed` or `blocked`, or its
-reason changes while it is stopped, a trigger adds a row to `task_stops` with the step, the reason
-and the time. `find` reads that log, so a task that blocked and was resumed before `find` ran is
-still found.
+The state logs each stop when it happens: each time a task becomes `failed` or `blocked`, a
+trigger adds a row to `task_stops` with the step, the reason and the time. A reason written after
+the stop fills an empty one. A note appended to the reason later, such as the daemon's word on a
+cloud session, leaves the row as it is, so the task counts once. `find` reads that log, so a task
+that blocked and was resumed before `find` ran is still found.
 
 The [`dreaming`](../../examples/dreaming/README.md) starter runs `find` each night from a schedule
 trigger, in a workflow of one code step that costs no model.

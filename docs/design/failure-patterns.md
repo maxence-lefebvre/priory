@@ -76,7 +76,10 @@ It needs no migration: every write is a trace record.
    within the day is found. [patterns.md](../daemon/patterns.md#finding-patterns) describes it.
    Choice: a trigger on `tasks` fills a `task_stops` log, as `task_ends` is filled, rather than a
    trace record from each code path that stops a task. One trigger covers every path, and the
-   evidence keeps its key, so a stop recorded before the log is not recorded again.
+   evidence keeps its key, so a stop recorded before the log is not recorded again. The triggers
+   are stored in the file, so a release before the log still fills it: the migration is additive,
+   and that release can still open the file. A row is written when a task enters a stop, not when
+   its reason changes, so an appended note does not make a second stop with another signature.
 4. Built. A factory key for the least tasks a pattern needs on the desk, 2 by default:
    [`[patterns] least`](../reference/factory.md#patterns). Choice: one key for the whole factory
    in `factory.toml`, not one per workflow, at least 2, since one task is already its own row. The

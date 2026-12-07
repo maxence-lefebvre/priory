@@ -125,6 +125,16 @@ impl Setup {
         );
     }
 
+    /// Stops `task` as `state` at `implement` with `reason`, `minutes` minutes ago, in a file
+    /// without `task_stops`.
+    fn stop_untracked(&self, task: i64, state: &str, reason: &str, minutes: i64) {
+        self.sql(
+            "UPDATE tasks SET state = ?2, step = 'implement', reason = ?3,
+             changed = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?4) WHERE id = ?1",
+            &[&task, &state, &reason, &format!("-{minutes} minutes")],
+        );
+    }
+
     /// Resumes `task`, as an answer to its block does.
     fn resume(&self, task: i64) {
         self.sql(
@@ -506,6 +516,80 @@ fn a_task_that_blocks_again_counts_once_per_reason() {
 
     assert!(found.starts_with("2 new matches from "), "{found}");
     assert_eq!(setup.listed(true).len(), 2);
+}
+
+#[test]
+fn a_note_appended_to_a_stopped_tasks_reason_counts_no_second_stop() {
+    let setup = Setup::new("appended", 1);
+    setup.stop(1, "failed", "implement", TESTS_FAILED, 5);
+    setup.sql(
+        "UPDATE tasks SET reason = coalesce(reason || '; ', '') || ?2 WHERE id = ?1",
+        &[
+            &1,
+            &"its cloud session still runs: https://claude.ai/code/session_1",
+        ],
+    );
+
+    let found = setup.find(&[]);
+
+    assert!(found.starts_with("1 new match from "), "{found}");
+    assert_eq!(setup.listed(true).len(), 1);
+    let pattern = setup.pattern("implement");
+    assert_eq!(pattern["tasks"], json!([1]));
+    assert_eq!(pattern["text"], TESTS_FAILED);
+}
+
+#[test]
+fn a_reason_written_after_the_stop_is_the_stops_reason() {
+    let setup = Setup::new("reason-after", 1);
+    setup.sql(
+        "UPDATE tasks SET state = 'blocked', step = 'implement', reason = NULL WHERE id = 1",
+        &[],
+    );
+    setup.sql(
+        "UPDATE tasks SET reason = ?2 WHERE id = ?1",
+        &[&1, &"a permission prompt asked for Bash(rm)"],
+    );
+
+    let found = setup.find(&[]);
+
+    assert!(found.starts_with("1 new match from "), "{found}");
+    assert_eq!(
+        setup.pattern("implement")["text"],
+        "a permission prompt asked for Bash(rm)"
+    );
+}
+
+#[test]
+fn a_task_stopped_before_the_upgrade_counts_once() {
+    let setup = Setup::new("upgraded", 1);
+    // The file as the release before `task_stops` left it, with task 1 failed there.
+    setup.sql("DROP TRIGGER task_stopped", &[]);
+    setup.sql("DROP TRIGGER task_stop_reason", &[]);
+    setup.sql("DROP TABLE task_stops", &[]);
+    setup.sql("DROP TABLE pattern_least", &[]);
+    setup.stop_untracked(1, "failed", TESTS_FAILED, 5);
+    rusqlite::Connection::open(setup.dir.join("priory.db"))
+        .unwrap()
+        .pragma_update(None, "user_version", 163)
+        .unwrap();
+
+    succeeded(&setup.priory(&["daemon", &setup.factory(), "--once"]));
+    let found = setup.find(&[]);
+    let again = setup.find(&[]);
+
+    let stops: i64 = rusqlite::Connection::open(setup.dir.join("priory.db"))
+        .unwrap()
+        .query_row(
+            "SELECT count(*) FROM task_stops WHERE task = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(stops, 1);
+    assert!(found.starts_with("1 new match from "), "{found}");
+    assert!(again.starts_with("0 new matches from "), "{again}");
+    assert_eq!(setup.pattern("implement")["tasks"], json!([1]));
 }
 
 #[test]

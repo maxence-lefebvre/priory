@@ -2892,9 +2892,11 @@ const SCHEMA_163: &str = concat!(
 "
 );
 
-// Each time a task stops as `failed` or `blocked`, or its reason changes while stopped, so
-// `priory patterns find` sees a stop that a resume ended before it ran. It fills itself once from
-// the tasks stopped now, at their `changed`, so the first `find` after it sees what it saw before.
+// Each time a task stops as `failed` or `blocked`, so `priory patterns find` sees a stop that a
+// resume ended before it ran. A reason written after the stop fills an empty one, and a reason
+// changed later, such as an appended note, keeps the stop's first reason, so a task counts once per
+// stop. It fills itself once from the tasks stopped now, at their `changed`, so the first `find`
+// after it sees what it saw before.
 const SCHEMA_164: &str = "CREATE TABLE IF NOT EXISTS task_stops (
   seq        INTEGER PRIMARY KEY AUTOINCREMENT,
   task       INTEGER NOT NULL,
@@ -2912,13 +2914,18 @@ INSERT INTO task_stops (task, generation, workflow, step, state, reason, stopped
   FROM tasks WHERE state IN ('failed', 'blocked')
     AND NOT EXISTS (SELECT 1 FROM task_stops WHERE task_stops.task = tasks.id
       AND task_stops.generation = tasks.generation);
-CREATE TRIGGER IF NOT EXISTS task_stopped AFTER UPDATE OF state, reason ON tasks
-  WHEN NEW.state IN ('failed', 'blocked')
-    AND (NEW.state IS NOT OLD.state OR NEW.reason IS NOT OLD.reason)
+CREATE TRIGGER IF NOT EXISTS task_stopped AFTER UPDATE OF state ON tasks
+  WHEN NEW.state IN ('failed', 'blocked') AND NEW.state IS NOT OLD.state
 BEGIN
   INSERT INTO task_stops (task, generation, workflow, step, state, reason, stopped)
     VALUES (NEW.id, NEW.generation, NEW.workflow, NEW.step, NEW.state, NEW.reason,
       strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
+END;
+CREATE TRIGGER IF NOT EXISTS task_stop_reason AFTER UPDATE OF reason ON tasks
+  WHEN NEW.state IN ('failed', 'blocked') AND NEW.state IS OLD.state AND OLD.reason IS NULL
+BEGIN
+  UPDATE task_stops SET reason = NEW.reason
+    WHERE seq = (SELECT max(seq) FROM task_stops WHERE task = NEW.id) AND reason IS NULL;
 END;
 PRAGMA user_version = 164;
 ";
@@ -3047,9 +3054,9 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 163 only adds `redirects`: a release before it shows a redirect as a plain answer.
     Kind::Additive,
-    // 164 adds a trigger on `tasks` that fills `task_stops`, which a release before it would not
-    // keep current.
-    Kind::Rebuild,
+    // 164 only adds `task_stops` and fills it: its triggers live in the file, so a release before
+    // it keeps the table current, and they write no table that release reads.
+    Kind::Additive,
     // 165 only adds `pattern_least`: a release before it shows a pattern from 2 tasks, as before.
     Kind::Additive,
 ];
@@ -7589,6 +7596,7 @@ mod ready_within {
 mod migrations {
     use super::*;
     use rusqlite::fallible_iterator::FallibleIterator as _;
+    use std::sync::LazyLock;
 
     /// Why `sql` is no additive change to the schema of `db`, which it is applied to.
     fn not_additive(db: &Connection, sql: &str) -> Option<String> {
@@ -7612,14 +7620,26 @@ mod migrations {
                     | ["ALTER", "TABLE", _, "ADD", "COLUMN", ..]
                     | ["CREATE", "UNIQUE", "INDEX", ..]
                     | ["PRAGMA", "USER_VERSION", ..]
-            );
+            ) || matches!(words[..], ["INSERT", "INTO", ..])
+                && text
+                    .split_whitespace()
+                    .nth(2)
+                    .is_some_and(|table| !old.contains(&unquoted(table)));
             if !allowed || text.to_uppercase().contains(" AS SELECT ") {
                 return Some(format!("it runs {text}"));
             }
             let before = writes(db, &old);
             statement.raw_execute().unwrap();
             let after = writes(db, &old);
-            if let Some(change) = after.iter().find(|fact| !before.contains(fact)) {
+            let quiet = |fact: &str| {
+                fact.strip_prefix("trigger ")
+                    .and_then(|fact| fact.split_once(" on "))
+                    .is_some_and(|(name, _)| writes_only_new(db, name, &old))
+            };
+            if let Some(change) = after
+                .iter()
+                .find(|fact| !before.contains(fact) && !quiet(fact))
+            {
                 return Some(format!(
                     "it runs {text}, which adds {change}: it changes writes to an old table"
                 ));
@@ -7638,6 +7658,52 @@ mod migrations {
             }
         }
         None
+    }
+
+    /// `name` as SQLite stores it: without quotes or a column list, in lower case.
+    fn unquoted(name: &str) -> String {
+        name.split('(')
+            .next()
+            .unwrap_or_default()
+            .trim_matches(['"', '`', '[', ']'])
+            .to_lowercase()
+    }
+
+    /// Whether trigger `name` leaves a release that knows only the tables `old` as it was: it runs
+    /// after the write, raises no error, and writes only tables that release does not know. Its
+    /// columns must still accept every row an old write gives them, which this does not check.
+    fn writes_only_new(db: &Connection, name: &str, old: &[String]) -> bool {
+        static BEGIN: LazyLock<regex::Regex> =
+            LazyLock::new(|| regex::Regex::new(r"(?i)\bBEGIN\b").unwrap());
+        static AFTER: LazyLock<regex::Regex> =
+            LazyLock::new(|| regex::Regex::new(r"(?i)\bAFTER\b").unwrap());
+        static RAISE: LazyLock<regex::Regex> =
+            LazyLock::new(|| regex::Regex::new(r"(?i)\bRAISE\b").unwrap());
+        static WRITE: LazyLock<regex::Regex> = LazyLock::new(|| {
+            regex::Regex::new(
+                r#"(?i)\b(?:(?:INSERT|REPLACE)(?:\s+OR\s+\w+)?\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+([\w"`\[\]]+)"#,
+            )
+            .unwrap()
+        });
+        let sql: String = db
+            .query_row(
+                "SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND name = ?1",
+                [name],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let Some(begin) = BEGIN.find(&sql) else {
+            return false;
+        };
+        let (head, body) = sql.split_at(begin.start());
+        let written: Vec<String> = WRITE
+            .captures_iter(body)
+            .map(|found| unquoted(&found[1]))
+            .collect();
+        AFTER.is_match(head)
+            && !RAISE.is_match(body)
+            && !written.is_empty()
+            && written.iter().all(|table| !old.contains(table))
     }
 
     /// What SQLite checks or runs on a write to one of the tables `old`: its unique indexes,
@@ -7696,6 +7762,28 @@ mod migrations {
             ("CREATE UNIQUE INDEX main.x ON [tasks](workflow)", false),
             ("CREATE TRIGGER x AFTER INSERT ON tasks BEGIN SELECT 1; END", false),
             ("CREATE TRIGGER x AFTER INSERT ON `tasks` BEGIN SELECT 1; END", false),
+            (
+                "CREATE TABLE x (id INTEGER); INSERT INTO x (id) SELECT id FROM tasks;
+                 CREATE TRIGGER y AFTER UPDATE ON tasks BEGIN INSERT INTO x VALUES (NEW.id);
+                 UPDATE x SET id = NEW.id WHERE id = OLD.id; END",
+                true,
+            ),
+            ("INSERT INTO inbox (id) VALUES (1)", false),
+            (
+                "CREATE TABLE x (id INTEGER);
+                 CREATE TRIGGER y BEFORE UPDATE ON tasks BEGIN INSERT INTO x VALUES (1); END",
+                false,
+            ),
+            (
+                "CREATE TABLE x (id INTEGER); CREATE TRIGGER y AFTER UPDATE ON tasks
+                 BEGIN INSERT INTO x SELECT RAISE(ABORT, 'no'); END",
+                false,
+            ),
+            (
+                "CREATE TABLE x (id INTEGER); CREATE TRIGGER y AFTER UPDATE ON tasks
+                 BEGIN INSERT INTO x VALUES (1); UPDATE inbox SET read = 1; END",
+                false,
+            ),
             (
                 "ALTER TABLE inbox ADD COLUMN x INTEGER CONSTRAINT y REFERENCES \"tasks\"",
                 false,
