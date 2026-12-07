@@ -173,6 +173,16 @@ fn attach(
     path: &std::ffi::OsStr,
     exe: Option<&Path>,
 ) -> (Option<i32>, String, Vec<Vec<String>>) {
+    attach_run(dir, path, exe, "12")
+}
+
+/// As `attach`, for run `run` of task 7.
+fn attach_run(
+    dir: &Path,
+    path: &std::ffi::OsStr,
+    exe: Option<&Path>,
+    run: &str,
+) -> (Option<i32>, String, Vec<Vec<String>>) {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters/herdr/attach");
     let log = dir.join("fake/hc.log");
     let _ = fs::remove_file(&log);
@@ -181,7 +191,7 @@ fn attach(
         command.env("PRIORY_EXE", exe);
     }
     let output = command
-        .args(["7", "12"])
+        .args(["7", run])
         .env("PATH", path)
         .env("PRIORY_HERDR_SPACE", "main")
         .env("FAKE_DIR", dir.join("fake"))
@@ -217,24 +227,24 @@ fn faked_path(dir: &Path) -> std::ffi::OsString {
 }
 
 #[test]
-fn attach_opens_one_kept_terminal_per_run_in_the_space_and_a_tab_per_task() {
+fn attach_opens_one_kept_terminal_per_task_in_the_space_and_a_tab_per_task() {
     let dir = setup("attach");
     let priory = daemon_exe(
         &dir,
-        "[ \"$*\" = 'attach --run 12 --read-only --print' ] && \
-         echo \"tmux -S '/tmp/t 1/default' attach-session -f read-only,ignore-size -t '=priory-7'\"",
+        "[ \"$*\" = 'attach 7 --read-only --follow --print' ] && \
+         echo \"'/opt/my priory/priory' attach 7 --read-only --follow\"",
     );
     let path = faked_path(&dir);
 
-    let opened = attach(&dir, &path, Some(&priory));
+    let opened = attach_run(&dir, &path, Some(&priory), "12");
     fs::write(
         dir.join("fake/ls.json"),
         r#"{"terminals": [{"name": "t3", "state": "live"}]}"#,
     )
     .unwrap();
-    let again = attach(&dir, &path, Some(&priory));
+    let next_run = attach_run(&dir, &path, Some(&priory), "13");
 
-    let listed = ["ls", "--json", "--label", "priory.run=12"].map(String::from);
+    let listed = ["ls", "--json", "--label", "priory.task=7"].map(String::from);
     assert_eq!(opened.0, Some(0), "{}", opened.1);
     assert_eq!(
         opened.2,
@@ -252,8 +262,6 @@ fn attach_opens_one_kept_terminal_per_run_in_the_space_and_a_tab_per_task() {
                 "herdr.tab=task-7",
                 "--label",
                 "priory.task=7",
-                "--label",
-                "priory.run=12",
                 "--",
                 "env",
                 "-u",
@@ -262,20 +270,17 @@ fn attach_opens_one_kept_terminal_per_run_in_the_space_and_a_tab_per_task() {
                 "-c",
                 "stty cols 200 rows 51; exec \"$@\"",
                 "sh",
-                "tmux",
-                "-S",
-                "/tmp/t 1/default",
-                "attach-session",
-                "-f",
-                "read-only,ignore-size",
-                "-t",
-                "=priory-7",
+                "/opt/my priory/priory",
+                "attach",
+                "7",
+                "--read-only",
+                "--follow",
             ]
             .map(String::from)
             .to_vec(),
         ]
     );
-    assert_eq!((again.0, again.2), (Some(0), vec![listed.to_vec()]));
+    assert_eq!((next_run.0, next_run.2), (Some(0), vec![listed.to_vec()]));
 }
 
 #[test]
@@ -302,15 +307,15 @@ fn attach_without_hc_on_path_exits_non_zero_and_says_so() {
 }
 
 #[test]
-fn attach_to_a_run_without_a_tagged_pane_opens_nothing_and_says_why() {
-    let dir = setup("attach-no-pane");
-    let exe = daemon_exe(&dir, "echo 'priory attach: no live pane' >&2; exit 1");
+fn attach_for_a_task_priory_cannot_follow_opens_nothing_and_says_why() {
+    let dir = setup("attach-no-task");
+    let exe = daemon_exe(&dir, "echo 'priory attach: no task 7' >&2; exit 1");
 
     let (code, stderr, calls) = attach(&dir, &faked_path(&dir), Some(&exe));
 
     assert_eq!(
         (code, stderr.as_str()),
-        (Some(1), "priory attach: no live pane\n")
+        (Some(1), "priory attach: no task 7\n")
     );
     assert!(calls.iter().all(|call| call[0] != "run"), "{calls:?}");
 }

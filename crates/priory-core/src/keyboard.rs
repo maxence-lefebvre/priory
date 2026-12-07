@@ -421,6 +421,14 @@ mod tests {
         assert!(check(&Input::Text(format!("{}a", "é".repeat(512)))).is_err());
     }
 
+    #[test]
+    fn every_key_a_person_may_press_has_the_bytes_a_read_only_view_pastes_instead() {
+        for key in KEYS {
+            let bytes = priory_runtime::runtime::key_bytes(key);
+            assert!(bytes.is_some_and(|bytes| !bytes.is_empty()), "{key}");
+        }
+    }
+
     proptest! {
         #[test]
         fn a_text_passes_only_without_control_characters_and_a_key_only_from_the_list(

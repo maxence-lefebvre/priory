@@ -1988,6 +1988,25 @@ pub(crate) fn tmux_socket() -> PathBuf {
     tmux_socket_in(&set("TMUX_TMPDIR").map_or_else(|| PathBuf::from("/tmp"), PathBuf::from))
 }
 
+/// The `TMUX_TMPDIR` that reaches the tmux server this process reaches, unless `TMUX` names a
+/// socket no `TMUX_TMPDIR` names.
+pub fn tmux_tmpdir() -> Result<PathBuf, String> {
+    let socket = tmux_socket();
+    let user = format!("tmux-{}", uid());
+    socket
+        .parent()
+        .filter(|_| socket.file_name() == Some("default".as_ref()))
+        .filter(|dir| dir.file_name() == Some(user.as_ref()))
+        .and_then(Path::parent)
+        .map(Path::to_path_buf)
+        .ok_or_else(|| {
+            format!(
+                "the tmux socket {} is not one TMUX_TMPDIR names: start the daemon's tmux server on its default socket",
+                socket.display()
+            )
+        })
+}
+
 /// The default socket of a tmux server started with `TMUX_TMPDIR` set to `dir`.
 pub fn tmux_socket_in(dir: &Path) -> PathBuf {
     dir.join(format!("tmux-{}", uid())).join("default")
@@ -3120,8 +3139,41 @@ pub fn paste(pane: &str, text: &str) -> Result<(), String> {
 
 /// Presses the key tmux names `key`, such as `Enter` or `C-c`, in `pane`.
 pub fn press(pane: &str, key: &str) -> Result<(), String> {
-    run(tmux().args(["send-keys", "-t", pane, key]))?;
-    Ok(())
+    match run(tmux().args(["send-keys", "-t", pane, key])) {
+        // tmux 3.8 refuses send-keys while the client it picks is read-only, as a view's is.
+        Err(error) if error.contains("client is read-only") => {
+            let bytes = key_bytes(key).ok_or(error)?;
+            let buffer = format!("priorykey{pane}");
+            fed(
+                tmux().args(["load-buffer", "-b", &buffer, "-"]),
+                Some(bytes),
+            )?;
+            run(tmux().args(["paste-buffer", "-d", "-r", "-b", &buffer, "-t", pane]))?;
+            Ok(())
+        }
+        pressed => pressed.map(drop),
+    }
+}
+
+/// The bytes a terminal sends for the tmux key `key`, for the keys the daemon and the keyboard press.
+pub fn key_bytes(key: &str) -> Option<Vec<u8>> {
+    let bytes: &[u8] = match key {
+        "Enter" => b"\r",
+        "Escape" => b"\x1b",
+        "Tab" => b"\t",
+        "BTab" => b"\x1b[Z",
+        "Up" => b"\x1b[A",
+        "Down" => b"\x1b[B",
+        "Right" => b"\x1b[C",
+        "Left" => b"\x1b[D",
+        "PageUp" => b"\x1b[5~",
+        "PageDown" => b"\x1b[6~",
+        "C-c" => b"\x03",
+        "C-d" => b"\x04",
+        _ if key.len() == 1 && key.is_ascii() => key.as_bytes(),
+        _ => return None,
+    };
+    Some(bytes.to_vec())
 }
 
 /// What shows that this process runs inside a run, which may unset its own variables: its own

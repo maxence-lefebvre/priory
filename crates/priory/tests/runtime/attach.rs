@@ -486,3 +486,256 @@ fn a_failing_attach_command_leaves_the_run_running_and_records_why() {
     assert_eq!(setup.rows("tasks")[0][4], "running");
     assert_eq!(setup.rows("runs")[0][7], "-");
 }
+
+/// Whether a read-only client is attached to task 1's tmux session.
+fn watched_read_only(setup: &Setup) -> bool {
+    let clients = setup.tmux(&["list-clients", "-F", "#{session_name} #{client_readonly}"]);
+    String::from_utf8_lossy(&clients.stdout)
+        .lines()
+        .any(|line| line == "priory-1 1")
+}
+
+/// Waits up to 30 seconds for `done`, then fails with `what` and the follower's output.
+fn until_followed(output: &std::path::Path, what: &str, done: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !done() {
+        assert!(
+            Instant::now() < deadline,
+            "{what}; the follower printed {:?}",
+            std::fs::read_to_string(output).unwrap_or_default()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Starts, in a terminal, the command `attach 1 --read-only --follow --print` prints, without the
+/// state file, Priory home and tmux folder of the daemon's environment, as a view host does.
+fn follower(setup: &Setup, output: &std::path::Path) -> std::process::Child {
+    let printed = setup.priory(&["attach", "1", "--read-only", "--follow", "--print"]);
+    assert!(printed.status.success(), "{printed:?}");
+    let printed = String::from_utf8(printed.stdout).unwrap();
+    let follow = format!("stty cols 200 rows 51; exec {}", printed.trim());
+    // script gives the follower a terminal, which a tmux client needs.
+    setup
+        .command("script")
+        .args(["-qfec", &follow, "/dev/null"])
+        .env_remove("PRIORY_DB")
+        .env_remove("PRIORY_HOME")
+        .env_remove("TMUX_TMPDIR")
+        .env("TERM", "xterm")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::fs::File::create(output).unwrap())
+        .spawn()
+        .unwrap()
+}
+
+/// How `follower` exited, within 30 seconds.
+fn exited(
+    follower: &mut std::process::Child,
+    output: &std::path::Path,
+) -> std::process::ExitStatus {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Some(status) = follower.try_wait().unwrap() {
+            return status;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the follower never exited: {:?}",
+            std::fs::read_to_string(output).unwrap_or_default()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// A setup whose task 1 has a live run, and a follower watching it read-only.
+fn followed(name: &str) -> (Setup, std::path::PathBuf, std::process::Child) {
+    let mut setup = Setup::new(name);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
+    let output = setup.dir.join("follow.out");
+    let follower = follower(&setup, &output);
+    until_followed(&output, "no read-only client on run 1", || {
+        watched_read_only(&setup)
+    });
+    (setup, output, follower)
+}
+
+#[test]
+fn attach_follow_watches_each_run_of_a_task_read_only_until_the_task_ends() {
+    let mut setup = Setup::new("attach-follow");
+    setup.calls(&[ask(), result("passed")]);
+    setup.hold("hold-call");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
+    let output = setup.dir.join("follow.out");
+    let mut follower = follower(&setup, &output);
+    let printed = || std::fs::read_to_string(&output).unwrap_or_default();
+
+    until_followed(&output, "no read-only client on run 1", || {
+        watched_read_only(&setup)
+    });
+    setup.release("hold-call");
+    setup.calls_left(1);
+    setup.hold("hold-call");
+    setup.until("tasks", |rows| rows[0][4] == "asleep");
+    until_followed(&output, "no status line while asleep", || {
+        printed().contains(
+            "task 1 asleep: waits on ask 1 (Which database?); reattaches when its next run starts",
+        )
+    });
+    assert!(!watched_read_only(&setup), "a client outlived run 1");
+    let answered = setup.priory(&["answer", "1", "sqlite", "--revision", "1"]);
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("runs", |rows| rows.len() == 2);
+    until_followed(&output, "no read-only client on run 2", || {
+        watched_read_only(&setup)
+    });
+    setup.release("hold-call");
+
+    let exited = exited(&mut follower, &output);
+    assert!(exited.success(), "{exited:?}: {:?}", printed());
+    assert!(printed().contains("task 1 done"), "{:?}", printed());
+    assert_eq!(setup.rows("tasks")[0][4], "done");
+}
+
+#[test]
+fn attach_follow_without_read_only_is_refused_and_issues_nothing() {
+    let (setup, _) = asleep_on_its_ask("attach-follow-typing");
+
+    for args in [
+        &["attach", "1", "--follow"][..],
+        &["attach", "1", "--follow", "--print"],
+    ] {
+        let refused = setup.priory(args);
+
+        assert_eq!(refused.status.code(), Some(1), "{args:?}: {refused:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&refused.stderr),
+            "priory attach: --follow needs --read-only: following never wakes a task or types into it\n"
+        );
+        assert!(refused.stdout.is_empty(), "{refused:?}");
+    }
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(setup.rows("runs").len(), 1);
+    assert!(
+        setup
+            .trace()
+            .iter()
+            .all(|record| record["type"] != "factory.terminal.attach_issued")
+    );
+}
+
+#[test]
+fn attach_follow_print_names_this_executable_and_the_follow_command() {
+    let (setup, _) = asleep_on_its_ask("attach-follow-print");
+
+    let printed = setup.priory(&["attach", "1", "--read-only", "--follow", "--print"]);
+    let unknown = setup.priory(&["attach", "9", "--read-only", "--follow", "--print"]);
+
+    assert!(printed.status.success(), "{printed:?}");
+    assert_eq!(
+        String::from_utf8(printed.stdout).unwrap(),
+        format!(
+            "env -u TMUX PRIORY_DB={} PRIORY_HOME={} TMUX_TMPDIR={} {} attach 1 --read-only --follow\n",
+            std::fs::canonicalize(setup.dir.join("priory.db"))
+                .unwrap()
+                .display(),
+            setup.dir.join("home").display(),
+            setup.tmux.path().display(),
+            env!("CARGO_BIN_EXE_priory")
+        )
+    );
+    assert_eq!(unknown.status.code(), Some(1), "{unknown:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&unknown.stderr),
+        "priory attach: no task 9\n"
+    );
+    assert_eq!(setup.rows("runs").len(), 1);
+}
+
+#[test]
+fn attach_follow_exits_0_when_a_person_detaches_and_the_run_stays_live() {
+    let (setup, output, mut follower) = followed("attach-follow-detach");
+
+    let detached = setup.tmux(&["detach-client", "-s", "=priory-1"]);
+
+    assert!(detached.status.success(), "{detached:?}");
+    let status = exited(&mut follower, &output);
+    let printed = std::fs::read_to_string(&output).unwrap_or_default();
+    assert!(status.success(), "{status:?}: {printed:?}");
+    assert!(!printed.contains("task 1"), "{printed:?}");
+    let live = setup.priory(&["attach", "1", "--read-only", "--print"]);
+    assert!(live.status.success(), "the run ended: {live:?}");
+}
+
+#[test]
+fn attach_follow_keeps_waiting_when_the_runs_session_dies_before_the_daemon_ends_the_run() {
+    let (mut setup, output, mut follower) = followed("attach-follow-killed");
+    // With no daemon, nothing writes the run's end, as at a daemon start that kills it first.
+    setup.crash();
+
+    let killed = setup.tmux(&["kill-session", "-t", "=priory-1"]);
+
+    assert!(killed.status.success(), "{killed:?}");
+    until_followed(&output, "no status line after the session died", || {
+        std::fs::read_to_string(&output)
+            .unwrap_or_default()
+            .contains("task 1 is running; reattaches when its next run starts")
+    });
+    std::thread::sleep(Duration::from_secs(3));
+    let still = follower.try_wait().unwrap();
+    follower.kill().ok();
+    follower.wait().ok();
+    assert_eq!(still, None, "the follower exited as if a person detached");
+}
+
+#[test]
+fn attach_follow_with_run_is_refused_and_starts_nothing() {
+    let (setup, _) = asleep_on_its_ask("attach-follow-run");
+
+    for args in [
+        &["attach", "--run", "1", "--read-only", "--follow"][..],
+        &["attach", "--run", "1", "--read-only", "--follow", "--print"],
+    ] {
+        let refused = setup.priory(args);
+
+        assert_eq!(refused.status.code(), Some(1), "{args:?}: {refused:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&refused.stderr),
+            "priory attach: --follow follows a task; name TASK, not --run\n"
+        );
+        assert!(refused.stdout.is_empty(), "{refused:?}");
+    }
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(setup.rows("runs").len(), 1);
+}
+
+#[test]
+fn attach_follow_refuses_a_missing_state_file_and_creates_none() {
+    let setup = Setup::new("attach-follow-missing");
+    let missing = setup.dir.join("missing.db");
+
+    for args in [
+        &["attach", "1", "--read-only", "--follow"][..],
+        &["attach", "1", "--read-only", "--follow", "--print"],
+    ] {
+        let refused = setup
+            .command(env!("CARGO_BIN_EXE_priory"))
+            .args(args)
+            .env("PRIORY_DB", &missing)
+            .output()
+            .unwrap();
+
+        assert_eq!(refused.status.code(), Some(1), "{args:?}: {refused:?}");
+        assert!(
+            String::from_utf8_lossy(&refused.stderr)
+                .starts_with(&format!("priory attach: {}: ", missing.display())),
+            "{refused:?}"
+        );
+        assert!(refused.stdout.is_empty(), "{refused:?}");
+        assert!(!missing.exists(), "{args:?} created {}", missing.display());
+    }
+}

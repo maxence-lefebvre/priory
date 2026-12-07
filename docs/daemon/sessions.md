@@ -206,6 +206,30 @@ its [budget](health.md#budget), a [spend cap](spend.md) or an
 [urgent wake](room.md#what-is-never-stopped). `--print` prints the command instead, so a view host
 can run it in a pane.
 
+tmux 3.8 refuses `send-keys` while the client it picks is read-only. When the daemon presses a key
+and tmux refuses it, the daemon pastes the key's bytes into the pane instead, so a read-only view
+never stops the agent's prompts.
+
+### Following a task across its runs
+
+`priory attach TASK --read-only --follow` keeps one view of the task until the task ends. It
+attaches read-only to the task's live run. When that run ends and the task does not, it prints one
+line, such as
+`task 12 asleep: waits on ask 5 (Which database?); reattaches when its next run starts`, checks the
+task once a second, and attaches to the next run when it starts. When the task is `done`, `failed`
+or `dropped`, it prints `task 12 done`, or the other end state, and exits 0. When you detach, the
+run's pane keeps running, and it exits 0 too. A session that dies before the daemon writes the
+run's end, as at a daemon start, counts as the run's end, not as a detach.
+
+It reads the state database and wakes nothing. `--follow` without `--read-only` is refused, since
+following must never wake a task or type into it, and so is `--follow` with `--run`. With
+`--print`, it checks that the task exists and prints the command that runs the follow loop, with
+the full path of the `priory` executable, so a view host can run it in a pane. The command starts
+with `env -u TMUX` and sets `PRIORY_DB`, `PRIORY_HOME` and `TMUX_TMPDIR` to the values the printing
+process uses, so it reaches the daemon's state and tmux server from a login session's environment.
+It refuses a `TMUX` that names a socket no `TMUX_TMPDIR` names. The loop opens the state file read
+only, and refuses one that is missing.
+
 Without `--read-only`, attach first appends a `factory.terminal.attach_issued` record through the
 daemon. It records that someone asked for a command that can type, not that a client attached nor
 what it typed, since tmux does not report a client's keys. Attaching changes no run's idle flag or
@@ -247,8 +271,10 @@ with the reason and the tail of its output, and is killed at 30 seconds. A run w
 start runs no command. Each new run starts a new tmux session and runs the command again. A wait
 inside a run starts no new run, so it runs none.
 
-Nothing closes the view: the view host's terminal for an ended run stays until a person closes it.
-A daemon that restarts while a command runs does not check or stop it, nor clean up its log,
+The command runs at every run, so it opens a view once per task when the view lasts across runs, as
+`priory attach TASK --read-only --follow` does. The view host's adapter decides: the Herdr one
+opens nothing for a task that already has a live terminal. Nothing closes a view that follows its
+task until the task ends. A daemon that restarts while a command runs does not check or stop it, nor clean up its log,
 `attach/<run>.log` in Priory home.
 
 ## Trusting the worktrees and the clone
