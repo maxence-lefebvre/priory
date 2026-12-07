@@ -192,6 +192,12 @@ test("the desk's banners say why runs wait: the pause first, then room, intake, 
     { text: lane, icon: "hourglass", intake: false },
   ]);
   assert.deepEqual(deskBanners({ paused: null, banner: null, intake: null, caps: [] }, ago), []);
+  const trust = "Green labels are trusted from any setter.";
+  assert.deepEqual(deskBanners({ caps: [cap], keep_busy: { green: "any", lines: [] } }, ago), [
+    { text: cap, icon: "hourglass", intake: false },
+    { text: trust, icon: "shield", intake: false },
+  ]);
+  for (const keep_busy of [{ green: "person", lines: [] }, { green: null, lines: [] }, null]) assert.deepEqual(deskBanners({ keep_busy }, ago), []);
   // A desk cached before the fields existed has neither.
   assert.deepEqual(deskBanners({ banner: "waits for room" }, ago), [{ text: "waits for room", icon: "hard-drive", intake: false }]);
 });
