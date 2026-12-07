@@ -363,7 +363,8 @@
     "Fair": {
       "description": "What the queue takes turns between inside a band.",
       "enum": [
-        "lane"
+        "lane",
+        "trigger"
       ],
       "type": "string"
     },
@@ -695,7 +696,7 @@
               "type": "null"
             }
           ],
-          "description": "`lane` makes the queue take turns between lanes inside a band; oldest first when unset."
+          "description": "`lane` or `trigger`: what the queue takes turns between inside a band; oldest first when\nunset."
         },
         "overlap": {
           "default": true,
