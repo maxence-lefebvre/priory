@@ -251,14 +251,16 @@ wait that is asked or set again clears all three. The reason is one of:
 
 A task owns a pull request when its `open-pr` opened it, when one of its waits named it, when an
 event it kept or that woke it comes from a pull request on its branch, or when a pull request event
-created it. An opened one comes first, then a waited one, then the latest from its branch. When such
-a task reaches `done`, by a result, an answer or an action, the daemon stores its own checks wait on
-that pull request instead, pinned to the `commit` of the task's latest result, else to the commit
-that `open-pr` pushed after it. The task sleeps with no process, at that result's step, so the agent
-that made it fixes what the checks find. A task with neither commit is blocked. A task with no
-result at all changed nothing, such as a runbook a label started, so it is done with no gate. The
-`result` tool refuses an outcome that leads to `done`, or to a step with `after = "merged"`,
-without `commit` while the task owns an unmerged pull request.
+created it. One the task opened, or one on its branch, comes first while an event reads it open, so
+a task whose work moved to a new pull request owns that one. A waited one never jumps ahead, since a
+task may wait on another task's pull request. Then an opened one comes first, then a waited one,
+then the latest from its branch. When such a task reaches `done`, by a result, an answer or an
+action, the daemon stores its own checks wait on that pull request instead, pinned to the `commit`
+of the task's latest result, else to the commit that `open-pr` pushed after it. The task sleeps with
+no process, at that result's step, so the agent that made it fixes what the checks find. A task with
+neither commit is blocked. A task with no result at all changed nothing, such as a runbook a label
+started, so it is done with no gate. The `result` tool refuses an outcome that leads to `done`, or
+to a step with `after = "merged"`, without `commit` while the task owns an unmerged pull request.
 
 The `result` tool also refuses a `commit` that belongs to another pull request. The intake must
 have seen the commit as the head of another pull request and never as the head of the gated one,
