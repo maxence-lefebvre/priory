@@ -4607,6 +4607,58 @@ pub fn wakeable(db: &Connection, task: i64) -> Result<bool, String> {
     .map_err(|error| error.to_string())
 }
 
+/// The state of `task`, such as `asleep` or `done`.
+pub fn task_state(db: &Connection, task: i64) -> Result<String, String> {
+    db.query_row("SELECT state FROM tasks WHERE id = ?1", [task], |row| {
+        row.get(0)
+    })
+    .optional()
+    .map_err(|error| error.to_string())?
+    .ok_or_else(|| format!("no task {task}"))
+}
+
+/// What `task` sleeps on: each open ask, as `ask N (question's first line)`, then each open wait.
+pub fn sleeps_on(db: &Connection, task: i64) -> Result<Vec<String>, String> {
+    let at = |error: rusqlite::Error| error.to_string();
+    let mut asks = db
+        .prepare(
+            "SELECT id, question FROM asks
+             WHERE task = ?1 AND answer IS NULL AND withdrawn IS NULL ORDER BY id",
+        )
+        .map_err(at)?;
+    let asks = asks
+        .query_map([task], |row| {
+            let (id, question): (i64, String) = (row.get(0)?, row.get(1)?);
+            let line = question.lines().next().unwrap_or_default().to_owned();
+            Ok(format!("ask {id} ({line})"))
+        })
+        .map_err(at)?;
+    let mut waits = db
+        .prepare(
+            "SELECT kind, resource, until, target FROM waits
+             WHERE task = ?1 AND fired IS NULL AND withdrawn IS NULL ORDER BY id",
+        )
+        .map_err(at)?;
+    let waits = waits
+        .query_map([task], |row| {
+            let kind: String = row.get(0)?;
+            let resource: Option<String> = row.get(1)?;
+            let until: Option<String> = row.get(2)?;
+            let target: Option<i64> = row.get(3)?;
+            Ok(match (kind.as_str(), target) {
+                ("time", _) => format!("the time {}", until.unwrap_or_default()),
+                ("task", Some(target)) => format!("task {target}"),
+                (kind, _) => format!(
+                    "the {} of {}",
+                    kind.replace('_', " "),
+                    resource.unwrap_or_default()
+                ),
+            })
+        })
+        .map_err(at)?;
+    asks.chain(waits).collect::<Result<_, _>>().map_err(at)
+}
+
 /// Why the live run `run` shows no pane to the tmux server this process reaches.
 pub fn no_pane(run: &Attached) -> String {
     format!(

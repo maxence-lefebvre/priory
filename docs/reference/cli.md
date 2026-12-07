@@ -305,6 +305,9 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory attach (TASK | --run RUN) [--read-only] [--print]`: attaches your terminal to a task's
   agent, or prints the command that would. It wakes an asleep task first, unless `--read-only`. See
   [sessions.md](../daemon/sessions.md#attaching-to-a-run).
+- `priory attach TASK --read-only --follow [--print]`: attaches read-only to each of the task's runs
+  in turn, prints what the task waits on between them, and exits 0 when the task ends. It needs
+  `--read-only`. See [sessions.md](../daemon/sessions.md#following-a-task-across-its-runs).
 - `priory screen [DIR] (TASK | --run RUN) [--history N] [--json]`: prints what a task's agent shows
   now, with secrets hidden.
 

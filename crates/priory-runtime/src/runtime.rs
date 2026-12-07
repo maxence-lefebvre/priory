@@ -3120,8 +3120,41 @@ pub fn paste(pane: &str, text: &str) -> Result<(), String> {
 
 /// Presses the key tmux names `key`, such as `Enter` or `C-c`, in `pane`.
 pub fn press(pane: &str, key: &str) -> Result<(), String> {
-    run(tmux().args(["send-keys", "-t", pane, key]))?;
-    Ok(())
+    match run(tmux().args(["send-keys", "-t", pane, key])) {
+        // tmux 3.8 refuses send-keys while the client it picks is read-only, as a view's is.
+        Err(error) if error.contains("client is read-only") => {
+            let bytes = key_bytes(key).ok_or(error)?;
+            let buffer = format!("priorykey{pane}");
+            fed(
+                tmux().args(["load-buffer", "-b", &buffer, "-"]),
+                Some(bytes),
+            )?;
+            run(tmux().args(["paste-buffer", "-d", "-r", "-b", &buffer, "-t", pane]))?;
+            Ok(())
+        }
+        pressed => pressed.map(drop),
+    }
+}
+
+/// The bytes a terminal sends for the tmux key `key`, for the keys the daemon and the keyboard press.
+fn key_bytes(key: &str) -> Option<Vec<u8>> {
+    let bytes: &[u8] = match key {
+        "Enter" => b"\r",
+        "Escape" => b"\x1b",
+        "Tab" => b"\t",
+        "BTab" => b"\x1b[Z",
+        "Up" => b"\x1b[A",
+        "Down" => b"\x1b[B",
+        "Right" => b"\x1b[C",
+        "Left" => b"\x1b[D",
+        "PageUp" => b"\x1b[5~",
+        "PageDown" => b"\x1b[6~",
+        "C-c" => b"\x03",
+        "C-d" => b"\x04",
+        _ if key.len() == 1 && key.is_ascii() => key.as_bytes(),
+        _ => return None,
+    };
+    Some(bytes.to_vec())
 }
 
 /// What shows that this process runs inside a run, which may unset its own variables: its own

@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 
+mod follow;
 mod help;
 
 fn main() -> ExitCode {
@@ -575,14 +576,15 @@ fn metrics(
 }
 
 /// Attaches this terminal to the tmux session of a task's live run, or of one run, or prints the
-/// command that would. tmux keeps owning the session.
+/// command that would. tmux keeps owning the session. `--follow` attaches to each of a task's runs.
 fn attach(args: Vec<String>) -> ExitCode {
-    let (mut target, mut print, mut read_only) = (None, false, false);
+    let (mut target, mut print, mut read_only, mut follow) = (None, false, false, false);
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--print" => print = true,
             "--read-only" => read_only = true,
+            "--follow" => follow = true,
             "--run" if target.is_none() => match args.next().map(|run| run.parse()) {
                 Some(Ok(run)) => target = Some(state::Attach::Run(run)),
                 _ => return usage(),
@@ -597,6 +599,31 @@ fn attach(args: Vec<String>) -> ExitCode {
     let Some(target) = target else {
         return usage();
     };
+    if follow {
+        let state::Attach::Task(task) = target else {
+            return exit(
+                "attach",
+                Err("--follow follows a task; name TASK, not --run".into()),
+            );
+        };
+        if !read_only {
+            return exit(
+                "attach",
+                Err(
+                    "--follow needs --read-only: following never wakes a task or types into it"
+                        .into(),
+                ),
+            );
+        }
+        return exit(
+            "attach",
+            if print {
+                follow::print(task)
+            } else {
+                follow::follow(task)
+            },
+        );
+    }
     let found = state::open().and_then(|db| {
         let pane = |run: state::Attached| {
             runtime::attach(&run.tmux, &run.session, read_only)

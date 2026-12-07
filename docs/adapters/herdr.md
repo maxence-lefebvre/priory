@@ -163,8 +163,9 @@ such as a new conversation started in the same kept terminal. The check and the 
 
 ## Opening runs in Herdr
 
-`adapters/herdr/attach` opens a run in a kept hc terminal when the run starts, as
-[sessions.md](../daemon/sessions.md#opening-a-run-when-it-starts) describes. The terminal waits in
+`adapters/herdr/attach` opens a task in a kept hc terminal when its first run starts, as
+[sessions.md](../daemon/sessions.md#opening-a-run-when-it-starts) describes. The terminal follows
+the task's runs until the task ends. The terminal waits in
 the hc hub even while the Herdr app is closed, and shows in the Herdr space it is labelled with.
 A factory names it with `[runs] attach = "adapters/herdr/attach"`, from a factory folder that holds
 the adapter, and sets `attach = true` on each step to open. It needs Python 3 and `hc`, and no
@@ -173,14 +174,15 @@ other package.
 The daemon runs it as `attach TASK RUN`. It reads the space from `PRIORY_HERDR_SPACE` in the
 daemon's environment. Then:
 
-1. `hc ls --label priory.run=RUN`: when a live terminal already carries the run's label, it exits 0
-   and opens nothing.
-2. Otherwise `priory attach --run RUN --read-only --print` checks that the run has a live pane, and
-   prints the tmux command that attaches to it. When it fails or prints no command, the script says so
-   and exits 1. `hc run --bg` alone would hide that error.
-3. `hc run --bg --keep --no-parent --no-notify` starts the printed command, labelled `herdr.space=<space>`, `herdr.tab=task-<TASK>`, `priory.task=<TASK>` and
-   `priory.run=<RUN>`. The command names its tmux server's socket, so it needs none of the daemon's
-   environment. The script unsets `TMUX`, which would make tmux refuse a nested client.
+1. `hc ls --label priory.task=TASK`: when a live terminal already carries the task's label, it
+   exits 0 and opens nothing. So a later run of the task opens no second terminal.
+2. Otherwise `priory attach TASK --read-only --follow --print` checks that the task exists, and
+   prints the command that follows it. When it fails or prints no command, the script says so and
+   exits 1. `hc run --bg` alone would hide that error.
+3. `hc run --bg --keep --no-parent --no-notify` starts the printed command, labelled
+   `herdr.space=<space>`, `herdr.tab=task-<TASK>` and `priory.task=<TASK>`. The command reads the
+   daemon's state and names each run's tmux socket. The script unsets `TMUX`, which would make tmux
+   refuse a nested client.
 
 It exits 1 with `attach: hc is not on PATH; install herdr-core or fix the daemon's PATH` when the
 daemon's `PATH` has no `hc`, and with `attach: set PRIORY_HERDR_SPACE to the Herdr space that shows
@@ -192,9 +194,10 @@ budget, spend cap or urgent wake. Before it attaches, it sets its own size to 20
 the agent's 200x50 window under tmux's one-line status. A Herdr window that shows the terminal
 resizes it, and with it the agent's window while no other client can type.
 
-When the run ends, the terminal's program exits and leaves no shell: `--keep` gives a shell only
-to a terminal whose program is lost with the hc core. The next run of the task opens a new
-terminal in the same tab. The script does not check that `PRIORY_HERDR_SPACE` names a space that
+Between runs, the terminal shows what the task waits on, and it attaches to the next run when it
+starts. When the task ends, the terminal's program prints the end state, exits and leaves no shell:
+`--keep` gives a shell only to a terminal whose program is lost with the hc core. A terminal opened
+before this change carries only `priory.run=RUN`, so the next run of its task opens one more. The script does not check that `PRIORY_HERDR_SPACE` names a space that
 exists.
 
 ## Writing another adapter
