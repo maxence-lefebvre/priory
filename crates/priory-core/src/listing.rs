@@ -1859,11 +1859,16 @@ pub fn desk(
         .as_array()
         .map_or(0, Vec::len);
     let (paused, paused_until) = state::pause_banner(db)?.unzip();
+    let caps = [
+        crate::spend::desk_lines(db)?,
+        crate::starts::desk_lines(db)?,
+    ]
+    .concat();
     Ok(json!({
         "paused": paused,
         "paused_until": paused_until.flatten(),
         "autopilot": crate::autopilot::status(db)?,
-        "caps": crate::spend::desk_lines(db)?,
+        "caps": caps,
         "reviews": crate::review::desk_lines(db)?,
         "keep_busy": crate::keep_busy::desk(db)?,
         "banner": stall::banner(db)?,

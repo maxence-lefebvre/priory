@@ -140,3 +140,31 @@ impl<'f> Checks<'f> {
         })
     }
 }
+
+/// The desk's lines for each lane and trigger whose `max_running` holds a waiting task now.
+pub(crate) fn desk_lines(db: &Connection) -> rusqlite::Result<Vec<String>> {
+    let mut lines = Vec::new();
+    for kind in ["lane", "trigger"] {
+        let prefix = format!("waits for its {kind}: ");
+        let mut statement = db.prepare(&format!(
+            "SELECT {kind}, substr(max(reason), length(?1) + 1), count(*) FROM tasks
+             WHERE state IN ('queued', 'ready') AND substr(reason, 1, length(?1)) = ?1
+             GROUP BY {kind} ORDER BY {kind}"
+        ))?;
+        let rows = statement.query_map([&prefix], |row| {
+            let (name, running, count) = (
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+            );
+            let waiting = if count == 1 {
+                "1 task waits".to_owned()
+            } else {
+                format!("{count} tasks wait")
+            };
+            Ok(format!("{kind} {name} at max_running: {running}; {waiting}"))
+        })?;
+        lines.extend(rows.collect::<rusqlite::Result<Vec<_>>>()?);
+    }
+    Ok(lines)
+}

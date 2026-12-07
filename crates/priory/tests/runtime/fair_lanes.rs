@@ -142,3 +142,31 @@ fn hold_and_release_lane_act_on_its_waiting_tasks_and_leave_its_running_one() {
     setup.release("hold-stop");
     setup.until("tasks", |rows| with(rows, 4, "done") == 5);
 }
+
+#[test]
+fn the_desk_says_when_a_lane_at_its_cap_holds_tasks_and_stops_once_they_start() {
+    let mut setup = Setup::new("desk-lane-cap");
+    fs::write(
+        setup.dir.join("factory/lanes.toml"),
+        "[lane.\"a/x\"]\nmax_running = 1\n",
+    )
+    .unwrap();
+    setup.hold("hold-stop");
+    setup.calls(&vec![result("passed"); 3]);
+    for issue in [42, 43, 44] {
+        setup.publish(&requested_lane(issue, "a/x"));
+    }
+    setup.start();
+    let reason = "waits for its lane: 1 of 1 running";
+    setup.until("tasks", |rows| {
+        rows.iter().filter(|row| row[7] == reason).count() == 2
+    });
+    let line = "lane a/x at max_running: 1 of 1 running; 2 tasks wait";
+    let desk = |setup: &Setup| String::from_utf8(setup.priory(&["desk"]).stdout).unwrap();
+
+    assert!(desk(&setup).lines().any(|each| each == line), "{}", desk(&setup));
+
+    setup.release("hold-stop");
+    setup.until("tasks", |rows| with(rows, 4, "done") == 3);
+    assert!(!desk(&setup).contains("max_running"), "{}", desk(&setup));
+}
