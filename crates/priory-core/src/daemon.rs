@@ -3041,6 +3041,21 @@ fn open_pr(
                 .branch
                 .as_deref()
                 .expect("a commit comes from the branch");
+            if let Some((merged, opened_at)) = merged_pull_request(db, due.task, own)? {
+                return Ok(match opened_at.as_deref() == Some(commit) {
+                    true => Done {
+                        status: "opened",
+                        pull_request: None,
+                        commit: Some(commit.to_owned()),
+                        error: None,
+                        stdout: None,
+                        stack: Vec::new(),
+                    },
+                    false => failed(format!(
+                        "{merged} from {own} merged: make the change in a new pull request from the default branch"
+                    )),
+                });
+            }
             let branches = branches.unwrap_or_else(|| vec![own.to_owned()]);
             let cap = factory.workflows[&due.workflow].value.max_prs;
             if let Some(cap) = cap.filter(|cap| branches.len() > cap.get()) {
@@ -3079,6 +3094,24 @@ fn open_pr(
         },
         Err(error) => failed(error),
     })
+}
+
+/// The merged pull request of `task` from `branch`, and the commit `open-pr` opened it at: a reopen
+/// after its merge may reply on it, but never push to its branch or open it again.
+fn merged_pull_request(
+    db: &Connection,
+    task: i64,
+    branch: &str,
+) -> rusqlite::Result<Option<(String, Option<String>)>> {
+    db.query_row(
+        "SELECT resource, (SELECT commit_sha FROM actions WHERE task = ?1
+           AND pull_request = pull_requests.resource AND status = 'opened' ORDER BY id DESC LIMIT 1)
+         FROM pull_requests WHERE task = ?1 AND branch = ?2 AND state = 'merged'
+         ORDER BY rowid DESC LIMIT 1",
+        rusqlite::params![task, branch],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .optional()
 }
 
 /// The title and body of the pull request or issue a result describes: the first line of its

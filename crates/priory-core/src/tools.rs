@@ -6302,9 +6302,11 @@ fn revive(
     let now: String = tx.query_row("SELECT state FROM tasks WHERE id = ?1", [act.task], |row| {
         row.get(0)
     })?;
+    let timed = crate::state::pause_banner(tx)?.is_some_and(|(_, until)| until.is_some());
+    let unpause = if timed { "" } else { ", until priory unpause" };
     let paused = match crate::state::paused(tx)? {
         Some(paused) if ["queued", "ready"].contains(&now.as_str()) => {
-            format!("; {paused}, until priory unpause")
+            format!("; {paused}{unpause}")
         }
         _ => String::new(),
     };

@@ -1299,19 +1299,24 @@ fn a_schedule_repeats_at_most_once_a_minute() {
 }
 
 #[test]
-fn a_schedule_waits_at_least_a_minute_before_it_skips_a_late_firing() {
-    let outcome = schedule(
-        "schedule-late-seconds",
-        &format!("{SCHEDULE}late = \"10s\"\n"),
-    );
+fn a_schedule_waits_at_least_five_polls_before_it_skips_a_late_firing() {
+    for late in ["10s", "2m", "299s"] {
+        let outcome = schedule(
+            &format!("schedule-late-{late}"),
+            &format!("{SCHEDULE}late = \"{late}\"\n"),
+        );
 
-    assert_eq!(
-        (outcome.code, outcome.stderr.as_str()),
-        (
-            1,
-            "triggers/support-day.toml:11: `late` is shorter than the intake's 1-minute poll\n"
-        )
-    );
+        assert_eq!(
+            (outcome.code, outcome.stderr.as_str()),
+            (
+                1,
+                "triggers/support-day.toml:11: `late` is under 5 minutes, so a firing the intake sees a poll late is skipped\n"
+            ),
+            "{late}"
+        );
+    }
+    let outcome = schedule("schedule-late-5m", &format!("{SCHEDULE}late = \"5m\"\n"));
+    assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
 }
 
 #[test]
