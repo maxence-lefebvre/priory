@@ -28,7 +28,11 @@ fn noting() -> MutexGuard<'static, ()> {
 fn note(home: &Path, what: String) {
     let file = home.join("tick.json");
     let at = jiff::Timestamp::now();
-    let json = serde_json::to_vec(&Noted { at, what: what.clone() }).expect("serializes");
+    let json = serde_json::to_vec(&Noted {
+        at,
+        what: what.clone(),
+    })
+    .expect("serializes");
     let staging: PathBuf = file.with_extension("json.partial");
     let written = std::fs::write(&staging, json).and_then(|()| std::fs::rename(&staging, &file));
     if let Err(error) = written {
