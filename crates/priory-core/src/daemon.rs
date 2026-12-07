@@ -332,7 +332,11 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
     if let Err(error) = push::keys(&home) {
         eprintln!("priory daemon: notifications are off: {error}");
     }
-    let searching = search::answering(state::read_only()?, home.clone());
+    let searching = search::answering(
+        state::read_only()?,
+        home.clone(),
+        crate::secrets::daemon_env(factory),
+    );
     let listening = match held {
         Held::Listening(listening) => listening,
         Held::Lock(Some(lock)) => runtime::listen(&home, lock)?,
@@ -345,8 +349,8 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         None => None,
     };
     if let Some(name) = embedder.clone() {
-        let home = home.clone();
-        std::thread::spawn(move || embed_all(&name, embed::Lazy::new(&home, true)));
+        let (home, env) = (home.clone(), crate::secrets::daemon_env(factory));
+        std::thread::spawn(move || embed_all(&name, embed::Lazy::new(&home, true, env)));
     }
     let share = Share::of(factory, trace.machine.as_deref());
     let slice = slice::name();
@@ -1027,7 +1031,8 @@ fn summarize(
     for (task, title, request) in summary::due(db, summary::CALLS.saturating_sub(calls.len()))? {
         let id = summary::called(db, task)?;
         let prompt = summary::prompt(&title, &request);
-        match runtime::ask_claude(dir, id, model, &prompt, HANDLER_TIMEOUT) {
+        let env = crate::secrets::daemon_env(trace.factory);
+        match runtime::ask_claude(dir, id, model, &prompt, &env, HANDLER_TIMEOUT) {
             Ok(script) => {
                 summary::spawned(db, id, script.pid(), memory::start_time(script.pid()))?;
                 calls.push((id, script));
@@ -1153,7 +1158,8 @@ fn handle_stalls(
         }
         let id = handler::called(db, run.run, &screen)?;
         let prompt = handler::prompt(db, factory, run.run, stalled_for, &screen)?;
-        match runtime::ask_claude(&dir, id, model, &prompt, HANDLER_TIMEOUT) {
+        let env = crate::secrets::daemon_env(factory);
+        match runtime::ask_claude(&dir, id, model, &prompt, &env, HANDLER_TIMEOUT) {
             Ok(script) => {
                 handler::spawned(db, id, script.pid(), memory::start_time(script.pid()))?;
                 stalls.calls.push(Handling {
@@ -1328,7 +1334,7 @@ fn sweep_scripts(
                 .filter(|script| script.when.is_some_and(|when| when.name() == resource))
             {
                 if !stall::adopt(db, stall, &script.run)? {
-                    start_script(db, home, Some(stall), script, running)?;
+                    start_script(db, factory, home, Some(stall), script, running)?;
                 }
             }
             stall::swept(db)?;
@@ -1340,7 +1346,7 @@ fn sweep_scripts(
         if let Some(every) = script.every
             && stall::due(db, &script.run, every)?
         {
-            start_script(db, home, None, script, running)?;
+            start_script(db, factory, home, None, script, running)?;
         }
     }
     Ok(swept)
@@ -1349,6 +1355,7 @@ fn sweep_scripts(
 /// Starts a sweep script for `stall`, or on its schedule without one.
 fn start_script(
     db: &Connection,
+    factory: &Factory,
     home: &Path,
     stall: Option<i64>,
     script: &factory::Script,
@@ -1356,7 +1363,8 @@ fn start_script(
 ) -> Result<(), Error> {
     let id = stall::started(db, stall, &script.run)?;
     let timeout = script.timeout.unwrap_or(SCRIPT_TIMEOUT);
-    match script::spawn(&script.run, home, &log_of(home, id), timeout) {
+    let env = crate::secrets::daemon_env(factory);
+    match script::spawn(&script.run, &env, home, &log_of(home, id), timeout) {
         Ok(child) => {
             stall::spawned(db, id, child.pid(), memory::start_time(child.pid()))?;
             running.push((id, child));
@@ -2059,6 +2067,9 @@ fn tend(
             live.iter().any(|run| run.session == session)
         });
     }
+    priory_runtime::secrets::forget(home, &|session| {
+        live.iter().any(|run| run.session == session)
+    });
     starting.retain(|id, _| live.iter().any(|run| run.id == *id && !run.ready));
     for mut run in live {
         // Each run can cost a tmux call, so a stop does not wait for them all.

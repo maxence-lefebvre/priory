@@ -7,7 +7,6 @@ use priory_factory::factory::Factory;
 use priory_runtime::script::{self, Script};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 /// How long one delivery may run: `hc send` alone waits up to a minute for a person's draft.
@@ -198,7 +197,7 @@ pub(crate) fn tick(
                attempted = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?1",
             [id],
         )?;
-        let mut command = Command::new("sh");
+        let mut command = crate::secrets::daemon_env(factory).command("sh");
         command
             .args(["-c", WRAP])
             .arg(file(home, id, "status"))

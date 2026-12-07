@@ -32,7 +32,7 @@
 # handler-args.log, then prints Claude's --output-format json with the first line of
 # FAKE_DIR/handler as its result, which it pops, or a leave answer when none is left. A line that
 # starts with a double quote is a JSON string, decoded, so a result can hold several lines. With
-# FAKE_DIR/handler-fail, it then exits 1.
+# FAKE_DIR/handler-fail, it then exits 1. FAKE_DIR/handler-probe, a shell script, runs first.
 # --version prints Claude Code 2.1.330's version line.
 # FAKE_DIR/probe, a shell script, runs once at start in the run's folder, with its output in probe.log.
 # A call with an `output` key stands for a built-in tool that ran: it appends the tool_use and its
@@ -158,6 +158,7 @@ fi
 if [[ " $* " == *" -p "* ]]; then
   { cat; echo '---'; } >> "$FAKE_DIR/handler.log"
   printf '%s\n' "$@" >> "$FAKE_DIR/handler-args.log"
+  [ -e "$FAKE_DIR/handler-probe" ] && sh "$FAKE_DIR/handler-probe"
   answer='{"action":"leave","why":"no answer queued"}'
   if [ -s "$FAKE_DIR/handler" ]; then
     answer=$(head -n 1 "$FAKE_DIR/handler")

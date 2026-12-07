@@ -10,7 +10,6 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::Command;
 use std::time::Duration;
 
 /// What a scorer answered for one run.
@@ -762,8 +761,7 @@ fn run_command(
     if let Err(why) = std::fs::write(&file, result.to_string()) {
         return error(format!("{}: {why}", file.display()));
     }
-    let mut command = Command::new(program);
-    command.env_clear();
+    let mut command = script::Env::cleared().command(program);
     // Without PATH and HOME, a scorer could not find the toolchain the gate needs.
     for name in ["PATH", "HOME"] {
         if let Some(value) = std::env::var_os(name) {
