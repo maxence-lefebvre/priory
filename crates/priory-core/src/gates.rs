@@ -931,6 +931,7 @@ mod tests {
             revision: 1,
             run: false,
             by: "ana".to_owned(),
+            comments: Vec::new(),
         };
 
         let answered = crate::tools::answer_in(&tx, &answer, &trace, &|_, _| None).unwrap();
