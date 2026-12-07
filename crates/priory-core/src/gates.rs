@@ -562,6 +562,18 @@ fn apply(
             .map(|lesson| format!("\n- {lesson}"))
             .collect();
         end(&tx, id, "refused", Some(&reason))?;
+        let (worktree, branch): (Option<String>, Option<String>) = tx.query_row(
+            "SELECT worktree, branch FROM tasks WHERE id = ?1",
+            [task],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let commit = worktree
+            .zip(branch)
+            .and_then(|(worktree, branch)| head(Path::new(&worktree), &branch));
+        let commit = commit.as_deref();
+        trace::sent_back(
+            &tx, trace, task, run, &step, &outcome, &target, commit, &reason,
+        )?;
         wake(
             &tx,
             task,
