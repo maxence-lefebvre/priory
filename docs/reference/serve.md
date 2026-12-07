@@ -200,7 +200,7 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 
 | Endpoint | Body |
 | -------- | ---- |
-| `POST /api/asks/{id}/answer` | `revision`, an integer, and one of `option` or `text`, a string. Both become the answer: a human step's ask, and a `plan` task's approval, takes one of its options, `OPTION: NOTE` or a written answer (see [waits.md](../daemon/waits.md#asks-and-answers)). `run`, a boolean, default `false`: `true` confirms an answer that runs the ask's command, as `priory answer --run` does. Without it, that answer gets `422`. `call`, optional, as below |
+| `POST /api/asks/{id}/answer` | `revision`, an integer, and one of `option` or `text`, a string. Both become the answer: a human step's ask and a `plan` task's approval take one of their options, `OPTION: NOTE` or a written answer, and a score gate's ask takes one of its options or a written answer (see [waits.md](../daemon/waits.md#asks-and-answers)). `run`, a boolean, default `false`: `true` confirms an answer that runs the ask's command, as `priory answer --run` does. Without it, that answer gets `422`. `call`, optional, as below |
 | `POST /api/asks/{id}/dismiss` | `revision`, an integer, and optionally `call` |
 | `POST /api/asks/{id}/comments` | `revision`, an integer; `file`, the path of a part of `plan_file`, or null for the result's summary; `first` and `last`, its 1-based line range; `quote`, the text of those lines joined by newlines; and `body`, a string of at most 4 KB |
 | `POST /api/asks/{id}/comments/{comment}/delete` | `revision`, an integer |
@@ -539,7 +539,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `options` | array of strings | The options |
 | `dismissable` | boolean | Whether a person may dismiss the ask. False for a step's ask and a hold's ask, which need an answer. Which asks take a written answer is in [waits.md](../daemon/waits.md#asks-and-answers) |
 | `approves_plan` | boolean | Whether the ask approves a plan, which `plan_file` of [the task](#task-in-detail) holds. See [The plan an ask approves](../daemon/asks.md#the-plan-an-ask-approves) |
-| `redirected` | boolean | Whether a written answer to a `plan` task's approval sent the task back to its grading step. See [tools.md](../daemon/tools.md#plan) |
+| `redirected` | boolean | Whether a written answer sent the task back: a `plan` task's approval to its grading step (see [tools.md](../daemon/tools.md#plan)), or a score gate's ask each task it held to its gated step (see [score.md](../daemon/score.md#a-judge-that-lost-its-calibration)) |
 | `plan_file` | object or null, absent | Another runner's ask only: the plan its runner posted with it, shaped as [the task's](#task-in-detail) `plan_file`. Null once the ask closes or when it approves no plan. Absent when its runner is older and posts no plan: the plan is then on that runner's view |
 | `recommendation`, `tradeoff` | string or null | What the agent recommends, and the trade-off |
 | `title`, `text` | string or null | The ask's title and its Markdown body. A human step's ask has the task's [merge risk](tools.md#merge-risk) as its body, when it has one |
