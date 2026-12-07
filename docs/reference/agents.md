@@ -248,7 +248,7 @@ Answer in one short paragraph.
 | `` a codex agent cannot take `connectors`: claude.ai connectors reach Claude Code alone `` | A Codex agent with `connectors` |
 | `` harness = "claude-cloud" cannot take `<key>`: <why> `` | A cloud agent with `model`, `effort`, `session = "shared"`, `mcpServers`, `connectors`, `permissions`, `memory`, `disk`, `compactAt`, `contextGauge` or `contextWindow`. See [cloud.md](../daemon/cloud.md) |
 | `` investigator `<name>` needs a `model` with a price in prices.toml, so its cap can be enforced `` | No `model`. With a model `prices.toml` lacks: `` runs model `<model>`, which prices.toml does not price, so its cap cannot be enforced `` |
-| `invalid value: integer `0`, expected a nonzero u64` | `compactAt = 0` or `idleCompactAt = 0`. A negative or non-integer value gets serde's matching message |
+| `invalid value: integer `0`, expected a nonzero u64` | `compactAt = 0`, `idleCompactAt = 0` or `contextWindow = 0`. A negative or non-integer value gets serde's matching message |
 
 Other files name agents too: a workflow's model steps, a trigger's `lead`, and `handler`,
 `[search] tldr`, `[sweep] agent` and `[consult.allow]` in `factory.toml`. Their pages list those
