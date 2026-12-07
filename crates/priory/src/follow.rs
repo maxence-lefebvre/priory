@@ -8,29 +8,34 @@ use std::time::Duration;
 /// How often the view checks for the task's next run or its end.
 const CHECK: Duration = Duration::from_secs(1);
 
-/// How long a run whose client exited may stay live before the view counts it as a detach.
-const DETACH: u32 = 2;
-
-/// Prints the command that follows `task`, after checking the task exists.
+/// Prints the command that follows `task`, after checking the task exists. The command sets the
+/// state file, Priory home and tmux folder this process uses, since a view host starts it in a
+/// person's login environment, not the daemon's.
 pub(crate) fn print(task: i64) -> Result<(), String> {
-    state::task_state(&state::open()?, task)?;
+    state::task_state(&state::read_only()?, task)?;
+    let db = state::path()?;
+    let db = std::fs::canonicalize(&db).map_err(|error| format!("{}: {error}", db.display()))?;
     let exe = std::env::current_exe().map_err(|error| format!("this executable: {error}"))?;
-    let exe = super::shell_word(&exe.to_string_lossy());
-    println!("{exe} attach {task} --read-only --follow");
+    let set = |name: &str, path: &std::path::Path| {
+        format!("{name}={}", super::shell_word(&path.to_string_lossy()))
+    };
+    println!(
+        "env -u TMUX {} {} {} {} attach {task} --read-only --follow",
+        set("PRIORY_DB", &db),
+        set(
+            "PRIORY_HOME",
+            &std::path::absolute(runtime::home()).map_err(|error| error.to_string())?
+        ),
+        set("TMUX_TMPDIR", &runtime::tmux_tmpdir()?),
+        super::shell_word(&exe.to_string_lossy()),
+    );
     Ok(())
 }
 
 /// Attaches read-only to each run of `task` in turn, and returns once the task ends or a person
 /// detaches. Between runs it prints what the task waits on. It wakes nothing.
 pub(crate) fn follow(task: i64) -> Result<(), String> {
-    let db = state::open()?;
-    // Whether `run` is still live `DETACH` checks after its client exited: the person left it.
-    let still_live = |run: i64| {
-        (0..DETACH).all(|_| {
-            std::thread::sleep(CHECK);
-            state::live_run(&db, &state::Attach::Run(run)).is_ok()
-        })
-    };
+    let db = state::read_only()?;
     let mut said = None;
     loop {
         let now = state::task_state(&db, task)?;
@@ -40,7 +45,7 @@ pub(crate) fn follow(task: i64) -> Result<(), String> {
         }
         let live = state::live_run(&db, &state::Attach::Task(task)).ok();
         let view = live.and_then(|run| {
-            runtime::attach(&run.tmux, &run.session, true).map(|command| (run.id, command))
+            runtime::attach(&run.tmux, &run.session, true).map(|command| (run, command))
         });
         if let Some((run, command)) = view {
             said = None;
@@ -48,7 +53,11 @@ pub(crate) fn follow(task: i64) -> Result<(), String> {
                 .args(&command[1..])
                 .status()
                 .map_err(|error| format!("{}: {error}", command[0]))?;
-            if !still_live(run) {
+            // A detach leaves the session's pane running; a run that ended or was killed does not,
+            // even before the daemon writes its end.
+            let detached = runtime::pane(&run.tmux, &run.session).is_some()
+                && state::live_run(&db, &state::Attach::Run(run.id)).is_ok();
+            if !detached {
                 continue;
             }
             if status.success() {
@@ -64,7 +73,6 @@ pub(crate) fn follow(task: i64) -> Result<(), String> {
         std::thread::sleep(CHECK);
     }
 }
-
 /// The status line of `task` in state `now`, which sleeps `on` those asks and waits, with no run.
 fn waiting(task: i64, now: &str, on: Vec<String>) -> String {
     if now == "asleep" && !on.is_empty() {

@@ -1988,6 +1988,25 @@ pub(crate) fn tmux_socket() -> PathBuf {
     tmux_socket_in(&set("TMUX_TMPDIR").map_or_else(|| PathBuf::from("/tmp"), PathBuf::from))
 }
 
+/// The `TMUX_TMPDIR` that reaches the tmux server this process reaches, unless `TMUX` names a
+/// socket no `TMUX_TMPDIR` names.
+pub fn tmux_tmpdir() -> Result<PathBuf, String> {
+    let socket = tmux_socket();
+    let user = format!("tmux-{}", uid());
+    socket
+        .parent()
+        .filter(|_| socket.file_name() == Some("default".as_ref()))
+        .filter(|dir| dir.file_name() == Some(user.as_ref()))
+        .and_then(Path::parent)
+        .map(Path::to_path_buf)
+        .ok_or_else(|| {
+            format!(
+                "the tmux socket {} is not one TMUX_TMPDIR names: start the daemon's tmux server on its default socket",
+                socket.display()
+            )
+        })
+}
+
 /// The default socket of a tmux server started with `TMUX_TMPDIR` set to `dir`.
 pub fn tmux_socket_in(dir: &Path) -> PathBuf {
     dir.join(format!("tmux-{}", uid())).join("default")
@@ -3137,7 +3156,7 @@ pub fn press(pane: &str, key: &str) -> Result<(), String> {
 }
 
 /// The bytes a terminal sends for the tmux key `key`, for the keys the daemon and the keyboard press.
-fn key_bytes(key: &str) -> Option<Vec<u8>> {
+pub fn key_bytes(key: &str) -> Option<Vec<u8>> {
     let bytes: &[u8] = match key {
         "Enter" => b"\r",
         "Escape" => b"\x1b",

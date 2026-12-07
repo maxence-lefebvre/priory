@@ -7,7 +7,7 @@ without TMUX, which would refuse a nested client. That command attaches read-onl
 task in turn and ends when the task ends. The terminal is labelled with the Herdr space that
 PRIORY_HERDR_SPACE names, a tab per task, and `priory.task=TASK`. A task that already has a live
 terminal gets no second one, so a later run opens nothing. PRIORY_EXE is the daemon's executable,
-and the follow command reads the daemon's state. Exit 0 means the task has its terminal.
+and the follow command sets the daemon's state file and tmux folder itself. Exit 0 means the task has its terminal.
 """
 
 import json

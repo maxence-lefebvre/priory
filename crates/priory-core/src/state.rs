@@ -3386,7 +3386,8 @@ fn apply(db: &mut Connection, new: bool) -> Result<(), String> {
     tx.commit().map_err(at)
 }
 
-fn path() -> Result<std::path::PathBuf, String> {
+/// The state file `PRIORY_DB` names.
+pub fn path() -> Result<std::path::PathBuf, String> {
     std::env::var_os("PRIORY_DB")
         // SQLite keeps nothing on disk for "", ":memory:" or a URI such as "file::memory:".
         .filter(|path| {

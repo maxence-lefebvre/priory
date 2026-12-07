@@ -180,9 +180,9 @@ daemon's environment. Then:
    prints the command that follows it. When it fails or prints no command, the script says so and
    exits 1. `hc run --bg` alone would hide that error.
 3. `hc run --bg --keep --no-parent --no-notify` starts the printed command, labelled
-   `herdr.space=<space>`, `herdr.tab=task-<TASK>` and `priory.task=<TASK>`. The command reads the
-   daemon's state and names each run's tmux socket. The script unsets `TMUX`, which would make tmux
-   refuse a nested client.
+   `herdr.space=<space>`, `herdr.tab=task-<TASK>` and `priory.task=<TASK>`. The command sets the
+   daemon's `PRIORY_DB`, `PRIORY_HOME` and `TMUX_TMPDIR`, so it needs none of the daemon's
+   environment. The script unsets `TMUX`, which would make tmux refuse a nested client.
 
 It exits 1 with `attach: hc is not on PATH; install herdr-core or fix the daemon's PATH` when the
 daemon's `PATH` has no `hc`, and with `attach: set PRIORY_HERDR_SPACE to the Herdr space that shows
