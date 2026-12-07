@@ -6460,7 +6460,8 @@ pub(crate) fn reopenable(
     // Feedback on a pull request the intake read as merged or closed reaches its owner; any other
     // read as closed may reopen nothing before its close arrives.
     let closed = closed_pull(&message.kind, data).is_some();
-    if settles(&message.kind, data) || (data["open"] == false && !closed) {
+    // An agent's marked reply reopens nothing, whatever its time says against a skewed clock.
+    if settles(&message.kind, data) || (data["open"] == false && !closed) || data["agent"] == true {
         return Ok(None);
     }
     // Pull request feedback reaches what the task owns; a comment elsewhere, its subscriptions only.
