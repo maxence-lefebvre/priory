@@ -220,6 +220,16 @@
         "null"
       ]
     },
+    "secrets": {
+      "description": "The secrets of `factory.toml` the run gets, by name. Set, even empty, the run also loses\nevery other declared secret's `as` variable. Unset, it keeps the daemon's.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
     "session": {
       "$ref": "#/definitions/Session"
     },

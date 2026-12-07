@@ -513,8 +513,16 @@ fn a_daemon_restart_keeps_a_waiting_grant_with_its_id() {
     setup.hold("hold-b");
     let a = acquire(&setup, "40", &held("a"));
     setup.until("memory", |rows| rows.len() == 1 && rows[0][2] == "held");
-    let b = acquire(&setup, "40", &held("b"));
+    let mut b = acquire(&setup, "40", &held("b"));
     let waiting = setup.until("memory", |rows| rows.len() == 2)[1][0].clone();
+    // The grant shows before b reads its reply: a crash in between leaves b with no id to poll.
+    let mut said = std::io::BufReader::new(b.stderr.take().unwrap());
+    let mut first = String::new();
+    std::io::BufRead::read_line(&mut said, &mut first).unwrap();
+    assert!(
+        first.contains(&format!("grant {waiting} waiting")),
+        "{first}"
+    );
 
     setup.crash();
     setup.start();
@@ -525,12 +533,10 @@ fn a_daemon_restart_keeps_a_waiting_grant_with_its_id() {
     let rows = setup.until("memory", |rows| rows.len() == 1 && rows[0][2] == "held");
     assert_eq!(rows[0][0], waiting);
     setup.release("hold-b");
-    let b = b.wait_with_output().unwrap();
-    assert!(
-        b.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&b.stderr)
-    );
+    let b = b.wait().unwrap();
+    let mut rest = String::new();
+    std::io::Read::read_to_string(&mut said, &mut rest).unwrap();
+    assert!(b.success(), "stderr: {first}{rest}");
 }
 
 #[test]
