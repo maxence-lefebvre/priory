@@ -4,6 +4,7 @@ mod keep_busy_check;
 mod log_compact;
 #[cfg(feature = "postgres")]
 mod log_copy;
+mod secrets_check;
 
 use std::fs;
 use std::path::{Path, PathBuf};

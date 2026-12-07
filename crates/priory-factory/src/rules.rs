@@ -774,6 +774,7 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
         check_skills(factory, agent, &mut problems);
         check_connectors(agent, &mut problems);
     }
+    problems.extend(crate::secrets::problems(factory));
     for workflow in factory.workflows.values() {
         check_band(
             workflow,
@@ -1779,6 +1780,11 @@ fn check_cloud(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
             value.context_window.is_some(),
             "Priory cannot read a cloud session's context",
         ),
+        (
+            "secrets",
+            value.secrets.is_some(),
+            "Priory cannot set a cloud session's environment",
+        ),
     ];
     for (field, _, why) in refused.iter().filter(|(_, set, _)| *set) {
         problems.push(problem(
@@ -2298,7 +2304,7 @@ fn host_name(name: &str) -> bool {
 }
 
 /// Whether `name` is an environment variable name: a letter or `_`, then letters, digits or `_`.
-fn variable_name(name: &str) -> bool {
+pub(crate) fn variable_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars
         .next()
@@ -2306,7 +2312,7 @@ fn variable_name(name: &str) -> bool {
         && chars.all(|next| next.is_ascii_alphanumeric() || next == '_')
 }
 
-fn owner_name(repo: &str) -> bool {
+pub(crate) fn owner_name(repo: &str) -> bool {
     priory_runtime::runtime::check_repo(repo).is_ok()
 }
 
@@ -3308,7 +3314,7 @@ fn sandbox_problems(
     problems
 }
 
-fn problem<T>(loaded: &Loaded<T>, line: Option<usize>, message: String) -> Problem {
+pub(crate) fn problem<T>(loaded: &Loaded<T>, line: Option<usize>, message: String) -> Problem {
     Problem {
         file: loaded.file.clone(),
         at: line.map(|line| line.to_string()),

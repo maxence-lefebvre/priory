@@ -2886,15 +2886,37 @@ fn start_command(
     let id = tools::launched(db, due.task, step)?;
     let folder = std::path::absolute(&factory.dir)?;
     let dir = due.worktree.as_deref().map(Path::new).unwrap_or(&folder);
-    let env = command_env(home, factory, due.task)?;
-    let env: Vec<_> = env
+    let secrets = match crate::secrets::resolve(
+        factory,
+        &format!("step {}", step.id),
+        step.secrets.as_deref(),
+        repo_of(factory, &due.trigger, due.repo.as_deref()),
+    ) {
+        Ok(secrets) => secrets,
+        Err(error) => {
+            tools::ran(db, trace, id, &format!("cannot start: {error}"), "", "")?;
+            return Ok(());
+        }
+    };
+    let own = command_env(home, factory, due.task)?;
+    let env: Vec<_> = own
         .iter()
         .map(|(name, value)| (*name, value.as_os_str()))
+        .chain(
+            secrets
+                .given
+                .iter()
+                .map(|(name, value)| (name.as_str(), std::ffi::OsStr::new(value.expose()))),
+        )
         .collect();
     let run = step.run.as_deref().unwrap_or_default();
+    let argv: Vec<&str> = std::iter::once("env")
+        .chain(secrets.unset.iter().flat_map(|name| ["-u", name.as_str()]))
+        .chain(["sh", "-c", run, "sh"])
+        .collect();
     let (out, err) = outputs_of(home, id);
     let timeout = step.timeout.unwrap_or(factory.command_timeout());
-    match script::spawn_held(&["sh", "-c", run, "sh"], &env, dir, &out, &err, timeout) {
+    match script::spawn_held(&argv, &env, dir, &out, &err, timeout) {
         Ok(mut child) => {
             state::command_spawned(db, id, child.pid(), memory::start_time(child.pid()))?;
             child.release();
@@ -3563,6 +3585,15 @@ fn start(
         Ok(servers) => servers,
         Err(reason) => return Ok(Err(reason)),
     };
+    let secrets = match crate::secrets::resolve(
+        factory,
+        &format!("agent {name}"),
+        agent.value.secrets.as_deref(),
+        Some(repo),
+    ) {
+        Ok(secrets) => secrets,
+        Err(reason) => return Ok(Err(reason)),
+    };
     if !servers.connectors.is_empty() {
         let connectors = &agent.value.connectors;
         match probes.before_run(admission.task, name, connectors, &worktree) {
@@ -3764,6 +3795,7 @@ fn start(
         jail: jail.as_ref(),
         trust,
         direnv: direnv.as_deref(),
+        secrets: &secrets,
     };
     let launched = launch(factory, &agent.value, &sources, home, scope, &env, &started);
     if launched.is_ok() && step.attach {
@@ -3874,6 +3906,8 @@ struct Started<'a> {
     trust: bool,
     /// The direnv config folder that trusts the run's folders, so the harness starts in `.envrc`.
     direnv: Option<&'a Path>,
+    /// The daemon's variables the run loses, and the secrets it gets.
+    secrets: &'a crate::secrets::Resolved,
 }
 
 /// The MCP servers `agent` names, found in the person's own config of its harness when its run
@@ -3968,6 +4002,9 @@ fn launch(
                 .map_or("manual", PermissionMode::as_str),
             scope,
             env: &env,
+            unset: &started.secrets.unset,
+            hidden: &factory.own_secret_envs(),
+            secrets: &started.secrets.given,
             debate: started.debate,
             gives_up: started.gives_up,
             servers: started.servers,
@@ -4062,6 +4099,14 @@ fn compact_idle(
                 continue;
             }
         };
+        // A compaction does no work of a task, so it gets no secret, and loses the daemon's.
+        let secrets = crate::secrets::Resolved {
+            unset: trace
+                .factory
+                .scrub(agent.value.secrets.as_deref(), None)
+                .unset,
+            given: Vec::new(),
+        };
         let started = Started {
             name,
             tmux: &tmux,
@@ -4078,6 +4123,7 @@ fn compact_idle(
             jail: None,
             trust: false,
             direnv: None,
+            secrets: &secrets,
         };
         let env: Vec<String> = guard_env(trace.factory).collect();
         if let Err(error) = launch(

@@ -284,6 +284,7 @@ impl Jail {
                 .filter_map(|variable| variable.split_once('=').map(|(name, _)| name)),
         );
         kept.extend(self.env.iter().map(String::as_str));
+        kept.extend(launch.secrets.iter().map(|(name, _)| name.as_str()));
         let script: String = kept
             .iter()
             .map(|name| format!(" ${{{name}+\"{name}=${name}\"}}"))

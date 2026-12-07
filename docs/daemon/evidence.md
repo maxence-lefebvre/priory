@@ -39,9 +39,10 @@ variable, never the value.
 
 The command runs in its own process group, bounded by `command_timeout`. Its environment holds
 `PATH`, `LANG` and `TERM` of the daemon's, a new empty `HOME`, `PRIORY_TASK`, `PRIORY_COMMIT` and
-`PRIORY_EVIDENCE`, the folder it writes each item to, with its caption in a file of the same name
-followed by `.caption`, such as `login.png.caption`. An item without a caption file is left out. On
-exit 0, the daemon admits each item and stores the ones that pass; on any other exit, none. The
+`PRIORY_EVIDENCE`, and the secrets the step's `secrets` names, each under its `as` variable
+([secrets.md](secrets.md)). `PRIORY_EVIDENCE` is the folder it writes each item to, with its
+caption in a file of the same name followed by `.caption`, such as `login.png.caption`. An item
+without a caption file is left out. On exit 0, the daemon admits each item and stores the ones that pass; on any other exit, none. The
 result's `record` in [the task's API](../reference/serve.md#task-in-detail) says how it went.
 
 ## A cast the agent adds

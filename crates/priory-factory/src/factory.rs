@@ -118,6 +118,10 @@ pub struct Settings {
     /// Each sandbox a workflow can turn on with `sandbox`, by its name.
     #[serde(default)]
     pub sandboxes: BTreeMap<String, Sandbox>,
+    /// Each secret an agent or a step can get, by its name. The factory names the variable that
+    /// holds it, never its value.
+    #[serde(default)]
+    pub secrets: BTreeMap<String, crate::secrets::Secret>,
     /// Priory records Claude Code's and Codex's folder trust for the worktrees and clones it
     /// creates for the repositories the factory names, so no run stops on a trust dialog.
     #[serde(default)]
@@ -1457,6 +1461,9 @@ pub struct Agent {
     /// that signs in clears the stored token every later run needs.
     #[serde(default)]
     pub connector_sign_in: bool,
+    /// The secrets of `factory.toml` the run gets, by name. Set, even empty, the run also loses
+    /// every other declared secret's `as` variable. Unset, it keeps the daemon's.
+    pub secrets: Option<Vec<String>>,
     /// Makes the agent an investigator: a read-only agent that only answers other agents'
     /// consults, one question each, in a fresh run.
     #[serde(default)]
@@ -2396,6 +2403,9 @@ pub struct Step {
     pub action: Option<String>,
     /// The command a `run` action runs with `sh -c`.
     pub run: Option<String>,
+    /// The secrets of `factory.toml` that the step's `run` command or `record` command gets, by
+    /// name. Unset, they get none.
+    pub secrets: Option<Vec<String>>,
     /// The irreversible steps a human step approves.
     #[serde(default)]
     pub approves: Vec<String>,
@@ -3392,8 +3402,27 @@ impl Factory {
     }
 
     /// The environment variables that hold a secret the factory reads, defaults included, then the
-    /// ones `[serve] redact_env` lists.
+    /// declared secrets' `env`, then the ones `[serve] redact_env` lists.
     pub fn secret_envs(&self) -> Vec<String> {
+        let mut names = self.own_secret_envs();
+        names.extend(
+            self.serve()
+                .iter()
+                .flat_map(|serve| serve.redact_env.iter().cloned()),
+        );
+        names
+    }
+
+    /// The environment variables that hold a secret the factory reads, defaults included, then the
+    /// declared secrets' `env`: every run starts without them.
+    pub fn own_secret_envs(&self) -> Vec<String> {
+        let mut names = self.daemon_secret_envs();
+        names.extend(self.secrets().values().map(|secret| secret.env.clone()));
+        names
+    }
+
+    /// The environment variables that hold a secret the daemon itself reads, defaults included.
+    pub fn daemon_secret_envs(&self) -> Vec<String> {
         let serve = self.serve();
         let mut names = vec![
             serve.map_or_else(token_env, |serve| serve.token_env.clone()),
@@ -3417,11 +3446,6 @@ impl Factory {
         ];
         names.extend(self.otlp_headers_env().map(str::to_owned));
         names.extend(self.triage().map(|decision| decision.key_env.clone()));
-        names.extend(
-            serve
-                .iter()
-                .flat_map(|serve| serve.redact_env.iter().cloned()),
-        );
         names
     }
 
