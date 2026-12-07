@@ -6360,9 +6360,28 @@ fn report_connector_use(tool: &str) {
     let _ = runtime::call(&runtime::home(), &line.to_string(), Duration::from_secs(1));
 }
 
+/// Sends the plan's rate limits in a Claude Code status line's input to the daemon, as a usage
+/// cap's reading. It prints nothing and never fails, so the run's status line stays empty.
+fn status_line() {
+    use priory_core::plan_usage::readings;
+    let Ok(input) = serde_json::from_reader::<_, Value>(std::io::stdin()) else {
+        return;
+    };
+    let Some(snapshot) = readings::status_line(&input, jiff::Timestamp::now()) else {
+        return;
+    };
+    if let Some(line) = readings::line(&readings::account(), &snapshot) {
+        let _ = runtime::call(&runtime::home(), &line, Duration::from_secs(1));
+    }
+}
+
 /// Reports a harness hook to the daemon: `event`, with the session and prompt from the hook's JSON
 /// on stdin. A run's pane sets `PRIORY_SESSION`; a stdin session apart from it is the harness's own.
 fn hook(event: &str) -> ExitCode {
+    if event == "StatusLine" {
+        status_line();
+        return ExitCode::SUCCESS;
+    }
     if event == "PreToolUse" {
         // A hook that fails or that Claude kills lets the call through, so a guard that panics or
         // hangs anywhere, in git, the connect or the reply, denies before Claude's timeout.

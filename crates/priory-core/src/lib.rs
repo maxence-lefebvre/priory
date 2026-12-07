@@ -51,7 +51,7 @@ pub mod overturn;
 pub mod patterns;
 pub mod pending;
 mod plan;
-mod plan_usage;
+pub mod plan_usage;
 mod pool_weights;
 pub mod post;
 mod preempt;

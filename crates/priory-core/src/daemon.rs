@@ -1474,6 +1474,7 @@ enum Input {
     Private(crate::private::Line),
     Evidence(crate::evidence::AddLine),
     Connector(crate::todo::ConnectorLine),
+    Usage(crate::plan_usage::readings::Line),
     Scoped(crate::scoped::Line),
     News(crate::news::Line),
     Gauge(crate::gauge::Line),
@@ -1839,6 +1840,10 @@ fn take_line(
         Ok(Input::Connector(line)) => {
             crate::todo::connector_used(db, &line.connector_used)?;
             Ok((replied(Ok(String::new())), None))
+        }
+        Ok(Input::Usage(line)) => {
+            let kept = crate::plan_usage::readings::sent(&runtime::home(), &line);
+            Ok((replied(kept.map(|()| String::new())), None))
         }
         Ok(Input::Scoped(line)) => Ok((replied(crate::scoped::sent(db, &line.scoped)?), None)),
         Ok(Input::News(line)) => Ok((replied(crate::news::asked(db, &line.news)?), None)),
@@ -2223,6 +2228,7 @@ fn tend(
     for tmux in crate::spend::tick(db, trace, &now, &watched)? {
         runtime::kill(&tmux);
     }
+    crate::plan_usage::probe::tick(db, factory, home)?;
     // Before admission, so a run's slow start never delays another run's Enter.
     entering.tick(db)?;
     // The last measurement of this tick, for the metrics.
