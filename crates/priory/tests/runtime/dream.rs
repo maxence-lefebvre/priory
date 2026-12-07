@@ -311,7 +311,9 @@ fn a_quiet_night_ends_before_any_model_runs_and_a_night_after_a_result_starts_th
             "[claude-fake-5]\ninput = 1.0\noutput = 1.0\ncache_read = 0.0\ncache_write = 0.0\n",
         ),
     ] {
-        fs::write(setup.dir.join(path), content).unwrap();
+        let file = setup.dir.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, content).unwrap();
     }
     setup.calls(&[result("passed"), result("nothing")]);
     setup.publish(&dream_night("2026-11-22T03:00:00Z"));
