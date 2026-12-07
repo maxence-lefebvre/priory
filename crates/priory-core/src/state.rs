@@ -3047,9 +3047,9 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 163 only adds `redirects`: a release before it shows a redirect as a plain answer.
     Kind::Additive,
-    // 164 adds a trigger on `tasks` that fills `task_stops`, which a release before it would not
-    // keep current.
-    Kind::Rebuild,
+    // 164 only adds `task_stops` and the trigger that fills it, which lives in the file, so a
+    // release before it keeps the log current too.
+    Kind::Additive,
     // 165 only adds `pattern_least`: a release before it shows a pattern from 2 tasks, as before.
     Kind::Additive,
 ];
