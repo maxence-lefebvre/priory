@@ -88,6 +88,7 @@ mod outside_tools;
 mod overlap;
 mod paused_holds;
 mod picks;
+mod plan_comments;
 mod private_terms;
 mod prompts;
 mod queue;

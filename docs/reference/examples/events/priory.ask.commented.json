@@ -1,0 +1,18 @@
+{
+  "id": "0196f1c5-3d4e-7f60-8a1b-2c3d4e5f6a7b",
+  "type": "priory.ask.commented",
+  "subject": "desktop:7",
+  "time": "2026-11-21T10:22:00Z",
+  "data": {
+    "runner": "desktop",
+    "ask": 7,
+    "revision": 1,
+    "file": "/w/7/.priory/plan.md",
+    "first": 14,
+    "last": 15,
+    "quote": "- Add an ask_comments table.\n- One schema bump.",
+    "body": "Why a new table?",
+    "submission": "0196f1c5-3d4e-7f60-8a1b-2c3d4e5f6a7b"
+  },
+  "links": []
+}

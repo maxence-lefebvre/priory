@@ -864,6 +864,7 @@ mod tests {
                 revision: 1,
                 run: false,
                 by: by.to_owned(),
+                comments: Vec::new(),
             };
             assert_eq!(
                 crate::tools::answer_in(&tx, &answer, &trace, &|_, _| None).unwrap(),

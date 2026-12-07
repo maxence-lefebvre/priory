@@ -1298,10 +1298,29 @@ pub struct AskAnswered {
     pub run: bool,
     /// Where the answer came from: `cli` or `serve`.
     pub by: String,
+    /// Comments on lines of the plan the answered revision shows, stored with the answer: each a
+    /// part's path or its end, such as `.priory/plan.md`, or null for the result's summary, a line
+    /// range and a text.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<AnswerComment>,
     /// The answer's own message id, which the runner's `priory.ask.applied` names.
     #[schemars(extend("format" = "uuid"))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub submission: Option<String>,
+}
+
+/// A comment that rides an answer to another runner's ask.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AnswerComment {
+    /// The part's path, or its end such as `.priory/plan.md`; null for the result's summary.
+    pub file: Option<String>,
+    /// The first line, from 1.
+    pub first: u64,
+    /// The last line.
+    pub last: u64,
+    /// What the person wrote.
+    pub body: String,
 }
 
 /// A person dismisses an ask of another runner, with `priory dismiss RUNNER:ASK` or its endpoint.
@@ -1344,7 +1363,53 @@ pub struct AskPosted {
     pub plan_file: Option<serde_json::Value>,
 }
 
-/// A runner applied or refused an answer or dismiss that another machine sent to one of its asks.
+/// A person comments on lines of the plan an ask of another runner shows, with
+/// `POST /api/asks/RUNNER:ASK/comments`. Only that runner applies it, with the checks of a local
+/// comment.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AskCommented {
+    /// The runner whose ask it comments on.
+    pub runner: String,
+    /// The ask's id on that runner.
+    pub ask: i64,
+    /// The question revision the person read.
+    pub revision: i64,
+    /// The part's path as the posted plan lists it; null for the result's summary.
+    pub file: Option<String>,
+    /// The first line, from 1.
+    pub first: u64,
+    /// The last line.
+    pub last: u64,
+    /// The text of those lines, joined by newlines.
+    pub quote: String,
+    /// What the person wrote.
+    pub body: String,
+    /// The message's own id, which the runner's `priory.ask.applied` names.
+    #[schemars(extend("format" = "uuid"))]
+    pub submission: String,
+}
+
+/// A person removes a comment on the plan an ask of another runner shows, with
+/// `POST /api/asks/RUNNER:ASK/comments/COMMENT/delete`. Only that runner applies it.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AskUncommented {
+    /// The runner whose ask the comment is on.
+    pub runner: String,
+    /// The ask's id on that runner.
+    pub ask: i64,
+    /// The question revision the person read.
+    pub revision: i64,
+    /// The comment's id on that runner.
+    pub comment: i64,
+    /// The message's own id, which the runner's `priory.ask.applied` names.
+    #[schemars(extend("format" = "uuid"))]
+    pub submission: String,
+}
+
+/// A runner applied or refused an answer, dismiss or comment that another machine sent to one of
+/// its asks.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AskApplied {
@@ -1352,10 +1417,11 @@ pub struct AskApplied {
     pub runner: String,
     /// The ask's id on that runner.
     pub ask: i64,
-    /// The `id` of the `priory.ask.answered` or `priory.ask.dismissed` message.
+    /// The `id` of the `priory.ask.answered`, `priory.ask.dismissed`, `priory.ask.commented` or
+    /// `priory.ask.uncommented` message.
     #[schemars(extend("format" = "uuid"))]
     pub submission: String,
-    /// `answered`, `dismissed` or `refused`.
+    /// `answered`, `dismissed`, `commented`, `uncommented` or `refused`.
     pub outcome: String,
     /// Why it was refused.
     #[serde(skip_serializing_if = "Option::is_none")]

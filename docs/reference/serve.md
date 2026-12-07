@@ -242,7 +242,9 @@ post: an ask the post shows closed or at another revision gets `409` with the as
 runs the ask's command without `run: true` gets `422`, whose error says `Runs on <runner>`. Otherwise
 it publishes the write on the log for that runner and replies `202`. The runner applies it when it
 reads the log, even after time away, and the ask's `submissions` then show the outcome. See
-[runners.md](../daemon/runners.md#every-runners-asks). In `/api/tasks/{id}`, `{id}` is
+[runners.md](../daemon/runners.md#every-runners-asks). A comment on that runner's plan, or the
+removal of one, is checked the same way, and a comment whose lines differ from its quote in the
+posted plan gets `422`. It shows in the ask's `plan_file` once that runner posts the ask again. In `/api/tasks/{id}`, `{id}` is
 the task's number.
 
 In `/api/tasks/{runner}:{key}/{act}`, `{act}` is `resume`, `revive`, `cancel`, `release` or `say`,
@@ -729,7 +731,7 @@ And these objects:
 | ----- | ---- | ------- |
 | `brief` | object | `title` and `request`, the request's title and text, each null when it has none, `result`, the latest result of a step named `groom`, or null, `intent`, its trigger's [`intent`](triggers.md#intent-and-noop) or null, and `noop`, its trigger's no-op cases, `[]` with none |
 | `plan` | object or null | The latest result of a step named `plan`, or else of a step whose name starts with `plan-`, such as `plan-implementation`. A result has `run`, `step`, `outcome`, `summary`, `evidence`, `commit_sha` and `created`. When it is null, `progress` holds the plan the agent published |
-| `plan_file` | object or null | The plan the task's latest approval ask shows, as Priory stored it when that ask's revision was raised. It has `ask`, `revision`, `step`, `run` and `files`, one entry per document shown, each with `path`, `text` and `truncated`. `path` is the file it was read from, or null when `text` is the summary of `run`'s result. `text` holds at most the first 64 KB, and `truncated` is true when the file is longer. `comments` lists every [comment](../daemon/asks.md#comments-on-a-plan) on the ask, oldest revision first: `id`, `revision`, `file`, `first`, `last`, `quote`, `body` and `at`. Null when no ask approved a plan, when a later `plan` result replaced an answered ask's plan, and when another runner holds the task. That runner's open ask then carries its plan in [`asks`](#asks) |
+| `plan_file` | object or null | The plan the task's latest approval ask shows, as Priory stored it when that ask's revision was raised. It has `ask`, `revision`, `step`, `run` and `files`, one entry per document shown, each with `path`, `text` and `truncated`. `path` is the file it was read from, or null when `text` is the summary of `run`'s result. `text` holds at most the first 64 KB, and `truncated` is true when the file is longer. `comments` lists every [comment](../daemon/asks.md#comments-on-a-plan) on the ask, oldest revision first: `id`, `revision`, `file`, `first`, `last`, `quote`, `body`, `at` and `reply`, the agent's reply or null. `earlier_comments` lists the comments on the task's earlier asks the same way, each with its `ask`. Null when no ask approved a plan, when a later `plan` result replaced an answered ask's plan, and when another runner holds the task. That runner's open ask then carries its plan in [`asks`](#asks) |
 | `pull_request` | object or null | The latest pull request the task owns that has stored GitHub events: `repo`, `number`, `title`, `url`, `branch`, `base`, `head_sha` (each from the newest event that carries it), `state` (`open`, `closed` or `merged`; a reopened pull request stays `closed`, since the intake publishes no reopen event), `review` (the latest review's state, or null) and `checks`, the latest conclusion of each check run on the head: `name`, `conclusion` and `at` |
 
 ## Evidence

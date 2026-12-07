@@ -6,10 +6,11 @@ use jiff::{SignedDuration, Timestamp};
 use priory_factory::factory::{EventLog, Factory};
 use priory_factory::filters::{self, Labels};
 use priory_intake::intake::{
-    self, ASK_ANSWERED as ANSWERED, ASK_APPLIED as APPLIED, ASK_DISMISSED as DISMISSED,
-    ASK_POSTED as POSTED, DIOCESE_ALIVE, OUTPUT, POOL_RELEASED, RUNNER_ALIVE as ALIVE,
-    TASK_ACTED as ACTED, TASK_APPLIED as ACT_APPLIED, TASK_CLAIMED as CLAIMED,
-    TASK_DROPPED as DROPPED, TASK_HELD as HELD,
+    self, ASK_ANSWERED as ANSWERED, ASK_APPLIED as APPLIED, ASK_COMMENTED as COMMENTED,
+    ASK_DISMISSED as DISMISSED, ASK_POSTED as POSTED, ASK_UNCOMMENTED as UNCOMMENTED,
+    DIOCESE_ALIVE, OUTPUT, POOL_RELEASED, RUNNER_ALIVE as ALIVE, TASK_ACTED as ACTED,
+    TASK_APPLIED as ACT_APPLIED, TASK_CLAIMED as CLAIMED, TASK_DROPPED as DROPPED,
+    TASK_HELD as HELD,
 };
 use priory_intake::log::Log;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -120,13 +121,15 @@ pub(crate) fn view(
 }
 
 /// The messages that name the runner they come from or go to, refused for a runner without a file.
-const NAMED: [&str; 9] = [
+const NAMED: [&str; 11] = [
     ALIVE,
     HELD,
     POSTED,
     APPLIED,
     ANSWERED,
     DISMISSED,
+    COMMENTED,
+    UNCOMMENTED,
     ACTED,
     ACT_APPLIED,
     POOL_RELEASED,
@@ -217,6 +220,10 @@ pub(crate) fn handle(
                 apply(tx, message, me, trace)?
             }
         }
+        COMMENTED | UNCOMMENTED => match text("runner") == me {
+            true => apply(tx, message, me, trace)?,
+            false => "elsewhere",
+        },
         ACT_APPLIED => {
             acted_outcome(tx, message)?;
             "noted"
@@ -421,7 +428,9 @@ pub(crate) fn apply(
     let submission = submission(message);
     let ask = message.data["ask"].as_i64();
     // Anyone can publish on the log, so a malformed write is refused, never fatal.
-    let applied = if message.kind == ANSWERED {
+    let applied = if message.kind == COMMENTED || message.kind == UNCOMMENTED {
+        commented(tx, message)?
+    } else if message.kind == ANSWERED {
         match serde_json::from_value::<crate::tools::Answer>(message.data.clone()) {
             Ok(answer) => {
                 let head = |worktree: &std::path::Path, branch: &str| {
@@ -465,6 +474,48 @@ pub(crate) fn apply(
         Ok(outcome) => outcome,
         Err(_) => "refused",
     })
+}
+
+/// Applies a comment, or the removal of one, that another machine sent to an ask of this runner.
+fn commented(
+    tx: &Transaction,
+    message: &Message,
+) -> rusqlite::Result<Result<&'static str, String>> {
+    let data = &message.data;
+    let int = |field: &str| data[field].as_i64();
+    let line = |field: &str| {
+        data[field]
+            .as_u64()
+            .and_then(|line| usize::try_from(line).ok())
+    };
+    if message.kind == UNCOMMENTED {
+        let removal = (|| {
+            Some(crate::plan::UncommentLine {
+                plan_uncomment: int("comment")?,
+                ask: int("ask")?,
+                revision: int("revision")?,
+            })
+        })();
+        return match removal {
+            Some(removal) => Ok(crate::plan::uncomment_in(tx, &removal)?.map(|_| "uncommented")),
+            None => Ok(Err("a malformed removal of a comment".to_owned())),
+        };
+    }
+    let comment = (|| {
+        Some(crate::plan::CommentLine {
+            plan_comment: int("ask")?,
+            revision: int("revision")?,
+            file: data["file"].as_str().map(str::to_owned),
+            first: line("first")?,
+            last: line("last")?,
+            quote: data["quote"].as_str()?.to_owned(),
+            body: data["body"].as_str()?.to_owned(),
+        })
+    })();
+    match comment {
+        Some(comment) => Ok(crate::plan::comment_in(tx, &comment)?.map(|_| "commented")),
+        None => Ok(Err("a malformed comment".to_owned())),
+    }
 }
 
 /// The id a sender knows its answer or dismiss by: the one it put in the message, else the

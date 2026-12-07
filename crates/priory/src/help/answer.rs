@@ -19,13 +19,17 @@ pub const COMMANDS: &[Command] = &[
         verb: "answer",
         summary: "Answers an ask",
         usage: &[
-            "priory answer [--revision N | --expected N] [--run] [--] [DIR] [RUNNER:]ASK OPTION-OR-TEXT",
+            "priory answer [--revision N | --expected N] [--run] [--comment FILE:LINES TEXT]... [--] [DIR] [RUNNER:]ASK OPTION-OR-TEXT",
         ],
         about: "Answers an ask with one of its options or free text. RUNNER:ASK answers another runner's ask. Without a revision it exits 2 with the command to run.",
         flags: &[
             ("--revision N", "the ask's revision that priory asks prints"),
             ("--expected N", "the same as --revision"),
             ("--run", "confirms an answer that runs the ask's command"),
+            (
+                "--comment FILE:LINES TEXT",
+                "comments on lines N or N-M of a plan part, such as .priory/plan.md, or summary; repeatable",
+            ),
         ],
     },
     Command {

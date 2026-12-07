@@ -5,12 +5,18 @@ sleep until an event. This page lists each tool with its arguments, and with its
 refusals where it has them. [Tools](../daemon/tools.md) explains how a run uses them: which tools end a turn, how a
 subscription carries events, and how the task moves on.
 
-## `result(outcome, summary, evidence?, commit?, reason?, branches?, risk?, goal?, testing?, brief?, verification?, feedback?, batch?)`
+## `result(outcome, summary, evidence?, commit?, reason?, branches?, risk?, goal?, testing?, brief?, verification?, feedback?, replies?, batch?)`
 
 `result` stores the run's result and ends the step. Nothing can change or delete a stored result.
 When the step names a `record` command, the daemon then runs it and adds the files it makes to the
 result, and an agent can add a terminal recording from its pane with `priory evidence add`
 ([evidence.md](../daemon/evidence.md)).
+
+`replies` answers the comments on a plan that a person's answer carried to the agent: an object
+that maps each comment's number, as the answer's block gives it, to the reply, a text of at most 4
+KB. A later reply to the same comment replaces the earlier one. A number that no answer to the
+task's asks carried refuses the result. See
+[Comments on a plan](../daemon/asks.md#comments-on-a-plan).
 
 `batch` is a batch's plan, sent by its planning task. The daemon checks it and stores it with the
 batch, or refuses the result with what to fix; [batches.md](../daemon/batches.md) lists the checks.

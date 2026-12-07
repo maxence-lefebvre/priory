@@ -23,6 +23,8 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+mod relay;
+
 const GITHUB: &str = "/hooks/github";
 const LINEAR: &str = "/hooks/linear";
 const SENTRY: &str = "/hooks/sentry";
@@ -1154,7 +1156,9 @@ fn write(
     let Some(write) = write else {
         return Reply::error(405, "only GET is served");
     };
-    if let Some(reply) = remote_write(db, remote, &write, request.body) {
+    if let Some(reply) = remote_write(db, remote, &write, request.body)
+        .or_else(|| relay::remote_comment(db, remote, &write, request.body))
+    {
         return reply;
     }
     if let Write::Memory(id, accept) = write {
@@ -1393,6 +1397,7 @@ fn remote_write(db: &Connection, remote: &Remote, write: &Write, body: &[u8]) ->
                     text,
                     run: body.run,
                     by: "serve".to_owned(),
+                    comments: Vec::new(),
                 };
                 let data = serde_json::to_value(&answer).expect("an answer serializes");
                 (ASK_ANSWERED, body.revision, data, body.call)
@@ -1590,6 +1595,7 @@ fn write_line(
                 text,
                 run: body.run,
                 by: "serve".to_owned(),
+                comments: Vec::new(),
             };
             let answer = tools::Called {
                 write: answer,

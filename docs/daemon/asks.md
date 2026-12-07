@@ -90,11 +90,20 @@ Known limits:
 ## Comments on a plan
 
 A person can comment on a range of lines of the plan an open ask shows, in the web view of the
-runner that holds the ask, or with [`POST /api/asks/{id}/comments`](../reference/serve.md#writes).
+runner that holds the ask, with [`POST /api/asks/{id}/comments`](../reference/serve.md#writes), or
+with the answer itself: [`priory answer --comment FILE:LINES TEXT`](../reference/cli.md).
 
 A comment quotes its lines, since the stored plan keeps only the latest revision. The daemon
 refuses it when the revision is not current, the ask is closed, or the lines no longer match the
-quote, and takes at most 20 per revision.
+quote, and takes at most 20 per revision. A comment sent with `priory answer` takes its quote from
+the answered revision's plan. When the daemon refuses one of those comments, or the answer itself,
+it stores none of them.
+
+A comment on another runner's ask goes through the log, as an answer does. The machine that sends it
+checks it against that runner's posted plan, then publishes `priory.ask.commented` or
+`priory.ask.uncommented`. The runner that holds the ask applies it with the same checks, and its
+next post shows the change on every machine. See
+[runners.md](runners.md#answering-another-runners-ask).
 
 An answer to a step's ask carries one block with every comment of that revision, quoted:
 
@@ -103,6 +112,12 @@ An answer to a step's ask carries one block with every comment of that revision,
   the dropped task's reason. An option whose next step reads no note refuses the answer, as it
   refuses any note: delete the comments, or write an answer instead.
 - After a written answer, the block follows the text back to the plan step.
+
+The block gives each comment its number. The agent replies under each with the `replies` field of a
+later [result](../reference/tools.md), each number mapped to what it changed or why it kept the
+line. Priory refuses a number that no answer to the task's asks carried. `plan_file` shows each
+reply under its comment. The comments of the task's earlier asks show in `earlier_comments`, since a
+plan the agent rewrites after a written answer is a new ask.
 
 A new revision keeps the earlier comments. The web view shows each under its lines while they
 still hold its quote, else where the quote now matches once, else under "Resolved". Only the
@@ -113,7 +128,9 @@ plan to refresh before sending it again.
 
 Known limits:
 
-- Another runner's ask takes no comments here, and the hub's view shows none.
-- The Herdr Asks panel, the GitHub extension and `priory answer` neither show nor take comments. An
-  answer from them still carries the comments of its revision.
-- The agent answers the comments in its next plan, not under each one.
+- The web view takes comments on this runner's asks only, and shows no reply or earlier comment.
+  Another runner's ask takes comments through the endpoint and `priory answer` only.
+- The Herdr Asks panel and the GitHub extension neither show nor take comments. An answer from them
+  still carries the comments of its revision.
+- `priory answer --comment` to another runner's ask is refused while that runner's post carries no
+  `comments`, as one from a release before them does, since that runner would drop them.

@@ -497,6 +497,11 @@ pub(crate) fn tools() -> Value {
                         "description": "When the prompt carried review feedback: each item's URL mapped to its class. trivial: one obvious answer inside this change's scope, fix it and reply, ending the reply with the line <!-- agent-comment -->. nothing-to-do: an approval or thanks. persons-call: a behaviour, design or scope change, a disagreement or anything unclear, ask the person.",
                         "additionalProperties": { "enum": ["trivial", "nothing-to-do", "persons-call"] },
                     },
+                    "replies": {
+                        "type": "object",
+                        "description": "When the prompt carried comments on your plan: each comment's number mapped to your reply, what you changed or why you kept the line.",
+                        "additionalProperties": { "type": "string" },
+                    },
                     "branches": {
                         "type": "array",
                         "items": { "type": "string" },

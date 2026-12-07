@@ -30,6 +30,8 @@ pub(crate) struct Call {
     pub arguments: Value,
 }
 
+pub use crate::plan::LineComment;
+
 /// A person's answer to an ask, as `priory answer` sends it on the socket.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Answer {
@@ -43,6 +45,9 @@ pub struct Answer {
     /// session through `priory mcp --outside`.
     #[serde(default)]
     pub by: String,
+    /// Comments on lines of the plan the answered revision shows, stored with the answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<LineComment>,
 }
 
 /// A write of a person's with the id of the press that made it, which each resend carries.
@@ -484,6 +489,10 @@ fn result(
         Ok(triage) => triage,
         Err(error) => return Ok(Err(error)),
     };
+    let replies = match crate::plan::replies(tx, run.task, &arguments["replies"])? {
+        Ok(replies) => replies,
+        Err(error) => return Ok(Err(error)),
+    };
     let Some(step) = step(workflows, &run.workflow, &run.step) else {
         return Ok(Err(format!(
             "step {} is not in workflow {}",
@@ -579,6 +588,7 @@ fn result(
         ],
     )?;
     crate::triage::store(tx, run.task, run.id, &triage)?;
+    crate::plan::reply(tx, run.id, &replies)?;
     if let Some(record) = step.record.as_deref() {
         let worktree: Option<String> = tx.query_row(
             "SELECT worktree FROM tasks WHERE id = ?1",
@@ -1172,6 +1182,7 @@ fn ask(
             revision,
             run: false,
             by: AUTO.to_owned(),
+            comments: Vec::new(),
         };
         // The agent is never told its ask was answered this way until the answer arrives.
         if answer_in(tx, &answer, trace, head)?.is_ok() {
@@ -4216,6 +4227,7 @@ fn lead_answer(
         revision,
         run: false,
         by: format!("agent:{}", run.agent.as_deref().unwrap_or_default()),
+        comments: Vec::new(),
     };
     Ok(answer_in_tx(tx, &answer, trace, head)?
         .map(drop)
@@ -4800,7 +4812,7 @@ pub(crate) fn answer_in_tx(
     }
     let mut applied = match unfit(&answer.ask.to_string(), &answer.text) {
         Some(refused) if autopilot_answered(tx, answer)?.is_some() => Err(refused),
-        _ => answer_in(tx, answer, trace, head)?,
+        _ => answer_with_comments(tx, answer, trace, head)?,
     };
     if let Err(why) = &mut applied
         && unfit("", &answer.text).is_none()
@@ -4818,6 +4830,25 @@ pub(crate) fn answer_in_tx(
              SELECT id, ?2, ?3, ?4, ?5 FROM asks WHERE id = ?1",
             params![answer.ask, answer.revision, refused, answer.by, why],
         )?;
+    }
+    Ok(applied)
+}
+
+/// `answer_in`, once the comments the answer carries are stored. A refused answer keeps none.
+fn answer_with_comments(
+    tx: &Transaction,
+    answer: &Answer,
+    trace: &Trace,
+    head: &dyn Fn(&Path, &str) -> Option<String>,
+) -> rusqlite::Result<Result<String, String>> {
+    let stored = match crate::plan::with_answer(tx, answer.ask, answer.revision, &answer.comments)?
+    {
+        Ok(stored) => stored,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    let applied = answer_in(tx, answer, trace, head)?;
+    if applied.is_err() {
+        crate::plan::drop_comments(tx, &stored)?;
     }
     Ok(applied)
 }
@@ -4962,6 +4993,7 @@ pub(crate) fn answer_in(
             typed = Answer {
                 text: option.clone(),
                 by: answer.by.clone(),
+                comments: Vec::new(),
                 ..*answer
             };
             &typed
@@ -4983,6 +5015,7 @@ pub(crate) fn answer_in(
                 revision: answer.revision,
                 run: answer.run,
                 by: answer.by.clone(),
+                comments: Vec::new(),
             };
             &commented
         }

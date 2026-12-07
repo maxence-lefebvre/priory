@@ -8,6 +8,14 @@ use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
+mod comments;
+
+pub use comments::LineComment;
+pub(crate) use comments::{
+    CommentLine, UncommentLine, comment, comment_in, comments_block, drop_comments, earlier,
+    listed, replies, reply, uncomment, uncomment_in, with_answer,
+};
+
 /// The step whose result is a task's brief, and the one whose result is its plan. A factory may
 /// name its plan step `plan-<something>`, such as `plan-implementation`. The workflow marks no
 /// step as the plan, so the rule goes by the step's name.
@@ -323,185 +331,6 @@ fn of_ask(tx: &Transaction, ask: i64) -> rusqlite::Result<Option<Taken>> {
     .optional()
 }
 
-/// The longest comment body and quote a comment takes, and the most comments one revision takes.
-const COMMENT_BYTES: usize = 4 * 1024;
-const COMMENTS: i64 = 20;
-
-/// A person's comment on lines `first` to `last` of a part of the plan ask `plan_comment` shows,
-/// as `POST /api/asks/{id}/comments` sends it on the socket.
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CommentLine {
-    pub plan_comment: i64,
-    pub revision: i64,
-    /// The part's path as `plan_file` lists it, or `None` for the result's summary.
-    pub file: Option<String>,
-    pub first: usize,
-    pub last: usize,
-    /// The text of those lines, joined by newlines.
-    pub quote: String,
-    pub body: String,
-}
-
-/// The removal of comment `plan_uncomment` of ask `ask`, on the revision the person saw.
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct UncommentLine {
-    pub plan_uncomment: i64,
-    pub ask: i64,
-    pub revision: i64,
-}
-
-/// The revision of open ask `ask`, refused when it is closed or past `revision`.
-fn open_at(tx: &Transaction, ask: i64, revision: i64) -> rusqlite::Result<Result<(), String>> {
-    let found: Option<(i64, bool)> = tx
-        .query_row(
-            "SELECT revision, answer IS NULL AND withdrawn IS NULL FROM asks WHERE id = ?1",
-            [ask],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    Ok(match found {
-        None => Err(format!("there is no ask {ask}")),
-        Some((_, false)) => Err(format!("ask {ask} is closed")),
-        Some((at, true)) if at != revision => {
-            Err(format!("ask {ask} is at revision {at}, not {revision}"))
-        }
-        Some(_) => Ok(()),
-    })
-}
-
-/// Stores a comment on the plan an open ask shows, once its lines match the quote.
-pub(crate) fn comment(
-    db: &mut Connection,
-    line: &CommentLine,
-) -> rusqlite::Result<Result<String, String>> {
-    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let ask = line.plan_comment;
-    if let Err(refused) = open_at(&tx, ask, line.revision)? {
-        return Ok(Err(refused));
-    }
-    let Some(taken) = of_ask(&tx, ask)? else {
-        return Ok(Err(format!("ask {ask} shows no plan")));
-    };
-    let Some(part) = taken.files.iter().find(|part| part.path == line.file) else {
-        let file = line.file.as_deref().unwrap_or("the result's summary");
-        return Ok(Err(format!("the plan of ask {ask} has no part {file}")));
-    };
-    let lines: Vec<&str> = part.text.split('\n').collect();
-    let quoted = (1..=line.last)
-        .contains(&line.first)
-        .then(|| lines.get(line.first - 1..line.last))
-        .flatten()
-        .map(|lines| lines.join("\n"));
-    if quoted.as_deref() != Some(line.quote.as_str()) {
-        return Ok(Err(format!(
-            "lines {}-{} of that part are not the quote sent: read revision {} again",
-            line.first, line.last, line.revision
-        )));
-    }
-    let body = line.body.trim();
-    if body.is_empty() || body.len() > COMMENT_BYTES || line.quote.len() > COMMENT_BYTES {
-        return Ok(Err(
-            "a comment takes a text and a quote of at most 4 KB each".to_owned(),
-        ));
-    }
-    let count: i64 = tx.query_row(
-        "SELECT count(*) FROM ask_comments WHERE ask = ?1 AND revision = ?2",
-        params![ask, line.revision],
-        |row| row.get(0),
-    )?;
-    if count >= COMMENTS {
-        return Ok(Err(format!(
-            "revision {} of ask {ask} already has {COMMENTS} comments",
-            line.revision
-        )));
-    }
-    let id: i64 = tx.query_row(
-        "INSERT INTO ask_comments (ask, revision, file, first, last, quote, body)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id",
-        params![
-            ask,
-            line.revision,
-            line.file,
-            line.first as i64,
-            line.last as i64,
-            line.quote,
-            body
-        ],
-        |row| row.get(0),
-    )?;
-    tx.commit()?;
-    Ok(Ok(format!(
-        "comment {id} on ask {ask} at revision {}",
-        line.revision
-    )))
-}
-
-/// Removes a comment of the open ask's current revision.
-pub(crate) fn uncomment(
-    db: &mut Connection,
-    line: &UncommentLine,
-) -> rusqlite::Result<Result<String, String>> {
-    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    if let Err(refused) = open_at(&tx, line.ask, line.revision)? {
-        return Ok(Err(refused));
-    }
-    let removed = tx.execute(
-        "DELETE FROM ask_comments WHERE id = ?1 AND ask = ?2 AND revision = ?3",
-        params![line.plan_uncomment, line.ask, line.revision],
-    )?;
-    if removed == 0 {
-        return Ok(Err(format!(
-            "ask {} has no comment {} on revision {}",
-            line.ask, line.plan_uncomment, line.revision
-        )));
-    }
-    tx.commit()?;
-    Ok(Ok(format!("comment {} removed", line.plan_uncomment)))
-}
-
-/// The comments of `revision` of ask `ask` as one block for its answer, in file and line order.
-pub(crate) fn comments_block(
-    tx: &Transaction,
-    ask: i64,
-    revision: i64,
-) -> rusqlite::Result<Option<String>> {
-    let mut found = tx.prepare(
-        "SELECT file, first, last, quote, body FROM ask_comments WHERE ask = ?1 AND revision = ?2
-         ORDER BY file IS NULL, file, first, id",
-    )?;
-    let parts = found
-        .query_map(params![ask, revision], |row| {
-            let file: Option<String> = row.get(0)?;
-            let (first, last): (i64, i64) = (row.get(1)?, row.get(2)?);
-            let quote: String = row.get(3)?;
-            let body: String = row.get(4)?;
-            let file = file.map_or("The result's summary".to_owned(), |file| {
-                file.rfind("/.priory/")
-                    .map_or(file.clone(), |at| file[at + 1..].to_owned())
-            });
-            let lines = match first == last {
-                true => format!("line {first}"),
-                false => format!("lines {first}-{last}"),
-            };
-            let quote: Vec<String> = quote.split('\n').map(|line| format!("> {line}")).collect();
-            Ok(format!("{file}, {lines}:\n{}\n{body}", quote.join("\n")))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    if parts.is_empty() {
-        return Ok(None);
-    }
-    let count = match parts.len() {
-        1 => "1 comment".to_owned(),
-        n => format!("{n} comments"),
-    };
-    Ok(Some(format!(
-        "{count} on the plan of revision {revision}:\n\n{}\n\nSay, for each comment, what you changed or why you kept the line.",
-        parts.join("\n\n")
-    )))
-}
-
 /// Where a step's plan comes from: its latest result, and its worktree's documents written since
 /// the visit that ended with that result.
 struct Source {
@@ -665,14 +494,14 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     /// A groom task whose groom run ended red a minute ago, with a worktree, ready at `approve-plan`.
-    struct Setup {
+    pub(super) struct Setup {
         home: PathBuf,
         worktree: PathBuf,
-        factory: Factory,
-        db: Connection,
+        pub(super) factory: Factory,
+        pub(super) db: Connection,
     }
 
-    fn trace_of(factory: &Factory) -> Trace<'_> {
+    pub(super) fn trace_of(factory: &Factory) -> Trace<'_> {
         Trace {
             factory,
             revision: None,
@@ -689,7 +518,7 @@ mod tests {
     }
 
     impl Setup {
-        fn new(name: &str) -> Self {
+        pub(super) fn new(name: &str) -> Self {
             let home =
                 std::env::temp_dir().join(format!("priory-plan-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&home);
@@ -717,7 +546,7 @@ mod tests {
         }
 
         /// A run of `step` that started a minute ago and ended with `outcome`.
-        fn result(&self, step: &str, outcome: &str, summary: &str) {
+        pub(super) fn result(&self, step: &str, outcome: &str, summary: &str) {
             self.db
                 .execute(
                     "INSERT INTO runs (task, step, tmux, session, started, ended)
@@ -735,7 +564,7 @@ mod tests {
                 .unwrap();
         }
 
-        fn write(&self, file: &str, text: &str, seconds_ago: u64) {
+        pub(super) fn write(&self, file: &str, text: &str, seconds_ago: u64) {
             let path = self.worktree.join(".priory").join(file);
             fs::write(&path, text).unwrap();
             let at = SystemTime::now() - Duration::from_secs(seconds_ago);
@@ -791,7 +620,7 @@ mod tests {
                 .unwrap();
         }
 
-        fn refusals(&self) -> i64 {
+        pub(super) fn refusals(&self) -> i64 {
             self.db
                 .query_row("SELECT count(*) FROM ask_refusals", [], |row| row.get(0))
                 .unwrap()
@@ -814,11 +643,11 @@ mod tests {
         }
 
         /// Raises the ask of the task's human step.
-        fn raise(&mut self) {
+        pub(super) fn raise(&mut self) {
             tools::enter_queued(&mut self.db, &self.factory).unwrap();
         }
 
-        fn shown(&self) -> Value {
+        pub(super) fn shown(&self) -> Value {
             crate::listing::task(&self.db, 1).unwrap().unwrap()["plan_file"].clone()
         }
 
@@ -841,7 +670,7 @@ mod tests {
             self.answer_with(revision, "approved")
         }
 
-        fn answer_with(&mut self, revision: i64, text: &str) -> Result<String, String> {
+        pub(super) fn answer_with(&mut self, revision: i64, text: &str) -> Result<String, String> {
             let trace = trace_of(&self.factory);
             let answer = Answer {
                 ask: 1,
@@ -849,6 +678,7 @@ mod tests {
                 revision,
                 run: false,
                 by: "cli".to_owned(),
+                comments: Vec::new(),
             };
             let answer = tools::Called {
                 write: answer,
@@ -864,13 +694,13 @@ mod tests {
                 .unwrap()
         }
 
-        fn queued(&self) -> Vec<String> {
+        pub(super) fn queued(&self) -> Vec<String> {
             let mut queued = self.db.prepare("SELECT text FROM outbox").unwrap();
             let rows = queued.query_map([], |row| row.get(0)).unwrap();
             rows.map(Result::unwrap).collect()
         }
 
-        fn step(&self) -> String {
+        pub(super) fn step(&self) -> String {
             self.db
                 .query_row("SELECT step FROM tasks", [], |row| row.get(0))
                 .unwrap()
@@ -900,7 +730,7 @@ mod tests {
         }
 
         /// Each listed comment's revision, lines and body.
-        fn comments(&self) -> Vec<(i64, i64, i64, String)> {
+        pub(super) fn comments(&self) -> Vec<(i64, i64, i64, String)> {
             let shown = self.shown();
             let comments = shown["comments"].as_array().unwrap().iter();
             comments
@@ -957,9 +787,9 @@ mod tests {
         assert_eq!(queued.len(), 1, "{queued:?}");
         // The implement step's prompt leads, and the answer with its comments ends the same text.
         let answer = "A person answered approved on step approve-plan, with a note: 2 comments on the plan of \
-             revision 1:\n\n.priory/plan.md, lines 2-3:\n> - a table\n> - a bump\nWhy a table?\
-             \n\n.priory/plan.md, line 4:\n> Run tests locally.\nCI runs them.\n\nSay, for each \
-             comment, what you changed or why you kept the line.";
+             revision 1:\n\nComment 2, .priory/plan.md, lines 2-3:\n> - a table\n> - a bump\nWhy a table?\
+             \n\nComment 1, .priory/plan.md, line 4:\n> Run tests locally.\nCI runs them.\n\nReply to each \
+             comment in your next result's replies, by its number: say what you changed or why you kept the line.";
         assert!(queued[0].ends_with(&format!("\n{answer}")), "{queued:?}");
     }
 
@@ -1282,6 +1112,7 @@ mod tests {
             revision: 1,
             run: false,
             by: "cli".to_owned(),
+            comments: Vec::new(),
         };
         let answer = tools::Called {
             write: answer,
