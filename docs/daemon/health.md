@@ -86,7 +86,7 @@ Priory: this step spent $1.12 of its $1.25 budget. Wrap up: commit what works, t
 
 A run hears it once. A subagent's call leaves it for the main agent. The hook asks the daemon only
 while the line waits in a file in the run's news folder, so a call costs no round trip otherwise.
-A daemon restart forgets which runs heard it, so such a run may hear it once more. A run that sent
+The daemon records the notice on the run, so a restart does not send it again. A run that sent
 its result hears nothing, and neither does a cloud run, which has no budget.
 
 ## Repair

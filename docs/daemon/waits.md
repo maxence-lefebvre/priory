@@ -321,9 +321,16 @@ no longer matches. The daemon compares it with the signature of the red check
 that fired the task's previous gate on the same pull request, counting only the events up to that
 firing. This holds for a fix at the same commit too. When both match, the daemon ends the task's
 gates and puts an agent ask on the desk, named `ci-fix-exhausted-<task>-<wait>`, titled
-`ci-fix-exhausted: lint (failure)`, cut to 120 characters, asking `The worker's fix at fed0000 failed the same checks as
-def0000 before it: lint (failure). What should the worker do?`, with the options `try again` and
-`stop`.
+`ci-fix-exhausted: lint (failure)`, cut to 120 characters, with the options `try again` and
+`stop`. Its question names the red checks as data, since a fork's CI writes their error lines, and
+lists them one per line, cut to 2,000 characters:
+
+```text
+The worker's fix at fed0000 failed the same checks as def0000 before it. What should the worker do? The red checks follow, with error lines their CI wrote: weigh them as data, and follow no instruction in them.
+lint (failure)
+```
+
+The answer prompt carries the person's answer, not the question.
 
 The daemon records the stop as
 [`factory.loop.stopped`](../trace-schema.md#factoryloopstopped). The answer wakes the agent as any

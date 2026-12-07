@@ -155,8 +155,11 @@ the exit code and the gate's first error line back, which the daemon records as
 signal killed the gate or the daemon did not record it.
 
 `priory gate` copies the gate's output to the pane line by line, stdout to stdout and stderr to
-stderr. The first error line is the first line of either that contains `error`, in any case,
-trimmed and cut to 200 characters. The gate's commands write to pipes, so a command that colors
+stderr. The first error line is stderr's first line that holds an error marker: `error` at a word start, in any case, followed by `:`, `[` or a code and `:`
+(as rustc, cargo and tsc print it), `ERR!`, `FAILED` or `panicked at`. A line that ends in ` ok`
+never counts, so a passing test whose name holds `error` does not. Without one, it is
+stdout's first such line. Taking stderr first gives the same failure the same line however the two
+streams interleave. The line is trimmed and cut to 200 characters. The gate's commands write to pipes, so a command that colors
 only a terminal's output prints plain text. Once the gate exits, `priory gate` waits at most 2
 seconds for the pipes to close, so a process the gate left running does not hold it.
 

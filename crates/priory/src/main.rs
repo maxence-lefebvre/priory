@@ -3668,46 +3668,45 @@ fn project_gate() -> ExitCode {
 }
 
 /// Runs `gate` with its output copied to this pane line by line, stdout to stdout and stderr to
-/// stderr, and returns its status and the first line of either that names an error.
+/// stderr, and returns its status and the first line that names an error: stderr's first, else
+/// stdout's, so the same failure gives the same line however the two streams interleave.
 fn run_copied(gate: &mut Command) -> std::io::Result<(std::process::ExitStatus, Option<String>)> {
     use std::io::{BufRead, Write};
+    use std::sync::{Arc, Mutex, PoisonError};
     let mut child = gate
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()?;
-    let first = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
     let (done, finished) = std::sync::mpsc::channel();
     let copy = |from: Box<dyn std::io::Read + Send>, mut to: Box<dyn Write + Send>| {
-        let (first, done) = (first.clone(), done.clone());
+        let first = Arc::new(Mutex::new(None::<String>));
+        let (kept, done) = (first.clone(), done.clone());
         std::thread::spawn(move || {
             let mut from = std::io::BufReader::new(from);
             let mut line = Vec::new();
             while from.read_until(b'\n', &mut line).is_ok_and(|read| read > 0) {
                 let _ = to.write_all(&line).and_then(|()| to.flush());
-                let mut first = first
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                if first.is_none() {
-                    *first = priory_core::breaker::error_line(&String::from_utf8_lossy(&line));
+                let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
+                if kept.is_none() {
+                    *kept = priory_core::breaker::error_line(&String::from_utf8_lossy(&line));
                 }
                 line.clear();
             }
             let _ = done.send(());
         });
+        first
     };
-    let mut copies = 0;
-    if let Some(stdout) = child.stdout.take() {
-        copy(Box::new(stdout), Box::new(std::io::stdout()));
-        copies += 1;
-    }
+    let mut firsts = Vec::new();
     if let Some(stderr) = child.stderr.take() {
-        copy(Box::new(stderr), Box::new(std::io::stderr()));
-        copies += 1;
+        firsts.push(copy(Box::new(stderr), Box::new(std::io::stderr())));
+    }
+    if let Some(stdout) = child.stdout.take() {
+        firsts.push(copy(Box::new(stdout), Box::new(std::io::stdout())));
     }
     let status = child.wait()?;
     // A process the gate left running may hold the pipes open, so the copies get a short while.
     let by = Instant::now() + Duration::from_secs(2);
-    for _ in 0..copies {
+    for _ in 0..firsts.len() {
         if finished
             .recv_timeout(by.saturating_duration_since(Instant::now()))
             .is_err()
@@ -3715,10 +3714,9 @@ fn run_copied(gate: &mut Command) -> std::io::Result<(std::process::ExitStatus, 
             break;
         }
     }
-    let error = first
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .clone();
+    let error = firsts
+        .iter()
+        .find_map(|first| first.lock().unwrap_or_else(PoisonError::into_inner).clone());
     Ok((status, error))
 }
 
@@ -6434,6 +6432,21 @@ fn hook(event: &str) -> ExitCode {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    #[test]
+    fn a_gate_that_prints_errors_to_both_streams_gives_stderrs_first_line() {
+        let (status, error) = run_copied(Command::new("sh").args([
+            "-c",
+            "echo 'test a ... FAILED'; sleep 0.2; echo 'error: b' >&2; echo 'error: c' >&2; exit 3",
+        ]))
+        .unwrap();
+        assert_eq!(status.code(), Some(3));
+        assert_eq!(error.as_deref(), Some("error: b"));
+        let (_, error) =
+            run_copied(Command::new("sh").args(["-c", "echo 'test a ... FAILED'; exit 1"]))
+                .unwrap();
+        assert_eq!(error.as_deref(), Some("test a ... FAILED"));
+    }
 
     proptest! {
         #[test]

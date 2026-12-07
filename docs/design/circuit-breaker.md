@@ -68,19 +68,24 @@ The options are `try again` and `stop`. An answer ends the streak, so each answe
 
 The note left these open. Each is the smallest option consistent with it.
 
-- **The gate's first error line** is the first output line, on stdout or stderr, that contains
-  `error` in any case. A gate run with no such line never trips, since an exit code alone cannot
+- **The gate's first error line** is the first output line, stderr before stdout, that holds an
+  error marker, such as `error:` or `FAILED`, and does not end in ` ok`. A bare `error` anywhere
+  would match a passing test named after errors, which every run prints, and stop a loop that
+  makes progress. A gate run with no such line never trips, since an exit code alone cannot
   tell honest work from a loop.
 - **A check's first error line** comes from its first `failure` annotation, skipping GitHub
   Actions' `Process completed with exit code N.`, else from its output title. GitHub Actions leaves
   the output empty and puts errors in annotations, so reading the output alone would miss most
-  checks. The intake reads each red run's annotations once per process.
+  checks. The intake reads each red run's annotations once per process, and again after a read
+  that failed. A fork's CI writes them, so the intake drops their escape sequences and control
+  characters, and the ask names the lines as data.
 - **The record keeps one signature and the two commits.** A loop trips only when both attempts
   match, so "both signatures" are one value. All three reasons write the record, `ci-timeout` with
   the seconds it waited, so one query counts every stopped loop.
 - **The streak after an answer** restarts at the first gate run after the stop: a failure counts
   against the run before it only when no `factory.loop.stopped` record of the task lies between.
-- **The budget notice** goes out once per run, at 80% of the step's budget, through the
+- **The budget notice** goes out once per run, recorded in the `notices` table so a daemon restart
+  does not send it again, at 80% of the step's budget, through the
   `PreToolUse` hook's context. The share is fixed, as open question 2 keeps the breaker's count
   fixed. It does not use task news, since news holds the next push and result once.
 

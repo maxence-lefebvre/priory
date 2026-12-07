@@ -99,13 +99,15 @@ For each completed check run whose conclusion is not `success`, `neutral` or `sk
 reads the run's annotations once, with `repos/{repo}/check-runs/{id}/annotations`. It keeps the
 first line of the first `failure` annotation, skipping GitHub Actions' `Process completed with exit
 code N.`, which every failed job has. Without one, it keeps the first line of the run's output
-title, which the open pull request query reads beside the run. The line is trimmed and cut to 200
-characters.
+title, which the open pull request query reads beside the run. A fork's CI writes these, so the
+intake drops their terminal escape sequences and control and format characters, such as BEL or a
+zero-width space. The line is then trimmed and cut to 200 characters.
 
 GitHub Actions leaves a job's output title empty and puts the errors a problem matcher or an
 `::error` command finds in its annotations, so the annotations come first. A completed run's
 annotations do not change, so the intake keeps what it read for each run id until it restarts. A
-read that fails leaves `error` out and is not tried again.
+read that fails, a rate limit among them, keeps the output title's line for that event and is not
+kept, so the next poll reads the annotations again.
 
 ### Superseded runs
 

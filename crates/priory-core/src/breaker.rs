@@ -3,8 +3,10 @@
 
 use crate::trace;
 use priory_factory::factory::Factory;
+use regex::Regex;
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::json;
+use std::sync::LazyLock;
 
 /// The options of every breaker's ask. An answer ends the streak, so each one buys one attempt.
 pub(crate) const OPTIONS: [&str; 2] = ["try again", "stop"];
@@ -144,11 +146,18 @@ pub(crate) fn stuck(
     )))
 }
 
-/// The first line of a gate's output that names an error, trimmed and cut to `ERROR_LIMIT`
-/// characters, if `line` is one.
+/// An error marker as compilers, linters and test runners print it: `error:`, `error[E0425]:`,
+/// `error TS2304:`, `npm ERR!`, a failed test's `FAILED` and a Rust panic's `panicked at`.
+static MARKER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i:\berror(?:\[|:| [A-Za-z0-9_-]+:))|\bERR!|\bFAILED\b|\bpanicked at\b")
+        .expect("the error marker compiles")
+});
+
+/// `line` trimmed and cut to `ERROR_LIMIT` characters when it holds an error marker. A passing
+/// test's line, which ends in ` ok`, never counts, whatever its name says.
 pub fn error_line(line: &str) -> Option<String> {
     let line = line.trim();
-    if !line.to_lowercase().contains("error") {
+    if line.ends_with(" ok") || !MARKER.is_match(line) {
         return None;
     }
     Some(line.chars().take(ERROR_LIMIT).collect())
@@ -169,12 +178,50 @@ mod tests {
             Some("error[E0425]: cannot find value `x`".to_owned())
         );
         assert_eq!(
-            error_line("FAILED: 2 Errors"),
-            Some("FAILED: 2 Errors".to_owned())
+            error_line("src/a.ts(3,1): error TS2304: Cannot find name 'x'."),
+            Some("src/a.ts(3,1): error TS2304: Cannot find name 'x'.".to_owned())
+        );
+        assert_eq!(
+            error_line("npm ERR! code 1"),
+            Some("npm ERR! code 1".to_owned())
         );
         assert_eq!(error_line("test a ... ok"), None);
+        assert_eq!(error_line("test errors::parse ... ok"), None);
+        assert_eq!(error_line("2 errors found in the log"), None);
+        assert_eq!(error_line("an_error_line was printed"), None);
         let long = format!("error: {}", "x".repeat(400));
         assert_eq!(error_line(&long).unwrap().chars().count(), ERROR_LIMIT);
+    }
+
+    fn first(log: &str) -> Option<String> {
+        log.lines().find_map(error_line)
+    }
+
+    fn cargo_log(failing: &str) -> String {
+        format!(
+            "running 4 tests\n\
+             test breaker::tests::an_error_line_is_trimmed ... ok\n\
+             test check_errors::tests::error_lines_are_capped ... ok\n\
+             test a::{failing} ... FAILED\n\
+             test a::other ... ok\n\n\
+             failures:\n\n\
+             ---- a::{failing} stdout ----\n\
+             thread 'a::{failing}' panicked at src/a.rs:3:5:\n\
+             test result: FAILED. 3 passed; 1 failed\n"
+        )
+    }
+
+    #[test]
+    fn a_cargo_log_whose_passing_tests_name_errors_gives_its_failing_test_line() {
+        assert_eq!(
+            first(&cargo_log("parses")),
+            Some("test a::parses ... FAILED".to_owned())
+        );
+    }
+
+    #[test]
+    fn two_runs_that_fail_different_tests_give_different_lines() {
+        assert_ne!(first(&cargo_log("parses")), first(&cargo_log("prints")));
     }
 
     proptest! {

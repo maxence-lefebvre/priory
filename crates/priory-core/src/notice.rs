@@ -34,6 +34,13 @@ pub(crate) fn text(spent: f64, budget: f64) -> String {
     )
 }
 
+/// Records that `run` heard its notice, and says whether this is the first time. The record
+/// outlives a daemon restart, so a run hears its notice once.
+pub(crate) fn first(db: &Connection, run: i64) -> rusqlite::Result<bool> {
+    let changed = db.execute("INSERT OR IGNORE INTO notices (run) VALUES (?1)", [run])?;
+    Ok(changed == 1)
+}
+
 /// Leaves `text` for the hook of `session`. Best effort: a notice that cannot be written is lost.
 pub(crate) fn leave(session: &str, text: &str) {
     let marker = marker(&runtime::home(), session);
@@ -59,4 +66,33 @@ pub(crate) fn taken(db: &Connection, asked: &Asked) -> rusqlite::Result<Result<S
     let text = std::fs::read_to_string(&marker).unwrap_or_default();
     let _ = std::fs::remove_file(marker);
     Ok(Ok(text))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_hears_its_notice_once_and_the_record_outlives_the_daemon() {
+        let db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks
+               (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered)
+             VALUES ('cli:a', 'build', 'implement', 'running', 'now', 'cli', 0, 'cli', 'a',
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+             INSERT INTO runs (task, step, agent, tmux, session, harness)
+             VALUES (1, 'implement', 'implementer', 'priory-1', 's', 'claude-code');",
+        )
+        .unwrap();
+        assert!(first(&db, 1).unwrap());
+        assert!(!first(&db, 1).unwrap(), "the same daemon sends it once");
+        let noticed: i64 = db
+            .query_row("SELECT count(*) FROM notices WHERE run = 1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(noticed, 1);
+        // A restarted daemon starts with no memory of the run, and reads the same row.
+        assert!(!first(&db, 1).unwrap(), "a restart does not send it again");
+    }
 }
