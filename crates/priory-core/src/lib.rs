@@ -27,7 +27,7 @@ mod handler;
 mod held;
 mod hold;
 mod idle;
-mod intent;
+pub mod intent;
 pub mod journals;
 pub mod judge;
 pub mod keep_busy;

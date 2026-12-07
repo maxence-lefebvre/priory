@@ -124,6 +124,22 @@ pub struct Settings {
     pub trust_worktrees: bool,
     /// The daemon installs newer releases by itself; nothing is looked up or installed when unset.
     pub upgrade: Option<Upgrade>,
+    #[serde(default)]
+    pub attention: Attention,
+}
+
+/// `[attention]`: when the daemon tells a person what a trigger's tasks cost them.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Attention {
+    /// The share of the week's person-minutes past which a trigger's tasks that should have been
+    /// no-ops post a report, once per trigger and week, such as `0.1`; no report when unset.
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub notice: Option<f64>,
+    /// The person-minutes the week must total before a notice posts, so a quiet start of the week
+    /// does not use it up; 60 when unset.
+    #[schemars(range(min = 0.0))]
+    pub notice_minutes: Option<f64>,
 }
 
 /// `[upgrade]`: which releases the daemon installs by itself, and when.
@@ -1696,9 +1712,10 @@ pub struct Scorer {
     /// For `judge`, the file beside the scorer that holds the judge's whole prompt.
     pub prompt: Option<PathBuf>,
     /// For `judge`, the file beside the scorer that holds its labeled cases, named `*.eval.toml`.
+    /// For `intent`, the same, which its verdicts need before they count in the attention report.
     pub evaluation: Option<PathBuf>,
-    /// For `judge`, the least share of labeled cases it must get right before its verdict counts;
-    /// 0.8 when unset.
+    /// For `judge` and `intent`, the least share of labeled cases it must get right before its
+    /// verdict counts; 0.8 when unset.
     #[schemars(range(min = 0.0, max = 1.0))]
     pub agreement: Option<f64>,
     /// For `held`, when the daemon grades the task: `merged + <n>` with a unit of `m`, `h` or

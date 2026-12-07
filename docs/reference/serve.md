@@ -871,7 +871,7 @@ a wait and away time. Minutes are numbers, not rounded.
 | `waits` | The [waits](#waits) of the asks asked in the window |
 | `split` | One entry per value of the acts and waits, sorted: the value under the dimension's name, such as `"lane": "lane-a"`, then `acts`, `person_minutes` and `waits` |
 | `tasks` | One entry per task, in id order: `id`, `key`, `workflow`, `lane`, `state`, `since` (its creation), `until` (its end, or null while active), then `wall_minutes` split into `working_minutes`, `person_wait_minutes`, `world_wait_minutes` and `queued_minutes` |
-| `noop` | One entry per trigger of the tasks that ended in the window, sorted: `trigger`, `ended`, `noop` (those that ended with no ask and no write), `share` (`noop` over `ended`), `should_have` (those that asked or wrote although an intent scorer found a no-op case) and `should_have_person_minutes` (the attention their acts cost). See [trace.md](../daemon/trace.md#no-op-tasks) |
+| `noop` | One entry per trigger of the tasks that ended in the window, sorted: `trigger`, `ended`, `noop` (those that ended with no ask and no write), `share` (`noop` over `ended`), `should_have` (those that asked or wrote although a calibrated intent scorer found a no-op case), `should_have_weight` (what those tasks weigh: 1 per ask, 2 per pull request, 1 for a commit with no pull request) and `should_have_person_minutes` (the attention their acts cost). See [trace.md](../daemon/trace.md#no-op-tasks) |
 
 ### Waits
 

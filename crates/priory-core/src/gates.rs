@@ -362,8 +362,8 @@ fn prepare(
         .into_iter()
         .partition(|name| factory.scorers.contains_key(name));
     let known: Vec<&str> = known.iter().map(String::as_str).collect();
-    let calibrations = Judging::new(db, factory, None).calibrations;
-    let gauges = score::gauges(factory, &known, &calibrations).unwrap_or_default();
+    let judging = Judging::new(db, factory, None);
+    let gauges = score::gauges(factory, &known, &judging).unwrap_or_default();
     let task = score::task_of(db, task)?.unwrap_or(score::Task {
         repo: None,
         base: None,
@@ -415,6 +415,7 @@ fn grade(home: &Path, job: Job) -> Graded {
             };
             let mut judging = Judging {
                 calibrations: BTreeMap::new(),
+                intents: BTreeMap::new(),
                 budget,
                 spent: 0.0,
             };

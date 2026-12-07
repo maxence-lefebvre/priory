@@ -829,6 +829,7 @@ pub fn compare(
                 };
                 let mut judging = score::Judging {
                     calibrations: calibrations.clone(),
+                    intents: Default::default(),
                     budget: Some(options.budget - spent),
                     spent: 0.0,
                 };

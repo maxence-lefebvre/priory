@@ -1,5 +1,5 @@
-//! A judge scorer's labeled cases: a request, a result and a diff, each with the verdict a person
-//! gave it. `priory score --calibrate` runs the judge on them, and `priory check` counts them.
+//! A judge or intent scorer's labeled cases: a request, a result and a diff, each with the verdict
+//! a person gave it. `priory score --calibrate` runs the judge on them, and `priory check` counts them.
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::Deserialize;
@@ -34,6 +34,17 @@ pub struct Labeled {
     /// The lessons kept for the step the result goes to, as a pre-review reads them.
     #[serde(default)]
     pub lessons: Vec<String>,
+    /// For an intent scorer: the intent of the trigger that started the task.
+    pub intent: Option<String>,
+    /// For an intent scorer: the no-op cases of the trigger that started the task.
+    #[serde(default)]
+    pub noop: Vec<String>,
+    /// For an intent scorer: whether the task raised an ask.
+    #[serde(default)]
+    pub asked: bool,
+    /// For an intent scorer: whether the task wrote, with a commit or a pull request.
+    #[serde(default)]
+    pub wrote: bool,
     /// The right verdict.
     pub verdict: Label,
     /// Why the person gave that verdict, for a reader.
