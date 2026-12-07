@@ -8,7 +8,8 @@ reading each task.
 [autopilot](waits.md#autopilot), each [spend cap](spend.md) reached, each
 [review limit](runs.md#review-limit) that holds a task, each lane or trigger at its
 [`max_running`](runs.md#at-most-so-many-running) that holds a task, the [keep busy](runs.md#keep-busy)
-lines while pooled items wait, the stall banner while the queue is stalled, and the
+lines while pooled items wait and the picker requests nothing, and one per pool that is skipped,
+off or down, the stall banner while the queue is stalled, and the
 [intake banner](#intake-banner). Then it lists what waits on a person, oldest
 first: since, kind, id, task, lane, what and the task's generation.
 [serve.md](../reference/serve.md#desk) lists the fields of `priory desk --json`.
@@ -166,6 +167,10 @@ The banner also carries the daemon's own troubles, joined by `; `:
   that still has worktrees (see [sweep.md](sweep.md#a-clone-that-fails-to-fetch));
 - for 24 hours, a restore of the agents slice's limits, or why the daemon left them alone (see
   [agents-slice.md](agents-slice.md#restoring-the-limits));
+- `the daemon's unit <unit> has KillMode=<mode>, ...`, while a systemd user unit with
+  `KillMode=control-group` or `mixed` runs the daemon, with a second line when the tmux server
+  shares its cgroup. Each start checks again, and a start under `KillMode=process` clears it (see
+  [running-as-services.md](../running-as-services.md#fix-the-daemons-unit-warnings));
 - for 24 hours, a removal that left files elsewhere than it found them (see
   [sweep.md](sweep.md#off-the-tick));
 - for 24 hours, a tick of the daemon's loop that took over 10 seconds (see

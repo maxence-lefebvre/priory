@@ -96,7 +96,7 @@ fn help_tasks_and_tasks_help_print_the_same_page() {
          Lists tasks in start order. A task parked by priory adopt shows only with --all. --graph draws how\n\
          tasks relate, as a tree or a Mermaid flowchart.\n\n\
          Flags:\n  \
-         --all                     includes ended and parked tasks\n  \
+         --all                     includes parked tasks\n  \
          --lane <lane>             only this lane's tasks\n  \
          --grade red|yellow|green  only tasks with this grade\n  \
          --label KEY=VALUE         only tasks that carry this label; repeat for all\n  \

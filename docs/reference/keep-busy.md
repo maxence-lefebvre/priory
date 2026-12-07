@@ -6,7 +6,8 @@ puts each matching item in a pool instead of requesting a task at once. While th
 the factory has headroom, the picker requests a task for the next item.
 [runs.md](../daemon/runs.md#keep-busy) explains how the picker chooses.
 
-Without the file, every trigger requests its tasks at once, `pool` or not.
+Without the file, every trigger requests its tasks at once, and `priory check` refuses a trigger with
+`pool`.
 
 Schema: [`config/keep-busy.json`](../schemas/config/keep-busy.json).
 

@@ -7,6 +7,8 @@ does and the page that describes it.
   folder `PRIORY_FACTORY` names when it is set and not empty, then the current folder. `screen`,
   `queue`, `memories` and `check --repo` skip the current folder and load no factory without the
   first two: `screen` then hides only the default secrets, and `queue` lists no schedule firing.
+  `pools`, `pools off` and `pools on` skip the current folder too, and without the first two they
+  fail with `name the factory folder, or set PRIORY_FACTORY`.
 - When `priory` cannot read a command's arguments, it prints this usage and exits 2. A value it
   cannot parse, such as a time, prints its own error and exits 1.
 - `--help` or `-h` after a command, before any `--`, prints that command's help, as
@@ -23,7 +25,7 @@ does and the page that describes it.
 
 ## The factory
 
-- `priory --version`: prints the version.
+- `priory --version`: prints the version. `-V` is the same.
 - `priory help [COMMAND]`: prints the commands grouped by job, one line each. With `COMMAND`, prints
   its usage lines, what it does and its flags, and ignores any words after it, so
   `priory help report put` prints `report`'s page. It exits 0, on stdout.
@@ -124,7 +126,8 @@ does and the page that describes it.
   [runners.md](../daemon/runners.md#a-machine-that-only-views). `--diocese` also publishes
   `priory.diocese.alive` once a minute, so no lease runs across a log outage. See
   [runners.md](../daemon/runners.md#a-log-outage-with-a-diocese).
-- `priory serve [DIR] [--listen ADDR]`: runs the HTTP server on its own, without a daemon. See
+- `priory serve [DIR] [--listen ADDR]`: runs the HTTP server on its own, without a daemon. It
+  refuses a factory with no `[serve]` table. See
   [serve.md](../daemon/serve.md#where-it-runs).
 
 Each of these processes, without `--once`, sends its own metrics when `[telemetry] metrics` names
@@ -157,8 +160,9 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   drops or moves an entry of a plan, or changes when an entry starts, before the go.
 - `priory post SOURCE LINE`: stores one report line on the inbox for a person to read. Only
   Priory itself posts as `autopilot`, `cli`, `factory`, `github`, `intake`, `keep-busy`, `linear`,
-  `priory`, `schedule`, `slack`, `stall` or `upgrade`, so the command refuses those sources. See
-  [desk.md](../daemon/desk.md#reports).
+  `priory`, `schedule`, `slack`, `stall` or `upgrade`, so the command refuses those sources.
+  `SOURCE` is 1 to 32 lowercase letters, digits or hyphens, and `LINE` is one line, cut at 500
+  characters. It prints the line's inbox seq. See [desk.md](../daemon/desk.md#reports).
 
 ## The desk and its asks
 
@@ -200,7 +204,7 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   `[consult] deadline` and `cap` bound it. It exits 2 in a run's shell: where `PRIORY_SESSION`
   is set, under a process that sets it, or inside the agents slice, whatever its arguments. It
   reads the real `/proc`, so `PRIORY_PROC` or `PRIORY_SLICE` cannot hide a run. `--help` or `-h`
-  prints the usage line and exits 0 outside a run. A run consults with its
+  prints its help, as `priory help consult` does, and exits 0 outside a run. A run consults with its
   `consult` tool, and the `priory-outside` guard denies the command to it. See
   [tools.md](../daemon/tools.md#a-consult-from-a-person).
 - `priory snooze (ask | blocked | failed | prompt) ID (--for DURATION | --until TIME | --clear)`:
@@ -308,11 +312,13 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory progress TASK JSON`: sets a task's progress fields, as the `progress` tool does. See
   [tools.md](tools.md#progressgoal-acceptancecriteria-latestchange-nextaction).
 - `priory attach (TASK | --run RUN) [--read-only] [--print]`: attaches your terminal to a task's
-  agent, or prints the command that would. It wakes an asleep task first, unless `--read-only`. See
+  agent, or prints the command that would. It wakes an asleep task first. With `--read-only`, it
+  fails on an asleep task and names the command that wakes it. See
   [sessions.md](../daemon/sessions.md#attaching-to-a-run).
 - `priory attach TASK --read-only --follow [--print]`: attaches read-only to each of the task's runs
-  in turn, prints what the task waits on between them, and exits 0 when the task ends. It needs
-  `--read-only`. See [sessions.md](../daemon/sessions.md#following-a-task-across-its-runs).
+  in turn, and prints what the task waits on between them. It exits 0 when the task ends or when
+  you detach. It needs `--read-only`, and takes no `--run`. See
+  [sessions.md](../daemon/sessions.md#following-a-task-across-its-runs).
 - `priory screen [DIR] (TASK | --run RUN) [--history N] [--json]`: prints what a task's agent shows
   now, with secrets hidden.
 
@@ -401,7 +407,7 @@ An agent's settings and its shell call these. A person rarely does.
 - `priory mcp --outside`: the MCP server of a person's own session, which Priory did not start, on
   stdio. It serves `desk`, `asks`, `task`, `ask`, `add`, `answer` and `dismiss`. `answer` and
   `dismiss` decide only an ask a lead could answer, recorded as the session's decision. It exits 2
-  when `PRIORY_SESSION` is set, or when `PRIORY_HOME` or `PRIORY_DB` is unset. See
+  when `PRIORY_SESSION` is set, or when `PRIORY_HOME` or `PRIORY_DB` is unset or empty. See
   [tools.md](../daemon/tools.md#the-outside-server).
 - `priory hook PreToolUse --outside`: the `PreToolUse` hook of a person's own session. It denies a
   shell call that runs a verb only a person runs, and asks no daemon. See
@@ -414,9 +420,10 @@ An agent's settings and its shell call these. A person rarely does.
   [upgrades.md](../daemon/upgrades.md).
 - `priory upgrade probe DIR`: migrates the state and opens the log, on the copies an upgrade's
   rehearsal makes.
-- `priory upgrade startable DIR [ADDR]`: exits 1 when a daemon could not start in this environment: a
-  token or a webhook secret is unset, or the `[serve]` address is taken. `ADDR` is the address the
-  running daemon holds, which counts as free.
+- `priory upgrade startable DIR [ADDR]`: exits 1 when a daemon could not start in this environment:
+  the factory does not load, `PRIORY_DB` is unset, a token or a webhook secret is unset, or the
+  `[serve]` address is taken. `ADDR` is the address the running daemon holds, which counts as
+  free.
 - `priory gate`: runs the factory's `gate` in the run's worktree and records its exit code for the
   branch's head.
   See [tools.md](../daemon/tools.md#proofs).

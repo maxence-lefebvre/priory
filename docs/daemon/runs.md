@@ -94,8 +94,9 @@ setup failed: exit 3. Its output ended with: installing | token [redacted] | npm
 
 `priory resume <task>` runs the recipe again, then starts the run once it succeeds. A cancelled
 task's recipe is killed. A restarted daemon kills a recipe its predecessor left running and ends it
-`interrupted by a daemon restart`, which blocks its task. The daemon reads `factory.toml` when it
-starts, so a fix to the recipe itself takes a restart.
+`interrupted by a daemon restart`, which blocks its task. The daemon follows an edit of
+`factory.toml` without a restart (see [reload.md](reload.md)), so `priory resume <task>` after a fix
+to the recipe runs the fixed recipe.
 
 A recipe has no decider or effect of its own: it works in the task's worktree, which is reversible,
 and the factory's pull request is the person's approval of what it runs. So `priory check` refuses a
@@ -282,9 +283,10 @@ started, so the queue treats it as such:
 - The review limit does not hold it: the person is not told about a routed ask.
 - `max_running` does not hold it, since the asking task's run, which counted, has ended.
 
-A reached `day` or `week` spend cap still holds it (see [spend.md](spend.md#new-runs-wait)): the
-answer would buy nothing, since the asking task's next run is held by the same cap. A higher band's
-task, a task that waits for room ahead of it and a busy shared session hold it as any task.
+A reached `day` or `week` spend cap or a usage cap still holds it (see
+[spend.md](spend.md#new-runs-wait)): the answer would buy nothing, since the asking task's next run
+is held by the same cap. A higher band's task, a task that waits for room ahead of it, the runner's
+filters and a busy shared session hold it as any task.
 
 ### Keep busy
 
@@ -314,10 +316,10 @@ when:
 - its zone is red, none, two zones or an unknown zone, or green without `[zones.green]`;
 - an active task has its key, or an open pull request of a task with its key exists;
 - an open pull request names the issue in its title, body or branch. Before each pick, the picker
-  runs `gh pr list --search` on the quoted id and reads the branches of the 200 newest open pull
-  requests. It re-checks each search hit against its title, body and branch, since the search also
-  returns near matches. The id must stand alone, ignoring case: `ENG-6` is named by
-  `fix/eng-6-login`, not by `eng-60`. A found
+  runs `gh pr list --search` on the quoted id, and when no hit names the id, reads the branches of
+  the 200 newest open pull requests. It re-checks each search hit against its title, body and
+  branch, since the search also returns near matches. The id must stand alone, ignoring case:
+  `ENG-6` is named by `fix/eng-6-login`, not by `eng-60`. A found
   pull request keeps the item out for an hour, and a failed look ends the walk and keeps the item
   out for an hour;
 - a task with its key failed within the pool's `cooldown`, 7 days by default;
@@ -436,7 +438,8 @@ issue or blockers condition is unmet again when a later message shows the issue 
 blocker back. A task request with `hold` (see [task-requests.md](../intake/task-requests.md)) creates
 its task held the same way, and a task given to another runner keeps its hold there (see
 [runners.md](runners.md#giving-a-task-to-another-runner)). While Priory is
-[paused](desk.md#pause), a released task waits for `priory unpause`.
+[paused](desk.md#pause), a released task waits for the pause to end, at `priory unpause` or at
+the end that `--until` or `--for` set.
 
 A held task has the reason `held: <reason>, <condition> and <condition>`, such as `held: needs the
 schema, until github:owner/repo#7 merges, and asks if it closes unmerged`. The JSON listings carry
@@ -478,10 +481,11 @@ result, the run goes on and the task is held after the verdict. A prompt typed b
 stays `uncertain`, and a run that never took a prompt gives it back to the queue. `--now` refuses a
 task with no live run, and changes nothing on a queued or ready one.
 
-A run at an `irreversible` step, in a shared session, in a debate turn, or with a keyboard a person
-holds is not stopped: `--now` refuses it, and a hold keeps its mark until the next turn end at which
-none of those is true. A run whose gate grades, one with an unconfirmed prompt and one that took no
-prompt yet also keep the mark. A tmux client attached to the run does not keep it from being held.
+A run at an `irreversible` step, in a shared session, in a cloud session, in a debate turn, or with
+a keyboard a person holds is not stopped: `--now` refuses it, and a hold keeps its mark until the
+next turn end at which none of those is true. A run whose gate grades, one with an unconfirmed
+prompt and one that took no prompt yet also keep the mark. A tmux client attached to the run does
+not keep it from being held.
 
 When a task's Linear issue leaves the watched view or project before the task's first run, the daemon
 holds the task and asks whether to drop it, since the view may have said "not this one": `ENG-7 left
@@ -504,7 +508,8 @@ At the end of each run, the daemon records the files the task's branch changes a
 branch (`git diff origin/HEAD...<branch>`). On each tick, it looks at each `queued` or `ready` task.
 If an earlier task of the same repository that is not failed or dropped changed any of the same
 files, the task gets an ordinary hold with the reason `overlaps task N on <files>`. The hold waits for
-the earlier task's open pull request to merge, or, when it has none, for that task to end. A pull
+the earlier task's open pull request to merge, or, when it has none, for that task to end. An
+earlier task that is done with no open pull request places no hold. A pull
 request closed without a merge releases it. After `priory release`, the daemon does not hold the task
 for that earlier task again.
 

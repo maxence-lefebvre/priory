@@ -138,7 +138,7 @@ step. It is a candidate like any other, with these fields:
 
 | Field | Value |
 | ----- | ----- |
-| `name` | `lesson-<step>-<ask>`, or `lesson-<step>-<runner>-<ask>` in a factory of several runners, with any other character than a letter or a digit as `-` |
+| `name` | `lesson-<step>-<ask>`, or `lesson-<step>-<runner>-<ask>` in a factory of several runners, in lowercase, with any other character than a letter or a digit as `-` |
 | `description` | `What a person rejected at step <step> of workflow <workflow>, and why. Read it before you send work to that step.` |
 | `text` | `A person answered <option> at step <step>: <note>` |
 | `step` | `<workflow>/<step>` |
@@ -181,7 +181,8 @@ on a machine that only views. `/api/desk` marks its candidates the same way.
 Only a person runs `accept` and `drop`: inside a run's shell they exit 2, and the `priory-person`
 guard denies them to every agent (see [guard.md](../daemon/guard.md)). `accept` and `drop` publish [`priory.memory.accepted`](events.md#priorymemoryaccepted) or
 [`priory.memory.dropped`](events.md#priorymemorydropped) on the log of the factory in `DIR`, `.` by
-default, and print `<name> accepted: every runner applies it as it reads the log`. `drop` of an
+default, and print `<name> accepted: every runner applies it as it reads the log`,
+or `<name> dropped: ...` for `drop`. `drop` of an
 `accepted` candidate retires it: it publishes `priory.memory.dropped` with `retire: true` and prints
 `<name> retired: every runner applies it as it reads the log`.
 `POST /api/memories/{id}/accept` and `POST /api/memories/{id}/drop` are their twins (see
@@ -213,6 +214,7 @@ reaches runs again. An open pull request that still holds the retired text is no
 | `<name> already holds this text` | `remember` with the name, description and text of the memory the task sees under that name, its own candidates included |
 | `candidate <id> already proposes this text for <name>, and waits for a person` | `remember` equal to a `sending` or `pending` candidate of that name, from any task |
 | `a person dropped this text for <name> on <date>: propose it again only with new evidence` | `remember` equal to a `dropped` candidate of that name |
+| `no memory <name> reaches your task: your instructions' index lists those that do` | `memory` names a memory the caller's task does not see |
 
 A changed description or text under the same name is not a repeat: it is how a memory is
 corrected. The runner that serves the call applies the repeat rule. A candidate read from the log
@@ -248,7 +250,6 @@ file or an environment variable. It replaces each credential shape that `remembe
 The output is at most `--max-bytes` bytes, `200000` by default. When the window holds more, it keeps
 the candidate names and the newest records, and ends with `Left out the <n> oldest of <total>
 records to stay under <N> bytes.`
-| `no memory <name> reaches your task: your instructions' index lists those that do` | `memory` names a memory the caller's task does not see |
 
 A runner applies the same rules to each `priory.memory.written` it reads, since anyone who can
 publish on the log can write one.
