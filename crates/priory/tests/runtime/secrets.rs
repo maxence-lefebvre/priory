@@ -333,19 +333,20 @@ fn a_jailed_run_gets_its_secret_with_no_value_on_any_command_line() {
         fs::read_to_string(&workflow).unwrap()
     );
     fs::write(&workflow, jailed).unwrap();
-    // Each `env` the run's start execs logs its own command line, as `ps` would show it.
+    // Each `env` the run's start execs logs its own command line, as `ps` would show it. It goes
+    // after the fake folder, whose `tmux` finds the real one by dropping PATH's first folder.
     let shim = setup.dir.join("shim");
     fs::create_dir_all(&shim).unwrap();
     fs::write(
         shim.join("env"),
-        "#!/bin/sh\ntr '\\0' ' ' < /proc/$$/cmdline >> \"$FAKE_DIR/cmdlines.log\"\necho >> \"$FAKE_DIR/cmdlines.log\"\nPATH=${PATH#*:} exec env \"$@\"\n",
+        "#!/bin/sh\ntr '\\0' ' ' < /proc/$$/cmdline >> \"$FAKE_DIR/cmdlines.log\"\necho >> \"$FAKE_DIR/cmdlines.log\"\nexec /usr/bin/env \"$@\"\n",
     )
     .unwrap();
     fs::set_permissions(shim.join("env"), fs::Permissions::from_mode(0o755)).unwrap();
     let path = std::env::join_paths(
         [
-            shim,
             Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake"),
+            shim,
         ]
         .into_iter()
         .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
