@@ -323,6 +323,7 @@ const DESK: &str = concat!(
 fn asks_query() -> String {
     let confidence = crate::audit::hidden("confidence");
     let rationale = crate::audit::hidden("rationale");
+    let audit = crate::audit::ANSWERED_SAMPLE;
     format!(
         "SELECT {ASK_ID} AS id, asks.task,
      coalesce(tasks.key, asks.key) AS key, asks.step, tasks.lane, tasks.band, tasks.repo, asks.run,
@@ -340,7 +341,7 @@ fn asks_query() -> String {
      asks.revision, asks.question, asks.options, asks.recommendation, asks.tradeoff, asks.answer,
      asks.answered AS answered_at, asks.answered_by, asks.routed AS routed_to, asks.created AS since, asks.title, asks.text,
      {confidence} AS confidence, {rationale} AS rationale, {} AS autopilot_left,
-     EXISTS (SELECT 1 FROM audits WHERE audits.ask = asks.id) AS audit,
+     {audit} AS audit,
      (SELECT noted.why FROM autopilot_asks AS noted WHERE noted.ask = asks.id
         AND noted.revision = asks.revision AND noted.verdict = 'answered'
         AND asks.answered_by = 'autopilot' ORDER BY noted.window DESC LIMIT 1) AS autopilot_why,

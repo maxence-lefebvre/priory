@@ -25,8 +25,10 @@ Later slices 1, 3 and 4 took the smallest option where this note left one open:
 - `result` refuses a confidence on any outcome but `red`, `yellow` or `green`.
 - `priory report asks` reads the state's answered asks, not the trace, so a level is the task's.
   It counts the audit samples beside the overturns.
-- The audit sample's N is `[auto_answer] audit` in `factory.toml`, 10 by default. A count picks the
-  sample, not a random draw, so tests can reach it. Plans are sampled too. A sample goes to no lead
+- The audit sample's N is `[auto_answer] audit` in `factory.toml`, 10 by default. Each trigger and
+  level samples one ask in each block of N, at a place drawn when the block starts. A busy trigger
+  does not starve a quiet one, and an agent that counts the auto answers in `priory asks --json`
+  cannot tell which ask is next. Plans are sampled too. A sample goes to no lead
   and no autopilot, and a person's own session may not answer it.
 
 The task page display is built too, from a reviewed design: the web view's task page lists every

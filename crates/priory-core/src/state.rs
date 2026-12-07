@@ -2892,8 +2892,8 @@ const SCHEMA_163: &str = concat!(
 "
 );
 
-// The confidence and rationale a grading result states, and the asks the daemon sent to a person
-// as an audit sample instead of answering them. Side tables, so the upgrade tests can migrate them
+// The confidence and rationale a grading result states, the asks the daemon sent to a person as an
+// audit sample instead of answering them, and each trigger and level's current block of samples. Side tables, so the upgrade tests can migrate them
 // again.
 const SCHEMA_164: &str = concat!(
     "CREATE TABLE IF NOT EXISTS result_confidence (
@@ -2903,6 +2903,13 @@ const SCHEMA_164: &str = concat!(
 );
 CREATE TABLE IF NOT EXISTS audits (
   ask INTEGER PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS audit_blocks (
+  trigger TEXT NOT NULL,
+  level   TEXT NOT NULL,
+  seen    INTEGER NOT NULL,
+  pick    INTEGER NOT NULL,
+  PRIMARY KEY (trigger, level)
 );
 ",
     bumps!("audits"),
@@ -3022,8 +3029,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 163 only adds `redirects`: a release before it shows a redirect as a plain answer.
     Kind::Additive,
-    // 164 only adds `result_confidence` and `audits`: a release before it shows an audited ask's
-    // confidence.
+    // 164 only adds `result_confidence`, `audits` and `audit_blocks`: a release before it shows an
+    // audited ask's confidence.
     Kind::Additive,
 ];
 

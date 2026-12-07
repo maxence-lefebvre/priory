@@ -1144,7 +1144,7 @@ fn ask(
     let eligible = factory.workflows.get(&run.workflow).is_some_and(|flow| {
         explain::auto_answerable(&flow.value, &run.step, command.is_some(), level, confidence)
     });
-    let audited = eligible && crate::audit::samples(tx, factory)?;
+    let audited = eligible && crate::audit::samples(tx, factory.audit(), run.task)?;
     let auto = eligible && !audited;
     let pilot = match factory.workflows.get(&run.workflow).filter(|_| !eligible) {
         Some(flow) => crate::autopilot::answers(
@@ -4026,7 +4026,7 @@ pub(crate) fn settle(
                 &outcome,
                 confidence,
             )?;
-            if eligible && crate::audit::samples(tx, trace.factory)? {
+            if eligible && crate::audit::samples(tx, trace.factory.audit(), run.task)? {
                 crate::audit::mark(tx, ask)?;
             } else if eligible {
                 auto_approve(
