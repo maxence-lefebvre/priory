@@ -6,13 +6,13 @@ which would stop the running tasks' daemon for a moment.
 ## How a reload happens
 
 Every second, the daemon notes the size and modification time of each file the factory loads
-from: `factory.toml`, `lanes.toml` and `prices.toml` in any of their forms, `instructions.md`, the
-guide `writing` names, the `.toml`, `.yaml` and `.yml` files directly in `triggers/`, `workflows/`,
-`views/`, `scorers/`, `benchmarks/` and `runners/`, each `agents/<name>/agent.md`, every file of
-each skill folder, hidden ones included, and every file under `memories/`. Outside `skills/`, it
-skips hidden entries, editor backups such as `foo.toml~` and `#foo.toml#`, and `__pycache__/` and
-`node_modules/`. It does not follow a linked folder. No other file, such as one a `deliver` command
-writes, reloads the factory.
+from: `factory.toml`, `lanes.toml`, `keep-busy.toml` and `prices.toml` in any of their forms,
+`instructions.md`, the guide `writing` names, the `.toml`, `.yaml` and `.yml` files directly in
+`triggers/`, `workflows/`, `views/`, `scorers/`, `benchmarks/` and `runners/`, each
+`agents/<name>/agent.md`, every file of each skill folder, hidden ones included, and every file
+under `memories/`. Outside `skills/`, it skips hidden entries, editor backups such as `foo.toml~`
+and `#foo.toml#`, and `__pycache__/` and `node_modules/`. It does not follow a linked folder. No
+other file, such as one a `deliver` command writes, reloads the factory.
 
 When the files changed, the daemon waits one more second, so a file an editor is still writing
 never loads half written. If nothing changed again, it compares their bytes with the files the live
@@ -20,7 +20,9 @@ factory was loaded from, so a touch or an undo does nothing. Otherwise it loads 
 every rule of `priory check`. An edit that passes is live from the next tick, and the server
 answers from it on the next request: the daemon prints `priory daemon: reloaded the factory`. An
 edit that fails leaves the last good factory live: the daemon prints each problem once, as `priory
-check` does, then `priory daemon: kept the last good factory`. `priory daemon --view-only` and
+check` does, then `priory daemon: kept the last good factory`. When a problem names
+`keep-busy.toml`, the daemon also posts one report from `keep-busy`, and the next reload that loads
+marks it read. `priory daemon --view-only` and
 `priory serve` reload the same way.
 
 ## What a reload changes

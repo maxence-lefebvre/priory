@@ -144,7 +144,7 @@ optional. See [Recipes](../daemon/runs.md#recipes) for when each runs and what a
 | `setup` | recipe | no | none | Runs after the daemon adds a task's new worktree, before its agent starts | `{ argv = ["npm", "ci"] }` |
 | `resume` | recipe | no | none | Runs after the daemon adds back a worktree that a retirement removed, before the agent starts | `{ argv = ["npm", "ci", "--prefer-offline"] }` |
 | `teardown` | recipe | no | none | Runs before the sweep or a retirement removes the worktree | `{ shell = "docker compose down" }` |
-| `build` | array of strings | no | `["target"]` when the worktree has a `Cargo.toml`, else none | The folders, relative to the worktree, that a build regenerates. The sweep deletes them in idle worktrees when disk runs low, except a folder that holds a tracked file, a mount or a git repository. `[]` opts the repository out. `priory check` refuses an absolute path or one with `..`. See [sweep.md](../daemon/sweep.md#reclaiming-build-output) | `["target", "out"]` |
+| `build` | array of strings | no | `["target"]` when the worktree has a `Cargo.toml`, else none | The folders, relative to the worktree, that a build regenerates. The sweep deletes them in idle worktrees when disk runs low, except a folder that holds a tracked file, a mount or a git repository. `[]` opts the repository out. `priory check` refuses an empty or absolute path, or one with `.` or `..`. See [sweep.md](../daemon/sweep.md#reclaiming-build-output) | `["target", "out"]` |
 | `cloud` | boolean | no | `false` | Whether a task of the repository may start Claude cloud sessions, which push its branch before a person approves `open-pr`. Without it, the task blocks. See [cloud.md](../daemon/cloud.md#secrets) | `true` |
 | `cloud_setup` | path | no | none | A script in the repository that installs what its checks need in a Claude cloud session. `priory cloud setup-script` copies it, from the default branch of Priory's clone, into the cloud environment's setup script. It holds no secret. See [cloud.md](../daemon/cloud.md#instructions-and-skills) | `"scripts/cloud-setup.sh"` |
 
@@ -662,7 +662,7 @@ what Priory gives it and the paths below, each at the same path as outside. See
 | `kind` | string | yes | | `"bwrap"`: a bubblewrap jail. It needs Linux and the `bwrap` program | `"bwrap"` |
 | `read` | array of paths | no | none | Paths bound read-only, each absolute or under `~/`. A missing path is skipped | `["~/.cargo", "~/.rustup"]` |
 | `write` | array of paths | no | none | Paths bound read-write, each absolute or under `~/`. A missing path is skipped | `["~/.cache/sccache"]` |
-| `env` | array of strings | no | none | The daemon's variables the run keeps, by name, beside `PATH`, `LANG`, `TERM`, `HOME` and Priory's own | `["RUSTC_WRAPPER", "SCCACHE_DIR"]` |
+| `env` | array of strings | no | none | The daemon's variables the run keeps, by name, beside `PATH`, `LANG`, `TERM`, `HOME`, `XDG_RUNTIME_DIR` and Priory's own | `["RUSTC_WRAPPER", "SCCACHE_DIR"]` |
 
 ```toml
 [sandboxes.jail]
@@ -685,7 +685,7 @@ person's labeled cases. See [decisions.md](../daemon/decisions.md).
 | `evaluation` | string | yes | | The file of labeled cases, relative to the factory's folder. See [Labeled cases](#labeled-triage-cases) | `"triage.eval.toml"` |
 | `agreement` | number | no | `0.9` | The least share of labeled cases the model must sort as the person did, from 0.5 to 1 | `0.9` |
 | `threshold` | number | no | `0.9` | The least probability of an answer that Priory acts on, from 0.5 to 1 | `0.95` |
-| `timeout` | string | no | `"5s"` | How long one call may run, at most `30s` | `"3s"` |
+| `timeout` | duration | no | `"5s"` | How long one call may run, at most `30s` | `"3s"` |
 | `daily_calls` | integer | no | `200` | The most calls the daemon makes in a local day | `500` |
 
 ### Labeled triage cases
@@ -805,7 +805,10 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `[private]` takes `repos`, an array of strings, and `terms`, ... `` | A key or a value of `[private]` that the tables above do not list. The error repeats neither |
 | `` unknown field `<key>`, expected one of ... `` | A key the tables above do not list, or a top-level key such as `gate` written below a table such as `[serve]`, which makes it that table's key |
 | `"<text>" is not a duration such as 90s, 15m or 2h` | A duration that is not a whole number and `s`, `m`, `h` or `d` |
+| `` `ci_timeout` is under 10 minutes: a head with no checks finishes its gate only 5 minutes after the pull request's last update `` | `ci_timeout` under `"10m"` |
+| `` `[cloud] gateway = true` needs `gateway_url`, the gateway's https MCP endpoint, which each cloud session connects to with its token; http is only for a loopback host `` | `gateway = true` with no `gateway_url`, or with an `http://` URL to a host that is not loopback |
 | `` `[repos."<repo>"]` `cloud_setup` is `<path>`: a cloud setup script is relative and stays inside the repository `` | `cloud_setup` is empty, absolute, or holds `.` or `..` |
+| `` `[repos."<repo>"] build` path `<path>` needs to be a folder inside the worktree, with no `..` `` | A `build` entry that is empty, absolute, or holds `.` or `..` |
 | `` `factory` is also defined in factory.toml `` | Both `factory.toml` and `factory.yaml` exist |
 | `` `bands` needs at least one band, each named once `` | `bands` is empty or names a band twice |
 | `` sandbox `<name>` has `read` path `<path>`, which is not absolute or under `~/` `` | A `read` or `write` path such as `cache` or `$HOME/x` |
@@ -846,6 +849,10 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `[repos."<repo>"] <recipe>` needs a command in `shell` `` | A blank `shell` |
 | `` `[repos."<repo>"] <recipe>` runs `<command>`, which the guard `<guard>` holds irreversible: a recipe runs with no person's approval `` | A recipe that runs a command the [tool guard](../daemon/guard.md) denies, such as `gh pr merge` |
 | `` `[sweep] repo` needs to be `owner/name` `` | `[sweep] repo` is not a GitHub `owner/name`, such as a path or a name of `..` |
+| `` `[intake] github_tokens` names `<owner>`: a GitHub owner, such as `acme` `` | A `github_tokens` key that is not a GitHub owner |
+| `` `[intake] github_tokens.<owner>` is `<variable>`: an environment variable name, such as `GH_TOKEN_ACME` `` | A `github_tokens` value that is not a variable name |
+| `` `[intake] host` is `<host>`: a host name, such as `diocese` `` | A `host` that is not a host name |
+| `` `[intake] github_login` is `<login>`: a GitHub login, such as `octocat` `` | A `github_login` that is not a GitHub login |
 | `` the sweep script `<run>` needs `when`, `every` or both `` | A `[sweep] scripts` entry with neither `when` nor `every` |
 | `` the sweep script `<run>` has `every` <n>s: it needs to be 10s or more `` | A `[sweep] scripts` entry whose `every` is under 10 seconds |
 | `` the sweep script `<run>` has `every` <n>s: it needs to be 36500d or less `` | A `[sweep] scripts` entry whose `every` is over 36500 days |
@@ -869,7 +876,7 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `[decisions.triage] <key>` is <n>: give a share from 0.5 to 1, such as 0.9 `` | `agreement` or `threshold` is under 0.5 or over 1 |
 | `` `[decisions.triage] timeout` is <n>s: give at most 30s `` | `timeout` is over 30 seconds |
 | `` `[decisions.triage] daily_calls` is 0: give at least 1 `` | `daily_calls = 0` |
-| `` `[decisions.triage] evaluation` <file>: <why> `` | The labeled cases cannot be read, or hold fewer than 10 cases or fewer than 3 of a class |
+| `` `[decisions.triage] evaluation` <file>: <why> `` | The labeled cases cannot be read, hold two cases with one name, or hold fewer than 10 cases or fewer than 3 of a class |
 | `` `[caps]` needs prices.toml, which turns the steps' tokens into dollars `` | A dollar cap in `[caps]` in a factory without `prices.toml` |
 | `<rate> is not a price: give dollars per million tokens, zero or more` | A price in `prices.toml` that is negative or not a finite number |
 | `` `[consult.allow]` names `<name>`, which is no agent `` | An asking agent with no folder under `agents/` |
@@ -895,3 +902,8 @@ given.
 In a factory with a usage cap and no Claude Code or Claude cloud agent, `priory check` warns, and
 passes: `` warning: factory.toml:<line>: `[caps.usage]` holds no run: the factory has no Claude Code
 agent, whose plan it reads ``.
+
+When a variable that `[intake] github_tokens` names is unset or empty, `priory check` warns, and
+passes: `` warning: factory.toml:<line>: `[intake] github_tokens.<owner>` names `<variable>`, which
+is unset or empty here: the intake fails the polls of `<owner>`'s repositories without it ``. It
+skips this warning on a machine that `[intake] host` does not name.
