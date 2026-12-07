@@ -834,12 +834,12 @@ fn recap(args: Vec<String>) -> ExitCode {
 /// `prices.toml`.
 /// `priory score [DIR] TASK [--scorer NAME] [--budget USD] [--json]`: grades the latest finished
 /// run of each step of the task with the factory's scorers, one row per run and scorer.
-/// `priory score [DIR] --trigger NAME [--scorer NAME] [--budget USD] [--json]` grades each ended
-/// task of the trigger that is left to grade. `priory score [DIR] --calibrate SCORER [--budget USD]
+/// `priory score [DIR] --trigger NAME [--scorer NAME] [--budget USD] [--limit N] [--json]` grades
+/// each ended task of the trigger that is left to grade, up to N tasks that call a model. `priory score [DIR] --calibrate SCORER [--budget USD]
 /// [--json]` measures a judge or an intent scorer on its labeled cases instead.
 fn score(args: Vec<String>) -> ExitCode {
     let (mut only, mut json, mut positional) = (None, false, Vec::new());
-    let (mut budget, mut calibrate, mut trigger) = (None, None, None);
+    let (mut budget, mut calibrate, mut trigger, mut limit) = (None, None, None, None);
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -856,6 +856,10 @@ fn score(args: Vec<String>) -> ExitCode {
                 Some(name) => trigger = Some(name),
                 None => return usage(),
             },
+            "--limit" => match args.next().and_then(|value| value.parse::<usize>().ok()) {
+                Some(value) if value > 0 => limit = Some(value),
+                _ => return usage(),
+            },
             "--budget" => match args.next().and_then(|value| value.parse::<f64>().ok()) {
                 Some(value) if value > 0.0 && value.is_finite() => budget = Some(value),
                 _ => return usage(),
@@ -870,7 +874,7 @@ fn score(args: Vec<String>) -> ExitCode {
             [dir] => Some(dir.as_str()),
             _ => return usage(),
         };
-        if only.is_some() || trigger.is_some() {
+        if only.is_some() || trigger.is_some() || limit.is_some() {
             return usage();
         }
         return calibrate_judge(&factory::folder(dir), &name, budget, json);
@@ -886,8 +890,12 @@ fn score(args: Vec<String>) -> ExitCode {
             &trigger,
             only.as_deref(),
             budget,
+            limit.unwrap_or(SCORE_LIMIT),
             json,
         );
+    }
+    if limit.is_some() {
+        return usage();
     }
     let (dir, task) = match &positional[..] {
         [task] => (None, task),
@@ -928,26 +936,31 @@ fn score(args: Vec<String>) -> ExitCode {
     exit("score", scored)
 }
 
-/// `priory score [DIR] --trigger NAME [--scorer NAME] [--budget USD] [--json]`, one row per task,
-/// run and scorer.
+/// How many tasks that call a model `priory score --trigger` grades when `--limit` is not given.
+const SCORE_LIMIT: usize = 10;
+
+/// `priory score [DIR] --trigger NAME [--scorer NAME] [--budget USD] [--limit N] [--json]`, one
+/// row per task, run and scorer.
 fn score_trigger(
     dir: &Path,
     trigger: &str,
     only: Option<&str>,
     budget: Option<f64>,
+    limit: usize,
     json: bool,
 ) -> ExitCode {
     let Some(factory) = load(dir) else {
         return ExitCode::FAILURE;
     };
     let scored = state::open().and_then(|mut db| {
-        let scored = priory_core::score::score_trigger(
+        let priory_core::score::Bulk { scored, left } = priory_core::score::score_trigger(
             &mut db,
             &factory,
             &runtime::home(),
             trigger,
             only,
             budget,
+            limit,
         )?;
         let scores = || {
             scored
@@ -964,8 +977,8 @@ fn score_trigger(
                 .collect(),
         );
         if json {
-            println!("{}", json!({ "scores": rows }));
-        } else if scored.is_empty() {
+            println!("{}", json!({ "scores": rows, "left": left }));
+        } else if scored.is_empty() && left == 0 {
             eprintln!("no ended task of trigger {trigger} is left to score");
         } else {
             let mut columns = vec!["task", "run", "step", "scorer", "verdict", "reason"];
@@ -977,6 +990,11 @@ fn score_trigger(
         let spent: f64 = scores().map(|(_, score)| score.cost).sum();
         if spent > 0.0 {
             eprintln!("the judges spent ${spent:.4}");
+        }
+        if left > 0 {
+            eprintln!(
+                "{left} ended tasks of trigger {trigger} are left to score: run it again to score more"
+            );
         }
         Ok(())
     });

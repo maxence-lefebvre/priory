@@ -370,9 +370,10 @@ See [Columns](#columns).
   benchmark case.
 - `priory score [DIR] TASK [--scorer NAME] [--budget USD] [--json]`: grades a task's finished runs
   with the factory's scorers. See [score.md](../daemon/score.md).
-- `priory score [DIR] --trigger NAME [--scorer NAME] [--budget USD] [--json]`: grades each task
-  of the trigger whose current generation ended, skipping a task each scorer already graded. Each
-  row names its `task`. See [score.md](../daemon/score.md#every-ended-task-of-a-trigger).
+- `priory score [DIR] --trigger NAME [--scorer NAME] [--budget USD] [--limit N] [--json]`: grades
+  each task of the trigger whose current generation ended, skipping the runs each scorer already
+  graded. It stops after `N` tasks that call a model, 10 by default, and prints how many tasks are
+  left. Each row names its `task`. See [score.md](../daemon/score.md#every-ended-task-of-a-trigger).
 - `priory score [DIR] --calibrate SCORER [--budget USD] [--json]`: measures a judge or an intent
   scorer against a person's labels. A judge needs `--budget`. See
   [score.md](../daemon/score.md#calibration).

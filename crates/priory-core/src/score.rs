@@ -151,9 +151,17 @@ pub fn score(
     Ok(scores)
 }
 
+/// What `priory score --trigger` graded, and how many tasks it left for a later run.
+pub struct Bulk {
+    pub scored: Vec<(i64, Vec<Score>)>,
+    /// The tasks left to grade once `limit` tasks called a model or the judges spent the budget.
+    pub left: usize,
+}
+
 /// Scores each task of `trigger` whose current generation ended, in id order, as [`score`] does,
-/// with one `budget` for them all. It skips a task whose latest finished run each scorer already
-/// graded, so running it again calls no model twice.
+/// with one `budget` for them all. It grades only the runs and scorers left to grade, so running
+/// it again calls no model whose verdict stands. It stops once `limit` tasks called a model, or
+/// once the judges spent the budget.
 pub fn score_trigger(
     db: &mut Connection,
     factory: &Factory,
@@ -161,21 +169,57 @@ pub fn score_trigger(
     trigger: &str,
     only: Option<&str>,
     budget: Option<f64>,
-) -> Result<Vec<(i64, Vec<Score>)>, String> {
+    limit: usize,
+) -> Result<Bulk, String> {
     let names = chosen(factory, only)?;
     let mut judging = Judging::new(db, factory, budget);
+    let gauges = gauges(factory, &names, &judging)?;
     let error = |error: rusqlite::Error| error.to_string();
-    let mut scored = Vec::new();
-    for task in unscored(db, trigger, &names).map_err(error)? {
-        let scores = grade(db, factory, home, task, &names, &mut judging)?;
-        record(db, factory, task, &scores)?;
-        scored.push((task, scores));
+    let tasks = unscored(db, trigger, &names).map_err(error)?;
+    let (mut scored, mut called) = (Vec::new(), 0);
+    for (at, (task, runs)) in tasks.iter().enumerate() {
+        let spent = judging.budget.is_some_and(|budget| judging.spent >= budget);
+        if called >= limit || spent {
+            return Ok(Bulk {
+                scored,
+                left: tasks.len() - at,
+            });
+        }
+        let Some(found) = task_of(db, *task).map_err(error)? else {
+            continue;
+        };
+        let mut scores = Vec::new();
+        for (run, missing) in runs {
+            for gauge in gauges.iter().filter(|gauge| missing.contains(&gauge.name)) {
+                scores.push(measure(
+                    &factory.dir,
+                    home,
+                    &found,
+                    gauge,
+                    run,
+                    &mut judging,
+                ));
+            }
+        }
+        if scores
+            .iter()
+            .any(|score| score.judged.is_some() || score.intent.is_some())
+        {
+            called += 1;
+        }
+        record(db, factory, *task, &scores)?;
+        scored.push((*task, scores));
     }
-    Ok(scored)
+    Ok(Bulk { scored, left: 0 })
 }
 
-/// The ended tasks of `trigger` whose latest finished run some scorer of `names` has not graded.
-fn unscored(db: &Connection, trigger: &str, names: &[&str]) -> rusqlite::Result<Vec<i64>> {
+/// A task's runs left to grade, each with the scorers that have not graded it.
+type Left = Vec<(Run, Vec<String>)>;
+
+/// The ended tasks of `trigger`, each with its latest finished run of each step that some scorer
+/// of `names` has not graded, and those scorers. An error, or a call that was not evaluated, grades
+/// nothing.
+fn unscored(db: &Connection, trigger: &str, names: &[&str]) -> rusqlite::Result<Vec<(i64, Left)>> {
     let mut statement = db.prepare(
         "SELECT id FROM tasks WHERE trigger = ?1 AND state IN ('done', 'failed', 'dropped')
          ORDER BY id",
@@ -185,22 +229,30 @@ fn unscored(db: &Connection, trigger: &str, names: &[&str]) -> rusqlite::Result<
         .collect::<rusqlite::Result<Vec<i64>>>()?;
     let mut left = Vec::new();
     for task in ended {
-        let Some(latest) = finished(db, task)?.last().map(|run| run.id) else {
-            continue;
-        };
-        for name in names {
-            let graded: bool = db.query_row(
-                "SELECT EXISTS (SELECT 1 FROM trace WHERE type = 'factory.run.scored'
-                   AND json_extract(event, '$.data.task') = ?1
-                   AND json_extract(event, '$.data.run') = ?2
-                   AND json_extract(event, '$.data.scorer') = ?3)",
-                params![task.to_string(), latest.to_string(), name],
-                |row| row.get(0),
-            )?;
-            if !graded {
-                left.push(task);
-                break;
+        let mut runs = Vec::new();
+        for run in finished(db, task)? {
+            let mut missing = Vec::new();
+            for name in names {
+                let graded: bool = db.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM trace WHERE type = 'factory.run.scored'
+                       AND json_extract(event, '$.data.task') = ?1
+                       AND json_extract(event, '$.data.run') = ?2
+                       AND json_extract(event, '$.data.scorer') = ?3
+                       AND json_extract(event, '$.data.verdict') != 'error'
+                       AND coalesce(json_extract(event, '$.data.evaluated'), 1) != 0)",
+                    params![task.to_string(), run.id.to_string(), name],
+                    |row| row.get(0),
+                )?;
+                if !graded {
+                    missing.push((*name).to_owned());
+                }
             }
+            if !missing.is_empty() {
+                runs.push((run, missing));
+            }
+        }
+        if !runs.is_empty() {
+            left.push((task, runs));
         }
     }
     Ok(left)

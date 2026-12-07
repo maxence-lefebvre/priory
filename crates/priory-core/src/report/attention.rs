@@ -105,14 +105,14 @@ fn noops(db: &Connection, tasks: &[Task]) -> rusqlite::Result<Vec<Noop>> {
         .filter(|task| ["done", "failed", "dropped"].contains(&task.state.as_str()))
     {
         let (asked, wrote) = crate::intent::attention(db, task.id)?;
-        // The task's latest calibrated intent score: whether it found a no-op case.
+        // The task's latest intent score, which counts when it is calibrated and found a no-op case.
         let should: bool = db.query_row(
             "SELECT coalesce((SELECT json_extract(event, '$.data.noop_case') IS NOT NULL
+                 AND coalesce(json_extract(event, '$.data.calibrated'), 0) = 1
                FROM trace WHERE type = 'factory.run.scored'
                AND json_extract(event, '$.data.kind') = 'intent'
                AND json_extract(event, '$.data.task') = ?1
                AND json_extract(event, '$.data.evaluated') = 1
-               AND json_extract(event, '$.data.calibrated') = 1
                ORDER BY seq DESC LIMIT 1), 0)",
             [task.id.to_string()],
             |row| row.get(0),
@@ -620,20 +620,29 @@ impl Attention {
 /// cost past `[attention] notice`.
 const NOTICE: &str = "attention";
 
+/// The person-minutes a week must total before a notice posts, when `notice_minutes` is unset.
+const NOTICE_MINUTES: f64 = 60.0;
+
 /// Posts one `attention` report for each trigger whose tasks that should have been no-ops cost
 /// more than `[attention] notice` of this week's person-minutes up to `now`, once per trigger and
-/// week. Returns how many it posted.
+/// week, once the week totals `[attention] notice_minutes`. Returns how many it posted.
 pub(crate) fn notice(db: &Connection, factory: &Factory, now: &str) -> Result<usize, String> {
-    let share = factory
+    let settings = factory
         .settings
         .as_ref()
-        .and_then(|settings| settings.value.attention.notice);
-    let Some(share) = share else {
+        .map(|settings| &settings.value.attention);
+    let Some(share) = settings.and_then(|attention| attention.notice) else {
         return Ok(0);
     };
+    let least = settings
+        .and_then(|attention| attention.notice_minutes)
+        .unwrap_or(NOTICE_MINUTES);
     let window = super::window(db, None, now)?;
     let attention = attention(db, &window, "workflow")?;
     let total = attention.summary(None).person_minutes;
+    if total < least {
+        return Ok(0);
+    }
     let mut posted = 0;
     for row in &attention.noop {
         let minutes = attention.minutes_on(&row.should);

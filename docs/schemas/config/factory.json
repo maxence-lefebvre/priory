@@ -38,6 +38,15 @@
             "number",
             "null"
           ]
+        },
+        "notice_minutes": {
+          "description": "The person-minutes the week must total before a notice posts, so a quiet start of the week\ndoes not use it up; 60 when unset.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "type": "object"

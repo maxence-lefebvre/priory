@@ -19,9 +19,21 @@ the other scorers run. When a judge or a calibrated intent scorer scored, the ta
 
 `priory score [DIR] --trigger NAME` grades each task of the trigger whose current generation is
 done, failed or dropped, in id order, as `priory score TASK` grades one. `--scorer` and `--budget`
-work as for one task, and one budget covers every task. Each row names its `task`. The command
-skips a task whose latest finished run each scorer it runs has already graded, so running it again
-calls no model twice. A weekly timer can run
+work as for one task, and one budget covers every task. Each row names its `task`.
+
+The command grades only the runs a scorer has not graded yet, so running it again calls no model
+whose verdict stands. A verdict of `error` grades nothing: a judge without `--budget` or
+calibration, a judge over the budget, and a model call that failed are all tried again on the next
+run. An error that does not depend on a model, such as `the result names no commit`, is recorded
+again on each run.
+
+The first run on a trigger can call a model once per ended task. `--limit N` stops the command
+after `N` tasks that called a model, 10 by default, and it also stops once the judges spent the
+budget. A task whose scorers call no model does not count. The command then prints
+`<n> ended tasks of trigger <name> are left to score: run it again to score more` on stderr, and
+`--json` gives the count as `left`. Run it again to grade the next tasks.
+
+A weekly timer can run
 `priory score --trigger agent-label --scorer intent` before the
 [attention report](trace.md#no-op-tasks) is read.
 

@@ -292,6 +292,7 @@ See [trace.md](../daemon/trace.md#attention-notices).
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `notice` | number above 0, at most 1 | no | none: no notice | The share of the week's person-minutes past which the tasks of one trigger that should have been no-ops post one `attention` report, once per trigger and week | `0.1` |
+| `notice_minutes` | number, 0 or more | no | `60` | The person-minutes the week must total before a notice posts | `120` |
 
 ## `[serve]`
 
@@ -785,6 +786,7 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `writing` names <file>, which does not exist `` | `writing` points at a file that is not in the factory folder (a file that cannot be read says `cannot be read` and why) |
 | `` `gate` is empty `` | `gate` is blank, and `sh -c ""` exits 0, so it would pass every proof |
 | `` `[attention] notice` is <x>: give a share above 0 and at most 1, such as 0.1 `` | A `notice` out of range |
+| `` `[attention] notice_minutes` is <x>: give person-minutes of 0 or more, such as 60 `` | A negative `notice_minutes` |
 | `` the critic `<name>` is no scorer in scorers/ `` | `critic` names a scorer the factory lacks |
 | `` the critic `<name>` reads on = "<on>": a critic reads a plan, which names no commit, so use one on result `` | `critic` names a scorer on `diff` or `ask` |
 | `` the pre-review `<name>` is no scorer in scorers/ `` | `pre_review` names a scorer the factory lacks |

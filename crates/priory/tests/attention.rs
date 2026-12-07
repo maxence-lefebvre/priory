@@ -583,10 +583,12 @@ fn the_daemon_posts_one_report_a_week_for_a_trigger_whose_should_have_tasks_pass
     bus.declare(&herdr_bus::Output::new("factory.intake"))
         .unwrap();
     let factory = setup.dir.join("factory");
-    let daemon = |notice: &str| {
+    let daemon = |notice: &str, minutes: &str| {
         fs::write(
             factory.join("factory.toml"),
-            format!("name = \"demo\"\n\n[attention]\nnotice = {notice}\n"),
+            format!(
+                "name = \"demo\"\n\n[attention]\nnotice = {notice}\nnotice_minutes = {minutes}\n"
+            ),
         )
         .unwrap();
         succeeded(&setup.priory(&["daemon", factory.to_str().unwrap(), "--once"]));
@@ -604,15 +606,45 @@ fn the_daemon_posts_one_report_a_week_for_a_trigger_whose_should_have_tasks_pass
             .unwrap()
     };
 
-    let under = daemon("1.0");
-    let past = daemon("0.1");
-    let again = daemon("0.1");
+    let under = daemon("1.0", "10");
+    let quiet = daemon("0.1", "10.5");
+    let past = daemon("0.1", "10");
+    let again = daemon("0.1", "10");
 
     assert_eq!(under, vec![]);
+    assert_eq!(
+        quiet,
+        vec![],
+        "a week of 10 person minutes is under its minimum"
+    );
     let told = vec![(
         "attention".to_owned(),
         "trigger agent-label: tasks that should have been no-ops cost 5.0 of 10.0 person minutes this week (50%), past the notice at 10%".to_owned(),
     )];
     assert_eq!(past, told);
     assert_eq!(again, told, "one report per trigger and week");
+}
+
+#[test]
+fn a_newer_intent_score_that_is_not_calibrated_replaces_an_older_calibrated_one() {
+    let setup = Setup::new("noop-newer");
+    noops(&setup);
+    let newer = json!({
+        "task": "2", "kind": "intent", "verdict": "pass", "evaluated": true,
+        "calibrated": false, "noop_case": "The issue is a question, not a bug.",
+    });
+    setup
+        .db()
+        .execute(
+            "INSERT INTO trace (id, type, time, event) VALUES
+             (lower(hex(randomblob(16))), 'factory.run.scored', '2026-11-16T14:00:00Z',
+              json_object('data', json(?1)))",
+            [newer.to_string()],
+        )
+        .unwrap();
+
+    let attention = setup.attention_json(&["--since", "2026-11-16T00:00:00Z"]);
+
+    assert_eq!(attention["noop"][0]["trigger"], "agent-label");
+    assert_eq!(attention["noop"][0]["should_have"], 0);
 }

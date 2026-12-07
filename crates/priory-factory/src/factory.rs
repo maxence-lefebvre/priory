@@ -136,6 +136,10 @@ pub struct Attention {
     /// no-ops post a report, once per trigger and week, such as `0.1`; no report when unset.
     #[schemars(range(min = 0.0, max = 1.0))]
     pub notice: Option<f64>,
+    /// The person-minutes the week must total before a notice posts, so a quiet start of the week
+    /// does not use it up; 60 when unset.
+    #[schemars(range(min = 0.0))]
+    pub notice_minutes: Option<f64>,
 }
 
 /// `[upgrade]`: which releases the daemon installs by itself, and when.

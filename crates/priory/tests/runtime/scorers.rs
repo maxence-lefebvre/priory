@@ -313,6 +313,95 @@ fn priory_score_trigger_grades_each_ended_task_of_the_trigger_left_to_grade() {
     assert_eq!(again, vec![], "a task each scorer graded is left alone");
 }
 
+/// `priory score --trigger agent-label` with `args` and the intent scorer's key set: each row's
+/// task, run and verdict, and how many tasks it left.
+fn trigger_scores(setup: &Setup, args: &[&str]) -> (Vec<(String, String, String)>, u64) {
+    let dir = setup.dir.join("factory");
+    let mut all = vec![
+        "score",
+        dir.to_str().unwrap(),
+        "--trigger",
+        "agent-label",
+        "--json",
+    ];
+    all.extend_from_slice(args);
+    let output = with_key(setup, &all);
+    assert!(output.status.success(), "{output:?}");
+    let shown: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let text = |value: &serde_json::Value| {
+        value
+            .as_str()
+            .map_or_else(|| value.to_string(), str::to_owned)
+    };
+    let rows = shown["scores"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| (text(&row["task"]), text(&row["run"]), text(&row["verdict"])))
+        .collect();
+    (rows, shown["left"].as_u64().unwrap())
+}
+
+#[test]
+fn priory_score_trigger_grades_again_a_failed_intent_call_and_stops_at_its_limit() {
+    let setup = intent_task("score-intent-resume");
+    setup.calls(&[result("ready"), result("passed")]);
+    setup.publish(&requested(43));
+    setup.until("tasks", |rows| {
+        rows.len() == 2 && rows.iter().all(|row| row[4] == "done")
+    });
+    let rows = |rows: &[(&str, &str, &str)]| {
+        rows.iter()
+            .map(|(task, run, verdict)| ((*task).into(), (*run).into(), (*verdict).into()))
+            .collect::<Vec<(String, String, String)>>()
+    };
+
+    let failed = trigger_scores(&setup, &["--scorer", "intent"]);
+    answers(&setup, "YES", "NO", true);
+    let first = trigger_scores(&setup, &["--scorer", "intent", "--limit", "1"]);
+    let second = trigger_scores(&setup, &["--scorer", "intent", "--limit", "1"]);
+    let done = trigger_scores(&setup, &["--scorer", "intent"]);
+
+    let na = "not applicable";
+    assert_eq!(
+        failed,
+        (
+            rows(&[
+                ("1", "1", na),
+                ("1", "2", "error"),
+                ("2", "3", na),
+                ("2", "4", "error")
+            ]),
+            0
+        ),
+        "no answers: the decision model fails"
+    );
+    assert_eq!(first, (rows(&[("1", "2", "pass")]), 1));
+    assert_eq!(second, (rows(&[("2", "4", "pass")]), 0));
+    assert_eq!(done, (vec![], 0));
+}
+
+#[test]
+fn priory_score_trigger_grades_again_a_judge_that_had_no_budget() {
+    let (setup, _) = committed_task("score-trigger-judge");
+    judge_scorer(&setup, "0.8");
+    judge_answers(&setup, &AGREE_NINE);
+    assert!(calibrate(&setup, &["--budget", "1"]).status.success());
+
+    let unpaid = trigger_scores(&setup, &["--scorer", "asked"]);
+    judge_answers(&setup, &["pass\nIt adds a.txt."]);
+    let paid = trigger_scores(&setup, &["--scorer", "asked", "--budget", "1"]);
+
+    let row = |run: &str, verdict: &str| ("1".to_owned(), run.to_owned(), verdict.to_owned());
+    assert_eq!(unpaid, (vec![row("1", "error"), row("2", "error")], 0));
+    assert_eq!(paid, (vec![row("1", "pass"), row("2", "error")], 0));
+    assert_eq!(
+        judge_prompts(&setup).len(),
+        11,
+        "one call past the ten cases"
+    );
+}
+
 #[test]
 fn priory_score_waits_for_a_write_that_commits_while_it_reads() {
     let setup = scored_task("score-locked");

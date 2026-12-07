@@ -393,6 +393,20 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
                 ),
             ));
         }
+        if let Some(minutes) = settings
+            .value
+            .attention
+            .notice_minutes
+            .filter(|minutes| !(*minutes >= 0.0 && minutes.is_finite()))
+        {
+            problems.push(problem(
+                settings,
+                settings.lines.field("attention"),
+                format!(
+                    "`[attention] notice_minutes` is {minutes}: give person-minutes of 0 or more, such as 60"
+                ),
+            ));
+        }
         if let Some(decision) = &settings.value.decisions.triage {
             let line = settings.lines.field("decisions");
             let mut refuse = |message: String| problems.push(problem(settings, line, message));

@@ -374,4 +374,11 @@ share of the week's person-minutes, the daemon posts one [report](desk.md#report
 trigger agent-label: tasks that should have been no-ops cost 5.0 of 10.0 person minutes this week (50%), past the notice at 10%
 ```
 
-It posts once per trigger and week, so the notice costs one read. A report raises no ask.
+It posts once per trigger and week, so the notice costs one read. A report raises no ask. It
+posts nothing until the week's person-minutes reach
+[`[attention] notice_minutes`](../reference/factory.md#attention), 60 by default, so a quiet
+Monday does not use up the week's notice.
+
+A task counts as one that should have been a no-op when its latest evaluated intent score found a
+no-op case and is calibrated. A newer score that is not calibrated replaces an older calibrated
+one.
