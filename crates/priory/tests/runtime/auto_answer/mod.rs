@@ -3,8 +3,10 @@
 
 use super::*;
 
+mod audit;
 mod autopilot;
 mod overturn;
+mod plan;
 
 const RATIONALE: &str = "one file, no server to run";
 

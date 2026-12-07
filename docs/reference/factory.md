@@ -34,6 +34,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `slack` | table | no | no Slack shortcut | The Slack message shortcut. See [`[slack.shortcut]`](#slackshortcut) | |
 | `asks` | table | no | answers are only stored | What happens to the answer of an ask from outside Priory. See [`[asks]`](#asks) | |
 | `runs` | table | no | no command at a run's start | What the daemon runs when a run starts. See [`[runs]`](#runs) | |
+| `auto_answer` | table | no | one eligible ask in 10 goes to a person | How the daemon checks the asks it answers by a task's `auto_answer` level. See [`[auto_answer]`](#auto_answer) | |
 | `autopilot` | table | no | no plan approved, the machine's zone | What `priory autopilot` may approve, and the zone of its end. See [`[autopilot]`](#autopilot) | |
 | `links` | table of strings | no | the built-in `#n` link | Autolinks, each a regex and a URL template. See [`[links]`](#links) | |
 | `request` | table | no | `priory add` needs `--workflow` | The defaults of `priory add` and `POST /api/request`. See [`[request]`](#request) | |
@@ -416,6 +417,14 @@ and [tools.md](tools.md#commands-an-answer-runs) for the commands an answer runs
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `deliver` | string | no | none: an answer is only stored | The command that delivers an outside ask's answer or dismissal to the session that asked, relative to the factory folder. `priory check` refuses one that is not an executable file | `"adapters/herdr/deliver"` |
 | `targets` | table of strings | no | none: only `worktree` | The folders, by name, where an answer can run an agent's ask command besides the task's worktree, relative to the factory folder or absolute | `{ ops = "../ops" }` |
+
+## `[auto_answer]`
+
+See [waits.md](../daemon/waits.md#the-audit-sample) for what the daemon does with the sample.
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `audit` | integer, at least 1 | no | `10` | One ask in this many that the daemon would answer by a task's `auto_answer` level goes to a person instead, with its confidence hidden until they answer | `20` |
 
 ## `[autopilot]`
 

@@ -5,15 +5,29 @@ recommendation, when the agent states a confidence and a person set the level th
 builds nothing. It holds the model, the first code slice with its tests, the slices after it, and
 the open questions with a recommendation for each.
 
-Status: partly built. The first slice and later slice 2, `priory overturn`, are built, with every
-open question's recommendation taken: [waits.md](../daemon/waits.md#answered-by-auto) describes
-both. Later slices 1, 3, 4 and 5 are not built. The first slice differs from this note in four
+Status: partly built. The first slice and later slices 1 to 4 are built, with every open question's
+recommendation taken: [waits.md](../daemon/waits.md#answered-by-auto) describes them. Later slice 5
+is not built. The first slice differs from this note in four
 ways. A desk item of an ask carries `confidence` and `rationale` too, so the desk can show them
 beside the recommendation. `priory asks` prints no new columns: the JSON carries the fields. A
 batch's entries take their planning task's level, as they take its `intervention`. The daemon
 drops the push its insert of an auto-answered ask queued, in the same transaction.
 `priory overturn` overturns only an `auto` answer, at most once per ask, on this machine's asks,
 and adds no web control.
+
+Later slices 1, 3 and 4 took the smallest option where this note left one open:
+
+- A plan approved by `auto` is still stored as its approval ask, answered `approved` by `auto` in
+  the transaction that settles the result. So it stays on the task page with its rationale, in Since
+  you looked, in `priory overturn` and in the report, with no web change. It uses the shape rule
+  autopilot's `approve_plans` uses, and the factory's `critic` reads the plan first, since no
+  person does.
+- `result` refuses a confidence on any outcome but `red`, `yellow` or `green`.
+- `priory report asks` reads the state's answered asks, not the trace, so a level is the task's.
+  It counts the audit samples beside the overturns.
+- The audit sample's N is `[auto_answer] audit` in `factory.toml`, 10 by default. A count picks the
+  sample, not a random draw, so tests can reach it. Plans are sampled too. A sample goes to no lead
+  and no autopilot, and a person's own session may not answer it.
 
 The task page display is built too, from a reviewed design: the web view's task page lists every
 answered ask with who answered it, and an auto answer's confidence, rationale and trade-off. The
@@ -178,17 +192,18 @@ Tests, through the CLI and the MCP bridge as `crates/priory/tests/` does for ask
 
 ## Later slices
 
-1. Not built. `result` takes `confidence` and `rationale` on a grading step. Under
+1. Built. `result` takes `confidence` and `rationale` on a grading step. Under
    `intervention = "plan"`, a green plan at or above the level moves on with no ask, when the grade
-   leads to a reversible step. The plan and its rationale stay on the task page.
+   leads to a reversible step. The plan and its rationale stay on the task page. See
+   [tools.md](../daemon/tools.md#plan).
 2. Built. `priory overturn ASK TEXT`, a person verb in the `priory-person` guard. It appends
    `factory.ask.overturned` and sends the text to the task as `priory say` does. See
    [waits.md](../daemon/waits.md#answered-by-auto).
-3. Not built. `priory report asks`: per trigger and level, the auto-answered count, the overturned
-   count and the share, with counts beside every rate.
-4. Not built. An audit sample: one eligible ask in N goes to the desk anyway, with the confidence
+3. Built. `priory report asks`: per trigger and level, the auto-answered count, the overturned
+   count and the share, with counts beside every rate. See [trace.md](../daemon/trace.md#asks).
+4. Built. An audit sample: one eligible ask in N goes to the desk anyway, with the confidence
    hidden until the person answers. The share where the person picked another option is the unbiased
-   error rate. See open question 2.
+   error rate. See open question 2 and [waits.md](../daemon/waits.md#the-audit-sample).
 5. Not built. The web and Herdr Desks show confidence and rationale on an open ask, from a reviewed
    design.
 

@@ -25,6 +25,22 @@
       },
       "type": "object"
     },
+    "AutoAnswer": {
+      "additionalProperties": false,
+      "description": "How the daemon checks the asks it answers under a task's `auto_answer` level.",
+      "properties": {
+        "audit": {
+          "description": "One eligible ask in this many goes to a person anyway, with its confidence hidden until\nthey answer, so the share they answer otherwise measures the level: 10 when unset.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Autopilot": {
       "additionalProperties": false,
       "description": "What `priory autopilot` may answer while a person has it on.",
@@ -1470,6 +1486,9 @@
   "properties": {
     "asks": {
       "$ref": "#/definitions/Asks"
+    },
+    "auto_answer": {
+      "$ref": "#/definitions/AutoAnswer"
     },
     "autopilot": {
       "$ref": "#/definitions/Autopilot"

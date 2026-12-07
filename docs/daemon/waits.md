@@ -93,6 +93,26 @@ who wants another course runs `priory overturn ASK TEXT`, which sends `TEXT` as 
 and appends a `factory.ask.overturned` record
 ([trace-schema.md](../trace-schema.md#factoryaskoverturned)), so overturns can be counted.
 
+A `plan` task's green plan can be approved by `auto` the same way, from the confidence its grading
+result states ([tools.md](tools.md#plan)).
+
+`priory report asks` counts, per trigger and level, the auto answers and the overturns, and the
+audit samples below ([trace.md](trace.md#asks)).
+
+### The audit sample
+
+Overturns count only the auto answers a person happened to read. So one eligible ask in N, or plan,
+goes to the person anyway, as if the task had no level: N is `[auto_answer] audit` in
+`factory.toml`, 10 by default ([factory.md](../reference/factory.md#auto_answer)). The daemon counts
+the eligible asks on the state file, those answered by `auto` and the samples, and picks the ask
+that makes the count a multiple of N. It never draws by what the ask says.
+
+A sample's `confidence` and `rationale` read as null in `priory asks`, the desk, `/api/asks` and the
+task page until it is answered, so the person answers without the agent's claim. `audit` is `true`
+in its JSON. No lead gets it, autopilot leaves it with `it is an audit sample of auto_answer`, and a
+person's own session may not answer it. The share of samples a person answered otherwise than the
+recommendation is the level's error rate.
+
 ### Autopilot
 
 `priory autopilot on` lets the daemon answer for a while, such as a night, the asks open now and

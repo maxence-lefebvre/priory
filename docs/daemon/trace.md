@@ -290,6 +290,28 @@ answer lets an irreversible step run ([serve.md](../reference/serve.md#asks)), i
 and in `priory flows --json`. An ask whose answer runs a command, and lets no irreversible step run,
 has none. No `GET /api/risk` exists yet.
 
+## Asks
+
+`priory report asks` measures whether a task's `auto_answer` level is right
+([waits.md](waits.md#answered-by-auto)). It counts the asks answered in the window, 7 days unless
+`--since` names another, one row per trigger and level:
+
+```
+trigger	level	auto-answered	overturned	share	audited	disagreed	share
+github	high	4	1	25%	2	1	50%
+```
+
+- `auto-answered` counts the asks the daemon answered by `auto`, plans included, and `overturned`
+  those a person then overturned with `priory overturn`.
+- `audited` counts the audit samples a person answered, and `disagreed` those whose answer was not
+  the recommendation. A note after the recommendation, such as `approved: add a test`, agrees.
+- A share is `-` when its count is 0. Overturns count only the auto answers a person happened to
+  read; the audit sample's share is the unbiased error rate.
+
+`--json` prints `{"since": ..., "rows": [...]}`, each row with the counts above as
+`auto_answered`, `overturned`, `audited` and `disagreed`, and `overturned_share` and
+`disagreed_share` as fractions, or null.
+
 ## Attention
 
 `priory report attention` measures the PRD's first success measure: minutes of a person's
