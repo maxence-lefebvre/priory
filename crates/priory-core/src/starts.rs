@@ -162,7 +162,9 @@ pub(crate) fn desk_lines(db: &Connection) -> rusqlite::Result<Vec<String>> {
             } else {
                 format!("{count} tasks wait")
             };
-            Ok(format!("{kind} {name} at max_running: {running}; {waiting}"))
+            Ok(format!(
+                "{kind} {name} at max_running: {running}; {waiting}"
+            ))
         })?;
         lines.extend(rows.collect::<rusqlite::Result<Vec<_>>>()?);
     }

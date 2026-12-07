@@ -1863,15 +1863,15 @@ fn fair_lanes_and_max_running_pass_and_a_bad_one_names_its_line() {
     );
     let unknown = run(
         "fair-unknown",
-        files(
-            &settings.replace("\"lane\"", "\"team\""),
-            &lanes,
-            &trigger,
-        ),
+        files(&settings.replace("\"lane\"", "\"team\""), &lanes, &trigger),
     );
     let no_weight = run(
         "weight-zero",
-        files(settings, &lanes.replace("weight = 3", "weight = 0"), &trigger),
+        files(
+            settings,
+            &lanes.replace("weight = 3", "weight = 0"),
+            &trigger,
+        ),
     );
     let zero = run(
         "max-running-zero",

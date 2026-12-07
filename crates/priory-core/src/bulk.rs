@@ -48,7 +48,12 @@ pub(crate) fn apply(
     let (states, verb) = match (line.act.as_str(), &line.hold) {
         ("hold", Some(_)) => ("('queued', 'ready')", "held"),
         ("release", None) => ("('held')", "released"),
-        _ => return Ok(Err(format!("a lane takes hold with a reason, or release, not {}", line.act))),
+        _ => {
+            return Ok(Err(format!(
+                "a lane takes hold with a reason, or release, not {}",
+                line.act
+            )));
+        }
     };
     let tasks = tasks_of(&tx, lane, states)?;
     if tasks.is_empty() {
@@ -107,4 +112,3 @@ fn listed(tasks: &[i64]) -> String {
         _ => format!("tasks {}", ids.join(", ")),
     }
 }
-

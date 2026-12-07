@@ -230,7 +230,10 @@ pub const COMMANDS: &[Command] = &[
         ],
         about: "Moves a task, or every queued task of a lane, to another band or place in the queue.",
         flags: &[
-            ("--lane LANE", "moves every queued task of the lane, in order"),
+            (
+                "--lane LANE",
+                "moves every queued task of the lane, in order",
+            ),
             ("--band <band>", "the band to move it to"),
             ("--top", "to the top of its band"),
             ("--before TASK", "before another task"),

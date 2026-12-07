@@ -32,10 +32,7 @@ fn a_lane_of_weight_two_takes_two_turns_for_each_turn_of_another() {
     // Room for one run, so the runs start one after another.
     setup.memory(12);
     route(&setup);
-    assert_eq!(
-        places(&setup),
-        ["1 1", "2 2", "5 3", "3 4", "4 5", "6 6"]
-    );
+    assert_eq!(places(&setup), ["1 1", "2 2", "5 3", "3 4", "4 5", "6 6"]);
     setup.calls(&vec![result("passed"); 6]);
 
     setup.start();
@@ -89,7 +86,11 @@ fn move_lane_moves_every_queued_task_of_the_lane_and_no_other() {
         .collect();
     assert_eq!(bands, ["1 urgent", "3 urgent", "2 normal", "4 normal"]);
 
-    person(&setup, "move", &["--lane", "b/y", "--band", "urgent", "--top"]);
+    person(
+        &setup,
+        "move",
+        &["--lane", "b/y", "--band", "urgent", "--top"],
+    );
     // The lane goes to the top of the band in its own order.
     assert_eq!(places(&setup), ["2 1", "4 2", "1 3", "3 4"]);
     let none = setup.priory(&["move", "--lane", "c/z", "--top"]);
@@ -109,11 +110,19 @@ fn hold_and_release_lane_act_on_its_waiting_tasks_and_leave_its_running_one() {
     .unwrap();
     setup.hold("hold-stop");
     setup.calls(&vec![result("passed"); 5]);
-    for (issue, lane) in [(42, "a/x"), (43, "a/x"), (44, "a/x"), (45, "b/y"), (46, "b/y")] {
+    for (issue, lane) in [
+        (42, "a/x"),
+        (43, "a/x"),
+        (44, "a/x"),
+        (45, "b/y"),
+        (46, "b/y"),
+    ] {
         setup.publish(&requested_lane(issue, lane));
     }
     setup.start();
-    setup.until("tasks", |rows| with(rows, 4, "running") == 2 && rows.len() == 5);
+    setup.until("tasks", |rows| {
+        with(rows, 4, "running") == 2 && rows.len() == 5
+    });
 
     let held = person(&setup, "hold", &["--lane", "a/x", "--reason", "later"]);
 
@@ -164,7 +173,11 @@ fn the_desk_says_when_a_lane_at_its_cap_holds_tasks_and_stops_once_they_start() 
     let line = "lane a/x at max_running: 1 of 1 running; 2 tasks wait";
     let desk = |setup: &Setup| String::from_utf8(setup.priory(&["desk"]).stdout).unwrap();
 
-    assert!(desk(&setup).lines().any(|each| each == line), "{}", desk(&setup));
+    assert!(
+        desk(&setup).lines().any(|each| each == line),
+        "{}",
+        desk(&setup)
+    );
 
     setup.release("hold-stop");
     setup.until("tasks", |rows| with(rows, 4, "done") == 3);
