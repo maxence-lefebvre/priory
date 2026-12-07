@@ -47,6 +47,10 @@ What an answer does depends on who asked:
   not `autonomous` asks again (see [tools.md](tools.md#approvals)).
 - A `plan` task's approval ask takes a written answer too, which redirects the task. It sends the
   task back to its grading step, as [tools.md](tools.md#plan) says.
+- A score gate's ask takes a person's written answer too, which redirects every task the ask
+  holds. The daemon drops each held result and sends its task back to the gated step, as
+  [score.md](score.md#a-judge-that-lost-its-calibration) says. A written answer never lets a
+  result through: only `let it through` does.
 - A hold's ask takes a written answer too. The hold and its ask stay open, and the text,
   `A person wrote on ask <id>: <text>`, waits as the prompt of the task's first run after the
   release; at a debate step, the step after the debate reads it. It also voids the task's
@@ -54,10 +58,16 @@ What an answer does depends on who asked:
 
 Every ask refuses a blank answer and one over 16 KiB. An answer that matches an option, case and
 surrounding whitespace ignored, is that option: ` Approved ` answers `approved`, and
-`Approved: ship it` answers `approved` with a note. A step's ask and a hold's ask also refuse a
-lone word a letter or two from an option of 5 letters or more, and an option with an empty note, as
-`ask 12 takes one of: approved, rejected; did you mean approved?`. A debate's pick and a score
-gate's ask take only their options.
+`Approved: ship it` answers `approved` with a note. A step's ask, a hold's ask and a score gate's
+ask refuse text that looks like a mistyped option, as
+`ask 12 takes one of: approved, rejected; did you mean approved?`:
+
+- a lone word a letter or two from an option of 5 letters or more, such as `aproved`;
+- text that is an option once all its spaces and case are ignored, such as `let it  through`;
+- an option with an empty note, such as `approved:`.
+
+Text of more than one word that is not an option gets no `did you mean`: it is a written answer.
+A debate's pick takes only its options.
 
 ### Answered by auto
 

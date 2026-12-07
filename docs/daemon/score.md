@@ -126,7 +126,7 @@ One ask serves every held result that waits on the same judges, whatever its tas
 - `let it through`: the daemon stores each held result as if its gate passed, this once.
 
 Case and surrounding spaces do not matter, so ` Let it through ` is `let it through`. Any other
-text from a person, or their own session, is an instruction. The daemon drops each held result
+text from a person is an instruction. The daemon drops each held result
 that waits on the ask, and sends its task back to the gated step, with this prompt first:
 
 ```text
@@ -135,7 +135,10 @@ A person answered the gate that holds your result with an instruction instead of
 
 The new result is graded as usual, so a judge that is still not calibrated asks again as a new
 ask. The ask keeps the text as its answer, with `redirected` set in `priory asks --json`. A lead's,
-`auto`'s or autopilot's text gets `ask <name> takes one of: grade again, let it through`. Text
+`auto`'s or autopilot's text gets `ask <name> takes one of: grade again, let it through`. A
+person's own session cannot answer the ask at all: Priory asked it, so
+[`priory mcp --outside`](tools.md#answers-from-the-session) refuses it with
+`Priory asked it, not an agent`. Text
 that misspells an option gets `did you mean`. While the turn of a run whose result waits on the
 ask has not ended, other text gets `ask <name> waits for the turn of task <id> to end`.
 
