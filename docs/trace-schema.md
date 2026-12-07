@@ -514,6 +514,23 @@ run graded.
 { "scorer": "gate", "kind": "command", "verdict": "pass", "reason": "the tests pass" }
 ```
 
+## `factory.result.sent_back`
+
+The factory's [pre-review](daemon/score.md#pre-review) sent a result back to its agent before the
+approval step's ask. Its `time` is when it refused. Carries the task fields, with `step`, the model
+step whose result it refused, and `run`, that step's run.
+
+| Field     | Required | Meaning |
+| --------- | -------- | ------- |
+| `outcome` | yes      | The outcome the result named |
+| `target`  | yes      | The approval step the outcome leads to |
+| `commit`  | no       | The head of the task's branch at the refusal; absent when the task has no worktree or branch |
+| `reason`  | yes      | Why the pre-review refused, as the agent reads it |
+
+```json
+{ "outcome": "passed", "target": "approve-pr", "commit": "3f9c2a7e5b1d4c6f8a0e2b4d6f8a1c3e5b7d9f0a", "reason": "asked: It adds no test." }
+```
+
 ## `factory.scorer.calibrated`
 
 `priory score --calibrate` ran a judge or an intent scorer on every one of its labeled cases (see

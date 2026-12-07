@@ -3480,9 +3480,10 @@ pub fn listen(home: &Path, lock: Lock) -> Result<Listening, String> {
     let bound = path.with_extension("new");
     let _ = fs::remove_file(&bound);
     let listener = UnixListener::bind(&bound).map_err(at)?;
+    // Before the socket shows: a SIGTERM sent to a daemon that listens must reach its stop.
+    CAUGHT.clone()?;
     fs::rename(&bound, &path).map_err(at)?;
     let _ = fs::remove_file(stopping_path(&path));
-    CAUGHT.clone()?;
     let (sender, lines) = mpsc::channel();
     let open = Arc::new(Open::default());
     let (listening, opened) = (Left::new(&open), open.clone());

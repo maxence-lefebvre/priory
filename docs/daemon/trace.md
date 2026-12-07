@@ -108,6 +108,21 @@ a step with tasks in progress add up to under 100 %. `--since` takes an RFC 3339
 duration such as `7 days` (the default), `36h` or `P2W`, counted back from now; it refuses any other
 text. `--by lane` splits counts by the task's current lane, and does not combine with `--cost`.
 
+When the factory's [pre-review](score.md#pre-review) sent results back in the window, a second
+table follows after a blank line, per approval step:
+
+```
+step	sent_back	approved_unchanged
+approve-pr	3	1
+```
+
+- `sent_back` counts the results the pre-review sent back, each an ask the person did not get.
+- `approved_unchanged` counts those whose task's next approval at that step named the commit the
+  branch had at the refusal: the person approved what the pre-review refused. A refusal with no
+  known commit never counts here.
+
+It reads `factory.result.sent_back` records, and `--by lane` splits it too.
+
 `--cost` prints each task's tokens and cost instead, per step, then in total. It counts model
 steps, debate turns, handler calls (step `handler`) and summarizer calls (step `summarizer`).
 Prices come from `prices.toml` in the factory folder: one table per model, named as the records

@@ -2217,11 +2217,12 @@ fn check_schedule(trigger: &Loaded<Trigger>, problems: &mut Vec<Problem>) {
             "`every` is shorter than the intake's 1-minute poll".into(),
         ));
     }
-    if value.late.is_some_and(|late| late.as_secs() < 60) {
+    // The intake polls each minute plus its tick's work, so a slot can be first seen two polls on.
+    if value.late.is_some_and(|late| late.as_secs() < 5 * 60) {
         problems.push(problem(
             trigger,
             trigger.lines.field("late"),
-            "`late` is shorter than the intake's 1-minute poll".into(),
+            "`late` is under 5 minutes, so a firing the intake sees a poll late is skipped".into(),
         ));
     }
     if matches!(value.until, Some(Until::At(until)) if until < at) {
