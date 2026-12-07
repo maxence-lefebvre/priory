@@ -3027,9 +3027,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 163 only adds `redirects`: a release before it shows a redirect as a plain answer.
     Kind::Additive,
-    // 164 only adds `ask_comment_replies`, and triggers that post an ask again, which a release
-    // before it posts as it would any other change.
-    Kind::Additive,
+    // 164 adds triggers on `ask_comments`, which a release before it writes.
+    Kind::Rebuild,
 ];
 
 /// The oldest schema that opens a file once the migrations `from` to `VERSION` ran on it, when
