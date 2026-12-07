@@ -116,14 +116,24 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         verb: "upgrade",
-        summary: "Helps and retries an automatic upgrade",
+        summary: "Upgrades or rolls back priory, and helps an automatic upgrade",
         usage: &[
+            "priory upgrade PATH",
+            "priory upgrade --release VERSION",
+            "priory upgrade --rollback [--yes]",
             "priory upgrade retry VERSION",
             "priory upgrade resume",
             "priory upgrade probe DIR",
             "priory upgrade startable DIR [ADDR]",
         ],
-        about: "retry forgets that an upgrade to VERSION was refused or put off, so the daemon tries again. resume takes the upgrade in progress to its end. probe and startable are the checks of an upgrade's rehearsal.",
-        flags: &[],
+        about: "PATH stages your own build, and --release stages a verified release: the daemon installs either at its next quiet moment, as an automatic upgrade. --rollback says what it would put back, and with --yes puts back the binary and backups the last upgrade kept. retry forgets that an upgrade to VERSION was refused or put off, so the daemon tries again. resume takes the upgrade in progress to its end. probe and startable are the checks of an upgrade's rehearsal.",
+        flags: &[
+            (
+                "--release VERSION",
+                "downloads and verifies the release VERSION",
+            ),
+            ("--rollback", "says what a rollback would put back"),
+            ("--yes", "with --rollback, rolls back"),
+        ],
     },
 ];

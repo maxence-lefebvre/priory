@@ -84,6 +84,9 @@ pub struct Journal {
     /// Whether each unit ran before the helper stopped both; `None` until it does.
     #[serde(default)]
     pub running: Option<[bool; 2]>,
+    /// A person's own build, which no attestation proves.
+    #[serde(default)]
+    pub unverified: bool,
 }
 
 impl Journal {

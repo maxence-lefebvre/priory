@@ -5,7 +5,7 @@ use crate::swap::{self, Fault};
 use crate::trace::{self, Trace};
 use crate::{memory, post, reload, state};
 use jiff::Timestamp;
-use priory_factory::factory::{Channel, Factory, Upgrade};
+use priory_factory::factory::{self, Channel, Factory, Upgrade};
 use priory_runtime::room;
 use priory_runtime::upgrade::{self as journal, Journal, Phase};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
@@ -18,6 +18,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
+
+mod person;
+pub use person::{roll_back, stage_build, stage_release};
 
 type Error = Box<dyn std::error::Error>;
 
@@ -80,6 +83,9 @@ pub(crate) struct PutOff {
 pub(crate) struct Kept {
     pub op: String,
     pub files: Vec<PathBuf>,
+    /// The journal of an upgrade that installed, which `priory upgrade --rollback` replays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed: Option<Journal>,
 }
 
 impl Store {
@@ -136,6 +142,9 @@ pub(crate) struct Outcome {
     pub reason: Option<String>,
     pub backups: Vec<PathBuf>,
     pub kept: Option<PathBuf>,
+    /// A person installed their own build, which no attestation proves.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unverified: bool,
 }
 
 fn outcomes(home: &Path) -> PathBuf {
@@ -161,7 +170,11 @@ impl Outcome {
                 .reason
                 .as_ref()
                 .map_or(String::new(), |reason| format!(", but {reason}"));
-            return format!("priory upgraded from {from} to {to}{but}{kept}");
+            let build = match self.unverified {
+                true => ", a build no attestation proves",
+                false => "",
+            };
+            return format!("priory upgraded from {from} to {to}{build}{but}{kept}");
         }
         format!("priory went back from {to} to {from} and will not try {to} again: {reason}")
     }
@@ -171,12 +184,33 @@ fn put_off_line(version: &str, reason: &str) -> String {
     format!("priory put the upgrade to {version} off: {reason}")
 }
 
-/// A verified release that waits for a quiet moment.
+/// A release or a person's build that waits for a quiet moment.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Staged {
     version: String,
     sha256: String,
     since: Timestamp,
+    #[serde(default)]
+    origin: Origin,
+}
+
+/// Who chose what is staged.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Origin {
+    /// The daemon found a verified release of its channel.
+    #[default]
+    Look,
+    /// A person named a verified release.
+    Release,
+    /// A person gave their own build, which no attestation proves.
+    Build,
+}
+
+/// Whether a person chose what is staged, so the daemon looks for no other release meanwhile.
+fn chosen(home: &Path) -> Result<bool, String> {
+    let staged = read_json::<Staged>(&staged_file(home))?;
+    Ok(staged.is_some_and(|staged| staged.origin != Origin::Look))
 }
 
 pub(crate) fn staged_file(home: &Path) -> PathBuf {
@@ -273,20 +307,23 @@ impl<'a> Upgrader<'a> {
             .machine
             .as_deref()
             .and_then(|machine| trace.factory.runners.get(machine));
-        let Some(upgrade) = trace.factory.upgrade() else {
-            return Ok(());
-        };
-        if runner.is_some_and(|runner| !runner.value.upgrade) {
-            return Ok(());
-        }
+        // Without it the daemon looks for nothing, but still installs what a person staged.
+        let upgrade = trace
+            .factory
+            .upgrade()
+            .filter(|_| !runner.is_some_and(|runner| !runner.value.upgrade));
         self.landed(db, trace, home)?;
         if self.work.is_some() || journal::read(home)?.is_some() {
             return Ok(());
         }
-        let every = upgrade.every.unwrap_or(EVERY);
-        if self.looked.is_none_or(|at| at.elapsed() >= every) {
+        if let Some(upgrade) = upgrade
+            && self
+                .looked
+                .is_none_or(|at| at.elapsed() >= upgrade.every.unwrap_or(EVERY))
+            && !chosen(home)?
+        {
             self.looked = Some(Instant::now());
-            match host(upgrade) {
+            match host(&upgrade.units) {
                 Ok(_) if self.not_a_release => {}
                 Ok(_) => self.look(upgrade, home)?,
                 Err(reason) => {
@@ -303,6 +340,9 @@ impl<'a> Upgrader<'a> {
         let Some(staged) = read_json::<Staged>(&staged_file(home))? else {
             return Ok(());
         };
+        if upgrade.is_none() && staged.origin == Origin::Look {
+            return Ok(());
+        }
         self.attempt(db, trace, home, upgrade, &staged, working)
     }
 
@@ -312,14 +352,16 @@ impl<'a> Upgrader<'a> {
         db: &mut Connection,
         trace: &Trace,
         home: &Path,
-        upgrade: &Upgrade,
+        upgrade: Option<&Upgrade>,
         staged: &Staged,
         working: bool,
     ) -> Result<(), Error> {
         let now = Timestamp::now();
         // A person may have installed it, or narrowed the channel, since it was staged.
         let store = Store::read(home)?;
-        if !store.accepts(upgrade.channel, &staged.version) {
+        let accepted =
+            upgrade.is_some_and(|upgrade| store.accepts(upgrade.channel, &staged.version));
+        if staged.origin == Origin::Look && !accepted {
             fs::remove_file(staged_file(home))?;
             return Ok(());
         }
@@ -327,11 +369,8 @@ impl<'a> Upgrader<'a> {
         if put_off.is_some_and(|put_off| now < put_off.until) {
             return Ok(());
         }
-        if upgrade
-            .not_during
-            .as_ref()
-            .is_some_and(|hours| hours.hold(now))
-        {
+        let not_during = upgrade.and_then(|upgrade| upgrade.not_during.as_ref());
+        if not_during.is_some_and(|hours| hours.hold(now)) {
             return Ok(());
         }
         // The running daemon never proved that one starts with these.
@@ -361,7 +400,15 @@ impl<'a> Upgrader<'a> {
             }
             return Ok(());
         }
-        let host = host(upgrade)?;
+        let units = upgrade.map_or_else(factory::units, |upgrade| upgrade.units.clone());
+        let host = match host(&units) {
+            Ok(host) => host,
+            // A person learns from the desk why what they staged waits.
+            Err(reason) if staged.origin != Origin::Look => {
+                return self.put_off(db, trace, home, &staged.version, &reason);
+            }
+            Err(reason) => return Err(reason.into()),
+        };
         if let Err(short) = room_for(home, &host, &staged_binary(home)) {
             return self.put_off(db, trace, home, &staged.version, &short);
         }
@@ -369,7 +416,7 @@ impl<'a> Upgrader<'a> {
             self.rehearse(home, staged, &host, &trace.factory.dir);
             return Ok(());
         };
-        let journal = plan(home, staged, rehearsal, host, upgrade, trace.factory)?;
+        let journal = plan(home, staged, rehearsal, host, units, trace.factory)?;
         let started = journal::copy(&journal.exe, &journal::helper(home))
             .and_then(|()| journal::write(home, &journal))
             .and_then(|()| {
@@ -405,6 +452,7 @@ impl<'a> Upgrader<'a> {
             reason: Some(reason.to_owned()),
             backups: Vec::new(),
             kept: None,
+            unverified: false,
         };
         // As the helper leaves it, so a state that takes no record yet gets it later.
         outcome.write(home)?;
@@ -619,58 +667,70 @@ fn find(
     store: &Store,
     staged: Option<Staged>,
 ) -> Result<Option<Staged>, String> {
-    let Some(target) = target() else {
+    if target().is_none() {
         return Ok(None);
-    };
-    let dir = journal::dir(home);
+    }
     journal::private(home)?;
-    let api = format!("https://api.github.com/repos/{REPOSITORY}");
-    let answer = dir.join("answer");
-    let get = |url: &str, most: u64| -> Result<Vec<u8>, String> {
-        download(url, &answer, most)?;
-        fs::read(&answer).map_err(|error| error.to_string())
-    };
-    let releases = get(&format!("{api}/releases?per_page=100"), ANSWER_MAX)?;
+    let releases = get(home, &format!("{}/releases?per_page=100", api()))?;
     let Some(version) = newest(&releases, channel, store)? else {
         return Ok(None);
     };
     if staged.is_some_and(|staged| staged.version == version) {
         return Ok(None);
     }
+    fetch(home, version).map(Some)
+}
+
+fn api() -> String {
+    format!("https://api.github.com/repos/{REPOSITORY}")
+}
+
+/// Downloads a small answer of GitHub's.
+fn get(home: &Path, url: &str) -> Result<Vec<u8>, String> {
+    let answer = journal::dir(home).join("answer");
+    download(url, &answer, ANSWER_MAX)?;
+    fs::read(&answer).map_err(|error| error.to_string())
+}
+
+/// Downloads the release `version` for this machine, checks it and the running binary, and stages it.
+fn fetch(home: &Path, version: String) -> Result<Staged, String> {
+    let target = target().ok_or("no Linux release is built for this machine")?;
+    let dir = journal::dir(home);
+    let get = |url: &str| get(home, url);
     let name = format!("priory-{target}");
     let asset = format!("https://github.com/{REPOSITORY}/releases/download/v{version}/{name}");
     let binary = dir.join("download");
     download(&asset, &binary, BINARY_MAX)?;
     let sha256 = swap::digest(&binary)?;
     let refused = |reason: &str| format!("{UNVERIFIED}, v{version}: {reason}");
-    let sum = get(&format!("{asset}.sha256"), ANSWER_MAX)?;
+    let sum = get(&format!("{asset}.sha256"))?;
     if String::from_utf8_lossy(&sum).split_whitespace().next() != Some(&sha256) {
         return Err(refused("its checksum differs from its .sha256"));
     }
-    let attested = get(&format!("{api}/attestations/sha256:{sha256}"), ANSWER_MAX)?;
+    let attested = get(&format!("{}/attestations/sha256:{sha256}", api()))?;
     swap::genuine(&attested, &version, &name, &sha256).map_err(|error| refused(&error))?;
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
     let running = swap::digest(&exe)?;
     let not_a_release = |error: &str| format!("{NOT_A_RELEASE}: {error}");
-    let own =
-        get(&format!("{api}/attestations/sha256:{running}"), ANSWER_MAX).map_err(|error| {
-            // GitHub's answer for a file it never attested.
-            match error.contains("error: 404") {
-                true => not_a_release("GitHub holds no attestation of it"),
-                false => error,
-            }
-        })?;
+    let own = get(&format!("{}/attestations/sha256:{running}", api())).map_err(|error| {
+        // GitHub's answer for a file it never attested.
+        match error.contains("error: 404") {
+            true => not_a_release("GitHub holds no attestation of it"),
+            false => error,
+        }
+    })?;
     swap::genuine(&own, CURRENT, &name, &running).map_err(|error| not_a_release(&error))?;
     journal::replace(&own_attestations(home), &own)?;
     journal::replace(&attestations(home), &attested)?;
     fs::set_permissions(&binary, fs::Permissions::from_mode(0o755))
         .and_then(|()| fs::rename(&binary, staged_binary(home)))
         .map_err(|error| format!("{}: {error}", binary.display()))?;
-    Ok(Some(Staged {
+    Ok(Staged {
         version,
         sha256,
         since: Timestamp::now(),
-    }))
+        origin: Origin::Look,
+    })
 }
 
 /// Downloads `url` to `path` with curl, over HTTPS alone, refusing more than `most` bytes.
@@ -717,7 +777,7 @@ struct Host {
 }
 
 /// Where this daemon runs from, or why it cannot replace itself.
-fn host(upgrade: &Upgrade) -> Result<Host, String> {
+fn host(units: &[String; 2]) -> Result<Host, String> {
     if target().is_none() {
         return Err("no Linux release is built for this machine".to_owned());
     }
@@ -725,7 +785,7 @@ fn host(upgrade: &Upgrade) -> Result<Host, String> {
         return Err("it is built with the model feature, which releases leave out".to_owned());
     }
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    for unit in &upgrade.units {
+    for unit in units {
         let start = journal::property(unit, "ExecStart")?;
         let path = start
             .split_once("path=")
@@ -740,19 +800,16 @@ fn host(upgrade: &Upgrade) -> Result<Host, String> {
             ));
         }
     }
-    let pid = journal::property(&upgrade.units[0], "MainPID")?;
+    let pid = journal::property(&units[0], "MainPID")?;
     if pid != std::process::id().to_string() {
-        return Err(format!(
-            "this daemon is not the one {} runs",
-            upgrade.units[0]
-        ));
+        return Err(format!("this daemon is not the one {} runs", units[0]));
     }
     // Such a daemon stays down after its first failure, and no helper can tell why.
-    let restart = journal::property(&upgrade.units[0], "Restart")?;
+    let restart = journal::property(&units[0], "Restart")?;
     if !matches!(&*restart, "always" | "on-failure") {
         return Err(format!(
             "the unit {} needs Restart=on-failure, and has Restart={restart}",
-            upgrade.units[0]
+            units[0]
         ));
     }
     let probe = journal::beside(&exe, "probe");
@@ -913,7 +970,7 @@ fn plan(
     staged: &Staged,
     rehearsal: Rehearsal,
     host: Host,
-    upgrade: &Upgrade,
+    units: [String; 2],
     factory: &Factory,
 ) -> Result<Journal, String> {
     let bound = factory.serve().map(|serve| serve.listen);
@@ -950,7 +1007,7 @@ fn plan(
         exe: host.exe,
         state: host.state,
         bus: host.bus,
-        units: upgrade.units.clone(),
+        units,
         answers_within: ANSWERS_WITHIN,
         watch: WATCH,
         ready_by: Some(journal::now() + READY_WITHIN),
@@ -959,6 +1016,7 @@ fn plan(
         reason: None,
         refuse: false,
         running: None,
+        unverified: staged.origin == Origin::Build,
         op,
     })
 }

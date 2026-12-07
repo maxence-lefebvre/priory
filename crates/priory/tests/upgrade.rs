@@ -1685,3 +1685,113 @@ fn check_refuses_an_upgrade_key_that_cannot_work() {
         );
     }
 }
+
+#[test]
+fn a_person_s_build_upgrades_without_an_upgrade_section() {
+    let setup = Setup::new("person-build", "");
+    for name in ["attestations.json", "own.json"] {
+        fs::remove_file(setup.path("home/upgrade").join(name)).unwrap();
+    }
+    let build = fake(CURRENT, "exit 0", ":");
+    script(&setup.path("build"), &build);
+    setup.serve();
+    setup.wait("the daemon answers", || setup.answers());
+
+    let staged = setup.priory(&["upgrade", setup.path("build").to_str().unwrap()]);
+
+    succeeded(&staged);
+    let said = String::from_utf8_lossy(&staged.stdout);
+    assert!(said.contains("no attestation proves"), "{said}");
+    let record = setup.recorded();
+    assert_eq!(
+        record["type"],
+        "factory.upgrade.installed",
+        "{}",
+        setup.logs()
+    );
+    assert_eq!(record["data"]["unverified"], true);
+    assert_eq!(setup.installed(), build);
+    assert_eq!(
+        fs::read(setup.path(&format!("exe.{CURRENT}"))).unwrap(),
+        fs::read(REAL).unwrap()
+    );
+}
+
+#[test]
+fn a_person_s_upgrade_refuses_an_older_version_and_one_no_daemon_takes() {
+    let setup = Setup::new("person-refused", "");
+    script(&setup.path("older"), &old());
+    script(&setup.path("build"), &fake(CURRENT, "exit 0", ":"));
+
+    let older = setup.priory(&["upgrade", setup.path("older").to_str().unwrap()]);
+    let alone = setup.priory(&["upgrade", setup.path("build").to_str().unwrap()]);
+
+    for (output, said) in [
+        (older, "older than this priory"),
+        (alone, "no priory daemon answers"),
+    ] {
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && error.contains(said), "{error}");
+    }
+    assert!(!setup.path("home/upgrade/staged.json").exists());
+    assert!(!setup.path("home/upgrade/staged").exists());
+}
+
+#[test]
+fn a_release_a_person_names_is_refused_when_it_does_not_verify() {
+    let setup = Setup::new("person-release", "");
+    let binary = fake(&next(), "exit 0", ":");
+    setup.releases(&binary, &sha256(binary.as_bytes()), "{\"attestations\":[]}");
+    setup.serve();
+    setup.wait("the daemon answers", || setup.answers());
+
+    let output = setup.priory(&["upgrade", "--release", &format!("v{}", next())]);
+
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{error}");
+    assert!(error.contains("GitHub holds no attestation"), "{error}");
+    assert!(!setup.path("home/upgrade/staged.json").exists());
+    assert!(!setup.path("home/upgrade/staged").exists());
+    assert!(!setup.path("systemd-run.log").exists());
+}
+
+#[test]
+fn a_rollback_puts_the_kept_binary_and_backups_back() {
+    let setup = Setup::new("person-rollback", "");
+    let new = fake(CURRENT, "exit 0", ":");
+    setup.upgrade(&new, |journal| {
+        journal["migrates_state"] = json!(true);
+        journal["migrates_bus"] = json!(true);
+    });
+    setup.helper();
+    assert_eq!(setup.installed(), new, "{}", setup.logs());
+    setup.wait("the new daemon answers", || setup.answers());
+    succeeded(&setup.priory(&["post", "marker", "after"]));
+
+    let asked = setup.priory(&["upgrade", "--rollback"]);
+
+    assert!(!asked.status.success());
+    let said = String::from_utf8_lossy(&asked.stdout);
+    assert!(
+        said.contains("it restores") && said.contains("priory.db.backup"),
+        "{said}"
+    );
+    assert_eq!(setup.installed(), new);
+
+    let rolled = setup.priory(&["upgrade", "--rollback", "--yes"]);
+
+    succeeded(&rolled);
+    assert_eq!(setup.installed(), old(), "{}", setup.logs());
+    let record = setup.recorded();
+    assert_eq!(record["type"], "factory.upgrade.rolled_back");
+    assert_eq!(record["data"]["reason"], "a person rolled it back");
+    let inbox = setup.priory(&["inbox"]);
+    let inbox = String::from_utf8_lossy(&inbox.stdout);
+    assert!(
+        inbox.contains("kept") && !inbox.contains("after"),
+        "{inbox}"
+    );
+    let store = setup.store();
+    assert!(store["refused"][CURRENT].is_string(), "{store}");
+    assert!(store["kept"][0]["installed"].is_null(), "{store}");
+}
