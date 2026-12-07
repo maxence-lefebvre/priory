@@ -726,8 +726,8 @@ fn wake(tx: &Transaction, task: i64, text: &str) -> rusqlite::Result<()> {
 }
 
 /// Records a person's answer to a gate's ask, so the gate acts on it at its next tick. Other text
-/// from a person or their session sends each task whose result waits on the ask back to its gated
-/// step with the text first. None for another ask.
+/// from a person sends each task whose result waits on the ask back to its gated step with the
+/// text first. None for another ask.
 pub(crate) fn answered(
     tx: &Transaction,
     trace: &Trace,

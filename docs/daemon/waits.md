@@ -66,8 +66,9 @@ ask refuse text that looks like a mistyped option, as
 - text that is an option once all its spaces and case are ignored, such as `let it  through`;
 - an option with an empty note, such as `approved:`.
 
-Text of more than one word that is not an option gets no `did you mean`: it is a written answer.
-A debate's pick takes only its options.
+Each check also reads the text before its first colon, so `aproved: ship it` gets
+`did you mean approved?` too. Other text of more than one word that is not an option gets no
+`did you mean`: it is a written answer. A debate's pick takes only its options.
 
 ### Answered by auto
 
