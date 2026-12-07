@@ -661,3 +661,35 @@ fn a_pushed_commit_that_is_another_pull_requests_head_is_accepted_once_the_push_
     let (stored, error) = reply(&setup.replies()[3]);
     assert!(!error, "{stored}");
 }
+
+#[test]
+fn a_result_after_the_task_pull_request_merged_is_gated_on_its_open_one() {
+    let mut setup = Setup::new("gate-moved-pull");
+    setup.calls(&[wait(on_pull_7("review")), passed_at(DEF)]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+    setup.publish(&closed());
+    // The work moved to pull request 8, opened from the task's branch.
+    let mut moved = on_pull(
+        "github.pull_request.synchronize",
+        json!({ "github_id": 801, "pull_request": 8, "head_sha": DEF, "open": true }),
+    );
+    moved = moved.subject("owner/repo#8");
+    setup.publish(&moved);
+    setup.until("inbox", |rows| rows.len() == 3);
+
+    setup.publish(&reviewed());
+
+    setup.until("runs", |_| setup.replies().len() == 2);
+    let (stored, error) = reply(&setup.replies()[1]);
+    assert!(!error, "{stored}");
+    let waits = setup.until("waits", |rows| rows.iter().any(|row| row[3] == "checks"));
+    let gate = waits.iter().find(|row| row[3] == "checks").unwrap();
+    assert_eq!(gate[4], "github:owner/repo#8", "{waits:?}");
+    let mut green = check(1, 0);
+    green.data["pull_request"] = json!(8);
+    green.data["head_sha"] = json!(DEF);
+    setup.publish(&green.subject("owner/repo#8"));
+    setup.until("tasks", |rows| rows[0][4] == "done");
+}

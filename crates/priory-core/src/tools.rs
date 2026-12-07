@@ -4352,10 +4352,12 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
 
 /// The pull request the task owns: the latest one its actions opened, else the one its latest wait
 /// named, else the latest one opened from its branch, else its key when a pull request event created
-/// it. A review request's task reviews the pull request and does not own it.
+/// it. An open one comes before a merged or closed one. A review request's task reviews the pull
+/// request and does not own it.
 pub(crate) fn pull_request(tx: &Connection, task: i64) -> rusqlite::Result<Option<String>> {
     tx.query_row(
-        "SELECT resource FROM (
+        &format!(
+            "SELECT resource FROM (
            SELECT pull_request AS resource, 3 AS rank, id AS at FROM actions
              WHERE task = ?1 AND pull_request IS NOT NULL
            UNION ALL
@@ -4374,8 +4376,10 @@ pub(crate) fn pull_request(tx: &Connection, task: i64) -> rusqlite::Result<Optio
            SELECT tasks.key, 0, 0 FROM tasks JOIN inbox ON inbox.id = tasks.source
              WHERE tasks.id = ?1 AND inbox.type LIKE 'github.pull_request.%'
              AND inbox.type NOT LIKE 'github.pull_request.review_request%'
-         ) ORDER BY rank DESC, at DESC LIMIT 1",
-        [task],
+         ) AS owned ORDER BY coalesce(({}) != 'open', 0), rank DESC, at DESC LIMIT 1",
+            pull_state_sql("owned.resource")
+        ),
+        params![task, CLOSED],
         |row| row.get(0),
     )
     .optional()
@@ -5975,22 +5979,29 @@ fn held(tx: &Connection, task: i64, own: Option<&str>) -> rusqlite::Result<Vec<S
     .collect()
 }
 
-// The resource repeats the expression of the `inbox_by_pull_nocase` index, so the lookup seeks it.
-const PULL_STATE: &str = "SELECT state FROM (
+/// The query of the state of the pull request `resource`, an SQL expression, with `?2` the closed
+/// event's type. It repeats the expression of the `inbox_by_pull_nocase` index, so the lookup seeks it.
+fn pull_state_sql(resource: &str) -> String {
+    format!(
+        "SELECT state FROM (
    SELECT seq, CASE WHEN type = ?2 AND json_extract(data, '$.merged') = 1 THEN 'merged'
      WHEN type != ?2 AND json_extract(data, '$.open') = 1 THEN 'open' ELSE 'closed' END AS state
    FROM inbox
    WHERE 'github:' || json_extract(data, '$.repo') || '#' || json_extract(data, '$.pull_request')
-     = ?1 COLLATE NOCASE
+     = {resource} COLLATE NOCASE
    AND json_extract(data, '$.pull_request') IS NOT NULL
    AND (type = ?2 OR json_extract(data, '$.open') IS NOT NULL))
- ORDER BY state = 'merged' DESC, seq DESC LIMIT 1";
+ ORDER BY state = 'merged' DESC, seq DESC LIMIT 1"
+    )
+}
 
 /// Whether the newest event that says so read the pull request `resource` `open`, `closed` or
 /// `merged`, if one did. A merge stands whatever came after it.
 fn pull_state(tx: &Connection, resource: &str) -> rusqlite::Result<Option<String>> {
-    tx.query_row(PULL_STATE, params![resource, CLOSED], |row| row.get(0))
-        .optional()
+    tx.query_row(&pull_state_sql("?1"), params![resource, CLOSED], |row| {
+        row.get(0)
+    })
+    .optional()
 }
 
 /// Queues `text` as the next prompt of the agent at the task's model step, as an answer
@@ -7401,13 +7412,13 @@ mod tests {
             pull_state(&db, "github:octo/demo#7").unwrap().as_deref(),
             Some("open")
         );
-        let plan = crate::state::query_plan(&db, PULL_STATE);
+        let plan = crate::state::query_plan(&db, &pull_state_sql("?1"));
         assert!(
             plan.contains("USING INDEX inbox_by_pull_nocase (<expr>=?)"),
             "{plan}"
         );
         db.execute_batch("DROP INDEX inbox_by_pull_nocase").unwrap();
-        let plan = crate::state::query_plan(&db, PULL_STATE);
+        let plan = crate::state::query_plan(&db, &pull_state_sql("?1"));
         assert!(plan.contains("SCAN inbox"), "{plan}");
     }
 

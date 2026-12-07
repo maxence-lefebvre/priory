@@ -236,9 +236,10 @@ wait that is asked or set again clears all three. The reason is one of:
 
 A task owns a pull request when its `open-pr` opened it, when one of its waits named it, when an
 event it kept or that woke it comes from a pull request on its branch, or when a pull request event
-created it. An opened one comes first, then a waited one, then the latest from its branch. When such
-a task reaches `done`, by a result, an answer or an action, the daemon stores its own checks wait on
-that pull request instead, pinned to the `commit` of the task's latest result, else to the commit
+created it. An open one comes before a merged or closed one, so a task whose work moved to a new pull
+request owns that one. Then an opened one comes first, then a waited one, then the latest from its
+branch. When such a task reaches `done`, by a result, an answer or an action, the daemon stores its
+own checks wait on that pull request instead, pinned to the `commit` of the task's latest result, else to the commit
 that `open-pr` pushed after it. The task sleeps with no process, at that result's step, so the agent
 that made it fixes what the checks find. A task with neither commit is blocked. A task with no
 result at all changed nothing, such as a runbook a label started, so it is done with no gate. The
