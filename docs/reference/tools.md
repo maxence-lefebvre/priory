@@ -426,9 +426,9 @@ For example, to hear every review of an upstream pull request while the task wor
 { "on": { "type": "pull_request", "repo": "owner/name", "pull_request": 57 } }
 ```
 
-`unsubscribe` ends the subscription. What the task owns otherwise, such as its key, a pull request
-its `open-pr` opened or one it waited on, it still owns. Unsubscribing from a resource the task does
-not subscribe to is refused.
+`unsubscribe` ends the subscription, including one that a close set aside. What the task owns
+otherwise, such as its key, a pull request its `open-pr` opened or one it waited on, it still owns.
+Unsubscribing from a resource the task does not subscribe to is refused.
 
 `priory subscribe TASK RESOURCE` and `priory unsubscribe TASK RESOURCE` do the same for any task,
 writing the state file directly. They take the resource string, such as `github:owner/name#57`,

@@ -299,11 +299,11 @@ fn a_comment_on_a_merged_pull_request_reaches_its_owner_and_keeps_its_state_and_
 #[test]
 fn on_a_merged_pull_request_only_a_persons_comment_written_after_done_reopens_its_owner() {
     let setup = done_then_closed("closed-filters", true);
-    // The agent's marked reply, posted in the turn that reached done, reaches the intake later.
+    // The agent's marked reply reaches the intake later, stamped after done by a clock ahead of ours.
     let mut reply = after("merged", commented());
     reply.data["own"] = json!(true);
     reply.data["agent"] = json!(true);
-    let written = herdr_bus::Timestamp::now().as_second() - 60;
+    let written = herdr_bus::Timestamp::now().as_second() + 5;
     let reply = reply.time(herdr_bus::Timestamp::from_second(written).unwrap());
     let mut outsider = after("merged", commented());
     outsider.data["association"] = json!("NONE");

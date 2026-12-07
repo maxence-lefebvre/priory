@@ -434,8 +434,9 @@ github:owner/name#57 is merged: reply on it, and make any change in a new pull r
 
 The feedback changes neither the pull request's state nor its `closed_subscriptions`: only a later
 event that reads it open gives them back. The agent replies on the closed pull request as on an
-open one, ending its reply with `<!-- agent-comment -->`. That reply was written before the task
-was done, so it reopens nothing.
+open one, ending its reply with `<!-- agent-comment -->`. A reply with that marker reopens
+nothing, whatever time GitHub gives it. `unsubscribe` ends a subscription that a close set aside, so
+the task hears no more feedback on that pull request.
 
 ## Feedback on a failed or dropped task
 
