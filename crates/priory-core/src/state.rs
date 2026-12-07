@@ -2896,7 +2896,7 @@ const SCHEMA_163: &str = concat!(
 // table, so the upgrade tests can migrate it again.
 const SCHEMA_164: &str = "
 CREATE TABLE IF NOT EXISTS notices (
-  run INTEGER PRIMARY KEY REFERENCES runs (id)
+  run INTEGER PRIMARY KEY
 );
 PRAGMA user_version = 164;
 ";
