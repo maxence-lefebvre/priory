@@ -19,8 +19,9 @@ its machine's hostname, and refuses to start on a machine without a runner file,
 [runners.md](../reference/runners.md#several-runners) shows. With one runner file or none, the one
 daemon owns every task.
 
-A [lead task](tools.md#hands-off) stays on the runner of the ask it answers. Its source event exists
-only in that runner's state file, so the runner claims no key for it and starts it at once.
+A [lead task](tools.md#hands-off) stays on the runner of the ask it answers, and a consult task on
+the runner of the consult it answers. Its source event exists only in that runner's state file, so
+the runner claims no key for it and starts it at once.
 
 A daemon claims the key of each active task of its own whose key it does not hold, such as one
 that feedback reopened after another runner claimed its key. The task waits with the reason
@@ -41,9 +42,9 @@ The daemon stores each claim, hold, alive, post and applied message in its state
 publishes it, so a crash between the two publishes it at the next start. The log keeps the first
 message of each id, so a message published twice adds nothing.
 
-A runner refuses an alive, hold, post, applied, answer, dismiss or task action message, or a claim,
-that names a runner with no file in `runners/`. It records the message as `refused`, so a runner
-name the factory lacks owns no task and shows nothing on any desk.
+A runner refuses an alive, hold, post, applied, answer, dismiss, task action or pool release
+message, or a claim, that names a runner with no file in `runners/`. It records the message as
+`refused`, so a runner name the factory lacks owns no task and shows nothing on any desk.
 
 No runner checks who wrote a message. Write access to the log equals a person's approval on every
 runner: whoever can publish on it can answer any runner's ask, act on or give away any task, or keep
@@ -220,7 +221,8 @@ calls. A refused password or a bad statement is no lost link: the daemon stops w
 
 Meanwhile the desk shows the banner
 `the log is unreachable since <time>: <error>; <n> messages wait to publish`. On that machine,
-`priory give` and `priory answer <runner>:<ask>` refuse with
+`priory give`, `priory cancel KEY` of an unclaimed request, a memory verdict, and every write to
+`<runner>:<ask>` or `<runner>:<key>` refuse with
 `the log is unreachable since <time>: try again when it is back`, since this runner's view of the
 owners and asks is as old as its last read. `priory add` publishes to the log, so it fails too. The
 daemon's [`log` metrics group](metrics.md#the-log-group) draws the cut over time.
@@ -351,7 +353,8 @@ For another runner's task, when the owner's lease is over, the command prints th
 with `runner a is not alive (last seen <time>); the say applies when it starts again`. Otherwise it
 waits up to 15 seconds for the outcome: `say of task a:<key> applied by a`, the runner's refusal, or
 the submission line when no outcome came yet, since the say still applies later. A key no runner
-holds fails with `no task has key <key> on any runner, and no runner is named <source>`.
+holds fails with `no task has key <key> on any runner, and no runner is named <source>`, or with
+`no task has key <key> on any runner` when the key has no source.
 
 ## Giving a task to another runner
 

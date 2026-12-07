@@ -183,12 +183,13 @@ wait also takes the events on its resource since the agent's last prompt that th
 because no task owned it, and the intake watches the issue or thread from then on (see
 [watches.md](../intake/watches.md)).
 
-When the wait is stored, the daemon checks the events the task kept since the agent's last prompt
-that were not typed yet and fired no wait. The first that satisfies the wait fires it at once, and
-the time and task conditions are checked at once too. On a thread of its own, the daemon also reads
-the current state of a `linear_state` wait, when it has `LINEAR_API_KEY`, and of a `pull_request`
-wait, with `gh pr view`. One already met fires as `wait <id> fired: <issue> is already <state>` or
-`<pull request> is already merged`, so a Linear blocker already Done wakes the task within seconds.
+When the wait is stored, the daemon checks the events the task kept that were not typed yet, and
+those another task kept since the agent's last prompt, that fired no wait. The first that satisfies
+the wait fires it at once, and the time and task conditions are checked at once too. On a thread
+of its own, the daemon also reads the current state of a `linear_state` wait, when it has
+`LINEAR_API_KEY`, and of a `pull_request` wait, with `gh pr view`. One already met fires as
+`wait <id> fired: <issue> is already <state>`, `<pull request> is already merged` or
+`<pull request> is already closed`, so a Linear blocker already Done wakes the task within seconds.
 A read that fails leaves the wait open and logs `cannot read the current state of wait <id>`. The
 daemon reads that wait again 30 seconds after the failed read started, until a read succeeds or the
 wait ends, and starts no new read of a wait while one still runs. It reads each other open wait
@@ -227,10 +228,11 @@ no gate (see [decisions.md](decisions.md)). A comment on an issue or a Linear is
 reply, that the task subscribes to fires the checks gate the same way, so a request made while a
 stack waits to merge reaches the agent.
 
-A comment fires a wait only when its `time` is at or after the wait was stored, to the second. So
-the agent's own comment or question, posted in the turn that stored the wait, fires nothing, and
-neither does a person's reply posted in that turn: the agent reads it in its next prompt. An
-agent's review, `agent: true`, obeys the same rule, since GitHub wraps each thread reply in one. Any
+A comment fires a wait only when its `time` is at or after the wait was stored, to the second, or
+when the intake marked it `own` or `agent` false. So the agent's own comment or question, posted in
+the turn that stored the wait, fires nothing. A person's reply posted in that turn fires the wait
+when `gh` can say who wrote it, and otherwise the agent reads it in its next prompt. An agent's
+review, `agent: true`, obeys the time rule, since GitHub wraps each thread reply in one. Any
 other review, and a `linear_state` event, fires at any time from the agent's last prompt. The intake
 publishes no bot's comment (see [pull-requests.md](../intake/pull-requests.md)).
 
@@ -270,11 +272,12 @@ wait that is asked or set again clears all three. The reason is one of:
 ## Done and checks
 
 A task owns a pull request when its `open-pr` opened it, when one of its waits named it, when an
-event it kept or that woke it comes from a pull request on its branch, or when a pull request event
-created it. One the task opened, or one on its branch, comes first while an event reads it open, so
-a task whose work moved to a new pull request owns that one. A waited one never jumps ahead, since a
-task may wait on another task's pull request. Then an opened one comes first, then a waited one,
-then the latest from its branch. When such a task reaches `done`, by a result, an answer or an
+event it kept or that woke it comes from a pull request on its branch, or when its key names one:
+a pull request event created it, or `priory adopt` parked it on one. One the task opened, one on
+its branch, or its key comes first while an event reads it open, so a task whose work moved to a
+new pull request owns that one. A waited one never jumps ahead, since a task may wait on another
+task's pull request. Then an opened one comes first, then a waited one, then the latest from its
+branch, then its key. When such a task reaches `done`, by a result, an answer or an
 action, the daemon stores its own checks wait on that pull request instead, pinned to the `commit`
 of the task's latest result, else to the commit that `open-pr` pushed after it. The task sleeps with
 no process, at that result's step, so the agent that made it fixes what the checks find. A task with

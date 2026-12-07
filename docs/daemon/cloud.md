@@ -90,7 +90,8 @@ At most once a minute, off the tick, the daemon asks `origin` for each live clou
 
 - a second look, 15 seconds later or more, finds the same commit, so a push about to be replaced is
   not taken;
-- it descends from the commit the session started at;
+- it descends from the last commit the daemon took from the session, or from its start when it
+  took none;
 - the worktree is on the task's branch, at that same commit, with nothing uncommitted.
 
 The trailer `Priory-Result: pushed` is the session's end signal. A commit without it is work in
@@ -102,8 +103,9 @@ so the rules name `git commit --trailer`.
 Once a commit has the trailer, the daemon fast-forwards the branch to it without replacing a local
 file that git ignores, and stores the run's result as the `result` tool would: outcome `pushed`, the
 commit's subject as the summary, its body as the evidence, and its SHA as the commit. The task then
-moves by the step's `next`, usually to a human step that approves `open-pr`. A step with no
-`pushed` or `failed` outcome cannot store that result, so `priory check` refuses it.
+moves by the step's `next`, usually to a human step that approves `open-pr`. Without the
+gateway, a cloud step's `next` may name only `pushed` and `failed`, so `priory check` refuses any
+other outcome.
 
 A commit that does not descend from the start ends the step `failed`. A failed fetch, a worktree
 that a person changed, or an ignored local file in the way waits: the daemon logs why and looks
@@ -129,9 +131,9 @@ Once `open-pr` opened the pull request, feedback sends the task back to its clou
 local run (see [waits.md](waits.md#feedback-on-a-pull-request)). When the task's last run was a
 cloud run of that step and agent that ended with a result other than `failed`, the new run reuses
 its session. The daemon records a new run, with its own branch and the task's commit as its start,
-makes its grant with `[cloud] gateway = true`, pushes the task's branch, and sends the session one
-message: the step's prompt, the queued feedback, the commit to build on, and the push rules with the
-new branch. It does not count toward `[cloud] sessions`.
+pushes the task's branch, and sends the session one message: the step's prompt, the queued
+feedback, the commit to build on, and the push rules with the new branch. With
+`[cloud] gateway = true`, it then makes the run's grant. It does not count toward `[cloud] sessions`.
 
 The run then ends as any cloud run does. The pull request shows the new commit only once `open-pr`
 runs again, after its approval and the `[private]` screen. To update the pull request without a
