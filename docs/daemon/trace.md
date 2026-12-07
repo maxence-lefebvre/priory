@@ -108,6 +108,21 @@ a step with tasks in progress add up to under 100 %. `--since` takes an RFC 3339
 duration such as `7 days` (the default), `36h` or `P2W`, counted back from now; it refuses any other
 text. `--by lane` splits counts by the task's current lane, and does not combine with `--cost`.
 
+When the factory's [pre-review](score.md#pre-review) sent results back in the window, a second
+table follows after a blank line, per approval step:
+
+```
+step	sent_back	approved_unchanged
+approve-pr	3	1
+```
+
+- `sent_back` counts the results the pre-review sent back, each an ask the person did not get.
+- `approved_unchanged` counts those whose task's next approval at that step named the commit the
+  branch had at the refusal: the person approved what the pre-review refused. A refusal with no
+  known commit never counts here.
+
+It reads `factory.result.sent_back` records, and `--by lane` splits it too.
+
 `--cost` prints each task's tokens and cost instead, per step, then in total. It counts model
 steps, debate turns, handler calls (step `handler`) and summarizer calls (step `summarizer`).
 Prices come from `prices.toml` in the factory folder: one table per model, named as the records
@@ -339,16 +354,21 @@ answers ([serve.md](../reference/serve.md#attention)).
 The report ends with one row per trigger of the tasks that ended in the window, when any did:
 
 ```
-trigger	ended	no-op	share	should have	person minutes
-agent-label	3	1	33%	1	5.0
+trigger	ended	no-op	share	should have	weight	person minutes
+agent-label	3	1	33%	1	3	5.0
 ```
 
 - `ended` counts the tasks whose current generation is done, failed or dropped, and `no-op`
   those that ended with no ask and no write: no result that names a commit and no pull request.
   Code decides this from the state, with no model.
-- `should have` counts the ended tasks that asked or wrote, although the latest evaluated score of
-  an [intent scorer](score.md#an-intent-scorer) found one of their trigger's no-op cases. A task
-  nobody scored counts in neither.
+- `should have` counts the ended tasks that asked or wrote, although the latest evaluated and
+  [calibrated](score.md#calibrating-an-intent-scorer) score of an
+  [intent scorer](score.md#an-intent-scorer) found one of their trigger's no-op cases. A task
+  nobody scored counts in neither, nor does a score that is not calibrated.
+  [`priory score --trigger`](score.md#every-ended-task-of-a-trigger) scores them all in one command.
+- `weight` is what those tasks made a person look at: 1 per ask, 2 per pull request, since a review
+  costs more than an answer, and 1 for a commit with no pull request. It needs no act, so it counts
+  the attention that person-minutes miss, such as reading a diff.
 - `person minutes` is what the person's acts on those tasks cost in the window: the attention a
   well-written `noop` would have saved.
 
@@ -356,3 +376,24 @@ Known limits: every act counts as one person's, however many people use the fact
 Person-minutes miss attention that leaves no act, such as reading a diff, a review on GitHub or a
 `say`. A blocked or failed task waiting on a person counts as queued, since the state keeps no
 state history. A task's earlier generations count in no row.
+
+### Attention notices
+
+With [`[attention] notice`](../reference/factory.md#attention) set, such as `0.1`, the daemon
+reads this report for the week from Monday 00:00 local time, when it starts and once a minute
+after. `priory daemon --once` reads it too. When a trigger's `should have` person-minutes pass that
+share of the week's person-minutes, the daemon posts one [report](desk.md#reports) from source
+`attention`:
+
+```
+trigger agent-label: tasks that should have been no-ops cost 5.0 of 10.0 person minutes this week (50%), past the notice at 10%
+```
+
+It posts once per trigger and week, so the notice costs one read. A report raises no ask. It
+posts nothing until the week's person-minutes reach
+[`[attention] notice_minutes`](../reference/factory.md#attention), 60 by default, so a quiet
+Monday does not use up the week's notice.
+
+A task counts as one that should have been a no-op when its latest evaluated intent score found a
+no-op case and is calibrated. A newer score that is not calibrated replaces an older calibrated
+one.

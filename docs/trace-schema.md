@@ -506,30 +506,54 @@ run graded.
 | `answers`      | for an intent scorer that answered | Each question's answer, `YES`, `NO` or `UNKNOWN`, by name: `intent`, then `noop-1` and on |
 | `input_tokens` | for an intent scorer that answered | The tokens the model reported, or `"unavailable"` when it reported none, never 0 |
 | `noop_case`    | for an intent scorer               | The trigger's no-op case the model answered `YES` for, if any |
+| `calibrated`   | for an intent scorer that answered | Whether its verdict counts in the attention report: its calibration counts and the model it measured answered |
+| `agreement`    | for a calibrated intent scorer     | The share of labeled cases its calibration got right |
+| `cases`        | for a calibrated intent scorer     | The number of labeled cases its calibration ran |
 
 ```json
 { "scorer": "gate", "kind": "command", "verdict": "pass", "reason": "the tests pass" }
 ```
 
+## `factory.result.sent_back`
+
+The factory's [pre-review](daemon/score.md#pre-review) sent a result back to its agent before the
+approval step's ask. Its `time` is when it refused. Carries the task fields, with `step`, the model
+step whose result it refused, and `run`, that step's run.
+
+| Field     | Required | Meaning |
+| --------- | -------- | ------- |
+| `outcome` | yes      | The outcome the result named |
+| `target`  | yes      | The approval step the outcome leads to |
+| `commit`  | no       | The head of the task's branch at the refusal; absent when the task has no worktree or branch |
+| `reason`  | yes      | Why the pre-review refused, as the agent reads it |
+
+```json
+{ "outcome": "passed", "target": "approve-pr", "commit": "3f9c2a7e5b1d4c6f8a0e2b4d6f8a1c3e5b7d9f0a", "reason": "asked: It adds no test." }
+```
+
 ## `factory.scorer.calibrated`
 
-`priory score --calibrate` ran a judge scorer on every one of its labeled cases (see
+`priory score --calibrate` ran a judge or an intent scorer on every one of its labeled cases (see
 [score.md](daemon/score.md#calibration)). `priory score` and `priory bench` read the latest record
-whose `scorer`, `model`, `prompt_sha256` and `cases_sha256` match the judge as it is now. A
-calibration that the budget cut short appends no record. Carries `factory`, `factory_revision` and
-`machine`.
+whose `scorer`, `model`, `prompt_sha256` and `cases_sha256` match the judge as it is now. For an
+intent scorer, `priory score` and a gate read the latest record with `kind` `intent` whose
+`scorer`, `run_sha256` and `cases_sha256` match. A calibration that the budget cut short, or an
+intent calibration with a failed call or two models, appends no record. Carries `factory`,
+`factory_revision` and `machine`.
 
 | Field           | Required | Meaning |
 | --------------- | -------- | ------- |
-| `scorer`        | yes      | The judge scorer's name |
-| `model`         | yes      | The model it called |
-| `prompt_sha256` | yes      | The SHA-256 of its prompt file |
+| `scorer`        | yes      | The scorer's name |
+| `kind`          | for an intent scorer | `intent`. Absent for a judge |
+| `model`         | yes      | The model it called, or for an intent scorer the model its decision model named |
+| `prompt_sha256` | for a judge | The SHA-256 of its prompt file |
+| `run_sha256`    | for an intent scorer | The SHA-256 of its decision model, the file `run` names |
 | `cases_sha256`  | yes      | The SHA-256 of its evaluation file |
 | `cases`         | yes      | The labeled cases it ran |
 | `agreed`        | yes      | The cases whose verdict equals the person's label |
 | `agreement`     | yes      | `agreed` over `cases` |
 | `needs`         | yes      | The scorer's `agreement` when it was calibrated |
-| `spent`         | yes      | What the calls cost, in dollars |
+| `spent`         | for a judge | What the calls cost, in dollars |
 
 ```json
 {

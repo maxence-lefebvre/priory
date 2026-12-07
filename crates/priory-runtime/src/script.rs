@@ -39,35 +39,52 @@ pub fn spawn_command(
 /// alone.
 pub fn spawn_held(
     argv: &[&str],
-    env: &[(&str, &std::ffi::OsStr)],
+    env: &Env,
     dir: &Path,
     log: &Path,
     errors: &Path,
     timeout: Duration,
 ) -> Result<Script, String> {
-    let mut command = Command::new("sh");
-    command
-        .args(["-c", "read -r _ && exec \"$@\" </dev/null", "sh"])
-        .args(argv)
-        .envs(env.iter().copied());
-    start(command, dir, log, Some(errors), Stdio::piped(), timeout)
+    start(
+        held(argv, env),
+        dir,
+        log,
+        Some(errors),
+        Stdio::piped(),
+        timeout,
+    )
 }
 
 /// Execs `argv` as `spawn_held` does, with its stdout and stderr going to `log` in the order they
 /// were written.
 pub fn spawn_held_merged(
     argv: &[&str],
-    env: &[(&str, &std::ffi::OsStr)],
+    env: &Env,
     dir: &Path,
     log: &Path,
     timeout: Duration,
 ) -> Result<Script, String> {
+    start(held(argv, env), dir, log, None, Stdio::piped(), timeout)
+}
+
+/// What a held command's environment changes from the daemon's: the variables it loses, by name,
+/// and the ones it gets. No name or value is on its command line.
+#[derive(Debug, Default)]
+pub struct Env {
+    pub remove: Vec<String>,
+    pub set: Vec<(String, std::ffi::OsString)>,
+}
+
+fn held(argv: &[&str], env: &Env) -> Command {
     let mut command = Command::new("sh");
     command
         .args(["-c", "read -r _ && exec \"$@\" </dev/null", "sh"])
-        .args(argv)
-        .envs(env.iter().copied());
-    start(command, dir, log, None, Stdio::piped(), timeout)
+        .args(argv);
+    for name in &env.remove {
+        command.env_remove(name);
+    }
+    command.envs(env.set.iter().map(|(name, value)| (name, value)));
+    command
 }
 
 fn start(

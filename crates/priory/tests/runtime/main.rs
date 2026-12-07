@@ -104,6 +104,7 @@ mod runners;
 mod say_at_stop;
 mod scorers;
 mod screens;
+mod secrets;
 mod setup;
 mod shared_sessions;
 mod skills;
