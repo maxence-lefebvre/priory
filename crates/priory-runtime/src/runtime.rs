@@ -2889,9 +2889,14 @@ pub fn ask_claude(
 /// Whether the person's `claude`, run in `dir`, finds the MCP server `server`, as
 /// `claude mcp get <server>` does: `Ok(false)` when it says it has no server of that name. Its
 /// output is never kept, since for a server of the person's config it prints headers and env
-/// values. Past `timeout`, it is killed with its children.
-pub fn claude_finds(dir: &Path, server: &str, timeout: Duration) -> Result<bool, String> {
-    let mut command = Command::new("claude");
+/// values. It starts with `env`. Past `timeout`, it is killed with its children.
+pub fn claude_finds(
+    dir: &Path,
+    server: &str,
+    env: &crate::script::Env,
+    timeout: Duration,
+) -> Result<bool, String> {
+    let mut command = env.command("claude");
     for name in NESTED {
         command.env_remove(name);
     }

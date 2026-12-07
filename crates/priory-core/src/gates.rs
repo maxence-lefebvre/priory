@@ -347,6 +347,8 @@ struct Job {
     /// The lessons the pre-review reads, and its name: only it reads them.
     lessons: Vec<String>,
     pre_review: Option<String>,
+    /// The environment a judge starts with.
+    env: priory_runtime::script::Env,
 }
 
 fn prepare(
@@ -388,6 +390,7 @@ fn prepare(
         lost,
         lessons: Vec::new(),
         pre_review: None,
+        env: crate::secrets::daemon_env(factory),
     })
 }
 
@@ -418,6 +421,7 @@ fn grade(home: &Path, job: Job) -> Graded {
                 intents: BTreeMap::new(),
                 budget,
                 spent: 0.0,
+                env: job.env.clone(),
             };
             let run = match job.pre_review.as_deref() == Some(gauge.name.as_str()) {
                 true => &reviewed,

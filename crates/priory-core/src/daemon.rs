@@ -3603,6 +3603,7 @@ fn start(
             head,
             prompt: factory.prompt(&agent.value),
             session: reused,
+            env: crate::secrets::daemon_env(factory),
         };
         let gateway = factory.cloud_gateway().is_some();
         crate::cloud::dispatch(
@@ -3642,7 +3643,8 @@ fn start(
     };
     if !servers.connectors.is_empty() {
         let connectors = &agent.value.connectors;
-        match probes.before_run(admission.task, name, connectors, &worktree) {
+        let env = crate::secrets::daemon_env(factory);
+        match probes.before_run(admission.task, name, connectors, &worktree, &env) {
             crate::connectors::Before::Go => {}
             crate::connectors::Before::Waits => {
                 db.execute(

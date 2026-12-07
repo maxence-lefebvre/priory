@@ -71,13 +71,14 @@ impl Score {
 }
 
 /// What the judges of one scoring may use: each judge's calibration or why it does not count, the
-/// budget in dollars, if one was given, and what they spent of it.
+/// budget in dollars, if one was given, what they spent of it, and the environment a judge starts with.
 pub struct Judging {
     pub calibrations: BTreeMap<String, Result<Calibration, String>>,
     /// Each intent scorer's calibration, or why its verdicts do not count in the report.
     pub intents: BTreeMap<String, crate::intent::Calibrated>,
     pub budget: Option<f64>,
     pub spent: f64,
+    pub env: script::Env,
 }
 
 impl Judging {
@@ -100,6 +101,7 @@ impl Judging {
             intents,
             budget,
             spent: 0.0,
+            env: crate::secrets::daemon_env(factory),
         }
     }
 }
@@ -659,7 +661,13 @@ fn judge(home: &Path, task: &Task, gauge: &Gauge, run: &Run, judging: &mut Judgi
         diff: diff.as_deref(),
         lessons: &run.lessons,
     };
-    let asked = judge::ask(&called, &home.join("scores"), &read, budget - judging.spent);
+    let asked = judge::ask(
+        &called,
+        &home.join("scores"),
+        &read,
+        budget - judging.spent,
+        &judging.env,
+    );
     judging.spent += asked.cost;
     Graded {
         verdict: asked.verdict,

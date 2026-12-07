@@ -1,6 +1,7 @@
 //! The commands the daemon starts for itself start without the factory's secret variables
 //! (docs/daemon/secrets.md), and no secrets file outlives its run. Every value here is fake.
 
+use super::mcp_servers::{plant_connectors, with_connectors};
 use super::*;
 
 const SERVE: &str = "fake-serve-value-9012";
@@ -46,6 +47,38 @@ fn factory(setup: &Setup, toml: &str) {
     .unwrap();
 }
 
+/// Appends the declared secret to the setup's own factory file.
+fn declare(setup: &Setup) {
+    let path = setup.dir.join("factory/factory.toml");
+    let toml = fs::read_to_string(&path).unwrap();
+    fs::write(&path, format!("{toml}\n{DECLARES}")).unwrap();
+}
+
+/// Writes the probe `name` as the fake `claude`'s hook `fake/<hook>`, which it runs first.
+fn hooked(setup: &Setup, name: &str, hook: &str) {
+    let script = probe(setup, name, "");
+    fs::rename(script, setup.dir.join(format!("fake/{hook}"))).unwrap();
+}
+
+/// Requests a held task, so the daemon has a request's text to embed or summarize.
+fn held_request(setup: &Setup) {
+    let factory = setup.dir.join("factory");
+    let requested = setup.priory(&[
+        "request",
+        factory.to_str().unwrap(),
+        "--workflow",
+        "implement",
+        "--key",
+        "held",
+        "--hold",
+        "held only",
+        "--repo",
+        "owner/repo",
+        "Cache the build.",
+    ]);
+    assert!(requested.status.success(), "{requested:?}");
+}
+
 fn start(setup: &mut Setup, env: &[(&str, &str)]) {
     setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), env);
 }
@@ -71,12 +104,7 @@ fn a_sweep_script_starts_without_the_factorys_secret_variables() {
 fn a_delivery_command_starts_without_the_factorys_secret_variables() {
     let mut setup = delivering("daemon-secrets-deliver", "");
     let script = probe(&setup, "deliver-env", "");
-    let toml = fs::read_to_string(setup.dir.join("factory/factory.toml")).unwrap();
-    fs::write(
-        setup.dir.join("factory/factory.toml"),
-        format!("{toml}\n{DECLARES}"),
-    )
-    .unwrap();
+    declare(&setup);
     let deliver = setup.dir.join("factory/bin/deliver");
     let command = fs::read_to_string(&deliver).unwrap();
     fs::write(&deliver, format!("{command}sh '{}'\n", script.display())).unwrap();
@@ -133,22 +161,7 @@ fn an_embedding_command_starts_without_the_factorys_secret_variables() {
             script.display()
         ),
     );
-    // A task with text to embed: a request's opening text.
-    let factory = setup.dir.join("factory");
-    let requested = setup.priory(&[
-        "request",
-        factory.to_str().unwrap(),
-        "--workflow",
-        "implement",
-        "--key",
-        "embedded",
-        "--hold",
-        "embedded only",
-        "--repo",
-        "owner/repo",
-        "Cache the build.",
-    ]);
-    assert!(requested.status.success(), "{requested:?}");
+    held_request(&setup);
 
     start(&mut setup, &DAEMON);
 
@@ -159,18 +172,82 @@ fn an_embedding_command_starts_without_the_factorys_secret_variables() {
 fn a_handler_call_starts_without_the_factorys_secret_variables() {
     let mut setup = stalls("daemon-secrets-handler", WORKFLOW);
     factory(&setup, "handler = \"implementer\"\nstalled = \"2s\"\n");
-    probe(&setup, "handler-call", "");
-    fs::rename(
-        setup.dir.join("fake/handler-call.sh"),
-        setup.dir.join("fake/handler-probe"),
-    )
-    .unwrap();
+    hooked(&setup, "handler-call", "handler-probe");
     setup.answers(&[json!({ "action": "leave", "why": "a test" })]);
     setup.publish(&requested(42));
 
     start(&mut setup, &DAEMON);
 
     assert_eq!(probed(&setup, "handler-call"), SCRUBBED);
+}
+
+#[test]
+fn a_summarizer_call_starts_without_the_factorys_secret_variables() {
+    let mut setup = Setup::new("daemon-secrets-summary");
+    factory(&setup, "[search]\ntldr = \"implementer\"\n");
+    hooked(&setup, "summary-call", "handler-probe");
+    held_request(&setup);
+
+    start(&mut setup, &DAEMON);
+
+    assert_eq!(probed(&setup, "summary-call"), SCRUBBED);
+}
+
+#[test]
+fn a_gate_judge_starts_without_the_factorys_secret_variables() {
+    let mut setup = Setup::with_workflow(
+        "daemon-secrets-judge",
+        &GATED_STEP.replace("check", "asked"),
+    );
+    declare(&setup);
+    judge_scorer(&setup, "0.8");
+    let mut answers = AGREE_NINE.to_vec();
+    answers.push("pass\nIt adds a.txt.");
+    judge_answers(&setup, &answers);
+    assert!(calibrate(&setup, &["--budget", "1"]).status.success());
+    hooked(&setup, "judge-call", "handler-probe");
+    setup.hold("hold-call");
+    setup.publish(&requested(42));
+    start(&mut setup, &DAEMON);
+    setup.until("runs", |rows| rows.len() == 1);
+    let commit = setup.commit(1, "a.txt");
+    setup.calls(&[json!({ "name": "result", "arguments": {
+        "outcome": "passed", "summary": "Adds a.txt.", "commit": commit
+    } })]);
+
+    setup.release("hold-call");
+
+    assert_eq!(probed(&setup, "judge-call"), SCRUBBED);
+}
+
+#[test]
+fn a_connector_check_starts_without_the_factorys_secret_variables() {
+    let mut setup = Setup::new("daemon-secrets-connector");
+    plant_connectors(&setup, &["claude.ai Linear"]);
+    fs::write(
+        setup.dir.join("factory/agents/implementer/agent.md"),
+        with_connectors("[\"Linear\"]"),
+    )
+    .unwrap();
+    declare(&setup);
+    hooked(&setup, "connector-check", "mcp-get-probe");
+    setup.publish(&requested(42));
+
+    start(&mut setup, &DAEMON);
+
+    assert_eq!(probed(&setup, "connector-check"), SCRUBBED);
+}
+
+#[test]
+fn a_cloud_wake_starts_without_the_factorys_secret_variables() {
+    let mut setup = cloud("daemon-secrets-cloud", CLOUD);
+    declare(&setup);
+    hooked(&setup, "cloud-wake", "cloud-wake-probe");
+    setup.publish(&requested(42));
+
+    start(&mut setup, &DAEMON);
+
+    assert_eq!(probed(&setup, "cloud-wake"), SCRUBBED);
 }
 
 #[test]
