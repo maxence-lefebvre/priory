@@ -36,7 +36,9 @@ does and the page that describes it.
   [workflows.md](workflows.md#debate-steps). A factory with `[sandboxes]` gets a table of each
   workflow with its sandbox, its kind and its `read`, `write` and `env`, or `-` for none. On a
   machine without `bwrap`, it refuses each workflow that turns a sandbox on. See
-  [sandboxes.md](../daemon/sandboxes.md).
+  [sandboxes.md](../daemon/sandboxes.md). A factory with `[secrets]` gets a table of each agent
+  with its secrets and the variables it gets, or `the person's own credentials` for an agent with
+  no `secrets`, and `credentials` in the JSON. See [secrets.md](../daemon/secrets.md).
 - `priory check [DIR] --repo PATH [--json]`: scores what an unattended agent needs from the
   repository at `PATH`, and prints each criterion missing with its fix. It only reads. `DIR` adds the
   factory's `gate`. See [readiness.md](readiness.md).

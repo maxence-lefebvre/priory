@@ -332,6 +332,16 @@
             "null"
           ]
         },
+        "secrets": {
+          "description": "The secrets of `factory.toml` that the step's `run` command or `record` command gets, by\nname. Unset, they get none.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "timeout": {
           "default": null,
           "description": "How long one turn of a model step, a `run` action's command, or the command a human step's\nanswer runs, may run before Priory ends it.",
