@@ -87,9 +87,9 @@ backfill = false               # true: the first poll's events start tasks too
 A `github` trigger with `on = "pull_request.comment"`, `"pull_request_review_comment"` or
 `"pull_request_review.submitted"` starts a task when someone comments on or reviews an open pull
 request of `repo` that `author` opened. With `closed = true`, a merged or closed pull request
-counts too. Its task is keyed to the pull request and subscribes to it,
-so later comments reach that task. A pull request that an active task already owns gets no new
-task: its comments go to that task (see
+counts too, once an owner, member or collaborator of `repo` commented on it in the last 7 days.
+Its task is keyed to the pull request and subscribes to it, so later comments reach that task.
+A pull request that an active task already owns gets no new task: its comments go to that task (see
 [routing.md](../daemon/routing.md#comments-on-a-pull-request-no-task-owns)). A bot's review starts
 a task only when `commenter` names the bot. A comment from someone without write access starts no
 task. Neither does an agent's comment, one by the login `gh` runs as whose body holds
@@ -105,7 +105,7 @@ several runners, a comment reaches the task that owns its pull request on whiche
 | `on` | string | yes | | `pull_request.comment` for a comment on the conversation, `pull_request_review_comment` for a comment in a review thread, `pull_request_review.submitted` for a review | `"pull_request.comment"` |
 | `filter` | table | yes | | `author`: the GitHub login that opened the pull request. `commenter`, optional: the login that wrote the comment or review | `{ author = "octocat" }` |
 | `key` | string | no | the number | `pull_request.number`. The task key is `github:owner/name#42` | `"pull_request.number"` |
-| `closed` | boolean | no | `false` | Whether feedback on a merged or closed pull request starts a task too. Feedback on a pull request a task owned reaches that task without it | `true` |
+| `closed` | boolean | no | `false` | Whether feedback on a merged or closed pull request starts a task too. Feedback on a pull request a task owned reaches that task without it, for 7 days after the task is done | `true` |
 
 One trigger takes one `on`, so comments, thread comments and reviews take a file each. This one
 starts a task for each conversation comment on a pull request that `octocat` opened. Save it as
@@ -626,13 +626,18 @@ reads = ["daily-report"]
 | `` a `pull_request.review_requested` trigger needs `reviewer = "<GitHub login>"` `` | No `reviewer`, or one that is not letters, digits and dashes |
 | `` a `pull_request.review_requested` trigger takes no `<key>`: ... `` | `repo`, `filter` or `key` on a review request trigger |
 | `` team `<team>` is not `org/team`, a GitHub organization and team slug `` | An entry of `teams` that is not an organization, a `/` and a team slug |
-| `` only a GitHub `pull_request.review_requested` trigger names a `reviewer` `` | `reviewer` on another trigger |
+| `` only a GitHub `pull_request.review_requested` trigger names a `reviewer` `` | `reviewer` on another trigger. `teams` gets the same with `` names `teams` `` |
 | `` `filter` works only with `on = "*.labeled"`, on `label` `` | A GitHub `filter` on another event or key, except a comment or review trigger's |
 | `` a GitHub trigger's `key` is `issue.number` `` | Another `key`. `pull_request.number` for a pull request event |
 | `` a `linear.view` trigger, and only it, names a `view` `` | `view` missing on `linear.view`, or set on `linear` |
-| `` a `linear` trigger handles `issue.created`, `issue.state_changed`, `comment.created`, not `<on>` `` | A bad `on`. `linear.view` lists `issue.entered`, `issue.left` |
+| `` a `linear` trigger handles `issue.created`, `issue.state_changed`, `comment.created`, not `<on>` `` | A bad `on`. `linear.view` and `linear.project` list `issue.entered`, `issue.left` |
 | `` a `linear` trigger filters on `team`, `project`, `label` or `state` `` | Another `filter` key |
 | `` a `linear.view` trigger takes no `filter`: its view filters `` | A `filter` on a view trigger |
+| `` a `linear.project` trigger filters on `assignee` or `state` `` | Another `filter` key |
+| `` a `linear.project` trigger names a `project`: its UUID or its slug id `` | No `project`, or one that is not letters, digits, `-` and `_` |
+| `` only a `linear.project` trigger names a `project` `` | `project` on another source |
+| `` filter `assignee` is a Linear user's id or email `` | A `linear.project` `assignee` that is neither a UUID nor an email |
+| `` filter `state` lists state types: ... `` | A `linear.project` `state` that is empty or names something other than a state type |
 | `` a Linear trigger's `repo` is `owner/name` `` | A malformed `repo`. Slack gets the same with `a Slack trigger's` |
 | `` a Linear trigger's `key` is `issue.identifier` `` | Another `key` |
 | `` a Slack trigger handles `message.posted`, not `<on>` `` | A bad `on` |
@@ -650,6 +655,13 @@ reads = ["daily-report"]
 | `` a `figma` trigger filters on `file` `` | Another `filter` key |
 | `` a Figma trigger's `repo` is `owner/name` `` | A malformed `repo` |
 | `` a Figma trigger's `key` is `file.key` `` | Another `key` |
+| `` a `sentry` trigger needs `[webhooks.sentry]` in factory.toml: Sentry events arrive only by webhook `` | A `sentry` trigger in a factory without `[webhooks.sentry]`. `honeycomb` and `intercom` get the same with their own table, and `alerts` or `conversations` |
+| `` a `sentry` trigger handles `issue.created`, not `<on>` `` | A bad `on`. `honeycomb` takes `trigger.fired`, and `intercom` takes `conversation.created` |
+| `` a `sentry` trigger filters on `project` or `level` `` | Another `filter` key. `honeycomb` takes `environment` or `trigger` |
+| `` an `intercom` trigger takes no `filter` `` | A `filter` on an `intercom` trigger |
+| `` a Sentry trigger's `repo` is `owner/name` `` | A malformed `repo`. Honeycomb and Intercom get the same with their own name |
+| `` a Sentry trigger's `key` is `issue.id` `` | Another `key`. `trigger.id` for Honeycomb, `conversation.id` for Intercom |
+| `` a trigger's `repo` is `owner/name` `` | A malformed `repo` on a source with no check of its own, such as `cli` |
 | `` only a GitHub, Linear or Slack trigger has `backfill` `` | `backfill` on a schedule, `cli`, `sentry`, `honeycomb`, `intercom`, `cloudwatch` or `figma` trigger |
 | `` only a Slack trigger names a `channel` `` | `channel` on another source |
 | `` only a schedule trigger has `<key>` `` | `at`, `days`, `every`, `until`, `late`, `timezone` or `prompt` on another source |

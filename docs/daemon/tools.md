@@ -121,7 +121,7 @@ state:
 | `running` | is queued as a prompt, read after the current turn |
 | `asleep` at a model step, with no checks gate | wakes it, unless an open wait on the resource decides instead |
 | `asleep` at its checks gate | fires the gate when it is a comment on an issue or a Linear issue, a Slack reply, or a Linear state change to `canceled`, as pull request feedback does. Other events wait for the next wake |
-| `done` | reopens it, when it is feedback and no pull request of the task merged ([routing.md](routing.md#feedback-reopens-a-done-task)) |
+| `done` | reopens it, when it is feedback and no pull request of the task merged ([routing.md](routing.md#feedback-reopens-a-done-task)), or when it is feedback on a merged or closed pull request written within 7 days of the task's end ([routing.md](routing.md#feedback-on-a-merged-or-closed-pull-request)) |
 | `ready`, `blocked`, `held`, or at a human step | is kept for its next run ([routing.md](routing.md#what-a-kept-message-does)) |
 
 An event the task keeps that was written while it ran, from the start of its first run to the

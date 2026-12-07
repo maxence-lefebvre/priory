@@ -34,7 +34,7 @@ Every request carries these attributes on its resource.
 | ---- | ---------- |
 | gauge | `gauge`, the value now |
 | counter | `sum`, cumulative and monotonic, with the process's start as `startTimeUnixNano` |
-| histogram | `histogram`, cumulative, with the process's start as `startTimeUnixNano`. Every histogram has the bounds `0.005`, `0.01`, `0.025`, `0.05`, `0.1`, `0.25`, `0.5`, `1`, `2.5`, `5`, `10`, `30` and `60` seconds, and a last bucket for the rest |
+| histogram | `histogram`, cumulative, with the process's start as `startTimeUnixNano`. Every histogram of seconds but `priory.run.cpu.time` has the bounds `0.005`, `0.01`, `0.025`, `0.05`, `0.1`, `0.25`, `0.5`, `1`, `2.5`, `5`, `10`, `30` and `60` seconds, and a last bucket for the rest. The `runs` table gives the bounds of the others |
 
 ## process
 

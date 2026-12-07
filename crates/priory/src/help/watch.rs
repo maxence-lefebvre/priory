@@ -21,7 +21,7 @@ pub const COMMANDS: &[Command] = &[
         ],
         about: "Lists tasks in start order. A task parked by priory adopt shows only with --all. --graph draws how tasks relate, as a tree or a Mermaid flowchart.",
         flags: &[
-            ("--all", "includes ended and parked tasks"),
+            ("--all", "includes parked tasks"),
             ("--lane <lane>", "only this lane's tasks"),
             ("--grade red|yellow|green", "only tasks with this grade"),
             (
