@@ -389,6 +389,7 @@ is that commit and `base_branch` the branch it merged into. The pull request fie
 | `failing` | integer | Check runs on the same commit completed with a conclusion other than success, neutral or skipped, leaving out superseded ones and a cancelled run that `superseded_by` passed |
 | `github_id` | integer | GitHub's check run id |
 | `superseded_by` | string, optional | For a cancelled run on a merge commit: the later commit of the base branch whose run of the same name succeeded, so the cancelled run counts as passing |
+| `error` | string, optional | For a red check: its first error line, from its first failure annotation other than GitHub Actions' `Process completed with exit code N.`, else from its output's title, trimmed and cut to 200 characters. Absent when neither has one, or when GitHub did not answer. See [pull-requests.md](../intake/pull-requests.md) |
 
 ```json
 {

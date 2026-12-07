@@ -3627,15 +3627,16 @@ fn project_gate() -> ExitCode {
     let nanos = jiff::Timestamp::now().as_nanosecond();
     let marker = std::env::temp_dir().join(format!("priory-gate-{}-{nanos}", std::process::id()));
     let clock = Instant::now();
-    let status = Command::new("sh")
-        .args(["-c", &started.command])
-        .env(GATE_MARKER, &marker)
-        .current_dir(&started.worktree)
-        .status();
+    let ran = run_copied(
+        Command::new("sh")
+            .args(["-c", &started.command])
+            .env(GATE_MARKER, &marker)
+            .current_dir(&started.worktree),
+    );
     let gave_up = std::fs::remove_file(&marker).is_ok();
-    let exit = match status {
+    let (exit, error) = match ran {
         // shortcut: a gate killed by a signal records -1, the way a shell would not; fine for a proof.
-        Ok(status) => status.code().unwrap_or(-1),
+        Ok((status, error)) => (status.code().unwrap_or(-1), error),
         Err(error) => {
             eprintln!("priory gate: cannot run sh: {error}");
             return ExitCode::FAILURE;
@@ -3654,6 +3655,7 @@ fn project_gate() -> ExitCode {
         commit: started.commit,
         exit,
         duration_ms: clock.elapsed().as_millis() as u64,
+        error,
     });
     match recorded {
         Ok(text) => eprintln!("priory gate: {text}"),
@@ -3663,6 +3665,61 @@ fn project_gate() -> ExitCode {
         }
     }
     ExitCode::from(u8::try_from(exit).unwrap_or(1))
+}
+
+/// Runs `gate` with its output copied to this pane line by line, stdout to stdout and stderr to
+/// stderr, and returns its status and the first line of either that names an error.
+fn run_copied(gate: &mut Command) -> std::io::Result<(std::process::ExitStatus, Option<String>)> {
+    use std::io::{BufRead, Write};
+    let mut child = gate
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    let first = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
+    let (done, finished) = std::sync::mpsc::channel();
+    let copy = |from: Box<dyn std::io::Read + Send>, mut to: Box<dyn Write + Send>| {
+        let (first, done) = (first.clone(), done.clone());
+        std::thread::spawn(move || {
+            let mut from = std::io::BufReader::new(from);
+            let mut line = Vec::new();
+            while from.read_until(b'\n', &mut line).is_ok_and(|read| read > 0) {
+                let _ = to.write_all(&line).and_then(|()| to.flush());
+                let mut first = first
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                if first.is_none() {
+                    *first = priory_core::breaker::error_line(&String::from_utf8_lossy(&line));
+                }
+                line.clear();
+            }
+            let _ = done.send(());
+        });
+    };
+    let mut copies = 0;
+    if let Some(stdout) = child.stdout.take() {
+        copy(Box::new(stdout), Box::new(std::io::stdout()));
+        copies += 1;
+    }
+    if let Some(stderr) = child.stderr.take() {
+        copy(Box::new(stderr), Box::new(std::io::stderr()));
+        copies += 1;
+    }
+    let status = child.wait()?;
+    // A process the gate left running may hold the pipes open, so the copies get a short while.
+    let by = Instant::now() + Duration::from_secs(2);
+    for _ in 0..copies {
+        if finished
+            .recv_timeout(by.saturating_duration_since(Instant::now()))
+            .is_err()
+        {
+            break;
+        }
+    }
+    let error = first
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    Ok((status, error))
 }
 
 /// `priory evidence add FILE --caption TEXT`, from a run's pane, sends a cast to the daemon, which
@@ -6093,6 +6150,24 @@ fn gauge_context(input: &Value) -> Option<String> {
         .filter(|line| !line.is_empty())
 }
 
+/// The budget notice the daemon left for this run's main agent, taken so it shows once. None
+/// without the file the daemon writes, so a call costs no round trip without one.
+fn budget_context(input: &Value) -> Option<String> {
+    if input["agent_id"].as_str().is_some_and(|id| !id.is_empty()) {
+        return None;
+    }
+    let session = hook_session(input)?;
+    if !priory_core::notice::marker(&runtime::home(), &session).exists() {
+        return None;
+    }
+    let line = json!({ "budget": { "session": session } });
+    runtime::call(&runtime::home(), &line.to_string(), GAUGE_WAIT)
+        .ok()
+        .and_then(|reply| serde_json::from_str::<Result<String, String>>(&reply).ok())
+        .and_then(Result::ok)
+        .filter(|text| !text.is_empty())
+}
+
 /// How long the hook waits for the daemon to say which matching files a run has not got yet.
 const SCOPED_WAIT: Duration = Duration::from_secs(1);
 
@@ -6284,6 +6359,7 @@ fn hook(event: &str) -> ExitCode {
             );
             (Some(reason), None, None)
         });
+        let budget = input.as_ref().and_then(budget_context);
         let gauge = input.clone().and_then(|input| {
             // Best effort too: a slow daemon adds nothing.
             let (sender, receiver) = std::sync::mpsc::channel();
@@ -6299,7 +6375,12 @@ fn hook(event: &str) -> ExitCode {
         let news = news.map(|news| {
             format!("Priory news for this task, which may end its work. {}\n{news}\nDecide with it before you open a pull request, push or end the step.", priory_core::news::DATA)
         });
-        let context: Vec<String> = news.into_iter().chain(scoped).chain(gauge).collect();
+        let context: Vec<String> = news
+            .into_iter()
+            .chain(budget)
+            .chain(scoped)
+            .chain(gauge)
+            .collect();
         if let Some(reason) = denied {
             print_deny(&reason);
         } else if !context.is_empty() {

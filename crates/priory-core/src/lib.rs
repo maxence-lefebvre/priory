@@ -2,6 +2,7 @@ mod attach;
 pub mod autopilot;
 pub mod batch;
 pub mod bench;
+pub mod breaker;
 mod calls;
 pub mod capture;
 pub mod cloud;
@@ -43,6 +44,7 @@ mod milestones;
 #[cfg(feature = "model")]
 mod model;
 pub mod news;
+pub mod notice;
 mod notify;
 mod otlp;
 pub mod outside;

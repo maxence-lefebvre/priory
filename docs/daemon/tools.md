@@ -149,10 +149,16 @@ Slack thread for 7 days ([watches.md](../intake/watches.md)).
 An outcome is the agent's word, unless the step's [`proof`](../reference/workflows.md#step-keys)
 names it. Priory knows one proof, `gate-passed`: the factory's `gate` passed at the head of the
 task's branch. The agent runs `priory gate` from its pane. It asks the daemon for the gate, the
-worktree and the branch's head, runs the gate with `sh -c` in the worktree, and sends the commit and
-the exit code back, which the daemon records as
+worktree and the branch's head, runs the gate with `sh -c` in the worktree, and sends the commit,
+the exit code and the gate's first error line back, which the daemon records as
 [`factory.gate.ran`](../trace-schema.md#factorygateran). It exits with the gate's code, or 1 when a
 signal killed the gate or the daemon did not record it.
+
+`priory gate` copies the gate's output to the pane line by line, stdout to stdout and stderr to
+stderr. The first error line is the first line of either that contains `error`, in any case,
+trimmed and cut to 200 characters. The gate's commands write to pipes, so a command that colors
+only a terminal's output prints plain text. Once the gate exits, `priory gate` waits at most 2
+seconds for the pipes to close, so a process the gate left running does not hold it.
 
 `priory gate` runs nothing and exits 1 outside a run's pane, in a factory with no `gate`, and in a
 worktree whose checked-out commit is not its branch's head, since it would test another commit than
@@ -171,6 +177,24 @@ outcome passed needs a gate that passed at the head <sha>, and no gate ran for t
 
 A step's `gate` of scorers, and the factory's `critic` for a plan no person reads, grade a result
 after its proof holds ([score.md](score.md#gates)).
+
+### A gate that fails the same way
+
+A failing `priory gate` that repeats itself asks a person instead of letting the agent run it again
+and again. When a gate run fails with an error line, and the task's gate run before it failed with
+the same exit code and the same line, the daemon ends the task's gates and puts an agent ask on the
+desk. The ask is named `stuck-<task>-<seq>`, after the run's trace record, titled
+`stuck: exit 1: error: x`, asks `The gate failed twice in a row the same way, with exit 1: error:
+x. What should the worker do?`, and offers `try again` and `stop`. `priory gate` prints a line that
+tells the agent a person decides next and to end its turn.
+
+The ask belongs to the run, so the run's `Stop` ends it asleep, as for the agent's own `ask`. The
+answer wakes the agent. The daemon records the stop as
+[`factory.loop.stopped`](../trace-schema.md#factoryloopstopped), and a failure counts against the
+run before it only when no stop came between them, so each answer buys one more attempt.
+
+A gate run with no error line never stops the loop: its exit code alone does not tell honest work
+from a loop. Neither does one whose line or exit code changed.
 
 Known limits:
 

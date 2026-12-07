@@ -91,6 +91,22 @@ The intake reads check runs, not check suites. Branch protection and R6.6 name r
 check run, such as `test (ubuntu)`, while a suite folds every run of one app into one conclusion.
 Commit statuses are not published. A re-run gets a new check run id, so it publishes again.
 
+### A red check's error line
+
+A red check's event carries `error`, its first error line, so the daemon's
+[breaker](../daemon/waits.md#a-fix-that-fails-the-same-way) can tell two failures of one job apart.
+For each completed check run whose conclusion is not `success`, `neutral` or `skipped`, the intake
+reads the run's annotations once, with `repos/{repo}/check-runs/{id}/annotations`. It keeps the
+first line of the first `failure` annotation, skipping GitHub Actions' `Process completed with exit
+code N.`, which every failed job has. Without one, it keeps the first line of the run's output
+title, which the open pull request query reads beside the run. The line is trimmed and cut to 200
+characters.
+
+GitHub Actions leaves a job's output title empty and puts the errors a problem matcher or an
+`::error` command finds in its annotations, so the annotations come first. A completed run's
+annotations do not change, so the intake keeps what it read for each run id until it restarts. A
+read that fails leaves `error` out and is not tried again.
+
 ### Superseded runs
 
 One commit can hold several runs of a check: a re-run, or a second workflow run that GitHub started

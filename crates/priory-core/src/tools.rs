@@ -2247,7 +2247,7 @@ fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite::Result<Fir
         _ => None,
     };
     if let Some(red) = red {
-        if let Some(stopped) = repeated(tx, wait, task, &resource, &seen, &commit)? {
+        if let Some(stopped) = repeated(tx, factory, wait, task, &resource, &seen, &commit)? {
             return Ok((stopped, None));
         }
         let url = red.data["url"]
@@ -2365,7 +2365,8 @@ fn judge_heard(
 }
 
 /// The failure's signature at `commit`: each red check in `seen` up to the event `upto` that no
-/// later run superseded by then, as `name (conclusion)` sorted by name.
+/// later run superseded by then, as `name (conclusion)` sorted by name, with `: error` after it
+/// when the intake read the check's first error line.
 fn signature(seen: &[Seen], commit: &str, upto: i64) -> Vec<String> {
     let known: Vec<&Seen> = seen
         .iter()
@@ -2377,7 +2378,10 @@ fn signature(seen: &[Seen], commit: &str, upto: i64) -> Vec<String> {
         .map(|event| {
             let name = event.data["name"].as_str().unwrap_or("-");
             let conclusion = event.data["conclusion"].as_str().unwrap_or("none");
-            format!("{name} ({conclusion})")
+            match event.data["error"].as_str() {
+                Some(error) => format!("{name} ({conclusion}): {error}"),
+                None => format!("{name} ({conclusion})"),
+            }
         })
         .collect();
     red.into_iter().collect()
@@ -2388,6 +2392,7 @@ fn signature(seen: &[Seen], commit: &str, upto: i64) -> Vec<String> {
 /// agent again, and says whether it asked. An answer ends the streak, since it withdraws the gate.
 fn repeated(
     tx: &Transaction,
+    factory: &Factory,
     wait: i64,
     task: i64,
     resource: &str,
@@ -2422,10 +2427,22 @@ fn repeated(
         short(commit),
         short(&fired.head)
     );
-    let options = ["try again".to_owned(), "stop".to_owned()];
     let name = format!("ci-fix-exhausted-{task}-{wait}");
-    let title = format!("ci-fix-exhausted: {failed}");
-    ask_person(tx, task, &name, &question, &options, Some(&title)).map(Some)
+    let title = crate::judge::cut(&format!("ci-fix-exhausted: {failed}"), 120);
+    let ask = crate::breaker::Ask {
+        task,
+        run: None,
+        name: &name,
+        question: &question,
+        title: &title,
+    };
+    let stopped = crate::breaker::Loop::Repeated {
+        reason: "ci-fix-exhausted",
+        signature: &now,
+        attempts: [&fired.head, commit],
+    };
+    crate::breaker::stop(tx, factory, &ask, stopped)?;
+    Ok(Some(true))
 }
 
 /// How long a done gate's checks stay pending before the daemon asks a person, unless the factory
@@ -2460,7 +2477,6 @@ pub(crate) fn timed_out(
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let after = crate::consult::span(timeout);
-    let options = ["try again".to_owned(), "stop".to_owned()];
     for (wait, task, resource, commit, green) in gates {
         // A daemon before `ci_timeout` stored no `green` on a gate that waits for the merge, so
         // the gate's stored events decide first.
@@ -2485,7 +2501,17 @@ pub(crate) fn timed_out(
         );
         let name = format!("ci-timeout-{task}-{wait}");
         let title = format!("ci-timeout: {resource}{at}");
-        ask_person(tx, task, &name, &question, &options, Some(&title))?;
+        let ask = crate::breaker::Ask {
+            task,
+            run: None,
+            name: &name,
+            question: &question,
+            title: &title,
+        };
+        let waited = crate::breaker::Loop::Waited {
+            waited: timeout.as_secs(),
+        };
+        crate::breaker::stop(tx, factory, &ask, waited)?;
     }
     Ok(())
 }
@@ -2635,7 +2661,7 @@ fn ask_stack(tx: &Transaction, task: i64, asked: StackAsk) -> rusqlite::Result<b
 /// Puts the daemon's ask `name` to a person for `task`, once by its name, and ends the task's
 /// gates: the answer wakes the agent. A dismissed or withdrawn ask of that name is asked again as
 /// its next revision.
-fn ask_person(
+pub(crate) fn ask_person(
     tx: &Transaction,
     task: i64,
     name: &str,
@@ -3366,9 +3392,13 @@ fn judged(
 /// How often the daemon reads a turning run's transcript for its step's budget.
 pub(crate) const BUDGET_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// When the daemon last read each turning run's transcript for its budget, and its size then.
+/// When the daemon last read each turning run's transcript for its budget, and its size then, and
+/// the runs that got their budget notice.
 #[derive(Default)]
-pub(crate) struct Peeked(std::collections::HashMap<i64, (std::time::Instant, u64)>);
+pub(crate) struct Peeked(
+    std::collections::HashMap<i64, (std::time::Instant, u64)>,
+    std::collections::HashSet<i64>,
+);
 
 impl Peeked {
     /// Whether to read the transcript of `run`, `size` bytes long with `read` of them counted: once
@@ -3469,8 +3499,16 @@ pub(crate) fn over_budget_in_turn(
             "cache_read": count("cache_read") + usage.cache_read,
             "cache_write": count("cache_write") + usage.cache_write,
         });
-        let Some((_, reason)) = judged(factory, &run, budget, Some(tokens), usage.model.or(model))
-        else {
+        let model = usage.model.or(model);
+        let price = model.as_ref().and_then(|model| factory.prices.get(model));
+        if let Some(price) = price {
+            let spent = trace::priced(&tokens, price);
+            if (budget * crate::notice::SHARE..=budget).contains(&spent) && peeked.1.insert(run.id)
+            {
+                crate::notice::leave(&run.session, &crate::notice::text(spent, budget));
+            }
+        }
+        let Some((_, reason)) = judged(factory, &run, budget, Some(tokens), model) else {
             continue;
         };
         let agent = run.agent.as_deref().unwrap_or_default();

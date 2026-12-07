@@ -74,6 +74,21 @@ that other tasks share.
 The check reads tokens Claude has written, so a turn can still pass the budget by up to a minute of
 its spending.
 
+### The budget notice
+
+The same read tells a run when its step spent 80% of the budget or more, and not past it, so the
+agent wraps up before the budget ends the run. The daemon leaves one line for the run, which the
+`PreToolUse` hook adds to the context of the run's next tool call, such as:
+
+```text
+Priory: this step spent $1.12 of its $1.25 budget. Wrap up: commit what works, then send your result before the budget ends the run.
+```
+
+A run hears it once. A subagent's call leaves it for the main agent. The hook asks the daemon only
+while the line waits in a file in the run's news folder, so a call costs no round trip otherwise.
+A daemon restart forgets which runs heard it, so such a run may hear it once more. A run that sent
+its result hears nothing, and neither does a cloud run, which has no budget.
+
 ## Repair
 
 When an unexpected exit fails a task, the daemon makes one repair attempt. It classifies the cause
