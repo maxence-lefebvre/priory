@@ -4,6 +4,7 @@ mod keep_busy_check;
 mod log_compact;
 #[cfg(feature = "postgres")]
 mod log_copy;
+mod secrets_check;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -191,7 +192,7 @@ fn an_unknown_field_names_its_file_and_line() {
     assert_eq!(outcome.code, 1);
     assert_eq!(
         outcome.stderr,
-        "agents/implementer/agent.md:4:1: unknown field `modle`, expected one of description, harness, model, effort, runner, session, compactAt, idleCompactAt, contextGauge, contextWindow, onChange, memory, disk, mcpServers, connectors, skills, connectorSignIn, investigator, permissions\n"
+        "agents/implementer/agent.md:4:1: unknown field `modle`, expected one of description, harness, model, effort, runner, session, compactAt, idleCompactAt, contextGauge, contextWindow, onChange, memory, disk, mcpServers, connectors, skills, connectorSignIn, secrets, investigator, permissions\n"
     );
 }
 
