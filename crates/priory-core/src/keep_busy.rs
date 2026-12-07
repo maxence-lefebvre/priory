@@ -699,7 +699,13 @@ fn record(
         Some(Pass::Idle(reason)) if items > 0 => Some(reason.as_str()),
         _ => None,
     };
-    let data = json!({ "items": items, "pools": pools, "idle": idle, "skipped_pools": skipped });
+    let data = json!({
+        "items": items,
+        "pools": pools,
+        "idle": idle,
+        "skipped_pools": skipped,
+        "green": keep_busy.value.zones.green_trust().map(Trust::as_str),
+    });
     db.execute(
         "INSERT INTO pool_status (id, data) VALUES (1, ?1)
          ON CONFLICT (id) DO UPDATE SET data = excluded.data, at = excluded.at",
@@ -711,8 +717,9 @@ fn record(
 /// How long the desk shows the picker's last pass: past it, the daemon is not picking.
 const STATUS_FOR: &str = "-5 minutes";
 
-/// The desk's `keep_busy` field: the picker's last pass and its lines, or null when the factory has
-/// no pools, the daemon has not picked within 5 minutes, or nothing waits and no pool is off.
+/// The desk's `keep_busy` field: the picker's last pass, its lines and who green trusts, or null
+/// when the factory has no pools, the daemon has not picked within 5 minutes, or nothing waits, no
+/// pool is off and green does not trust any setter.
 pub fn desk(db: &Connection) -> rusqlite::Result<Value> {
     let data: Option<String> = db
         .query_row(
@@ -750,7 +757,7 @@ pub fn desk(db: &Connection) -> rusqlite::Result<Value> {
             pool["reason"].as_str().unwrap_or_default()
         ));
     }
-    if lines.is_empty() {
+    if lines.is_empty() && data["green"] != Trust::Any.as_str() {
         return Ok(Value::Null);
     }
     data["lines"] = json!(lines);

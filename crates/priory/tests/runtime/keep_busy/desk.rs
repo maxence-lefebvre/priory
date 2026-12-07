@@ -247,6 +247,35 @@ fn the_desk_line_names_a_review_limit_and_is_null_without_keep_busy() {
 }
 
 #[test]
+fn the_desk_names_who_green_trusts_and_shows_any_setter_with_no_line() {
+    let mut setup = zoned(
+        "pool-desk-trust",
+        "[zones.green]\nworkflow = \"ship\"\ntrust = \"any\"\n",
+    );
+    let keep_busy = setup.dir.join("factory/keep-busy.toml");
+    let green = |zones: &str| fs::write(&keep_busy, format!("{KEEP_BUSY}\n{zones}")).unwrap();
+    setup.start();
+
+    let line = setup.until_keep_busy(|line| !line.is_null());
+    assert_eq!(line["green"], "any", "{line}");
+    assert_eq!(line["lines"], json!([]), "{line}");
+
+    green("[zones.green]\nworkflow = \"ship\"\n");
+    setup.until_keep_busy(serde_json::Value::is_null);
+    assert!(setup.priory(&["pause"]).status.success());
+    setup.enter("ENG-5", &["zone:yellow"], json!({}));
+    let line = setup.until_keep_busy(|line| line["items"] == 1);
+    assert_eq!(line["green"], "person", "{line}");
+
+    green("");
+    let line = setup.until_keep_busy(|line| line["items"] == 1 && line["green"].is_null());
+    assert_eq!(
+        line["lines"],
+        json!(["keep busy: 1 item waits in 1 pool; idle: priory is paused"])
+    );
+}
+
+#[test]
 fn a_reload_with_a_bad_keep_busy_toml_posts_one_report_that_a_good_reload_marks_read() {
     let mut setup = Setup::pooled("pool-bad-reload");
     setup.enter("ENG-1", &["zone:red"], json!({}));

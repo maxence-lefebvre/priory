@@ -44,8 +44,8 @@ A red item is never picked. A yellow item is picked with `[zones.yellow]`, or wi
 `intervention = "plan"` without it. A green item is picked only when `[zones.green]` exists.
 
 By default, only a person makes an item green. Before the picker takes a green item, it asks Linear
-who added the green label last: the actor of the newest history entry that added it, or the issue's creator
-when no entry of its last 50 did. The item is picked as yellow, with yellow's intervention,
+who added the green label last: the actor of the newest history entry that added it, or the issue's
+creator when no entry of its last 50 did. The item is picked as yellow, with yellow's intervention,
 workflow and `zone=yellow` label, when:
 
 - that setter is the user of `LINEAR_API_KEY`, the factory's own login;

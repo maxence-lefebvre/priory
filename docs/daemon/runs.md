@@ -364,9 +364,10 @@ linear since <time>, so its items may be closed`. `priory pools` gives each of i
 reason. Intake health is per host and source, not per repository or view: with several hosts, one
 live intake that fails past `alarm_after` stops a shared pool on every runner, and one failing
 repository marks every pool of that source down. The desk's JSON carries them as `keep_busy`
-([serve.md](../reference/serve.md#desk)). A reload that finds a bad `keep-busy.toml` keeps the last good factory, as every refused edit does, and posts one
-report from `keep-busy` with the problem. The same problem again posts no second report, and the
-next good reload marks it read.
+([serve.md](../reference/serve.md#desk)), with who green trusts, and the web view's Desk says so
+in a banner while green trusts any setter. A reload that finds a bad `keep-busy.toml` keeps the last
+good factory, as every refused edit does, and posts one report from `keep-busy` with the problem.
+The same problem again posts no second report, and the next good reload marks it read.
 
 ## Holds
 

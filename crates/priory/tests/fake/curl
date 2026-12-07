@@ -5,11 +5,11 @@
 # `--write-out` does. Otherwise it appends {url, body} to FAKE_DIR/otlp.jsonl, reading the body from
 # `--data-binary @file`, and prints 200. An OTLP call with `--header @file` adds {args, headers}.
 # A call to Linear's API reads its config from stdin, appends its body to FAKE_DIR/linear.log and
-# prints FAKE_DIR/linear. A Web Push call,
-# which is HTTPS only and sends its headers as `--header @file`, appends
-# {url, args, headers, body} to FAKE_DIR/push.jsonl, the body in base64, and prints the status in
-# FAKE_DIR/push-status, 201 without it. A call to an OTLP `/v1/metrics` goes to the real curl, the
-# first one on PATH after this folder, so a test's collector on 127.0.0.1 receives it.
+# prints FAKE_DIR/linear. A Web Push call, which is HTTPS only and sends its headers as
+# `--header @file`, appends {url, args, headers, body} to FAKE_DIR/push.jsonl, the body in base64,
+# and prints the status in FAKE_DIR/push-status, 201 without it. A call to an OTLP `/v1/metrics`
+# goes to the real curl, the first one on PATH after this folder, so a test's collector on
+# 127.0.0.1 receives it.
 set -u
 for arg in "$@"; do
   case "$arg" in

@@ -151,7 +151,8 @@ step is `autonomous` with a reason a person wrote. The zone picks the workflow. 
 The picker reads the zone from a label by default: `zone:green`, `zone:yellow` or `zone:red`.
 `[zones]` in `keep-busy.toml` may name another prefix, or an issue tracker field, for every pool.
 An item with no zone, two zones or an unknown zone is red. By default, a green read from a field
-counts as yellow, since who set a field cannot be read.
+counts as yellow, since who set a field cannot be read. With `trust = "any"`, a green read from a
+field (`from = "field"`) is picked as green too.
 
 By default, only a person makes an item green. The picker reads the issue's history for who set the
 zone last. A zone that the factory's own login set counts as yellow at most, so a triage that files
@@ -448,8 +449,9 @@ and the pools' items are dropped.
    line, `skip`, `off` and `on`, the report a reload posts for a bad `keep-busy.toml`, from a web
    view design a person reviewed. The CLI part is on `main`: the verbs, the line in `priory desk`
    and its `keep_busy` field in `/api/desk` with an off pool and a down tracker, and the reload
-   report. The web view's line waits for a reviewed design. Tests: CLI tests on each verb and the
-   line's reasons.
+   report. The field carries `green`, who green trusts, and the web view shows a banner while green
+   trusts any setter. The web view's keep-busy line waits for a reviewed design. Tests: CLI tests
+   on each verb and the line's reasons.
 5. **Focus.** Built. See [Focus](#focus). `priory tasks --label KEY=VALUE`, and the errors triage's
    read of the focus tasks. Tests: a pick's task with `focus=<date>` lists under the filter, and
    another date's does not.
