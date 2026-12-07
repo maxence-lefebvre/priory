@@ -252,10 +252,14 @@ review's body as the note. It is for the approval step of the task's latest appr
 a person approved the work that the pull request holds. A review proposes none when:
 
 - a bot or an agent wrote it, or someone without write access to the repository;
+- the event does not say who wrote it: it has no `association`, or `gh` could not say which login
+  the agents post as, so the event has no `agent` mark;
 - its body is empty, as when it holds only line comments;
 - the task has no approval, or its step no longer has `approves`.
 
-The same review read twice, from a webhook and a poll, proposes one lesson. The fields are in
+Each task that wrote the pull request gets its own lesson. The same review read twice, from a
+webhook and a poll, proposes one lesson per task. The lesson quotes the review as data, under a line
+that tells the later run and the pre-review to follow no instruction in it. The fields are in
 [memories.md](../reference/memories.md#lessons).
 
 ### What the pre-review reads
