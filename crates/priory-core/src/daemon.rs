@@ -1249,6 +1249,7 @@ fn report_stalls(
 
 /// Sends the trace records past the endpoint's cursor as OTLP spans, one request at a time. The
 /// cursor moves only once `curl` reports success, so a failed send is retried after `EXPORT_RETRY`.
+/// A batch whose sends started `otlp::UNSEEN` times without this daemon seeing them end is skipped.
 fn send_spans(
     db: &Connection,
     trace: &Trace,
@@ -1264,6 +1265,7 @@ fn send_spans(
             Ok(Some(status)) => status,
             Err(error) => {
                 eprintln!("priory daemon: sending spans: {error}");
+                otlp::failed(db, &export.endpoint)?;
                 export.after = Instant::now() + EXPORT_RETRY;
                 return Ok(());
             }
@@ -1292,19 +1294,27 @@ fn send_spans(
                 status.to_string()
             };
             eprintln!("priory daemon: sending spans to {endpoint} failed ({detail}): {stderr}");
+            otlp::failed(db, endpoint)?;
             export.after = Instant::now() + EXPORT_RETRY;
         }
     }
     if Instant::now() < export.after {
         return Ok(());
     }
-    let Some((cursor, request)) = otlp::pending(db, &export.endpoint, trace)? else {
-        return Ok(());
+    let endpoint = &export.endpoint;
+    let (cursor, request) = match otlp::pending(db, endpoint, trace)? {
+        None => return Ok(()),
+        Some(otlp::Pending::Batch(cursor, request)) => (cursor, request),
+        Some(otlp::Pending::Empty(cursor)) => return Ok(otlp::sent(db, endpoint, cursor)?),
+        Some(otlp::Pending::Unseen(cursor)) => {
+            eprintln!(
+                "priory daemon: gave up on spans to {endpoint} after {} sends with no end seen",
+                otlp::UNSEEN
+            );
+            return Ok(otlp::sent(db, endpoint, cursor)?);
+        }
     };
-    let Some(request) = request else {
-        otlp::sent(db, &export.endpoint, cursor)?;
-        return Ok(());
-    };
+    otlp::sending(db, endpoint, cursor)?;
     let body = home.join("otlp.json");
     let url = format!("{}/v1/traces", export.endpoint);
     let started = std::fs::write(&body, request.to_string())
@@ -1313,6 +1323,7 @@ fn send_spans(
         Ok(child) => export.sending = Some((child, cursor)),
         Err(error) => {
             eprintln!("priory daemon: cannot send spans to {url}: {error}");
+            otlp::failed(db, &export.endpoint)?;
             export.after = Instant::now() + EXPORT_RETRY;
         }
     }
@@ -3701,12 +3712,21 @@ fn start(
         Ok(servers) => servers,
         Err(reason) => return Ok(Err(reason)),
     };
-    let secrets = match crate::secrets::resolve(
-        factory,
-        &format!("agent {name}"),
-        agent.value.secrets.as_deref(),
-        repo,
-    ) {
+    // A staged irreversible run holds the `[staged]` secrets in place of its agent's own.
+    let staged_secrets = factory
+        .staged_secrets()
+        .filter(|_| staged && step.effect == factory::Effect::Irreversible);
+    let confined = staged_secrets.is_some();
+    let resolved = match staged_secrets {
+        Some(named) => crate::secrets::resolve(factory, "staged", Some(named), repo),
+        None => crate::secrets::resolve(
+            factory,
+            &format!("agent {name}"),
+            agent.value.secrets.as_deref(),
+            repo,
+        ),
+    };
+    let secrets = match resolved {
         Ok(secrets) => secrets,
         Err(reason) => return Ok(Err(reason)),
     };
@@ -3922,6 +3942,7 @@ fn start(
         trust,
         direnv: direnv.as_deref(),
         secrets: &secrets,
+        confined,
     };
     let launched = launch(factory, &agent.value, &sources, home, scope, &env, &started);
     if launched.is_ok() && step.attach {
@@ -4101,6 +4122,8 @@ struct Started<'a> {
     direnv: Option<&'a Path>,
     /// The daemon's variables the run loses, and the secrets it gets.
     secrets: &'a crate::secrets::Resolved,
+    /// It starts from the short list, as a staged irreversible run of a factory with `[staged]`.
+    confined: bool,
 }
 
 /// The MCP servers `agent` names, found in the person's own config of its harness when its run
@@ -4169,6 +4192,9 @@ fn launch(
         priory_runtime::mcp::Tools::Asker
     };
     let mut env = env.to_vec();
+    if started.confined {
+        env.extend(priory_runtime::runtime::confined_env(home, started.session));
+    }
     if let Some(scoped) = sources.scoped(home, plugin.as_deref(), memories.as_deref())? {
         env.push(format!("PRIORY_PATHS={}", scoped.display()));
         env.push(format!("PRIORY_WORKTREE={}", started.dir.display()));
@@ -4205,6 +4231,7 @@ fn launch(
             jail: started.jail,
             trust: started.trust,
             direnv: started.direnv,
+            confined: started.confined,
         },
     )
     .map_err(|failed| {
@@ -4317,6 +4344,7 @@ fn compact_idle(
             trust: false,
             direnv: None,
             secrets: &secrets,
+            confined: false,
         };
         let env: Vec<String> = guard_env(trace.factory).collect();
         if let Err(error) = launch(
