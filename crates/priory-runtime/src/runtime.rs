@@ -2875,12 +2875,14 @@ fn settings(exe: &Path, permissions: &serde_json::Value) -> String {
 }
 
 /// Starts a headless `claude -p` call of `model` on `prompt`, in `dir`, with no settings or MCP
-/// servers of the user's, so it cannot be granted a tool that needs permission. Its JSON answer goes to `<id>.json` in `dir`, which [`answer`] reads.
+/// servers of the user's, so it cannot be granted a tool that needs permission. It starts with
+/// `env`. Its JSON answer goes to `<id>.json` in `dir`, which [`answer`] reads.
 pub fn ask_claude(
     dir: &Path,
     id: i64,
     model: &str,
     prompt: &str,
+    env: &crate::script::Env,
     timeout: Duration,
 ) -> Result<crate::script::Script, String> {
     let file = |extension: &str| dir.join(format!("{id}.{extension}"));
@@ -2895,7 +2897,7 @@ pub fn ask_claude(
         quote(&file("prompt")),
         quote(&file("json"))
     );
-    crate::script::spawn(&run, dir, &file("log"), timeout)
+    crate::script::spawn(&run, env, dir, &file("log"), timeout)
 }
 
 /// Starts a one-word `claude -p` call on the cheapest model, in `dir`, whose stream-json output
@@ -2920,9 +2922,14 @@ pub fn probe_claude(
 /// Whether the person's `claude`, run in `dir`, finds the MCP server `server`, as
 /// `claude mcp get <server>` does: `Ok(false)` when it says it has no server of that name. Its
 /// output is never kept, since for a server of the person's config it prints headers and env
-/// values. Past `timeout`, it is killed with its children.
-pub fn claude_finds(dir: &Path, server: &str, timeout: Duration) -> Result<bool, String> {
-    let mut command = Command::new("claude");
+/// values. It starts with `env`. Past `timeout`, it is killed with its children.
+pub fn claude_finds(
+    dir: &Path,
+    server: &str,
+    env: &crate::script::Env,
+    timeout: Duration,
+) -> Result<bool, String> {
+    let mut command = env.command("claude");
     for name in NESTED {
         command.env_remove(name);
     }

@@ -378,10 +378,14 @@ pub(crate) type Asked = (crate::tools::Call, Sender<String>);
 
 /// Starts the thread that answers `search` calls on its own connection `db`, so a slow embedder
 /// holds up no other line. It never downloads a model: the embedding thread does.
-pub(crate) fn answering(db: Connection, home: PathBuf) -> Sender<Asked> {
+pub(crate) fn answering(
+    db: Connection,
+    home: PathBuf,
+    env: priory_runtime::script::Env,
+) -> Sender<Asked> {
     let (sender, asked) = mpsc::channel::<Asked>();
     std::thread::spawn(move || {
-        let mut embedder = Lazy::new(&home, false);
+        let mut embedder = Lazy::new(&home, false, env);
         for (call, reply) in asked {
             let found = tool(&db, &call.session, &call.arguments, &mut embedder);
             let _ = reply.send(serde_json::to_string(&found).expect("a result serializes"));
