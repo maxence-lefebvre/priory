@@ -94,7 +94,7 @@ fn risk_estimates(db: &Connection, asks: &mut [Value]) {
 fn urgency() -> String {
     format!(
         "CASE WHEN desk.part = 1 OR desk.kind = 'batch' THEN NULL
-           WHEN desk.kind IN ('blocked', 'failed', 'prompt', 'command')
+           WHEN desk.kind IN ('blocked', 'failed', 'prompt', 'command', 'base')
              OR desk.kind = 'report' AND (desk.what LIKE 'intake: %'
                OR desk.what LIKE 'priory: landed wrong: %' OR desk.what LIKE 'stall: %')
              THEN 'alarm'
@@ -122,6 +122,7 @@ const DESK_TITLE: &str = concat!(
              AND asks.answer IS NULL AND asks.withdrawn IS NULL)
          WHEN desk.kind = 'memories' THEN 'memory candidates wait for a person'
          WHEN desk.kind = 'pattern' THEN 'tasks stopped for one reason'
+         WHEN desk.kind = 'base' THEN 'a base branch is red'
          WHEN desk.task IS NOT NULL THEN 'task '
            || (SELECT key FROM tasks WHERE tasks.id = desk.task) || ' ' || desk.kind
          WHEN desk.kind = 'report' AND desk.what LIKE 'intake: %' THEN 'the intake fails to poll '
@@ -300,7 +301,7 @@ const DESK: &str = concat!(
                    json_extract(event, '$.data.text') AS text,
                    count(DISTINCT json_extract(event, '$.data.task')) AS tasks
                  FROM trace WHERE type = 'factory.pattern.matched' GROUP BY 1) AS patterns
-               WHERE tasks >= 2 AND NOT EXISTS (SELECT 1 FROM trace AS closed
+               WHERE tasks >= coalesce((SELECT least FROM pattern_least), 2) AND NOT EXISTS (SELECT 1 FROM trace AS closed
                  WHERE closed.type = 'factory.pattern.closed'
                    AND json_extract(closed.event, '$.data.pattern') = patterns.pattern
                    AND (json_extract(closed.event, '$.data.dismissed')
@@ -314,6 +315,22 @@ const DESK: &str = concat!(
                            AND unixepoch(json_extract(later.event, '$.data.happened'))
                              >= unixepoch(closed.time))))
                UNION ALL
+               SELECT 0, min(parked_gates.since), 'base',
+                 parked_gates.repo || '@' || parked_gates.branch, NULL, NULL,
+                 parked_gates.branch || ' of ' || parked_gates.repo || ' is red: '
+                   || coalesce((SELECT group_concat(value, ', ') FROM json_each((SELECT
+                     json_extract(data, '$.red') FROM inbox WHERE type = 'github.branch.check_runs'
+                       AND json_extract(data, '$.repo') = parked_gates.repo
+                       AND json_extract(data, '$.branch') = parked_gates.branch
+                     ORDER BY seq DESC LIMIT 1))), '-')
+                   || '; ' || count(*) || CASE count(*) WHEN 1 THEN ' task waits'
+                     ELSE ' tasks wait' END || ' on it: ' || group_concat(waits.task, ', ')
+               FROM parked_gates JOIN waits ON waits.id = parked_gates.wait
+               JOIN tasks ON tasks.id = waits.task
+               WHERE waits.fired IS NULL AND waits.withdrawn IS NULL
+                 AND tasks.state NOT IN ('done', 'failed', 'dropped')
+               GROUP BY parked_gates.repo, parked_gates.branch
+               UNION ALL
                SELECT 1, tasks.changed, 'queue', queue.place, tasks.id, tasks.lane,
                  coalesce(tasks.band, '-') || coalesce(': ' || tasks.reason, '')
                FROM tasks JOIN queue USING (id)"
@@ -321,6 +338,9 @@ const DESK: &str = concat!(
 
 // No ask is withdrawn as `sibling-fired` any more: its label names old rows.
 fn asks_query() -> String {
+    let confidence = crate::audit::hidden("confidence");
+    let rationale = crate::audit::hidden("rationale");
+    let audit = crate::audit::ANSWERED_SAMPLE;
     format!(
         "SELECT {ASK_ID} AS id, asks.task,
      coalesce(tasks.key, asks.key) AS key, asks.step, tasks.lane, tasks.band, tasks.repo, asks.run,
@@ -337,7 +357,8 @@ fn asks_query() -> String {
        ELSE asks.withdrawn_reason END AS withdrawn_why,
      asks.revision, asks.question, asks.options, asks.recommendation, asks.tradeoff, asks.answer,
      asks.answered AS answered_at, asks.answered_by, asks.routed AS routed_to, asks.created AS since, asks.title, asks.text,
-     asks.confidence, asks.rationale, {} AS autopilot_left,
+     {confidence} AS confidence, {rationale} AS rationale, {} AS autopilot_left,
+     {audit} AS audit,
      (SELECT noted.why FROM autopilot_asks AS noted WHERE noted.ask = asks.id
         AND noted.revision = asks.revision AND noted.verdict = 'answered'
         AND asks.answered_by = 'autopilot' ORDER BY noted.window DESC LIMIT 1) AS autopilot_why,
@@ -1181,6 +1202,8 @@ fn asks_of(
         object.insert("approves_plan".to_owned(), approves_plan.into());
         let redirected = object["redirected"].as_i64() == Some(1);
         object.insert("redirected".to_owned(), redirected.into());
+        let audit = object["audit"].as_i64() == Some(1);
+        object.insert("audit".to_owned(), audit.into());
     }
     if let Some(asks) = asks.as_array_mut() {
         risk_estimates(db, asks);
@@ -1743,10 +1766,11 @@ fn acts(db: &Connection, items: &mut [Value]) -> rusqlite::Result<()> {
 /// Gives each `ask` item the lead it is routed to, and the confidence and rationale its agent
 /// stated, and why autopilot left it, each or null.
 fn routed_to(db: &Connection, items: &mut [Value]) -> rusqlite::Result<()> {
-    let mut routed = db.prepare(concat!(
-        "SELECT routed, confidence, rationale, ",
+    let mut routed = db.prepare(&format!(
+        "SELECT routed, {}, {}, {} FROM asks WHERE id = ?1",
+        crate::audit::hidden("confidence"),
+        crate::audit::hidden("rationale"),
         autopilot_left!(),
-        " FROM asks WHERE id = ?1"
     ))?;
     for item in items.iter_mut().filter(|item| item["kind"] == "ask") {
         let [to, confidence, rationale, left] = match item["id"].as_i64() {
@@ -1859,11 +1883,16 @@ pub fn desk(
         .as_array()
         .map_or(0, Vec::len);
     let (paused, paused_until) = state::pause_banner(db)?.unzip();
+    let caps = [
+        crate::spend::desk_lines(db)?,
+        crate::starts::desk_lines(db)?,
+    ]
+    .concat();
     Ok(json!({
         "paused": paused,
         "paused_until": paused_until.flatten(),
         "autopilot": crate::autopilot::status(db)?,
-        "caps": crate::spend::desk_lines(db)?,
+        "caps": caps,
         "reviews": crate::review::desk_lines(db)?,
         "keep_busy": crate::keep_busy::desk(db)?,
         "banner": stall::banner(db)?,

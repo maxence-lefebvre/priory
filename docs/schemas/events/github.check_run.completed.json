@@ -32,6 +32,13 @@
             "null"
           ]
         },
+        "error": {
+          "description": "For a red check: its first error line, from its first failure annotation other than GitHub\nActions' `Process completed with exit code N.`, else from its output's title, trimmed and\ncut to 200 characters. Absent when neither has one, or when GitHub did not answer.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "failing": {
           "description": "Check runs on the same commit completed with a conclusion other than success, neutral or\nskipped, leaving out superseded ones and a cancelled run that `superseded_by` passed.",
           "format": "uint64",

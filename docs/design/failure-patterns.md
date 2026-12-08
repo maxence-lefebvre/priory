@@ -5,8 +5,8 @@ repaired or were marked wrong at one step for the same reason." It holds the mod
 which is built, the slices after it, and the open questions with a recommendation for each.
 
 Status: partly built. The first slice is built: `priory patterns find`, the desk row, close,
-dismiss and capture, as [patterns.md](../daemon/patterns.md) describes. None of the later slices
-is built.
+dismiss and capture, as [patterns.md](../daemon/patterns.md) describes. Later slices 3 and 4 are
+built. Slices 1, 2 and 5 are not.
 
 ## What existed when this note was written
 
@@ -72,9 +72,18 @@ It needs no migration: every write is a trace record.
    comparison workflow runs on the captured cases.
 2. Not built. A web and Herdr panel for patterns, with Close, Dismiss and Capture, from a design a
    person reviewed. Today they show the row as plain text.
-3. Not built. Record a stop when it happens, in the state, so a task that blocked and was resumed
-   within the day is found.
-4. Not built. A factory key for the least tasks a pattern needs on the desk, now 2.
+3. Built. Record a stop when it happens, in the state, so a task that blocked and was resumed
+   within the day is found. [patterns.md](../daemon/patterns.md#finding-patterns) describes it.
+   Choice: a trigger on `tasks` fills a `task_stops` log, as `task_ends` is filled, rather than a
+   trace record from each code path that stops a task. One trigger covers every path, and the
+   evidence keeps its key, so a stop recorded before the log is not recorded again. The triggers
+   are stored in the file, so a release before the log still fills it: the migration is additive,
+   and that release can still open the file. A row is written when a task enters a stop, not when
+   its reason changes, so an appended note does not make a second stop with another signature.
+4. Built. A factory key for the least tasks a pattern needs on the desk, 2 by default:
+   [`[patterns] least`](../reference/factory.md#patterns). Choice: one key for the whole factory
+   in `factory.toml`, not one per workflow, at least 2, since one task is already its own row. The
+   daemon records it in the state, as it does `[queue] fair`, since the desk reads no factory.
 5. Not built. Learn from what a person does: a dismissed signature could lower the weight of similar
    ones.
 

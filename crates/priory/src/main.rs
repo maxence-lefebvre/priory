@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 
+mod bulk;
 mod follow;
 mod help;
 
@@ -103,6 +104,12 @@ fn main() -> ExitCode {
                 ["probe", dir] => upgrade_probe(Path::new(dir)),
                 ["startable", dir] => upgrade_startable(Path::new(dir), None),
                 ["startable", dir, bound] => upgrade_startable(Path::new(dir), Some(bound)),
+                ["--rollback"] => priory_core::upgrade::roll_back(false),
+                ["--rollback", "--yes"] => priory_core::upgrade::roll_back(true),
+                ["--release", version] => priory_core::upgrade::stage_release(version),
+                [path] if !matches!(path, "retry" | "probe" | "startable") && !path.starts_with('-') => {
+                    priory_core::upgrade::stage_build(Path::new(path))
+                }
                 _ => return usage(),
             };
             exit("upgrade", done)
@@ -190,8 +197,9 @@ fn main() -> ExitCode {
         Some("actions") => list(
             "id\ttask\tstep\taction\tstatus\tpull_request\tcommit\terror\tstdout\tstderr",
             "SELECT id, task, step, action, status, pull_request, commit_sha,
-             replace(error, char(10), '\\n'), replace(stdout, char(10), '\\n'),
-             replace(stderr, char(10), '\\n') FROM actions ORDER BY id",
+             replace(replace(error, '\\', '\\\\'), char(10), '\\n'),
+             replace(replace(stdout, '\\', '\\\\'), char(10), '\\n'),
+             replace(replace(stderr, '\\', '\\\\'), char(10), '\\n') FROM actions ORDER BY id",
         ),
         Some("task") => match (args.next(), args.next(), args.next()) {
             (Some(task), Some(flag), None) if flag == "--json" => task_json(&task.to_string_lossy()),
@@ -630,7 +638,19 @@ fn attach(args: Vec<String>) -> ExitCode {
                 .map(|command| (run.id, command))
                 .ok_or_else(|| state::no_pane(&run))
         };
-        match (state::live_run(&db, &target), target) {
+        let live = state::live_run(&db, &target);
+        if live.is_err()
+            && let Some(kept) = state::kept_run(&db, &target)?
+        {
+            if !read_only {
+                return Err(format!(
+                    "run {} of task {} is kept between wakes, and no one types into a kept run; attach with --read-only to watch it",
+                    kept.id, kept.task
+                ));
+            }
+            return pane(kept);
+        }
+        match (live, target) {
             (Err(_), state::Attach::Task(task)) if state::wakeable(&db, task)? => {
                 if read_only {
                     return Err(format!(
@@ -1412,10 +1432,11 @@ fn patterns(args: Vec<String>) -> ExitCode {
     match words[..] {
         [] if since.is_none() && into.is_none() => {
             let listed = state::open().and_then(|db| {
+                let least = priory_core::patterns::least(&db).map_err(|error| error.to_string())?;
                 let patterns = priory_core::patterns::patterns(&db)
                     .map_err(|error| error.to_string())?
                     .into_iter()
-                    .filter(|pattern| all || priory_core::patterns::shown(pattern))
+                    .filter(|pattern| all || priory_core::patterns::shown(pattern, least))
                     .collect::<Vec<_>>();
                 if json {
                     let listed: Vec<Value> = patterns
@@ -1689,6 +1710,33 @@ fn report_attention(args: Vec<String>) -> ExitCode {
     exit("report", printed)
 }
 
+/// Prints `priory report asks [--since <window>] [--json]`.
+fn report_asks(args: Vec<String>) -> ExitCode {
+    let (mut since, mut json) = (report::SINCE.to_owned(), false);
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--json" => json = true,
+            "--since" => match args.next() {
+                Some(window) => since = window,
+                None => return usage(),
+            },
+            _ => return usage(),
+        }
+    }
+    let printed = intake::now().and_then(|now| {
+        let db = state::open()?;
+        let start = report::start(&db, &since, &now.to_string())?;
+        let rows = report::asks::asks(&db, &start)?;
+        match json {
+            true => state::emit(&report::asks::json(&start, &rows).to_string()),
+            false => report::asks::print(&rows),
+        }
+        Ok(())
+    });
+    exit("report", printed)
+}
+
 /// Prints `priory report risk [DIR] [--workflow <name>] [--since <window>] [--by lane] [--json]`.
 /// It reads the factory for each irreversible step and the human steps that approve it.
 fn report_risk(args: Vec<String>) -> ExitCode {
@@ -1754,6 +1802,7 @@ fn report(args: Vec<String>) -> ExitCode {
         Some("list") => return report_list(&args[1..]),
         Some("pick") => return report_pick(&args[1..]),
         Some("attention") => return report_attention(args[1..].to_vec()),
+        Some("asks") => return report_asks(args[1..].to_vec()),
         Some("risk") => return report_risk(args[1..].to_vec()),
         Some(verb @ ("comment" | "reply" | "resolve" | "reopen")) => {
             return report_comment(verb, &args[1..]);
@@ -3759,15 +3808,16 @@ fn project_gate() -> ExitCode {
     let nanos = jiff::Timestamp::now().as_nanosecond();
     let marker = std::env::temp_dir().join(format!("priory-gate-{}-{nanos}", std::process::id()));
     let clock = Instant::now();
-    let status = Command::new("sh")
-        .args(["-c", &started.command])
-        .env(GATE_MARKER, &marker)
-        .current_dir(&started.worktree)
-        .status();
+    let ran = run_copied(
+        Command::new("sh")
+            .args(["-c", &started.command])
+            .env(GATE_MARKER, &marker)
+            .current_dir(&started.worktree),
+    );
     let gave_up = std::fs::remove_file(&marker).is_ok();
-    let exit = match status {
+    let (exit, error) = match ran {
         // shortcut: a gate killed by a signal records -1, the way a shell would not; fine for a proof.
-        Ok(status) => status.code().unwrap_or(-1),
+        Ok((status, error)) => (status.code().unwrap_or(-1), error),
         Err(error) => {
             eprintln!("priory gate: cannot run sh: {error}");
             return ExitCode::FAILURE;
@@ -3786,6 +3836,7 @@ fn project_gate() -> ExitCode {
         commit: started.commit,
         exit,
         duration_ms: clock.elapsed().as_millis() as u64,
+        error,
     });
     match recorded {
         Ok(text) => eprintln!("priory gate: {text}"),
@@ -3795,6 +3846,59 @@ fn project_gate() -> ExitCode {
         }
     }
     ExitCode::from(u8::try_from(exit).unwrap_or(1))
+}
+
+/// Runs `gate` with its output copied to this pane line by line, stdout to stdout and stderr to
+/// stderr, and returns its status and the first line that names an error: stderr's first, else
+/// stdout's, so the same failure gives the same line however the two streams interleave.
+fn run_copied(gate: &mut Command) -> std::io::Result<(std::process::ExitStatus, Option<String>)> {
+    use std::io::{BufRead, Write};
+    use std::sync::{Arc, Mutex, PoisonError};
+    let mut child = gate
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    let (done, finished) = std::sync::mpsc::channel();
+    let copy = |from: Box<dyn std::io::Read + Send>, mut to: Box<dyn Write + Send>| {
+        let first = Arc::new(Mutex::new(None::<String>));
+        let (kept, done) = (first.clone(), done.clone());
+        std::thread::spawn(move || {
+            let mut from = std::io::BufReader::new(from);
+            let mut line = Vec::new();
+            while from.read_until(b'\n', &mut line).is_ok_and(|read| read > 0) {
+                let _ = to.write_all(&line).and_then(|()| to.flush());
+                let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
+                if kept.is_none() {
+                    *kept = priory_core::breaker::error_line(&String::from_utf8_lossy(&line));
+                }
+                line.clear();
+            }
+            let _ = done.send(());
+        });
+        first
+    };
+    let mut firsts = Vec::new();
+    if let Some(stderr) = child.stderr.take() {
+        firsts.push(copy(Box::new(stderr), Box::new(std::io::stderr())));
+    }
+    if let Some(stdout) = child.stdout.take() {
+        firsts.push(copy(Box::new(stdout), Box::new(std::io::stdout())));
+    }
+    let status = child.wait()?;
+    // A process the gate left running may hold the pipes open, so the copies get a short while.
+    let by = Instant::now() + Duration::from_secs(2);
+    for _ in 0..firsts.len() {
+        if finished
+            .recv_timeout(by.saturating_duration_since(Instant::now()))
+            .is_err()
+        {
+            break;
+        }
+    }
+    let error = firsts
+        .iter()
+        .find_map(|first| first.lock().unwrap_or_else(PoisonError::into_inner).clone());
+    Ok((status, error))
 }
 
 /// `priory evidence add FILE --caption TEXT`, from a run's pane, sends a cast to the daemon, which
@@ -4748,16 +4852,10 @@ fn consult(args: Vec<String>) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let repo = repo.or_else(|| factory.triggers.get("cli")?.value.repo.clone());
-    let Some(repo) = repo else {
-        return exit(
-            "consult",
-            Err("name the repository the investigator works in with --repo OWNER/NAME: triggers/cli.toml sets no repo".to_owned()),
-        );
-    };
     let trace = person_trace(&factory);
     let asked = state::open().and_then(|mut db| {
         let (id, deadline) =
-            priory_core::consult::ask_person(&mut db, &trace, &agent, &question, &repo)
+            priory_core::consult::ask_person(&mut db, &trace, &agent, &question, repo.as_deref())
                 .map_err(|error| error.to_string())??;
         eprintln!("consult {id} asked of {agent}; waiting for its report");
         // The daemon ends the consult at its deadline; past that and a minute, none is running.
@@ -5174,7 +5272,11 @@ fn search(args: Vec<String>) -> ExitCode {
     let Some(query) = query else {
         return usage();
     };
-    let mut embedder = embed::Lazy::new(&runtime::home(), false);
+    let mut embedder = embed::Lazy::new(
+        &runtime::home(),
+        false,
+        priory_runtime::script::Env::persons(),
+    );
     let printed = state::open()
         .and_then(|db| search::search(&db, &query, &states, limit, &mut embedder))
         .map(|found| {
@@ -5188,6 +5290,9 @@ fn search(args: Vec<String>) -> ExitCode {
 
 /// Sets a task's band and its place in the band's person order.
 fn move_task(args: Vec<String>) -> ExitCode {
+    if bulk::names_lane(&args) {
+        return bulk::lane_verb("move", args);
+    }
     let Some((expected, args)) = expected(args) else {
         return usage();
     };
@@ -5232,6 +5337,9 @@ fn move_task(args: Vec<String>) -> ExitCode {
 
 /// Sends `priory hold TASK --reason TEXT [CONDITION]` to the daemon, which applies it.
 fn hold(args: Vec<String>) -> ExitCode {
+    if bulk::names_lane(&args) {
+        return bulk::lane_verb("hold", args);
+    }
     let mut args = args.into_iter();
     let Some(task) = args.next() else {
         return usage();
@@ -5278,6 +5386,9 @@ fn hold(args: Vec<String>) -> ExitCode {
 /// the daemon, which applies it. Each but `hold` also takes `[DIR] RUNNER:KEY [--generation N]`,
 /// another runner's task, which it publishes on the log for that runner to apply.
 fn act(act: &str, mut args: Vec<String>, hold: Option<factory::Hold>, now: bool) -> ExitCode {
+    if act == "release" && bulk::names_lane(&args) {
+        return bulk::lane_verb(act, args);
+    }
     // Taken first, so a text such as `--step` stays text.
     let text = match act {
         "say" if (2..=5).contains(&args.len()) => args.pop(),
@@ -5765,6 +5876,21 @@ fn print_explanation(factory: &factory::Factory, json: bool) {
             if !investigators.is_empty() {
                 flows.insert("investigators".to_owned(), investigators.into());
             }
+            let credentials: Vec<_> = priory_factory::secrets::credentials(factory)
+                .into_iter()
+                .map(|row| {
+                    serde_json::json!({
+                        "agent": row.agent,
+                        "secrets": row.secrets,
+                        "gets": row.gets.iter().map(|(name, repos)| {
+                            serde_json::json!({ "env": name, "repos": repos })
+                        }).collect::<Vec<_>>(),
+                    })
+                })
+                .collect();
+            if !credentials.is_empty() {
+                flows.insert("credentials".to_owned(), credentials.into());
+            }
         }
         state::emit(&flows.to_string());
         return;
@@ -5916,6 +6042,41 @@ fn print_explanation(factory: &factory::Factory, json: bool) {
             }
         }
     }
+    let credentials = priory_factory::secrets::credentials(factory);
+    if !credentials.is_empty() {
+        state::emit("");
+        state::emit("agent\tsecrets\tgets");
+    }
+    for row in &credentials {
+        let (secrets, gets) = match row.secrets {
+            None => ("-".to_owned(), "the person's own credentials".to_owned()),
+            Some(secrets) => (
+                secrets.join(", "),
+                row.gets
+                    .iter()
+                    .map(|(name, repos)| match repos {
+                        None => (*name).to_owned(),
+                        Some(repos) => format!("{name} ({})", repos.join(", ")),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ),
+        };
+        let none = |text: String| {
+            if text.is_empty() {
+                "none".to_owned()
+            } else {
+                text
+            }
+        };
+        let (secrets, gets) = (none(secrets), none(gets));
+        state::emit(&format!(
+            "{}\t{}\t{}",
+            cell(row.agent),
+            cell(&secrets),
+            cell(&gets)
+        ));
+    }
     let debates: Vec<_> = factory
         .workflows
         .iter()
@@ -6035,11 +6196,58 @@ fn guard(input: &Value) -> (Option<String>, bool) {
             }
         }
     }
+    if let Some(reason) = staged_publish(input, tool, command.as_deref(), &session, &git) {
+        return deny(&reason);
+    }
     if let Some(reason) = private_terms(input, tool, command.as_deref(), &session) {
         return deny(&reason);
     }
     report_connector_use(tool);
     (None, guarded)
+}
+
+/// The daemon's denial of a call that may write outside the machine, at the irreversible step of
+/// a staged task, whose pane sets `PRIORY_STAGED`. Staging denies by default: every call but the
+/// reads `staged::writes` lists goes to the daemon, which records it as what the step would do.
+/// Anything but the daemon's yes denies.
+fn staged_publish(
+    input: &Value,
+    tool: &str,
+    command: Option<&str>,
+    session: &str,
+    git: priory_factory::guard::Git,
+) -> Option<String> {
+    std::env::var_os("PRIORY_STAGED").filter(|flag| !flag.is_empty())?;
+    let path = input["tool_input"]["file_path"]
+        .as_str()
+        .or_else(|| input["tool_input"]["notebook_path"].as_str());
+    for call in priory_factory::staged::writes(tool, command, path, git) {
+        // An MCP call's arguments are what it would write.
+        let call = match tool.starts_with("mcp__") {
+            true => format!("{call} {}", input["tool_input"]),
+            false => call,
+        };
+        let line = serde_json::json!({ "guard": {
+            "session": session, "guard": priory_factory::guard::STAGED_PUBLISH,
+            "call": call, "tool": tool, "moves_head": false,
+        } });
+        let reply =
+            runtime::call(&runtime::home(), &line.to_string(), GUARD_WAIT).and_then(|reply| {
+                serde_json::from_str::<Result<String, String>>(&reply)
+                    .map_err(|error| format!("unreadable reply {reply:?}: {error}"))
+            });
+        match reply {
+            Ok(Ok(_)) => {}
+            Ok(Err(reason)) => return Some(reason),
+            Err(error) => {
+                return Some(format!(
+                    "Priory denied `{call}`: this task is a staged trial, and the daemon did not record the call within {}s ({error}).",
+                    GUARD_WAIT.as_secs()
+                ));
+            }
+        }
+    }
+    None
 }
 
 /// Why the call may not publish, when the factory has private terms: one is in what it would
@@ -6261,6 +6469,24 @@ fn gauge_context(input: &Value) -> Option<String> {
         .filter(|line| !line.is_empty())
 }
 
+/// The budget notice the daemon left for this run's main agent, taken so it shows once. None
+/// without the file the daemon writes, so a call costs no round trip without one.
+fn budget_context(input: &Value) -> Option<String> {
+    if input["agent_id"].as_str().is_some_and(|id| !id.is_empty()) {
+        return None;
+    }
+    let session = hook_session(input)?;
+    if !priory_core::notice::marker(&runtime::home(), &session).exists() {
+        return None;
+    }
+    let line = json!({ "budget": { "session": session } });
+    runtime::call(&runtime::home(), &line.to_string(), GAUGE_WAIT)
+        .ok()
+        .and_then(|reply| serde_json::from_str::<Result<String, String>>(&reply).ok())
+        .and_then(Result::ok)
+        .filter(|text| !text.is_empty())
+}
+
 /// How long the hook waits for the daemon to say which matching files a run has not got yet.
 const SCOPED_WAIT: Duration = Duration::from_secs(1);
 
@@ -6396,9 +6622,35 @@ fn report_connector_use(tool: &str) {
     let _ = runtime::call(&runtime::home(), &line.to_string(), Duration::from_secs(1));
 }
 
+/// Sends the plan's rate limits in a Claude Code status line's input to the daemon, as a usage
+/// cap's reading of the run in `PRIORY_SESSION`. It prints nothing and never fails, so the run's
+/// status line stays empty. The daemon names the account, so this never reads `.claude.json`.
+fn status_line() {
+    use priory_core::plan_usage::readings;
+    let Some(session) = std::env::var("PRIORY_SESSION")
+        .ok()
+        .filter(|s| !s.is_empty())
+    else {
+        return;
+    };
+    let Ok(input) = serde_json::from_reader::<_, Value>(std::io::stdin()) else {
+        return;
+    };
+    let Some(snapshot) = readings::status_line(&input, jiff::Timestamp::now()) else {
+        return;
+    };
+    if let Some(line) = readings::line(&session, &snapshot) {
+        let _ = runtime::call(&runtime::home(), &line, Duration::from_secs(1));
+    }
+}
+
 /// Reports a harness hook to the daemon: `event`, with the session and prompt from the hook's JSON
 /// on stdin. A run's pane sets `PRIORY_SESSION`; a stdin session apart from it is the harness's own.
 fn hook(event: &str) -> ExitCode {
+    if event == "StatusLine" {
+        status_line();
+        return ExitCode::SUCCESS;
+    }
     if event == "PreToolUse" {
         // A hook that fails or that Claude kills lets the call through, so a guard that panics or
         // hangs anywhere, in git, the connect or the reply, denies before Claude's timeout.
@@ -6452,6 +6704,7 @@ fn hook(event: &str) -> ExitCode {
             );
             (Some(reason), None, None)
         });
+        let budget = input.as_ref().and_then(budget_context);
         let gauge = input.clone().and_then(|input| {
             // Best effort too: a slow daemon adds nothing.
             let (sender, receiver) = std::sync::mpsc::channel();
@@ -6467,7 +6720,12 @@ fn hook(event: &str) -> ExitCode {
         let news = news.map(|news| {
             format!("Priory news for this task, which may end its work. {}\n{news}\nDecide with it before you open a pull request, push or end the step.", priory_core::news::DATA)
         });
-        let context: Vec<String> = news.into_iter().chain(scoped).chain(gauge).collect();
+        let context: Vec<String> = news
+            .into_iter()
+            .chain(budget)
+            .chain(scoped)
+            .chain(gauge)
+            .collect();
         if let Some(reason) = denied {
             print_deny(&reason);
         } else if !context.is_empty() {
@@ -6521,6 +6779,21 @@ fn hook(event: &str) -> ExitCode {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    #[test]
+    fn a_gate_that_prints_errors_to_both_streams_gives_stderrs_first_line() {
+        let (status, error) = run_copied(Command::new("sh").args([
+            "-c",
+            "echo 'test a ... FAILED'; sleep 0.2; echo 'error: b' >&2; echo 'error: c' >&2; exit 3",
+        ]))
+        .unwrap();
+        assert_eq!(status.code(), Some(3));
+        assert_eq!(error.as_deref(), Some("error: b"));
+        let (_, error) =
+            run_copied(Command::new("sh").args(["-c", "echo 'test a ... FAILED'; exit 1"]))
+                .unwrap();
+        assert_eq!(error.as_deref(), Some("test a ... FAILED"));
+    }
 
     proptest! {
         #[test]

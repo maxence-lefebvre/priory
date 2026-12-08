@@ -51,6 +51,22 @@
       },
       "type": "object"
     },
+    "AutoAnswer": {
+      "additionalProperties": false,
+      "description": "How the daemon checks the asks it answers under a task's `auto_answer` level.",
+      "properties": {
+        "audit": {
+          "description": "One eligible ask in this many goes to a person anyway, with its confidence hidden until\nthey answer, so the share they answer otherwise measures the level: 10 when unset.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Autopilot": {
       "additionalProperties": false,
       "description": "What `priory autopilot` may answer while a person has it on.",
@@ -85,6 +101,15 @@
           "description": "The workflow of each entry's task; the `[request]` workflow when unset.",
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "rollout": {
+          "description": "How many pull requests a batch may open in a day before its new entries wait to start; no\nwindow when unset.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
             "null"
           ]
         },
@@ -389,7 +414,8 @@
     "Fair": {
       "description": "What the queue takes turns between inside a band.",
       "enum": [
-        "lane"
+        "lane",
+        "trigger"
       ],
       "type": "string"
     },
@@ -506,6 +532,28 @@
       "required": [
         "workspace"
       ],
+      "type": "object"
+    },
+    "KeepRuns": {
+      "additionalProperties": false,
+      "description": "`[keep]`: how many kept runs a runner holds, and for how long. A kept run is a run of a step with\n`keep = true` that ended asleep while its agent process stays.",
+      "properties": {
+        "idle": {
+          "default": null,
+          "description": "How long a kept run may stay idle before its process stops, such as `8h`; 8 hours when\nunset.",
+          "pattern": "^0*[1-9][0-9]*[smhd]$",
+          "type": "string"
+        },
+        "max": {
+          "description": "The most kept runs at once; the longest idle stops first. 2 when unset.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "Kit": {
@@ -680,6 +728,23 @@
       },
       "type": "object"
     },
+    "Patterns": {
+      "additionalProperties": false,
+      "description": "`[patterns]`: when a failure pattern shows on the desk.",
+      "properties": {
+        "least": {
+          "default": null,
+          "description": "The fewest tasks an open pattern holds before the desk shows it; 2 when unset.",
+          "format": "uint32",
+          "minimum": 2,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Private": {
       "additionalProperties": false,
       "description": "The factory's private terms, and the repositories they must stay out of.",
@@ -721,7 +786,7 @@
               "type": "null"
             }
           ],
-          "description": "`lane` makes the queue take turns between lanes inside a band; oldest first when unset."
+          "description": "`lane` or `trigger`: what the queue takes turns between inside a band; oldest first when\nunset."
         },
         "overlap": {
           "default": true,
@@ -1042,6 +1107,35 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "Secret": {
+      "additionalProperties": false,
+      "description": "`[secrets.<name>]`: a value a run can get, which a variable of the daemon's environment holds.",
+      "properties": {
+        "as": {
+          "description": "The variable the run gets the value under, such as `GH_TOKEN`.",
+          "type": "string"
+        },
+        "env": {
+          "description": "The variable of the daemon's environment that holds the value, never the value itself.",
+          "type": "string"
+        },
+        "repos": {
+          "description": "The repositories, each `owner/name`, whose tasks' runs get it. Unset, every repository's.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "env",
+        "as"
+      ],
       "type": "object"
     },
     "SentryWebhook": {
@@ -1500,6 +1594,9 @@
     "attention": {
       "$ref": "#/definitions/Attention"
     },
+    "auto_answer": {
+      "$ref": "#/definitions/AutoAnswer"
+    },
     "autopilot": {
       "$ref": "#/definitions/Autopilot"
     },
@@ -1604,6 +1701,9 @@
     "intake": {
       "$ref": "#/definitions/IntakeSettings"
     },
+    "keep": {
+      "$ref": "#/definitions/KeepRuns"
+    },
     "kit": {
       "anyOf": [
         {
@@ -1659,6 +1759,9 @@
         }
       ]
     },
+    "patterns": {
+      "$ref": "#/definitions/Patterns"
+    },
     "pre_review": {
       "description": "The judge that reads a step's lessons before an approval step asks a person: a result that\nrepeats one goes back to the agent once. It can only send the result back.",
       "type": [
@@ -1680,6 +1783,12 @@
     },
     "queue": {
       "$ref": "#/definitions/Queue"
+    },
+    "red_base_timeout": {
+      "default": null,
+      "description": "How long a done gate may wait for its red base branch to turn green before the daemon asks\na person.",
+      "pattern": "^0*[1-9][0-9]*[smhd]$",
+      "type": "string"
     },
     "repos": {
       "additionalProperties": {
@@ -1710,6 +1819,13 @@
     },
     "search": {
       "$ref": "#/definitions/Search"
+    },
+    "secrets": {
+      "additionalProperties": {
+        "$ref": "#/definitions/Secret"
+      },
+      "description": "Each secret an agent or a step can get, by its name. The factory names the variable that\nholds it, never its value.",
+      "type": "object"
     },
     "serve": {
       "anyOf": [

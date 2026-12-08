@@ -91,6 +91,24 @@ The intake reads check runs, not check suites. Branch protection and R6.6 name r
 check run, such as `test (ubuntu)`, while a suite folds every run of one app into one conclusion.
 Commit statuses are not published. A re-run gets a new check run id, so it publishes again.
 
+### A red check's error line
+
+A red check's event carries `error`, its first error line, so the daemon's
+[breaker](../daemon/waits.md#a-fix-that-fails-the-same-way) can tell two failures of one job apart.
+For each completed check run whose conclusion is not `success`, `neutral` or `skipped`, the intake
+reads the run's annotations once, with `repos/{repo}/check-runs/{id}/annotations`. It keeps the
+first line of the first `failure` annotation, skipping GitHub Actions' `Process completed with exit
+code N.`, which every failed job has. Without one, it keeps the first line of the run's output
+title, which the open pull request query reads beside the run. A fork's CI writes these, so the
+intake drops their terminal escape sequences and control and format characters, such as BEL or a
+zero-width space. The line is then trimmed and cut to 200 characters.
+
+GitHub Actions leaves a job's output title empty and puts the errors a problem matcher or an
+`::error` command finds in its annotations, so the annotations come first. A completed run's
+annotations do not change, so the intake keeps what it read for each run id until it restarts. A
+read that fails, a rate limit among them, keeps the output title's line for that event and is not
+kept, so the next poll reads the annotations again.
+
 ### Superseded runs
 
 One commit can hold several runs of a check: a re-run, or a second workflow run that GitHub started
@@ -207,6 +225,26 @@ grace period counts from the last push or later.
 - Commit statuses do not count as check runs, but contexts past the first 100 do.
 - When an event names a pull request that is also open, the poll takes the snapshot from the open
   list, the later of its two reads.
+
+### Check runs on the base branch
+
+When the base branch is red, every pull request into it fails the same checks. The daemon tells
+that failure from the pull request's own by the checks at the base branch's tip (see
+[A red base branch](../daemon/waits.md#a-red-base-branch)). So the intake publishes
+`github.branch.check_runs`, the newest run of each check name there.
+
+- It reads the base branch of each open pull request whose head has a failing check, once per
+  branch and poll: `repos/{repo}/commits/heads/{base}/check-runs?per_page=100`, with `{base}`
+  percent-encoded, then `&page=2` and on until it holds `total_count` runs, up to 10 pages. It
+  stops once no open pull request into that branch is red.
+- It publishes the event before the poll's pull request checks, so the daemon reads the base first.
+- It publishes once per tip and set of red and pending checks, so an unchanged tip publishes nothing.
+- A check counts by its name. A cancelled run counts as red: a newer push gives the branch a new tip
+  and a new event.
+- Each red check carries its first error line, read as for the pull request's own checks.
+- A branch with no check run publishes nothing. So does any failed read, such as a 404 or a rate
+  limit, and a read whose pages end short of `total_count`. Neither fails the poll: the daemon then
+  judges the pull request's checks as before.
 
 ## Keys and ids
 

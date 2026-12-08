@@ -108,6 +108,21 @@ a step with tasks in progress add up to under 100 %. `--since` takes an RFC 3339
 duration such as `7 days` (the default), `36h` or `P2W`, counted back from now; it refuses any other
 text. `--by lane` splits counts by the task's current lane, and does not combine with `--cost`.
 
+When the factory's [pre-review](score.md#pre-review) sent results back in the window, a second
+table follows after a blank line, per approval step:
+
+```
+step	sent_back	approved_unchanged
+approve-pr	3	1
+```
+
+- `sent_back` counts the results the pre-review sent back, each an ask the person did not get.
+- `approved_unchanged` counts those whose task's next approval at that step named the commit the
+  branch had at the refusal: the person approved what the pre-review refused. A refusal with no
+  known commit never counts here.
+
+It reads `factory.result.sent_back` records, and `--by lane` splits it too.
+
 `--cost` prints each task's tokens and cost instead, per step, then in total. It counts model
 steps, debate turns, handler calls (step `handler`) and summarizer calls (step `summarizer`).
 Prices come from `prices.toml` in the factory folder: one table per model, named as the records
@@ -289,6 +304,28 @@ answer lets an irreversible step run ([serve.md](../reference/serve.md#asks)), i
 `priory check --explain` ([workflows.md](../reference/workflows.md#irreversible-steps-and-their-gates)),
 and in `priory flows --json`. An ask whose answer runs a command, and lets no irreversible step run,
 has none. No `GET /api/risk` exists yet.
+
+## Asks
+
+`priory report asks` measures whether a task's `auto_answer` level is right
+([waits.md](waits.md#answered-by-auto)). It counts the asks answered in the window, 7 days unless
+`--since` names another, one row per trigger and level:
+
+```
+trigger	level	auto-answered	overturned	share	audited	disagreed	share
+github	high	4	1	25%	2	1	50%
+```
+
+- `auto-answered` counts the asks the daemon answered by `auto`, plans included, and `overturned`
+  those a person then overturned with `priory overturn`.
+- `audited` counts the audit samples a person answered, and `disagreed` those whose answer was not
+  the recommendation. A note after the recommendation, such as `approved: add a test`, agrees.
+- A share is `-` when its count is 0. Overturns count only the auto answers a person happened to
+  read; the audit sample's share is the unbiased error rate.
+
+`--json` prints `{"since": ..., "rows": [...]}`, each row with the counts above as
+`auto_answered`, `overturned`, `audited` and `disagreed`, and `overturned_share` and
+`disagreed_share` as fractions, or null.
 
 ## Attention
 

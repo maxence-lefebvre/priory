@@ -74,7 +74,8 @@ The Warp column comes from Warp's public page and is blank where that page says 
 | Trigger    | An event source, a filter and the workflow its events start              | automation   | watch            |
 | Workflow   | The typed steps a task goes through                                       |              | brief and rules  |
 | Task       | One unit of work, from intake to an outcome                               |              | pick             |
-| Run        | One agent process working on a task, from start to sleep or exit         | run          | worker launch    |
+| Run        | One stretch of an agent process's work on a task, from its start or a wake to its sleep or exit. A kept run's process outlives its sleep, and the run its task's next wake starts uses the same process | run | worker launch |
+| Kept run   | A run that ended asleep while Priory keeps its agent process              |              |                  |
 | Cloud run  | A run in a Claude cloud session, which ends its step by pushing a branch |              |                  |
 | Session    | An agent's conversation, which survives the runs that resume it          |              | session          |
 | Event      | Something that happened: a poll result, a webhook, a schedule, an answer | delivery     | event            |
@@ -443,8 +444,9 @@ until its run starts.
   can rename them. A trigger or workflow sets a task's default band. A higher band starts earlier
   and never skips the room check. Only a band the factory lists in `[queue] preempt` also stops a
   run of a lower band at its turn end, when its task waits for that run's room. M1 With
-  `[queue] fair = "lane"`, the tasks of a band that no person ordered take turns between lanes. A
-  lane or a trigger can set `max_running`, past which its new runs wait. M1 A lane's cap can hold
+  `[queue] fair = "lane"`, the tasks of a band that no person ordered take turns between lanes, and a
+  lane's `weight` gives it more turns. `fair = "trigger"` takes turns between triggers. M1 A
+  lane or a trigger can set `max_running`, past which its new runs wait, and the desk says so. M1 A lane's cap can hold
   only inside a time window, its `when`, with `max_running_outside` at other times. M1
   With `[queue] age`, a task that waits moves up one band in start order for each `age`, up to the
   highest band not in `[queue] preempt`, and never stops a run. M1
@@ -452,7 +454,8 @@ until its run starts.
   higher than its own, until it next sleeps or ends. M1
   With `[queue] review_limit`, a lane's or a batch's new tasks wait to start while that many of its
   pull requests wait for a person, and the desk says so. M1
-- R4.5 A person can move a task to another band or position, from the CLI or a view. M1
+- R4.5 A person can move a task to another band or position, from the CLI or a view. M1 From the
+  CLI, a person can also move, hold or release every waiting task of a lane at once. M1
 - R4.6 A task can be held with a reason, by a person or until a time, another task's end, a pull
   request's merge, or its issue's last open blocker. A hold on a pull request also says what happens
   if the pull request closes without a merge: release the task, drop it, or ask. M1

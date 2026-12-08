@@ -84,6 +84,9 @@ pub struct Journal {
     /// Whether each unit ran before the helper stopped both; `None` until it does.
     #[serde(default)]
     pub running: Option<[bool; 2]>,
+    /// A person's own build, which no attestation proves.
+    #[serde(default)]
+    pub unverified: bool,
 }
 
 impl Journal {
@@ -197,6 +200,22 @@ pub fn lock(home: &Path, wait: Duration) -> Result<Option<File>, String> {
         std::thread::sleep(Duration::from_millis(50));
     }
     Ok(Some(file))
+}
+
+/// The line a process gets when it would begin an upgrade while another one runs.
+pub const RUNS: &str = "an upgrade of priory runs already: try again once it ended";
+
+/// Begins an upgrade under the helper's lock: puts `helper` in place and writes `journal`, unless
+/// another process began one first.
+pub fn claim(home: &Path, journal: &Journal, helper: &Path) -> Result<(), String> {
+    let Some(_lock) = lock(home, Duration::from_secs(1))? else {
+        return Err(RUNS.to_owned());
+    };
+    if read(home)?.is_some() {
+        return Err(RUNS.to_owned());
+    }
+    copy(helper, &self::helper(home))?;
+    write(home, journal)
 }
 
 /// The line a person, or a verb, gets while an upgrade holds the databases.

@@ -2,7 +2,7 @@ use crate::factory::{
     ASK_SHAPE, Agent, Backend, Benchmark, CODEX_PROMPT_LIMIT, Caps, Checkout, Confidence, Debate,
     Decider, Effect, Factory, FilterValue, HELD_SIGNALS, Harness, INSTRUCTIONS, Intervention,
     Loaded, Moment, OPEN_MEMORIES_PR, OnChange, PermissionMode, Problem, Proof, Recipe, ScoreKind,
-    ScoreOn, Scorer, Session, Step, Trigger, Until, Workflow, join_instructions,
+    ScoreOn, Scorer, Session, Step, Terminal, Trigger, Until, Workflow, join_instructions,
 };
 use crate::guard::{NEED_APPROVAL, OUTSIDE, PERSON, SIGN_IN, UNREADABLE};
 use crate::labels;
@@ -802,6 +802,7 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
         check_skills(factory, agent, &mut problems);
         check_connectors(agent, &mut problems);
     }
+    problems.extend(crate::secrets::problems(factory));
     for workflow in factory.workflows.values() {
         check_band(
             workflow,
@@ -1309,7 +1310,9 @@ pub fn warnings(factory: &Factory, host: Option<&str>) -> Vec<Problem> {
     warnings.extend(caps_warnings(factory));
     warnings.extend(usage_warnings(factory));
     warnings.extend(cloud_warnings(factory));
+    warnings.extend(crate::secrets::warnings(factory));
     warnings.extend(crate::keep_busy::warnings(factory));
+    warnings.extend(keep_warnings(factory));
     if let Some(settings) = &factory.settings
         && factory.intake_elsewhere(host).is_none()
     {
@@ -1322,6 +1325,29 @@ pub fn warnings(factory: &Factory, host: Option<&str>) -> Vec<Problem> {
                     settings.lines.field("intake"),
                     format!("`[intake] github_tokens.{owner}` names `{variable}`, which is unset or empty here: the intake fails the polls of `{owner}`'s repositories without it"),
                 ));
+            }
+        }
+    }
+    warnings
+}
+
+/// A kept run with `attach` opens a terminal no one can type into without `[serve] terminal = "type"`.
+fn keep_warnings(factory: &Factory) -> Vec<Problem> {
+    let typing = factory
+        .serve()
+        .is_some_and(|serve| serve.terminal == Terminal::Type);
+    if typing {
+        return Vec::new();
+    }
+    let mut warnings = Vec::new();
+    for workflow in factory.workflows.values() {
+        for (index, step) in workflow.value.steps.iter().enumerate() {
+            if step.keep && step.attach {
+                let message = format!(
+                    "step `{}` has `keep = true` and `attach = true`, and `[serve] terminal` is not \"type\": no one can take the keyboard of its kept run, so people only watch it",
+                    step.id
+                );
+                warnings.push(problem(workflow, workflow.lines.step(index), message));
             }
         }
     }
@@ -1844,6 +1870,11 @@ fn check_cloud(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
             value.context_window.is_some(),
             "Priory cannot read a cloud session's context",
         ),
+        (
+            "secrets",
+            value.secrets.is_some(),
+            "Priory cannot set a cloud session's environment",
+        ),
     ];
     for (field, _, why) in refused.iter().filter(|(_, set, _)| *set) {
         problems.push(problem(
@@ -1877,6 +1908,7 @@ fn cloud_step_problems(factory: &Factory, step: &Step, sandboxed: bool) -> Vec<S
         (!step.gate.is_empty(), "a `gate`"),
         (step.budget.is_some(), "a `budget`"),
         (step.attach, "`attach`"),
+        (step.keep, "`keep`"),
         (
             step.checkout == Checkout::Detached,
             "`checkout = \"detached\"`",
@@ -2210,11 +2242,12 @@ fn check_schedule(trigger: &Loaded<Trigger>, problems: &mut Vec<Problem>) {
             "`every` is shorter than the intake's 1-minute poll".into(),
         ));
     }
-    if value.late.is_some_and(|late| late.as_secs() < 60) {
+    // The intake polls each minute plus its tick's work, so a slot can be first seen two polls on.
+    if value.late.is_some_and(|late| late.as_secs() < 5 * 60) {
         problems.push(problem(
             trigger,
             trigger.lines.field("late"),
-            "`late` is shorter than the intake's 1-minute poll".into(),
+            "`late` is under 5 minutes, so a firing the intake sees a poll late is skipped".into(),
         ));
     }
     if matches!(value.until, Some(Until::At(until)) if until < at) {
@@ -2363,7 +2396,7 @@ fn host_name(name: &str) -> bool {
 }
 
 /// Whether `name` is an environment variable name: a letter or `_`, then letters, digits or `_`.
-fn variable_name(name: &str) -> bool {
+pub(crate) fn variable_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars
         .next()
@@ -2371,7 +2404,7 @@ fn variable_name(name: &str) -> bool {
         && chars.all(|next| next.is_ascii_alphanumeric() || next == '_')
 }
 
-fn owner_name(repo: &str) -> bool {
+pub(crate) fn owner_name(repo: &str) -> bool {
     priory_runtime::runtime::check_repo(repo).is_ok()
 }
 
@@ -2921,6 +2954,7 @@ fn check_workflow(factory: &Factory, workflow: &Loaded<Workflow>, problems: &mut
             (step.budget.is_some(), Decider::Model, "a `budget`"),
             (step.record.is_some(), Decider::Model, "a `record` command"),
             (step.attach, Decider::Model, "`attach = true`"),
+            (step.keep, Decider::Model, "`keep = true`"),
             (
                 step.checkout == Checkout::Detached,
                 Decider::Model,
@@ -2937,6 +2971,21 @@ fn check_workflow(factory: &Factory, workflow: &Loaded<Workflow>, problems: &mut
         }
         if step.debate.is_some() && step.decides != Decider::Model {
             report("only a model step has a `debate`".into());
+        }
+        if step.debate.is_some() && step.keep {
+            report(
+                "a debate step cannot have `keep = true`: each debate turn is a run of its own"
+                    .into(),
+            );
+        }
+        if step.keep
+            && let Some(agent) = step
+                .agent
+                .as_ref()
+                .and_then(|name| factory.agents.get(name))
+            && matches!(agent.value.session, Session::Shared)
+        {
+            report("a step whose agent shares its session cannot have `keep = true`: another task resumes that session in its own process".into());
         }
         if step.debate.is_some() && step.checkout == Checkout::Detached {
             report("a debate step cannot have `checkout = \"detached\"`: its turns share the task's worktree".into());
@@ -3373,7 +3422,7 @@ fn sandbox_problems(
     problems
 }
 
-fn problem<T>(loaded: &Loaded<T>, line: Option<usize>, message: String) -> Problem {
+pub(crate) fn problem<T>(loaded: &Loaded<T>, line: Option<usize>, message: String) -> Problem {
     Problem {
         file: loaded.file.clone(),
         at: line.map(|line| line.to_string()),

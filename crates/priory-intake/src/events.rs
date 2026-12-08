@@ -421,6 +421,11 @@ pub struct CheckRunCompleted {
     /// same name succeeded, so the cancelled run counts as passing. Absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub superseded_by: Option<String>,
+    /// For a red check: its first error line, from its first failure annotation other than GitHub
+    /// Actions' `Process completed with exit code N.`, else from its output's title, trimmed and
+    /// cut to 200 characters. Absent when neither has one, or when GitHub did not answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     #[serde(flatten)]
     pub source: Source,
 }
@@ -437,6 +442,33 @@ pub struct CheckRuns {
     /// When GitHub last updated the pull request, before the poll.
     #[schemars(extend("format" = "date-time"))]
     pub updated_at: String,
+    #[serde(flatten)]
+    pub source: Source,
+}
+
+/// The check runs at the tip of a base branch that an open pull request with a red check merges
+/// into, once per tip and set of red and pending checks.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BranchCheckRuns {
+    /// `owner/name`.
+    pub repo: String,
+    /// The base branch, such as `main`.
+    pub branch: String,
+    /// The tip commit the check runs ran on.
+    pub head_sha: String,
+    /// The tip commit's page.
+    pub url: String,
+    /// The names of the checks whose newest run at the tip failed or was cancelled, sorted.
+    pub red: Vec<String>,
+    /// The names of the checks whose newest run at the tip has not concluded.
+    pub pending: Vec<String>,
+    /// The names of the checks whose newest run at the tip succeeded, was neutral or skipped.
+    pub passed: Vec<String>,
+    /// The first error line of each red check that has one, by name. The daemon compares it with
+    /// the pull request's line for the same check.
+    #[serde(default)]
+    pub errors: std::collections::BTreeMap<String, String>,
     #[serde(flatten)]
     pub source: Source,
 }

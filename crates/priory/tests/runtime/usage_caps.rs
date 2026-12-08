@@ -1,4 +1,5 @@
 use super::*;
+use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const SNAPSHOT: &str = "~/.cache/over9k/usage/claude.json";
@@ -23,7 +24,15 @@ fn plan(used: f64, ago: u64, resets_in: i64) -> String {
 /// Starts a daemon whose factory caps the seven-day window with `cap`, in a HOME whose snapshot
 /// file holds `snapshot`, or with no snapshot file when `snapshot` is empty, with task 42 requested.
 fn capped(name: &str, cap: &str, snapshot: &str) -> Setup {
+    capped_with(name, cap, snapshot, &[])
+}
+
+/// `capped`, with each of `fake` written in the fake's folder first: a file name and its content.
+fn capped_with(name: &str, cap: &str, snapshot: &str, fake: &[(&str, String)]) -> Setup {
     let mut setup = Setup::new(name);
+    for (file, content) in fake {
+        fs::write(setup.dir.join("fake").join(file), content).unwrap();
+    }
     fs::write(
         setup.dir.join("factory/factory.toml"),
         format!("name = \"demo\"\n\n[caps.usage.seven_day]\n{cap}"),
@@ -175,5 +184,203 @@ fn usage_cap_inside_its_when_makes_a_new_run_wait() {
     assert_eq!(
         waits(&setup),
         "waits: usage cap: seven_day at 90% of its ceiling of 40%"
+    );
+}
+
+/// The `rate_limits` of a status line, or a probe's `rate_limit_info`, at `used` percent of the
+/// seven-day window, which resets in an hour.
+fn rate_limits(used: f64) -> String {
+    let resets = now() + 3600;
+    format!(
+        r#"{{"five_hour": null, "seven_day": {{"used_percentage": {used}, "resets_at": {resets}}}}}"#
+    )
+}
+
+fn rate_limit_info(utilization: f64) -> String {
+    let resets = now() + 3600;
+    format!(
+        r#"{{"rateLimitType": "seven_day", "resetsAt": {resets}, "status": "allowed", "unifiedWindows": {{"seven_day": {{"utilization": {utilization}}}}}}}"#
+    )
+}
+
+/// The wait reason of the task of issue `issue`, once it has one that names a usage cap.
+fn task_waits(setup: &Setup, issue: u64) -> String {
+    let of = |row: &Vec<String>| row[1].ends_with(&format!("#{issue}"));
+    let tasks = setup.until("tasks", |rows| {
+        rows.iter()
+            .any(|row| of(row) && row[7].starts_with("waits: usage cap"))
+    });
+    let row = tasks.iter().find(|row| of(row)).unwrap();
+    assert_eq!(row[4], "queued", "{tasks:?}");
+    row[7].clone()
+}
+
+/// How many times the daemon ran the usage probe.
+fn probes(setup: &Setup) -> usize {
+    fs::read_to_string(setup.dir.join("fake/usage-probe.log"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| *line == "---")
+        .count()
+}
+
+#[test]
+fn usage_cap_reads_the_reading_a_run_s_status_line_sends() {
+    let setup = capped_with(
+        "usage-status-line",
+        "ceiling = 40\n",
+        &plan(30.0, 30, 3600),
+        &[("rate-limits", rate_limits(41.0))],
+    );
+    done(&setup);
+    setup.publish(&requested(43));
+    assert_eq!(
+        task_waits(&setup, 43),
+        "waits: usage cap: seven_day at 41% of its ceiling of 40%"
+    );
+}
+
+/// Starts `priory hook StatusLine` with a status line input at `used` percent of the seven-day
+/// window, from the run of `session`, or from no run when it is none.
+fn status_line_hook(setup: &Setup, session: Option<&str>, used: f64) -> std::process::Child {
+    let input = format!(
+        r#"{{"session_id": "s", "rate_limits": {}}}"#,
+        rate_limits(used)
+    );
+    let mut hook = setup.command(env!("CARGO_BIN_EXE_priory"));
+    match session {
+        Some(session) => hook.env("PRIORY_SESSION", session),
+        None => hook.env_remove("PRIORY_SESSION"),
+    };
+    let mut hook = hook
+        .args(["hook", "StatusLine"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    hook.stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    hook
+}
+
+/// Runs the hook to its end: it succeeds and prints nothing, so the status line stays empty.
+fn send_status_line(setup: &Setup, session: Option<&str>, used: f64) {
+    let hook = status_line_hook(setup, session, used)
+        .wait_with_output()
+        .unwrap();
+    assert!(hook.status.success());
+    assert!(hook.stdout.is_empty(), "{:?}", hook.stdout);
+}
+
+#[test]
+fn usage_cap_ignores_a_status_line_reading_from_no_live_run() {
+    let setup = capped(
+        "usage-status-no-run",
+        "ceiling = 40\n",
+        &plan(50.0, 5, 3600),
+    );
+    let held = "waits: usage cap: seven_day at 50% of its ceiling of 40%";
+    assert_eq!(waits(&setup), held);
+    send_status_line(&setup, None, 12.0);
+    send_status_line(&setup, Some("not-a-run"), 12.0);
+    setup.publish(&requested(43));
+    assert_eq!(task_waits(&setup, 43), held);
+}
+
+#[test]
+fn usage_cap_takes_a_live_run_s_status_line_reading_over_the_snapshot_file() {
+    let setup = capped_with(
+        "usage-status-live-run",
+        "ceiling = 40\n",
+        &plan(30.0, 5, 3600),
+        &[("hold-stop", String::new())],
+    );
+    let runs = setup.until("runs", |rows| rows.len() == 1);
+    let snapshot = setup.dir.join("home/.cache/over9k/usage/claude.json");
+    fs::write(&snapshot, plan(50.0, 5, 3600)).unwrap();
+    setup.publish(&requested(43));
+    assert_eq!(
+        task_waits(&setup, 43),
+        "waits: usage cap: seven_day at 50% of its ceiling of 40%"
+    );
+    send_status_line(&setup, Some(&runs[0][4]), 12.0);
+    setup.until("runs", |rows| rows.len() == 2);
+}
+
+#[test]
+fn a_status_line_hook_never_reads_the_claude_config() {
+    let setup = Setup::new("usage-status-config");
+    let config = setup.dir.join("fifo-config");
+    fs::create_dir_all(&config).unwrap();
+    // A pipe with no writer blocks whoever opens it to read.
+    let made = setup
+        .command("mkfifo")
+        .arg(config.join(".claude.json"))
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let mut hook = setup.command(env!("CARGO_BIN_EXE_priory"));
+    hook.env("CLAUDE_CONFIG_DIR", &config)
+        .env("PRIORY_SESSION", "a-run")
+        .args(["hook", "StatusLine"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped());
+    let mut hook = hook.spawn().unwrap();
+    let input = format!(r#"{{"rate_limits": {}}}"#, rate_limits(12.0));
+    hook.stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while hook.try_wait().unwrap().is_none() {
+        if Instant::now() > deadline {
+            hook.kill().unwrap();
+            panic!("the hook read the Claude config and blocked on it");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(hook.wait().unwrap().success());
+}
+
+#[test]
+fn usage_cap_with_no_reading_probes_and_starts_on_the_probe_s_reading() {
+    let setup = capped_with(
+        "usage-probe",
+        "ceiling = 40\n",
+        "",
+        &[("rate-limit-info", rate_limit_info(0.12))],
+    );
+    done(&setup);
+    assert_eq!(probes(&setup), 1);
+    let args = fs::read_to_string(setup.dir.join("fake/usage-probe.log")).unwrap();
+    assert!(
+        args.contains("stream-json\n--verbose\n--model\nhaiku\n"),
+        "{args}"
+    );
+}
+
+#[test]
+fn usage_cap_keeps_waiting_when_the_probe_fails_and_probes_once_in_ten_minutes() {
+    let setup = capped_with(
+        "usage-probe-fails",
+        "ceiling = 40\n",
+        "",
+        &[("usage-probe-fail", String::new())],
+    );
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while probes(&setup) == 0 {
+        assert!(Instant::now() < deadline, "no probe ran");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // Ticks run every second or so: a probe a tick would show here.
+    std::thread::sleep(Duration::from_secs(5));
+    assert_eq!(probes(&setup), 1);
+    assert_eq!(
+        waits(&setup),
+        format!("waits: usage cap: no seven_day reading: {SNAPSHOT} is missing")
     );
 }

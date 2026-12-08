@@ -7,7 +7,7 @@
 use crate::score::{self, Gauge, Judging, Run, Score, Verdict};
 use crate::tools::{Answer, redirect};
 use crate::trace::{self, Trace};
-use priory_factory::factory::{Decider, Factory, Intervention, ScoreKind, Step};
+use priory_factory::factory::{Confidence, Decider, Factory, Intervention, ScoreKind, Step};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
@@ -21,13 +21,15 @@ const JUDGE_CALLS: f64 = 5.0;
 /// The scorers that grade `outcome` at `step` of `task` before the daemon stores it: the step's
 /// `gate` for the outcome, then the factory's critic when the outcome grades a plan that leads to a
 /// model or code step and no person approves the plan, as `intervention = "plan"` makes one, unless
-/// autopilot may approve it.
+/// autopilot or its stated `confidence` may approve it.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn scorers(
     tx: &Transaction,
     task: i64,
     workflow: &str,
     step: &Step,
     outcome: &str,
+    confidence: Option<Confidence>,
     factory: &Factory,
 ) -> rusqlite::Result<Vec<String>> {
     let mut names = step.gate.get(outcome).cloned().unwrap_or_default();
@@ -48,7 +50,8 @@ pub(crate) fn scorers(
         |row| row.get(0),
     )?;
     let unread = intervention.as_deref() != Some(Intervention::Plan.as_str())
-        || crate::autopilot::approves_plans(tx, factory, task, workflow)?;
+        || crate::autopilot::approves_plans(tx, factory, task, workflow)?
+        || crate::tools::auto_approves(tx, factory, task, workflow, &step.id, outcome, confidence)?;
     if unread && !names.iter().any(|name| name == critic) {
         names.push(critic.to_owned());
     }
@@ -216,7 +219,7 @@ pub(crate) fn tick(
                     continue;
                 }
                 let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                kills.extend(park(&tx, id)?);
+                kills.extend(park(&tx, id, trace.factory)?);
                 tx.commit()?;
                 continue;
             }
@@ -305,7 +308,7 @@ fn drop_ended(db: &mut Connection) -> rusqlite::Result<()> {
 
 /// Ends the live run of gate `id` as asleep once its turn ended, since the result waits on a
 /// person's ask and a waiting agent holds no process. Returns the tmux session to kill.
-fn park(tx: &Transaction, id: i64) -> rusqlite::Result<Option<String>> {
+fn park(tx: &Transaction, id: i64, factory: &Factory) -> rusqlite::Result<Option<String>> {
     let (run, stopped): (i64, bool) = tx.query_row(
         "SELECT run, stopped FROM gates WHERE id = ?1",
         [id],
@@ -314,7 +317,7 @@ fn park(tx: &Transaction, id: i64) -> rusqlite::Result<Option<String>> {
     if !stopped {
         return Ok(None);
     }
-    crate::tools::sleep(tx, run)
+    crate::tools::sleep(tx, run, factory)
 }
 
 /// The scores of a finished grading thread. A thread that panicked graded nothing, so one error
@@ -347,6 +350,8 @@ struct Job {
     /// The lessons the pre-review reads, and its name: only it reads them.
     lessons: Vec<String>,
     pre_review: Option<String>,
+    /// The environment a judge starts with.
+    env: priory_runtime::script::Env,
 }
 
 fn prepare(
@@ -388,6 +393,7 @@ fn prepare(
         lost,
         lessons: Vec::new(),
         pre_review: None,
+        env: crate::secrets::daemon_env(factory),
     })
 }
 
@@ -418,6 +424,7 @@ fn grade(home: &Path, job: Job) -> Graded {
                 intents: BTreeMap::new(),
                 budget,
                 spent: 0.0,
+                env: job.env.clone(),
             };
             let run = match job.pre_review.as_deref() == Some(gauge.name.as_str()) {
                 true => &reviewed,
@@ -521,7 +528,7 @@ fn apply(
         judges.sort_unstable();
         judges.dedup();
         ask(&tx, id, task, &judges, &uncalibrated)?;
-        let kill = park(&tx, id)?;
+        let kill = park(&tx, id, trace.factory)?;
         tx.commit()?;
         return Ok(kill);
     }
@@ -562,6 +569,18 @@ fn apply(
             .map(|lesson| format!("\n- {lesson}"))
             .collect();
         end(&tx, id, "refused", Some(&reason))?;
+        let (worktree, branch): (Option<String>, Option<String>) = tx.query_row(
+            "SELECT worktree, branch FROM tasks WHERE id = ?1",
+            [task],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let commit = worktree
+            .zip(branch)
+            .and_then(|(worktree, branch)| head(Path::new(&worktree), &branch));
+        let commit = commit.as_deref();
+        trace::sent_back(
+            &tx, trace, task, run, &step, &outcome, &target, commit, &reason,
+        )?;
         wake(
             &tx,
             task,

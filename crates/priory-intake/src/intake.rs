@@ -2,6 +2,8 @@ use crate::log::{self, Log};
 use herdr_bus::{Bus, Message, Output, Timestamp, Uuid};
 use priory_factory::factory::{Backend, Factory, FilterValue, Trigger};
 use priory_runtime::http::Reply;
+mod branch_checks;
+mod check_errors;
 mod cloudwatch;
 mod curl;
 mod figma;
@@ -93,6 +95,8 @@ pub const COMMENTED: &str = "github.pull_request.comment";
 pub const THREAD_COMMENTED: &str = "github.pull_request_review_comment";
 pub const CHECKED: &str = "github.check_run.completed";
 pub const CHECK_RUNS: &str = "github.pull_request.check_runs";
+/// The check runs at the tip of a base branch that an open pull request with a red check merges into.
+pub const BRANCH_CHECKS: &str = "github.branch.check_runs";
 /// The check run conclusions that count as green, lowercase as a check event carries them.
 pub const PASSING: [&str; 3] = ["success", "neutral", "skipped"];
 
@@ -260,6 +264,7 @@ pub fn output() -> Output {
             THREAD_COMMENTED,
             CHECKED,
             CHECK_RUNS,
+            BRANCH_CHECKS,
             reviews::REQUESTED,
             reviews::REMOVED,
             crate::request::REQUESTED,
@@ -805,7 +810,7 @@ fn fetch(
     (polled, failed)
 }
 
-/// The pull requests of `repo` that a task owned and that closed in the last 7 days: the watches of
+/// The pull requests of `repo` whose task is active or done for under 8 days: the watches of
 /// rank 3, whose reviews and comments the poll still reads.
 fn closed_pulls(watches: &[Watch], repo: &str) -> BTreeSet<u64> {
     watches
@@ -1337,14 +1342,23 @@ impl Observed {
         let mut data = self.data.clone();
         data["baseline"] = json!(self.baseline);
         let url = self.data["url"].as_str().unwrap_or_default().to_string();
-        let link = if self.kind.starts_with("github.issues.") {
-            "issue"
-        } else {
-            "pull_request"
+        let (link, subject) = match self.kind {
+            BRANCH_CHECKS => (
+                "commit",
+                format!(
+                    "{}@{}",
+                    self.repo,
+                    self.data["branch"].as_str().unwrap_or("?")
+                ),
+            ),
+            kind if kind.starts_with("github.issues.") => {
+                ("issue", format!("{}#{}", self.repo, self.number))
+            }
+            _ => ("pull_request", format!("{}#{}", self.repo, self.number)),
         };
         let mut message = Message::new(self.kind, data)
             .id(id(&self.name))
-            .subject(format!("{}#{}", self.repo, self.number))
+            .subject(subject)
             .time(time)
             .link(link, &url);
         mark_own(&mut message, viewer, thread);

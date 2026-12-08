@@ -77,6 +77,7 @@ fn generated() -> Vec<(String, Value)> {
         event::<ReviewThreadComment>("github.pull_request_review_comment"),
         event::<CheckRunCompleted>("github.check_run.completed"),
         event::<CheckRuns>("github.pull_request.check_runs"),
+        event::<BranchCheckRuns>("github.branch.check_runs"),
         event::<ReviewRequested>("github.pull_request.review_requested"),
         event::<ReviewRequestRemoved>("github.pull_request.review_request_removed"),
         event::<ViewChanged>("linear.issue.entered"),

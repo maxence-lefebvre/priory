@@ -832,6 +832,7 @@ pub fn compare(
                     intents: Default::default(),
                     budget: Some(options.budget - spent),
                     spent: 0.0,
+                    env: crate::secrets::daemon_env(heads),
                 };
                 let replayed = replay::replay(
                     dir,

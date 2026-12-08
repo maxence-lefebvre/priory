@@ -17,6 +17,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `handler` | string | no | none: no handler runs | The agent whose model reads a stalled run's screen. It needs `harness = "claude-code"`. See [health.md](../daemon/health.md) | `"reviewer"` |
 | `stalled` | duration | no | `"10m"` | How long a run goes without a hook event or a pane change before it counts as stalled. A stalled run gets a `stall` report on the desk, with or without `handler`. See [health.md](../daemon/health.md#stalls-and-the-handler) | `"15m"` |
 | `ci_timeout` | duration | no | `"1h"` | How long a done gate's checks may stay pending before the daemon ends the gate and asks a person. At least `"10m"`. See [waits.md](../daemon/waits.md#checks-that-stay-pending) | `"2h"` |
+| `red_base_timeout` | duration | no | `"4h"` | How long a done gate may wait for its red base branch to turn green before the daemon ends the gate and asks a person. See [waits.md](../daemon/waits.md#a-red-base-branch) | `"8h"` |
 | `command_timeout` | duration | no | `"5m"` | How long one `git`, `gh` or `tmux` command may run before Priory kills it. See [home.md](../daemon/home.md) | `"20m"` |
 | `gate` | string | no | none: no step can name the `gate-passed` proof | The project's check, such as its tests. `priory gate` runs it with `sh -c` in a task's worktree. See Proofs in [tools.md](../daemon/tools.md#proofs) | `"cargo test"` |
 | `critic` | string | no | none: a plan no person reads moves on unread | A [scorer](scorers.md) on `result` that grades a plan no person reads: a `red`, `yellow` or `green` outcome that leads to a model or code step, of a task without `intervention = "plan"`. It can only refuse the plan. See Gates in [score.md](../daemon/score.md#gates) | `"plan-is-sound"` |
@@ -34,6 +35,8 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `slack` | table | no | no Slack shortcut | The Slack message shortcut. See [`[slack.shortcut]`](#slackshortcut) | |
 | `asks` | table | no | answers are only stored | What happens to the answer of an ask from outside Priory. See [`[asks]`](#asks) | |
 | `runs` | table | no | no command at a run's start | What the daemon runs when a run starts. See [`[runs]`](#runs) | |
+| `keep` | table | no | 2 kept runs, each for 8 hours | How many kept runs a runner holds, and for how long. See [`[keep]`](#keep) | |
+| `auto_answer` | table | no | one eligible ask in 10 goes to a person | How the daemon checks the asks it answers by a task's `auto_answer` level. See [`[auto_answer]`](#auto_answer) | |
 | `autopilot` | table | no | no plan approved, the machine's zone | What `priory autopilot` may approve, and the zone of its end. See [`[autopilot]`](#autopilot) | |
 | `links` | table of strings | no | the built-in `#n` link | Autolinks, each a regex and a URL template. See [`[links]`](#links) | |
 | `request` | table | no | `priory add` needs `--workflow` | The defaults of `priory add` and `POST /api/request`. See [`[request]`](#request) | |
@@ -46,7 +49,9 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `guard` | table | no | the built-in guards alone | Irreversible commands and MCP tools the tool guard denies on top of the built-in ones. See [`[guard]`](#guard) | |
 | `private` | table | no | no term is private | Terms no run may publish to the repositories it lists. See [`[private]`](#private) | |
 | `sandboxes` | table of tables | no | no sandbox | The jails a workflow can start its agents in, by name. See [`[sandboxes.<name>]`](#sandboxesname) | |
+| `secrets` | table of tables | no | no secret | The secrets an agent or a step can get, by name. See [`[secrets.<name>]`](#secretsname) | |
 | `trust_worktrees` | bool | no | `false`: a person trusts each folder by hand | The daemon records Claude Code's, Codex's and direnv's folder trust for each run's worktree and clone, for the repositories the factory names. When the worktree has an `.envrc` that passes the check against the commit the task started from or the default branch, and `direnv` is installed, the run starts in its environment. See [sessions.md](../daemon/sessions.md#trusting-the-worktrees-and-the-clone) | `true` |
+| `patterns` | table | no | a pattern shows on the desk from 2 tasks | When a failure pattern shows on the desk. See [`[patterns]`](#patterns) | |
 | `upgrade` | table | no | nothing is looked up or installed | Which releases the daemon installs by itself. See [`[upgrade]`](#upgrade) | |
 | `repos` | table of tables | no | no recipe runs | The setup, resume and teardown recipes, the cloud opt-in and the cloud setup script of each repository. See [`[repos]`](#repos) | |
 
@@ -68,8 +73,17 @@ picker fills an idle queue from, and the zones that set how each picked task run
 | `overlap` | boolean | no | `true` | Whether a task waits for an earlier active task whose branch changes the same files. A workflow's own [`overlap`](workflows.md) key turns the check off for that workflow's tasks only | `false` |
 | `preempt` | list of bands | no | `[]` | The bands whose task at the head of the queue, waiting for memory or disk, may stop runs of a lower band at the end of their turn | `["blocker"]` |
 | `age` | duration | no | none: no task moves | How long a task waits in the queue for each band it moves up in start order, up to the highest band not in `preempt` | `"24h"` |
-| `review_limit` | integer, at least 1 | no | no limit | How many pull requests of a lane, or of a batch, may wait for a person before its new tasks wait to start. A task of the first band never waits | `5` |
-| `fair` | `lane` | no | oldest first | What the queue takes turns between inside a band, among the tasks no person ordered | `"lane"` |
+| `review_limit` | integer, at least 1 | no | no limit | How many pull requests of a lane, or of a batch, may wait for a person before its new tasks wait to start. A lane's own [`review_limit`](lanes.md#lane-keys) replaces it for that lane. A task of the first band never waits | `5` |
+| `fair` | `lane` or `trigger` | no | oldest first | What the queue takes turns between inside a band, among the tasks no person ordered. A lane's [`weight`](lanes.md#lane-keys) counts only under `lane` | `"lane"` |
+
+## `[patterns]`
+
+See [patterns.md](../daemon/patterns.md) for what a failure pattern is. The daemon records the key
+in the state when it starts and on each reload, so the desk and `priory patterns` read it.
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `least` | integer, at least 2 | no | `2` | The fewest tasks an open pattern holds before the desk and `priory patterns` show it. One task is already its own `failed` or `blocked` row, so `priory check` refuses 0 and 1 | `3` |
 
 ## `[cloud]`
 
@@ -426,6 +440,14 @@ and [tools.md](tools.md#commands-an-answer-runs) for the commands an answer runs
 | `deliver` | string | no | none: an answer is only stored | The command that delivers an outside ask's answer or dismissal to the session that asked, relative to the factory folder. `priory check` refuses one that is not an executable file | `"adapters/herdr/deliver"` |
 | `targets` | table of strings | no | none: only `worktree` | The folders, by name, where an answer can run an agent's ask command besides the task's worktree, relative to the factory folder or absolute | `{ ops = "../ops" }` |
 
+## `[auto_answer]`
+
+See [waits.md](../daemon/waits.md#the-audit-sample) for what the daemon does with the sample.
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `audit` | integer, at least 1 | no | `10` | One ask in this many that the daemon would answer by a task's `auto_answer` level goes to a person instead, with its confidence hidden until they answer | `20` |
+
 ## `[autopilot]`
 
 See [waits.md](../daemon/waits.md#autopilot) for what `priory autopilot` answers while it is on.
@@ -443,6 +465,16 @@ See [sessions.md](../daemon/sessions.md#opening-a-run-when-it-starts) for when t
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `attach` | string | no | none: no run opens by itself | The command that opens a new run of a step with `attach = true`, relative to the factory folder. It gets the task id and the run id as its arguments. `priory check` refuses one that is not an executable file | `"adapters/herdr/attach"` |
+
+## `[keep]`
+
+A kept run is a run of a step with `keep = true` that ended asleep while its agent process stays.
+See [kept-runs.md](../daemon/kept-runs.md).
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `max` | integer | no | `2` | The most kept runs a runner holds at once. Past it, the longest idle process stops | `3` |
+| `idle` | string | no | `"8h"` | How long a kept run may stay idle before its process stops | `"4h"` |
 
 ## `[links]`
 
@@ -493,6 +525,7 @@ What `priory batch add` starts: the planning workflow, and the workflow of each 
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `workflow` | string | yes | | The planning task's workflow, by file name. It needs a human step right after a model step: the go | `"plan-batch"` |
 | `entries` | string | no | `[request] workflow` | The workflow each entry's task runs | `"implement"` |
+| `rollout` | integer, at least 1 | no | no window | How many pull requests a batch may open in a day before its new entries wait to start. See [runs.md](../daemon/runs.md#rollout-window) | `4` |
 
 `priory check` reports:
 
@@ -671,6 +704,25 @@ write = ["~/.cache/sccache"]
 env = ["RUSTC_WRAPPER", "SCCACHE_DIR"]
 ```
 
+## `[secrets.<name>]`
+
+A secret an agent or a step can get. The factory names the variable of the daemon's environment
+that holds it, never its value. An agent names it in [`secrets`](agents.md#frontmatter-keys), a step
+in [`secrets`](workflows.md#step-keys). See [secrets.md](../daemon/secrets.md).
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `env` | string | yes | | The variable of the daemon's environment that holds the value. Every run starts without it | `"PRIORY_GH_REVIEW"` |
+| `as` | string | yes | | The variable the run gets the value under. It cannot be one of the daemon's own secret variables, such as `PRIORY_TOKEN` | `"GH_TOKEN"` |
+| `repos` | array of strings | no | every repository | The repositories, each `owner/name` in any case, whose tasks' runs get it. `priory check` warns about an entry that no `[repos]` key, trigger or sweep names | `["owner/name"]` |
+
+```toml
+[secrets.github-review]
+env = "PRIORY_GH_REVIEW"
+as = "GH_TOKEN"
+repos = ["owner/name"]
+```
+
 ## `[decisions.triage]`
 
 A decision model that sorts a person's feedback on a task's pull request or issue before the
@@ -709,6 +761,7 @@ bands = ["blocker", "now", "today", "later"]   # the default bands, highest firs
 handler = "reviewer"                           # reads a stalled run's screen; claude-code only
 stalled = "10m"                                # no hook event and no pane change for this long
 ci_timeout = "1h"                              # pending checks of a done gate ask a person
+red_base_timeout = "4h"                        # a gate waiting on a red base asks a person
 command_timeout = "5m"                         # the limit on one git, gh or tmux command
 gate = "cargo test"                            # what `priory gate` runs in a worktree
 
@@ -799,6 +852,9 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `[private] repos` `<repo>` needs to be `owner/name` `` | A `[private] repos` entry that is not a GitHub `owner/name` |
 | `` `[private]` term <n> needs a label `` | A blank `label` |
 | `` `[private]` label `<label>` is used twice `` | Two entries of `terms` with one label |
+| `` secret `<name>` has `env` `<value>`, which is not a variable name `` | `env` or `as` is not a letter or `_` followed by letters, digits or `_` |
+| `` secret `<name>` has `as` `<VAR>`, which holds a secret of the daemon `` | `as` names the server's token, a webhook secret or another variable the daemon reads |
+| `` secret `<name>` has `repos` entry `<repo>`, which is not `owner/name` `` | A `repos` entry that is not a GitHub `owner/name` |
 | `` `[private]` term `<label>` needs `text` or `regex` `` | An entry with neither, or with empty ones |
 | `` `[private]` term `<label>` has a regex that does not compile: <reason> `` | A `regex` the regex crate refuses |
 | `` `[private]` term `<label>` matches empty text `` | An empty `text`, or a `regex` such as `a*`, which would match every line |
@@ -821,7 +877,7 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `preempt` names band `<band>`, which is not one of <bands> `` | `[queue] preempt` names a band the factory lacks |
 | `` `preempt` names band `<band>`, the last band, which has no band below it `` | `[queue] preempt` names the last band, which has no lower band to stop |
 | ``invalid value: integer `0`, expected a nonzero u32`` | `[queue] review_limit` is 0 |
-| `` unknown variant `<value>`, expected `lane` `` | `[queue] fair` is not `lane` |
+| `` unknown variant `<value>`, expected `lane` or `trigger` `` | `[queue] fair` is neither `lane` nor `trigger` |
 | `` `[kit]` `<key>` is empty `` | `[kit] repo` or `ref` is blank |
 | `` `[kit]` `<key>` is `<value>`: it cannot start with `-` `` | `repo` or `ref` starts with `-`, which git would read as an option |
 | `` `[kit]` `<key>` is `<path>`: a kit path is relative and stays inside the repository `` | `skills`, `instructions` or `memories` is empty, absolute, or holds `.` or `..` |

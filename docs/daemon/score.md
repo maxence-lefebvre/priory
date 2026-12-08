@@ -289,6 +289,23 @@ The candidate waits for a person, as an agent's `remember` does
 ([skills.md](skills.md#accepting-a-candidate)). The rejected task's later runs see it at once, and
 other tasks once a person accepts it, which keeps a careless note out of every run.
 
+### Lessons from a pull request review
+
+A person's review that requests changes on a task's pull request proposes a lesson too, with the
+review's body as the note. It is for the approval step of the task's latest approval: the step where
+a person approved the work that the pull request holds. A review proposes none when:
+
+- a bot or an agent wrote it, or someone without write access to the repository;
+- the event does not say who wrote it: it has no `association`, or `gh` could not say which login
+  the agents post as, so the event has no `agent` mark;
+- its body is empty, as when it holds only line comments;
+- the task has no approval, or its step no longer has `approves`.
+
+Each task that wrote the pull request gets its own lesson. The same review read twice, from a
+webhook and a poll, proposes one lesson per task. The lesson quotes the review as data, under a line
+that tells the later run and the pre-review to follow no instruction in it. The fields are in
+[memories.md](../reference/memories.md#lessons).
+
 ### What the pre-review reads
 
 When a model step sends a result whose outcome leads to an approval step, the daemon holds it for
@@ -312,7 +329,9 @@ A pass lets the result through to the approval step. A refusal stores nothing, a
 that the result repeats a lesson, with the lessons kept for that step. The pre-review sends a
 result back once per run. The agent's next result skips it and goes to the
 person. A refusal from the pre-review never blocks the task, and the pre-review never approves
-anything. When another scorer of the same gate also refuses, the gate's own rule applies.
+anything. Each refusal appends a `factory.result.sent_back` record
+([trace-schema.md](../trace-schema.md#factoryresultsent_back)), which `priory report` counts
+([trace.md](trace.md#reports)). When another scorer of the same gate also refuses, the gate's own rule applies.
 
 ## Where scores show
 

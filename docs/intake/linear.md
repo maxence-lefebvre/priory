@@ -58,7 +58,7 @@ Their fields and examples are in [events.md](../reference/events.md#linear).
 | `linear.view.changed` | poll that finds a view's filter changed since the previous poll |
 | `linear.issue.created` | issue created |
 | `linear.issue.state_changed` | history entry that moves an issue from one state to another |
-| `linear.issue.updated` | history entry that edits the title, description, labels, assignee or priority of an issue a task owns or subscribes to, or moves it to another team |
+| `linear.issue.updated` | history entry that edits the title, description, labels, assignee or priority of an issue a task owns or subscribes to or a pool holds, or moves it to another team |
 | `linear.comment.created` | comment on an issue |
 | `linear.issue.blockers` | issue that another issue blocks, each time the blocker changes |
 
@@ -80,8 +80,8 @@ any other type, such as In Review, waits for the end of the turn.
 
 The issues stream reads each issue's last 50 history entries. An entry that changes the title,
 description, labels, assignee or priority publishes one `linear.issue.updated`, which lists the
-changed fields in `changed`. The stream publishes it only for an issue that a wait or a subscription
-names (see [watches.md](watches.md)), and only for entries made at or after that watch's time. A
+changed fields in `changed`. The stream publishes it only for an issue that a wait, a subscription or a
+pool names (see [watches.md](watches.md)), and only for entries made at or after that watch's time. A
 task keyed on the issue subscribes to it, so an edit wakes the task when it sleeps, as a comment does
 (see [routing.md](../daemon/routing.md#what-a-kept-message-does)). An edit is not feedback: it
 reopens no done task.

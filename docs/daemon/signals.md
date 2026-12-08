@@ -36,6 +36,9 @@ the words match.
 | `PostCompact` | Codex finished a `/compact` | idle |
 | `PermissionPrompt` | Claude shows a permission prompt | ends the run ([health.md](health.md)) |
 
+`priory hook StatusLine`, a Claude run's status line command, sends no signal. It sends the plan's
+usage reading, which changes no run ([spend.md](spend.md#where-the-reading-comes-from)).
+
 - `SessionStart` with `source: compact` ends a `/compact` that Priory typed
   ([Compact](outbox.md#compact)). Claude also fires it when it compacts on its own mid-turn, which
   changes nothing.

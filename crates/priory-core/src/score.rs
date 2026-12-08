@@ -10,7 +10,6 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::Command;
 use std::time::Duration;
 
 /// What a scorer answered for one run.
@@ -72,13 +71,14 @@ impl Score {
 }
 
 /// What the judges of one scoring may use: each judge's calibration or why it does not count, the
-/// budget in dollars, if one was given, and what they spent of it.
+/// budget in dollars, if one was given, what they spent of it, and the environment a judge starts with.
 pub struct Judging {
     pub calibrations: BTreeMap<String, Result<Calibration, String>>,
     /// Each intent scorer's calibration, or why its verdicts do not count in the report.
     pub intents: BTreeMap<String, crate::intent::Calibrated>,
     pub budget: Option<f64>,
     pub spent: f64,
+    pub env: script::Env,
 }
 
 impl Judging {
@@ -101,6 +101,7 @@ impl Judging {
             intents,
             budget,
             spent: 0.0,
+            env: crate::secrets::daemon_env(factory),
         }
     }
 }
@@ -660,7 +661,13 @@ fn judge(home: &Path, task: &Task, gauge: &Gauge, run: &Run, judging: &mut Judgi
         diff: diff.as_deref(),
         lessons: &run.lessons,
     };
-    let asked = judge::ask(&called, &home.join("scores"), &read, budget - judging.spent);
+    let asked = judge::ask(
+        &called,
+        &home.join("scores"),
+        &read,
+        budget - judging.spent,
+        &judging.env,
+    );
     judging.spent += asked.cost;
     Graded {
         verdict: asked.verdict,
@@ -762,8 +769,7 @@ fn run_command(
     if let Err(why) = std::fs::write(&file, result.to_string()) {
         return error(format!("{}: {why}", file.display()));
     }
-    let mut command = Command::new(program);
-    command.env_clear();
+    let mut command = script::Env::cleared().command(program);
     // Without PATH and HOME, a scorer could not find the toolchain the gate needs.
     for name in ["PATH", "HOME"] {
         if let Some(value) = std::env::var_os(name) {

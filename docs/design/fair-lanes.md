@@ -3,9 +3,9 @@
 This page explains why the queue takes turns between lanes inside a band, and why a lane or a
 trigger caps its running tasks. It holds the slices after the first one.
 
-Status: partly built. The first slice, `fair = "lane"` and `max_running`, is built, as
-[runs.md](../daemon/runs.md#turns-between-lanes) describes. Later slice 5 is built as `[queue] age`
-([runs.md](../daemon/runs.md#aging)); slices 1 to 4 are not.
+Status: built. The first slice, `fair = "lane"` and `max_running`, is built, as
+[runs.md](../daemon/runs.md#turns-between-lanes) describes. Later slices 1 to 4 are built too, and
+slice 5 is built as `[queue] age` ([runs.md](../daemon/runs.md#aging)).
 
 Inside a band, the queue starts the oldest task first. A batch of 40 entries in one lane then holds
 every other lane's `today` work behind it. [urgent-wakes.md](urgent-wakes.md) treats starvation
@@ -38,12 +38,28 @@ Three choices the first slice made:
 
 ## Later slices
 
-1. Not built. A `weight` per lane in `lanes.toml`, so a lane gets several turns for each turn of
-   another.
-2. Not built. `fair = "trigger"`, for a factory whose lanes do not match its sources.
-3. Not built. A desk line when a lane or trigger sits at its cap with tasks waiting, as the spend
-   caps have.
-4. Not built. Bulk verbs to move or hold a lane's queued tasks at once.
+1. Built. A `weight` per lane in `lanes.toml`, so a lane gets several turns for each turn of
+   another. [runs.md](../daemon/runs.md#weights) describes it.
+2. Built. `fair = "trigger"`, for a factory whose lanes do not match its sources.
+   [runs.md](../daemon/runs.md#turns-between-lanes) describes it.
+3. Built. A desk line when a lane or trigger sits at its cap with tasks waiting, as the spend caps
+   have. [runs.md](../daemon/runs.md#at-most-so-many-running) describes it.
+4. Built. Bulk verbs to move or hold a lane's queued tasks at once.
+   [runs.md](../daemon/runs.md#a-lanes-tasks-at-once) describes them.
 5. Built. Inngest's priority as seconds a run jumps ahead is `[queue] age` from
    [urgent-wakes.md](urgent-wakes.md#later-slices), seen from the other side. It is built there, as
    [runs.md](../daemon/runs.md#aging) describes.
+
+Choices the later slices made, each the smallest one the note allowed:
+
+1. **A weight still needs no turn state.** A lane of weight W shares a turn between its W oldest
+   tasks, and its run W runs back counts as its last run. The order stays a pure function of the
+   state file.
+2. **A weight counts only under `fair = "lane"`.** Under `fair = "trigger"`, every trigger has
+   weight 1. A trigger's own `weight` waits for a factory that needs it.
+3. **The desk line joins the spend caps' list.** The desk's `caps` field already reaches
+   `priory desk`, the web desk and the Herdr desk, so the line needs no new UI.
+4. **The bulk verbs select by lane only, in one transaction.** `move --lane` takes `--band` and
+   `--top`, and `hold --lane` takes `--reason` and `--until`. `release --lane` undoes a bulk hold.
+   None of them touches a running task. A `--trigger` selector, the other hold conditions and the
+   serve API's endpoints for them wait for a person who needs them.

@@ -2,7 +2,7 @@
 
 use crate::trace::{self, Trace};
 use priory_factory::factory::{Effect, Step};
-use priory_factory::guard::{NEED_APPROVAL, PRIVATE, SIGN_IN, UNREADABLE};
+use priory_factory::guard::{NEED_APPROVAL, PRIVATE, SIGN_IN, STAGED_PUBLISH, UNREADABLE};
 use priory_runtime::runtime;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::Path;
@@ -35,13 +35,16 @@ struct Run {
     worktree: Option<String>,
     branch: Option<String>,
     agent: Option<String>,
+    /// The task is a trial: its trigger is `staged`, or `priory trigger try` started it.
+    staged: bool,
 }
 
 /// Allows the call when its workflow allows the guard, or when the task's step is irreversible,
 /// names the guard in its own `guard.allow`, and is approved at the task's current commit or
 /// autonomous; `NEED_APPROVAL` guards need the approval. An irreversible step's caps count every
 /// call of a guard it names, also one its workflow allows; an uncapped step does not record that. A denial is the reason the agent
-/// reads, and it is recorded on the task as `factory.tool.denied`.
+/// reads, and it is recorded on the task as `factory.tool.denied`. At the irreversible step of a
+/// staged task, a call it would let through is denied and recorded as `factory.tool.staged`.
 pub(crate) fn decide(
     db: &mut Connection,
     call: &Call,
@@ -55,7 +58,8 @@ pub(crate) fn decide(
     };
     let run = db
         .query_row(
-            "SELECT runs.id, runs.task, tasks.workflow, tasks.step, tasks.worktree, tasks.branch, runs.agent
+            "SELECT runs.id, runs.task, tasks.workflow, tasks.step, tasks.worktree, tasks.branch, runs.agent,
+               tasks.trigger, EXISTS (SELECT 1 FROM staged_tasks WHERE staged_tasks.task = tasks.id)
              FROM runs JOIN tasks ON tasks.id = runs.task
              WHERE runs.session = ?1 AND runs.ended IS NULL ORDER BY runs.id DESC LIMIT 1",
             [&call.session],
@@ -68,6 +72,8 @@ pub(crate) fn decide(
                     worktree: row.get(4)?,
                     branch: row.get(5)?,
                     agent: row.get(6)?,
+                    staged: row.get::<_, bool>(8)?
+                        || trace.factory.staged(&row.get::<_, String>(7)?),
                 })
             },
         )
@@ -101,6 +107,13 @@ pub(crate) fn decide(
     let step = workflow
         .and_then(|flow| flow.step(&run.step))
         .filter(|step| step.effect == Effect::Irreversible);
+    // A hook sends a call no guard matches only at the step of a staged task.
+    if call.guard == STAGED_PUBLISH {
+        return match step.filter(|_| run.staged) {
+            Some(_) => stage(db, call, &run, trace),
+            None => Ok(Ok(format!("task {} is not staged", run.task))),
+        };
+    }
     if workflow.is_some_and(|flow| flow.guard.allow.contains(&call.guard)) {
         let why = format!("workflow {} allows {}", run.workflow, call.guard);
         // A capped step's caps still count a call of a guard it names itself.
@@ -110,6 +123,7 @@ pub(crate) fn decide(
         });
         return match capped {
             Some(step) => grant(db, call, &run, step, trace, why),
+            None if run.staged && step.is_some() => stage(db, call, &run, trace),
             None => Ok(Ok(why)),
         };
     }
@@ -178,6 +192,7 @@ pub(crate) fn decide(
 
 /// Lets through a call of a guard the irreversible `step` names, unless it is past the step's
 /// `max_per_run` or `max_per_day`, and records each call it lets through as `factory.tool.allowed`.
+/// A staged task's call is recorded as `factory.tool.staged` instead, and denied.
 fn grant(
     db: &mut Connection,
     call: &Call,
@@ -229,6 +244,10 @@ fn grant(
             trace::tool_denied(&tx, trace, run.task, run.id, call, &reason)?;
             Err(reason)
         }
+        None if run.staged => {
+            trace::tool_staged(&tx, trace, run.task, run.id, call)?;
+            Err(staged(call, run))
+        }
         None => {
             trace::tool_allowed(&tx, trace, run.task, run.id, call)?;
             Ok(why)
@@ -236,6 +255,26 @@ fn grant(
     };
     tx.commit()?;
     Ok(decision)
+}
+
+/// Records `call` as what the irreversible step of a staged task would do, and denies it.
+fn stage(
+    db: &mut Connection,
+    call: &Call,
+    run: &Run,
+    trace: &Trace,
+) -> rusqlite::Result<Result<String, String>> {
+    let tx = db.transaction()?;
+    trace::tool_staged(&tx, trace, run.task, run.id, call)?;
+    tx.commit()?;
+    Ok(Err(staged(call, run)))
+}
+
+fn staged(call: &Call, run: &Run) -> String {
+    format!(
+        "Priory recorded `{}` and did not run it: task {} is a staged trial, so step `{}` writes nothing, and a person reads the calls it would make. Do not try it another way. Carry on with the rest of the step, and list the call in your result.",
+        call.call, run.task, run.step
+    )
 }
 
 /// The start of today on this machine's clock, as UTC for the trace's times.

@@ -126,7 +126,7 @@ fn human(data: &Value) -> bool {
 
 /// The tasks that wrote pull request `number`: those whose stack holds it, and those that own its
 /// head branch. A task keyed by the pull request, such as a review task, did not write it.
-fn authors(
+pub(crate) fn authors(
     tx: &Transaction,
     repo: &str,
     number: u64,

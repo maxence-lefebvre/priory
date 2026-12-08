@@ -25,6 +25,7 @@ the terms, and the [PRD](../prd.md#milestones) holds the milestones.
 ## Partly built
 
 - [Abbots](abbots.md)
+- [Credentials per agent](agent-credentials.md)
 - [Skills per agent](agent-skills.md)
 - [Approve by confidence](approve-by-confidence.md)
 - [A circuit breaker on a repeated failure](circuit-breaker.md)
@@ -55,6 +56,7 @@ the terms, and the [PRD](../prd.md#milestones) holds the milestones.
 
 ## Designed
 
-- [Credentials per agent](agent-credentials.md)
+- [Desk alerts](desk-alerts.md)
 - [Kept runs](kept-sessions.md)
+- [One factory record, pulled by every machine](factory-sync.md)
 - [Self-improving workflows](self-improving-workflows.md)
