@@ -6042,3 +6042,28 @@ fn a_machine_the_factory_does_not_name_as_the_intake_host_gets_no_token_warning(
     assert_eq!(outcome.code, 0, "{}", outcome.stderr);
     assert_eq!(outcome.stderr, "");
 }
+
+#[test]
+fn linear_blocker_closes_takes_closed_or_released() {
+    let settings = "name = \"demo\"\n\n[intake]\nlinear_blocker_closes = \"merged\"\n";
+
+    let outcome = check(&factory(
+        "linear-blocker-closes-refused",
+        &with("factory.toml", settings),
+    ));
+
+    assert_eq!(outcome.code, 1);
+    assert!(
+        outcome
+            .stderr
+            .contains("unknown variant `merged`, expected `closed` or `released`"),
+        "{}",
+        outcome.stderr
+    );
+    let released = "name = \"demo\"\n\n[intake]\nlinear_blocker_closes = \"released\"\n";
+    let outcome = check(&factory(
+        "linear-blocker-closes-released",
+        &with("factory.toml", released),
+    ));
+    assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+}
