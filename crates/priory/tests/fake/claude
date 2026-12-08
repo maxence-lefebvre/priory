@@ -155,6 +155,20 @@ if [ "${1-}" = mcp ] && [ "${2-}" = get ]; then
   printf 'No MCP server named "%s". Run `claude mcp add` to add one.\n' "$3" >&2
   exit 1
 fi
+# A -p call with stream-json is the usage probe: it appends its args, ended by ---, to
+# usage-probe.log, exits 1 with FAKE_DIR/usage-probe-fail, and otherwise prints an init line, a
+# rate_limit_event whose rate_limit_info is FAKE_DIR/rate-limit-info when that file exists, and a result.
+if [[ " $* " == *" -p "* && " $* " == *" stream-json "* ]]; then
+  { printf '%s\n' "$@"; echo '---'; } >> "$FAKE_DIR/usage-probe.log"
+  if [ -e "$FAKE_DIR/usage-probe-fail" ]; then
+    echo 'Error: not logged in' >&2
+    exit 1
+  fi
+  echo '{"type":"system","subtype":"init","tools":[]}'
+  [ -e "$FAKE_DIR/rate-limit-info" ] && jq -c '{type: "rate_limit_event", rate_limit_info: .}' "$FAKE_DIR/rate-limit-info"
+  echo '{"type":"result","subtype":"success","is_error":false,"result":"hi"}'
+  exit 0
+fi
 if [[ " $* " == *" -p "* ]]; then
   { cat; echo '---'; } >> "$FAKE_DIR/handler.log"
   printf '%s\n' "$@" >> "$FAKE_DIR/handler-args.log"
@@ -204,6 +218,17 @@ hook() {
       '{session_id: $session, hook_event_name: $event, transcript_path: $transcript} + if $prompt == "" then {} else {prompt: $prompt} end
         + if $source == "" then {} else {source: $source} end' | sh -c "$command"
   done
+}
+
+# Runs the settings' status line command, as Claude does after a turn, with FAKE_DIR/rate-limits as
+# its input's rate_limits, when that file exists. Its output goes to status-line.log.
+status_line() {
+  [ -e "$FAKE_DIR/rate-limits" ] || return 0
+  local command
+  command=$(jq -r '.statusLine.command // empty' <<<"$settings")
+  [ -n "$command" ] || return 0
+  jq -nc --arg session "$session" --slurpfile limits "$FAKE_DIR/rate-limits" \
+    '{session_id: $session, rate_limits: $limits[0]}' | sh -c "$command" >> "$FAKE_DIR/status-line.log"
 }
 
 # Runs the PreToolUse hooks whose matcher matches the tool $1, with input $2, and prints their output.
@@ -427,6 +452,7 @@ while :; do
     tmux set-option -p remain-on-exit on
     exit 1
   fi
+  status_line
   wait_while hold-stop
   hook Stop
   printf 'fake turn %s ended\n' "$turn"

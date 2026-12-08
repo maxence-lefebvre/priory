@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 164;
+pub(crate) const VERSION: i64 = 165;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2892,13 +2892,38 @@ const SCHEMA_163: &str = concat!(
 "
 );
 
+// The confidence and rationale a grading result states, the asks the daemon sent to a person as an
+// audit sample instead of answering them, and each trigger and level's current block of samples. Side tables, so the upgrade tests can migrate them
+// again.
+const SCHEMA_164: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS result_confidence (
+  run        INTEGER PRIMARY KEY,
+  confidence TEXT NOT NULL CHECK (confidence IN ('high', 'medium', 'low')),
+  rationale  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS audits (
+  ask INTEGER PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS audit_blocks (
+  trigger TEXT NOT NULL,
+  level   TEXT NOT NULL,
+  seen    INTEGER NOT NULL,
+  pick    INTEGER NOT NULL,
+  PRIMARY KEY (trigger, level)
+);
+",
+    bumps!("audits"),
+    "PRAGMA user_version = 164;
+"
+);
+
 // The runs that heard their budget notice, so a daemon restart does not send it again. A side
 // table, so the upgrade tests can migrate it again.
-const SCHEMA_164: &str = "
+const SCHEMA_165: &str = "
 CREATE TABLE IF NOT EXISTS notices (
   run INTEGER PRIMARY KEY
 );
-PRAGMA user_version = 164;
+PRAGMA user_version = 165;
 ";
 
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
@@ -2923,7 +2948,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
-    SCHEMA_162, SCHEMA_163, SCHEMA_164,
+    SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165,
 ];
 
 /// What a migration does to the releases before it.
@@ -3013,7 +3038,10 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 163 only adds `redirects`: a release before it shows a redirect as a plain answer.
     Kind::Additive,
-    // 164 only adds `notices`: a release before it may send a budget notice again.
+    // 164 only adds `result_confidence`, `audits` and `audit_blocks`: a release before it shows an
+    // audited ask's confidence.
+    Kind::Additive,
+    // 165 only adds `notices`: a release before it may send a budget notice again.
     Kind::Additive,
 ];
 

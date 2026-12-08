@@ -315,6 +315,23 @@ or autopilot's text gets `ask <id> takes one of: approved, rejected`. A grade th
 `stop` moves on as usual. Outside `plan`, the factory's `critic` grades such a plan first, since no
 person reads it ([score.md](score.md#gates)).
 
+A grading result can state a [`confidence`](../reference/tools.md#grades) and its rationale. The
+daemon approves a green plan as `auto`, in the transaction that settles its result, when all of
+these hold:
+
+1. The task has an [`auto_answer`](../reference/triggers.md#auto_answer) level, and the confidence
+   is at or above it.
+2. A person decides again before any irreversible step, the green grade leads to a model or code
+   step, and that step starts no batch: the rule autopilot's `approve_plans` uses
+   ([waits.md](waits.md#autopilot)). The workflow's shape decides this, never the confidence.
+3. The plan is not the [audit sample](waits.md#the-audit-sample).
+
+The approval ask is still stored, then answered `approved` by `auto` with the confidence and
+rationale beside it, so it shows on the task page and in the desk's Since you looked, sends no
+notification, and appends a [`factory.ask.auto_answered`](../trace-schema.md#factoryaskauto_answered)
+record. A person can overturn it as any auto answer. The factory's `critic` grades such a plan
+first, as it does outside `plan`. Any other plan waits for a person, with its confidence shown.
+
 ### `hands-off`
 
 An ask of a `hands-off` task goes to the trigger's `lead`, a Claude Code agent with a shared
