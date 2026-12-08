@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # A stand-in for curl as the daemon's OTLP exporter calls it. It appends a line to FAKE_DIR/curl.log
-# per call. With FAKE_DIR/curl-fail, it removes that file and exits 7, as curl does when it cannot
-# connect. With FAKE_DIR/curl-status, it removes that file and prints its HTTP status as
-# `--write-out` does. Otherwise it appends {url, body} to FAKE_DIR/otlp.jsonl, reading the body from
+# per call. With FAKE_DIR/curl-fail, it exits 7, as curl does when it cannot connect, and removes
+# that file, or lowers the count of failures it holds. With FAKE_DIR/curl-hang, it appends
+# {url, body} to FAKE_DIR/otlp-hung.jsonl and sleeps, as a send the daemon never sees end. With
+# FAKE_DIR/curl-status, it removes that file and prints its HTTP status as `--write-out` does. Otherwise it appends {url, body} to FAKE_DIR/otlp.jsonl, reading the body from
 # `--data-binary @file`, and prints 200. An OTLP call with `--header @file` adds {args, headers}.
 # A call to Linear's API reads its config from stdin, appends its body to FAKE_DIR/linear.log and
 # prints FAKE_DIR/linear. A Web Push call, which is HTTPS only and sends its headers as
@@ -46,8 +47,17 @@ if [ -n "$push" ]; then
   cat "$FAKE_DIR/push-status" 2>/dev/null || printf 201
   exit 0
 fi
+if [ -e "$FAKE_DIR/curl-hang" ]; then
+  jq -c --arg url "$url" '{url: $url, body: .}' "$body" >> "$FAKE_DIR/otlp-hung.jsonl"
+  exec sleep 30
+fi
 if [ -e "$FAKE_DIR/curl-fail" ]; then
-  rm -f "$FAKE_DIR/curl-fail"
+  left=$(cat "$FAKE_DIR/curl-fail")
+  if [ "${left:-1}" -gt 1 ]; then
+    echo $((left - 1)) > "$FAKE_DIR/curl-fail"
+  else
+    rm -f "$FAKE_DIR/curl-fail"
+  fi
   echo 'curl: (7) Failed to connect to 127.0.0.1 port 4318' >&2
   exit 7
 fi

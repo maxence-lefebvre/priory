@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 173;
+pub(crate) const VERSION: i64 = 174;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3070,11 +3070,23 @@ const SCHEMA_172: &str = concat!(
 "
 );
 
+// The OTLP batch in flight to each endpoint, up to its fixed cursors, and how many of its sends
+// started with no end the daemon saw. A side table, so the upgrade tests can migrate it again.
+const SCHEMA_173: &str = "
+CREATE TABLE IF NOT EXISTS export_sends (
+  endpoint TEXT PRIMARY KEY,
+  seq      INTEGER NOT NULL,
+  ended    INTEGER NOT NULL,
+  attempts INTEGER NOT NULL
+);
+PRAGMA user_version = 173;
+";
+
 // When the open stall's desk row turned an alarm, and the push row it queued: only that row
 // sends, so the row `push_a_stall` still queues at the stall's start sends nothing. An open stall
 // already 5 minutes old counts as alarmed, with its push still queued if any, so an upgrade
 // neither sends its push again nor loses it.
-const SCHEMA_173: &str = concat!(
+const SCHEMA_174: &str = concat!(
     "CREATE TABLE IF NOT EXISTS stall_alarms (
   stall INTEGER PRIMARY KEY,
   at    TEXT NOT NULL,
@@ -3087,7 +3099,7 @@ INSERT INTO stall_alarms (stall, at, row)
     AND NOT EXISTS (SELECT 1 FROM stall_alarms WHERE stall_alarms.stall = stalls.id);
 ",
     bumps!("stall_alarms"),
-    "PRAGMA user_version = 173;
+    "PRAGMA user_version = 174;
 "
 );
 
@@ -3114,7 +3126,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
-    SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173,
+    SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174,
 ];
 
 /// What a migration does to the releases before it.
@@ -3227,7 +3239,10 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 172 only adds `memory_takeovers`: a release before it lets accepted candidates override the
     // kit, as before.
     Kind::Additive,
-    // 173 only adds `stall_alarms`: a release before it sends a stall's push from the row queued
+    // 173 only adds `export_sends`: a release before it rebuilds a batch in flight from the
+    // cursor, as before.
+    Kind::Additive,
+    // 174 only adds `stall_alarms`: a release before it sends a stall's push from the row queued
     // at the stall's start, after 5 minutes, as before.
     Kind::Additive,
 ];
