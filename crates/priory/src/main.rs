@@ -6159,7 +6159,10 @@ fn staged_publish(
     git: priory_factory::guard::Git,
 ) -> Option<String> {
     std::env::var_os("PRIORY_STAGED").filter(|flag| !flag.is_empty())?;
-    for call in priory_factory::staged::writes(tool, command, git) {
+    let path = input["tool_input"]["file_path"]
+        .as_str()
+        .or_else(|| input["tool_input"]["notebook_path"].as_str());
+    for call in priory_factory::staged::writes(tool, command, path, git) {
         // An MCP call's arguments are what it would write.
         let call = match tool.starts_with("mcp__") {
             true => format!("{call} {}", input["tool_input"]),

@@ -898,7 +898,16 @@ pub(crate) const PRINTED: &str = "\0printed";
 pub(crate) const WRITES: &str = "\0writes";
 pub(crate) const LITERAL: &str = "literal";
 
-pub(crate) const NOTES: &[&str] = &[TEXT, SCOPE, OPAQUE, VARIABLE, PRINTED, WRITES];
+/// A redirection target that expands, as written, after its `WRITES` note's empty path.
+pub(crate) const TARGET: &str = "\0target";
+
+/// The commands after this note, up to the next `SCOPE`, read stdin from a file, a heredoc, a
+/// here-string or a pipe.
+pub(crate) const STDIN: &str = "\0stdin";
+
+pub(crate) const NOTES: &[&str] = &[
+    TEXT, SCOPE, OPAQUE, VARIABLE, PRINTED, WRITES, TARGET, STDIN,
+];
 
 /// The command the splitter records for a script nested past `DEPTH`: no program has this name.
 const TOO_DEEP: &str = "\0too deeply nested for the guard to read";
@@ -925,6 +934,7 @@ fn parse(script: &str, depth: usize, found: &mut Vec<Vec<String>>) {
         expansion: None,
         expanding: Vec::new(),
         writes: Vec::new(),
+        reads_stdin: false,
         found,
     };
     split.run();
@@ -946,6 +956,7 @@ fn substitutions(text: &str, depth: usize, found: &mut Vec<Vec<String>>) {
         expansion: None,
         expanding: Vec::new(),
         writes: Vec::new(),
+        reads_stdin: false,
         found,
     };
     while let Some(c) = text.peek(0) {
@@ -993,8 +1004,10 @@ struct Split<'a> {
     expansion: Option<&'static str>,
     /// The current command's words that expand, each with its note.
     expanding: Vec<(&'static str, String)>,
-    /// The files the current command's redirections write.
-    writes: Vec<String>,
+    /// The files the current command's redirections write, and each target as written.
+    writes: Vec<(String, String)>,
+    /// The current command reads stdin from a redirection, a heredoc, a here-string or a pipe.
+    reads_stdin: bool,
     found: &'a mut Vec<Vec<String>>,
 }
 
@@ -1012,7 +1025,8 @@ impl Split<'_> {
         if let Some(word) = self.word.take() {
             if let Some(redirect) = self.redirect.take() {
                 if matches!(redirect, Redirect::Write) {
-                    self.writes.push(expansion.map_or(word, |_| String::new()));
+                    let path = expansion.map_or(word.clone(), |_| String::new());
+                    self.writes.push((path, word));
                 }
                 return;
             }
@@ -1030,6 +1044,7 @@ impl Split<'_> {
     fn end_command(&mut self) {
         self.end_word();
         let words = std::mem::take(&mut self.words);
+        let reads_stdin = std::mem::take(&mut self.reads_stdin);
         self.note_writes(&words);
         for (note, word) in std::mem::take(&mut self.expanding) {
             self.found.push(vec![note.to_owned(), word]);
@@ -1045,6 +1060,9 @@ impl Split<'_> {
         }
         if !matches!(words[0].as_str(), "cd" | "pushd") {
             self.scope();
+        }
+        if reads_stdin {
+            self.found.push(vec![STDIN.to_owned()]);
         }
         let before = self.found.len();
         unwrap(&words, self.depth, self.found);
@@ -1077,6 +1095,7 @@ impl Split<'_> {
         };
         self.end_command();
         self.stdin.extend(printed);
+        self.reads_stdin = true;
     }
 
     fn scope(&mut self) {
@@ -1091,10 +1110,14 @@ impl Split<'_> {
             Some("cat") => words.len() == 1 && !self.heredocs.is_empty(),
             _ => false,
         };
-        for path in std::mem::take(&mut self.writes) {
+        for (path, target) in std::mem::take(&mut self.writes) {
+            let expanded = path.is_empty();
             let mut note = vec![WRITES.to_owned(), path];
             note.extend(literal.then(|| LITERAL.to_owned()));
             self.found.push(note);
+            if expanded {
+                self.found.push(vec![TARGET.to_owned(), target]);
+            }
         }
     }
 
@@ -1273,11 +1296,13 @@ impl Split<'_> {
             self.at += 1;
             let heredoc = self.heredoc();
             self.heredocs.push(heredoc);
+            self.reads_stdin = true;
             return;
         }
         if c == '<' && self.peek(0) == Some('<') {
             self.at += 2;
             self.herestring = true;
+            self.reads_stdin = true;
             return;
         }
         let mut writes = c == '>';
@@ -1291,6 +1316,8 @@ impl Split<'_> {
             }
             return;
         }
+        // A plain `<` reads stdin; `<>` both reads and writes the file.
+        self.reads_stdin |= c == '<';
         self.redirect = Some(if writes {
             Redirect::Write
         } else {

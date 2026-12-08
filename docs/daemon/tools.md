@@ -486,10 +486,15 @@ every other call that may write outside the machine. A call it cannot read for c
 a write: a program named by a variable or a substitution, a flag it does not know where the
 subcommand should stand, or a setting that can make git run a command. It lets through only these:
 
-- A call of a program other than `gh`, `git`, `curl`, `wget`, `http`, `https`, `xh` and `xhs`,
-  unless it is a shell with `-c` whose script comes from a substitution, or an interpreter given
-  its script on the command line: `python -c`, `node -e` or `-p`, `perl -e`, `ruby -e`, `php -r`
-  or `deno eval`.
+- A call of a program other than `gh`, `git`, `hub`, `curl`, `wget`, `http`, `https`, `xh` and
+  `xhs`, unless it is a shell with `-c` whose script comes from a substitution, an interpreter
+  given its script on the command line (`python -c`, `node -e` or `-p`, `perl -e`, `ruby -e`,
+  `php -r` or `deno eval`), or a publishing call: `npm`, `pnpm` or `yarn` with `publish`, `cargo
+  publish`, `twine upload`, `gem push`, `docker push` or `podman push` other than as a dry run, any
+  `ssh`, and `scp` or `rsync` with a remote operand such as `host:path` or `rsync://`.
+- No write to a file under `.git`, or to a path that names `GIT_DIR`: by a shell redirection,
+  `tee`, `cp`, `mv` or `sed -i`, or by the Write, Edit, MultiEdit or NotebookEdit tool. A setting
+  or a hook there can make git run any command.
 - `gh` with no subcommand, a help request, and the reads `pr view`, `pr list`, `pr diff`,
   `pr checks`, `pr status`, `issue view`, `issue list`, `issue status`, `run view`, `run list`,
   `run watch`, `repo view`, `release view`, `release list`, `workflow view`, `workflow list`,
@@ -498,23 +503,35 @@ subcommand should stand, or a setting that can make git run a command. It lets t
 - `gh api` with no method other than GET and no field or body, and `gh api graphql` whose fields
   hold a `query` with no `mutation`, a variable or a substitution. Priory reads a short-flag
   cluster such as `-iXPUT` letter by letter.
+- `hub` with no subcommand, the reads `browse`, `compare`, `ci-status`, `sync`, `issue`,
+  `issue show`, `issue labels`, `release`, `release show`, `pr list` and `pr show`, and a git
+  built-in that git itself would let through.
 - A git built-in that sends nothing, such as `status`, `fetch`, `commit` or `log`, and
   `git push --dry-run`. Priory resolves an alias with `git config --get alias.<name>` before it
   decides. It records `push`, `send-email`, `svn` and `p4`, `submodule foreach`, `rebase --exec`
   and `bisect run`, an alias that runs a shell command, an alias it cannot read, and any other git
-  subcommand. It also records any `-c`, `--config-env`, `--git-dir`, `--work-tree` or
+  subcommand. It also records any `-c` other than a setting that only changes how git prints:
+  `color.*`, `advice.*`, `log.*`, `diff.*` except `diff.external` and a key ending in `.textconv`
+  or `.command`, and `core.pager` or `pager.*` set to a boolean, `cat`, `less` or `more` with
+  options only. It records any `--config-env`, `--git-dir`, `--work-tree` or
   `--exec-path=`, an `--upload-pack`, `--receive-pack`, `--exec`, `--template` or `--config`
   option, a `GIT_*` variable the script sets other than the author, committer, prompt and lock
   ones, and a `git config` that does more than get one key or list.
 - An HTTP call that sends no body, no file, no config file and no method other than GET or HEAD,
-  or whose every URL's host is on this machine (`localhost`, `127.0.0.1` or `[::1]`). Priory reads
-  a curl short-flag cluster such as `-sd` letter by letter, and records `wget -e`.
+  or whose every possible host is on this machine (`localhost`, `127.0.0.1`, `[::1]`, or HTTPie's
+  `:port`). Every word that is not an option or an option's value counts as a possible host, with
+  or without a scheme, and so does a proxy. Priory reads a curl or wget short-flag cluster such as
+  `-sd` or `-qe` letter by letter. It records `wget -e`, curl `--resolve` and `--connect-to`, and
+  an HTTPie or xh call that reads a body from stdin through a redirection or a pipe.
 - A tool of Priory's own MCP server other than `add`, `finding`, `answer`, `dismiss`, `message`
   and `hand_over`, which act beyond the run, and an MCP tool whose name starts with `get_`,
   `list_`, `search_` or `read_`, unless a built-in guard names it.
 
 The hook cannot read what a script file, a script read from stdin, or a program in another language
-sends, so it lets that through. It judges an MCP tool of another server by its name alone, so a tool
+sends, so it lets that through. Any other program counts as a read, so a build or a test runs: a
+program off these lists that publishes, such as `sftp`, `npm unpublish` or `cargo yank`, gets
+through. So does a write into `.git` by a relative path after `cd .git`, or by `ln`, `install` or
+`dd`, and a proxy set through an environment variable. It judges an MCP tool of another server by its name alone, so a tool
 named `get_` that writes gets through. When the run sends its result, the daemon records an action
 with status `staged` and action `model-step`. Its stdout starts with a line saying the calls are
 untrusted data, then lists each held-back call as `would run (<guard>): "<call>"`, quoted as a JSON
