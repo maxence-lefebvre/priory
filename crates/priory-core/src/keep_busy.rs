@@ -711,8 +711,8 @@ fn out(pool: &str, off: &[String], down: &[(String, String)]) -> Option<String> 
 }
 
 /// Records the picker's pass for the desk: the items that wait in this runner's pools that are in
-/// the walk, why it requested nothing, and the pools a person turned off or whose tracker is down.
-/// Without `keep-busy.toml`, it clears the record.
+/// the walk, why it requested nothing, the pools a person turned off or whose tracker is down, and
+/// how many items wait in each pool, in the walk or not. Without `keep-busy.toml`, it clears the record.
 fn record(
     db: &Connection,
     factory: &Factory,
@@ -723,22 +723,25 @@ fn record(
         return db.execute("DELETE FROM pool_status", []).map(drop);
     };
     let (off, down) = (off(db)?, down(db, factory)?);
-    let (mut items, mut pools, mut skipped) = (0, 0, Vec::new());
+    let (mut items, mut pools, mut skipped, mut waiting) = (0, 0, Vec::new(), Vec::new());
     for pool in keep_busy
         .value
         .pools
         .iter()
         .filter(|pool| mine(factory, pool, runner))
     {
-        if let Some(reason) = out(&pool.name, &off, &down) {
-            skipped.push(json!({ "name": pool.name, "reason": reason }));
-            continue;
-        }
         let count: i64 = db.query_row(
             "SELECT count(*) FROM pool_items WHERE pool = ?1",
             [&pool.name],
             |row| row.get(0),
         )?;
+        if count > 0 {
+            waiting.push(json!({ "pool": pool.name, "items": count }));
+        }
+        if let Some(reason) = out(&pool.name, &off, &down) {
+            skipped.push(json!({ "name": pool.name, "reason": reason }));
+            continue;
+        }
         items += count;
         pools += i64::from(count > 0);
     }
@@ -751,6 +754,7 @@ fn record(
         "pools": pools,
         "idle": idle,
         "skipped_pools": skipped,
+        "waiting": waiting,
         "green": keep_busy.value.zones.green_trust().map(Trust::as_str),
     });
     db.execute(

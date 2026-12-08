@@ -10,7 +10,7 @@ reading each task.
 task, each lane or trigger at its [`max_running`](runs.md#at-most-so-many-running) that holds a
 task, the [keep busy](runs.md#keep-busy)
 lines while pooled items wait and the picker requests nothing, and one per pool that is skipped,
-off or down, the stall banner while the queue is stalled, and the
+off or down, with the count of its items folded under it, the stall banner while the queue is stalled, and the
 [intake banner](#intake-banner). Then it lists what waits on a person, oldest
 first: since, [priority](#priority), kind, id, task, lane, what and the task's generation.
 [serve.md](../reference/serve.md#desk) lists the fields of `priory desk --json`.
