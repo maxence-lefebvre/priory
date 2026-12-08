@@ -86,6 +86,8 @@ pub struct Settings {
     pub auto_answer: AutoAnswer,
     #[serde(default)]
     pub runs: Runs,
+    #[serde(default)]
+    pub keep: KeepRuns,
     pub request: Option<RequestDefaults>,
     pub batch: Option<BatchDefaults>,
     /// Irreversible commands and MCP tools on top of the built-in ones.
@@ -827,6 +829,20 @@ pub struct Runs {
     /// The daemon runs it once per new run of a step with `attach = true`, with the task id and
     /// run id as its arguments.
     pub attach: Option<PathBuf>,
+}
+
+/// `[keep]`: how many kept runs a runner holds, and for how long. A kept run is a run of a step with
+/// `keep = true` that ended asleep while its agent process stays.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct KeepRuns {
+    /// The most kept runs at once; the longest idle stops first. 2 when unset.
+    pub max: Option<u32>,
+    /// How long a kept run may stay idle before its process stops, such as `8h`; 8 hours when
+    /// unset.
+    #[serde(default, deserialize_with = "duration")]
+    #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
+    pub idle: Option<Duration>,
 }
 
 /// The HTTP server over the factory's state, in the daemon and in `priory serve`.
@@ -2496,6 +2512,10 @@ pub struct Step {
     /// command, which opens the run where a person can watch it.
     #[serde(default)]
     pub attach: bool,
+    /// Model steps only: whether a run of the step that ends asleep keeps its agent process, so
+    /// the task's next wake reaches the same process instead of resuming its session in a new one.
+    #[serde(default)]
+    pub keep: bool,
     /// Model steps only: where the step's agent runs. `detached` gives each run its own clone at the
     /// head of the task's branch, which nothing pushes from, removed when the run ends.
     #[serde(default)]
@@ -3296,6 +3316,22 @@ impl Factory {
     pub fn deliver(&self) -> Option<PathBuf> {
         let deliver = self.settings.as_ref()?.value.asks.deliver.as_ref()?;
         Some(self.program(deliver))
+    }
+
+    /// The most kept runs a runner holds at once.
+    pub fn keep_max(&self) -> u32 {
+        self.settings
+            .as_ref()
+            .and_then(|settings| settings.value.keep.max)
+            .unwrap_or(2)
+    }
+
+    /// How long a kept run may stay idle before its process stops.
+    pub fn keep_idle(&self) -> Duration {
+        self.settings
+            .as_ref()
+            .and_then(|settings| settings.value.keep.idle)
+            .unwrap_or(Duration::from_secs(8 * 3600))
     }
 
     /// The command that opens a new run of a step with `attach = true`, under the factory folder.

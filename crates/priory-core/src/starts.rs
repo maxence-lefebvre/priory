@@ -128,6 +128,23 @@ impl<'f> Checks<'f> {
         Ok(crate::state::crowded(db, factory, start.trigger, start.lane)?.map(Wait::own))
     }
 
+    /// Why a wake of `task` into its kept process waits, if it does: a spend cap, a usage cap for
+    /// `harness`, then `checking`, as `waits` checks them. A wake needs no room and holds no lane.
+    pub(crate) fn wake(
+        &self,
+        db: &Connection,
+        task: i64,
+        (trigger, lane): (&str, Option<&str>),
+        harness: Option<&Harness>,
+        checking: impl FnOnce() -> Option<String>,
+    ) -> rusqlite::Result<Option<String>> {
+        if let Some((reason, _)) = crate::spend::waits(db, &self.book, Some(task), (trigger, lane))?
+        {
+            return Ok(Some(reason));
+        }
+        Ok(crate::plan_usage::waits(&self.usage, harness).or_else(checking))
+    }
+
     /// Why a usage cap holds any new run now, whatever its agent: the picker reads a stale or
     /// missing reading as no headroom.
     pub(crate) fn usage_holds(&self) -> Option<String> {

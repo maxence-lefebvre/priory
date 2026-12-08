@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 165;
+pub(crate) const VERSION: i64 = 166;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2926,6 +2926,20 @@ CREATE TABLE IF NOT EXISTS notices (
 PRAGMA user_version = 165;
 ";
 
+// The kept runs: a run of a step with `keep` that ended asleep while its agent process stays, at
+// most one per task. A side table, so the upgrade tests can migrate it again.
+const SCHEMA_166: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS kept_runs (
+  run  INTEGER PRIMARY KEY,
+  task INTEGER NOT NULL UNIQUE,
+  kept TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+",
+    bumps!("kept_runs"),
+    "PRAGMA user_version = 166;
+"
+);
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2948,7 +2962,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
-    SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165,
+    SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166,
 ];
 
 /// What a migration does to the releases before it.
@@ -3042,6 +3056,9 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // audited ask's confidence.
     Kind::Additive,
     // 165 only adds `notices`: a release before it may send a budget notice again.
+    Kind::Additive,
+    // 166 only adds `kept_runs`: a release before it reads a kept run as ended, and its start
+    // kills the kept process as an ended run's.
     Kind::Additive,
 ];
 
@@ -4695,6 +4712,31 @@ pub fn live_run(db: &Connection, target: &Attach) -> Result<Attached, String> {
     }
 }
 
+/// The kept run `target` names: the run itself, or the task's kept run.
+pub fn kept_run(db: &Connection, target: &Attach) -> Result<Option<Attached>, String> {
+    let (column, id) = match *target {
+        Attach::Run(run) => ("runs.id", run),
+        Attach::Task(task) => ("kept_runs.task", task),
+    };
+    db.query_row(
+        &format!(
+            "SELECT runs.id, runs.tmux, runs.session, runs.task FROM kept_runs
+             JOIN runs ON runs.id = kept_runs.run WHERE {column} = ?1"
+        ),
+        [id],
+        |row| {
+            Ok(Attached {
+                id: row.get(0)?,
+                tmux: row.get(1)?,
+                session: row.get(2)?,
+                task: row.get(3)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(|error| error.to_string())
+}
+
 /// Whether `task` is asleep and not retired, so `priory attach` can wake it.
 pub fn wakeable(db: &Connection, task: i64) -> Result<bool, String> {
     db.query_row(
@@ -4861,6 +4903,8 @@ pub(crate) struct Admission {
     pub staged: bool,
     /// Ready again after a lifted hold or a revive, with no run since.
     pub restarted: bool,
+    /// Its run starts in its kept process, which the room already counts.
+    pub kept: bool,
     pub band: Option<String>,
     pub batch: Option<i64>,
 }
@@ -4924,6 +4968,7 @@ pub(crate) fn admissible<'r>(
                 restarted: row.get(9)?,
                 band: row.get(10)?,
                 batch: row.get(11)?,
+                kept: false,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -4943,6 +4988,37 @@ pub(crate) fn admissible<'r>(
         else {
             continue;
         };
+        let kept = crate::kept::of(db, admission.task)?
+            .is_some_and(|kept| crate::kept::carries(factory, &kept, step));
+        if kept {
+            let harness = step
+                .agent
+                .as_ref()
+                .and_then(|name| factory.agents.get(name))
+                .map(|agent| &agent.value.harness);
+            let waits = checks.wake(
+                db,
+                admission.task,
+                (&admission.trigger, admission.lane.as_deref()),
+                harness,
+                || checking(&admission),
+            )?;
+            let Some(reason) = waits else {
+                return Ok(Pass {
+                    admission: Some(Admission {
+                        kept: true,
+                        ..admission
+                    }),
+                    promised,
+                    waiting,
+                });
+            };
+            db.execute(
+                "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
+                params![admission.task, reason],
+            )?;
+            continue;
+        }
         let helper = [crate::tools::LEAD_TRIGGER, crate::consult::TRIGGER]
             .contains(&admission.trigger.as_str());
         let speaker = match &step.debate {
@@ -5697,6 +5773,8 @@ pub(crate) fn thread(db: &Connection, session: &str) -> rusqlite::Result<Option<
 /// every event it kept that no prompt carried yet. Returns the run id.
 pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // A new process replaces a kept one, in the same tmux session the start kills.
+    tx.execute("DELETE FROM kept_runs WHERE task = ?1", [run.task])?;
     tx.execute(
         "INSERT INTO runs (task, step, agent, tmux, session, kit_hash, kit_commit, memories_commit,
            debate, harness, resumes, sandbox)
@@ -5753,16 +5831,42 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
             params![run.task, route::branch(repo, branch)],
         )?;
     }
-    let mut text = run.prompt.unwrap_or_default().to_owned();
-    if let Some(review) = run.review {
+    first_prompt(
+        &tx,
+        run.task,
+        run.prompt,
+        run.review,
+        run.debate,
+        run.instructions,
+    )?;
+    if run.shared {
+        share(&tx, run)?;
+    }
+    tx.commit()?;
+    Ok(id)
+}
+
+/// Queues a new run's first prompt: `prompt`, if any, then `review`, the task's events no prompt
+/// carried yet and the says held for it. A run that resumes a conversation reads them with the
+/// prompt that woke it.
+pub(crate) fn first_prompt(
+    tx: &Transaction,
+    task: i64,
+    prompt: Option<&str>,
+    review: Option<&str>,
+    debate: Option<i64>,
+    instructions: Option<&str>,
+) -> rusqlite::Result<()> {
+    let mut text = prompt.unwrap_or_default().to_owned();
+    if let Some(review) = review {
         if !text.is_empty() {
             text.push('\n');
         }
         text.push_str(review);
     }
-    let unread = match run.debate {
+    let unread = match debate {
         Some(_) => Vec::new(),
-        None => unread(&tx, run.task, true, None)?,
+        None => unread(tx, task, true, None)?,
     };
     for (_, _, line) in &unread {
         if !text.is_empty() {
@@ -5771,14 +5875,14 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
         text.push_str(line);
     }
     let events: Vec<i64> = unread.iter().map(|(seq, _, _)| *seq).collect();
-    if crate::triage::any(&tx, &events)? {
+    if crate::triage::any(tx, &events)? {
         text = format!("{text}\n{}", crate::triage::RULE);
     }
-    let held = match run.debate {
+    let held = match debate {
         Some(_) => Vec::new(),
         None => {
-            crate::news::expire(&tx, run.task)?;
-            held(&tx, run.task)?
+            crate::news::expire(tx, task)?;
+            held(tx, task)?
         }
     };
     for (_, said) in &held {
@@ -5788,16 +5892,16 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
         text.push_str(said);
     }
     // A resumed run reads what waited for it with the prompt that woke it, in its first turn.
-    let entry: Option<i64> = match run.prompt {
+    let entry: Option<i64> = match prompt {
         None if !text.is_empty() => tx.query_row(
             "SELECT min(id) FROM outbox WHERE task = ?1 AND state = 'queued' AND compact = 0",
-            [run.task],
+            [task],
             |row| row.get(0),
         )?,
         _ => None,
     };
     // A new conversation that an answer, a wait or a lost run starts lacks the step's prompt.
-    let lead = match (run.prompt, run.instructions, entry) {
+    let lead = match (prompt, instructions, entry) {
         (None, Some(instructions), Some(entry)) => {
             let queued: String =
                 tx.query_row("SELECT text FROM outbox WHERE id = ?1", [entry], |row| {
@@ -5824,12 +5928,12 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
                 }
                 tx.execute(
                     "INSERT INTO outbox (task, text) VALUES (?1, ?2)",
-                    params![run.task, text],
+                    params![task, text],
                 )?;
                 tx.last_insert_rowid()
             }
         };
-        carry(&tx, run.task, prompt, &unread)?;
+        carry(tx, task, prompt, &unread)?;
         for (id, _) in &held {
             tx.execute(
                 "UPDATE inbox SET outbox = ?1 WHERE outbox = ?2",
@@ -5838,11 +5942,7 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
             tx.execute("DELETE FROM outbox WHERE id = ?1", [id])?;
         }
     }
-    if run.shared {
-        share(&tx, run)?;
-    }
-    tx.commit()?;
-    Ok(id)
+    Ok(())
 }
 
 /// The task's brief: its plan's fields, else its source event as its first prompt carried it.
@@ -6531,14 +6631,16 @@ pub(crate) fn claim(db: &mut Connection, run: i64) -> rusqlite::Result<Option<St
     .optional()
 }
 
-/// The tmux sessions and harness sessions of ended runs that no live run carries on in that tmux
-/// session. A shared harness session lives on in another task's tmux session.
+/// The tmux sessions and harness sessions of ended runs that no live or kept run carries on in
+/// that tmux session. A shared harness session lives on in another task's tmux session.
 pub(crate) fn ended_sessions(
     db: &Connection,
 ) -> rusqlite::Result<std::collections::BTreeSet<(String, String)>> {
     let mut statement = db.prepare(
         "SELECT DISTINCT tmux, session FROM runs WHERE ended IS NOT NULL
-         AND (tmux, session) NOT IN (SELECT tmux, session FROM runs WHERE ended IS NULL)",
+         AND (tmux, session) NOT IN (SELECT tmux, session FROM runs WHERE ended IS NULL)
+         AND (tmux, session) NOT IN (SELECT runs.tmux, runs.session FROM kept_runs
+           JOIN runs ON runs.id = kept_runs.run)",
     )?;
     statement
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?

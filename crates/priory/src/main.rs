@@ -636,7 +636,19 @@ fn attach(args: Vec<String>) -> ExitCode {
                 .map(|command| (run.id, command))
                 .ok_or_else(|| state::no_pane(&run))
         };
-        match (state::live_run(&db, &target), target) {
+        let live = state::live_run(&db, &target);
+        if live.is_err()
+            && let Some(kept) = state::kept_run(&db, &target)?
+        {
+            if !read_only {
+                return Err(format!(
+                    "run {} of task {} is kept between wakes, and no one types into a kept run; attach with --read-only to watch it",
+                    kept.id, kept.task
+                ));
+            }
+            return pane(kept);
+        }
+        match (live, target) {
             (Err(_), state::Attach::Task(task)) if state::wakeable(&db, task)? => {
                 if read_only {
                     return Err(format!(
