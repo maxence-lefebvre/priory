@@ -95,9 +95,9 @@ carries (see [serve.md](serve.md#desktop-notifications)).
 A to-do is an item a person owns on the desk, with no task or agent attached. `priory todo add`
 adds one, with an optional band and due time, and `priory todo done` marks it done, so it leaves the
 desk ([cli.md](../reference/cli.md)). Both go to the daemon over its socket, as `priory answer`
-does. An open to-do ranks with the info items and sends no notification, but it can be the next\nthing. The CLI and
-the JSON keep the due time in UTC; the web and Herdr Desks show it in the viewer's local time, such
-as `due tomorrow 09:00`.
+does. An open to-do ranks with the info items and sends no notification, but it can be the next
+thing. The CLI and the JSON keep the due time in UTC; the web and Herdr Desks show it in the
+viewer's local time, such as `due tomorrow 09:00`.
 
 ## Sign-in to-dos
 

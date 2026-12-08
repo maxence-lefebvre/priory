@@ -32,9 +32,13 @@ person. The page keeps Priory's own words for each item, and uses "alert" only f
 
 ### How the desk ranks them
 
-`urgency` (`crates/priory-core/src/listing.rs:94`) gives each row a group, and `RANKS`
-(`listing.rs:1637`) orders the groups. `rank` (`listing.rs:1653`) sorts by group, then oldest
-first, and drops snoozed items. The first ranked item is the desk's `next` (`listing.rs:1674`).
+When this note was written, `urgency` gave each row a group, and `RANKS` ordered the groups.
+`rank` sorted by group, then oldest first, and dropped snoozed items. The first ranked item was
+the desk's `next`.
+
+Slices 2 and 3 replaced this ranking. In `crates/priory-core/src/listing.rs`, `PRIORITY` now gives
+each item its priority, and `ASKS` orders the asks inside the warnings. `rank` sorts by priority,
+then by that order, then oldest first.
 
 | Group | Kinds in it today |
 | ----- | ----------------- |
@@ -311,8 +315,9 @@ web view's Appearance screen and Herdr each come in their own slice.
 ## What stays as it is
 
 - One desk for every runner, oldest first inside a group, and one `next`.
-- The ranking's order: alarms first, then the asks that open a door, plans, other asks and to-dos.
-  The model names these groups and adds caution and info below them.
+- The ranking's order inside the warnings: the asks that open a door, then plans, then other asks.
+  The model ranks alarms above the warnings, and cautions and info below them. The to-dos rank
+  with the info items, last.
 - Snooze, with every early return.
 - Notifications carry a title only, never the question.
 - Priory makes no sound. A phone or desktop sounds as its owner set it.
