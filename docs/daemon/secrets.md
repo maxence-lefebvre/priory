@@ -15,6 +15,17 @@ declared secret. So does every other command the daemon starts for a task: a `ru
 session, the daemon removes them from tmux's global environment, so the session, its `.envrc` and
 `tmux show-environment -g` do not see them, even on a tmux server started elsewhere.
 
+The commands the daemon starts for itself lose them too: a sweep script, the `[asks] deliver`
+command, the `[runs] attach` command, the `[search]` embedding command, each `claude -p` call of
+the handler, the summarizer or a judge scorer, each `claude -p --cloud` message to a cloud session,
+and the `claude mcp get` check of an agent's `connectors`. `priory score` and `priory bench` start
+their judges the same way. Each keeps the rest of the daemon's environment, since a sweep script
+may call `gh` or `docker` and `claude -p` may need a model's API key. The attach command also gets
+`PRIORY_TASK`, `PRIORY_RUN`, `PRIORY_TMUX` and `PRIORY_EXE`. None of these names a secret, so each
+keeps the daemon's variables that a secret's `as` names, as a run of an agent without `secrets`
+does. A recipe keeps them for the same reason. `priory search`, which the person runs, keeps their
+whole environment.
+
 `[serve] redact_env`, `[telemetry] headers_env` and `[decisions.triage] key_env` only hide values on
 the screen. A run keeps those variables, since a harness may need one, such as a model's API key.
 
@@ -65,7 +76,10 @@ file, removes it and execs the rest of the command. So no value is on tmux's com
 in the session's environment, in the MCP or hooks settings, in the trace or in the daemon's log. A
 run in a [sandbox](sandboxes.md) gets the file in its spool folder instead, and the `sh` runs inside
 the jail, after the jail clears the environment, so no value is on the jail's command lines either. When tmux
-cannot start the session, the daemon removes the file itself.
+cannot start the session, the daemon removes the file itself. A pane that dies before its `sh` runs,
+such as a jail that cannot start, leaves the file. On each tick, the daemon removes the file of every
+session that has no live run, so the file is gone within a tick of the run's end, and a file a
+stopped daemon left is gone at its next start.
 
 A `run` action's command and a `record` command get their values from the daemon as process
 environment, never as arguments. The command an answer runs gets the secrets of the agent whose run

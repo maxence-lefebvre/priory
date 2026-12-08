@@ -10,7 +10,6 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -709,8 +708,7 @@ impl Job {
                 return Recorded::Ended("failed", format!("{}: {why}", folder.display()));
             }
         }
-        let mut command = Command::new(&self.program);
-        command.env_clear();
+        let mut command = script::Env::cleared().command(&self.program);
         for name in ["PATH", "LANG", "TERM"] {
             if let Some(value) = std::env::var_os(name) {
                 command.env(name, value);
