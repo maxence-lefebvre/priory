@@ -194,8 +194,10 @@ const PACKAGE_VALUES: &[&str] = &[
     "--userconfig",
 ];
 
-/// The options that take a value in npm and none in pnpm, so the next word may be the subcommand.
-const PACKAGE_MAYBE_VALUES: &[&str] = &["-w", "--workspace"];
+/// The short options that may take the next word as their value: `-w` takes one in npm and none
+/// in pnpm, and `-j` takes one in `yarn workspaces foreach`. A long option off `PACKAGE_VALUES`
+/// is read both ways too.
+const PACKAGE_MAYBE_VALUES: &[&str] = &["-w", "-j"];
 
 /// The cargo subcommands that publish to, or sign in to, a registry.
 const CARGO_WRITES: &[&str] = &["publish", "yank", "owner", "login"];
@@ -352,6 +354,19 @@ fn names_git_path(arg: &str) -> bool {
             .is_some_and(git_path)
 }
 
+/// A program's arguments other than the pattern after a bare `--exclude` or `--exclude-dir`, as
+/// in `rsync --exclude .git`, which leaves the git directory out.
+fn targets(args: &[String]) -> impl Iterator<Item = &str> {
+    args.iter()
+        .enumerate()
+        .filter(|(at, _)| {
+            !at.checked_sub(1).is_some_and(|before| {
+                ["--exclude", "--exclude-dir"].contains(&args[before].as_str())
+            })
+        })
+        .map(|(_, arg)| arg.as_str())
+}
+
 /// Whether one simple command may write outside the machine.
 fn writes_words(words: &[String], scope: Scope, git: Git) -> bool {
     // The splitter's note for a script it could not read.
@@ -368,7 +383,7 @@ fn writes_words(words: &[String], scope: Scope, git: Git) -> bool {
     let program = words[0].as_str();
     let judged =
         READERS.contains(&program) || matches!(program, "git" | "tee" | "cp" | "mv" | "sed");
-    if !judged && words[1..].iter().any(|arg| names_git_path(arg)) {
+    if !judged && targets(&words[1..]).any(names_git_path) {
         return true;
     }
     if help(words) {
@@ -533,6 +548,12 @@ fn publishes(words: &[String], scope: Scope, git: Git) -> bool {
         }
         !inner.is_empty() && writes_words(&inner, scope, git)
     };
+    // The same program's call with the words from `at` on.
+    let again = |at: usize| {
+        let mut rest = vec![words[0].clone()];
+        rest.extend(args.iter().skip(at).cloned());
+        rest.len() > 1 && publishes(&rest, scope, git)
+    };
     match words[0].as_str() {
         "npx" | "corepack" => inner(args),
         "npm" | "pnpm" | "yarn" => {
@@ -540,6 +561,16 @@ fn publishes(words: &[String], scope: Scope, git: Git) -> bool {
                 .into_iter()
                 .any(|at| match args[at].as_str() {
                     "exec" | "x" | "dlx" => inner(&args[at + 1..]),
+                    // `yarn workspace web npm publish` runs `npm publish` in one workspace.
+                    "workspace" if words[0] == "yarn" => again(at + 2),
+                    "workspaces"
+                        if words[0] == "yarn"
+                            && args.get(at + 1).is_some_and(|next| next == "foreach") =>
+                    {
+                        again(at + 2)
+                    }
+                    // `pnpm recursive publish` is `pnpm -r publish`.
+                    "recursive" | "multi" | "m" if words[0] == "pnpm" => again(at + 1),
                     sub => PACKAGE_WRITES.contains(&sub),
                 })
         }
@@ -564,7 +595,8 @@ fn unversioned(name: &str) -> &str {
 }
 
 /// Where an npm, pnpm or yarn subcommand may stand: the first word that is neither an option nor
-/// an option's value. After an option of `PACKAGE_MAYBE_VALUES`, both readings count.
+/// an option's value. After an option of `PACKAGE_MAYBE_VALUES`, or a long option off
+/// `PACKAGE_VALUES` with no `=`, both readings count.
 fn subcommands(args: &[String]) -> Vec<usize> {
     let mut found = Vec::new();
     let mut at = 0;
@@ -573,11 +605,13 @@ fn subcommands(args: &[String]) -> Vec<usize> {
             found.push(at);
             break;
         }
-        let maybe = PACKAGE_MAYBE_VALUES.contains(&arg.as_str());
+        let value = PACKAGE_VALUES.contains(&arg.as_str());
+        let maybe = PACKAGE_MAYBE_VALUES.contains(&arg.as_str())
+            || (!value && arg.starts_with("--") && !arg.contains('='));
         if maybe && args.get(at + 1).is_some_and(|next| !next.starts_with('-')) {
             found.push(at + 1);
         }
-        at += 1 + usize::from(maybe || PACKAGE_VALUES.contains(&arg.as_str()));
+        at += 1 + usize::from(maybe || value);
     }
     found
 }
@@ -1482,6 +1516,15 @@ mod tests {
             "pnpm -w publish",
             "yarn npm publish",
             "corepack pnpm@9 publish",
+            "yarn workspaces foreach -A npm publish",
+            "yarn workspaces foreach npm publish",
+            "yarn workspace a npm publish",
+            "yarn workspace a publish",
+            "npm --tag beta publish",
+            "npm --otp 123 publish",
+            "npm --access public publish",
+            "pnpm recursive publish",
+            "pnpm m publish",
         ] {
             assert_eq!(bash(command, &no_git).len(), 1, "{command}");
         }
@@ -1571,6 +1614,8 @@ mod tests {
             "npm pack",
             "tar -czf out.tgz --exclude=.git .",
             "npm -w web run build",
+            "rsync -a --exclude .git src/ dst/",
+            "tar -czf out.tgz --exclude .git .",
         ] {
             assert_eq!(bash(command, &aliased), Vec::<String>::new(), "{command}");
         }

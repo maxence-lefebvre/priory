@@ -498,8 +498,10 @@ subcommand should stand, or a setting that can make git run a command. It lets t
     `owner`, `access`, `login`, `adduser`, `token`, `team`, `org`, `hook`, `star` or `npm`. Any
     other subcommand counts as a package script or a local command, such as `pnpm build`. Priory
     finds the subcommand after the options and the values of `--filter`, `-F`, `-C`, `--dir`,
-    `--prefix`, `--cwd`, `--registry`, `--loglevel` and `--userconfig`. After `-w` or
-    `--workspace`, it judges both the next word and the word after it.
+    `--prefix`, `--cwd`, `--registry`, `--loglevel` and `--userconfig`. After `-w`, `-j` or any
+    other long option with no `=`, such as `--tag`, it judges both the next word and the word
+    after it. It judges the words after `yarn workspace <name>`, `yarn workspaces foreach` and
+    pnpm's `recursive`, `multi` or `m` again, so `yarn workspace web npm publish` counts.
   - `cargo` with `publish`, `yank`, `owner` or `login`.
   - `docker` or `podman` with `push`, or `--push` on any subcommand.
   - `twine upload` and `gem push`.
@@ -513,8 +515,8 @@ subcommand should stand, or a setting that can make git run a command. It lets t
   writes there when an argument names a git path, as in `install x .git/hooks/pre-commit`, `dd
   of=.git/config`, `tar -xf x -C .git` or `curl -o .git/hooks/pre-commit URL`, unless it only
   reads, such as `cat`, `grep`, `ls` or `find`. The rule holds whatever else the program does,
-  for an HTTP call or a publisher too. A git path in an `--exclude=` or `--exclude-dir=` value is
-  not a target. After a `cd` or `pushd` into a git path, every redirection and every such program with
+  for an HTTP call or a publisher too. A git path as the value of `--exclude` or `--exclude-dir`,
+  attached with `=` or as the next word, is not a target. After a `cd` or `pushd` into a git path, every redirection and every such program with
   an argument counts.
 - `gh` with no subcommand, a help request, and the reads `pr view`, `pr list`, `pr diff`,
   `pr checks`, `pr status`, `issue view`, `issue list`, `issue status`, `run view`, `run list`,
@@ -570,8 +572,6 @@ Known limits:
   sets for `less`.
 - The git-path rule knows only git's own files. A hook file of another tool, such as `.husky/`,
   gets through, and runs at the next commit.
-- A value-taking npm, pnpm or yarn option off the list makes its value read as the subcommand, so
-  a publish after it gets through.
 - A write into a git path by a name the hook cannot read gets through: a symlink made with `ln`,
   a path built by a variable or a program, or a `cd` into a git directory through a variable.
 - A proxy or an editor set outside the script, in the environment the run starts with, does not
