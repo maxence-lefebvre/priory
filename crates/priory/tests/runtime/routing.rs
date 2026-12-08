@@ -588,7 +588,7 @@ fn a_request_whose_source_text_is_not_a_string_still_creates_its_task() {
 }
 
 #[test]
-fn a_todo_ranks_after_the_asks_and_before_the_rest_until_it_is_done() {
+fn a_todo_ranks_with_the_info_items_oldest_first_until_it_is_done() {
     let mut setup = Setup::new("todos");
     setup.start();
     listening(&setup);
@@ -626,12 +626,12 @@ fn a_todo_ranks_after_the_asks_and_before_the_rest_until_it_is_done() {
         .iter()
         .map(|item| item["kind"].as_str().unwrap())
         .collect();
-    assert_eq!(kinds, ["ask", "todo", "report"], "{desk}");
+    assert_eq!(kinds, ["ask", "report", "todo"], "{desk}");
     assert_eq!(
-        desk["ranked"][1]["what"], "Renew the TLS cert, due 2026-12-01T09:00:00Z",
+        desk["ranked"][2]["what"], "Renew the TLS cert, due 2026-12-01T09:00:00Z",
         "{desk}"
     );
-    assert_eq!(desk["ranked"][1]["why"], "a to-do of yours", "{desk}");
+    assert_eq!(desk["ranked"][2]["why"], "a to-do of yours", "{desk}");
     let listed: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
     assert_eq!(
         [
