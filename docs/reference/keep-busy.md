@@ -32,7 +32,9 @@ Schema: [`config/keep-busy.json`](../schemas/config/keep-busy.json).
 ## Zones
 
 The picker reads an item's zone when the item enters its pool, from a label or from a field of
-the event that filled it:
+the event that filled it. With zones from labels, a Linear label edit of an item in its pool sets
+its zone again, from the labels the issue has now. A zone from a field keeps the value it entered
+with:
 
 | Labels, with the default prefix | Zone |
 | ------------------------------- | ---- |
@@ -55,7 +57,8 @@ workflow and `zone=yellow` label, when:
 - the zone came from a field, whose setter the picker cannot read.
 
 A failed read keeps the item out for an hour. The picker reads each green item once while it is in
-its pool. A zone change after the pick changes no task: the task keeps the zone it was picked in.
+its pool, and again after each label edit that changes its zone. A zone change after the pick
+changes no task: the task keeps the zone it was picked in.
 
 With `trust = "any"` in `[zones.green]`, the picker reads no setter and picks every green item as
 green, from a label or a field, whoever set it. Whoever can add the green label can then start a
