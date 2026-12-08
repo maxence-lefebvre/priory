@@ -12,7 +12,7 @@ task, the [keep busy](runs.md#keep-busy)
 lines while pooled items wait and the picker requests nothing, and one per pool that is skipped,
 off or down, the stall banner while the queue is stalled, and the
 [intake banner](#intake-banner). Then it lists what waits on a person, oldest
-first: since, kind, id, task, lane, what and the task's generation.
+first: since, [priority](#priority), kind, id, task, lane, what and the task's generation.
 [serve.md](../reference/serve.md#desk) lists the fields of `priory desk --json`.
 
 | Kind | Id | What | Since |
@@ -84,6 +84,19 @@ groups, first to last:
 Each group lists its items oldest first. The queue, the worktrees that stay and a snoozed item never
 rank, even with `--all`. Each ranked item also carries `title`, the line a notification carries
 (see [serve.md](serve.md#desktop-notifications)).
+
+## Priority
+
+Each item carries a `priority`, one of `alarm`, `warning`, `caution` and `info`, from the model in
+[desk-alerts.md](../design/desk-alerts.md#the-model). It names how much the item needs a person.
+It does not rank yet: [The next thing](#the-next-thing) still orders the items by its groups.
+
+| Priority | Items |
+| -------- | ----- |
+| `alarm` | `blocked`, `failed`, `prompt`, `command`, `delivery`, `base`, and an unread `intake`, `landed wrong` or `stall` report |
+| `warning` | every `ask`, a `pattern`, and a `memory` row for a grant held past an hour while others wait |
+| `caution` | `held`, `retired`, and a `memory` row for a grant that waits for room |
+| `info` | `todo`, `memories`, every other `report`, `sweep`, `batch`, `queue` and `worktree` |
 
 ## To-dos
 
