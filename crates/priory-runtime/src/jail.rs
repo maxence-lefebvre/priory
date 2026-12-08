@@ -143,6 +143,11 @@ pub fn spool_dir(home: &Path, session: &str) -> PathBuf {
     home.join("spools").join(session)
 }
 
+/// The file that hands a jailed run's secrets to its wrapper, inside the jail.
+pub fn secrets_file(home: &Path, session: &str) -> PathBuf {
+    spool_dir(home, session).join("secrets")
+}
+
 /// The folder that holds the marker of `session`'s news. Only the daemon writes it: a jail binds it
 /// read-only.
 pub fn news_dir(home: &Path, session: &str) -> PathBuf {
@@ -189,7 +194,10 @@ impl Jail {
         }
         let mut binds = Binds(Vec::new());
         binds.add(launch.dir, Mode::Write, true);
-        git_folders(&mut binds, launch.dir)?;
+        // An investigator's folder holds no repository.
+        if launch.dir.join(".git").exists() {
+            git_folders(&mut binds, launch.dir)?;
+        }
         for (path, own) in harness.own_home(user) {
             if own != Own::File {
                 std::fs::create_dir_all(&path)
@@ -297,6 +305,12 @@ impl Jail {
             format!("PRIORY_HOME={}", home.display()),
             format!("PRIORY_SPOOL={}", spool.join("signals.spool").display()),
         ]);
+        // A value on `env`'s command line would show in `/proc`, so the secrets cross `env -i`
+        // through their file, which the spool's bind lets the wrapper remove.
+        if !launch.secrets.is_empty() {
+            args.extend(["sh", "-c", crate::secrets::WRAPPER].map(str::to_owned));
+            args.push(secrets_file(&home, launch.session).display().to_string());
+        }
         Ok(args)
     }
 }

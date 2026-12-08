@@ -6,7 +6,8 @@ reading each task.
 
 `priory desk` first prints the lines that hold work back: the pause (see [Pause](#pause)),
 [autopilot](waits.md#autopilot), each [spend cap](spend.md) reached, each
-[review limit](runs.md#review-limit) that holds a task, the [keep busy](runs.md#keep-busy)
+[review limit](runs.md#review-limit) and [rollout window](runs.md#rollout-window) that holds a
+task, the [keep busy](runs.md#keep-busy)
 lines while pooled items wait and the picker requests nothing, and one per pool that is skipped,
 off or down, the stall banner while the queue is stalled, and the
 [intake banner](#intake-banner). Then it lists what waits on a person, oldest
@@ -113,7 +114,8 @@ ID`, and the row leaves once none waits. See [skills.md](skills.md#memories-agen
 
 `priory post SOURCE LINE` stores one report line on the inbox for a person to read, and prints its
 sequence number. The daemon routes it to no task. `SOURCE` matches `[a-z0-9-]{1,32}`, and the
-sources the intake and the daemon publish under, such as `github`, `intake` or `stall`, are refused,
+sources the intake and the daemon publish under, such as `github`, `intake`, `stall` or `attention`
+([attention notices](trace.md#attention-notices)), are refused,
 so a script cannot pass for an event. `LINE` is one line, cut at 500 characters.
 
 An unread report shows on the desk as a `report` row. `priory inbox read SEQ`, or the web Desk's

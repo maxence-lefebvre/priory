@@ -25,6 +25,48 @@
       },
       "type": "object"
     },
+    "Attention": {
+      "additionalProperties": false,
+      "description": "`[attention]`: when the daemon tells a person what a trigger's tasks cost them.",
+      "properties": {
+        "notice": {
+          "description": "The share of the week's person-minutes past which a trigger's tasks that should have been\nno-ops post a report, once per trigger and week, such as `0.1`; no report when unset.",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "notice_minutes": {
+          "description": "The person-minutes the week must total before a notice posts, so a quiet start of the week\ndoes not use it up; 60 when unset.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "AutoAnswer": {
+      "additionalProperties": false,
+      "description": "How the daemon checks the asks it answers under a task's `auto_answer` level.",
+      "properties": {
+        "audit": {
+          "description": "One eligible ask in this many goes to a person anyway, with its confidence hidden until\nthey answer, so the share they answer otherwise measures the level: 10 when unset.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Autopilot": {
       "additionalProperties": false,
       "description": "What `priory autopilot` may answer while a person has it on.",
@@ -59,6 +101,15 @@
           "description": "The workflow of each entry's task; the `[request]` workflow when unset.",
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "rollout": {
+          "description": "How many pull requests a batch may open in a day before its new entries wait to start; no\nwindow when unset.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
             "null"
           ]
         },
@@ -1018,6 +1069,35 @@
       },
       "type": "object"
     },
+    "Secret": {
+      "additionalProperties": false,
+      "description": "`[secrets.<name>]`: a value a run can get, which a variable of the daemon's environment holds.",
+      "properties": {
+        "as": {
+          "description": "The variable the run gets the value under, such as `GH_TOKEN`.",
+          "type": "string"
+        },
+        "env": {
+          "description": "The variable of the daemon's environment that holds the value, never the value itself.",
+          "type": "string"
+        },
+        "repos": {
+          "description": "The repositories, each `owner/name`, whose tasks' runs get it. Unset, every repository's.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "env",
+        "as"
+      ],
+      "type": "object"
+    },
     "SentryWebhook": {
       "additionalProperties": false,
       "description": "Sentry issue webhooks, at `POST /hooks/sentry`.",
@@ -1471,6 +1551,12 @@
     "asks": {
       "$ref": "#/definitions/Asks"
     },
+    "attention": {
+      "$ref": "#/definitions/Attention"
+    },
+    "auto_answer": {
+      "$ref": "#/definitions/AutoAnswer"
+    },
     "autopilot": {
       "$ref": "#/definitions/Autopilot"
     },
@@ -1681,6 +1767,13 @@
     },
     "search": {
       "$ref": "#/definitions/Search"
+    },
+    "secrets": {
+      "additionalProperties": {
+        "$ref": "#/definitions/Secret"
+      },
+      "description": "Each secret an agent or a step can get, by its name. The factory names the variable that\nholds it, never its value.",
+      "type": "object"
     },
     "serve": {
       "anyOf": [

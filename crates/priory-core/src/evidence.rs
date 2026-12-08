@@ -10,7 +10,6 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -498,8 +497,18 @@ pub(crate) fn owe(
     .map(drop)
 }
 
-/// A `record` command owed: its run, task, command, commit, and the task's trigger and repo.
-type Owed = (i64, i64, String, Option<String>, String, Option<String>);
+/// A `record` command owed: its run, task, command, commit, the task's trigger and repo, and the
+/// workflow and step that owe it.
+type Owed = (
+    i64,
+    i64,
+    String,
+    Option<String>,
+    String,
+    Option<String>,
+    String,
+    String,
+);
 
 /// Starts each `record` command owed and not running, and stores what each finished one made.
 pub(crate) fn tick(
@@ -511,8 +520,9 @@ pub(crate) fn tick(
     let owed: Vec<Owed> = db
         .prepare(
             "SELECT evidence_records.run, evidence_records.task, evidence_records.command,
-               evidence_records.commit_sha, tasks.trigger, tasks.repo
+               evidence_records.commit_sha, tasks.trigger, tasks.repo, tasks.workflow, runs.step
              FROM evidence_records JOIN tasks ON tasks.id = evidence_records.task
+             JOIN runs ON runs.id = evidence_records.run
              WHERE evidence_records.state = 'queued' ORDER BY evidence_records.run",
         )?
         .query_map([], |row| {
@@ -523,19 +533,29 @@ pub(crate) fn tick(
                 row.get(3)?,
                 row.get(4)?,
                 row.get(5)?,
+                row.get(6)?,
+                row.get(7)?,
             ))
         })?
         .collect::<rusqlite::Result<_>>()?;
-    for (run, task, command, commit, trigger, repo) in owed {
+    for (run, task, command, commit, trigger, repo, workflow, step) in owed {
         if records.running.contains_key(&run) {
             continue;
         }
         let program = priory_factory::rules::recorder(&factory.dir, Path::new(&command));
-        let job = match (program, commit, repo_of(factory, &trigger, repo.as_deref())) {
+        let repo = repo_of(factory, &trigger, repo.as_deref());
+        let named = factory
+            .workflows
+            .get(&workflow)
+            .and_then(|workflow| workflow.value.step(&step))
+            .and_then(|step| step.secrets.as_deref());
+        let given = crate::secrets::resolve(factory, &format!("step {step}"), named, repo);
+        let job = match (program, commit, repo, given) {
             (Err(why), ..) => Err(format!("`record`: {why}")),
-            (_, None, _) => Err("the result has no commit to record".to_owned()),
-            (_, _, None) => Err(format!("task {task} names no repo")),
-            (Ok(program), Some(commit), Some(repo)) => Ok(Job {
+            (_, None, ..) => Err("the result has no commit to record".to_owned()),
+            (_, _, None, _) => Err(format!("task {task} names no repo")),
+            (.., Err(why)) => Err(why),
+            (Ok(program), Some(commit), Some(repo), Ok(given)) => Ok(Job {
                 task,
                 program,
                 clone: home.join("repos").join(repo),
@@ -543,6 +563,7 @@ pub(crate) fn tick(
                 commit,
                 timeout: factory.command_timeout(),
                 secrets: secrets(factory),
+                given: given.given,
             }),
         };
         match job {
@@ -629,6 +650,8 @@ struct Job {
     commit: String,
     timeout: Duration,
     secrets: Vec<Secret>,
+    /// The secrets the step names, each under its `as` variable.
+    given: Vec<(String, priory_runtime::secrets::Value)>,
 }
 
 impl Job {
@@ -685,8 +708,7 @@ impl Job {
                 return Recorded::Ended("failed", format!("{}: {why}", folder.display()));
             }
         }
-        let mut command = Command::new(&self.program);
-        command.env_clear();
+        let mut command = script::Env::cleared().command(&self.program);
         for name in ["PATH", "LANG", "TERM"] {
             if let Some(value) = std::env::var_os(name) {
                 command.env(name, value);
@@ -696,7 +718,12 @@ impl Job {
             .env("HOME", &home)
             .env("PRIORY_EVIDENCE", &out)
             .env("PRIORY_TASK", self.task.to_string())
-            .env("PRIORY_COMMIT", &self.commit);
+            .env("PRIORY_COMMIT", &self.commit)
+            .envs(
+                self.given
+                    .iter()
+                    .map(|(name, value)| (name, value.expose())),
+            );
         let mut running = match script::spawn_command(command, &self.scratch, &log, self.timeout) {
             Ok(running) => running,
             Err(why) => return Recorded::Ended("failed", format!("cannot start: {why}")),

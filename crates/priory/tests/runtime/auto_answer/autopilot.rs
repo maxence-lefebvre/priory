@@ -15,7 +15,7 @@ impl Setup {
         self.priory(&all)
     }
 
-    fn autopilot_on(&self, args: &[&str]) {
+    pub(super) fn autopilot_on(&self, args: &[&str]) {
         let mut all = vec!["on"];
         all.extend(args);
         let output = self.autopilot(&all);
@@ -49,7 +49,7 @@ fn asleep(name: &str, workflow: &str, confidence: &str) -> Setup {
 }
 
 /// Waits until autopilot says why it leaves ask `ask`, and returns the reason.
-fn left(setup: &Setup, ask: &str) -> String {
+pub(super) fn left(setup: &Setup, ask: &str) -> String {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let asks = asks_json(setup);

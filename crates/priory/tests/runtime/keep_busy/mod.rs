@@ -7,6 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 mod desk;
 pub(crate) mod shared;
 mod walk;
+mod zones;
 
 pub(crate) const POOL_TRIGGER: &str = r#"
 source = "linear.view"

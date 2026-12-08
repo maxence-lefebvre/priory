@@ -85,13 +85,41 @@ slices still to come.
 
 ### Where the reading comes from
 
-The daemon reads `~/.cache/over9k/usage/claude.json` in its own `HOME` each time it checks:
-`{"at": 1796224222, "five_hour": null, "seven_day": {"used_percentage": 12, "resets_at":
-1796706000}}`. A Claude Code status line command writes it, such as Over9k's status line script,
-or a person's own command that copies `rate_limits` from the status line's input. Only a session
-that draws a status line writes the file, and it holds the reading of whichever session drew it
-last. The file names no account, so a runner whose agents use two Claude accounts reads one
-reading for both.
+Each time it checks, the daemon takes, for each window, the newest reading of three sources:
+
+- **Its own runs.** Each Claude run's `--settings` names `priory hook StatusLine` as its status
+  line command ([runs.md](runs.md)). Claude Code calls it after each turn with `rate_limits` in its
+  input, and the command sends the `five_hour` and `seven_day` windows to the daemon on the socket.
+  It prints nothing, so the run's status line stays empty. Input with no `rate_limits`, as for an
+  account billed by use, sends nothing.
+- **The probe.** See [The probe](#the-probe).
+- **The snapshot file.** `~/.cache/over9k/usage/claude.json` in the daemon's own `HOME`:
+  `{"at": 1796224222, "five_hour": null, "seven_day": {"used_percentage": 12, "resets_at":
+  1796706000}}`. A Claude Code status line command of the person's own sessions writes it, such
+  as Over9k's status line script, or a command that copies `rate_limits` from its input. It holds
+  the reading of whichever session drew its status line last, so it catches the person's own use
+  between Priory's runs.
+
+The daemon keeps the latest reading of its runs and of the probe in `usage/<account>.json` in
+[Priory home](home.md), in the snapshot file's format, and drops a reading older than the one it
+keeps. `<account>` is `oauthAccount.accountUuid` of `$CLAUDE_CONFIG_DIR/.claude.json`, else of
+`~/.claude.json`, or `default` when it names none. A run uses the daemon's account, so the daemon
+reads only that account's file: after a login to another account, the old account's readings no
+longer count. The snapshot file names no account, so it counts for whichever account is logged in.
+
+### The probe
+
+While a usage cap holds new runs for want of a fresh reading, a task is queued or ready, and the
+factory has a Claude agent, the daemon runs `claude -p --output-format stream-json --verbose
+--model haiku --no-session-persistence --strict-mcp-config --setting-sources project hi` in
+`usage/` of Priory home. It keeps the `unifiedWindows` of each `rate_limit_event` line in the
+stream, whose `utilization` is a fraction of the window, as a reading of the daemon's account.
+
+At most one probe runs at a time, and the daemon probes an account at most once every 10 minutes,
+so a probe that fails never loops. A probe that fails, gives no `rate_limit_event`, or runs past 60
+seconds keeps nothing: the daemon logs why, and new runs keep waiting with the stale reason. A
+probe spends a one-word prompt on the cheapest model of the plan. A daemon that restarts may probe
+again at once.
 
 ### When new runs wait
 
