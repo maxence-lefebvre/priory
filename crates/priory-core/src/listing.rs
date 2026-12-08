@@ -301,7 +301,7 @@ const DESK: &str = concat!(
                    json_extract(event, '$.data.text') AS text,
                    count(DISTINCT json_extract(event, '$.data.task')) AS tasks
                  FROM trace WHERE type = 'factory.pattern.matched' GROUP BY 1) AS patterns
-               WHERE tasks >= 2 AND NOT EXISTS (SELECT 1 FROM trace AS closed
+               WHERE tasks >= coalesce((SELECT least FROM pattern_least), 2) AND NOT EXISTS (SELECT 1 FROM trace AS closed
                  WHERE closed.type = 'factory.pattern.closed'
                    AND json_extract(closed.event, '$.data.pattern') = patterns.pattern
                    AND (json_extract(closed.event, '$.data.dismissed')

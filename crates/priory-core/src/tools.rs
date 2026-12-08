@@ -1463,6 +1463,7 @@ fn take_over(tx: &Transaction, run: i64, task: i64) -> rusqlite::Result<()> {
 /// type, and that no such client watched for a minute. Returns the tmux sessions to kill.
 pub(crate) fn unwatched(
     db: &mut Connection,
+    factory: &Factory,
     watched: &dyn Fn(&str) -> bool,
 ) -> rusqlite::Result<Vec<String>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -1499,7 +1500,7 @@ pub(crate) fn unwatched(
                 [run],
             )?;
         } else if due {
-            kill.extend(sleep(&tx, run)?);
+            kill.extend(sleep(&tx, run, factory)?);
         }
     }
     tx.commit()?;
@@ -3951,24 +3952,32 @@ fn asleep(tx: &Transaction, id: i64) -> rusqlite::Result<Option<Run>> {
 
 /// Ends the live run `run` as asleep and puts its running task to sleep, as an open ask does.
 /// Returns the tmux session to kill.
-pub(crate) fn sleep(tx: &Transaction, run: i64) -> rusqlite::Result<Option<String>> {
-    let found: Option<(i64, String)> = tx
+pub(crate) fn sleep(
+    tx: &Transaction,
+    run: i64,
+    factory: &Factory,
+) -> rusqlite::Result<Option<String>> {
+    let session: Option<String> = tx
         .query_row(
-            "SELECT task, tmux FROM runs WHERE id = ?1 AND ended IS NULL",
+            "SELECT session FROM runs WHERE id = ?1 AND ended IS NULL",
             [run],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| row.get(0),
         )
         .optional()?;
-    let Some((task, tmux)) = found else {
+    let Some(run) = session
+        .map(|session| self::run(tx, &session))
+        .transpose()?
+        .flatten()
+    else {
         return Ok(None);
     };
-    end(tx, run, "asleep")?;
+    let kill = crate::kept::rest(tx, factory, &run)?;
     tx.execute(
         "UPDATE tasks SET state = 'asleep' WHERE id = ?1 AND state = 'running'",
-        [task],
+        [run.task],
     )?;
-    crate::hold::show_mark(tx, task)?;
-    Ok(Some(tmux))
+    crate::hold::show_mark(tx, run.task)?;
+    Ok(kill)
 }
 
 /// Queues the reason a gate refused a result as the task's next prompt, with how to end its step.
@@ -4093,7 +4102,7 @@ pub(crate) fn settle(
                 step(workflows, &run.workflow, at)
             })?;
             crate::plan::present(tx, ask, run.task, author.as_deref())?;
-            end(tx, run.id, "asleep")?;
+            let kill = crate::kept::rest(tx, trace.factory, run)?;
             set(tx, run.task, "asleep", None, None)?;
             let eligible = auto_approves(
                 tx,
@@ -4115,7 +4124,7 @@ pub(crate) fn settle(
                     rationale.as_deref().unwrap_or_default(),
                 )?;
             }
-            return Ok(Some(Some(run.tmux.clone())));
+            return Ok(Some(kill));
         }
         let tmux = enter(
             tx,
@@ -4136,9 +4145,9 @@ pub(crate) fn settle(
     // An answer whose command still runs wakes the task with its outcome; until then the task stays
     // `running`, so the sweep leaves its worktree alone.
     if commanding(tx, run.task)? {
-        end(tx, run.id, "asleep")?;
+        let kill = crate::kept::rest(tx, trace.factory, run)?;
         crate::hold::show_mark(tx, run.task)?;
-        return Ok(Some(Some(run.tmux.clone())));
+        return Ok(Some(kill));
     }
     let asked = tx
         .query_row(
@@ -4158,9 +4167,9 @@ pub(crate) fn settle(
     if said(tx, run.task)? || woken(tx, run)? {
         return Ok(None);
     }
-    end(tx, run.id, "asleep")?;
+    let kill = crate::kept::rest(tx, trace.factory, run)?;
     set(tx, run.task, "asleep", None, None)?;
-    Ok(Some(Some(run.tmux.clone())))
+    Ok(Some(kill))
 }
 
 /// The trigger a lead task names. No trigger file has a `/` in its name, so none collides.
@@ -4752,6 +4761,12 @@ fn step_in(
         end(tx, run.id, ended_as)?;
         Ok(Some(run.tmux.clone()))
     };
+    let rest = || -> rusqlite::Result<Option<String>> {
+        let Some(run) = from else {
+            return Ok(None);
+        };
+        crate::kept::rest(tx, factory, run)
+    };
     let merge_step =
         step(workflows, workflow, target).filter(|s| s.after == Some(StepAfter::Merged));
     let after = merge_step.filter(|_| gate).map(|_| target);
@@ -4801,7 +4816,7 @@ fn step_in(
             ask_stack(tx, task, asked)?;
             set(tx, task, "asleep", Some(&at), None)?;
             set_ending(tx, task, step(workflows, workflow, &at))?;
-            return finish("asleep");
+            return rest();
         }
         // A stack gates each open pull request, its top at the result's commit; one is `resource`.
         let gates: Vec<(String, Option<&str>)> = match stack.split_last() {
@@ -4832,7 +4847,7 @@ fn step_in(
             for wait in waits {
                 judge(tx, wait, factory)?;
             }
-            return finish("asleep");
+            return rest();
         }
         // Answered asks about closed pull requests left no gate, and no merge.
         if after.is_some() {
@@ -4985,7 +5000,7 @@ fn step_in(
                 call_lead(tx, ask, lead)?;
             }
             set(tx, task, "asleep", Some(target), None)?;
-            finish("asleep")
+            rest()
         }
         Decider::Code => {
             set(tx, task, "ready", Some(target), None)?;

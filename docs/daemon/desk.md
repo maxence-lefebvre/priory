@@ -6,7 +6,8 @@ reading each task.
 
 `priory desk` first prints the lines that hold work back: the pause (see [Pause](#pause)),
 [autopilot](waits.md#autopilot), each [spend cap](spend.md) reached, each
-[review limit](runs.md#review-limit) that holds a task, the [keep busy](runs.md#keep-busy)
+[review limit](runs.md#review-limit) and [rollout window](runs.md#rollout-window) that holds a
+task, the [keep busy](runs.md#keep-busy)
 lines while pooled items wait and the picker requests nothing, and one per pool that is skipped,
 off or down, the stall banner while the queue is stalled, and the
 [intake banner](#intake-banner). Then it lists what waits on a person, oldest
@@ -25,7 +26,7 @@ first: since, kind, id, task, lane, what and the task's generation.
 | `batch` | the batch | its title and counts, then which entries start next: `Invoice exports: 1 merged, 3 started, 2 planned. Next: ENG-41 and ENG-42 start when ENG-40 merges.`, each task named by its key without the source. One row per going batch, in place of the `held` rows of its entries (see [Batches](#batches)) | the go |
 | `memory` | the memory grant | `waits for <N> GB: <command>`, then `; grant <id> of task <task> holds <N> GB for <time>` for the longest held grant. A grant held past an hour while others wait has its own row: `holds <N> GB for <time> while <n> grants wait: <command>` (see [memory-gate.md](memory-gate.md)) | it was requested, or granted for the held row |
 | `memories` | `memories` | `` <n> memory candidates wait for a person: <name>, <name>; see them with `priory memories` ``. One row while any candidate waits (see [Memory candidates](#memory-candidates)) | the oldest candidate was written |
-| `pattern` | the failure pattern's id | `` <workflow>/<step>: <n> tasks stopped for one reason: <text>; see it with `priory patterns show <id>` ``, for an open pattern of at least 2 tasks (see [patterns.md](patterns.md)) | its latest task stopped |
+| `pattern` | the failure pattern's id | `` <workflow>/<step>: <n> tasks stopped for one reason: <text>; see it with `priory patterns show <id>` ``, for an open pattern of at least `[patterns] least` tasks, 2 by default (see [patterns.md](patterns.md)) | its latest task stopped |
 | `base` | the repository and branch, such as `owner/repo@main` | `main of owner/repo is red: lint, test; 2 tasks wait on it: 12, 14`, one row per base branch that the checks gates of active tasks wait on (see [waits.md](waits.md#a-red-base-branch)) | the first gate began to wait |
 | `queue` | the task's place in the queue | its band, then its reason when it has one | the task last changed state |
 | `sweep` | the script's run | its command, then `running`, or its status and output: for the open stall, or for a scheduled run, with no task, while it runs or after it failed | it started |

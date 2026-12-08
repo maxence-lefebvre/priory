@@ -118,6 +118,8 @@ and every command is in [the command reference](../reference/cli.md).
 - [debates.md](debates.md): debate steps: two agents' turns, when the debate ends, and its cost.
 - [asks.md](asks.md): delivering an outside ask's answer to the session that asked.
 - [outbox.md](outbox.md): prompt states and how the daemon types a prompt.
+- [kept-runs.md](kept-runs.md): runs of a step with `keep = true`, whose agent process outlives their
+  sleep, and how a wake, `[keep]` and a restart treat them.
 - [reports.md](reports.md): reports of sections that a workflow writes, and the picks a person
   makes on them.
 - [trace.md](trace.md): trace records, tokens, the OpenTelemetry export, `priory report`, costs,

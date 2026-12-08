@@ -103,6 +103,12 @@ fn main() -> ExitCode {
                 ["probe", dir] => upgrade_probe(Path::new(dir)),
                 ["startable", dir] => upgrade_startable(Path::new(dir), None),
                 ["startable", dir, bound] => upgrade_startable(Path::new(dir), Some(bound)),
+                ["--rollback"] => priory_core::upgrade::roll_back(false),
+                ["--rollback", "--yes"] => priory_core::upgrade::roll_back(true),
+                ["--release", version] => priory_core::upgrade::stage_release(version),
+                [path] if !matches!(path, "retry" | "probe" | "startable") && !path.starts_with('-') => {
+                    priory_core::upgrade::stage_build(Path::new(path))
+                }
                 _ => return usage(),
             };
             exit("upgrade", done)
@@ -630,7 +636,19 @@ fn attach(args: Vec<String>) -> ExitCode {
                 .map(|command| (run.id, command))
                 .ok_or_else(|| state::no_pane(&run))
         };
-        match (state::live_run(&db, &target), target) {
+        let live = state::live_run(&db, &target);
+        if live.is_err()
+            && let Some(kept) = state::kept_run(&db, &target)?
+        {
+            if !read_only {
+                return Err(format!(
+                    "run {} of task {} is kept between wakes, and no one types into a kept run; attach with --read-only to watch it",
+                    kept.id, kept.task
+                ));
+            }
+            return pane(kept);
+        }
+        match (live, target) {
             (Err(_), state::Attach::Task(task)) if state::wakeable(&db, task)? => {
                 if read_only {
                     return Err(format!(
@@ -1412,10 +1430,11 @@ fn patterns(args: Vec<String>) -> ExitCode {
     match words[..] {
         [] if since.is_none() && into.is_none() => {
             let listed = state::open().and_then(|db| {
+                let least = priory_core::patterns::least(&db).map_err(|error| error.to_string())?;
                 let patterns = priory_core::patterns::patterns(&db)
                     .map_err(|error| error.to_string())?
                     .into_iter()
-                    .filter(|pattern| all || priory_core::patterns::shown(pattern))
+                    .filter(|pattern| all || priory_core::patterns::shown(pattern, least))
                     .collect::<Vec<_>>();
                 if json {
                     let listed: Vec<Value> = patterns
@@ -4795,16 +4814,10 @@ fn consult(args: Vec<String>) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let repo = repo.or_else(|| factory.triggers.get("cli")?.value.repo.clone());
-    let Some(repo) = repo else {
-        return exit(
-            "consult",
-            Err("name the repository the investigator works in with --repo OWNER/NAME: triggers/cli.toml sets no repo".to_owned()),
-        );
-    };
     let trace = person_trace(&factory);
     let asked = state::open().and_then(|mut db| {
         let (id, deadline) =
-            priory_core::consult::ask_person(&mut db, &trace, &agent, &question, &repo)
+            priory_core::consult::ask_person(&mut db, &trace, &agent, &question, repo.as_deref())
                 .map_err(|error| error.to_string())??;
         eprintln!("consult {id} asked of {agent}; waiting for its report");
         // The daemon ends the consult at its deadline; past that and a minute, none is running.

@@ -1,6 +1,7 @@
 #[allow(dead_code)]
 mod harness;
 mod keep_busy_check;
+mod keep_check;
 mod log_compact;
 #[cfg(feature = "postgres")]
 mod log_copy;
@@ -1831,6 +1832,39 @@ fn review_limit_takes_a_positive_number() {
     assert_eq!(
         zero.stderr,
         "factory.toml:4:16: invalid value: integer `0`, expected a nonzero u32\n"
+    );
+}
+
+#[test]
+fn a_lanes_review_limit_and_a_batch_rollout_take_a_positive_number() {
+    let lanes = format!("{LANES}\n[lane.\"3D/mobile\"]\nreview_limit = 2\n");
+    let batch = "name = \"demo\"\n\n[batch]\nworkflow = \"implement\"\nrollout = 3\n";
+    let mut files = with("factory.toml", batch);
+    files.push(("lanes.toml", &lanes));
+    let ok = check(&factory("lane-review-ok", &files));
+    let lanes_zero = lanes.replace("review_limit = 2", "review_limit = 0");
+    let lane_zero = check(&factory(
+        "lane-review-zero",
+        &with("lanes.toml", &lanes_zero),
+    ));
+    let batch_zero = batch.replace("rollout = 3", "rollout = 0");
+    let rollout_zero = check(&factory("rollout-zero", &with("factory.toml", &batch_zero)));
+
+    assert_eq!((ok.code, ok.stderr.as_str()), (0, ""));
+    assert_eq!(lane_zero.code, 1);
+    assert!(
+        lane_zero
+            .stderr
+            .ends_with(": invalid value: integer `0`, expected a nonzero u32\n"),
+        "{}",
+        lane_zero.stderr
+    );
+    assert_eq!(
+        (rollout_zero.code, rollout_zero.stderr.as_str()),
+        (
+            1,
+            "factory.toml:5:11: invalid value: integer `0`, expected a nonzero u32\n"
+        )
     );
 }
 

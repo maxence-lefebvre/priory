@@ -26,8 +26,8 @@ What an answer does depends on who asked:
 
 - An agent's ask queues the answer as the task's next prompt, after fixed words such as
   `Answer to ask 12 (revision 2): `, so an answer starting with `/` never runs as a slash command.
-  An asleep task becomes `ready`, and its next run resumes the step's agent's session. A run that
-  has not stopped yet gets the answer after its `Stop`.
+  An asleep task becomes `ready`, and its next run resumes the step's agent's session, or starts in
+  its [kept process](kept-runs.md). A run that has not stopped yet gets the answer after its `Stop`.
 - A step's ask moves the task by `next[option]`. A model step makes the task `ready` with that
   step's prompt queued.
 - A step's ask also takes a note after its option, as `OPTION: NOTE`. The task moves by the option,
@@ -201,7 +201,8 @@ measures the disk, `df` on `PRIORY_HOME`, only while a disk wait is open.
 A wait that fires queues one prompt ahead of the task's other queued prompts: the event's line, or
 a line such as `wait <id> fired: task <id> is <state>`, then a line for each event the task kept
 while it slept. A wait fires in any active state. An asleep task becomes `ready`, and its next run
-resumes the session of its step's agent. A ready, blocked or held task keeps its state.
+resumes the session of its step's agent, or starts in its [kept process](kept-runs.md). A ready,
+blocked or held task keeps its state.
 
 The intake publishes one `github.check_run.completed` per completed check run. It reads every check
 run on the head commit in the same poll, so each event carries `pending`, how many had not

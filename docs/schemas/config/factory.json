@@ -104,6 +104,15 @@
             "null"
           ]
         },
+        "rollout": {
+          "description": "How many pull requests a batch may open in a day before its new entries wait to start; no\nwindow when unset.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "workflow": {
           "description": "The workflow of a batch's planning task. It needs a human step after a model step: the go.",
           "type": "string"
@@ -524,6 +533,28 @@
       ],
       "type": "object"
     },
+    "KeepRuns": {
+      "additionalProperties": false,
+      "description": "`[keep]`: how many kept runs a runner holds, and for how long. A kept run is a run of a step with\n`keep = true` that ended asleep while its agent process stays.",
+      "properties": {
+        "idle": {
+          "default": null,
+          "description": "How long a kept run may stay idle before its process stops, such as `8h`; 8 hours when\nunset.",
+          "pattern": "^0*[1-9][0-9]*[smhd]$",
+          "type": "string"
+        },
+        "max": {
+          "description": "The most kept runs at once; the longest idle stops first. 2 when unset.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Kit": {
       "additionalProperties": false,
       "description": "A kit repository whose skills, instructions and memories every run gets, before the factory's\nown. Each runner fetches it with git's own credentials.",
@@ -692,6 +723,23 @@
           "default": false,
           "description": "Whether the daemon runs `notify-send` with the title of each new next item that is an ask\nor an alarm.",
           "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "Patterns": {
+      "additionalProperties": false,
+      "description": "`[patterns]`: when a failure pattern shows on the desk.",
+      "properties": {
+        "least": {
+          "default": null,
+          "description": "The fewest tasks an open pattern holds before the desk shows it; 2 when unset.",
+          "format": "uint32",
+          "minimum": 2,
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "type": "object"
@@ -1652,6 +1700,9 @@
     "intake": {
       "$ref": "#/definitions/IntakeSettings"
     },
+    "keep": {
+      "$ref": "#/definitions/KeepRuns"
+    },
     "kit": {
       "anyOf": [
         {
@@ -1706,6 +1757,9 @@
           "type": "null"
         }
       ]
+    },
+    "patterns": {
+      "$ref": "#/definitions/Patterns"
     },
     "pre_review": {
       "description": "The judge that reads a step's lessons before an approval step asks a person: a result that\nrepeats one goes back to the agent once. It can only send the result back.",
