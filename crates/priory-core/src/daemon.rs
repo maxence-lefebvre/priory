@@ -3457,9 +3457,9 @@ fn start(
             return Ok(Err(format!("task {} names no repo", admission.task)));
         };
         match worktree_of(db, trace, runner, home, admission, recipes, repo)? {
-            Ok(Some((worktree, branch, base))) => {
-                let head = runtime::head(&worktree, &branch);
-                (worktree, Some(branch), head, base)
+            Ok(Some(Worktree { path, branch, base })) => {
+                let head = runtime::head(&path, &branch);
+                (path, Some(branch), head, base)
             }
             Ok(None) => return Ok(Ok(())),
             Err(reason) => return Ok(Err(reason)),
@@ -3850,8 +3850,15 @@ fn start(
     Ok(launched)
 }
 
-/// The task's worktree, its branch and the branch it stacks on, made or kept, with the recipe's
-/// setup done. None while it waits. The outer error stops the daemon; the inner one blocks the task.
+/// A task's worktree, made or kept, its branch and the branch it stacks on.
+struct Worktree {
+    path: std::path::PathBuf,
+    branch: String,
+    base: Option<String>,
+}
+
+/// The task's worktree, with the recipe's setup done. None while it waits. The outer error stops
+/// the daemon; the inner one blocks the task.
 fn worktree_of(
     db: &mut Connection,
     trace: &crate::trace::Trace,
@@ -3860,7 +3867,7 @@ fn worktree_of(
     admission: &Admission,
     recipes: &mut crate::recipe::Running,
     repo: &str,
-) -> Result<Result<Option<(std::path::PathBuf, String, Option<String>)>, String>, Error> {
+) -> Result<Result<Option<Worktree>, String>, Error> {
     let factory = trace.factory;
     let folder = worktree_name(db, runner, admission.task)?;
     let base = base_branch(db, admission.task)?;
@@ -3903,7 +3910,11 @@ fn worktree_of(
         crate::recipe::Before::Waits => return Ok(Ok(None)),
         crate::recipe::Before::Blocked(reason) => return Ok(Err(reason)),
     }
-    Ok(Ok(Some((worktree, branch, base))))
+    Ok(Ok(Some(Worktree {
+        path: worktree,
+        branch,
+        base,
+    })))
 }
 
 /// The most of the diff a detached run's first prompt carries.
