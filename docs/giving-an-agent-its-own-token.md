@@ -1,0 +1,74 @@
+# How to give an agent its own token
+
+This guide shows how to give one agent a GitHub token of its own, such as a review token, in place
+of the person's login. The factory names the token's variable, never its value.
+
+## Before you start
+
+- A factory whose daemon already runs.
+- A token for the agent, such as a fine-grained personal access token limited to the repositories
+  it works on.
+- [secrets.md](daemon/secrets.md), which explains what a run keeps and loses.
+
+## 1. Put the token in the daemon's environment
+
+Add the token to the file your daemon reads its variables from, such as `~/.config/priory/env`
+when it runs as a service ([running-as-services.md](running-as-services.md)):
+
+```sh
+PRIORY_GH_REVIEW=<the token>
+```
+
+Restart the daemon so it reads the new variable.
+
+## 2. Declare the secret
+
+In `factory.toml`, name the variable and the name the run gets it under:
+
+```toml
+[secrets.github-review]
+env = "PRIORY_GH_REVIEW"
+as = "GH_TOKEN"
+```
+
+`gh` prefers `GH_TOKEN` to the person's stored login. To give the token to one repository's tasks
+only, add `repos = ["owner/name"]`.
+
+## 3. Name it on the agent
+
+In the agent's `agent.md`, list the secret:
+
+```toml
++++
+description = "Reviews one change."
+harness = "claude-code"
+secrets = ["github-review"]
++++
+```
+
+A step's `run` command or `record` command takes the same key on the step instead
+([workflows.md](reference/workflows.md#step-keys)).
+
+## 4. Check the factory
+
+```sh
+priory check --explain
+```
+
+`priory check` refuses a secret the agent names and the factory does not declare. The `--explain`
+output lists each agent, its secrets and the variables it gets:
+
+```text
+agent	secrets	gets
+reviewer	github-review	GH_TOKEN
+implementer	-	the person's own credentials
+```
+
+## Result
+
+The agent's next run gets the token as `GH_TOKEN`, and starts without `PRIORY_GH_REVIEW`, the
+server's token and the webhook secrets. When the daemon lacks `PRIORY_GH_REVIEW`, the task blocks
+with `agent reviewer: secret github-review: PRIORY_GH_REVIEW is not set`.
+
+The run is still your Unix user, so it can read your `~/.config/gh` and `~/.ssh` unless a
+[sandbox](jailing-a-workflow.md) hides them. Priory does not yet check that a token cannot push.

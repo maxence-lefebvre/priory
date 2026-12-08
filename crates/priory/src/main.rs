@@ -1689,6 +1689,33 @@ fn report_attention(args: Vec<String>) -> ExitCode {
     exit("report", printed)
 }
 
+/// Prints `priory report asks [--since <window>] [--json]`.
+fn report_asks(args: Vec<String>) -> ExitCode {
+    let (mut since, mut json) = (report::SINCE.to_owned(), false);
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--json" => json = true,
+            "--since" => match args.next() {
+                Some(window) => since = window,
+                None => return usage(),
+            },
+            _ => return usage(),
+        }
+    }
+    let printed = intake::now().and_then(|now| {
+        let db = state::open()?;
+        let start = report::start(&db, &since, &now.to_string())?;
+        let rows = report::asks::asks(&db, &start)?;
+        match json {
+            true => state::emit(&report::asks::json(&start, &rows).to_string()),
+            false => report::asks::print(&rows),
+        }
+        Ok(())
+    });
+    exit("report", printed)
+}
+
 /// Prints `priory report risk [DIR] [--workflow <name>] [--since <window>] [--by lane] [--json]`.
 /// It reads the factory for each irreversible step and the human steps that approve it.
 fn report_risk(args: Vec<String>) -> ExitCode {
@@ -1754,6 +1781,7 @@ fn report(args: Vec<String>) -> ExitCode {
         Some("list") => return report_list(&args[1..]),
         Some("pick") => return report_pick(&args[1..]),
         Some("attention") => return report_attention(args[1..].to_vec()),
+        Some("asks") => return report_asks(args[1..].to_vec()),
         Some("risk") => return report_risk(args[1..].to_vec()),
         Some(verb @ ("comment" | "reply" | "resolve" | "reopen")) => {
             return report_comment(verb, &args[1..]);
@@ -5138,7 +5166,11 @@ fn search(args: Vec<String>) -> ExitCode {
     let Some(query) = query else {
         return usage();
     };
-    let mut embedder = embed::Lazy::new(&runtime::home(), false);
+    let mut embedder = embed::Lazy::new(
+        &runtime::home(),
+        false,
+        priory_runtime::script::Env::persons(),
+    );
     let printed = state::open()
         .and_then(|db| search::search(&db, &query, &states, limit, &mut embedder))
         .map(|found| {
@@ -5729,6 +5761,21 @@ fn print_explanation(factory: &factory::Factory, json: bool) {
             if !investigators.is_empty() {
                 flows.insert("investigators".to_owned(), investigators.into());
             }
+            let credentials: Vec<_> = priory_factory::secrets::credentials(factory)
+                .into_iter()
+                .map(|row| {
+                    serde_json::json!({
+                        "agent": row.agent,
+                        "secrets": row.secrets,
+                        "gets": row.gets.iter().map(|(name, repos)| {
+                            serde_json::json!({ "env": name, "repos": repos })
+                        }).collect::<Vec<_>>(),
+                    })
+                })
+                .collect();
+            if !credentials.is_empty() {
+                flows.insert("credentials".to_owned(), credentials.into());
+            }
         }
         state::emit(&flows.to_string());
         return;
@@ -5879,6 +5926,41 @@ fn print_explanation(factory: &factory::Factory, json: bool) {
                 None => state::emit(&format!("{}\t-\t-\t-\t-\t-", cell(name))),
             }
         }
+    }
+    let credentials = priory_factory::secrets::credentials(factory);
+    if !credentials.is_empty() {
+        state::emit("");
+        state::emit("agent\tsecrets\tgets");
+    }
+    for row in &credentials {
+        let (secrets, gets) = match row.secrets {
+            None => ("-".to_owned(), "the person's own credentials".to_owned()),
+            Some(secrets) => (
+                secrets.join(", "),
+                row.gets
+                    .iter()
+                    .map(|(name, repos)| match repos {
+                        None => (*name).to_owned(),
+                        Some(repos) => format!("{name} ({})", repos.join(", ")),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ),
+        };
+        let none = |text: String| {
+            if text.is_empty() {
+                "none".to_owned()
+            } else {
+                text
+            }
+        };
+        let (secrets, gets) = (none(secrets), none(gets));
+        state::emit(&format!(
+            "{}\t{}\t{}",
+            cell(row.agent),
+            cell(&secrets),
+            cell(&gets)
+        ));
     }
     let debates: Vec<_> = factory
         .workflows
@@ -6360,9 +6442,28 @@ fn report_connector_use(tool: &str) {
     let _ = runtime::call(&runtime::home(), &line.to_string(), Duration::from_secs(1));
 }
 
+/// Sends the plan's rate limits in a Claude Code status line's input to the daemon, as a usage
+/// cap's reading. It prints nothing and never fails, so the run's status line stays empty.
+fn status_line() {
+    use priory_core::plan_usage::readings;
+    let Ok(input) = serde_json::from_reader::<_, Value>(std::io::stdin()) else {
+        return;
+    };
+    let Some(snapshot) = readings::status_line(&input, jiff::Timestamp::now()) else {
+        return;
+    };
+    if let Some(line) = readings::line(&readings::account(), &snapshot) {
+        let _ = runtime::call(&runtime::home(), &line, Duration::from_secs(1));
+    }
+}
+
 /// Reports a harness hook to the daemon: `event`, with the session and prompt from the hook's JSON
 /// on stdin. A run's pane sets `PRIORY_SESSION`; a stdin session apart from it is the harness's own.
 fn hook(event: &str) -> ExitCode {
+    if event == "StatusLine" {
+        status_line();
+        return ExitCode::SUCCESS;
+    }
     if event == "PreToolUse" {
         // A hook that fails or that Claude kills lets the call through, so a guard that panics or
         // hangs anywhere, in git, the connect or the reply, denies before Claude's timeout.

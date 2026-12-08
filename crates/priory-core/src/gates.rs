@@ -7,7 +7,7 @@
 use crate::score::{self, Gauge, Judging, Run, Score, Verdict};
 use crate::tools::{Answer, redirect};
 use crate::trace::{self, Trace};
-use priory_factory::factory::{Decider, Factory, Intervention, ScoreKind, Step};
+use priory_factory::factory::{Confidence, Decider, Factory, Intervention, ScoreKind, Step};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
@@ -21,13 +21,15 @@ const JUDGE_CALLS: f64 = 5.0;
 /// The scorers that grade `outcome` at `step` of `task` before the daemon stores it: the step's
 /// `gate` for the outcome, then the factory's critic when the outcome grades a plan that leads to a
 /// model or code step and no person approves the plan, as `intervention = "plan"` makes one, unless
-/// autopilot may approve it.
+/// autopilot or its stated `confidence` may approve it.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn scorers(
     tx: &Transaction,
     task: i64,
     workflow: &str,
     step: &Step,
     outcome: &str,
+    confidence: Option<Confidence>,
     factory: &Factory,
 ) -> rusqlite::Result<Vec<String>> {
     let mut names = step.gate.get(outcome).cloned().unwrap_or_default();
@@ -48,7 +50,8 @@ pub(crate) fn scorers(
         |row| row.get(0),
     )?;
     let unread = intervention.as_deref() != Some(Intervention::Plan.as_str())
-        || crate::autopilot::approves_plans(tx, factory, task, workflow)?;
+        || crate::autopilot::approves_plans(tx, factory, task, workflow)?
+        || crate::tools::auto_approves(tx, factory, task, workflow, &step.id, outcome, confidence)?;
     if unread && !names.iter().any(|name| name == critic) {
         names.push(critic.to_owned());
     }
@@ -347,6 +350,8 @@ struct Job {
     /// The lessons the pre-review reads, and its name: only it reads them.
     lessons: Vec<String>,
     pre_review: Option<String>,
+    /// The environment a judge starts with.
+    env: priory_runtime::script::Env,
 }
 
 fn prepare(
@@ -388,6 +393,7 @@ fn prepare(
         lost,
         lessons: Vec::new(),
         pre_review: None,
+        env: crate::secrets::daemon_env(factory),
     })
 }
 
@@ -418,6 +424,7 @@ fn grade(home: &Path, job: Job) -> Graded {
                 intents: BTreeMap::new(),
                 budget,
                 spent: 0.0,
+                env: job.env.clone(),
             };
             let run = match job.pre_review.as_deref() == Some(gauge.name.as_str()) {
                 true => &reviewed,

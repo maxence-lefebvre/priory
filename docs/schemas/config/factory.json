@@ -51,6 +51,22 @@
       },
       "type": "object"
     },
+    "AutoAnswer": {
+      "additionalProperties": false,
+      "description": "How the daemon checks the asks it answers under a task's `auto_answer` level.",
+      "properties": {
+        "audit": {
+          "description": "One eligible ask in this many goes to a person anyway, with its confidence hidden until\nthey answer, so the share they answer otherwise measures the level: 10 when unset.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Autopilot": {
       "additionalProperties": false,
       "description": "What `priory autopilot` may answer while a person has it on.",
@@ -1044,6 +1060,35 @@
       },
       "type": "object"
     },
+    "Secret": {
+      "additionalProperties": false,
+      "description": "`[secrets.<name>]`: a value a run can get, which a variable of the daemon's environment holds.",
+      "properties": {
+        "as": {
+          "description": "The variable the run gets the value under, such as `GH_TOKEN`.",
+          "type": "string"
+        },
+        "env": {
+          "description": "The variable of the daemon's environment that holds the value, never the value itself.",
+          "type": "string"
+        },
+        "repos": {
+          "description": "The repositories, each `owner/name`, whose tasks' runs get it. Unset, every repository's.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "env",
+        "as"
+      ],
+      "type": "object"
+    },
     "SentryWebhook": {
       "additionalProperties": false,
       "description": "Sentry issue webhooks, at `POST /hooks/sentry`.",
@@ -1500,6 +1545,9 @@
     "attention": {
       "$ref": "#/definitions/Attention"
     },
+    "auto_answer": {
+      "$ref": "#/definitions/AutoAnswer"
+    },
     "autopilot": {
       "$ref": "#/definitions/Autopilot"
     },
@@ -1710,6 +1758,13 @@
     },
     "search": {
       "$ref": "#/definitions/Search"
+    },
+    "secrets": {
+      "additionalProperties": {
+        "$ref": "#/definitions/Secret"
+      },
+      "description": "Each secret an agent or a step can get, by its name. The factory names the variable that\nholds it, never its value.",
+      "type": "object"
     },
     "serve": {
       "anyOf": [

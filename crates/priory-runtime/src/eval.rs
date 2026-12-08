@@ -451,14 +451,16 @@ pub struct Judged {
 /// Asks `model` once, as `priory eval` runs a turn but with no tool and no MCP server at all:
 /// a headless `claude -p` in the empty folder `dir`, so it reads no project settings, with
 /// `system` appended to its system prompt, `prompt` on its stdin, and at most `budget` dollars.
+/// It starts with `env`.
 pub fn judge(
     model: &str,
     system: &str,
     prompt: &str,
     budget: f64,
     dir: &Path,
+    env: &crate::script::Env,
 ) -> Result<Judged, String> {
-    let mut command = Command::new("claude");
+    let mut command = env.command("claude");
     command
         .args(["-p", "--output-format", "json", "--model", model])
         .args([

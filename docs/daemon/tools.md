@@ -288,6 +288,23 @@ or autopilot's text gets `ask <id> takes one of: approved, rejected`. A grade th
 `stop` moves on as usual. Outside `plan`, the factory's `critic` grades such a plan first, since no
 person reads it ([score.md](score.md#gates)).
 
+A grading result can state a [`confidence`](../reference/tools.md#grades) and its rationale. The
+daemon approves a green plan as `auto`, in the transaction that settles its result, when all of
+these hold:
+
+1. The task has an [`auto_answer`](../reference/triggers.md#auto_answer) level, and the confidence
+   is at or above it.
+2. A person decides again before any irreversible step, the green grade leads to a model or code
+   step, and that step starts no batch: the rule autopilot's `approve_plans` uses
+   ([waits.md](waits.md#autopilot)). The workflow's shape decides this, never the confidence.
+3. The plan is not the [audit sample](waits.md#the-audit-sample).
+
+The approval ask is still stored, then answered `approved` by `auto` with the confidence and
+rationale beside it, so it shows on the task page and in the desk's Since you looked, sends no
+notification, and appends a [`factory.ask.auto_answered`](../trace-schema.md#factoryaskauto_answered)
+record. A person can overturn it as any auto answer. The factory's `critic` grades such a plan
+first, as it does outside `plan`. Any other plan waits for a person, with its confidence shown.
+
 ### `hands-off`
 
 An ask of a `hands-off` task goes to the trigger's `lead`, a Claude Code agent with a shared
@@ -382,7 +399,8 @@ so it waits for no checks at `done`.
 A `run` action runs the step's `run` command with `sh -c`, so a script can decide a step without an
 agent. It runs in the task's worktree when it has one, restored if the sweep removed it, else in
 the factory folder. Its environment adds `PRIORY_TASK`, and `PRIORY_HOME`, `PRIORY_DB` and
-`PRIORY_FACTORY` as absolute paths.
+`PRIORY_FACTORY` as absolute paths. It loses the factory's own secret variables, and gets the secrets
+the step's `secrets` names ([secrets.md](secrets.md)).
 
 The daemon stores the action and the task as `running` before the command starts. The shell waits
 until the daemon has recorded its process group, and exits without running the command if the

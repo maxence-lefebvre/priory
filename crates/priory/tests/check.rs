@@ -4,6 +4,7 @@ mod keep_busy_check;
 mod log_compact;
 #[cfg(feature = "postgres")]
 mod log_copy;
+mod secrets_check;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -191,7 +192,7 @@ fn an_unknown_field_names_its_file_and_line() {
     assert_eq!(outcome.code, 1);
     assert_eq!(
         outcome.stderr,
-        "agents/implementer/agent.md:4:1: unknown field `modle`, expected one of description, harness, model, effort, runner, session, compactAt, idleCompactAt, contextGauge, contextWindow, onChange, memory, disk, mcpServers, connectors, skills, connectorSignIn, investigator, permissions\n"
+        "agents/implementer/agent.md:4:1: unknown field `modle`, expected one of description, harness, model, effort, runner, session, compactAt, idleCompactAt, contextGauge, contextWindow, onChange, memory, disk, mcpServers, connectors, skills, connectorSignIn, secrets, investigator, permissions\n"
     );
 }
 
@@ -1299,19 +1300,24 @@ fn a_schedule_repeats_at_most_once_a_minute() {
 }
 
 #[test]
-fn a_schedule_waits_at_least_a_minute_before_it_skips_a_late_firing() {
-    let outcome = schedule(
-        "schedule-late-seconds",
-        &format!("{SCHEDULE}late = \"10s\"\n"),
-    );
+fn a_schedule_waits_at_least_five_polls_before_it_skips_a_late_firing() {
+    for late in ["10s", "2m", "299s"] {
+        let outcome = schedule(
+            &format!("schedule-late-{late}"),
+            &format!("{SCHEDULE}late = \"{late}\"\n"),
+        );
 
-    assert_eq!(
-        (outcome.code, outcome.stderr.as_str()),
-        (
-            1,
-            "triggers/support-day.toml:11: `late` is shorter than the intake's 1-minute poll\n"
-        )
-    );
+        assert_eq!(
+            (outcome.code, outcome.stderr.as_str()),
+            (
+                1,
+                "triggers/support-day.toml:11: `late` is under 5 minutes, so a firing the intake sees a poll late is skipped\n"
+            ),
+            "{late}"
+        );
+    }
+    let outcome = schedule("schedule-late-5m", &format!("{SCHEDULE}late = \"5m\"\n"));
+    assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
 }
 
 #[test]

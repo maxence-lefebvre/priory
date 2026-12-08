@@ -86,6 +86,9 @@ and every command is in [the command reference](../reference/cli.md).
 - [sandboxes.md](sandboxes.md): the bubblewrap jail a workflow's `sandbox` starts its agents in, and
   what a jailed run sees and keeps. To turn one on, follow
   [How to jail a workflow's agents](../jailing-a-workflow.md).
+- [secrets.md](secrets.md): which of the daemon's variables a run keeps, and how a run, a `run`
+  action and a `record` command get the secrets they name. To give one, follow
+  [How to give an agent its own token](../giving-an-agent-its-own-token.md).
 - [memory-gate.md](memory-gate.md): `priory memory acquire`, which queues heavy commands for memory.
 - [sessions.md](sessions.md): shared sessions, the context gauge and compaction, attaching to a run,
   and trusting the worktrees and each clone.

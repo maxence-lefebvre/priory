@@ -332,7 +332,11 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
     if let Err(error) = push::keys(&home) {
         eprintln!("priory daemon: notifications are off: {error}");
     }
-    let searching = search::answering(state::read_only()?, home.clone());
+    let searching = search::answering(
+        state::read_only()?,
+        home.clone(),
+        crate::secrets::daemon_env(factory),
+    );
     let listening = match held {
         Held::Listening(listening) => listening,
         Held::Lock(Some(lock)) => runtime::listen(&home, lock)?,
@@ -345,8 +349,8 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         None => None,
     };
     if let Some(name) = embedder.clone() {
-        let home = home.clone();
-        std::thread::spawn(move || embed_all(&name, embed::Lazy::new(&home, true)));
+        let (home, env) = (home.clone(), crate::secrets::daemon_env(factory));
+        std::thread::spawn(move || embed_all(&name, embed::Lazy::new(&home, true, env)));
     }
     let share = Share::of(factory, trace.machine.as_deref());
     let slice = slice::name();
@@ -1027,7 +1031,8 @@ fn summarize(
     for (task, title, request) in summary::due(db, summary::CALLS.saturating_sub(calls.len()))? {
         let id = summary::called(db, task)?;
         let prompt = summary::prompt(&title, &request);
-        match runtime::ask_claude(dir, id, model, &prompt, HANDLER_TIMEOUT) {
+        let env = crate::secrets::daemon_env(trace.factory);
+        match runtime::ask_claude(dir, id, model, &prompt, &env, HANDLER_TIMEOUT) {
             Ok(script) => {
                 summary::spawned(db, id, script.pid(), memory::start_time(script.pid()))?;
                 calls.push((id, script));
@@ -1153,7 +1158,8 @@ fn handle_stalls(
         }
         let id = handler::called(db, run.run, &screen)?;
         let prompt = handler::prompt(db, factory, run.run, stalled_for, &screen)?;
-        match runtime::ask_claude(&dir, id, model, &prompt, HANDLER_TIMEOUT) {
+        let env = crate::secrets::daemon_env(factory);
+        match runtime::ask_claude(&dir, id, model, &prompt, &env, HANDLER_TIMEOUT) {
             Ok(script) => {
                 handler::spawned(db, id, script.pid(), memory::start_time(script.pid()))?;
                 stalls.calls.push(Handling {
@@ -1328,7 +1334,7 @@ fn sweep_scripts(
                 .filter(|script| script.when.is_some_and(|when| when.name() == resource))
             {
                 if !stall::adopt(db, stall, &script.run)? {
-                    start_script(db, home, Some(stall), script, running)?;
+                    start_script(db, factory, home, Some(stall), script, running)?;
                 }
             }
             stall::swept(db)?;
@@ -1340,7 +1346,7 @@ fn sweep_scripts(
         if let Some(every) = script.every
             && stall::due(db, &script.run, every)?
         {
-            start_script(db, home, None, script, running)?;
+            start_script(db, factory, home, None, script, running)?;
         }
     }
     Ok(swept)
@@ -1349,6 +1355,7 @@ fn sweep_scripts(
 /// Starts a sweep script for `stall`, or on its schedule without one.
 fn start_script(
     db: &Connection,
+    factory: &Factory,
     home: &Path,
     stall: Option<i64>,
     script: &factory::Script,
@@ -1356,7 +1363,8 @@ fn start_script(
 ) -> Result<(), Error> {
     let id = stall::started(db, stall, &script.run)?;
     let timeout = script.timeout.unwrap_or(SCRIPT_TIMEOUT);
-    match script::spawn(&script.run, home, &log_of(home, id), timeout) {
+    let env = crate::secrets::daemon_env(factory);
+    match script::spawn(&script.run, &env, home, &log_of(home, id), timeout) {
         Ok(child) => {
             stall::spawned(db, id, child.pid(), memory::start_time(child.pid()))?;
             running.push((id, child));
@@ -1474,6 +1482,7 @@ enum Input {
     Private(crate::private::Line),
     Evidence(crate::evidence::AddLine),
     Connector(crate::todo::ConnectorLine),
+    Usage(crate::plan_usage::readings::Line),
     Scoped(crate::scoped::Line),
     News(crate::news::Line),
     Gauge(crate::gauge::Line),
@@ -1840,6 +1849,10 @@ fn take_line(
             crate::todo::connector_used(db, &line.connector_used)?;
             Ok((replied(Ok(String::new())), None))
         }
+        Ok(Input::Usage(line)) => {
+            let kept = crate::plan_usage::readings::sent(&runtime::home(), &line);
+            Ok((replied(kept.map(|()| String::new())), None))
+        }
         Ok(Input::Scoped(line)) => Ok((replied(crate::scoped::sent(db, &line.scoped)?), None)),
         Ok(Input::News(line)) => Ok((replied(crate::news::asked(db, &line.news)?), None)),
         Ok(Input::Gauge(line)) => {
@@ -2059,6 +2072,9 @@ fn tend(
             live.iter().any(|run| run.session == session)
         });
     }
+    priory_runtime::secrets::forget(home, &|session| {
+        live.iter().any(|run| run.session == session)
+    });
     starting.retain(|id, _| live.iter().any(|run| run.id == *id && !run.ready));
     for mut run in live {
         // Each run can cost a tmux call, so a stop does not wait for them all.
@@ -2223,6 +2239,7 @@ fn tend(
     for tmux in crate::spend::tick(db, trace, &now, &watched)? {
         runtime::kill(&tmux);
     }
+    crate::plan_usage::probe::tick(db, factory, home)?;
     // Before admission, so a run's slow start never delays another run's Enter.
     entering.tick(db)?;
     // The last measurement of this tick, for the metrics.
@@ -2888,15 +2905,25 @@ fn start_command(
     let id = tools::launched(db, due.task, step)?;
     let folder = std::path::absolute(&factory.dir)?;
     let dir = due.worktree.as_deref().map(Path::new).unwrap_or(&folder);
-    let env = command_env(home, factory, due.task)?;
-    let env: Vec<_> = env
-        .iter()
-        .map(|(name, value)| (*name, value.as_os_str()))
-        .collect();
+    let env = match crate::secrets::command_env(
+        home,
+        factory,
+        due.task,
+        &format!("step {}", step.id),
+        step.secrets.as_deref(),
+        repo_of(factory, &due.trigger, due.repo.as_deref()),
+    ) {
+        Ok(env) => env,
+        Err(error) => {
+            tools::ran(db, trace, id, &format!("cannot start: {error}"), "", "")?;
+            return Ok(());
+        }
+    };
     let run = step.run.as_deref().unwrap_or_default();
+    let argv = ["sh", "-c", run, "sh"];
     let (out, err) = outputs_of(home, id);
     let timeout = step.timeout.unwrap_or(factory.command_timeout());
-    match script::spawn_held(&["sh", "-c", run, "sh"], &env, dir, &out, &err, timeout) {
+    match script::spawn_held(&argv, &env, dir, &out, &err, timeout) {
         Ok(mut child) => {
             state::command_spawned(db, id, child.pid(), memory::start_time(child.pid()))?;
             child.release();
@@ -2905,22 +2932,6 @@ fn start_command(
         Err(error) => tools::ran(db, trace, id, &format!("cannot start: {error}"), "", "")?,
     }
     Ok(())
-}
-
-/// The environment a `run` action's or an answer's command gets: the task, Priory home, the state
-/// file and the factory folder, each absolute.
-pub(crate) fn command_env(
-    home: &Path,
-    factory: &Factory,
-    task: i64,
-) -> Result<[(&'static str, std::ffi::OsString); 4], Error> {
-    let state_file = std::path::absolute(std::env::var_os("PRIORY_DB").unwrap_or_default())?;
-    Ok([
-        ("PRIORY_TASK", task.to_string().into()),
-        ("PRIORY_HOME", std::path::absolute(home)?.into()),
-        ("PRIORY_DB", state_file.into()),
-        ("PRIORY_FACTORY", std::path::absolute(&factory.dir)?.into()),
-    ])
 }
 
 /// Starts the command of each answer stored to run it, in the folder it was asked with, bounded by
@@ -2960,11 +2971,13 @@ fn start_answers(
                 }
             }
         }
-        let env = command_env(home, trace.factory, task)?;
-        let env: Vec<_> = env
-            .iter()
-            .map(|(name, value)| (*name, value.as_os_str()))
-            .collect();
+        let env = match answer_env(db, trace.factory, home, id, task)? {
+            Ok(env) => env,
+            Err(error) => {
+                tools::ran(db, trace, id, &format!("cannot start: {error}"), "", "")?;
+                continue;
+            }
+        };
         let program = ran.program();
         let argv: Vec<&str> = std::iter::once(program.as_str())
             .chain(ran.argv[1..].iter().map(String::as_str))
@@ -2983,6 +2996,32 @@ fn start_answers(
         }
     }
     Ok(())
+}
+
+/// The environment of answer `id`'s command: the secrets the agent whose run asked it names, for
+/// the task's repository.
+fn answer_env(
+    db: &Connection,
+    factory: &Factory,
+    home: &Path,
+    id: i64,
+    task: i64,
+) -> Result<Result<script::Env, String>, Error> {
+    let (trigger, repo, agent): (String, Option<String>, Option<String>) = db.query_row(
+        "SELECT t.trigger, t.repo, r.agent FROM actions a JOIN tasks t ON t.id = a.task
+         LEFT JOIN asks k ON k.id = a.ask LEFT JOIN runs r ON r.id = k.run WHERE a.id = ?1",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    let named = agent
+        .as_deref()
+        .and_then(|agent| factory.agents.get(agent))
+        .and_then(|agent| agent.value.secrets.as_deref());
+    let who = format!("the command of answer {id}");
+    let repo = repo_of(factory, &trigger, repo.as_deref());
+    Ok(crate::secrets::command_env(
+        home, factory, task, &who, named, repo,
+    ))
 }
 
 /// Where `run` action `id` writes its stdout and its stderr.
@@ -3043,6 +3082,21 @@ fn open_pr(
                 .branch
                 .as_deref()
                 .expect("a commit comes from the branch");
+            if let Some((merged, opened_at)) = merged_pull_request(db, due.task, own)? {
+                return Ok(match opened_at.as_deref() == Some(commit) {
+                    true => Done {
+                        status: "opened",
+                        pull_request: None,
+                        commit: Some(commit.to_owned()),
+                        error: None,
+                        stdout: None,
+                        stack: Vec::new(),
+                    },
+                    false => failed(format!(
+                        "{merged} from {own} merged: make the change in a new pull request from the default branch"
+                    )),
+                });
+            }
             let branches = branches.unwrap_or_else(|| vec![own.to_owned()]);
             let cap = factory.workflows[&due.workflow].value.max_prs;
             if let Some(cap) = cap.filter(|cap| branches.len() > cap.get()) {
@@ -3081,6 +3135,24 @@ fn open_pr(
         },
         Err(error) => failed(error),
     })
+}
+
+/// The merged pull request of `task` from `branch`, and the commit `open-pr` opened it at: a reopen
+/// after its merge may reply on it, but never push to its branch or open it again.
+fn merged_pull_request(
+    db: &Connection,
+    task: i64,
+    branch: &str,
+) -> rusqlite::Result<Option<(String, Option<String>)>> {
+    db.query_row(
+        "SELECT resource, (SELECT commit_sha FROM actions WHERE task = ?1
+           AND pull_request = pull_requests.resource AND status = 'opened' ORDER BY id DESC LIMIT 1)
+         FROM pull_requests WHERE task = ?1 AND branch = ?2 AND state = 'merged'
+         ORDER BY rowid DESC LIMIT 1",
+        rusqlite::params![task, branch],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .optional()
 }
 
 /// The title and body of the pull request or issue a result describes: the first line of its
@@ -3537,6 +3609,7 @@ fn start(
             head,
             prompt: factory.prompt(&agent.value),
             session: reused,
+            env: crate::secrets::daemon_env(factory),
         };
         let gateway = factory.cloud_gateway().is_some();
         crate::cloud::dispatch(
@@ -3565,9 +3638,19 @@ fn start(
         Ok(servers) => servers,
         Err(reason) => return Ok(Err(reason)),
     };
+    let secrets = match crate::secrets::resolve(
+        factory,
+        &format!("agent {name}"),
+        agent.value.secrets.as_deref(),
+        Some(repo),
+    ) {
+        Ok(secrets) => secrets,
+        Err(reason) => return Ok(Err(reason)),
+    };
     if !servers.connectors.is_empty() {
         let connectors = &agent.value.connectors;
-        match probes.before_run(admission.task, name, connectors, &worktree) {
+        let env = crate::secrets::daemon_env(factory);
+        match probes.before_run(admission.task, name, connectors, &worktree, &env) {
             crate::connectors::Before::Go => {}
             crate::connectors::Before::Waits => {
                 db.execute(
@@ -3766,6 +3849,7 @@ fn start(
         jail: jail.as_ref(),
         trust,
         direnv: direnv.as_deref(),
+        secrets: &secrets,
     };
     let launched = launch(factory, &agent.value, &sources, home, scope, &env, &started);
     if launched.is_ok() && step.attach {
@@ -3876,6 +3960,8 @@ struct Started<'a> {
     trust: bool,
     /// The direnv config folder that trusts the run's folders, so the harness starts in `.envrc`.
     direnv: Option<&'a Path>,
+    /// The daemon's variables the run loses, and the secrets it gets.
+    secrets: &'a crate::secrets::Resolved,
 }
 
 /// The MCP servers `agent` names, found in the person's own config of its harness when its run
@@ -3970,6 +4056,9 @@ fn launch(
                 .map_or("manual", PermissionMode::as_str),
             scope,
             env: &env,
+            unset: &started.secrets.unset,
+            hidden: &factory.own_secret_envs(),
+            secrets: &started.secrets.given,
             debate: started.debate,
             gives_up: started.gives_up,
             servers: started.servers,
@@ -4064,6 +4153,14 @@ fn compact_idle(
                 continue;
             }
         };
+        // A compaction does no work of a task, so it gets no secret, and loses the daemon's.
+        let secrets = crate::secrets::Resolved {
+            unset: trace
+                .factory
+                .scrub(agent.value.secrets.as_deref(), None)
+                .unset,
+            given: Vec::new(),
+        };
         let started = Started {
             name,
             tmux: &tmux,
@@ -4080,6 +4177,7 @@ fn compact_idle(
             jail: None,
             trust: false,
             direnv: None,
+            secrets: &secrets,
         };
         let env: Vec<String> = guard_env(trace.factory).collect();
         if let Err(error) = launch(

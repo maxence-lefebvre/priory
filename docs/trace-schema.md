@@ -641,15 +641,16 @@ field.
 
 ## `factory.ask.auto_answered`
 
-The daemon answered an agent's ask with its recommendation, since the confidence the agent stated
-met its task's `auto_answer` level (see [waits.md](daemon/waits.md#answered-by-auto)). Carries the
-task fields and `run`, the run that asked.
+The daemon answered an agent's ask with its recommendation, or approved a `plan` task's green plan,
+since the confidence the agent stated met its task's `auto_answer` level (see
+[waits.md](daemon/waits.md#answered-by-auto)). Carries the task fields and `run`, the run that asked
+or graded.
 
 | Field        | Required | Meaning |
 | ------------ | -------- | ------- |
 | `ask`        | yes      | The ask the daemon answered |
 | `revision`   | yes      | The revision it answered |
-| `option`     | yes      | The recommended option, which became the answer |
+| `option`     | yes      | The recommended option, which became the answer: `approved` for a plan |
 | `confidence` | yes      | The confidence the agent stated: `high` or `medium` |
 | `rationale`  | yes      | The agent's one-line reason |
 | `level`      | yes      | The task's `auto_answer` level when the ask was stored |

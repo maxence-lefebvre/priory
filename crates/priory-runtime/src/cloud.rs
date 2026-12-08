@@ -50,6 +50,8 @@ pub struct Start {
     /// The task's cloud session a feedback round reuses: the prompt goes to it, and no session
     /// starts.
     pub session: Option<String>,
+    /// The environment of each `claude -p --cloud` call that sends the session a message.
+    pub env: crate::script::Env,
 }
 
 /// The folder `claude --cloud` runs in for `repo`: a clone of one branch, made anew per start.
@@ -165,7 +167,7 @@ pub fn start(
     }
     if let Some(session) = &start.session {
         goes_on().map_err(NotStarted::Refused)?;
-        wake(session, &start.prompt).map_err(|error| {
+        wake(session, &start.prompt, &start.env).map_err(|error| {
             NotStarted::Uncertain(format!(
                 "cloud session {session} may not have its message: {error}"
             ))
@@ -183,7 +185,7 @@ pub fn start(
     let started = started?;
     // A run cancelled while the CLI ran gets no prompt.
     goes_on()
-        .and_then(|()| wake(&started.id, &start.prompt))
+        .and_then(|()| wake(&started.id, &start.prompt, &start.env))
         .map_err(|error| {
             NotStarted::Uncertain(format!(
                 "cloud session {} started, but its prompt was not sent: {error}",
@@ -212,8 +214,8 @@ pub fn sweep_servers(home: &Path) {
 /// Sends cloud session `session` the message `text` on the stdin of `claude -p --cloud SESSION`,
 /// which starts its next turn. The text loses its control characters, as a prompt typed to a local
 /// run does.
-pub fn wake(session: &str, text: &str) -> Result<(), String> {
-    let mut command = wake_command(session);
+pub fn wake(session: &str, text: &str, env: &crate::script::Env) -> Result<(), String> {
+    let mut command = wake_command(session, env);
     let output = fed_within(&mut command, Some(typable(text).into()), command_timeout())
         .map_err(|error| format!("claude -p --cloud: {error}"))?
         .ok_or_else(|| {
@@ -231,8 +233,8 @@ pub fn wake(session: &str, text: &str) -> Result<(), String> {
     }
 }
 
-fn wake_command(session: &str) -> Command {
-    let mut command = Command::new("claude");
+fn wake_command(session: &str, env: &crate::script::Env) -> crate::script::Prepared {
+    let mut command = env.command("claude");
     for variable in NESTED {
         command.env_remove(variable);
     }
@@ -683,9 +685,10 @@ mod tests {
             head: "abc".into(),
             prompt: "Fix the secret-prompt bug.".into(),
             session: None,
+            env: crate::script::Env::scrubbed(Vec::new()),
         };
         let launch = launch(&start, Path::new("/d"), "priory-cloud-exit-1=");
-        let wake = wake_command("session_01");
+        let wake = wake_command("session_01", &start.env);
         let args: Vec<_> = launch.get_args().chain(wake.get_args()).collect();
         for arg in &args {
             let arg = arg.to_string_lossy();

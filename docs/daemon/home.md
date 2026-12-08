@@ -24,6 +24,7 @@ $PRIORY_HOME/
   summaries/                   where summarizer calls run (see search.md)
   models/                      the embedding model's files (see search.md)
   push/                        the Web Push key pair and the requests in flight (see serve.md)
+  usage/<account>.json         the latest plan usage reading of runs and probes (see spend.md)
   moved.json                   the last removal that left files elsewhere (see sweep.md)
   slice.json                   the agents slice's last restore or refusal (see agents-slice.md)
   tick.json                    the last loop tick over 10 seconds (see Long ticks)

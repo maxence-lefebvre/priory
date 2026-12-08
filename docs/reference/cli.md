@@ -36,7 +36,9 @@ does and the page that describes it.
   [workflows.md](workflows.md#debate-steps). A factory with `[sandboxes]` gets a table of each
   workflow with its sandbox, its kind and its `read`, `write` and `env`, or `-` for none. On a
   machine without `bwrap`, it refuses each workflow that turns a sandbox on. See
-  [sandboxes.md](../daemon/sandboxes.md).
+  [sandboxes.md](../daemon/sandboxes.md). A factory with `[secrets]` gets a table of each agent
+  with its secrets and the variables it gets, or `the person's own credentials` for an agent with
+  no `secrets`, and `credentials` in the JSON. See [secrets.md](../daemon/secrets.md).
 - `priory check [DIR] --repo PATH [--json]`: scores what an unattended agent needs from the
   repository at `PATH`, and prints each criterion missing with its fix. It only reads. `DIR` adds the
   factory's `gate`. See [readiness.md](readiness.md).
@@ -255,7 +257,8 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   task is held at the end of its turn, or at once with `--now`. See
   [runs.md](../daemon/runs.md#holds).
 - `priory release TASK [--expected REVISION]`: lets a held task go, or keeps a running task from
-  being held after its turn. While priory is paused, a released task waits for `priory unpause`.
+  being held after its turn. While priory is paused, a released task waits for the pause to end,
+  at `priory unpause` or at its `--until` or `--for` end.
 - `priory resume TASK`: resumes a blocked task. See [desk.md](../daemon/desk.md#resume).
 - `priory say [--generation N] TASK TEXT`: sends a task's agent a message, and wakes it if it sleeps. It
   reopens a done task whose pull request is open, and refuses any other ended task. A TEXT it
@@ -263,7 +266,8 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   [desk.md](../daemon/desk.md#say).
 - `priory cancel TASK [--expected REVISION]`: drops an active task and ends its run.
 - `priory revive TASK [--step STEP]`: restarts a failed or dropped task as a new generation. While
-  priory is paused, the task waits for `priory unpause`. See [desk.md](../daemon/desk.md#revive).
+  priory is paused, the task waits for the pause to end, and the reply names that end when the
+  pause has one. See [desk.md](../daemon/desk.md#revive).
 - `priory (resume | cancel | release | revive [--step STEP]) [--generation N] [DIR] RUNNER:KEY`,
   `priory say [--generation N] [DIR] (KEY | RUNNER:KEY) TEXT`: sends the action to another runner's task.
   See [runners.md](../daemon/runners.md#acting-on-another-runners-task). `say` also takes a task's
@@ -361,6 +365,9 @@ See [Columns](#columns).
 - `priory report attention [--since <instant-or-duration>] [--by workflow|lane|kind] [--json]`:
   prints the person-minutes per merged pull request, how long asks waited, and the share of
   ended tasks per trigger that were no-ops. See [trace.md](../daemon/trace.md#attention).
+- `priory report asks [--since <instant-or-duration>] [--json]`: prints, per trigger and
+  `auto_answer` level, the share of auto answers a person overturned and the share of audit samples
+  a person answered otherwise. See [trace.md](../daemon/trace.md#asks).
 - `priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane] [--json]`:
   prints the cost per day and split by one dimension, then each spend cap with what it spent. See
   [trace.md](../daemon/trace.md#costs) and [spend.md](../daemon/spend.md).
@@ -406,6 +413,9 @@ An agent's settings and its shell call these. A person rarely does.
   [prompt-evals.md](prompt-evals.md#priory-mcp---eval).
 - `priory hook EVENT`: sends one of the harness's hook signals to the daemon. See
   [signals.md](../daemon/signals.md).
+- `priory hook StatusLine`: the status line command of a Claude run. It sends the `rate_limits` of
+  its input to the daemon as a usage cap's reading, prints nothing and always exits 0. See
+  [spend.md](../daemon/spend.md#where-the-reading-comes-from).
 - `priory mcp --outside`: the MCP server of a person's own session, which Priory did not start, on
   stdio. It serves `desk`, `asks`, `task`, `ask`, `add`, `answer` and `dismiss`. `answer` and
   `dismiss` decide only an ask a lead could answer, recorded as the session's decision. It exits 2

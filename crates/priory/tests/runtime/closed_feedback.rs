@@ -391,3 +391,74 @@ fn a_comment_1_day_after_its_owner_ended_reopens_it() {
         setup.typed()
     );
 }
+
+/// Task 1 on `OPEN_PR`, which opened pull request 7 from `priory/1` at the commit it returns, saw it
+/// merge and is done, reopened by a comment on the merged pull request. Its next turn calls `then`,
+/// and it returns that commit and the ask to open the pull request again.
+fn reopened_after_its_merge(name: &str, then: serde_json::Value) -> (Setup, String, String) {
+    let mut setup = Setup::with_workflow(name, OPEN_PR);
+    setup.calls(&[passed_with_evidence(), then]);
+    setup.publish(&requested(42));
+    setup.start();
+    let asks = setup.until("asks", |rows| rows.len() == 1);
+    setup.gone("priory-1");
+    let opened = setup.commit(1, "a.txt");
+    person(&setup, "answer", &[&asks[0][0], "open", "--revision", "1"]);
+    setup.until("tasks", |rows| state_of(rows, 0) == "asleep");
+    let mut merge = merged(7);
+    merge.data["head_branch"] = json!("priory/1");
+    setup.publish(&merge.time(herdr_bus::Timestamp::now()));
+    setup.until("tasks", |rows| state_of(rows, 0) == "done");
+    std::thread::sleep(Duration::from_millis(1100));
+    let mut comment = commented();
+    comment.data["open"] = json!(false);
+    comment.data["pull_state"] = json!("merged");
+    setup.publish(&comment.time(herdr_bus::Timestamp::now()));
+    let again = setup.until("asks", |rows| rows.iter().any(|row| row[0] != asks[0][0]));
+    setup.gone("priory-1");
+    (setup, opened, again[0][0].clone())
+}
+
+/// The reopened task's result: it replied on the merged pull request.
+fn replied() -> serde_json::Value {
+    let mut call = passed_with_evidence();
+    call["arguments"]["feedback"] = json!({ "u": "trivial" });
+    call
+}
+
+fn pull_requests_created(setup: &Setup) -> usize {
+    setup
+        .gh()
+        .iter()
+        .filter(|call| call[..2] == ["pr", "create"])
+        .count()
+}
+
+#[test]
+fn a_reply_after_a_merged_reopen_opens_no_second_pull_request() {
+    let (setup, opened, ask) = reopened_after_its_merge("closed-merged-reply", replied());
+
+    person(&setup, "answer", &[&ask, "open", "--revision", "1"]);
+
+    setup.until("tasks", |rows| state_of(rows, 0) == "done");
+    assert_eq!(pull_requests_created(&setup), 1);
+    assert_eq!(setup.pushed("priory/1"), opened);
+}
+
+#[test]
+fn a_commit_on_a_merged_branch_after_a_reopen_stops_the_task_and_opens_nothing() {
+    let (setup, opened, ask) = reopened_after_its_merge("closed-merged-commit", replied());
+    setup.commit(1, "b.txt");
+
+    person(&setup, "answer", &[&ask, "open", "--revision", "1"]);
+
+    let actions = setup.until("actions", |rows| rows.len() == 2);
+    assert_eq!(pull_requests_created(&setup), 1);
+    assert_eq!(setup.pushed("priory/1"), opened);
+    assert!(
+        actions[1].iter().any(|field| field.contains(
+            "github:owner/repo#7 from priory/1 merged: make the change in a new pull request from the default branch"
+        )),
+        "{actions:?}"
+    );
+}
