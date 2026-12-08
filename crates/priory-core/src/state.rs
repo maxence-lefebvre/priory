@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 174;
+pub(crate) const VERSION: i64 = 175;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3099,6 +3099,16 @@ const SCHEMA_174: &str = concat!(
 "
 );
 
+// `tasks.changed` has one-second resolution, so a task that fails again inside the second of its
+// acknowledgement would keep it: each state change clears the task's acknowledgement instead.
+const SCHEMA_175: &str = "
+CREATE TRIGGER IF NOT EXISTS ack_ends_on_a_task_state_change AFTER UPDATE OF state ON tasks
+  WHEN NEW.state IS NOT OLD.state BEGIN
+  DELETE FROM acks WHERE kind IN ('blocked', 'failed') AND item = CAST(NEW.id AS TEXT);
+END;
+PRAGMA user_version = 175;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -3122,7 +3132,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
-    SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174,
+    SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175,
 ];
 
 /// What a migration does to the releases before it.
@@ -3239,6 +3249,9 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // cursor, as before.
     Kind::Additive,
     // 174 only adds `acks`: a release before it shows every desk item unacknowledged.
+    Kind::Additive,
+    // 175 only adds a trigger: a release before it keeps an acknowledgement through a refailure
+    // inside one second, as before.
     Kind::Additive,
 ];
 
