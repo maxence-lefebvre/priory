@@ -133,6 +133,11 @@ fetch and `ls-remote` before a new worktree, `systemctl`, and the ancestor check
 clone`, `git worktree add`, `git push` and `gh` keep `command_timeout`, since one cut short can
 leave its work half done. The sweep's git runs on threads (see [sweep.md](sweep.md#off-the-tick)).
 
+Before a new worktree, the daemon fetches only the default branch that `origin/HEAD` names, or the
+one GitHub named when the start reads the trunk's head there. It asks origin for its default branch
+only when that fetch fails, as after a rename. The sweep fetches every branch and refreshes
+`origin/HEAD` (see [sweep.md](sweep.md)).
+
 A task whose fetch times out waits with `waits to fetch <owner>/<name>: timed out after 30s`. The
 daemon fetches again after 1 minute, doubling the wait after each timeout up to 10 minutes.
 
