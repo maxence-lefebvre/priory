@@ -516,9 +516,18 @@ fn a_daemon_restart_keeps_a_waiting_grant_with_its_id() {
     let mut b = acquire(&setup, "40", &held("b"));
     let waiting = setup.until("memory", |rows| rows.len() == 2)[1][0].clone();
     // The grant shows before b reads its reply: a crash in between leaves b with no id to poll.
-    let mut said = std::io::BufReader::new(b.stderr.take().unwrap());
-    let mut first = String::new();
-    std::io::BufRead::read_line(&mut said, &mut first).unwrap();
+    let stderr = b.stderr.take().unwrap();
+    let (sender, line) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut said = std::io::BufReader::new(stderr);
+        let mut first = String::new();
+        let read = std::io::BufRead::read_line(&mut said, &mut first);
+        let _ = sender.send(read.map(|_| (first, said)));
+    });
+    let (first, mut said) = line
+        .recv_timeout(Duration::from_secs(60))
+        .expect("b printed no line within 60 s")
+        .unwrap();
     assert!(
         first.contains(&format!("grant {waiting} waiting")),
         "{first}"
