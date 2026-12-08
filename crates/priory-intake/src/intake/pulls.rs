@@ -696,7 +696,7 @@ fn passes(red: &Red, check: &RedCheck, known: &mut Known) -> Result<bool, String
 }
 
 /// GitHub's answer, or none when it has no such branch, commit or run.
-pub(super) fn found<T>(answer: Result<T, String>) -> Result<Option<T>, String> {
+fn found<T>(answer: Result<T, String>) -> Result<Option<T>, String> {
     match answer {
         Err(error) if error.contains("(HTTP 404)") || error.contains("(HTTP 422)") => Ok(None),
         answer => answer.map(Some),

@@ -2921,7 +2921,7 @@ CREATE TABLE IF NOT EXISTS audit_blocks (
 // A side table, so the upgrade tests can migrate it again.
 const SCHEMA_165: &str = concat!(
     "CREATE TABLE IF NOT EXISTS parked_gates (
-  wait   INTEGER PRIMARY KEY REFERENCES waits (id),
+  wait   INTEGER PRIMARY KEY,
   repo   TEXT NOT NULL,
   branch TEXT NOT NULL,
   checks TEXT NOT NULL,

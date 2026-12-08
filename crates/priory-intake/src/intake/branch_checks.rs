@@ -2,7 +2,7 @@
 //! into, so the daemon can tell a failure the pull request shares with its base from its own.
 
 use super::gh::gh;
-use super::pulls::{CommitRuns, Pull, Run, encoded, found, newest};
+use super::pulls::{CommitRuns, Pull, Run, encoded, newest};
 use super::{BRANCH_CHECKS, CHECKED, Observed, PASSING};
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -26,7 +26,8 @@ pub(super) fn red_bases<'a>(open: &'a [Pull], checks: &[Observed]) -> BTreeSet<&
 
 /// The newest run of each check name at the tip of `branch` in `repo`, as one event. Its name
 /// holds the tip and what failed and still runs there, so a poll that finds no change publishes
-/// nothing. None when the branch has no check run, or GitHub has no such branch.
+/// nothing. None when the branch has no check run, or the read failed: the daemon then judges the
+/// pull request's checks as if the base were green.
 pub(super) fn branch_checks(
     repo: &str,
     branch: &str,
@@ -36,7 +37,7 @@ pub(super) fn branch_checks(
         "repos/{repo}/commits/heads/{}/check-runs?per_page=100",
         encoded(branch)
     );
-    let Some(found) = found(gh::<CommitRuns>(&path, &[]))? else {
+    let Ok(found) = gh::<CommitRuns>(&path, &[]) else {
         return Ok(None);
     };
     let runs = newest(

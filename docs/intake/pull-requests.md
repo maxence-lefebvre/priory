@@ -222,7 +222,8 @@ that failure from the pull request's own by the checks at the base branch's tip 
 - It publishes once per tip and set of red and pending checks, so an unchanged tip publishes nothing.
 - A check counts by its name. A cancelled run counts as pending, since the push that cancelled it
   starts its own run.
-- A branch GitHub does not know, or one with no check run, publishes nothing.
+- A branch with no check run publishes nothing. So does any failed read, such as a 404 or a rate
+  limit, and it does not fail the poll: the daemon then judges the pull request's checks as before.
 
 ## Keys and ids
 
