@@ -221,13 +221,73 @@ fn the_desk_says_when_a_lane_at_its_cap_holds_tasks_and_stops_once_they_start() 
     let line = "lane a/x at max_running: 1 of 1 running; 2 tasks wait";
     let desk = |setup: &Setup| String::from_utf8(setup.priory(&["desk"]).stdout).unwrap();
 
-    assert!(
-        desk(&setup).lines().any(|each| each == line),
-        "{}",
-        desk(&setup)
-    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let last = desk(&setup);
+        if last.lines().any(|each| each == line) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "waited 10 s for the desk line `{line}`; the desk last read:\n{last}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
 
     setup.release("hold-stop");
     setup.until("tasks", |rows| with(rows, 4, "done") == 3);
     assert!(!desk(&setup).contains("max_running"), "{}", desk(&setup));
+}
+
+#[test]
+fn a_task_its_lane_holds_keeps_the_lane_reason_while_the_sweep_fetches_its_repository() {
+    let mut setup = Setup::new("lane-cap-fetch");
+    fs::write(
+        setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[sweep]\nevery = \"1s\"\n",
+    )
+    .unwrap();
+    fs::write(
+        setup.dir.join("factory/lanes.toml"),
+        "[lane.\"a/x\"]\nmax_running = 1\n",
+    )
+    .unwrap();
+    setup.hold("hold-stop");
+    setup.calls(&vec![result("passed"); 3]);
+    for issue in [42, 43, 44] {
+        setup.publish(&requested_lane(issue, "a/x"));
+    }
+    setup.start();
+    let reason = "waits for its lane: 1 of 1 running";
+    let capped = |rows: &[Vec<String>]| rows.iter().filter(|row| row[7] == reason).count() == 2;
+    setup.until("tasks", capped);
+    let fetches = || {
+        fs::read_to_string(setup.dir.join("fake/git-fetches"))
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    let before = fetches();
+
+    // The sweep's fetch hangs and holds the clone's fetch lock while the daemon ticks.
+    setup.hold("git-hang");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while fetches() == before {
+        assert!(
+            Instant::now() < deadline,
+            "waited 30 s for the sweep to fetch owner/repo; git-fetches still has {before} lines"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let watched = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < watched {
+        let tasks = setup.rows("tasks");
+        assert!(
+            capped(&tasks),
+            "while the sweep's fetch hangs, both queued tasks should keep `{reason}`; the tasks \
+             last read: {tasks:?}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
