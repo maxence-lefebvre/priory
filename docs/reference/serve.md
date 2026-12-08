@@ -54,6 +54,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `POST /api/asks/{id}/comments` | | as above. See [Comments on a plan](../daemon/asks.md#comments-on-a-plan) |
 | `POST /api/asks/{id}/comments/{comment}/delete` | | as above |
 | `POST /api/snooze` | `priory snooze KIND ID (--for D \| --until T \| --clear)` | as above |
+| `POST /api/ack` | `priory ack KIND ID [--person NAME]` | as above |
 | `POST /api/request` | `priory add TEXT` | `{"key": "<task key>", "id": <task id>, "outcome": "<what it did>"}`. See [Writes](#writes) |
 | `POST /api/tasks/{id}/resume` | `priory resume ID` | `{"ok": "<what the CLI prints>"}`. See [Writes](#writes) |
 | `POST /api/tasks/{id}/revive` | `priory revive ID [--step STEP]` | as above |
@@ -207,6 +208,7 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 | `POST /api/asks/{id}/comments` | `revision`, an integer; `file`, the path of a part of `plan_file`, or null for the result's summary; `first` and `last`, its 1-based line range; `quote`, the text of those lines joined by newlines, of at most 4 KB; and `body`, a string that is not blank, of at most 4 KB. `call`, optional, as below |
 | `POST /api/asks/{id}/comments/{comment}/delete` | `revision`, an integer, and optionally `call` |
 | `POST /api/snooze` | `kind` (`ask`, `blocked`, `failed` or `prompt`) and `id`, an integer, or for an ask also its name, such as `review-7`, then one of: `for`, a duration such as `1h`; `until`, an RFC 3339 time; or `"clear": true` |
+| `POST /api/ack` | `kind`, a string, and `id`, an integer or a name, as the desk lists the item. Optionally `person`, a string, `me` by default. See [desk.md](../daemon/desk.md#acknowledge) |
 | `POST /api/request` | `text`, a string, then optionally `workflow`, `band`, `lane` and `repo`, strings, `intervention`, `plan` or `hands-off`, and `auto_answer`, `high` or `medium`. Optionally `relates`, an array of `{"kind", "task"}` with `kind` one of `builds-on`, `fixes`, `takes-up` or `relates`, as `--relates KIND:TASK`, and `labels`, an array of `key=value` strings, as `--label`. What it leaves unset comes from `[request]` and the URLs in `text`, as for [`priory add`](../intake/cli.md#priory-add) |
 | `POST /api/tasks/{id}/resume` | `{}` |
 | `POST /api/tasks/{id}/revive` | optionally `step`, a string: the step to restart at, as `--step` |
@@ -444,6 +446,7 @@ Each item:
 | `generation` | integer or null | The task's generation |
 | `candidates` | array | A `memories` item's waiting candidates. Other kinds have none |
 | `snoozed_until`, `snoozed_at`, `back_early` | | The item's [snooze](#snooze) |
+| `acknowledged_by`, `acknowledged_at` | string or null | Who [acknowledged](../daemon/desk.md#acknowledge) the item and when, as RFC 3339 UTC, or null while no one did since it last came back |
 | `runner`, `last_seen` | | An `ask` item's runner, in a factory of several, and for another runner's ask when that runner was last alive. Another runner's ask has `<runner>:<ask>` as `id`, a null `task` and no snooze, and ranks with the local asks |
 
 ## Inbox
