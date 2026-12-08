@@ -369,6 +369,23 @@ The daemon writes one per snooze, at its next tick after the end. Carries the ta
 { "item": { "kind": "ask", "id": "7" }, "reason": "time" }
 ```
 
+## `factory.desk.acknowledged`
+
+A person acknowledged a desk alarm or warning (see [desk.md](daemon/desk.md#acknowledge)). Carries
+`factory`, `factory_revision` and `machine`.
+
+| Field      | Required | Meaning |
+| ---------- | -------- | ------- |
+| `item`     | yes      | The desk item: `kind` is its kind, and `id` the id the desk lists, as a string |
+| `priority` | yes      | `alarm` or `warning` |
+| `by`       | yes      | The person, `me` by default |
+| `task`     | no       | The item's task, when it has one |
+| `key`      | no       | That task's key |
+
+```json
+{ "item": { "kind": "failed", "id": "2" }, "priority": "alarm", "by": "me", "task": "2", "key": "github:example/app#42" }
+```
+
 ## `factory.task.progressed`
 
 A task's progress changed, through the `progress` tool or `priory progress`. Carries the task

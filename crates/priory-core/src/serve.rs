@@ -879,6 +879,7 @@ enum Write<'a> {
     PlanComment(String),
     PlanUncomment(String, &'a str),
     Snooze,
+    Ack,
     Add,
     Comment(sections::Remark),
     Pick,
@@ -903,6 +904,7 @@ impl<'a> Write<'a> {
     fn of(path: &'a str) -> Option<Self> {
         match path {
             "/api/snooze" => return Some(Write::Snooze),
+            "/api/ack" => return Some(Write::Ack),
             "/api/request" => return Some(Write::Add),
             "/api/reports/pick" => return Some(Write::Pick),
             "/api/reports/comment" => return Some(Write::Comment(sections::Remark::Comment)),
@@ -1044,6 +1046,15 @@ struct SnoozeBody {
     until: Option<String>,
     #[serde(default)]
     clear: bool,
+}
+
+/// The ack endpoint's body: the item as the desk lists it, and who saw it, `me` by default.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AckBody {
+    kind: String,
+    id: SnoozeId,
+    person: Option<String>,
 }
 
 /// A snooze's item: a number, or for an ask also the name a daemon-made or outside ask lists.
@@ -1677,6 +1688,21 @@ fn write_line(
                 until,
             };
             Ok((line(&snooze), Sent::Nothing))
+        }
+        Write::Ack => {
+            let body: AckBody = serde_json::from_slice(body).map_err(bad)?;
+            let id = match body.id {
+                SnoozeId::Number(id) => serde_json::Value::from(id),
+                SnoozeId::Name(name) => serde_json::Value::from(name),
+            };
+            let ack = crate::ack::Ack {
+                ack: crate::ack::Item {
+                    kind: body.kind,
+                    id,
+                },
+                person: body.person.unwrap_or_else(|| listing::ME.to_owned()),
+            };
+            Ok((line(&ack), Sent::Nothing))
         }
         Write::Comment(remark) => {
             let body: CommentBody = serde_json::from_slice(body).map_err(bad)?;

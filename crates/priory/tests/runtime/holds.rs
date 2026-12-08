@@ -20,7 +20,7 @@ fn a_held_task_never_starts_until_a_person_releases_it() {
     let held: Vec<_> = desk.iter().map(|row| &row[1..]).collect();
     assert_eq!(
         held,
-        [["held", "1", "1", "none/misc", reason, "1", "-", "-"]]
+        [["held", "1", "1", "none/misc", reason, "1", "-", "-", "-"]]
     );
 
     assert_eq!(person(&setup, "release", &["1"]), "task 1 is queued\n");

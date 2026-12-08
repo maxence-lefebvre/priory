@@ -1496,9 +1496,9 @@ impl Lines<'_> {
     }
 }
 
-/// What arrives on the socket: a hook's signal, a run's tool call, a person's answer, desk action
-/// or snooze, a pick or a comment on a report, a task's progress, a memory gate message, a quick
-/// request, a browser that turns notifications on or off, a visit to the desk, or a report read.
+/// What arrives on the socket: a hook's signal, a run's tool call, a person's answer, desk action,
+/// snooze or acknowledgement, a pick or a comment on a report, a task's progress, a memory gate
+/// message, a quick request, a browser that turns notifications on or off, a visit to the desk, or a report read.
 #[derive(serde::Deserialize)]
 #[serde(untagged)]
 enum Input {
@@ -1526,6 +1526,7 @@ enum Input {
     Dismiss(Called<Dismiss>),
     Act(Act),
     Snooze(Snooze),
+    Ack(crate::ack::Ack),
     Choice(sections::Choice),
     Comment(sections::Comment),
     PlanComment(Called<crate::plan::CommentLine>),
@@ -2065,6 +2066,7 @@ fn take_line(
             Ok((replied(reply), kill))
         }
         Ok(Input::Snooze(snooze)) => Ok((replied(snooze::snooze(db, &snooze, trace)?), None)),
+        Ok(Input::Ack(ack)) => Ok((replied(crate::ack::ack(db, &ack, trace)?), None)),
         Ok(Input::Choice(choice)) => Ok((replied(sections::pick(db, &choice, trace)?), None)),
         Ok(Input::Comment(comment)) => Ok((
             replied(sections::comment(db, &comment, trace.factory)?),
