@@ -131,6 +131,8 @@ pub struct Settings {
     /// holds it, never its value.
     #[serde(default)]
     pub secrets: BTreeMap<String, crate::secrets::Secret>,
+    /// What a staged task's irreversible run holds in place of its agent's own credentials.
+    pub staged: Option<crate::secrets::Staged>,
     /// Priory records Claude Code's and Codex's folder trust for the worktrees and clones it
     /// creates for the repositories the factory names, so no run stops on a trust dialog.
     #[serde(default)]

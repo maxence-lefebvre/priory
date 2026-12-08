@@ -1284,6 +1284,23 @@
       ],
       "type": "object"
     },
+    "Staged": {
+      "additionalProperties": false,
+      "description": "`[staged]`: the secrets a staged task's irreversible run gets in place of its agent's own, so\nthat run can hold a token that only reads.",
+      "properties": {
+        "secrets": {
+          "description": "The declared secrets every staged irreversible run gets, and only these.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "secrets"
+      ],
+      "type": "object"
+    },
     "Sweep": {
       "additionalProperties": false,
       "description": "How the daemon frees room: the built-in worktree sweep, the person's scripts, and the sweeper\nagent it starts when they do not free enough.",
@@ -1883,6 +1900,17 @@
           "type": "null"
         }
       ]
+    },
+    "staged": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Staged"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "What a staged task's irreversible run holds in place of its agent's own credentials."
     },
     "stalled": {
       "default": null,

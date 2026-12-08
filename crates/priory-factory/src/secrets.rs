@@ -40,6 +40,15 @@ impl Secret {
     }
 }
 
+/// `[staged]`: the secrets a staged task's irreversible run gets in place of its agent's own, so
+/// that run can hold a token that only reads.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Staged {
+    /// The declared secrets every staged irreversible run gets, and only these.
+    pub secrets: Vec<String>,
+}
+
 /// Whether two `owner/name` repositories are the same one: GitHub ignores their case.
 fn same_repo(one: &str, other: &str) -> bool {
     one.eq_ignore_ascii_case(other)
@@ -86,6 +95,17 @@ impl Factory {
         self.settings
             .as_ref()
             .map_or(&NONE, |settings| &settings.value.secrets)
+    }
+
+    /// The secrets `[staged]` names, or `None` when the factory has no `[staged]` table, so staged
+    /// runs keep their agent's own credentials.
+    pub fn staged_secrets(&self) -> Option<&[String]> {
+        let settings = self.settings.as_ref()?;
+        settings
+            .value
+            .staged
+            .as_ref()
+            .map(|staged| staged.secrets.as_slice())
     }
 
     /// What a run that names `named` starts with, for a task in `repo`. `None` names no secret and
@@ -160,6 +180,12 @@ pub(crate) fn problems(factory: &Factory) -> Vec<Problem> {
             for message in declared_problems(name, secret, &daemon) {
                 problems.push(problem(settings, at, message));
             }
+        }
+    }
+    if let (Some(settings), Some(named)) = (&factory.settings, factory.staged_secrets()) {
+        let at = settings.lines.field("staged");
+        for message in named_problems("`[staged]`", named, declared) {
+            problems.push(problem(settings, at, message));
         }
     }
     for (name, agent) in &factory.agents {
