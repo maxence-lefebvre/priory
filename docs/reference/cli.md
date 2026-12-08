@@ -202,8 +202,9 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   [tools.md](tools.md#asks-from-outside-priory).
 - `priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION`: asks the investigator `AGENT` one
   question, waits for its report, and prints it. It exits 0 with the report, and 1 with the line
-  that says why no report came. The investigator's task works in `--repo`, else in
-  `triggers/cli.toml`'s `repo`. Any agent with `investigator = true` answers a person, and
+  that says why no report came. The investigator works in an empty folder of its own. Its task
+  takes `--repo`, else `triggers/cli.toml`'s `repo`, when one is set, and gets that repository's
+  secrets. Any agent with `investigator = true` answers a person, and
   `[consult] deadline` and `cap` bound it. It exits 2 in a run's shell: where `PRIORY_SESSION`
   is set, under a process that sets it, or inside the agents slice, whatever its arguments. It
   reads the real `/proc`, so `PRIORY_PROC` or `PRIORY_SLICE` cannot hide a run. `--help` or `-h`
@@ -424,6 +425,15 @@ An agent's settings and its shell call these. A person rarely does.
 - `priory hook PreToolUse --outside`: the `PreToolUse` hook of a person's own session. It denies a
   shell call that runs a verb only a person runs, and asks no daemon. See
   [tools.md](../daemon/tools.md#the-outside-hook).
+- `priory upgrade PATH`: stages the build at `PATH`, which no attestation proves, and returns. The
+  daemon installs it at its next quiet moment, as an automatic upgrade, even without `[upgrade]`.
+  It refuses a version older than its own, and exits 1 when no daemon answers. See
+  [upgrades.md](../daemon/upgrades.md#a-persons-upgrade).
+- `priory upgrade --release VERSION`: downloads and verifies the release `VERSION` of any channel,
+  as the daemon does, then stages it as `priory upgrade PATH` does.
+- `priory upgrade --rollback [--yes]`: says which binary and backups the last upgrade to this version
+  kept, and exits 1. With `--yes`, the upgrade's helper puts them back, refuses this version from then
+  on, and the command waits until it ended.
 - `priory upgrade retry VERSION`: forgets that an automatic upgrade to the version was refused or put
   off, so the daemon tries it again. It exits 1 for a version that is neither. Only a person runs
   `priory upgrade`.
