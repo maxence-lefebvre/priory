@@ -22,13 +22,24 @@ fn hour() -> serde_json::Value {
 /// Starts `tasks` tasks at the kept step, each of whose first turn makes `call`, and returns once
 /// every run slept.
 fn kept(name: &str, settings: &str, tasks: u64, call: serde_json::Value) -> Setup {
+    kept_with(name, settings, tasks, call, Setup::start)
+}
+
+/// `kept`, with the daemon started by `start`.
+fn kept_with(
+    name: &str,
+    settings: &str,
+    tasks: u64,
+    call: serde_json::Value,
+    start: impl FnOnce(&mut Setup),
+) -> Setup {
     let mut setup = Setup::with_workflow(name, &kept_workflow());
     fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
     setup.calls(&vec![call; tasks as usize]);
     for issue in 0..tasks {
         setup.publish(&requested(42 + issue));
     }
-    setup.start();
+    start(&mut setup);
     setup.until("runs", |rows| {
         rows.len() == tasks as usize && rows.iter().all(|row| row[7] == "asleep")
     });
@@ -114,4 +125,76 @@ fn cancelling_a_task_stops_its_kept_process() {
     person(&setup, "cancel", &["1"]);
 
     setup.gone("priory-1");
+}
+
+/// Writes a plan snapshot of `used` percent of the seven-day window, taken now, in `home`.
+fn plan_snapshot(home: &Path, used: f64) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let file = home.join(".cache/over9k/usage/claude.json");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(
+        &file,
+        format!(
+            r#"{{"at": {now}, "five_hour": null, "seven_day": {{"used_percentage": {used}, "resets_at": {}}}}}"#,
+            now + 3600
+        ),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_usage_cap_holds_a_wake_into_a_kept_process() {
+    let setup = kept_with(
+        "kept-usage",
+        "name = \"demo\"\n\n[caps.usage.seven_day]\nceiling = 40\n",
+        1,
+        wait(on_pull_7("checks")),
+        |setup| {
+            let home = setup.dir.join("home");
+            plan_snapshot(&home, 10.0);
+            let exe = Path::new(env!("CARGO_BIN_EXE_priory"));
+            setup.start_with(exe, &[("HOME", home.to_str().unwrap())]);
+        },
+    );
+    std::thread::sleep(Duration::from_secs(1));
+    plan_snapshot(&setup.dir.join("home"), 90.0);
+
+    setup.publish(&check(2, 0));
+
+    let tasks = setup.until("tasks", |rows| rows[0][7].starts_with("waits: usage cap"));
+    assert_eq!(tasks[0][4], "ready", "{tasks:?}");
+    assert_eq!(setup.rows("runs").len(), 1);
+    assert!(alive(&setup, "priory-1"));
+}
+
+#[test]
+fn a_kept_process_idle_past_keep_idle_stops_and_its_task_sleeps_on() {
+    let setup = kept(
+        "kept-idle",
+        "name = \"demo\"\n\n[keep]\nidle = \"2s\"\n",
+        1,
+        hour(),
+    );
+
+    setup.gone("priory-1");
+
+    assert_eq!(setup.rows("tasks")[0][4], "asleep");
+    assert_eq!(setup.rows("runs").len(), 1);
+}
+
+#[test]
+fn a_task_that_waits_for_memory_stops_an_idle_kept_process() {
+    let setup = kept("kept-yield", "name = \"demo\"", 1, hour());
+    assert!(alive(&setup, "priory-1"));
+
+    setup.memory(1);
+    setup.publish(&requested(43));
+
+    setup.gone("priory-1");
+    let tasks = setup.rows("tasks");
+    assert_eq!(tasks[0][4], "asleep");
+    assert_eq!(setup.rows("runs").len(), 1);
 }

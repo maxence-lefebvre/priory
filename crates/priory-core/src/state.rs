@@ -4973,15 +4973,20 @@ pub(crate) fn admissible<'r>(
         };
         let kept = crate::kept::of(db, admission.task)?
             .is_some_and(|kept| crate::kept::carries(factory, &kept, step));
-        // A wake into a kept process needs no room and holds no lane: only the spend caps hold it.
         if kept {
-            let spend = checks.spend(
+            let harness = step
+                .agent
+                .as_ref()
+                .and_then(|name| factory.agents.get(name))
+                .map(|agent| &agent.value.harness);
+            let waits = checks.wake(
                 db,
                 admission.task,
-                &admission.trigger,
-                admission.lane.as_deref(),
+                (&admission.trigger, admission.lane.as_deref()),
+                harness,
+                || checking(&admission),
             )?;
-            let Some(reason) = spend else {
+            let Some(reason) = waits else {
                 return Ok(Pass {
                     admission: Some(Admission {
                         kept: true,

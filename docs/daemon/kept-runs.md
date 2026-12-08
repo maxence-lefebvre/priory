@@ -42,9 +42,18 @@ The new run is a new row of `runs`, on the kept run's tmux and harness sessions,
 the next step is ([tools.md](tools.md)). The [outbox](outbox.md) types the wake's prompt, with every
 event no prompt carried yet, at the process's idle prompt. No harness starts.
 
-This start skips the lane's and the trigger's `max_running` and the room check, since the process
-already exists and the room already measures it. It waits on the `day` and `week`
-[spend caps](spend.md) as any start does, with the same reason.
+A wake waits, with the same reason as any start, on:
+
+- a reached `day` or `week` [spend cap](spend.md#new-runs-wait);
+- a [usage cap](spend.md#usage-caps), when the kept run's agent runs on Claude;
+- a check of the agent's claude.ai connectors still running in the background;
+- a mount in the task's worktree folder, or a fetch of its repository still running.
+
+It skips the lane's and the trigger's `max_running` and the room check, since the process already
+exists and the room already measures it. It skips the pause and the
+[review limit](runs.md#review-limit), which hold new work only. It does not check the runner's
+filters until slice 3 of the [design note](../design/kept-sessions.md#later-slices), which stops an
+excluded kept process.
 
 Any other step starts a new process, as without `keep`: its start kills the kept process, whose tmux
 session it reuses.
