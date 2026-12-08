@@ -1,5 +1,8 @@
-//! Usage caps: new runs wait while the Claude plan's usage snapshot is at a cap's ceiling, or
+//! Usage caps: new runs wait while the Claude plan's usage reading is at a cap's ceiling, or
 //! stale. See `docs/daemon/spend.md#usage-caps`.
+
+pub(crate) mod probe;
+pub mod readings;
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -89,8 +92,13 @@ fn read() -> Result<Snapshot, String> {
 pub enum Verdict {
     /// New runs may start.
     Open,
-    /// New runs wait: `reason` for `priory tasks`, `desk` for `priory desk`.
-    Holds { reason: String, desk: String },
+    /// New runs wait: `reason` for `priory tasks`, `desk` for `priory desk`. `stale` when for want
+    /// of a fresh reading, which the probe can bring.
+    Holds {
+        reason: String,
+        desk: String,
+        stale: bool,
+    },
     /// The account is billed by use, so the cap holds nothing; `notice` says so, once.
     Unbilled { notice: String },
 }
@@ -109,6 +117,7 @@ pub fn verdict(
     let stale = |reason: String| Verdict::Holds {
         desk: format!("{reason}; new runs wait for a new one"),
         reason,
+        stale: true,
     };
     let (at, windows) = match snapshot {
         Err(cause) => return stale(format!("usage cap: no {window} reading: {cause}")),
@@ -158,10 +167,12 @@ pub fn verdict(
     Verdict::Holds {
         desk: format!("{reason}; new runs wait for {until}"),
         reason,
+        stale: false,
     }
 }
 
-/// Each usage cap of the factory with its verdict now, from the snapshot in `$HOME`.
+/// Each usage cap of the factory with its verdict now, from the newer of the reading Priory's runs
+/// or probe gave this machine's account and the snapshot in `$HOME`.
 pub fn verdicts(factory: &Factory) -> Vec<(PlanWindow, Verdict)> {
     let Some(caps) = factory
         .settings
@@ -173,10 +184,14 @@ pub fn verdicts(factory: &Factory) -> Vec<(PlanWindow, Verdict)> {
         return Vec::new();
     };
     let snapshot = read();
+    let stored = readings::stored(&priory_runtime::runtime::home(), &readings::account()).map(Ok);
     let now = Timestamp::now();
     let zone = TimeZone::system();
     caps.iter()
-        .map(|(window, cap)| (*window, verdict(*window, cap, &snapshot, now, &zone)))
+        .map(|(window, cap)| {
+            let source = readings::newest(*window, stored.as_ref(), &snapshot, now);
+            (*window, verdict(*window, cap, source, now, &zone))
+        })
         .collect()
 }
 
@@ -235,6 +250,7 @@ mod tests {
             Verdict::Holds {
                 reason: "usage cap: seven_day at 40% of its ceiling of 40%".into(),
                 desk: "usage cap: seven_day at 40% of its ceiling of 40%; new runs wait for the reset on Fri 11:00".into(),
+                stale: false,
             }
         );
     }

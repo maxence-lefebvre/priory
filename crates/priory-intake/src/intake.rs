@@ -2,6 +2,8 @@ use crate::log::{self, Log};
 use herdr_bus::{Bus, Message, Output, Timestamp, Uuid};
 use priory_factory::factory::{Backend, Factory, FilterValue, Trigger};
 use priory_runtime::http::Reply;
+mod branch_checks;
+mod check_errors;
 mod cloudwatch;
 mod curl;
 mod figma;
@@ -10,6 +12,7 @@ mod honeycomb;
 mod intercom;
 mod issues;
 mod linear;
+mod linear_blockers;
 mod linear_webhook;
 mod linear_zone;
 mod pulls;
@@ -55,8 +58,12 @@ pub const ASK_ANSWERED: &str = "priory.ask.answered";
 pub const ASK_DISMISSED: &str = "priory.ask.dismissed";
 /// A runner posts one of its asks, so every runner lists it.
 pub const ASK_POSTED: &str = "priory.ask.posted";
-/// A runner applied or refused an answer or dismiss another machine sent.
+/// A runner applied or refused an answer, dismiss or comment another machine sent.
 pub const ASK_APPLIED: &str = "priory.ask.applied";
+/// A person on one runner comments on lines of the plan an ask of another shows.
+pub const ASK_COMMENTED: &str = "priory.ask.commented";
+/// A person on one runner removes a comment on the plan an ask of another shows.
+pub const ASK_UNCOMMENTED: &str = "priory.ask.uncommented";
 /// A person on one runner resumes, revives, cancels, releases or says to a task of another.
 pub const TASK_ACTED: &str = "priory.task.acted";
 /// A runner applied or refused an action on one of its tasks that another machine sent.
@@ -89,6 +96,8 @@ pub const COMMENTED: &str = "github.pull_request.comment";
 pub const THREAD_COMMENTED: &str = "github.pull_request_review_comment";
 pub const CHECKED: &str = "github.check_run.completed";
 pub const CHECK_RUNS: &str = "github.pull_request.check_runs";
+/// The check runs at the tip of a base branch that an open pull request with a red check merges into.
+pub const BRANCH_CHECKS: &str = "github.branch.check_runs";
 /// The check run conclusions that count as green, lowercase as a check event carries them.
 pub const PASSING: [&str; 3] = ["success", "neutral", "skipped"];
 
@@ -256,6 +265,7 @@ pub fn output() -> Output {
             THREAD_COMMENTED,
             CHECKED,
             CHECK_RUNS,
+            BRANCH_CHECKS,
             reviews::REQUESTED,
             reviews::REMOVED,
             crate::request::REQUESTED,
@@ -289,6 +299,8 @@ pub fn output() -> Output {
             ASK_DISMISSED,
             ASK_POSTED,
             ASK_APPLIED,
+            ASK_COMMENTED,
+            ASK_UNCOMMENTED,
             TASK_ACTED,
             TASK_APPLIED,
             TASK_DROPPED,
@@ -455,7 +467,13 @@ pub fn run(
         error
     };
     let mut linear = (!linear_triggers.is_empty())
-        .then(|| linear::Linear::start(bus, linear_triggers.clone()))
+        .then(|| {
+            linear::Linear::start(
+                bus,
+                linear_triggers.clone(),
+                factory.linear_blocker_closes(),
+            )
+        })
         .transpose()
         .map_err(|error| started("linear", error))?;
     let mut reviews = (!review_triggers.is_empty())
@@ -493,8 +511,8 @@ pub fn run(
     // Merge commits that have no check runs past the grace period, so they are not read again.
     let mut unchecked = HashSet::new();
     let mut known = pulls::Known::default();
-    // The firings skipped as late, so each is logged once.
-    let mut skipped = HashSet::new();
+    // Each schedule's last slot published or skipped, so each slot is decided once.
+    let mut handled = HashMap::new();
     let mut first = true;
     loop {
         let tick = std::time::Instant::now();
@@ -515,7 +533,7 @@ pub fn run(
         // missing key fails that poll only.
         let mut failed: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
         if linear.is_none() && names("linear:") {
-            match linear::Linear::start(bus, Vec::new()) {
+            match linear::Linear::start(bus, Vec::new(), factory.linear_blocker_closes()) {
                 Ok(started) => linear = Some(started),
                 Err(error) => failed.entry("linear").or_default().push(error),
             }
@@ -526,7 +544,7 @@ pub fn run(
                 Err(error) => failed.entry("slack").or_default().push(error),
             }
         }
-        schedule::fire(bus, &schedules, now()?, first, &mut skipped)?;
+        schedule::fire(bus, &schedules, now()?, first, &mut handled)?;
         first = false;
         let waited = watching.iter().filter_map(pull_request_repo);
         let polled: BTreeSet<&str> = repos.iter().copied().chain(waited).collect();
@@ -799,7 +817,7 @@ fn fetch(
     (polled, failed)
 }
 
-/// The pull requests of `repo` that a task owned and that closed in the last 7 days: the watches of
+/// The pull requests of `repo` whose task is active or done for under 8 days: the watches of
 /// rank 3, whose reviews and comments the poll still reads.
 fn closed_pulls(watches: &[Watch], repo: &str) -> BTreeSet<u64> {
     watches
@@ -1331,14 +1349,23 @@ impl Observed {
         let mut data = self.data.clone();
         data["baseline"] = json!(self.baseline);
         let url = self.data["url"].as_str().unwrap_or_default().to_string();
-        let link = if self.kind.starts_with("github.issues.") {
-            "issue"
-        } else {
-            "pull_request"
+        let (link, subject) = match self.kind {
+            BRANCH_CHECKS => (
+                "commit",
+                format!(
+                    "{}@{}",
+                    self.repo,
+                    self.data["branch"].as_str().unwrap_or("?")
+                ),
+            ),
+            kind if kind.starts_with("github.issues.") => {
+                ("issue", format!("{}#{}", self.repo, self.number))
+            }
+            _ => ("pull_request", format!("{}#{}", self.repo, self.number)),
         };
         let mut message = Message::new(self.kind, data)
             .id(id(&self.name))
-            .subject(format!("{}#{}", self.repo, self.number))
+            .subject(subject)
             .time(time)
             .link(link, &url);
         mark_own(&mut message, viewer, thread);

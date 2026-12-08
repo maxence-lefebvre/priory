@@ -8,8 +8,8 @@ memories with `remember`. In the morning, the desk's
 request on your kit repository with the memories you accepted.
 
 At 02:45, a code step runs `priory patterns find`: it groups the day's failed, blocked, repaired and
-marked-wrong tasks into failure patterns, and the desk shows each pattern that holds two tasks. It
-runs no model.
+marked-wrong tasks into failure patterns, and the desk shows each pattern that holds two tasks, or
+the factory's `[patterns] least`. It runs no model.
 
 ## What it needs
 

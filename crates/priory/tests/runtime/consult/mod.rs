@@ -3,6 +3,7 @@
 
 use super::*;
 
+mod folder;
 mod person;
 
 /// A factory whose implementer may consult sentry, and nobody else; honeycomb is an investigator
@@ -936,6 +937,9 @@ fn touch_with_real_claude(home: &Path, project: &Path, investigator: bool) -> bo
         permission_mode: "dontAsk",
         scope: &[],
         env: &[],
+        unset: &[],
+        hidden: &[],
+        secrets: &[],
         debate: false,
         gives_up: false,
         servers: &servers,

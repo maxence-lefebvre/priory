@@ -255,6 +255,11 @@
           "description": "The step's id, unique in the workflow; `done` and `stop` are reserved.",
           "type": "string"
         },
+        "keep": {
+          "default": false,
+          "description": "Model steps only: whether a run of the step that ends asleep keeps its agent process, so\nthe task's next wake reaches the same process instead of resuming its session in a new one.",
+          "type": "boolean"
+        },
         "max_per_day": {
           "description": "Irreversible model steps with a `guard.allow` only: the most guarded calls the step's own\n`guard.allow` grants the tasks of one trigger since local midnight. The guard denies the call\npast it. No cap when unset.",
           "format": "uint",
@@ -329,6 +334,16 @@
           "description": "The command a `run` action runs with `sh -c`.",
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "secrets": {
+          "description": "The secrets of `factory.toml` that the step's `run` command or `record` command gets, by\nname. Unset, they get none.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
             "null"
           ]
         },

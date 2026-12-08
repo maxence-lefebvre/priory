@@ -5,12 +5,18 @@ sleep until an event. This page lists each tool with its arguments, and with its
 refusals where it has them. [Tools](../daemon/tools.md) explains how a run uses them: which tools end a turn, how a
 subscription carries events, and how the task moves on.
 
-## `result(outcome, summary, evidence?, commit?, reason?, branches?, risk?, goal?, testing?, brief?, verification?, feedback?, batch?)`
+## `result(outcome, summary, evidence?, commit?, reason?, confidence?, rationale?, branches?, risk?, goal?, testing?, brief?, verification?, feedback?, replies?, batch?)`
 
 `result` stores the run's result and ends the step. Nothing can change or delete a stored result.
 When the step names a `record` command, the daemon then runs it and adds the files it makes to the
 result, and an agent can add a terminal recording from its pane with `priory evidence add`
 ([evidence.md](../daemon/evidence.md)).
+
+`replies` answers the comments on a plan that a person's answer carried to the agent: an object
+that maps each comment's number, as the answer's block gives it, to the reply, a text of at most 4
+KB. A later reply to the same comment replaces the earlier one. A number that no answer to the
+task's asks carried refuses the result. See
+[Comments on a plan](../daemon/asks.md#comments-on-a-plan).
 
 `batch` is a batch's plan, sent by its planning task. The daemon checks it and stores it with the
 batch, or refuses the result with what to fix; [batches.md](../daemon/batches.md) lists the checks.
@@ -133,6 +139,13 @@ stays in the step's result and in its `factory.step.ended` record, which carries
 
 `priory tasks` prints the grade and its reason in the `grade` and `grade_reason` columns, and
 `priory tasks --grade green` lists only the green tasks.
+
+A grading result can state how sure the agent is that a person would approve its plan as it is, as
+an ask states it ([Confidence](#confidence)): `confidence` is `high`, `medium` or `low`, and needs
+`rationale`, one line of at most 200 characters. The tool refuses a `confidence` on any other
+outcome. The plan's approval ask carries them, with `approved` as its recommendation, and a green
+plan at or above the task's `auto_answer` level can be approved by `auto`
+([tools.md](../daemon/tools.md#plan)).
 
 ### Merge risk
 
@@ -419,9 +432,9 @@ For example, to hear every review of an upstream pull request while the task wor
 { "on": { "type": "pull_request", "repo": "owner/name", "pull_request": 57 } }
 ```
 
-`unsubscribe` ends the subscription. What the task owns otherwise, such as its key, a pull request
-its `open-pr` opened or one it waited on, it still owns. Unsubscribing from a resource the task does
-not subscribe to is refused.
+`unsubscribe` ends the subscription, including one that a close set aside. What the task owns
+otherwise, such as its key, a pull request its `open-pr` opened or one it waited on, it still owns.
+Unsubscribing from a resource the task does not subscribe to is refused.
 
 `priory subscribe TASK RESOURCE` and `priory unsubscribe TASK RESOURCE` do the same for any task,
 writing the state file directly. They take the resource string, such as `github:owner/name#57`,

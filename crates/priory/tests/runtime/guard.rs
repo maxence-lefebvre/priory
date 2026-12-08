@@ -106,6 +106,35 @@ fn a_merge_in_the_step_a_person_approved_passes_however_it_is_wrapped() {
 }
 
 #[test]
+fn an_approved_merge_in_a_staged_task_is_recorded_and_never_runs() {
+    let mut setup = Setup::with_workflow("guard-staged", MERGE);
+    setup.staged();
+    setup.calls(&[
+        result("passed"),
+        json!([bash("gh pr merge 12"), result("merged")]),
+    ]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("asks", |rows| rows.len() == 1);
+    setup.commit(1, "widget.txt");
+
+    let answered = setup.priory(&["answer", "1", "merge", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    let replies = setup.replied(3);
+    let reason = guard_denied(&replies[1]).unwrap_or_else(|| panic!("{}", replies[1]));
+    assert!(reason.contains("is a staged trial"), "{reason}");
+    setup.until("tasks", |rows| rows[0][4] == "blocked");
+    let types: Vec<_> = setup
+        .trace()
+        .into_iter()
+        .filter_map(|event| event["type"].as_str().map(str::to_owned))
+        .filter(|kind| kind.starts_with("factory.tool."))
+        .collect();
+    assert_eq!(types, ["factory.tool.staged"]);
+}
+
+#[test]
 fn an_autonomous_step_that_names_no_guard_may_make_no_guarded_call() {
     let mut setup = Setup::with_workflow("guard-autonomous-none", &autonomous_build(""));
     let calls = [

@@ -35,7 +35,9 @@ harness, so one workflow can mix `claude-code` and [`codex`](codex.md). `claude`
   `priory` MCP server's tools plus the agent's `allow` and `deny` rules; a `PreToolUse` hook that
   denies `AskUserQuestion` and tells the agent to call `ask`; the permission hooks; and a
   `skillOverrides` that turns off `auto-mode-setup`, whose panel would hold the session until a key
-  closes it.
+  closes it; and a `statusLine` command, `priory hook StatusLine`, that sends the plan's usage to
+  the daemon ([spend.md](spend.md#where-the-reading-comes-from)). It replaces a status line of the
+  person's own settings in the run.
 - `--mcp-config`: `$PRIORY_HOME/prompts/<session>.mcp.json`, readable by its owner only. It holds
   the `priory` MCP server and the servers the agent's `mcpServers` names, copied from the user scope
   of the person's Claude config at each start. A definition can hold tokens, so it never goes on the
@@ -189,6 +191,19 @@ A person's order still wins: the tasks placed with `priory move` start first, an
 band in its fair order. Fairness changes only the order: a task that waits for room still holds back
 every task behind it.
 
+`fair = "trigger"` takes turns between triggers in the same way, for a factory whose lanes do not
+match its sources: the oldest task of each trigger first, then the trigger whose last run started
+longest ago. A task with no trigger file, such as one from `priory request` or `priory add`, has
+the trigger `cli`. So all such tasks share one turn.
+
+### Weights
+
+Under `fair = "lane"`, a lane's [`weight`](../reference/lanes.md#lane-keys) gives it that many turns
+for each turn of a lane of weight 1. A lane of weight 2 shares a turn between its two oldest tasks,
+and counts its run two runs back as its last. So four tasks in `a/x` of weight 2 and two in `b/y`
+start as `a/x`, `a/x`, `b/y`, `a/x`, `a/x`, `b/y`. The order still derives from the state file on
+each tick, with no turn state to keep. A weight counts only under `fair = "lane"`.
+
 ### At most so many running
 
 `max_running` on a [lane](../reference/lanes.md) or a [trigger](../reference/triggers.md) holds new
@@ -198,6 +213,10 @@ waits with the reason `waits for its lane: 2 of 2 running`, or `waits for its tr
 a task that waits for room, it holds no one back, and it starts on the tick after one of those runs
 ends. A woken task waits too, since its run is a new start, and so does a task a person ordered. The
 cap never stops a running task.
+
+While a lane's or a trigger's cap holds a task, `priory desk` and the web desk show one line for it,
+such as `lane core/intake at max_running: 2 of 2 running; 3 tasks wait`. The line goes once the
+tasks start or stop waiting.
 
 The cap is hard: a task of the first band waits too, unlike under the [review limit](#review-limit).
 A lane or a trigger caps its runs for a service that limits its rate, and an urgent task would hit
@@ -211,6 +230,18 @@ carry on, and new starts wait with a reason such as `waits for its lane: 3 of 2 
 queue DIR` and the web Queue panel show each capped lane's live runs, the cap in force and its
 window. With several runners, each daemon counts only its own runs.
 
+### A lane's tasks at once
+
+`priory move --lane LANE` and `priory hold --lane LANE` act on every `queued` or `ready` task of a
+lane in one change: a refusal for one task applies to none. A running task is left as it is.
+`move --lane` keeps the lane's order: with `--top`, its first task goes to the top of the band and
+the others follow. `hold --lane` takes only `--reason` and `--until`.
+
+`priory release --lane LANE` releases only the tasks that `hold --lane` holds. A task held another
+way, such as with `--merge` or `--after`, stays held until its own conditions are met or a person
+runs `priory release TASK`. A task held again with `priory hold TASK` after a lane hold is held
+another way. See [cli.md](../reference/cli.md).
+
 ### Review limit
 
 A factory can open pull requests faster than a person reviews them. Each waiting pull request costs
@@ -222,6 +253,10 @@ A pull request waits for a person while it is open and its task is not `queued`,
 `failed` or `dropped`: the task sleeps on its checks, an ask or a wait, is held or blocked, or is done
 with the pull request still open. A task that a review wakes is `ready`, so its pull request stops
 counting while its agent answers.
+
+A lane's own [`review_limit`](../reference/lanes.md#lane-keys) in `lanes.toml` replaces the
+factory's for that lane, and holds even when the factory sets none. A batch counts against
+`[queue] review_limit`.
 
 Each tick, a `queued` task at a model step whose first run has not started counts the pull requests
 that wait for a person in its batch, when it is a [batch](batches.md) entry, then in its lane (tasks
@@ -243,7 +278,25 @@ Known limits:
 - A pull request counts until the intake reports its merge or close. A draft counts too.
 - A workflow whose first step is a code step starts that step whatever the count.
 - With several runners, each daemon counts only the tasks of its own state file.
-- One limit applies to every lane and batch.
+
+### Rollout window
+
+[`[batch] rollout`](../reference/factory.md#batch) caps how many pull requests a [batch](batches.md)
+opens in a day, beside the review limit. It sets the pace of a batch however fast its person merges.
+
+Each tick, a batch entry whose first run has not started counts the pull requests its batch's tasks
+opened in the last 24 hours, open, merged or closed. When the count reaches the window, the entry
+stays `queued` with the reason `waits: rollout window: batch 4 opened 3 pull requests in the last
+day, at the window of 3`. It starts once the oldest of them is a day old. The batch's review limit
+counts first. The same exceptions apply: a task of the first band, a lead's or an investigator's task
+and a task's later runs never wait. `priory desk` prints one line per batch that the window holds:
+`rollout window reached: batch 4 opened 3 pull requests in the last day, at the window of 3; its new
+runs wait`.
+
+Known limits:
+
+- A claimed pull request counts as opened when its task claims it, since its `created` time
+  defaults to the moment the daemon records it.
 
 ### Work already running
 
@@ -300,12 +353,14 @@ when:
   out for an hour;
 - a task with its key failed within the pool's `cooldown`, 7 days by default;
 - a person dropped a task with its key, with `priory cancel` or a hold's drop, until
-  `priory pools unskip KEY`, or until the item enters its pool in another zone than the one it was
-  picked in. A drop from before Priory recorded the pick's zone holds until the unskip;
+  `priory pools unskip KEY`, or until the item's zone differs from the one it was picked in,
+  after it enters its pool again or a label edit changes it. A drop from before Priory recorded the pick's zone holds until the unskip;
 - the read of who set its green label failed within the hour.
 
 By default, only a person makes an item green. Before it takes a green item, the picker asks Linear
-who added the label last, once per item. A green label that the factory's own login set, or whose
+who added the label last, once per item and again after a label edit changes its zone. A Linear
+label edit of an item in its pool sets its zone from its labels now, through
+`linear.issue.updated`, since the intake watches every Linear issue a pool holds. A green label that the factory's own login set, or whose
 setter it cannot read, counts as yellow ([keep-busy.md](../reference/keep-busy.md#zones) lists each
 case). With `trust = "any"` in `[zones.green]`, the picker reads no setter and takes every green
 item as green.
@@ -400,7 +455,7 @@ the ask meets the condition and answers the ask. A close whose `merged` is null,
 longer returns the pull request, asks whatever `--if-closed` says.
 
 `--blockers` reads the `blockers` field of Linear events (see
-[linear.md](../intake/linear.md)), and is refused for a task whose source event is not a Linear one.
+[linear.md](../intake/linear.md#blockers), which says when a blocker closes), and is refused for a task whose source event is not a Linear one.
 The newest event about the issue that carries `blockers` decides: an empty list releases the task,
 and a null one, which Linear's paging left unknown, does not. `--after <issue>` reads the newest
 Linear event about the issue, and the intake polls Linear for the issue while the condition is unmet

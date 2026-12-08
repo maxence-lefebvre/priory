@@ -7,9 +7,9 @@ from the second scout report of other agent factories (idea 5). GitHub Agentic W
 it: `safe-outputs.staged` previews each output with no API call, and a `max` caps each output per
 run. Antigravity starts new automations paused and records the permissions a run needed.
 
-Status: partly built. The first slice and later slice 1, `priory trigger try`, are built:
-[Staged tasks in tools.md](../daemon/tools.md#staged-tasks) describes both. Later slice 4 is
-partly built, and later slices 2, 3 and 5 are not built.
+Status: partly built. The first slice and later slices 1 and 2 are built:
+[Staged tasks in tools.md](../daemon/tools.md#staged-tasks) describes them. Later slice 4 is
+partly built, and later slices 3 and 5 are not built.
 
 ## The first slice: a trigger's tasks stop before writing
 
@@ -20,7 +20,8 @@ Built. See [Staged tasks in tools.md](../daemon/tools.md#staged-tasks).
    daemon records an action with status `staged` whose stdout says what it would have done: the
    pull requests with their branches, title and body, the issue, or the command. It runs nothing,
    pushes nothing and blocks the task, so the desk shows it.
-3. At an irreversible model step, a staged task starts no run and blocks.
+3. At an irreversible model step, a staged task starts no run and blocks. Later slice 2 replaced
+   this: the step runs, and the guard records its writes.
 4. The daemon reads `staged` from the trigger file, so removing it and resuming a blocked task runs
    the step for real. No schema change.
 
@@ -29,9 +30,10 @@ Built. See [Staged tasks in tools.md](../daemon/tools.md#staged-tasks).
 1. Built. `priory trigger try NAME`: poll the trigger once and run one task from its next matching
    event, staged, whatever the trigger file says. See [Staged tasks in
    tools.md](../daemon/tools.md#staged-tasks). It polls GitHub issue and pull request triggers only.
-2. Not built. Run an irreversible model step staged: the guard denies each irreversible call and
+2. Built. Run an irreversible model step staged: the guard denies each irreversible call and
    records it as what the step would have done, so the agent's comments and labels show in the
-   preview.
+   preview. Pushes and `gh pr create` count as writes too, and the task blocks once the run sends
+   its result. See [the guard's staged tasks](../daemon/guard.md#staged-tasks).
 3. Not built. The trial's report: the tools, guards and permissions the task's runs used, from the
    trace and the guard's records, on the desk next to the preview.
 4. Partly built. Write caps per step and per task, such as one pull request and three comments,

@@ -1,0 +1,99 @@
+//! The probe: while a usage cap holds new runs for want of a fresh reading and a task waits to
+//! start, a one-word `claude -p` call reads the plan's rate limits from its stream. See
+//! `docs/daemon/spend.md#the-probe`.
+
+use super::{Verdict, readings};
+use jiff::Timestamp;
+use priory_factory::factory::{Factory, Harness};
+use priory_runtime::runtime;
+use priory_runtime::script::Script;
+use rusqlite::Connection;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// The least time between two probes of one account, so a failing probe never loops.
+const EVERY: Duration = Duration::from_secs(600);
+
+/// How long a probe may run before it is killed.
+const TIMEOUT: Duration = Duration::from_secs(60);
+
+struct Running {
+    script: Script,
+    account: String,
+    stream: PathBuf,
+}
+
+/// The probe that runs, at most one.
+static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
+
+/// When each account was last probed.
+static LAST: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
+
+/// Keeps the reading of a probe that ended, or starts one when a cap holds on a stale reading, a
+/// task waits, and this machine's account was not probed in the last 10 minutes.
+pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite::Result<()> {
+    let mut running = RUNNING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(probe) = running.as_mut() {
+        let Some((status, log)) = probe.script.poll() else {
+            return Ok(());
+        };
+        let probe = running.take().expect("a probe runs");
+        let stream = std::fs::read_to_string(&probe.stream).unwrap_or_default();
+        let _ = std::fs::remove_file(&probe.stream);
+        let now = Timestamp::now();
+        let kept = match readings::probe_stream(&stream, now) {
+            Some(snapshot) => readings::keep(home, &probe.account, &snapshot, now),
+            None => Err(format!("it gave no rate_limit_event ({status}): {log}")),
+        };
+        if let Err(error) = kept {
+            eprintln!("priory daemon: usage probe: {error}");
+        }
+        return Ok(());
+    }
+    let claude = factory.agents.values().any(|agent| {
+        matches!(
+            agent.value.harness,
+            Harness::ClaudeCode | Harness::ClaudeCloud
+        )
+    });
+    let stale = || {
+        super::verdicts(factory)
+            .iter()
+            .any(|(_, verdict)| matches!(verdict, Verdict::Holds { stale: true, .. }))
+    };
+    if !claude || !stale() {
+        return Ok(());
+    }
+    let waiting: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM tasks WHERE state IN ('queued', 'ready'))",
+        [],
+        |row| row.get(0),
+    )?;
+    if !waiting {
+        return Ok(());
+    }
+    let account = readings::account();
+    let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if last.get(&account).is_some_and(|at| at.elapsed() < EVERY) {
+        return Ok(());
+    }
+    last.insert(account.clone(), Instant::now());
+    let dir = home.join("usage");
+    let stream = dir.join(format!("probe-{account}.jsonl"));
+    let env = crate::secrets::daemon_env(factory);
+    match runtime::probe_claude(&dir, &stream, &env, TIMEOUT) {
+        Ok(script) => {
+            *running = Some(Running {
+                script,
+                account,
+                stream,
+            });
+        }
+        Err(error) => eprintln!("priory daemon: usage probe: cannot start claude: {error}"),
+    }
+    Ok(())
+}

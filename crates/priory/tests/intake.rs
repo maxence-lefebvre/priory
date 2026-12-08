@@ -1533,6 +1533,58 @@ const FAILURE: Option<&str> = Some("FAILURE");
 const SUCCESS: Option<&str> = Some("SUCCESS");
 
 #[test]
+fn a_red_check_carries_its_first_error_line_and_a_green_or_unread_one_carries_none() {
+    let setup = Setup::baseline("pr-check-error");
+    let mut titled = check_run(703, "build", 30, CI, FAILURE);
+    titled["title"] = json!("\n2 errors\nmore");
+    let runs = json!([
+        check_run(701, "test", 10, CI, FAILURE),
+        check_run(702, "lint", 20, CI, SUCCESS),
+        titled,
+        check_run(704, "docs", 40, CI, FAILURE),
+    ]);
+    let failure = json!([
+        { "annotation_level": "warning", "message": "Node.js 16 actions are deprecated." },
+        { "annotation_level": "failure", "message": "Process completed with exit code 101." },
+        { "annotation_level": "failure", "message": "test a::b panicked\nat src/a.rs:3" }
+    ]);
+    setup.answer(&[
+        (OPEN_PULLS, open_pulls(&[pull(43, false, json!([]), runs)])),
+        (
+            "repos/owner/repo/check-runs/701/annotations",
+            failure.clone(),
+        ),
+        ("repos/owner/repo/check-runs/702/annotations", failure),
+        ("repos/owner/repo/check-runs/703/annotations", json!([])),
+        (
+            "repos/owner/repo/check-runs/704/annotations",
+            json!({ "message": "Not Found" }),
+        ),
+    ]);
+
+    succeeded(&setup.intake());
+
+    let errors: Vec<(u64, serde_json::Value)> = setup
+        .published()
+        .iter()
+        .filter(|event| event.message.kind == "github.check_run.completed")
+        .map(|event| {
+            let data = &event.message.data;
+            (data["github_id"].as_u64().unwrap(), data["error"].clone())
+        })
+        .collect();
+    assert_eq!(
+        errors,
+        [
+            (701, json!("test a::b panicked")),
+            (702, serde_json::Value::Null),
+            (703, json!("2 errors")),
+            (704, serde_json::Value::Null),
+        ]
+    );
+}
+
+#[test]
 fn a_rerun_check_of_a_duplicate_workflow_run_counts_once_as_its_newest_run() {
     let runs = json!([
         check_run(1, "gate", 10, CI, FAILURE),
@@ -3122,6 +3174,8 @@ struct Linear {
     comments: Vec<serde_json::Value>,
     /// The issues that the updated issues block, as the `Blocked` query reads them by id.
     blocked: Vec<serde_json::Value>,
+    /// The issues with a release that completed, as the `Released` query reads them.
+    released: Vec<serde_json::Value>,
     /// The view's filter, as Linear reports it.
     filter: serde_json::Value,
 }
@@ -3160,12 +3214,14 @@ impl Setup {
         let script = format!(
             "#!/bin/sh\necho \"$*\" >> '{dir}/curl-args'\ncat >> '{dir}/curl-stdin'\n\
              case \"$*\" in\n  *'query View'*) cat '{view}' ;;\n  *'query Issues'*) cat '{issues}' ;;\n\
-             *'query Comments'*) cat '{comments}' ;;\n  *'query Blocked'*) cat '{blocked}' ;;\n  *) echo 'unexpected query' >&2; exit 2 ;;\nesac\n",
+             *'query Comments'*) cat '{comments}' ;;\n  *'query Blocked'*) cat '{blocked}' ;;\n\
+             *'query Released'*) cat '{released}' ;;\n  *) echo 'unexpected query' >&2; exit 2 ;;\nesac\n",
             dir = self.dir.display(),
             view = page("customView", "customView", &linear.view),
             issues = page("issues", "issues", &linear.issues),
             comments = page("comments", "comments", &linear.comments),
             blocked = page("blocked", "issues", &linear.blocked),
+            released = page("released", "issues", &linear.released),
         );
         let curl = self.dir.join("bin/curl");
         write(&curl, &script);
@@ -4062,6 +4118,11 @@ fn a_blocker_that_changes_publishes_the_open_blockers_of_the_issue_it_blocks() {
     assert_eq!(published[1].message.data["blockers"], json!([]));
     // A blocker list past its first page could hide an open blocker, so it reads as unknown.
     assert_eq!(published[3].message.data["blockers"], json!(null));
+    let queries = fs::read_to_string(setup.dir.join("curl-args")).unwrap();
+    assert!(
+        !queries.contains("query Released") && !queries.contains("releases("),
+        "the default reads no release: {queries}"
+    );
     let blockers = &published[2].message;
     assert_eq!(blockers.subject.as_deref(), Some("ENG-7"));
     assert_eq!(
@@ -4083,6 +4144,124 @@ fn a_blocker_that_changes_publishes_the_open_blockers_of_the_issue_it_blocks() {
             "triggers": []
         })
     );
+}
+
+/// ENG-7, blocked by ENG-3, which is completed and in releases at the stages `stages`.
+fn blocked_by_released(stages: &[&str]) -> serde_json::Value {
+    let releases: Vec<_> = stages
+        .iter()
+        .map(|stage| json!({ "stage": { "type": stage } }))
+        .collect();
+    let mut issue = blocked_by(linear_issue(7), &[("ENG-3", "completed")], false);
+    issue["inverseRelations"]["nodes"][0]["issue"]["releases"] =
+        json!({ "nodes": releases, "pageInfo": { "hasNextPage": false } });
+    issue
+}
+
+#[test]
+fn under_released_a_blockers_completed_release_publishes_the_issues_it_blocks() {
+    let setup = Setup::linear("linear-released", &[("started", STATE_TRIGGER)]);
+    write(
+        &setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[intake]\nlinear_blocker_closes = \"released\"\n",
+    );
+    setup.answer_linear(&Linear {
+        issues: vec![linear_issue(1)],
+        ..Linear::default()
+    });
+    succeeded(&setup.intake());
+    let done = "2026-11-17T11:00:00.000Z";
+    let mut blocker = moved(3, "history-3", "Done", done);
+    blocker["relations"] =
+        json!({ "nodes": [{ "type": "blocks", "relatedIssue": { "id": "issue-7" } }] });
+    setup.answer_linear(&Linear {
+        issues: vec![blocker.clone()],
+        blocked: vec![blocked_by_released(&["started"])],
+        ..Linear::default()
+    });
+    succeeded(&setup.intake());
+    let shipped = "2026-11-17T12:00:00.000Z";
+    blocker["releases"] = json!({ "nodes": [{ "id": "release-1", "completedAt": shipped }] });
+    setup.answer_linear(&Linear {
+        released: vec![blocker],
+        blocked: vec![blocked_by_released(&["completed"])],
+        ..Linear::default()
+    });
+
+    succeeded(&setup.intake());
+    succeeded(&setup.intake());
+
+    let published = setup.published();
+    assert_eq!(
+        kinds(&published),
+        [
+            "linear.issue.created",
+            "linear.issue.state_changed",
+            "linear.issue.blockers",
+            "linear.issue.blockers"
+        ],
+        "a repeat poll publishes the release once"
+    );
+    assert_eq!(published[2].message.data["blockers"], json!(["ENG-3"]));
+    let released = &published[3].message;
+    assert_eq!(released.subject.as_deref(), Some("ENG-7"));
+    assert_eq!(released.data["blockers"], json!([]));
+    assert_eq!(released.data["blocker"], "ENG-3");
+    assert_eq!(released.data["time"], shipped);
+    let queries = fs::read_to_string(setup.dir.join("curl-args")).unwrap();
+    assert!(queries.contains("query Released"), "{queries}");
+}
+
+#[test]
+fn under_released_a_completed_release_never_skips_an_earlier_issue_update() {
+    let setup = Setup::linear("linear-released-race", &[("started", STATE_TRIGGER)]);
+    write(
+        &setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[intake]\nlinear_blocker_closes = \"released\"\n",
+    );
+    setup.answer_linear(&Linear {
+        issues: vec![linear_issue(1)],
+        ..Linear::default()
+    });
+    succeeded(&setup.intake());
+    let mut blocker = moved(3, "history-3", "Done", "2026-11-17T11:00:00.000Z");
+    blocker["relations"] =
+        json!({ "nodes": [{ "type": "blocks", "relatedIssue": { "id": "issue-7" } }] });
+    blocker["releases"] =
+        json!({ "nodes": [{ "id": "release-1", "completedAt": "2026-11-17T12:00:00.000Z" }] });
+    // The release completed after an issue update that this poll's Issues query did not read.
+    setup.answer_linear(&Linear {
+        released: vec![blocker.clone()],
+        blocked: vec![blocked_by_released(&["completed"])],
+        ..Linear::default()
+    });
+    succeeded(&setup.intake());
+    setup.answer_linear(&Linear {
+        issues: vec![moved(
+            9,
+            "history-9",
+            "In Progress",
+            "2026-11-17T11:30:00.000Z",
+        )],
+        released: vec![blocker],
+        blocked: vec![blocked_by_released(&["completed"])],
+        ..Linear::default()
+    });
+
+    succeeded(&setup.intake());
+
+    let published = setup.published();
+    assert_eq!(
+        kinds(&published),
+        [
+            "linear.issue.created",
+            "linear.issue.blockers",
+            "linear.issue.state_changed",
+            "factory.task.requested"
+        ],
+        "the update is read, and the release read twice publishes once"
+    );
+    assert_eq!(published[2].message.subject.as_deref(), Some("ENG-9"));
 }
 
 #[test]

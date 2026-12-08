@@ -311,6 +311,15 @@ Each write is a submission, named by its message's id. The runner publishes `pri
 with the submission and its outcome, `answered`, `dismissed` or `refused` with the reason, so a
 person sees what became of an answer on any machine.
 
+A [comment on the plan](asks.md#comments-on-a-plan) of another runner's ask, and its removal, go
+the same way, as `priory.ask.commented` and `priory.ask.uncommented`. The machine that sends one
+also checks the comment's quote against the posted plan. Its outcome is `commented`, `uncommented`
+or `refused`, and the comment shows on every machine once the runner posts the ask again. Each
+machine keeps every comment and removal it reads in the ask's `comment_submissions`, so a refusal
+shows on the machine that sent it. A resend with the same call id is the same message, which the
+log holds once. An answer
+sent with `--comment` carries its comments inside `priory.ask.answered`.
+
 An answer that runs the ask's [command](../reference/tools.md#commands-an-answer-runs) runs it on the
 ask's runner, and needs `--run` (or `run: true`), or is refused with `Runs on <runner>`. An ask of
 this machine whose name is `<runner>:<ask>` is answered here first.

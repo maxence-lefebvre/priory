@@ -432,10 +432,19 @@ the agent pushes nothing to a merged branch:
 github:owner/name#57 is merged: reply on it, and make any change in a new pull request from `main`, not by pushing to `priory/7`.
 ```
 
+When the reopened task reaches `open-pr` again and its own branch's pull request merged, the action
+pushes nothing and opens no pull request:
+
+- at the commit that opened the merged pull request, the action ends `opened`, so a task that only
+  replied finishes;
+- at any other commit, it fails with
+  `github:owner/name#57 from priory/7 merged: make the change in a new pull request from the default branch`.
+
 The feedback changes neither the pull request's state nor its `closed_subscriptions`: only a later
 event that reads it open gives them back. The agent replies on the closed pull request as on an
-open one, ending its reply with `<!-- agent-comment -->`. That reply was written before the task
-was done, so it reopens nothing.
+open one, ending its reply with `<!-- agent-comment -->`. A reply with that marker reopens
+nothing, whatever time GitHub gives it. `unsubscribe` ends a subscription that a close set aside, so
+the task hears no more feedback on that pull request.
 
 ## Feedback on a failed or dropped task
 

@@ -66,8 +66,9 @@ pub const COMMANDS: &[Command] = &[
             "priory report [DIR] --workflow <name> [--since <instant-or-duration>] [--cost] [--by lane]",
             "priory report risk [DIR] [--workflow <name>] [--since <instant-or-duration>] [--by lane] [--json]",
             "priory report attention [--since <instant-or-duration>] [--by workflow|lane|kind] [--json]",
+            "priory report asks [--since <instant-or-duration>] [--json]",
         ],
-        about: "put, show and list store a report a workflow wrote, print the last one, or list them. pick, comment, reply, resolve and reopen act on a report. With --workflow, prints outcome counts and rates per step. risk prints the share of tasks judged wrong per irreversible step. attention prints the person-minutes per merged pull request and how long asks waited.",
+        about: "put, show and list store a report a workflow wrote, print the last one, or list them. pick, comment, reply, resolve and reopen act on a report. With --workflow, prints outcome counts and rates per step. risk prints the share of tasks judged wrong per irreversible step. attention prints the person-minutes per merged pull request and how long asks waited. asks prints, per trigger and auto_answer level, the share of auto answers overturned and of audit samples answered otherwise.",
         flags: &[
             ("--json", "prints JSON"),
             (
@@ -109,16 +110,25 @@ pub const COMMANDS: &[Command] = &[
         summary: "Grades a task's runs with the factory's scorers",
         usage: &[
             "priory score [DIR] TASK [--scorer NAME] [--budget USD] [--json]",
-            "priory score [DIR] --calibrate SCORER --budget USD [--json]",
+            "priory score [DIR] --trigger NAME [--scorer NAME] [--budget USD] [--limit N] [--json]",
+            "priory score [DIR] --calibrate SCORER [--budget USD] [--json]",
         ],
-        about: "Grades a task's finished runs with the factory's scorers. --calibrate measures a judge scorer against a person's labels.",
+        about: "Grades a task's finished runs with the factory's scorers. --trigger grades each ended task of a trigger that is left to grade, up to --limit tasks that call a model. --calibrate measures a judge or intent scorer against a person's labels.",
         flags: &[
             ("--scorer NAME", "only this scorer"),
             ("--budget USD", "the most a judge may spend"),
             ("--json", "prints JSON"),
             (
+                "--trigger NAME",
+                "grades each ended task of this trigger that a scorer has not graded",
+            ),
+            (
+                "--limit N",
+                "with --trigger, the most tasks that call a model; 10 when unset",
+            ),
+            (
                 "--calibrate SCORER",
-                "measures this judge scorer against a person's labels",
+                "measures this judge or intent scorer against a person's labels",
             ),
         ],
     },

@@ -204,8 +204,8 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 | -------- | ---- |
 | `POST /api/asks/{id}/answer` | `revision`, an integer, and one of `option` or `text`, a string. Both become the answer: a human step's ask and a `plan` task's approval take one of their options, `OPTION: NOTE` or a written answer, and a score gate's ask takes one of its options or a written answer (see [waits.md](../daemon/waits.md#asks-and-answers)). `run`, a boolean, default `false`: `true` confirms an answer that runs the ask's command, as `priory answer --run` does. Without it, that answer gets `422`. `call`, optional, as below |
 | `POST /api/asks/{id}/dismiss` | `revision`, an integer, and optionally `call` |
-| `POST /api/asks/{id}/comments` | `revision`, an integer; `file`, the path of a part of `plan_file`, or null for the result's summary; `first` and `last`, its 1-based line range; `quote`, the text of those lines joined by newlines, of at most 4 KB; and `body`, a string that is not blank, of at most 4 KB |
-| `POST /api/asks/{id}/comments/{comment}/delete` | `revision`, an integer |
+| `POST /api/asks/{id}/comments` | `revision`, an integer; `file`, the path of a part of `plan_file`, or null for the result's summary; `first` and `last`, its 1-based line range; `quote`, the text of those lines joined by newlines, of at most 4 KB; and `body`, a string that is not blank, of at most 4 KB. `call`, optional, as below |
+| `POST /api/asks/{id}/comments/{comment}/delete` | `revision`, an integer, and optionally `call` |
 | `POST /api/snooze` | `kind` (`ask`, `blocked`, `failed` or `prompt`) and `id`, an integer, or for an ask also its name, such as `review-7`, then one of: `for`, a duration such as `1h`; `until`, an RFC 3339 time; or `"clear": true` |
 | `POST /api/request` | `text`, a string, then optionally `workflow`, `band`, `lane` and `repo`, strings, `intervention`, `plan` or `hands-off`, and `auto_answer`, `high` or `medium`. Optionally `relates`, an array of `{"kind", "task"}` with `kind` one of `builds-on`, `fixes`, `takes-up` or `relates`, as `--relates KIND:TASK`, and `labels`, an array of `key=value` strings, as `--label`. What it leaves unset comes from `[request]` and the URLs in `text`, as for [`priory add`](../intake/cli.md#priory-add) |
 | `POST /api/tasks/{id}/resume` | `{}` |
@@ -244,7 +244,11 @@ post: an ask the post shows closed or at another revision gets `409` with the as
 runs the ask's command without `run: true` gets `422`, whose error says `Runs on <runner>`. Otherwise
 it publishes the write on the log for that runner and replies `202`. The runner applies it when it
 reads the log, even after time away, and the ask's `submissions` then show the outcome. See
-[runners.md](../daemon/runners.md#every-runners-asks). In `/api/tasks/{id}`, `{id}` is
+[runners.md](../daemon/runners.md#every-runners-asks). A comment on that runner's plan, or the
+removal of one, is checked the same way. A comment gets `422` when its lines differ from its quote
+in the posted plan, when its `body` is blank or its `body` or `quote` is over 4 KB, and when the
+posted plan already holds 20 comments on that revision. It shows in the ask's `plan_file` once that
+runner posts the ask again, and the ask's `comment_submissions` show a refusal. In `/api/tasks/{id}`, `{id}` is
 the task's number.
 
 In `/api/tasks/{runner}:{key}/{act}`, `{act}` is `resume`, `revive`, `cancel`, `release` or `say`,
@@ -398,8 +402,8 @@ conversation that lacks its `id` or `created_at`, gets `400`.
 | `paused` | string or null | `paused since <time>: <reason>` while admissions are paused, or `paused since <time> until <end>: <reason>` for a pause with an end |
 | `paused_until` | string or null | The pause's end, an RFC 3339 UTC time, while a pause with an end holds |
 | `autopilot` | object or null | While [autopilot](../daemon/waits.md#autopilot) is on: `window`, `since`, `until`, `level`, `lanes`, and how many asks it `answered` and `left` here |
-| `caps` | array of strings | One line per spend cap reached whose new runs wait, such as `spend cap reached: lane core/intake spent $12.40 of its day cap of $10.00; its new runs wait for the next day` (see [spend.md](../daemon/spend.md)) |
-| `reviews` | array of strings | One line per lane or batch whose review limit holds a queued task, such as `review limit reached: lane core/intake has 5 pull requests waiting for a person, at the limit of 5; its new runs wait` (see [runs.md](../daemon/runs.md#review-limit)) |
+| `caps` | array of strings | One line per spend cap reached whose new runs wait, such as `spend cap reached: lane core/intake spent $12.40 of its day cap of $10.00; its new runs wait for the next day` (see [spend.md](../daemon/spend.md)), then one line per lane or trigger whose `max_running` holds a task, such as `lane core/intake at max_running: 2 of 2 running; 3 tasks wait` (see [runs.md](../daemon/runs.md#at-most-so-many-running)) |
+| `reviews` | array of strings | One line per lane or batch whose review limit holds a queued task, such as `review limit reached: lane core/intake has 5 pull requests waiting for a person, at the limit of 5; its new runs wait` (see [runs.md](../daemon/runs.md#review-limit)), then one per batch whose rollout window holds one, such as `rollout window reached: batch 4 opened 3 pull requests in the last day, at the window of 3; its new runs wait` (see [runs.md](../daemon/runs.md#rollout-window)) |
 | `keep_busy` | object or null | The picker's last pass, from the last 5 minutes: `items` and `pools`, the items that wait in the pools that are on and how many pools hold them; `idle`, why the picker requested nothing, or null; `skipped_pools`, each pool off or down as `name` and `reason`, where a down pool's source has failed its polls for longer than `[intake] alarm_after`; `green`, who `[zones.green]` trusts, `person` or `any`, or null without `[zones.green]`; and `lines`, what `priory desk` prints, such as `keep busy: 14 items wait in 2 pools; idle: priory is paused`. Null without `keep-busy.toml`, or while no line applies and green does not trust `any`. See [runs.md](../daemon/runs.md#keep-busy) |
 | `banner` | string or null | The stall banner while the queue is stalled |
 | `reclaim` | string or null | `reclaimed <n> GB of build output from <n> folders in the last 24 hours, last at <time>` when the sweep deleted build output in the 24 hours before now (`PRIORY_NOW` when set), else null. See [sweep.md](../daemon/sweep.md#reclaiming-build-output) |
@@ -432,7 +436,7 @@ Each item:
 | `since` | string or null | When the item started waiting |
 | `what` | string | What the item is about |
 | `routed_to` | string or null | An `ask` item's lead, which answers it in the person's place, or null. Other kinds have no `routed_to` |
-| `confidence`, `rationale` | string or null | An `ask` item's stated confidence and its rationale, or null. Other kinds have neither |
+| `confidence`, `rationale` | string or null | An `ask` item's stated confidence and its rationale, or null, as for an open audit sample. Other kinds have neither |
 | `autopilot_left` | string or null | Why [autopilot](../daemon/waits.md#autopilot) left an `ask` item to the person, or null. Other kinds have none |
 | `generation` | integer or null | The task's generation |
 | `candidates` | array | A `memories` item's waiting candidates. Other kinds have none |
@@ -544,6 +548,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `dismissable` | boolean | Whether a person may dismiss the ask. False for a step's ask and a hold's ask, which need an answer. Which asks take a written answer is in [waits.md](../daemon/waits.md#asks-and-answers) |
 | `approves_plan` | boolean | Whether the ask approves a plan, which `plan_file` of [the task](#task-in-detail) holds. See [The plan an ask approves](../daemon/asks.md#the-plan-an-ask-approves) |
 | `redirected` | boolean | Whether a written answer sent the task back: a `plan` task's approval to its grading step (see [tools.md](../daemon/tools.md#plan)), or a score gate's ask each task it held to its gated step (see [score.md](../daemon/score.md#a-judge-that-lost-its-calibration)) |
+| `audit` | boolean | Whether the ask was an audit sample of `auto_answer`. False while it is open, so an open sample lists as any other ask; its `confidence` and `rationale` read as null until it is answered. See [The audit sample](../daemon/waits.md#the-audit-sample) |
 | `plan_file` | object or null, absent | Another runner's ask only: the plan its runner posted with it, shaped as [the task's](#task-in-detail) `plan_file`. Null once the ask closes or when it approves no plan. Absent when its runner is older and posts no plan: the plan is then on that runner's view |
 | `recommendation`, `tradeoff` | string or null | What the agent recommends, and the trade-off |
 | `title`, `text` | string or null | The ask's title and its Markdown body. A human step's ask has the task's [merge risk](tools.md#merge-risk) as its body, when it has one |
@@ -553,7 +558,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `coordinator`, `run_id`, `session` | string or null | Who asked from outside Priory: its coordinator, its run id and its session |
 | `answer`, `answered_at` | string or null | The answer and when it came |
 | `answered_by` | string or null | Who answered: `cli`, `serve`, `agent:<lead>` for a lead's answer, `auto` for the daemon's answer at the task's [`auto_answer`](triggers.md#auto_answer) level, `autopilot` for its answer while a person had [autopilot](../daemon/waits.md#autopilot) on, or `session:<session>` for a person's own session through [`priory mcp --outside`](../daemon/tools.md#answers-from-the-session), which a dismissed ask keeps too. Null when unanswered, or answered before Priory recorded it |
-| `confidence`, `rationale` | string or null | How sure the agent was of its recommendation, `high`, `medium` or `low`, and why. Null when it stated none. See [tools.md](tools.md#confidence) |
+| `confidence`, `rationale` | string or null | How sure the agent was of its recommendation, `high`, `medium` or `low`, and why. Null when it stated none, and while the ask is an open audit sample. A plan's approval carries its grading result's. See [tools.md](tools.md#confidence) |
 | `autopilot_left`, `autopilot_why` | string or null | Why [autopilot](../daemon/waits.md#autopilot) left the open ask, and why it could answer the answered one, or null |
 | `routed_to` | string or null | The lead the ask is routed to, which answers it in the person's place, or null for a person. See [tools.md](../daemon/tools.md#hands-off) |
 | `delivery` | object or null | The latest delivery of an outside ask's answer or dismissal to its session: `state` (`queued`, `running`, `delivered` or `failed`), `revision`, `tries`, `error`, `since` and `cleared`, when a person cleared a failed one from the desk with `priory deliver --clear`. Null when nothing was delivered. See [asks.md](../daemon/asks.md) |
@@ -564,6 +569,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `runner` | string, absent with one runner | In a factory of several runners, the runner that owns the ask |
 | `last_seen` | string or null | Another runner's ask only: when its runner was last alive, from its last `priory.runner.alive` |
 | `submissions` | array | Another runner's ask only: every answer and dismiss sent to it from any machine, oldest first: `submission`, `verb` (`answer` or `dismiss`), `revision`, `text`, `sent`, then `outcome` (`answered`, `dismissed` or `refused`), `why` and `applied`, null until its runner applied it |
+| `comment_submissions` | array | Another runner's ask only: every [comment on its plan](../daemon/asks.md#comments-on-a-plan) and removal sent to it from any machine, oldest first: `submission`, `verb` (`comment` or `uncomment`), `revision`, `comment` (the removed comment's id, else null), `file`, `first`, `last`, `body`, `sent`, then `outcome` (`commented`, `uncommented` or `refused`), `why` and `applied`, null until its runner applied it |
 
 In a factory of several runners, `asks` also lists every other runner's asks from their last
 [`priory.ask.posted`](events.md#prioryaskposted), with `<runner>:<ask>` as `id`. Their `task` is the
@@ -711,7 +717,7 @@ The fields of [Tasks](#tasks) but `title` and `changed`, plus `repo`, `branch`, 
 first created from, or null for a task with no worktree yet or one created before Priory kept it), `intervention` (`plan`, `hands-off` or null),
 `auto_answer` (`high`, `medium` or null; see [triggers.md](triggers.md#auto_answer)), `lead` (the agent that answers a `hands-off` task's asks, or null), `merge_risk` (as in
 [Asks](#asks)), `plan_goal`, `plan_testing`, `plan_brief` and `verification` (what the latest result that gave
-them sent as its `goal`, `testing`, `brief` and `verification`, else null; see [`result`](tools.md#resultoutcome-summary-evidence-commit-reason-branches-risk-goal-testing-brief-verification-feedback-batch)),
+them sent as its `goal`, `testing`, `brief` and `verification`, else null; see [`result`](tools.md#resultoutcome-summary-evidence-commit-reason-confidence-rationale-branches-risk-goal-testing-brief-verification-feedback-replies-batch)),
 and these arrays, oldest first unless the table says otherwise:
 
 | Field | Each entry |
@@ -736,7 +742,7 @@ And these objects:
 | ----- | ---- | ------- |
 | `brief` | object | `title` and `request`, the request's title and text, each null when it has none, `result`, the latest result of a step named `groom`, or null, `intent`, its trigger's [`intent`](triggers.md#intent-and-noop) or null, and `noop`, its trigger's no-op cases, `[]` with none |
 | `plan` | object or null | The latest result of a step named `plan`, or else of a step whose name starts with `plan-`, such as `plan-implementation`. A result has `run`, `step`, `outcome`, `summary`, `evidence`, `commit_sha` and `created`. When it is null, `progress` holds the plan the agent published |
-| `plan_file` | object or null | The plan the task's latest approval ask shows, as Priory stored it when that ask's revision was raised. It has `ask`, `revision`, `step`, `run` and `files`, one entry per document shown, each with `path`, `text` and `truncated`. `path` is the file it was read from, or null when `text` is the summary of `run`'s result. `text` holds at most the first 64 KB, and `truncated` is true when the file is longer. `comments` lists every [comment](../daemon/asks.md#comments-on-a-plan) on the ask, oldest revision first: `id`, `revision`, `file`, `first`, `last`, `quote`, `body` and `at`. Null when no ask approved a plan, when a later `plan` result replaced an answered ask's plan, and when another runner holds the task. That runner's open ask then carries its plan in [`asks`](#asks) |
+| `plan_file` | object or null | The plan the task's latest approval ask shows, as Priory stored it when that ask's revision was raised. It has `ask`, `revision`, `step`, `run` and `files`, one entry per document shown, each with `path`, `text` and `truncated`. `path` is the file it was read from, or null when `text` is the summary of `run`'s result. `text` holds at most the first 64 KB, and `truncated` is true when the file is longer. `comments` lists every [comment](../daemon/asks.md#comments-on-a-plan) on the ask, oldest revision first: `id`, `revision`, `file`, `first`, `last`, `quote`, `body`, `at` and `reply`, the agent's reply or null. `earlier_comments` lists the comments on the task's earlier asks the same way, each with its `ask`. Null when no ask approved a plan, when a later `plan` result replaced an answered ask's plan, and when another runner holds the task. That runner's open ask then carries its plan in [`asks`](#asks) |
 | `pull_request` | object or null | The latest pull request the task owns that has stored GitHub events: `repo`, `number`, `title`, `url`, `branch`, `base`, `head_sha` (each from the newest event that carries it), `state` (`open`, `closed` or `merged`; a reopened pull request stays `closed`, since the intake publishes no reopen event), `review` (the latest review's state, or null) and `checks`, the latest conclusion of each check run on the head: `name`, `conclusion` and `at` |
 
 ## Evidence
@@ -871,7 +877,7 @@ a wait and away time. Minutes are numbers, not rounded.
 | `waits` | The [waits](#waits) of the asks asked in the window |
 | `split` | One entry per value of the acts and waits, sorted: the value under the dimension's name, such as `"lane": "lane-a"`, then `acts`, `person_minutes` and `waits` |
 | `tasks` | One entry per task, in id order: `id`, `key`, `workflow`, `lane`, `state`, `since` (its creation), `until` (its end, or null while active), then `wall_minutes` split into `working_minutes`, `person_wait_minutes`, `world_wait_minutes` and `queued_minutes` |
-| `noop` | One entry per trigger of the tasks that ended in the window, sorted: `trigger`, `ended`, `noop` (those that ended with no ask and no write), `share` (`noop` over `ended`), `should_have` (those that asked or wrote although an intent scorer found a no-op case) and `should_have_person_minutes` (the attention their acts cost). See [trace.md](../daemon/trace.md#no-op-tasks) |
+| `noop` | One entry per trigger of the tasks that ended in the window, sorted: `trigger`, `ended`, `noop` (those that ended with no ask and no write), `share` (`noop` over `ended`), `should_have` (those that asked or wrote although a calibrated intent scorer found a no-op case), `should_have_weight` (what those tasks weigh: 1 per ask, 2 per pull request, 1 for a commit with no pull request) and `should_have_person_minutes` (the attention their acts cost). See [trace.md](../daemon/trace.md#no-op-tasks) |
 
 ### Waits
 

@@ -46,7 +46,7 @@ cannot tell which keys a source refuses; `priory check` does.
 | `max_running` | integer | no | no cap | The most of its tasks that may have a live run at once, 1 or more. New starts past it wait, in every band. See [runs.md](../daemon/runs.md#at-most-so-many-running) | `3` |
 | `caps` | table | no | no cap | Spend caps in dollars for its tasks: `task`, `day` and `week`, each above zero. See [spend.md](../daemon/spend.md) | `{ task = 2.0, day = 10.0 }` |
 | `pre` | table | no | | A script that runs on each matching event before its task request, and can drop or change it. See [`pre`](#pre) | `{ argv = ["scripts/sentry-pre"] }` |
-| `staged` | boolean | no | `false` | Whether its tasks are a trial: model steps run, and each task blocks before its first irreversible step with what that step would have done. See [Staged tasks](../daemon/tools.md#staged-tasks) | `true` |
+| `staged` | boolean | no | `false` | Whether its tasks are a trial: model steps run, and each task blocks at its first irreversible step with what that step would have done. An irreversible model step runs, and the guard records its writes instead of making them. See [Staged tasks](../daemon/tools.md#staged-tasks) | `true` |
 | `intent` | string | no | | One sentence, on one line, on the outcome the trigger exists for. See [`intent` and `noop`](#intent-and-noop) | `"Fix each labeled bug with a reviewed pull request."` |
 | `noop` | list of strings | no | `[]` | The cases that must create no ask and no write. See [`intent` and `noop`](#intent-and-noop) | `["The issue is a question, not a bug."]` |
 | `pool` | string | no | | The pool of [`keep-busy.toml`](keep-busy.md) its matching events fill. Each event's item waits there until the picker requests its task. Needs `key` | `"backlog"` |
@@ -395,7 +395,7 @@ Starts or wakes a task at a time of day. See [schedule.md](../intake/schedule.md
 | `days` | array of `mon` to `sun` | no | every day | The weekdays it fires on | `["mon", "fri"]` |
 | `every` | duration | no | once a day | How often it fires again after `at`, the same day. At least `1m` | `"1h"` |
 | `until` | `HH:MM` or duration | no | the end of the day | When its day of firings ends: a time of day, or a duration after `at` | `"18:00"`, `"9h"` |
-| `late` | duration | no | never | The longest a firing may wait past its slot before it is skipped. At least `1m` | `"3h"` |
+| `late` | duration | no | never | The longest a firing may wait past its slot before it is skipped. At least `5m` | `"3h"` |
 | `timezone` | string | no | the machine's zone | The IANA zone `at` is read in | `"Europe/Paris"` |
 | `key` | string | no | one task per firing | A fixed key: every firing names the same task, `schedule:<key>` | `"support-day"` |
 | `prompt` | string | no | | What a firing tells the asleep task it wakes | `"Sweep the support queue."` |
@@ -431,7 +431,7 @@ workflow = "implement"
 | `intent` and `noop` | Always |
 | `max_running` | Always: it caps the live runs of every `cli` task |
 | `caps` | Always: they count toward every `cli` task |
-| `staged` | Always: every `cli` task blocks before its first irreversible step |
+| `staged` | Always: every `cli` task blocks at its first irreversible step, which writes nothing |
 
 A request ignores `source`, `workflow`, `key`, `lane`, `labels`, `hold` and `pre`: its labels are its `--label` flags. Like every trigger's
 `repo`, that repository is polled for GitHub events.
@@ -458,7 +458,7 @@ request. See Holds in
 | `after` | integer, string, or a list of them | no | | Other tasks' ids, until each ends, or Linear issues, until each is Done or Canceled | `[12, "ENG-7"]` |
 | `merge` | string, or a list of them | no | | Pull requests, `owner/name#42` or `42` in the task's repository: until each merges | `"owner/name#42"` |
 | `if_closed` | `release`, `drop` or `ask` | no | `ask` | What a pull request closed without a merge does. With `merge` only | `"drop"` |
-| `blockers` | boolean | no | `false` | Until the task's Linear issue has no open blocker | `true` |
+| `blockers` | boolean | no | `false` | Until the task's Linear issue has no open blocker, as [`[intake] linear_blocker_closes`](factory.md#intake) counts it | `true` |
 | `parked` | boolean | no | `false` | Until a comment or review trigger's request for the pull request that keys the task. Takes no other condition. The pull request's merge marks the task done, and its close drops it. `priory adopt` sets it | `true` |
 
 The task is released once every condition is met. With none, a person releases it.
@@ -667,7 +667,7 @@ reads = ["daily-report"]
 | `` only a schedule trigger has `<key>` `` | `at`, `days`, `every`, `until`, `late`, `timezone` or `prompt` on another source |
 | `` a schedule trigger needs `at = "HH:MM"` `` | A schedule without `at` |
 | `` `every` is shorter than the intake's 1-minute poll `` | `every` under `1m` |
-| `` `late` is shorter than the intake's 1-minute poll `` | `late` under `1m` |
+| `` `late` is under 5 minutes, so a firing the intake sees a poll late is skipped `` | `late` under `5m` |
 | `` `until` is before `at`, so it never fires `` | A time-of-day `until` earlier than `at` |
 | `"<text>" is not a time of day such as "09:00"` | A bad `at` |
 | `"<text>" is not a day: use mon, tue, wed, thu, fri, sat or sun` | A bad entry in `days` |

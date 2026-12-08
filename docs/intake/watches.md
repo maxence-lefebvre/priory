@@ -53,6 +53,7 @@ Each runner's list holds what its state file has of:
 | open holds | unmet `--merge` and `--after <issue>` conditions (see Holds in [runs.md](../daemon/runs.md)) |
 | subscriptions | every resource a task subscribes to, its own key's among them (see `subscribe` in [tools.md](../reference/tools.md#subscribeon-and-unsubscribeon)) |
 | task branches | `github:<owner/name>@priory/<task>` of an active task, or of one done in the last 10 minutes whose branch no event named yet |
+| pool items | `linear:<issue>` of each item a pool holds, so a label edit can change its zone (see [runs.md](../daemon/runs.md#keep-busy)) |
 
 It skips the waits and holds of a task that is `done`, `failed` or `dropped`, and the subscriptions
 of one that is `failed` or `dropped`, except its own key while it is the newest task on that key.
@@ -65,7 +66,7 @@ both name is read once a poll, from the earlier of their times.
 
 Each wait gives a resource and the time of its agent's last prompt. A subscription gives its
 resource and when it was made, and a branch the time its task last changed state. Each hold condition gives its
-pull request or issue and the time the hold was set. The intake reads from that time on.
+pull request or issue and the time the hold was set, and each pool item the time it entered its pool. The intake reads from that time on.
 
 | Resource | Example | Polled as |
 | -------- | ------- | --------- |

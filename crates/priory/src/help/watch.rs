@@ -94,7 +94,7 @@ pub const COMMANDS: &[Command] = &[
             "priory attach (TASK | --run RUN) [--read-only] [--print]",
             "priory attach TASK --read-only --follow [--print]",
         ],
-        about: "Attaches your terminal to a task's agent, or prints the command that would. It wakes an asleep task first, unless --read-only. With --follow, it attaches to each of the task's runs until the task ends.",
+        about: "Attaches your terminal to a task's agent, or prints the command that would. It wakes an asleep task first, unless --read-only. A kept run takes only --read-only. With --follow, it attaches to each of the task's runs until the task ends.",
         flags: &[
             (
                 "--run RUN",

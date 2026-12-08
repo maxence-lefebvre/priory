@@ -3,12 +3,15 @@
 
 use super::*;
 
+mod audit;
 mod autopilot;
 mod overturn;
+mod plan;
 
 const RATIONALE: &str = "one file, no server to run";
 
-/// A setup whose trigger sets `auto_answer = "<level>"`, with `extra` lines after it.
+/// A setup whose trigger sets `auto_answer = "<level>"`, with `extra` lines after it, and that
+/// samples no ask for audit.
 fn auto_answering(name: &str, workflow: &str, level: &str, extra: &str) -> Setup {
     let setup = Setup::with_workflow(name, workflow);
     fs::write(
@@ -16,7 +19,24 @@ fn auto_answering(name: &str, workflow: &str, level: &str, extra: &str) -> Setup
         format!("{TRIGGER}auto_answer = \"{level}\"\n{extra}"),
     )
     .unwrap();
+    audit_one_in(&setup, u32::MAX);
     setup
+}
+
+/// Sets `[auto_answer] audit = <one_in>` in the setup's `factory.toml`. The audit sample's place in
+/// a block is drawn, so a test that expects `auto` to answer sets `u32::MAX`.
+fn audit_one_in(setup: &Setup, one_in: u32) {
+    let settings = setup.dir.join("factory/factory.toml");
+    let text = fs::read_to_string(&settings).unwrap();
+    let text = text
+        .split_once("\n[auto_answer]\n")
+        .map_or(text.as_str(), |(before, _)| before)
+        .to_owned();
+    fs::write(
+        &settings,
+        format!("{text}\n[auto_answer]\naudit = {one_in}\n"),
+    )
+    .unwrap();
 }
 
 /// `ask()` with a recommendation among its options, stated at `confidence`.
@@ -350,6 +370,7 @@ fn an_eligible_ask_of_a_hands_off_task_is_answered_by_auto_before_its_lead() {
     let trigger = setup.dir.join("factory/triggers/agent-label.toml");
     let with_level = fs::read_to_string(&trigger).unwrap() + "auto_answer = \"high\"\n";
     fs::write(&trigger, with_level).unwrap();
+    audit_one_in(&setup, u32::MAX);
     setup.calls(&[confident_ask("high"), result("passed")]);
     setup.publish(&requested(42));
 

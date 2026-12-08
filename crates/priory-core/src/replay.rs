@@ -661,13 +661,13 @@ pub fn replay(
     // A replay killed before its drop leaves its folder and tmux server: drop each whose replay and daemon are gone.
     // shortcut: a container sharing this /tmp and uid in its own pid namespace looks gone; key on a boot id or namespace if that setup appears.
     owner::sweep(&prefix, |left| drop(Scratch::left(left)));
+    owner::own(&path).map_err(io(&owner::owner_file(&path)))?;
     fs::create_dir(&path).map_err(io(&path))?;
     let mut scratch = Scratch {
         dir: path.clone(),
         env: Vec::new(),
         daemon: None,
     };
-    owner::own(&path).map_err(io(&owner::owner_file(&path)))?;
     say(&format!("scratch: {}", path.display()));
     copy(dir, &path.join("factory"), &[".git", "runners"])?;
     for name in ["factory.toml", "factory.yaml", "factory.yml"] {

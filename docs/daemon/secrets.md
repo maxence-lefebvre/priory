@@ -1,0 +1,102 @@
+# Secrets
+
+This page explains which of the daemon's variables a run keeps, and how a run gets the secrets its
+agent or step names. To set one up, follow [How to give an agent its own token](../giving-an-agent-its-own-token.md).
+
+## The factory's own secrets
+
+The daemon reads a few secrets of its own from its environment: the server's token, each webhook's
+secret, the Slack app token and the log's URL. Their variables are the defaults or the names
+`factory.toml` gives, such as `[serve] token_env`.
+
+No run needs them. Every run starts without each of these variables, and without the `env` of every
+declared secret. So does every other command the daemon starts for a task: a `run` action, a step's
+`record` command, the command an answer runs, and a repository's recipes. Before tmux starts a run's
+session, the daemon removes them from tmux's global environment, so the session, its `.envrc` and
+`tmux show-environment -g` do not see them, even on a tmux server started elsewhere.
+
+The commands the daemon starts for itself lose them too: a sweep script, the `[asks] deliver`
+command, the `[runs] attach` command, the `[search]` embedding command, each `claude -p` call of
+the handler, the summarizer or a judge scorer, the [usage probe](spend.md#the-probe)'s
+`claude -p` call, each `claude -p --cloud` message to a cloud session, and the `claude mcp get`
+check of an agent's `connectors`. `priory score` and `priory bench` start their judges the same way.
+Each keeps the rest of the daemon's environment, since a sweep script may call `gh` or `docker` and
+`claude -p` may need a model's API key. The attach command also gets
+`PRIORY_TASK`, `PRIORY_RUN`, `PRIORY_TMUX` and `PRIORY_EXE`. None of these names a secret, so each
+keeps the daemon's variables that a secret's `as` names, as a run of an agent without `secrets`
+does. A recipe keeps them for the same reason. `priory search`, which the person runs, keeps their
+whole environment.
+
+`[serve] redact_env`, `[telemetry] headers_env` and `[decisions.triage] key_env` only hide values on
+the screen. A run keeps those variables, since a harness may need one, such as a model's API key.
+
+## A declared secret
+
+`factory.toml` declares each secret a run can get, by the variable of the daemon's environment that
+holds it. The factory never holds a value:
+
+```toml
+[secrets.github-review]
+env = "PRIORY_GH_REVIEW"   # the daemon's variable
+as = "GH_TOKEN"            # the variable the run gets
+repos = ["owner/name"]     # optional: only tasks of these repositories get it
+```
+
+An agent names the secrets its runs get with [`secrets`](../reference/agents.md#frontmatter-keys). A step names
+the secrets its `run` command or `record` command gets with
+[`secrets`](../reference/workflows.md#step-keys). Each lands under its `as` variable.
+
+An agent that sets `secrets`, even to `[]`, also loses the `as` variable of every other declared
+secret. So a run of an agent with `secrets = []` does not get the daemon's own `GH_TOKEN` when a
+secret declares `as = "GH_TOKEN"`. An agent with no `secrets` key keeps the rest of the daemon's
+environment, as before, so a factory moves one agent at a time.
+
+## One repository's secret
+
+A secret with `repos` serves only the tasks of those repositories, compared without case, as GitHub
+compares them. A run of a task in another repository does not get it, and its `as` variable stays
+unset for an agent that sets `secrets`. `priory check` warns about a `repos` entry that no `[repos]`
+key, trigger or sweep names, since a typo there gives no run the secret.
+
+So one agent can name two secrets under one `as`, one per repository, and each run gets the one of
+its task's repository. `priory check` refuses two secrets of one agent or step under one `as` when
+a repository could give both.
+
+## How the value reaches the run
+
+The daemon reads each value from its own environment when the run starts. A variable that is unset
+or empty blocks the task with a reason that names the variable and never a value:
+
+```text
+agent reviewer: secret github-review: PRIORY_GH_REVIEW is not set
+```
+
+For an agent's run, the daemon writes `export NAME='value'` lines to a file under
+`$PRIORY_HOME/secrets/`, with mode `0600`. The pane's first command is a small `sh` that reads the
+file, removes it and execs the rest of the command. So no value is on tmux's command line, in `ps`,
+in the session's environment, in the MCP or hooks settings, in the trace or in the daemon's log. A
+run in a [sandbox](sandboxes.md) gets the file in its spool folder instead, and the `sh` runs inside
+the jail, after the jail clears the environment, so no value is on the jail's command lines either. When tmux
+cannot start the session, the daemon removes the file itself. A pane that dies before its `sh` runs,
+such as a jail that cannot start, leaves the file. On each tick, the daemon removes the file of every
+session that has no live run, so the file is gone within a tick of the run's end, and a file a
+stopped daemon left is gone at its next start.
+
+A `run` action's command and a `record` command get their values from the daemon as process
+environment, never as arguments. The command an answer runs gets the secrets of the agent whose run
+asked it. A recipe gets none. A missing value fails the `run` action with `cannot start:` and
+the reason, and ends the `record` command as `failed`.
+
+The screen's redaction hides each declared secret's value, as it hides the factory's own secrets
+([serve.md](serve.md#a-runs-screen)). A `record` command's files are searched for them too
+([evidence.md](evidence.md#never-secrets)).
+
+A Codex run gets the same environment, since the handoff happens before the harness starts.
+Whether Codex then passes a variable to the commands it runs depends on its own
+`shell_environment_policy`.
+
+## What this does not do
+
+The run is still the person's Unix user. It can read `~/.ssh`, `~/.config/gh` and the rest of their
+home, unless a [sandbox](sandboxes.md) hides them. `priory check` cannot see whether a token can
+push. Both are later slices of the [design note](../design/agent-credentials.md).

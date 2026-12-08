@@ -105,7 +105,8 @@ An issue that an active task took since the plan fails the whole start, and noth
 back to the go, whose question starts with that error, and the batch is `asked` again.
 
 With [`[queue] review_limit`](runs.md#review-limit), an entry ready to start waits while that many
-of the batch's pull requests wait for a person.
+of the batch's pull requests wait for a person. With [`[batch] rollout`](runs.md#rollout-window), it
+waits while the batch opened that many pull requests in the last day.
 
 ## The `merged` condition
 

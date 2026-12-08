@@ -28,6 +28,7 @@ pub const INTAKE_TYPES: &[&str] = &[
     "factory.intake.polled",
     "factory.task.requested",
     "figma.file.comment_created",
+    "github.branch.check_runs",
     "github.check_run.completed",
     "github.issues.closed",
     "github.issues.comment",

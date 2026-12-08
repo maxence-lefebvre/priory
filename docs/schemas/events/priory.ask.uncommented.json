@@ -1,0 +1,105 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.ask.uncommented.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "AskUncommented": {
+      "additionalProperties": false,
+      "description": "A person removes a comment on the plan an ask of another runner shows, with\n`POST /api/asks/RUNNER:ASK/comments/COMMENT/delete`. Only that runner applies it.",
+      "properties": {
+        "ask": {
+          "description": "The ask's id on that runner.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "comment": {
+          "description": "The comment's id on that runner.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "revision": {
+          "description": "The question revision the person read.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "runner": {
+          "description": "The runner whose ask the comment is on.",
+          "type": "string"
+        },
+        "submission": {
+          "description": "The message's own id, which the runner's `priory.ask.applied` names.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "runner",
+        "ask",
+        "revision",
+        "comment",
+        "submission"
+      ],
+      "type": "object"
+    },
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A person removes a comment on the plan an ask of another runner shows, with\n`POST /api/asks/RUNNER:ASK/comments/COMMENT/delete`. Only that runner applies it.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/AskUncommented"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.ask.uncommented",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.ask.uncommented",
+  "type": "object"
+}

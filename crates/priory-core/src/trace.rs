@@ -1183,6 +1183,51 @@ pub(crate) fn tool_denied(
     call: &crate::guard::Call,
     reason: &str,
 ) -> rusqlite::Result<()> {
+    tool(
+        tx,
+        trace,
+        "factory.tool.denied",
+        task,
+        run,
+        call,
+        Some(reason),
+    )
+}
+
+/// Appends a `factory.tool.allowed` record: the guard let through a call that `run` of `task` made
+/// under its irreversible step's own `guard.allow`, or under its workflow's `guard.allow` when the
+/// step names the same guard and has a `max_per_run` or `max_per_day`.
+pub(crate) fn tool_allowed(
+    tx: &Transaction,
+    trace: &Trace,
+    task: i64,
+    run: i64,
+    call: &crate::guard::Call,
+) -> rusqlite::Result<()> {
+    tool(tx, trace, "factory.tool.allowed", task, run, call, None)
+}
+
+/// Appends a `factory.tool.staged` record: the guard would have let through `call` at the
+/// irreversible step of a staged task, so it recorded the call instead of running it.
+pub(crate) fn tool_staged(
+    tx: &Transaction,
+    trace: &Trace,
+    task: i64,
+    run: i64,
+    call: &crate::guard::Call,
+) -> rusqlite::Result<()> {
+    tool(tx, trace, "factory.tool.staged", task, run, call, None)
+}
+
+fn tool(
+    tx: &Transaction,
+    trace: &Trace,
+    kind: &str,
+    task: i64,
+    run: i64,
+    call: &crate::guard::Call,
+    reason: Option<&str>,
+) -> rusqlite::Result<()> {
     let (workflow, step, key, generation, time): (String, String, String, i64, String) = tx
         .query_row(
             "SELECT workflow, step, key, generation, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -1216,56 +1261,12 @@ pub(crate) fn tool_denied(
     if let Value::Object(fields) = &mut data {
         fields.retain(|_, value| !value.is_null());
     }
-    append(tx, trace, "factory.tool.denied", &time, data)
-}
-
-/// Appends a `factory.tool.allowed` record: the guard let through a call that `run` of `task` made
-/// under its irreversible step's own `guard.allow`, or under its workflow's `guard.allow` when the
-/// step names the same guard and has a `max_per_run` or `max_per_day`.
-pub(crate) fn tool_allowed(
-    tx: &Transaction,
-    trace: &Trace,
-    task: i64,
-    run: i64,
-    call: &crate::guard::Call,
-) -> rusqlite::Result<()> {
-    let (workflow, step, key, generation, time): (String, String, String, i64, String) = tx
-        .query_row(
-            "SELECT workflow, step, key, generation, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-             FROM tasks WHERE id = ?1",
-            [task],
-            |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                ))
-            },
-        )?;
-    let mut data = json!({
-        "factory": trace.factory.name,
-        "factory_revision": trace.revision,
-        "workflow": workflow,
-        "task": task.to_string(),
-        "run": run.to_string(),
-        "key": key,
-        "generation": generation,
-        "step": step,
-        "machine": trace.machine,
-        "tool": call.tool,
-        "guard": call.guard,
-        "call": call.call,
-    });
-    if let Value::Object(fields) = &mut data {
-        fields.retain(|_, value| !value.is_null());
-    }
-    append(tx, trace, "factory.tool.allowed", &time, data)
+    append(tx, trace, kind, &time, data)
 }
 
 /// Appends a `factory.gate.ran` record: `priory gate` ran the factory's gate for `run` of `task`
-/// at `commit`, and it exited `exit` after `duration_ms`.
+/// at `commit`, and it exited `exit` after `duration_ms`, with `error` its first error line.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn gate_ran(
     tx: &Transaction,
     trace: &Trace,
@@ -1274,6 +1275,7 @@ pub(crate) fn gate_ran(
     commit: &str,
     exit: i32,
     duration_ms: u64,
+    error: Option<&str>,
 ) -> rusqlite::Result<()> {
     let (workflow, step, key, generation, time): (String, String, String, i64, String) = tx
         .query_row(
@@ -1303,11 +1305,102 @@ pub(crate) fn gate_ran(
         "commit": commit,
         "exit": exit,
         "duration_ms": duration_ms,
+        "error": error,
     });
     if let Value::Object(fields) = &mut data {
         fields.retain(|_, value| !value.is_null());
     }
     append(tx, trace, "factory.gate.ran", &time, data)
+}
+
+/// Appends a `factory.loop.stopped` record about `task`, and `run` when one was live, with `fields`
+/// beside the task fields. A gate's judge holds no `Trace`, so the revision and machine are read here.
+pub(crate) fn loop_stopped(
+    tx: &Transaction,
+    factory: &Factory,
+    task: i64,
+    run: Option<i64>,
+    fields: Value,
+) -> rusqlite::Result<()> {
+    let trace = Trace {
+        factory,
+        revision: priory_runtime::runtime::revision(&factory.dir),
+        runner: None,
+        machine: priory_runtime::room::hostname(),
+        usage: priory_runtime::transcript::usage,
+    };
+    let (workflow, step, key, generation, time): (String, String, String, i64, String) = tx
+        .query_row(
+            "SELECT workflow, step, key, generation, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             FROM tasks WHERE id = ?1",
+            [task],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )?;
+    let mut data = json!({
+        "factory": factory.name,
+        "factory_revision": trace.revision,
+        "workflow": workflow,
+        "task": task.to_string(),
+        "run": run.map(|run| run.to_string()),
+        "key": key,
+        "generation": generation,
+        "step": step,
+        "machine": trace.machine,
+    });
+    if let (Value::Object(data), Value::Object(fields)) = (&mut data, fields) {
+        data.extend(fields);
+        data.retain(|_, value| !value.is_null());
+    }
+    append(tx, &trace, "factory.loop.stopped", &time, data)
+}
+
+/// Appends a `factory.result.sent_back` record: the pre-review sent back the result of `run` of
+/// `task`, whose `outcome` at `step` led to the approval step `target`, at the task's `commit`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sent_back(
+    tx: &Transaction,
+    trace: &Trace,
+    task: i64,
+    run: i64,
+    step: &str,
+    outcome: &str,
+    target: &str,
+    commit: Option<&str>,
+    reason: &str,
+) -> rusqlite::Result<()> {
+    let (workflow, key, generation, time): (String, String, i64, String) = tx.query_row(
+        "SELECT workflow, key, generation, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         FROM tasks WHERE id = ?1",
+        [task],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    )?;
+    let mut data = json!({
+        "factory": trace.factory.name,
+        "factory_revision": trace.revision,
+        "workflow": workflow,
+        "task": task.to_string(),
+        "run": run.to_string(),
+        "key": key,
+        "generation": generation,
+        "step": step,
+        "machine": trace.machine,
+        "outcome": outcome,
+        "target": target,
+        "commit": commit,
+        "reason": reason,
+    });
+    if let Value::Object(fields) = &mut data {
+        fields.retain(|_, value| !value.is_null());
+    }
+    append(tx, trace, "factory.result.sent_back", &time, data)
 }
 
 /// Appends a `factory.run.scored` record: a scorer graded `score.run` of `task`.

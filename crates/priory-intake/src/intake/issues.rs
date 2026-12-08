@@ -1,3 +1,4 @@
+use super::branch_checks::{branch_checks, red_bases};
 use super::gh::{Login, pages};
 use super::pulls::{
     comment, issue_comments, merge_checks, open_pulls, pull_requests, reviews_and_checks,
@@ -190,6 +191,12 @@ pub(super) fn fetch_repo(
         .map(|pull| (pull.number, pull))
         .collect();
     let (mut reviews, mut checks) = reviews_and_checks(repo, watched.values().copied(), cursor);
+    // Before the pull requests' checks, so the daemon judges a red one knowing its base's.
+    let mut bases = Vec::new();
+    for base in red_bases(&open, &checks) {
+        bases.extend(branch_checks(repo, base, cursor(CHECKED).is_none())?);
+    }
+    checks.splice(0..0, bases);
     checks.extend(merge_checks(repo, merges, unchecked, cursor)?);
     checks.sort_by_key(|check| check.data["github_id"].as_u64());
     for found in &threads {
