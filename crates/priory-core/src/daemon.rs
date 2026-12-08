@@ -1249,6 +1249,7 @@ fn report_stalls(
 
 /// Sends the trace records past the endpoint's cursor as OTLP spans, one request at a time. The
 /// cursor moves only once `curl` reports success, so a failed send is retried after `EXPORT_RETRY`.
+/// A batch whose sends started `otlp::UNSEEN` times without this daemon seeing them end is skipped.
 fn send_spans(
     db: &Connection,
     trace: &Trace,
@@ -1264,6 +1265,7 @@ fn send_spans(
             Ok(Some(status)) => status,
             Err(error) => {
                 eprintln!("priory daemon: sending spans: {error}");
+                otlp::failed(db, &export.endpoint)?;
                 export.after = Instant::now() + EXPORT_RETRY;
                 return Ok(());
             }
@@ -1292,19 +1294,27 @@ fn send_spans(
                 status.to_string()
             };
             eprintln!("priory daemon: sending spans to {endpoint} failed ({detail}): {stderr}");
+            otlp::failed(db, endpoint)?;
             export.after = Instant::now() + EXPORT_RETRY;
         }
     }
     if Instant::now() < export.after {
         return Ok(());
     }
-    let Some((cursor, request)) = otlp::pending(db, &export.endpoint, trace)? else {
-        return Ok(());
+    let endpoint = &export.endpoint;
+    let (cursor, request) = match otlp::pending(db, endpoint, trace)? {
+        None => return Ok(()),
+        Some(otlp::Pending::Batch(cursor, request)) => (cursor, request),
+        Some(otlp::Pending::Empty(cursor)) => return Ok(otlp::sent(db, endpoint, cursor)?),
+        Some(otlp::Pending::Unseen(cursor)) => {
+            eprintln!(
+                "priory daemon: gave up on spans to {endpoint} after {} sends with no end seen",
+                otlp::UNSEEN
+            );
+            return Ok(otlp::sent(db, endpoint, cursor)?);
+        }
     };
-    let Some(request) = request else {
-        otlp::sent(db, &export.endpoint, cursor)?;
-        return Ok(());
-    };
+    otlp::sending(db, endpoint, cursor)?;
     let body = home.join("otlp.json");
     let url = format!("{}/v1/traces", export.endpoint);
     let started = std::fs::write(&body, request.to_string())
@@ -1313,6 +1323,7 @@ fn send_spans(
         Ok(child) => export.sending = Some((child, cursor)),
         Err(error) => {
             eprintln!("priory daemon: cannot send spans to {url}: {error}");
+            otlp::failed(db, &export.endpoint)?;
             export.after = Instant::now() + EXPORT_RETRY;
         }
     }
