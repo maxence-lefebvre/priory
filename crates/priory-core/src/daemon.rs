@@ -1620,7 +1620,7 @@ fn add(
     let log = log::open(trace.factory.log())?;
     let consumer = runners::consumer(trace.runner.as_deref());
     // A request the log took but did not hand back yet: the loop takes it in later.
-    match take_in(&*log, &consumer, db, trace, counter) {
+    match take_in_request(&*log, &consumer, db, trace, counter, &key) {
         Err(error) if !log::unreachable(&*error) => return Err(error),
         _ => {}
     }
@@ -1635,19 +1635,42 @@ fn add(
     Ok(Ok(reply.to_string()))
 }
 
+/// How long `add` takes in passes of the log before it answers without the request's task.
+const ADD_WAITS: Duration = Duration::from_secs(5);
+
+/// Takes in passes of the log until one handled the request for `key` or read the log to its end.
+/// One pass stops after `DRAIN` messages or `DRAIN_FOR`, which a busy machine spends on the
+/// messages ahead of the request.
+fn take_in_request(
+    bus: &dyn Log,
+    consumer: &str,
+    db: &mut Connection,
+    trace: &Trace,
+    counter: Option<&embed::Counter>,
+    key: &str,
+) -> Result<(), Error> {
+    let until = Instant::now() + ADD_WAITS;
+    while !take_in(bus, consumer, db, trace, counter)?
+        && added(db, key)?.is_none()
+        && Instant::now() < until
+    {}
+    Ok(())
+}
+
 /// Takes in one pass of the log, and publishes what is queued only when the pass read it to its end,
-/// since the rest of the log may overrule it.
+/// since the rest of the log may overrule it. Returns whether it read the log to its end.
 fn take_in(
     bus: &dyn Log,
     consumer: &str,
     db: &mut Connection,
     trace: &Trace,
     counter: Option<&embed::Counter>,
-) -> Result<(), Error> {
-    match drain_some(bus, consumer, db, trace, counter, false, &mut |_| Ok(()))? {
-        true => runners::flush(db, bus),
-        false => Ok(()),
+) -> Result<bool, Error> {
+    let ended = drain_some(bus, consumer, db, trace, counter, false, &mut |_| Ok(()))?;
+    if ended {
+        runners::flush(db, bus)?;
     }
+    Ok(ended)
 }
 
 /// What the newest request for `key` did: `created` its task, `said` its text to the task's agent,
@@ -4955,6 +4978,45 @@ mod tests {
             }
         }
         assert_eq!(claims(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_add_behind_more_than_one_pass_of_the_log_answers_with_its_task() {
+        let dir = std::env::temp_dir().join(format!("priory-add-behind-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("workflows")).unwrap();
+        fs::write(dir.join("factory.toml"), "name = \"t\"\n").unwrap();
+        fs::write(dir.join("workflows/w.toml"), workflow(&["a"])).unwrap();
+        let factory = priory_factory::rules::validated(&dir).unwrap();
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        // More messages than one pass handles are ahead of the request.
+        let bus = backlog("add-behind", DRAIN + 50);
+        let key = "github:owner/repo#1";
+        let request = serde_json::json!({
+            "key": key, "workflow": "w", "trigger": "cli", "source": "s"
+        });
+        let request = herdr_bus::Message::new("factory.task.requested", request).subject(key);
+        let text = serde_json::json!({ "text": "Fix it" });
+        let source = herdr_bus::Message::new(priory_intake::request::REQUESTED, text).subject(key);
+        Log::publish(&bus, OUTPUT, &source).unwrap();
+        Log::publish(&bus, OUTPUT, &request).unwrap();
+        let mut db = state::memory();
+        let consumer = runners::consumer(None);
+
+        take_in_request(&bus, &consumer, &mut db, &trace, None, key).unwrap();
+
+        let tx = db.transaction().unwrap();
+        let owner = state::owner(&tx, &[key.to_owned()]).unwrap();
+        drop(tx);
+        assert_eq!(owner.map(|task| task.id), Some(1));
+        assert_eq!(added(&db, key).unwrap().as_deref(), Some("created"));
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -5031,7 +5031,10 @@ fn a_request_through_the_endpoint_queues_the_task_priory_add_does_and_answers_it
     assert_eq!(status, 200, "{body}");
     assert_eq!(
         serde_json::from_str::<Value>(&body).unwrap(),
-        json!({ "key": "github:cli/cli#42", "id": 1, "outcome": "created" })
+        json!({ "key": "github:cli/cli#42", "id": 1, "outcome": "created" }),
+        "the reply named no task the daemon took in; its tasks: {}\nits log:\n{}",
+        json_of(&setup, "tasks"),
+        setup.server_log()
     );
     let task = json_of(&setup, "tasks")["tasks"][0].clone();
     assert_eq!(

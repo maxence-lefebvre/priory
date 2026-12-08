@@ -267,8 +267,13 @@ fn prepare(home: &Path, journal: &mut Journal, verify: Verify) -> Result<(), Fau
         }
         journal.intake_stable = stable(&journal.units[1], journal.watch)?;
         // The daemon, which waited so long, works on from here.
-        if journal.ready_by.is_some_and(|by| journal::now() > by) {
-            return Err(Fault::Machine("its checks took too long".to_owned()));
+        if let Some(by) = journal.ready_by
+            && let late = journal::now().saturating_sub(by)
+            && late > 0
+        {
+            return Err(Fault::Machine(format!(
+                "its checks took too long: they ended {late}s past the time they had"
+            )));
         }
         journal.running = Some(running);
         // A failed write stopped nothing, so nothing is started for it.
