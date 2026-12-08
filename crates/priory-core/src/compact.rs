@@ -15,6 +15,7 @@ use herdr_bus::{Seq, Stored};
 use priory_factory::factory::Factory;
 use priory_intake::intake::{JOURNAL_APPENDED, JOURNAL_PUT, OUTPUT};
 use priory_intake::log;
+use priory_intake::log::sql::{GATEWAY_CONSUMER, INTAKE_CONSUMER};
 use rusqlite::Connection;
 
 /// How many messages one page of the log holds as compact reads it.
@@ -28,6 +29,8 @@ struct Plan {
     doomed: Vec<Doomed>,
     /// Candidates a replay without them would fold into other tables.
     kept: usize,
+    /// The journal messages no fold keeps past `bound` and up to the next reader's cursor.
+    held: usize,
 }
 
 #[derive(Debug)]
@@ -44,7 +47,7 @@ pub fn compact(factory: &Factory, dry_run: bool) -> Result<String, String> {
     let text = |error: log::Error| error.to_string();
     let reader = log::open(factory.log()).map_err(text)?;
     let store = log::open_compact(factory.log()).map_err(text)?;
-    let cursors = store.cursors(OUTPUT).map_err(text)?;
+    let mut cursors = store.cursors(OUTPUT).map_err(text)?;
     let unread = unread(factory, &cursors);
     if !unread.is_empty() {
         return Err(format!(
@@ -53,21 +56,90 @@ pub fn compact(factory: &Factory, dry_run: bool) -> Result<String, String> {
             unread.join(", ")
         ));
     }
-    let bound = cursors.into_iter().map(|(_, seq)| seq).min();
+    cursors.sort_by_key(|(_, seq)| *seq);
+    let bound = cursors.first().map(|(_, seq)| *seq);
+    let next = cursors.get(1).map(|(_, seq)| *seq);
     let messages = oldest_first(&*reader).map_err(text)?;
-    let plan = decide(factory, &messages, bound)?;
+    let plan = decide(factory, &messages, bound, next)?;
+    let lowest = cursors.first().map(|(consumer, _)| consumer.as_str());
     if dry_run || plan.doomed.is_empty() {
-        return Ok(report(&plan, None));
+        return Ok(report(&plan, None, lowest));
     }
     let seqs: Vec<Seq> = plan.doomed.iter().map(|doomed| doomed.seq).collect();
     let deleted = store.delete_journal(OUTPUT, &seqs).map_err(text)?;
-    Ok(report(&plan, Some(deleted)))
+    Ok(report(&plan, Some(deleted), lowest))
 }
 
-/// The consumer of each daemon `factory` runs that has no cursor on the log: a runner that has
-/// not acknowledged a message yet, whose reads a bound from the other cursors would skip.
-fn unread(factory: &Factory, cursors: &[(String, Seq)]) -> Vec<String> {
-    let daemons: Vec<String> = if factory.runners.len() < 2 {
+/// `priory log retire`: removes `consumer`'s cursor on `output`, the factory's when `None`, so
+/// compaction no longer waits for a reader that will never return. It refuses a consumer the
+/// factory configures, the intake's and the gateway's, and that of a daemon running on `home`.
+pub fn retire(
+    factory: &Factory,
+    home: &std::path::Path,
+    consumer: &str,
+    output: Option<&str>,
+) -> Result<String, String> {
+    let output = output.unwrap_or(OUTPUT);
+    if daemons(factory).iter().any(|daemon| daemon == consumer) {
+        return Err(format!(
+            "{consumer} is the consumer of a runner the factory configures, so its daemon reads \
+             the log as it: remove that runner's file from runners/ first"
+        ));
+    }
+    if [INTAKE_CONSUMER, GATEWAY_CONSUMER].contains(&consumer) {
+        return Err(format!(
+            "{consumer} is the intake's or the gateway's consumer, which every factory keeps"
+        ));
+    }
+    if priory_runtime::slice::alive(home) {
+        let db = crate::state::open()?;
+        let runner = crate::runners::me(&db).map_err(|error| error.to_string())?;
+        if crate::runners::consumer(runner.as_deref()) == consumer {
+            return Err(format!(
+                "the daemon running on this machine reads the log as {consumer}: stop it first"
+            ));
+        }
+    }
+    let text = |error: log::Error| error.to_string();
+    let store = log::open_compact(factory.log()).map_err(text)?;
+    let cursors = store.cursors(output).map_err(text)?;
+    let Some(seq) = cursors
+        .iter()
+        .find(|(name, _)| name == consumer)
+        .map(|(_, seq)| *seq)
+    else {
+        let names: Vec<&str> = cursors.iter().map(|(name, _)| name.as_str()).collect();
+        return Err(format!(
+            "{consumer} has no cursor on {output}; the consumers there are {}",
+            names.join(", ")
+        ));
+    };
+    if !store.retire(consumer, output).map_err(text)? {
+        return Err(format!(
+            "{consumer} has no cursor of its own on {output}, only a tap's"
+        ));
+    }
+    let lowest = cursors
+        .iter()
+        .filter(|(name, _)| name != consumer)
+        .map(|(_, seq)| *seq)
+        .min();
+    Ok(match lowest {
+        Some(lowest) => format!(
+            "retired {consumer} on {output}, whose cursor was at seq {}; the lowest cursor left \
+             is at seq {}",
+            seq.0, lowest.0
+        ),
+        None => format!(
+            "retired {consumer} on {output}, whose cursor was at seq {}; no cursor is left",
+            seq.0
+        ),
+    })
+}
+
+/// The consumer of each daemon `factory` runs.
+fn daemons(factory: &Factory) -> Vec<String> {
+    if factory.runners.len() < 2 {
         vec![crate::runners::consumer(None)]
     } else {
         factory
@@ -75,8 +147,13 @@ fn unread(factory: &Factory, cursors: &[(String, Seq)]) -> Vec<String> {
             .keys()
             .map(|runner| crate::runners::consumer(Some(runner)))
             .collect()
-    };
-    daemons
+    }
+}
+
+/// The consumer of each daemon `factory` runs that has no cursor on the log: a runner that has
+/// not acknowledged a message yet, whose reads a bound from the other cursors would skip.
+fn unread(factory: &Factory, cursors: &[(String, Seq)]) -> Vec<String> {
+    daemons(factory)
         .into_iter()
         .filter(|daemon| !cursors.iter().any(|(consumer, _)| consumer == daemon))
         .collect()
@@ -98,8 +175,14 @@ fn oldest_first(reader: &dyn log::Log) -> log::Result<Vec<Stored>> {
     Ok(messages)
 }
 
-/// The messages of `log`, oldest first, to delete when every reader has read up to `bound`.
-fn decide(factory: &Factory, log: &[Stored], bound: Option<Seq>) -> Result<Plan, String> {
+/// The messages of `log`, oldest first, to delete when every reader has read up to `bound`, and
+/// how many more the lowest reader holds back when the next one has read up to `next`.
+fn decide(
+    factory: &Factory,
+    log: &[Stored],
+    bound: Option<Seq>,
+    next: Option<Seq>,
+) -> Result<Plan, String> {
     let Some(bound) = bound else {
         return Ok(Plan::default());
     };
@@ -108,19 +191,27 @@ fn decide(factory: &Factory, log: &[Stored], bound: Option<Seq>) -> Result<Plan,
     let want = tables(&full).map_err(sql)?;
     let dropped = dropped(&full).map_err(sql)?;
     let moved = moved(log);
+    let droppable = |stored: &&Stored| {
+        dropped.contains(&stored.message.id.to_string())
+            && stored.message.data["trigger"]
+                .as_str()
+                .is_none_or(|trigger| !moved.contains(trigger))
+    };
     let candidates: Vec<&Stored> = log
         .iter()
-        .filter(|stored| {
-            stored.seq <= bound
-                && dropped.contains(&stored.message.id.to_string())
-                && stored.message.data["trigger"]
-                    .as_str()
-                    .is_none_or(|trigger| !moved.contains(trigger))
-        })
+        .filter(|stored| stored.seq <= bound)
+        .filter(droppable)
         .collect();
+    let held = next.map_or(0, |next| {
+        log.iter()
+            .filter(|stored| stored.seq > bound && stored.seq <= next)
+            .filter(droppable)
+            .count()
+    });
     if candidates.is_empty() {
         return Ok(Plan {
             bound: Some(bound),
+            held,
             ..Plan::default()
         });
     }
@@ -161,6 +252,7 @@ fn decide(factory: &Factory, log: &[Stored], bound: Option<Seq>) -> Result<Plan,
         bound: Some(bound),
         doomed,
         kept: candidates.len() - count,
+        held,
     })
 }
 
@@ -256,7 +348,7 @@ fn tables(db: &Connection) -> rusqlite::Result<Vec<String>> {
 }
 
 /// What `plan` deletes per trigger and type, as deleted when `deleted` is given.
-fn report(plan: &Plan, deleted: Option<usize>) -> String {
+fn report(plan: &Plan, deleted: Option<usize>, lowest: Option<&str>) -> String {
     let Some(bound) = plan.bound else {
         return "no reader has read the log yet, so nothing is deleted".to_owned();
     };
@@ -293,6 +385,14 @@ fn report(plan: &Plan, deleted: Option<usize>) -> String {
             "\nkept {} more that no fold keeps: without them the journal clock would differ for a \
              runner that reads the log from the start",
             plan.kept
+        );
+    }
+    if let Some(consumer) = lowest.filter(|_| plan.held > 0) {
+        let _ = write!(
+            text,
+            "\n{consumer} holds back {} more: its cursor is the lowest, alone at seq {}. If no \
+             daemon reads as {consumer} any more, run `priory log retire {consumer}`",
+            plan.held, bound.0
         );
     }
     text
@@ -411,7 +511,7 @@ mod tests {
     fn compact_deletes_dropped_entries_and_replaced_puts_and_keeps_the_request_and_the_claim() {
         let factory = factory();
         let log = logged(journal());
-        let plan = decide(&factory, &log, Some(Seq(8))).unwrap();
+        let plan = decide(&factory, &log, Some(Seq(8)), None).unwrap();
         // Seqs 3 and 4 are the entries keep 2 dropped, 7 the put that 8 replaced.
         assert_eq!(seqs(&plan), [3, 4, 7]);
         assert_eq!(plan.kept, 0);
@@ -419,7 +519,7 @@ mod tests {
             folded(&factory, &log, &seqs(&plan)),
             folded(&factory, &log, &[])
         );
-        let report = report(&plan, None);
+        let report = report(&plan, None, None);
         assert!(
             report.starts_with("would delete 3 journal messages")
                 && report.contains("daily priory.journal.appended: 2,")
@@ -432,8 +532,11 @@ mod tests {
     fn compact_keeps_what_a_lagging_cursor_has_not_read_and_refuses_a_runner_without_one() {
         let factory = factory();
         let log = logged(journal());
-        assert_eq!(seqs(&decide(&factory, &log, Some(Seq(3))).unwrap()), [3]);
-        let early = decide(&factory, &log, Some(Seq(2))).unwrap();
+        assert_eq!(
+            seqs(&decide(&factory, &log, Some(Seq(3)), None).unwrap()),
+            [3]
+        );
+        let early = decide(&factory, &log, Some(Seq(2)), None).unwrap();
         assert_eq!(seqs(&early), Vec::<i64>::new());
         assert_eq!(unread(&factory, &[]), ["priory"]);
         let read = [("priory".to_owned(), Seq(3))];
@@ -457,7 +560,7 @@ mod tests {
         );
         let factory = factory();
         let log = logged(messages);
-        let plan = decide(&factory, &log, Some(Seq(10))).unwrap();
+        let plan = decide(&factory, &log, Some(Seq(10)), None).unwrap();
         assert_eq!(seqs(&plan), [5, 6, 9]);
     }
 
@@ -491,7 +594,7 @@ mod tests {
             messages.push(entry);
         }
         let log = logged(messages);
-        let plan = decide(&factory, &log, Some(Seq(8))).unwrap();
+        let plan = decide(&factory, &log, Some(Seq(8)), None).unwrap();
         // daily's entry at seq 5 is one keep 1 dropped, and stays: runners may disagree on daily.
         assert_eq!(seqs(&plan), [7], "only weekly's dropped entry goes");
         assert!(plan.doomed.iter().all(|doomed| doomed.trigger == "weekly"));
@@ -521,7 +624,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(kept, 0, "the clock moved past daily's keep");
-        let plan = decide(&factory, &log, Some(Seq(6))).unwrap();
+        let plan = decide(&factory, &log, Some(Seq(6)), None).unwrap();
         assert_eq!((seqs(&plan), plan.kept), (Vec::new(), 0));
     }
 
@@ -547,8 +650,8 @@ mod tests {
             folded(&factory, &log, &[2]),
             "the clock differs without it"
         );
-        let plan = decide(&factory, &log, Some(Seq(5))).unwrap();
+        let plan = decide(&factory, &log, Some(Seq(5)), None).unwrap();
         assert_eq!((seqs(&plan), plan.kept), (Vec::new(), 1));
-        assert!(report(&plan, None).contains("kept 1 more"));
+        assert!(report(&plan, None, None).contains("kept 1 more"));
     }
 }

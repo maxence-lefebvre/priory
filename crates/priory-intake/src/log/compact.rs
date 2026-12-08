@@ -62,4 +62,17 @@ impl Compact for HerdrBus {
         tx.commit()?;
         Ok(deleted)
     }
+
+    fn retire(&self, consumer: &str, output: &str) -> Result<bool> {
+        let bus = Bus::open(&self.0)?;
+        let mut retired = false;
+        for connection in bus.connections()? {
+            let name = connection.consumer.split('@').next().unwrap_or_default();
+            if name == consumer && connection.output == output {
+                bus.disconnect(connection.id)?;
+                retired = true;
+            }
+        }
+        Ok(retired)
+    }
 }

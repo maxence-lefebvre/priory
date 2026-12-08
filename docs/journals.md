@@ -171,6 +171,29 @@ journal write came more than a day later. So a factory with daily or more freque
 compacts the most. `--dry-run` counts these messages in its `kept` line, and
 [cli.md](reference/cli.md#the-factory) gives the full rule.
 
+### Retire a reader that holds compaction back
+
+Compact deletes only what every reader's cursor has passed. A reader that stopped for good, such as
+the `priory` consumer of a factory that has since grown to two runners, keeps its cursor, so
+compact deletes nothing new. Its dry run names that reader:
+
+```text
+would delete 0 journal messages, 0 bytes, that every reader has read (up to seq 812)
+priory holds back 3 more: its cursor is the lowest, alone at seq 812. If no daemon reads as priory any more, run `priory log retire priory`
+```
+
+1. Check that no daemon on any machine reads as that consumer any more.
+2. Remove its cursor, as the log's owner on Postgres:
+
+   ```sh
+   priory log retire my-factory priory
+   ```
+
+3. Run `priory log compact my-factory --dry-run` again, then `priory log compact my-factory`.
+
+Retire refuses a consumer the factory still configures, the intake's and the gateway's. A reader
+that comes back after a retire reads the log from its start.
+
 ## Limits
 
 A write over a limit fails and writes nothing, and the tool replies with the limit. The run then

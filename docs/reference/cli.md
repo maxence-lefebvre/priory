@@ -95,8 +95,19 @@ does and the page that describes it.
   message whose removal would move the journal clock keeps every later candidate too. It prints the
   messages and bytes per trigger and type, and how many it kept because removing them would change
   the journal clock: a large `kept` count in a `--dry-run` shows that case. Each backend deletes in one
-  transaction. `--dry-run` prints the same and deletes nothing. A run's shell cannot run it. See
+  transaction. `--dry-run` prints the same and deletes nothing. When one reader's cursor alone is the lowest and
+  holds back messages it would delete, it names that reader and how many messages. A run's shell
+  cannot run it. See
   [journals.md](../journals.md#compact-the-log).
+- `priory log retire [DIR] CONSUMER [--output NAME]`: removes `CONSUMER`'s cursor on the log, so
+  `priory log compact` no longer waits for a reader that will never return. `--output` names the
+  output, `factory.intake` by default. It refuses a consumer the factory still configures (each
+  runner's `priory.RUNNER`, or `priory` in a factory of one runner), `priory.intake` and
+  `priory.gateway`, the consumer of a daemon running on this machine, a consumer with no cursor
+  there, and a herdr-bus tap. It prints the cursor it removed and the lowest cursor left. A reader
+  that comes back reads the log from its start, as a new runner does. On Postgres it needs the
+  log's owner role: the compaction role cannot delete a cursor. A run's shell cannot run it. See
+  [journals.md](../journals.md#retire-a-reader-that-holds-compaction-back).
 - `priory gateway grant [DIR] --for DURATION`: makes a run grant that lasts `DURATION`, such as
   `30m`, from when the log takes it. It publishes `priory.run.granted` with the token's SHA-256, and
   prints `{ "grant", "token" }`. The token is printed once and reaches nothing else.
