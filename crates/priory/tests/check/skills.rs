@@ -647,7 +647,7 @@ fn a_codex_agent_whose_own_prompt_passes_the_limit_fails_the_check_without_instr
 
 #[test]
 fn a_kit_takes_a_repository_and_paths_inside_it() {
-    let toml = "name = \"demo\"\n\n[kit]\nrepo = \"git@github.com:owner/abbey.git\"\nref = \"main\"\ninstructions = \"claude/CLAUDE.md\"\nevery = \"10m\"\n";
+    let toml = "name = \"demo\"\n\n[kit]\nrepo = \"git@github.com:owner/abbey.git\"\nref = \"main\"\ninstructions = \"claude/CLAUDE.md\"\nindex = \"claude/MEMORY.md\"\nevery = \"10m\"\n";
 
     let outcome = check(&factory("kit-valid", &with("factory.toml", toml)));
 
@@ -667,6 +667,57 @@ fn a_kit_path_that_leaves_the_repository_or_a_ref_git_reads_as_an_option_fails_t
          factory.toml:3: `[kit]` `skills` is `../skills`: a kit path is relative and stays inside the repository\n\
          factory.toml:3: `[kit]` `memories` is `/etc`: a kit path is relative and stays inside the repository\n"
     );
+}
+
+#[test]
+fn an_index_in_the_memories_folder_under_another_name_or_beside_memories_fails_the_check() {
+    let toml = "name = \"demo\"\n\n[kit]\nrepo = \"abbey\"\nindex = \"claude/MEMORY.md\"\n\n[memories]\nrepo = \"scriptorium\"\npath = \"facts\"\nindex = \"facts/index.md\"\n";
+
+    let outcome = check(&factory("index-misplaced", &with("factory.toml", toml)));
+
+    assert_eq!(outcome.code, 1);
+    assert_eq!(
+        outcome.stderr,
+        "factory.toml:3: `[kit]` `index` is unused beside `[memories]`, where the pull request goes: set `[memories]` `index`\n\
+         factory.toml:7: `[memories]` `index` is `facts/index.md`, in the memories folder: name it `MEMORY.md`, the one file that folder skips\n"
+    );
+    let fine = "name = \"demo\"\n\n[memories]\nrepo = \"scriptorium\"\npath = \"facts\"\nindex = \"facts/MEMORY.md\"\n";
+    let outcome = check(&factory("index-in-folder", &with("factory.toml", fine)));
+    assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+}
+
+#[test]
+fn an_index_that_names_the_kits_instructions_or_a_file_under_its_skills_fails_the_check() {
+    for (name, toml, line) in [
+        (
+            "index-instructions",
+            "name = \"demo\"\n\n[kit]\nrepo = \"abbey\"\ninstructions = \"claude/CLAUDE.md\"\nindex = \"claude/CLAUDE.md\"\n",
+            "factory.toml:3: `[kit]` `index` is `claude/CLAUDE.md`, the kit's instructions file, which runs read: name another file\n",
+        ),
+        (
+            "index-default-instructions",
+            "name = \"demo\"\n\n[kit]\nrepo = \"abbey\"\nindex = \"instructions.md\"\n",
+            "factory.toml:3: `[kit]` `index` is `instructions.md`, the kit's instructions file, which runs read: name another file\n",
+        ),
+        (
+            "index-skills",
+            "name = \"demo\"\n\n[kit]\nrepo = \"abbey\"\nskills = \"claude/skills/\"\nindex = \"claude/skills/notes/MEMORY.md\"\n",
+            "factory.toml:3: `[kit]` `index` is `claude/skills/notes/MEMORY.md`, in the kit's skills folder, which runs read: name a file outside it\n",
+        ),
+        (
+            "index-skills-memories",
+            "name = \"demo\"\n\n[kit]\nrepo = \"abbey\"\n\n[memories]\nrepo = \"abbey\"\npath = \"facts\"\nindex = \"skills/MEMORY.md\"\n",
+            "factory.toml:6: `[memories]` `index` is `skills/MEMORY.md`, in the kit's skills folder, which runs read: name a file outside it\n",
+        ),
+    ] {
+        let outcome = check(&factory(name, &with("factory.toml", toml)));
+
+        assert_eq!(outcome.code, 1, "{name}");
+        assert_eq!(outcome.stderr, line, "{name}");
+    }
+    let fine = "name = \"demo\"\n\n[kit]\nrepo = \"abbey\"\n\n[memories]\nrepo = \"scriptorium\"\npath = \"facts\"\nindex = \"skills/MEMORY.md\"\n";
+    let outcome = check(&factory("index-other-repo", &with("factory.toml", fine)));
+    assert_eq!(outcome.code, 0, "{}", outcome.stderr);
 }
 
 #[test]

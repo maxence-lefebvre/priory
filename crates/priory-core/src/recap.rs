@@ -2,7 +2,7 @@
 //! for a dream to read. It never reads a transcript, a screen, a file or an outside event's body.
 
 use crate::tools::SAYS;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
 /// How far back `priory recap` reads when it names no `--since`.
 pub const SINCE: &str = "24h";
@@ -15,6 +15,10 @@ const DROPPED_FOR: &str = "-30 days";
 struct Record {
     time: String,
     text: String,
+    /// The key of the task it is about.
+    key: String,
+    /// Whether it makes the day worth a dream: every record but a step's end.
+    counts: bool,
 }
 
 /// `text` with each credential shape replaced by `[redacted]`, or wholly replaced when one still
@@ -115,6 +119,31 @@ pub fn recap(
     Ok(out)
 }
 
+/// The key of task `task`, the `PRIORY_TASK` a code step's command gets, when it names one.
+pub fn own_key(db: &Connection, task: Option<String>) -> rusqlite::Result<Option<String>> {
+    let Some(task) = task.and_then(|task| task.trim().parse::<i64>().ok()) else {
+        return Ok(None);
+    };
+    db.query_row("SELECT key FROM tasks WHERE id = ?1", [task], |row| {
+        row.get(0)
+    })
+    .optional()
+}
+
+/// Whether the window from `start` to `now` holds nothing worth a dream: no result, answer, say,
+/// or failed or blocked task, other than of tasks keyed `except`, a dream's own earlier nights.
+/// Steps' ends do not count.
+pub fn empty(
+    db: &Connection,
+    start: &str,
+    now: &str,
+    except: Option<&str>,
+) -> rusqlite::Result<bool> {
+    Ok(records(db, start, now)?
+        .iter()
+        .all(|record| !record.counts || Some(record.key.as_str()) == except))
+}
+
 /// What the closing line about left-out records may take.
 const FOOTER_ROOM: usize = 120;
 
@@ -160,7 +189,12 @@ fn records(db: &Connection, start: &str, now: &str) -> rusqlite::Result<Vec<Reco
                 quote(&task, &author, &evidence)
             ));
         }
-        records.push(Record { time, text });
+        records.push(Record {
+            time,
+            text,
+            key,
+            counts: true,
+        });
     }
 
     let mut asks = db.prepare(&format!(
@@ -230,7 +264,12 @@ fn records(db: &Connection, start: &str, now: &str) -> rusqlite::Result<Vec<Reco
             quote(&task, &asker, &question),
             quote(&task, &answerer(by.as_deref()), &answer)
         ));
-        records.push(Record { time, text });
+        records.push(Record {
+            time,
+            text,
+            key,
+            counts: true,
+        });
     }
 
     let mut said = db.prepare(&format!(
@@ -257,6 +296,8 @@ fn records(db: &Connection, start: &str, now: &str) -> rusqlite::Result<Vec<Reco
                     "## A person said to {task}\n\nAt {time}.\n\n{}",
                     quote(&task, "a person", line)
                 ),
+                key: key.clone(),
+                counts: true,
             });
         }
     }
@@ -309,6 +350,8 @@ fn records(db: &Connection, start: &str, now: &str) -> rusqlite::Result<Vec<Reco
         records.push(Record {
             time,
             text: redacted(&line),
+            key: key.unwrap_or_default(),
+            counts: false,
         });
     }
 
@@ -339,7 +382,12 @@ fn records(db: &Connection, start: &str, now: &str) -> rusqlite::Result<Vec<Reco
                 quote(&task, "Priory", &reason)
             ));
         }
-        records.push(Record { time, text });
+        records.push(Record {
+            time,
+            text,
+            key,
+            counts: true,
+        });
     }
 
     // The state keeps whole seconds, so a stable sort by second keeps a stopped task after a step

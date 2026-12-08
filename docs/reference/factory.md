@@ -180,9 +180,14 @@ See [skills.md](../daemon/skills.md#a-kit-repository) for when each runner fetch
 | `skills` | path | no | `"skills"` | The skills folder inside the repository | `"skills"` |
 | `instructions` | path | no | `"instructions.md"` | The instructions file inside the repository | `"claude/CLAUDE.md"` |
 | `memories` | path | no | `"memories"` | The memories folder inside the repository | `"memories"` |
+| `index` | path | no | none: no index is written | Without `[memories]`: the index file of the memories that each `open-memories-pr` pull request writes, for an interactive session to import | `"claude/MEMORY.md"` |
 | `every` | duration | no | `"5m"` | How often each runner fetches the ref again | `"10m"` |
 
-A missing folder or file gives nothing. Each path is relative and stays inside the repository.
+A missing folder or file gives nothing. Each path is relative and stays inside the repository. A
+runner checks out only the `skills`, `instructions` and `memories` paths. An `index` inside the
+memories folder must be named `MEMORY.md`, the one file that folder skips. An `index` must not be
+the `instructions` file or sit under the `skills` folder, since runs read both. `priory check`
+refuses `[kit]` `index` beside `[memories]`, where the pull request goes.
 
 Without `[memories]`, an `open-memories-pr` code step writes accepted memories to the `memories`
 folder, on a branch based on `ref`, and opens a pull request onto it (see
@@ -199,9 +204,12 @@ history. See [skills.md](../daemon/skills.md#a-memories-repository).
 | `repo` | string | yes | | The repository, as `git fetch` takes it: a URL or a path. A relative path starts at the factory folder | `"git@github.com:owner/scriptorium.git"` |
 | `ref` | string | no | `"HEAD"`: the default branch | The branch, tag or commit to fetch | `"main"` |
 | `path` | path | no | `"memories"` | The memories folder inside the repository | `"facts"` |
+| `index` | path | no | none: no index is written | The index file of the memories that each `open-memories-pr` pull request writes, for an interactive session to import | `"MEMORY.md"` |
 | `every` | duration | no | `"5m"` | How often each runner fetches the ref again | `"10m"` |
 
-A missing folder gives nothing. The path is relative and stays inside the repository. The kit's own
+A missing folder gives nothing. Each path is relative and stays inside the repository. A runner
+checks out only `path`. An `index` inside the memories folder must be named `MEMORY.md`. When `repo`
+is the kit's, an `index` must not be the kit's `instructions` file or sit under its `skills` folder. The kit's own
 `memories` folder still counts.
 
 With `[memories]`, an `open-memories-pr` code step writes accepted memories to `path` in this
@@ -885,6 +893,11 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `[memories]` `<key>` is empty `` | `[memories] repo` or `ref` is blank |
 | `` `[memories]` `<key>` is `<value>`: it cannot start with `-` `` | `repo` or `ref` starts with `-`, which git would read as an option |
 | `` `[memories]` `path` is `<path>`: a memories path is relative and stays inside the repository `` | `path` is empty, absolute, or holds `.` or `..` |
+| `` `[<table>]` `index` is `<path>`: an index path is relative and stays inside the repository `` | `index` of `[kit]` or `[memories]` is empty, absolute, or holds `.` or `..` |
+| `` `[<table>]` `index` is `<path>`, in the memories folder: name it `MEMORY.md`, the one file that folder skips `` | `index` sits in the memories folder under another name, which the loader would read as a memory |
+| `` `[kit]` `index` is unused beside `[memories]`, where the pull request goes: set `[memories]` `index` `` | `[kit] index` is set and so is `[memories]` |
+| `` `[<table>]` `index` is `<path>`, the kit's instructions file, which runs read: name another file `` | `index` of `[kit]`, or of `[memories]` in the kit's repository, is the kit's `instructions` file |
+| `` `[<table>]` `index` is `<path>`, in the kit's skills folder, which runs read: name a file outside it `` | `index` of `[kit]`, or of `[memories]` in the kit's repository, sits under the kit's `skills` folder |
 | `` the sweeper agent `<name>` does not exist `` | `[sweep] agent` names no folder under `agents/` |
 | `` `[asks] deliver`: <path> is not a file in the factory folder `` | `deliver` names no file under the factory folder |
 | `` `[asks] deliver`: <path> is not executable: chmod +x it `` | The `deliver` file has no execute bit |

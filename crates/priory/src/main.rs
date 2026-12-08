@@ -820,15 +820,22 @@ fn trace() -> ExitCode {
     exit("trace", printed)
 }
 
-/// Prints `priory recap [--since <window>] [--max-bytes N]`: the window's results, answers, says,
-/// step ends, failed or blocked tasks and candidate names, redacted and bounded, for a dream to read.
+/// Prints `priory recap [--since <window>] [--max-bytes N] [--outcome]`: the window's results,
+/// answers, says, step ends, failed or blocked tasks and candidate names, redacted and bounded, for
+/// a dream to read. With `--outcome`, one line: `empty` when nothing in it is worth a dream, else
+/// `day`.
 fn recap(args: Vec<String>) -> ExitCode {
     let (mut since, mut max_bytes) = (
         priory_core::recap::SINCE.to_owned(),
         priory_core::recap::MAX_BYTES,
     );
+    let mut outcome = false;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
+        if arg == "--outcome" {
+            outcome = true;
+            continue;
+        }
         match (arg.as_str(), args.next()) {
             ("--since", Some(window)) => since = window,
             ("--max-bytes", Some(bytes)) => match bytes.parse() {
@@ -842,6 +849,14 @@ fn recap(args: Vec<String>) -> ExitCode {
         let now = now.to_string();
         let db = state::open()?;
         let start = report::start(&db, &since, &now)?;
+        if outcome {
+            let except = priory_core::recap::own_key(&db, std::env::var("PRIORY_TASK").ok())
+                .map_err(|error| error.to_string())?;
+            let empty = priory_core::recap::empty(&db, &start, &now, except.as_deref())
+                .map_err(|error| error.to_string())?;
+            println!("{}", if empty { "empty" } else { "day" });
+            return Ok(());
+        }
         let recap = priory_core::recap::recap(&db, &start, &now, max_bytes)
             .map_err(|error| error.to_string())?;
         print!("{recap}");

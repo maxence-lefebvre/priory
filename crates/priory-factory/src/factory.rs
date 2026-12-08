@@ -584,6 +584,9 @@ pub struct Kit {
     pub instructions: Option<String>,
     /// The memories folder inside the repository; `memories` when unset.
     pub memories: Option<String>,
+    /// The index file of the memories that the daily pull request writes for interactive sessions,
+    /// without `[memories]`; none when unset.
+    pub index: Option<String>,
     /// How often a runner fetches the ref again; every 5 minutes when unset.
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
@@ -605,6 +608,9 @@ pub struct MemoriesRepo {
     pub reference: Option<String>,
     /// The memories folder inside the repository; `memories` when unset.
     pub path: Option<String>,
+    /// The index file of the memories that the daily pull request writes for interactive sessions;
+    /// none when unset.
+    pub index: Option<String>,
     /// How often a runner fetches the ref again; every 5 minutes when unset.
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]

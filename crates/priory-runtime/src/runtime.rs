@@ -2480,6 +2480,16 @@ fn kit_git_fed(
     command: &mut Command,
     input: Option<Vec<u8>>,
 ) -> Result<String, String> {
+    let stdout = kit_git_bytes(what, command, input)?;
+    Ok(String::from_utf8_lossy(&stdout).trim().to_owned())
+}
+
+/// As `kit_git_fed`, with git's stdout byte for byte.
+fn kit_git_bytes(
+    what: &str,
+    command: &mut Command,
+    input: Option<Vec<u8>>,
+) -> Result<Vec<u8>, String> {
     let output = fed_within(
         command.env("GIT_TERMINAL_PROMPT", "0"),
         input,
@@ -2496,7 +2506,7 @@ fn kit_git_fed(
             .unwrap_or("failed");
         return Err(format!("{what}: {line}"));
     }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    Ok(output.stdout)
 }
 
 /// Fetches `reference` of `repo` into the bare mirror `mirror`, made on first use, and returns the
@@ -2511,6 +2521,81 @@ pub fn kit_fetch(mirror: &Path, repo: &str, reference: &str) -> Result<String, S
         "git rev-parse",
         git(mirror).args(["rev-parse", "--verify", "--quiet", "FETCH_HEAD^{commit}"]),
     )
+}
+
+/// Every version that `folder` of the bare mirror `mirror` held in the history of `commit`: each
+/// file's path, bytes and the Unix time of the newest commit that wrote it, once per distinct content.
+pub fn kit_history(
+    mirror: &Path,
+    commit: &str,
+    folder: &str,
+) -> Result<Vec<(String, Vec<u8>, i64)>, String> {
+    let log = kit_git(
+        "git log",
+        git(mirror).args([
+            "log",
+            "--no-renames",
+            "--format=%ct",
+            "--raw",
+            "--no-abbrev",
+            commit,
+            "--",
+            &format!(":(literal){folder}"),
+        ]),
+    )?;
+    let mut versions: std::collections::BTreeMap<(String, String), i64> =
+        std::collections::BTreeMap::new();
+    let mut time = 0;
+    for line in log.lines() {
+        if let Ok(at) = line.parse() {
+            time = at;
+            continue;
+        }
+        let Some((meta, path)) = line.split_once('\t') else {
+            continue;
+        };
+        let Some(blob) = meta.split_whitespace().nth(3) else {
+            continue;
+        };
+        if blob.bytes().any(|byte| byte != b'0') {
+            let newest = versions
+                .entry((blob.to_owned(), path.to_owned()))
+                .or_insert(time);
+            *newest = (*newest).max(time);
+        }
+    }
+    if versions.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids = versions
+        .keys()
+        .map(|(blob, _)| format!("{blob}\n"))
+        .collect::<String>();
+    let batch = kit_git_bytes(
+        "git cat-file",
+        git(mirror).args(["cat-file", "--batch"]),
+        Some(ids.into_bytes()),
+    )?;
+    let mut rest = batch.as_slice();
+    let mut files = Vec::new();
+    for ((_, path), time) in versions {
+        let end = rest
+            .iter()
+            .position(|&byte| byte == b'\n')
+            .ok_or("git cat-file: short output")?;
+        let header = String::from_utf8_lossy(&rest[..end]).into_owned();
+        let size: usize = header
+            .rsplit(' ')
+            .next()
+            .and_then(|size| size.parse().ok())
+            .ok_or_else(|| format!("git cat-file printed {header:?}"))?;
+        let body = rest
+            .get(end + 1..end + 1 + size)
+            .ok_or("git cat-file: short output")?;
+        files.push((path, body.to_vec(), time));
+        rest = rest.get(end + 2 + size..).unwrap_or_default();
+    }
+    Ok(files)
 }
 
 /// Makes the bare mirror `mirror` unless it exists.
@@ -2534,18 +2619,9 @@ pub struct KitCommit {
     pub changed: Vec<(char, String)>,
 }
 
-/// Fetches `reference` of `repo` into the bare mirror `mirror`, then commits `files` on top of it:
-/// each path with its bytes, or none to remove it. The commit is dated `date` and authored by
-/// Priory, so the same files on the same ref make the same commit. Returns none when the files
-/// leave the ref's tree as it is.
-pub fn kit_commit(
-    mirror: &Path,
-    repo: &str,
-    reference: &str,
-    files: &[(String, Option<Vec<u8>>)],
-    message: &str,
-    date: &str,
-) -> Result<Option<KitCommit>, String> {
+/// Fetches `reference` of `repo` into the bare mirror `mirror` and returns the commit it names,
+/// the base of `kit_commit`. Git's own credentials fetch it.
+pub fn kit_base(mirror: &Path, repo: &str, reference: &str) -> Result<String, String> {
     kit_mirror(mirror)?;
     // A ref of its own, and no FETCH_HEAD, so the kit's own fetch on the daemon's tick never reads
     // this one's.
@@ -2562,7 +2638,7 @@ pub fn kit_commit(
             &format!("+{reference}:{base_ref}"),
         ]),
     )?;
-    let base = kit_git(
+    kit_git(
         "git rev-parse",
         git(mirror).args([
             "rev-parse",
@@ -2570,7 +2646,20 @@ pub fn kit_commit(
             "--quiet",
             &format!("{base_ref}^{{commit}}"),
         ]),
-    )?;
+    )
+}
+
+/// Commits `files` on top of `base`, a commit of the bare mirror `mirror`: each path with its
+/// bytes, or none to remove it. The commit is dated `date` and authored by Priory, so the same
+/// files on the same base make the same commit. Returns none when the files leave the base's tree
+/// as it is.
+pub fn kit_commit(
+    mirror: &Path,
+    base: &str,
+    files: &[(String, Option<Vec<u8>>)],
+    message: &str,
+    date: &str,
+) -> Result<Option<KitCommit>, String> {
     let index = mirror.join(format!("priory-memories.{}.index", std::process::id()));
     let _ = fs::remove_file(&index);
     let indexed = |args: &[&str]| {
@@ -2579,7 +2668,7 @@ pub fn kit_commit(
         command
     };
     let made = (|| {
-        kit_git("git read-tree", &mut indexed(&["read-tree", &base]))?;
+        kit_git("git read-tree", &mut indexed(&["read-tree", base]))?;
         // A zero mode removes the path; `--index-info` needs no work tree, which a mirror lacks.
         let mut info = Vec::new();
         for (path, bytes) in files {
@@ -2604,7 +2693,7 @@ pub fn kit_commit(
         let tree = kit_git("git write-tree", &mut indexed(&["write-tree"]))?;
         let changed = kit_git(
             "git diff-tree",
-            git(mirror).args(["diff-tree", "-r", "--name-status", &base, &tree]),
+            git(mirror).args(["diff-tree", "-r", "--name-status", base, &tree]),
         )?;
         let changed: Vec<(char, String)> = changed
             .lines()
@@ -2617,7 +2706,7 @@ pub fn kit_commit(
             return Ok(None);
         }
         let mut command = git(mirror);
-        command.args(["commit-tree", &tree, "-p", &base, "-F", "-"]);
+        command.args(["commit-tree", &tree, "-p", base, "-F", "-"]);
         for (name, value) in [
             ("GIT_AUTHOR_NAME", "Priory"),
             ("GIT_AUTHOR_EMAIL", "priory@localhost"),
@@ -2692,19 +2781,33 @@ pub fn kit_pull_request(
         .ok_or_else(|| format!("gh pr create printed {url:?}, not a pull request URL"))
 }
 
-/// Checks `commit` of the bare mirror `mirror` out into `<dir>/<commit>`, read-only, unless that
-/// folder holds the commit's files already, and returns it. It goes to a staging folder renamed
-/// into place, so a crash never leaves half a checkout, and a symbolic link becomes a file that
-/// holds its target. An edited checkout is replaced before its files are read again.
-pub fn kit_checkout(mirror: &Path, dir: &Path, commit: &str) -> Result<PathBuf, String> {
-    let target = dir.join(commit);
-    let staging = dir.join(format!(".{commit}.{}", std::process::id()));
-    let index = dir.join(format!(".{commit}.{}.index", std::process::id()));
+/// Checks the files of `commit` under `paths` of the bare mirror `mirror` out into `target`,
+/// read-only, unless that folder holds them already, and returns it. A path names a file or a
+/// folder; one the commit lacks gives nothing. It goes to a staging folder renamed into place, so a
+/// crash never leaves half a checkout, and a symbolic link becomes a file that holds its target. An
+/// edited checkout is replaced before its files are read again.
+pub fn kit_checkout(
+    mirror: &Path,
+    target: &Path,
+    commit: &str,
+    paths: &[&str],
+) -> Result<PathBuf, String> {
+    let dir = target.parent().unwrap_or(target);
+    let name = target
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    // The fetch thread and the memories pull request may check out one commit at once.
+    static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let staging = dir.join(format!(".{name}.{}.{call}", std::process::id()));
+    let index = dir.join(format!(".{name}.{}.{call}.index", std::process::id()));
     remove_sealed(&staging);
     fs::create_dir_all(&staging).map_err(|error| format!("{}: {error}", staging.display()))?;
     let git = |args: &[&str]| {
         let mut command = Command::new("git");
         command
+            .current_dir(&staging)
             .arg("--git-dir")
             .arg(mirror)
             .arg("--work-tree")
@@ -2715,26 +2818,41 @@ pub fn kit_checkout(mirror: &Path, dir: &Path, commit: &str) -> Result<PathBuf, 
         command
     };
     let at = |error: std::io::Error| format!("{}: {error}", target.display());
+    let pathspecs: Vec<String> = paths
+        .iter()
+        .map(|path| {
+            format!(
+                ":(literal){}",
+                path.trim_start_matches("./").trim_end_matches('/')
+            )
+        })
+        .collect();
     let written = kit_git("git read-tree", &mut git(&["read-tree", commit]))
         .and_then(|_| {
-            kit_git(
+            let mut args = vec!["ls-files", "-z", "--"];
+            args.extend(pathspecs.iter().map(String::as_str));
+            kit_git_bytes("git ls-files", &mut git(&args), None)
+        })
+        .and_then(|files| {
+            kit_git_fed(
                 "git checkout-index",
-                &mut git(&["checkout-index", "-a", "-f"]),
+                &mut git(&["checkout-index", "-f", "-z", "--stdin"]),
+                Some(files),
             )
         })
         .and_then(|_| seal(&staging).map_err(at))
         .and_then(|()| {
-            let kept = sealed(&target);
+            let kept = sealed(target);
             if kept.is_some() && kept == sealed(&staging) {
                 return Ok(());
             }
-            replace(&staging, &target).map_err(at)
+            replace(&staging, target).map_err(at)
         });
     let _ = fs::remove_file(&index);
     remove_sealed(&staging);
     match written {
-        Ok(()) => Ok(target),
-        Err(_) if sealed(&target).is_some() => Ok(target),
+        Ok(()) => Ok(target.to_path_buf()),
+        Err(_) if sealed(target).is_some() => Ok(target.to_path_buf()),
         Err(error) => Err(error),
     }
 }
