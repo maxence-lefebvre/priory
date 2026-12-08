@@ -478,3 +478,26 @@ fn the_tldr_tool_refuses_a_tldr_over_the_limit_with_its_count_then_stores_one_th
         "{found}"
     );
 }
+
+#[test]
+fn a_step_gets_at_most_two_handler_restarts() {
+    let mut setup = stalls("handler-restart-cap", WORKFLOW);
+    let restart = json!({ "action": "restart", "why": "its input looks wedged" });
+    setup.answers(&[restart.clone(), restart.clone(), restart.clone(), restart]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.within(60, "runs", |rows| rows.len() == 3);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while setup.handler_records().len() < 3 {
+        assert!(Instant::now() < deadline, "no third handler call");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_secs(5));
+    assert_eq!(setup.rows("runs").len(), 3);
+    assert_eq!(
+        setup.handler_records()[2]["data"]["text"],
+        "its input looks wedged (not applied: the handler already restarted this step twice)"
+    );
+}

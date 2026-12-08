@@ -1,6 +1,16 @@
 #:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/workflow.json
-start = "dream"
+start = "look"
 band = "later"
+
+# A code step first: a night with nothing worth a dream ends here, and starts no model.
+[[steps]]
+id = "look"
+decides = "code"
+action = "run"
+run = "priory recap --outcome"  # in the factory folder; prints empty or day
+effect = "read"
+timeout = "2m"
+next = { empty = "done", day = "dream", failed = "stop" }
 
 # No human step and no irreversible step: it asks nothing at night. Its only writes are memory
 # candidates, which reach no other task until a person accepts them.

@@ -7,8 +7,14 @@ does and the page that describes it.
   folder `PRIORY_FACTORY` names when it is set and not empty, then the current folder. `screen`,
   `queue`, `memories` and `check --repo` skip the current folder and load no factory without the
   first two: `screen` then hides only the default secrets, and `queue` lists no schedule firing.
+  `pools`, `pools off` and `pools on` skip the current folder too, and without the first two they
+  fail with `name the factory folder, or set PRIORY_FACTORY`.
 - When `priory` cannot read a command's arguments, it prints this usage and exits 2. A value it
   cannot parse, such as a time, prints its own error and exits 1.
+- `--help` or `-h` after a command, before any `--`, prints that command's help, as
+  `priory help COMMAND` does, and exits 0. So a free-text argument that is exactly `-h` prints help.
+- An unknown command prints `unknown command`, the closest command when it is at most two edits
+  away, and a line that points to `priory help`, then exits 2.
 - Most commands read `PRIORY_DB`, the daemon's state file (see
   [the daemon](../daemon/README.md#state)). A command that acts on a task, such as `priory resume 1`,
   sends the daemon a line on its socket instead.
@@ -19,7 +25,10 @@ does and the page that describes it.
 
 ## The factory
 
-- `priory --version`: prints the version.
+- `priory --version`: prints the version. `-V` is the same.
+- `priory help [COMMAND]`: prints the commands grouped by job, one line each. With `COMMAND`, prints
+  its usage lines, what it does and its flags, and ignores any words after it, so
+  `priory help report put` prints `report`'s page. It exits 0, on stdout.
 - `priory check [DIR] [--explain [--json]]`: checks the factory's files and prints each problem with
   its file and line. `--explain` lists each irreversible step with what approves it, and the
   outcomes the daemon verifies. See [workflows.md](workflows.md#irreversible-steps-and-their-gates).
@@ -27,7 +36,9 @@ does and the page that describes it.
   [workflows.md](workflows.md#debate-steps). A factory with `[sandboxes]` gets a table of each
   workflow with its sandbox, its kind and its `read`, `write` and `env`, or `-` for none. On a
   machine without `bwrap`, it refuses each workflow that turns a sandbox on. See
-  [sandboxes.md](../daemon/sandboxes.md).
+  [sandboxes.md](../daemon/sandboxes.md). A factory with `[secrets]` gets a table of each agent
+  with its secrets and the variables it gets, or `the person's own credentials` for an agent with
+  no `secrets`, and `credentials` in the JSON. See [secrets.md](../daemon/secrets.md).
 - `priory check [DIR] --repo PATH [--json]`: scores what an unattended agent needs from the
   repository at `PATH`, and prints each criterion missing with its fix. It only reads. `DIR` adds the
   factory's `gate`. See [readiness.md](readiness.md).
@@ -85,7 +96,7 @@ does and the page that describes it.
   messages and bytes per trigger and type, and how many it kept because removing them would change
   the journal clock: a large `kept` count in a `--dry-run` shows that case. Each backend deletes in one
   transaction. `--dry-run` prints the same and deletes nothing. A run's shell cannot run it. See
-  [journals.md](../journals.md#7-compact-the-log).
+  [journals.md](../journals.md#compact-the-log).
 - `priory gateway grant [DIR] --for DURATION`: makes a run grant that lasts `DURATION`, such as
   `30m`, from when the log takes it. It publishes `priory.run.granted` with the token's SHA-256, and
   prints `{ "grant", "token" }`. The token is printed once and reaches nothing else.
@@ -95,34 +106,9 @@ does and the page that describes it.
 ## The processes
 
 - `priory gateway [DIR] [--listen ADDR]`: serves the diocese's MCP endpoint at `POST /mcp`, on
-  `127.0.0.1:7429` unless `--listen` names another loopback address; it refuses any other. A TLS
-  proxy or `tailscale funnel` fronts it. A cloud session sends the cloud key as
-  `Authorization: Bearer` and its id as `X-Priory-Session: cse_<id>`; the gateway reads the key
-  from `PRIORY_CLOUD_KEY`, 32 hex digits, and refuses to start with another value. A wrong key, or
-  a tool call of a session with no live grant, gets `401`. Any other request carries a grant's
-  token as `Authorization: Bearer`, and a missing, unknown, expired or revoked one gets `401`. A grant may
-  make 60 calls a minute, and all requests together 10 refused ones, past which they get `429`. A
-  method other than `POST` gets `405`, and a body over 64 KiB gets `413` before it is read. It
-  serves `whoami`, which names the grant and acts on nothing, and `ask`, `wait` and `result` to a
-  grant a runner made for a cloud run. It hands each of those to that runner as
-  `priory.run.called`, refuses it once the task's claim names another runner, and answers with the
-  runner's `priory.run.replied`, or that the runner is away after 40 seconds. Before it hands a call
-  over, it refuses arguments that are not an object, that hold a key the tool's schema does not
-  list or lack a required one, or that are over 8 KiB as JSON. A grant may hand over 6 new calls a
-  minute; making a call again for its reply does not count. `ask` takes no `command`, and `result` no `batch` or `branches`. The runner
-  checks the keys again, and serves a `wait` only on `time`, or on `pull_request`, `checks` or
-  `review` in the task's own repository. At most 2 calls of one
-  grant, and 128 in all, wait for a reply at once; past that, a call is refused at once. It reads grants, claims
-  and replies from the
-  log as the consumer `priory.gateway` into `$PRIORY_HOME/diocese-gateway.db`, each second, and
-  answers `503` to every request while its last full read is over 10 seconds old. It skips a grant
-  message it cannot record, such as one whose hash another grant has, but stops at a revocation it
-  cannot record, so it answers `503` until it does. It deletes the calls and replies of each revoked
-  or expired grant. A handler thread that cannot open the state file or the log answers `503` with
-  a fixed message, writes why to stderr, and opens them again on its next request. It appends one JSON line per
-  call, refusal and skipped message to `$PRIORY_HOME/diocese-gateway.audit.jsonl`, without the
-  token or the arguments, with at most 64 bytes of a tool or method name, and one line in all for the refusals past the limit in a minute. See
-  [the diocese](../design/diocese.md#sign-in-and-tokens).
+  `127.0.0.1:7429` unless `--listen` names another loopback address. It needs the cloud key in
+  `PRIORY_CLOUD_KEY`. See [The gateway process](../daemon/cloud.md#the-gateway-process) and
+  [Tools of the gateway](tools.md#tools-of-the-gateway).
 
 - `priory intake [DIR] [--once]`: polls the sources and publishes events. `--once` polls once and
   exits. On a machine that is not [`[intake] host`](factory.md#intake), it refuses to start with
@@ -134,7 +120,8 @@ does and the page that describes it.
   publish. It publishes nothing and posts no report. It fails for a trigger without `[pre]`. See
   [pre.md](../intake/pre.md).
 - `priory daemon [DIR] [--once]`: routes events to tasks and runs agents. `--once` routes what is
-  pending, grades the tasks a `held` scorer is due to grade, starts no run and exits. On a state of an
+  pending, grades the tasks a `held` scorer is due to grade, posts the
+  [attention notices](../daemon/trace.md#attention-notices) that are due, starts no run and exits. On a state of an
   older schema it takes the daemon's lock and migrates it, so it is refused while a daemon runs.
   Otherwise it runs beside a running daemon. See [the daemon](../daemon/README.md).
 - `priory daemon --view-only [--diocese] [DIR]`: on a machine with no runner file, mirrors every
@@ -142,7 +129,8 @@ does and the page that describes it.
   [runners.md](../daemon/runners.md#a-machine-that-only-views). `--diocese` also publishes
   `priory.diocese.alive` once a minute, so no lease runs across a log outage. See
   [runners.md](../daemon/runners.md#a-log-outage-with-a-diocese).
-- `priory serve [DIR] [--listen ADDR]`: runs the HTTP server on its own, without a daemon. See
+- `priory serve [DIR] [--listen ADDR]`: runs the HTTP server on its own, without a daemon. It
+  refuses a factory with no `[serve]` table. See
   [serve.md](../daemon/serve.md#where-it-runs).
 
 Each of these processes, without `--once`, sends its own metrics when `[telemetry] metrics` names
@@ -173,8 +161,11 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory batch show [BATCH] [--json]`: prints each batch, or one batch with its entries.
 - `priory batch edit BATCH --expected REVISION (--drop ENTRY [--with-successors] | --move ENTRY (--top | --before OTHER | --after OTHER) | --moment ENTRY OTHER MOMENT)`:
   drops or moves an entry of a plan, or changes when an entry starts, before the go.
-- `priory post SOURCE LINE`: stores one report line on the inbox for a person to read. See
-  [desk.md](../daemon/desk.md#reports).
+- `priory post SOURCE LINE`: stores one report line on the inbox for a person to read. Only
+  Priory itself posts as `autopilot`, `cli`, `factory`, `github`, `intake`, `keep-busy`, `linear`,
+  `priory`, `schedule`, `slack`, `stall` or `upgrade`, so the command refuses those sources.
+  `SOURCE` is 1 to 32 lowercase letters, digits or hyphens, and `LINE` is one line, cut at 500
+  characters. It prints the line's inbox seq. See [desk.md](../daemon/desk.md#reports).
 
 ## The desk and its asks
 
@@ -186,11 +177,18 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory asks [--all] [--band <band>[,<band>...]]... [--risk <risk>[,<risk>...]]... [--json]`:
   prints the open asks, and with `--json` the closed ones too. See
   [waits.md](../daemon/waits.md#asks-and-answers).
-- `priory answer [--revision N | --expected N] [--run] [--] [DIR] [RUNNER:]ASK OPTION-OR-TEXT`:
-  answers an ask. `--run` confirms an answer that runs the ask's command. `RUNNER:ASK` answers
-  another runner's ask. Without a revision (`--revision N` or `--expected N`), it says the ask
-  needs the one `priory asks` prints, and exits 2. While this machine holds the ask open, the
-  error ends with the command to run, the current revision filled in:
+- `priory answer [--revision N | --expected N] [--run] [--comment FILE:LINES TEXT]... [--] [DIR] [RUNNER:]ASK OPTION-OR-TEXT`:
+  answers an ask. `--run` confirms an answer that runs the ask's command. Each `--comment` stores a
+  comment on lines `N` or `N-M` of a part of the plan the ask shows, such as
+  `--comment .priory/plan.md:14-15 'Why a new table?'`, or of the result's summary with `summary:N`.
+  The comments ride the answer, and a comment on lines the plan lacks refuses the whole answer (see
+  [Comments on a plan](../daemon/asks.md#comments-on-a-plan)). An option matches with
+  case and surrounding spaces ignored. Text that is no option is a written answer: a human step's
+  ask and a `plan` task's approval send it back to a model step, and a score gate's ask sends each
+  task it holds back to its gated step (see [waits.md](../daemon/waits.md#asks-and-answers)).
+  `RUNNER:ASK` answers another runner's ask. Without a revision (`--revision N` or `--expected N`),
+  it says the ask needs the one `priory asks` prints, and exits 2. While this machine holds the ask
+  open, the error ends with the command to run, the current revision filled in:
   `; run: priory answer --revision 1 smoke.1 ok`. See [waits.md](../daemon/waits.md#asks-and-answers),
   [tools.md](tools.md#commands-an-answer-runs) and
   [runners.md](../daemon/runners.md#answering-another-runners-ask). It shows no plan: see
@@ -208,12 +206,13 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   [tools.md](tools.md#asks-from-outside-priory).
 - `priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION`: asks the investigator `AGENT` one
   question, waits for its report, and prints it. It exits 0 with the report, and 1 with the line
-  that says why no report came. The investigator's task works in `--repo`, else in
-  `triggers/cli.toml`'s `repo`. Any agent with `investigator = true` answers a person, and
+  that says why no report came. The investigator works in an empty folder of its own. Its task
+  takes `--repo`, else `triggers/cli.toml`'s `repo`, when one is set, and gets that repository's
+  secrets. Any agent with `investigator = true` answers a person, and
   `[consult] deadline` and `cap` bound it. It exits 2 in a run's shell: where `PRIORY_SESSION`
   is set, under a process that sets it, or inside the agents slice, whatever its arguments. It
   reads the real `/proc`, so `PRIORY_PROC` or `PRIORY_SLICE` cannot hide a run. `--help` or `-h`
-  prints the usage line and exits 0 outside a run. A run consults with its
+  prints its help, as `priory help consult` does, and exits 0 outside a run. A run consults with its
   `consult` tool, and the `priory-outside` guard denies the command to it. See
   [tools.md](../daemon/tools.md#a-consult-from-a-person).
 - `priory snooze (ask | blocked | failed | prompt) ID (--for DURATION | --until TIME | --clear)`:
@@ -230,8 +229,8 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 
 ## Tasks
 
-- `priory tasks [--all] [--lane <lane>] [--grade red|yellow|green] [--json]`: lists tasks in start
-  order. A task parked by `priory adopt` shows only with `--all`.
+- `priory tasks [--all] [--lane <lane>] [--grade red|yellow|green] [--label KEY=VALUE]... [--json]`:
+  lists tasks in start order. A task parked by `priory adopt` shows only with `--all`.
 - `priory tasks --graph [TASK] [--mermaid]`: draws how tasks relate, as a tree or a Mermaid
   flowchart. See [relations.md](../daemon/relations.md).
 - `priory task TASK [--json]`: prints one task with the events routed to it. `--json` adds its
@@ -239,10 +238,23 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory queue [DIR] [--json]`: prints the waiting tasks in start order, then the held ones. See
   [runs.md](../daemon/runs.md#queue).
 - `priory pools [DIR] [--json]`: prints each pool's items in pick order, with each item's zone
-  and why the picker passes over it, then the item it takes next. See
+  and why the picker passes over it, then `green: picked as green whoever set its label` when
+  `[zones.green]` has `trust = "any"`, then the item it takes next. `--json` adds `picked_as`, the
+  zone a green item is picked in once the picker read who set it, `green`, the `[zones.green]`
+  `trust` or null, and per pool `off` and `down`,
+  the reason the picker skips it while the intake fails to poll its source for longer than
+  `[intake] alarm_after`, or null. See
   [runs.md](../daemon/runs.md#keep-busy).
-- `priory pools unskip KEY`: lets the picker take the item of `KEY` again after a person dropped
-  its task. See [runs.md](../daemon/runs.md#keep-busy).
+- `priory pools skip KEY [--until TIME]`: keeps the item of `KEY` out of the local runner's walk,
+  for good or until `TIME`, an RFC 3339 time. A second skip replaces the time. See
+  [runs.md](../daemon/runs.md#keep-busy).
+- `priory pools unskip KEY`: lets the local runner's picker take the item of `KEY` again after a
+  person skipped it or dropped its task. See [runs.md](../daemon/runs.md#keep-busy).
+- `priory pools off NAME [DIR]` and `priory pools on NAME [DIR]`: stop and restart the picker's
+  walk of pool `NAME` on the local runner. The pool keeps filling while it is off. Both fail for a
+  name `keep-busy.toml` lacks, and for a pool another runner picks: run them on that runner. On a
+  shared pool they act on the local runner only, and the other runners keep picking it. See
+  [runs.md](../daemon/runs.md#keep-busy).
 - `priory move TASK [--band <band>] [--top | --before TASK | --after TASK] [--expected REVISION]`:
   moves a task to another band or place in the queue.
 - `priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--now] [--expected REVISION]`:
@@ -250,7 +262,14 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   task is held at the end of its turn, or at once with `--now`. See
   [runs.md](../daemon/runs.md#holds).
 - `priory release TASK [--expected REVISION]`: lets a held task go, or keeps a running task from
-  being held after its turn. While priory is paused, a released task waits for `priory unpause`.
+  being held after its turn. While priory is paused, a released task waits for the pause to end,
+  at `priory unpause` or at its `--until` or `--for` end.
+- `priory move --lane LANE [--band <band>] [--top] [--expected REVISION]`,
+  `priory hold --lane LANE --reason TEXT [--until TIME] [--expected REVISION]` and
+  `priory release --lane LANE [--expected REVISION]`: move or hold every `queued` or `ready` task of
+  a lane, or release every task that `hold --lane` held, in one change. A task held another way
+  stays held. A running task is left as it is. See
+  [runs.md](../daemon/runs.md#a-lanes-tasks-at-once).
 - `priory resume TASK`: resumes a blocked task. See [desk.md](../daemon/desk.md#resume).
 - `priory say [--generation N] TASK TEXT`: sends a task's agent a message, and wakes it if it sleeps. It
   reopens a done task whose pull request is open, and refuses any other ended task. A TEXT it
@@ -258,7 +277,8 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   [desk.md](../daemon/desk.md#say).
 - `priory cancel TASK [--expected REVISION]`: drops an active task and ends its run.
 - `priory revive TASK [--step STEP]`: restarts a failed or dropped task as a new generation. While
-  priory is paused, the task waits for `priory unpause`. See [desk.md](../daemon/desk.md#revive).
+  priory is paused, the task waits for the pause to end, and the reply names that end when the
+  pause has one. See [desk.md](../daemon/desk.md#revive).
 - `priory (resume | cancel | release | revive [--step STEP]) [--generation N] [DIR] RUNNER:KEY`,
   `priory say [--generation N] [DIR] (KEY | RUNNER:KEY) TEXT`: sends the action to another runner's task.
   See [runners.md](../daemon/runners.md#acting-on-another-runners-task). `say` also takes a task's
@@ -273,8 +293,11 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory give [DIR] KEY RUNNER [--force]`: moves a task to another runner, once its runner's lease
   ended or with `--force`. A held task stays held there, with its unmet conditions. See
   [runners.md](../daemon/runners.md#giving-a-task-to-another-runner).
-- `priory pause [REASON]`, `priory unpause`: stops new, revived, released and reopened tasks
-  from starting, then lets them start again. See [desk.md](../daemon/desk.md#pause).
+- `priory pause [REASON] [--until TIME | --for DURATION]`, `priory unpause`: stops new, revived,
+  released and reopened tasks from starting, then lets them start again. With `--until` or
+  `--for`, the pause also ends by itself. `TIME` is the next `HH:MM` on this machine's clock or an
+  RFC 3339 instant, and `DURATION` a span such as `2h`. The end must be in the future and at most
+  7 days away, and `pause` refuses both flags together. See [desk.md](../daemon/desk.md#pause).
 - `priory autopilot on [DIR] [--until TIME | --for DURATION] [--level high|medium] [--lane LANE]...`:
   lets the daemon answer eligible asks with their recommendation until it ends by itself. `TIME` is
   the next `HH:MM` in [`[autopilot] timezone`](factory.md#autopilot), or an RFC 3339 instant. Without
@@ -300,8 +323,14 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory progress TASK JSON`: sets a task's progress fields, as the `progress` tool does. See
   [tools.md](tools.md#progressgoal-acceptancecriteria-latestchange-nextaction).
 - `priory attach (TASK | --run RUN) [--read-only] [--print]`: attaches your terminal to a task's
-  agent, or prints the command that would. It wakes an asleep task first, unless `--read-only`. See
-  [sessions.md](../daemon/sessions.md#attaching-to-a-run).
+  agent, or prints the command that would. It wakes an asleep task first. With `--read-only`, it
+  fails on an asleep task and names the command that wakes it. On a kept run, it attaches only with
+  `--read-only`, and wakes nothing. See [sessions.md](../daemon/sessions.md#attaching-to-a-run) and
+  [kept-runs.md](../daemon/kept-runs.md).
+- `priory attach TASK --read-only --follow [--print]`: attaches read-only to each of the task's runs
+  in turn, and prints what the task waits on between them. It exits 0 when the task ends or when
+  you detach. It needs `--read-only`, and takes no `--run`. See
+  [sessions.md](../daemon/sessions.md#following-a-task-across-its-runs).
 - `priory screen [DIR] (TASK | --run RUN) [--history N] [--json]`: prints what a task's agent shows
   now, with secrets hidden.
 
@@ -320,13 +349,15 @@ See [Columns](#columns).
   prints `{"evidence": [...]}`, each item as [the API](serve.md#evidence) gives it. See
   [evidence.md](../daemon/evidence.md).
 - `priory actions`: prints each code step's and each answer's action, with its status, error and
-  output. Read it when a code step failed, or to read what a `staged` action would have done. See
+  output, one action per line. It writes a line break in a field as `\n` and a backslash as `\\`.
+  Read it when a code step failed, or to read what a `staged` action would have done. See
   [tools.md](../daemon/tools.md#code-steps).
 - `priory trace`: prints every trace record, one JSON object per line. See
   [trace.md](../daemon/trace.md).
-- `priory recap [--since <instant-or-duration>] [--max-bytes N]`: prints, oldest first, what the
-  window's tasks concluded and what people answered and said, redacted and at most `N` bytes, for a
-  nightly dream to read. `--since` is `24h` and `--max-bytes` is `200000` by default. See
+- `priory recap [--since <instant-or-duration>] [--max-bytes N] [--outcome]`: prints, oldest first,
+  what the window's tasks concluded and what people answered and said, redacted and at most `N`
+  bytes, for a nightly dream to read. `--since` is `24h` and `--max-bytes` is `200000` by default.
+  `--outcome` prints one line instead, `empty` or `day`, for the code step before a dream. See
   [memories.md](memories.md#priory-recap).
 
 ## Reports and measures
@@ -339,7 +370,8 @@ See [Columns](#columns).
   `priory report (reply COMMENT TEXT | resolve COMMENT | reopen COMMENT)`: picks an option of a
   report, comments on a row, or answers, resolves or reopens a comment.
 - `priory report [DIR] --workflow <name> [--since <instant-or-duration>] [--cost] [--by lane]`:
-  prints outcome counts and rates per step, or tokens and cost. See
+  prints outcome counts and rates per step, then the results the pre-review sent back, or tokens
+  and cost. See
   [trace.md](../daemon/trace.md#reports).
 - `priory report risk [DIR] [--workflow <name>] [--since <instant-or-duration>] [--by lane] [--json]`:
   prints, for each irreversible step, the share of tasks through it that were judged wrong. See
@@ -347,6 +379,9 @@ See [Columns](#columns).
 - `priory report attention [--since <instant-or-duration>] [--by workflow|lane|kind] [--json]`:
   prints the person-minutes per merged pull request, how long asks waited, and the share of
   ended tasks per trigger that were no-ops. See [trace.md](../daemon/trace.md#attention).
+- `priory report asks [--since <instant-or-duration>] [--json]`: prints, per trigger and
+  `auto_answer` level, the share of auto answers a person overturned and the share of audit samples
+  a person answered otherwise. See [trace.md](../daemon/trace.md#asks).
 - `priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane] [--json]`:
   prints the cost per day and split by one dimension, then each spend cap with what it spent. See
   [trace.md](../daemon/trace.md#costs) and [spend.md](../daemon/spend.md).
@@ -363,8 +398,13 @@ See [Columns](#columns).
   benchmark case.
 - `priory score [DIR] TASK [--scorer NAME] [--budget USD] [--json]`: grades a task's finished runs
   with the factory's scorers. See [score.md](../daemon/score.md).
-- `priory score [DIR] --calibrate SCORER --budget USD [--json]`: measures a judge scorer against a
-  person's labels.
+- `priory score [DIR] --trigger NAME [--scorer NAME] [--budget USD] [--limit N] [--json]`: grades
+  each task of the trigger whose current generation ended, skipping the runs each scorer already
+  graded. It stops after `N` tasks that call a model, 10 by default, and prints how many tasks are
+  left. Each row names its `task`. See [score.md](../daemon/score.md#every-ended-task-of-a-trigger).
+- `priory score [DIR] --calibrate SCORER [--budget USD] [--json]`: measures a judge or an intent
+  scorer against a person's labels. A judge needs `--budget`. See
+  [score.md](../daemon/score.md#calibration).
 - `priory calibrate triage [DIR] [--json]`: measures the triage decision model against a person's
   labeled cases. See [decisions.md](../daemon/decisions.md#calibration).
 - `priory bench capture [DIR] TASK --into FOLDER`, `priory bench replay [DIR] CASE --budget USD [--turn-timeout DURATION]`:
@@ -387,14 +427,27 @@ An agent's settings and its shell call these. A person rarely does.
   [prompt-evals.md](prompt-evals.md#priory-mcp---eval).
 - `priory hook EVENT`: sends one of the harness's hook signals to the daemon. See
   [signals.md](../daemon/signals.md).
+- `priory hook StatusLine`: the status line command of a Claude run. It sends the `rate_limits` of
+  its input to the daemon as a usage cap's reading of the run in `PRIORY_SESSION`, and sends
+  nothing without one. It prints nothing and always exits 0. See
+  [spend.md](../daemon/spend.md#where-the-reading-comes-from).
 - `priory mcp --outside`: the MCP server of a person's own session, which Priory did not start, on
   stdio. It serves `desk`, `asks`, `task`, `ask`, `add`, `answer` and `dismiss`. `answer` and
   `dismiss` decide only an ask a lead could answer, recorded as the session's decision. It exits 2
-  when `PRIORY_SESSION` is set, or when `PRIORY_HOME` or `PRIORY_DB` is unset. See
+  when `PRIORY_SESSION` is set, or when `PRIORY_HOME` or `PRIORY_DB` is unset or empty. See
   [tools.md](../daemon/tools.md#the-outside-server).
 - `priory hook PreToolUse --outside`: the `PreToolUse` hook of a person's own session. It denies a
   shell call that runs a verb only a person runs, and asks no daemon. See
   [tools.md](../daemon/tools.md#the-outside-hook).
+- `priory upgrade PATH`: stages the build at `PATH`, which no attestation proves, and returns. The
+  daemon installs it at its next quiet moment, as an automatic upgrade, even without `[upgrade]`.
+  It refuses a version older than its own, and exits 1 when no daemon answers. See
+  [upgrades.md](../daemon/upgrades.md#a-persons-upgrade).
+- `priory upgrade --release VERSION`: downloads and verifies the release `VERSION` of any channel,
+  as the daemon does, then stages it as `priory upgrade PATH` does.
+- `priory upgrade --rollback [--yes]`: says which binary and backups the last upgrade to this version
+  kept, and exits 1. With `--yes`, the upgrade's helper puts them back, refuses this version from then
+  on, and the command waits until it ended.
 - `priory upgrade retry VERSION`: forgets that an automatic upgrade to the version was refused or put
   off, so the daemon tries it again. It exits 1 for a version that is neither. Only a person runs
   `priory upgrade`.
@@ -403,12 +456,13 @@ An agent's settings and its shell call these. A person rarely does.
   [upgrades.md](../daemon/upgrades.md).
 - `priory upgrade probe DIR`: migrates the state and opens the log, on the copies an upgrade's
   rehearsal makes.
-- `priory upgrade startable DIR [ADDR]`: exits 1 when a daemon could not start in this environment: a
-  token or a webhook secret is unset, or the `[serve]` address is taken. `ADDR` is the address the
-  running daemon holds, which counts as free.
-- `priory gate`: runs the factory's `gate` in the run's worktree and records its exit code for the
-  branch's head.
-  See [tools.md](../daemon/tools.md#proofs).
+- `priory upgrade startable DIR [ADDR]`: exits 1 when a daemon could not start in this environment:
+  the factory does not load, `PRIORY_DB` is unset, a token or a webhook secret is unset, or the
+  `[serve]` address is taken. `ADDR` is the address the running daemon holds, which counts as
+  free.
+- `priory gate`: runs the factory's `gate` in the run's worktree, copies its output to the pane, and
+  records its exit code and first error line for the branch's head. A second failure in a row with
+  the same exit code and line asks a person. See [tools.md](../daemon/tools.md#proofs).
 - `priory evidence add FILE --caption TEXT`: adds an asciicast v2 recording inside the run's
   worktree to the run's result, once it passes the admission checks. It refuses an image or a
   video. See [evidence.md](../daemon/evidence.md#a-cast-the-agent-adds).
@@ -432,17 +486,13 @@ An agent's settings and its shell call these. A person rarely does.
   `--trigger` read another journal as for `read`. `--from` refuses `append` and `put`. See
   [tools.md](tools.md#journal_appendkind-body-journal_readlast-since-kind-trigger-journal_putname-body-and-journal_getname-trigger).
 - `priory journal import [DIR] TRIGGER [--entries FILE [--kind KIND] [--skip N]] [--document NAME FILE]... [--again]`:
-  a person moves an automation's files onto trigger `TRIGGER`'s journal. With `--kind`, each non-blank
-  line of `--entries` must be one JSON object, and becomes an entry of kind `KIND`, in file order.
-  Without it, each line must be `{"kind": KIND, "body": BODY}`, as `journal export` writes it.
-  Each `--document` puts file `FILE` as document `NAME`; a file that does not parse as JSON is
-  Markdown text. The command checks every write against the size limits before it publishes the
-  first, and prints how many entries it wrote and each document's size. It fails when the journal
-  already holds entries, or a named document, unless `--again` is given. It reads this runner's
-  tables, so run it on the runner whose daemon has read the log. When the log fails partway, the
-  error says how many writes reached it. `--skip N` then leaves out the file's first `N` entries, so
-  a rerun with `--again` publishes only the rest. A run's shell, where `PRIORY_SESSION` is set,
-  even to an empty value, refuses it.
+  a person moves an automation's files onto trigger `TRIGGER`'s journal. With `--kind`, each
+  non-blank line of `--entries` is one JSON object and becomes an entry of kind `KIND`; without it,
+  each line is `{"kind": KIND, "body": BODY}`, as `journal export` writes it. Each `--document` puts
+  file `FILE` as document `NAME`. `--again` writes to a journal that already holds entries or a
+  named document, and `--skip N` leaves out the file's first `N` entries. A run's shell, where
+  `PRIORY_SESSION` is set, even to an empty value, refuses it. See
+  [How to move an automation's files onto its journal](../journals.md#2-import-the-files).
 - `priory journal prune [DIR] --trigger NAME`: a person applies trigger `NAME`'s
   [`keep`](triggers.md#journal) from the factory on every runner at once, such as after shortening
   it. It publishes `priory.journal.pruned` with that keep, and for a duration the time now minus
@@ -464,8 +514,12 @@ An agent's settings and its shell call these. A person rarely does.
 `priory tasks` prints each task in start order: id, key, workflow, step, state, band, lane, reason,
 position, generation, the retirement time of a retired task (see
 [sweep.md](../daemon/sweep.md#retiring-asleep-tasks)), grade and the grade's reason. In a factory of
-several runners, three more follow: runner, hold and when that runner was last alive. The position is the task's queue place, from
-1, when it is `queued` or `ready`. `--lane L` prints only the tasks in lane `L`.
+several runners, three more follow: runner, hold and when that runner was last alive. The position
+is the task's queue place, from 1, when it is `queued` or `ready`. `--lane L` prints only the tasks
+in lane `L`. `--label KEY=VALUE` prints only the tasks that carry that label, another runner's tasks
+included unless `--lane` or `--grade` is given. Repeated, it prints the tasks that carry every one,
+so `priory tasks --label focus=2026-12-04` lists the day's focus (see
+[keep-busy.md](../design/keep-busy.md#focus)).
 
 `priory runs` prints each run: id, task, step, tmux session, harness session (a Codex run's
 thread), started, ended, how it ended, the hash and kit commit of the factory's skills,

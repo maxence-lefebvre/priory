@@ -1,12 +1,14 @@
+use super::branch_checks::{branch_checks, red_bases};
 use super::gh::{Login, pages};
 use super::pulls::{
     comment, issue_comments, merge_checks, open_pulls, pull_requests, reviews_and_checks,
     thread_comment, thread_comments,
 };
 use super::{
-    CHECKED, Cursors, ISSUE_CLOSED, ISSUE_COMMENTED, LABELED, Merge, OPENED, Observed, PR_CLOSED,
-    PR_LABELED, PR_OPENED, Polled, REVIEWED, THREAD_COMMENTED,
+    CHECKED, CLOSED_FEEDBACK_DAYS, Cursors, ISSUE_CLOSED, ISSUE_COMMENTED, LABELED, Merge, OPENED,
+    Observed, PR_CLOSED, PR_LABELED, PR_OPENED, Polled, REVIEWED, THREAD_COMMENTED,
 };
+use jiff::{SignedDuration, Timestamp};
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -38,10 +40,12 @@ struct IssueEvent {
 }
 
 /// One poll of `repo`'s streams. Pull request events need a GraphQL query for their branches.
+/// `owned_closed` names the pull requests a task owned that closed lately, read with the others.
 pub(super) fn fetch_repo(
     repo: &str,
     cursors: &Cursors,
     merges: &[Merge],
+    owned_closed: &BTreeSet<u64>,
     unchecked: &mut HashSet<String>,
 ) -> Result<Vec<Polled>, String> {
     let cursor = |kind| cursors.get(&(repo.to_string(), kind)).copied();
@@ -62,7 +66,7 @@ pub(super) fn fetch_repo(
         .filter(|issue| issue.pull_request.is_some())
         .map(|issue| issue.number)
         .collect();
-    let pulls = pull_requests(repo, &numbers)?;
+    let mut pulls = pull_requests(repo, &numbers)?;
     let mut last_close = BTreeMap::new();
     for event in events.iter().filter(|event| event.event == "closed") {
         last_close.insert(event.issue.number, event.id);
@@ -157,6 +161,26 @@ pub(super) fn fetch_repo(
         })
         .collect();
     let open = open_pulls(repo)?;
+    let threads = thread_comments(repo)?;
+    let comments = issue_comments(repo)?;
+    let since = super::now()? - SignedDuration::from_hours(24 * i64::from(CLOSED_FEEDBACK_DAYS));
+    // Feedback on a pull request that closed before this poll comes with that pull request's query,
+    // when it could reach a task: a member wrote it within the window.
+    let late: BTreeSet<u64> = threads
+        .iter()
+        .filter(|found| reaches(found, since))
+        .filter_map(thread_pull)
+        .chain(
+            comments
+                .iter()
+                .filter(|found| reaches(found, since))
+                .filter_map(comment_pull),
+        )
+        .chain(owned_closed.iter().copied())
+        .filter(|number| !pulls.contains_key(number))
+        .filter(|number| !open.iter().any(|pull| pull.number == *number))
+        .collect();
+    pulls.extend(pull_requests(repo, &late)?);
     // The open list is the later snapshot of a pull request both queries read.
     let closed = pulls
         .values()
@@ -167,23 +191,26 @@ pub(super) fn fetch_repo(
         .map(|pull| (pull.number, pull))
         .collect();
     let (mut reviews, mut checks) = reviews_and_checks(repo, watched.values().copied(), cursor);
+    // Before the pull requests' checks, so the daemon judges a red one knowing its base's.
+    let mut bases = Vec::new();
+    for base in red_bases(&open, &checks) {
+        bases.extend(branch_checks(repo, base, cursor(CHECKED).is_none())?);
+    }
+    checks.splice(0..0, bases);
     checks.extend(merge_checks(repo, merges, unchecked, cursor)?);
     checks.sort_by_key(|check| check.data["github_id"].as_u64());
-    for found in thread_comments(repo)? {
-        let number = found["pull_request_url"]
-            .as_str()
-            .and_then(|url| url.rsplit('/').next()?.parse().ok());
-        let Some(pull) = number.and_then(|number| watched.get(&number)) else {
+    for found in &threads {
+        let Some(pull) = thread_pull(found).and_then(|number| watched.get(&number)) else {
             continue;
         };
-        let Some(data) = thread_comment(&found) else {
+        let Some(data) = thread_comment(found) else {
             continue;
         };
         let mut observed = comment(THREAD_COMMENTED, repo, pull.number, &pull.branches(), data);
         observed.baseline = cursor(REVIEWED).is_none();
         reviews.push(observed);
     }
-    for found in issue_comments(repo)? {
+    for found in comments {
         let number = found["issue_url"]
             .as_str()
             .and_then(|url| url.rsplit('/').next()?.parse::<u64>().ok());
@@ -219,6 +246,13 @@ pub(super) fn fetch_repo(
         let time = event.data["time"].as_str().unwrap_or_default().to_owned();
         (time, event.data["github_id"].as_u64())
     };
+    // Older feedback on a pull request that closed before this poll reaches no task.
+    reviews.retain(|event| {
+        let named = event.data["pull_request"]
+            .as_u64()
+            .is_some_and(|number| numbers.contains(&number));
+        event.data["pull_state"] == "open" || named || !older(&event.data["time"], since)
+    });
     reviews.sort_by_key(order);
     let top = |events: &[Observed]| {
         events
@@ -249,4 +283,40 @@ pub(super) fn fetch_repo(
             top: issues_top,
         },
     ])
+}
+
+/// Whether a comment from the REST API could reach a task once its pull request closed: an owner,
+/// member or collaborator wrote it at `since` or later.
+fn reaches(found: &serde_json::Value, since: Timestamp) -> bool {
+    let member = found["author_association"]
+        .as_str()
+        .is_some_and(|association| ["OWNER", "MEMBER", "COLLABORATOR"].contains(&association));
+    member && !older(&found["created_at"], since)
+}
+
+/// Whether `time` is an RFC 3339 time before `since`.
+fn older(time: &serde_json::Value, since: Timestamp) -> bool {
+    time.as_str()
+        .and_then(|time| time.parse::<Timestamp>().ok())
+        .is_some_and(|time| time < since)
+}
+
+/// The pull request a person's review thread comment from `pulls/comments` is on.
+fn thread_pull(found: &serde_json::Value) -> Option<u64> {
+    thread_comment(found)?;
+    let url = found["pull_request_url"].as_str()?;
+    url.rsplit('/').next()?.parse().ok()
+}
+
+/// The pull request a person's conversation comment from `issues/comments` is on; none for an
+/// issue's.
+fn comment_pull(found: &serde_json::Value) -> Option<u64> {
+    let on_pull = found["html_url"]
+        .as_str()
+        .is_some_and(|url| url.contains("/pull/"));
+    if !on_pull || found["user"]["type"] == "Bot" {
+        return None;
+    }
+    let url = found["issue_url"].as_str()?;
+    url.rsplit('/').next()?.parse().ok()
 }

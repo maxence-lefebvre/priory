@@ -106,6 +106,35 @@ fn a_merge_in_the_step_a_person_approved_passes_however_it_is_wrapped() {
 }
 
 #[test]
+fn an_approved_merge_in_a_staged_task_is_recorded_and_never_runs() {
+    let mut setup = Setup::with_workflow("guard-staged", MERGE);
+    setup.staged();
+    setup.calls(&[
+        result("passed"),
+        json!([bash("gh pr merge 12"), result("merged")]),
+    ]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("asks", |rows| rows.len() == 1);
+    setup.commit(1, "widget.txt");
+
+    let answered = setup.priory(&["answer", "1", "merge", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    let replies = setup.replied(3);
+    let reason = guard_denied(&replies[1]).unwrap_or_else(|| panic!("{}", replies[1]));
+    assert!(reason.contains("is a staged trial"), "{reason}");
+    setup.until("tasks", |rows| rows[0][4] == "blocked");
+    let types: Vec<_> = setup
+        .trace()
+        .into_iter()
+        .filter_map(|event| event["type"].as_str().map(str::to_owned))
+        .filter(|kind| kind.starts_with("factory.tool."))
+        .collect();
+    assert_eq!(types, ["factory.tool.staged"]);
+}
+
+#[test]
 fn an_autonomous_step_that_names_no_guard_may_make_no_guarded_call() {
     let mut setup = Setup::with_workflow("guard-autonomous-none", &autonomous_build(""));
     let calls = [
@@ -211,4 +240,136 @@ fn a_read_passes_the_tool_guard_with_no_daemon_to_ask() {
     let (printed, _) = guard_hook(&home, "gh pr view 12");
 
     assert_eq!(printed, "");
+}
+
+fn creates(task: u64, count: usize) -> Vec<serde_json::Value> {
+    (1..=count)
+        .map(|n| bash(&format!("linear issue create --title 'Error {task}.{n}'")))
+        .collect()
+}
+
+#[test]
+fn a_run_with_five_matches_files_three_under_max_per_run() {
+    let mut setup = Setup::with_workflow(
+        "guard-max-per-run",
+        &autonomous_build("guard = { allow = [\"linear-write\"] }\nmax_per_run = 3"),
+    );
+    setup.calls(&[json!(creates(1, 5))]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let replies = setup.replied(5);
+    let denied: Vec<_> = replies.iter().map(guard_denied).collect();
+    assert!(denied[..3].iter().all(Option::is_none), "{replies:?}");
+    for reason in &denied[3..] {
+        let reason = reason.unwrap_or_else(|| panic!("{replies:?}"));
+        assert!(reason.contains("`max_per_run` of 3"), "{reason}");
+    }
+    let allowed = setup
+        .trace()
+        .into_iter()
+        .filter(|event| event["type"] == "factory.tool.allowed")
+        .count();
+    assert_eq!(allowed, 3);
+}
+
+#[test]
+fn a_days_runs_of_one_trigger_stop_at_max_per_day() {
+    let mut setup = Setup::with_workflow(
+        "guard-max-per-day",
+        &autonomous_build("guard = { allow = [\"linear-write\"] }\nmax_per_day = 10"),
+    );
+    let passed =
+        json!({ "name": "result", "arguments": { "outcome": "passed", "summary": "Filed" } });
+    let turns: Vec<_> = (1..=5)
+        .map(|task| {
+            let mut calls = creates(task, if task == 5 { 1 } else { 3 });
+            calls.push(passed.clone());
+            json!(calls)
+        })
+        .collect();
+    setup.calls(&turns);
+    setup.start();
+
+    let mut seen = 0;
+    for task in 1..=4 {
+        setup.publish(&requested(task));
+        seen += 4;
+        setup.replied(seen);
+    }
+    let other = Message::new(
+        "factory.task.requested",
+        json!({ "workflow": "implement", "key": "github:owner/repo#5", "band": null,
+            "lane": null, "trigger": "other-trigger", "repo": "owner/repo", "source": "source" }),
+    )
+    .subject("github:owner/repo#5");
+    setup.publish(&other);
+    let replies = setup.replied(seen + 2);
+
+    let calls: Vec<_> = replies[..seen]
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| index % 4 != 3)
+        .map(|(_, reply)| guard_denied(reply))
+        .collect();
+    assert_eq!(calls.len(), 12, "{replies:?}");
+    assert!(calls[..10].iter().all(Option::is_none), "{replies:?}");
+    for reason in &calls[10..] {
+        let reason = reason.unwrap_or_else(|| panic!("{replies:?}"));
+        assert!(reason.contains("`max_per_day` of 10"), "{reason}");
+    }
+    assert_eq!(guard_denied(&replies[seen]), None, "{replies:?}");
+}
+
+#[test]
+fn a_cap_counts_the_calls_the_workflows_allow_also_lets_through() {
+    let workflow = format!(
+        "guard = {{ allow = [\"linear-write\"] }}\n{}",
+        autonomous_build("guard = { allow = [\"linear-write\"] }\nmax_per_run = 3")
+    );
+    let mut setup = Setup::with_workflow("guard-cap-overlap", &workflow);
+    setup.calls(&[json!(creates(1, 5))]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let replies = setup.replied(5);
+    let denied: Vec<_> = replies.iter().map(guard_denied).collect();
+    assert!(denied[..3].iter().all(Option::is_none), "{replies:?}");
+    for reason in &denied[3..] {
+        let reason = reason.unwrap_or_else(|| panic!("{replies:?}"));
+        assert!(reason.contains("`max_per_run` of 3"), "{reason}");
+    }
+    let allowed = setup
+        .trace()
+        .into_iter()
+        .filter(|event| event["type"] == "factory.tool.allowed")
+        .count();
+    assert_eq!(allowed, 3);
+}
+
+#[test]
+fn an_uncapped_step_records_no_call_the_workflows_allow_lets_through() {
+    let workflow = format!(
+        "guard = {{ allow = [\"linear-write\"] }}\n{}",
+        autonomous_build("guard = { allow = [\"linear-write\"] }")
+    );
+    let mut setup = Setup::with_workflow("guard-uncapped-overlap", &workflow);
+    setup.calls(&[json!(creates(1, 2))]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let replies = setup.replied(2);
+    assert!(
+        replies.iter().all(|reply| guard_denied(reply).is_none()),
+        "{replies:?}"
+    );
+    let allowed = setup
+        .trace()
+        .into_iter()
+        .filter(|event| event["type"] == "factory.tool.allowed")
+        .count();
+    assert_eq!(allowed, 0);
 }

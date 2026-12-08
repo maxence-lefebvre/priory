@@ -29,7 +29,7 @@ const Reason = memo(function Reason({ term, text }) {
 const Answered = memo(function Answered({ id, ask, live, level }) {
   const [name, label] = ANSWERERS[ask.answerer] || ["check", "Answered"];
   const alone = ask.answerer === "auto" || ask.answerer === "autopilot";
-  const head = <><p className="aq">{ask.title}</p><p className="said">Answered <b>{ask.answer}</b><By ask={ask} />{ask.recommended == null ? "" : `. Recommended ${ask.recommended}.`}</p></>;
+  const head = <><p className="aq">{ask.title}</p><p className="said">{ask.redirected ? "Redirected" : "Answered"} <b>{ask.answer}</b><By ask={ask} />{ask.recommended == null ? "" : `. Recommended ${ask.recommended}.`}</p></>;
   if (!alone) {
     return (
       <li id={id} className="arow"><Icon name={name} size="who" label={label} />

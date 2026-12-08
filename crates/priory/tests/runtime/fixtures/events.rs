@@ -514,6 +514,9 @@ impl Setup {
             ("workflows/implement.toml", WORKFLOW),
         ] {
             let file = factory.join(path);
+            if file.exists() {
+                continue;
+            }
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(file, content).unwrap();
         }
@@ -586,7 +589,7 @@ pub(crate) fn linear_comment(issue: &str, body: &str) -> serde_json::Value {
         "body": body,
         "url": format!("https://linear.app/acme/issue/{issue}#comment"),
         "createdAt": herdr_bus::Timestamp::now().to_string(),
-        "user": { "displayName": "max" },
+        "user": { "displayName": "sam" },
         "issue": {
             "id": format!("issue-{issue}"), "identifier": issue, "title": "Fix the thing",
             "url": format!("https://linear.app/acme/issue/{issue}"),

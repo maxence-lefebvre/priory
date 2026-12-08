@@ -5,11 +5,12 @@ worktree and the few files it needs, and not the rest of the person's machine. I
 ways to build the sandbox, then holds the model, the first code slice with its tests, the slices
 after it, and the open questions with a recommendation for each.
 
-The first slice is built: see [sandboxes.md](../daemon/sandboxes.md). Max approved bubblewrap
-(LGPL-2.1) as a runtime requirement on 2026-11-23, for factories that turn a sandbox on only.
-Leads and investigators of a jailed task start in its jail too. The later slices are not built.
+Status: partly built. The first slice, a bubblewrap jail per workflow, is on main, as
+[sandboxes.md](../daemon/sandboxes.md) describes; none of the later slices is built. The maintainer
+approved bubblewrap (LGPL-2.1) as a runtime requirement on 2026-11-23, for factories that turn a
+sandbox on only. Leads and investigators of a jailed task start in its jail too.
 
-The idea is Max's, from 2026-11-22: run a task's agent in a sandbox instead of a git worktree on
+The idea is the maintainer's, from 2026-11-22: run a task's agent in a sandbox instead of a git worktree on
 the host. This note keeps the worktree and puts the sandbox around it. The comparison below shows
 why: every sandbox that replaces the worktree also loses attach, the screen, the sweep or the
 evidence, and the first slice should lose none of them.
@@ -343,7 +344,7 @@ This slice is built. It differs from the plan below in four ways:
   names, since a bound `signals.spool` would lose its lines once a daemon renamed it away.
 - The variables are cleared by a shell inside the jail, so the variables a run keeps take the
   pane's values.
-- `priory check` refuses a jailed workflow on a machine without `bwrap`, at Max's request. The
+- `priory check` refuses a jailed workflow on a machine without `bwrap`, at the maintainer's request. The
   daemon still blocks each jailed task instead, so a runner without bubblewrap runs the others.
 - CI does not install bubblewrap. The tests that need it are ignored by default and fail, not
   skip, when it is missing; the other tests use a fake `bwrap`.
@@ -385,26 +386,27 @@ sleep. CI installs `bubblewrap`. A test that needs it fails, and does not skip, 
 
 ## Later slices
 
-1. **A network allowlist.** A sandbox gains `network = ["api.anthropic.com", "github.com"]`. The
-   jail cuts the network with `--unshare-net` and binds in the unix sockets of a proxy the daemon
-   runs on the host, which allows those hosts only, as
+1. **A network allowlist.** Not built. A sandbox gains `network = ["api.anthropic.com",
+   "github.com"]`. The jail cuts the network with `--unshare-net` and binds in the unix sockets of a
+   proxy the daemon runs on the host, which allows those hosts only, as
    [sandbox-runtime](https://github.com/anthropic-experimental/sandbox-runtime) does. Each refused
    host leaves a trace record. This is the network half of
    [agent-credentials.md](agent-credentials.md)'s later slice 2.
-2. **A socket per run.** The daemon binds one socket per jailed run, which takes only that
-   session's hooks and tool calls, and binds it in in place of the shared one. A line that names
-   another session, or a person's verb, is refused there.
-3. **The harness's own sandbox, on macOS.** A sandbox with `kind = "harness"` writes the harness's
-   sandbox settings: Claude's `sandbox` settings with the same paths and hosts, and Codex's
-   `sandbox_mode`. It covers only commands, and the how-to guide says so, but it is the one kind
-   that works on a macOS runner.
-4. **A container kind.** `kind = "podman"` with an `image`, for a repository whose toolchain the
-   host lacks, with `--userns=keep-id`, the same-path binds, a container named after the run that
-   the kill path removes, and the agent's `memory` as a hard limit.
-5. **Sandbox measures.** `priory report` gains each sandbox's start times, its failures to start
-   by reason, and its jailed runs that ended `failed` or `blocked` beside unjailed ones, so a
-   person sees what a jail costs.
-6. **A sandbox for recipes and `run` actions**, once a factory asks to jail its own commands.
+2. **A socket per run.** Not built. The daemon binds one socket per jailed run, which takes only
+   that session's hooks and tool calls, and binds it in in place of the shared one. A line that
+   names another session, or a person's verb, is refused there.
+3. **The harness's own sandbox, on macOS.** Not built. A sandbox with `kind = "harness"` writes the
+   harness's sandbox settings: Claude's `sandbox` settings with the same paths and hosts, and
+   Codex's `sandbox_mode`. It covers only commands, and the how-to guide says so, but it is the one
+   kind that works on a macOS runner.
+4. **A container kind.** Not built. `kind = "podman"` with an `image`, for a repository whose
+   toolchain the host lacks, with `--userns=keep-id`, the same-path binds, a container named after
+   the run that the kill path removes, and the agent's `memory` as a hard limit.
+5. **Sandbox measures.** Not built. `priory report` gains each sandbox's start times, its failures
+   to start by reason, and its jailed runs that ended `failed` or `blocked` beside unjailed ones, so
+   a person sees what a jail costs.
+6. Not built. **A sandbox for recipes and `run` actions**, once a factory asks to jail its own
+   commands.
 
 Firecracker and hosted services stay out of this list. Each replaces the worktree, and with it the
 hooks, the screen and the sweep. A factory that wants a run elsewhere has
@@ -422,7 +424,7 @@ hooks, the screen and the sweep. A factory that wants a run elsewhere has
 2. **Do user namespaces work where runners run?** Some distributions restrict unprivileged user
    namespaces. Recommendation: the slice's first commit runs `bwrap --ro-bind / / true` on the
    author's runners and on CI, and writes the answer here. Answer: it passed in the container
-   that built the slice, bubblewrap 0.9.0 on Ubuntu, run as root. It was not run on Max's runners
+   that built the slice, bubblewrap 0.9.0 on Ubuntu, run as root. It was not run on the maintainer's runners
    or on CI, which does not install bubblewrap. Where it fails, the block reason names
    the distribution's setting, and the how-to guide says how to allow bubblewrap.
 3. **Should a jailed run get its own clone?** The shared clone lets a run write other tasks' refs.

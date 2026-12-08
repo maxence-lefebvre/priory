@@ -138,7 +138,7 @@ export const AskTableRow = memo(function AskTableRow({ ask, selected }) {
   const folded = status ?? (ask.recommendation ? <>Recommends <b>{ask.recommendation}</b></> : "");
   return (
     <tr className={ask.changed ? "changed" : undefined} data-href={`/asks/${ask.id}`} aria-current={String(ask.id) === selected ? "true" : "false"} onClick={openRow}>
-      <td>{ask.changed ? <span className="sr">Changed. </span> : null}<StateWord state={ask.state === "open" ? "ask" : ask.state} /></td><td className="mono">{taskLabel(ask.key)}</td><td>{ask.step}</td><td className="q"><span>{askHeading(ask)}</span><RunnerTag ask={ask} /><RoutedTag ask={ask} /><Fold>{folded}</Fold></td>
+      <td>{ask.changed ? <span className="sr">Changed. </span> : null}<StateWord state={ask.state === "open" ? "ask" : ask.state} /></td><td className="mono">{taskLabel(ask.key)}</td><td>{ask.step}</td><td className="q"><span><a href={`/asks/${ask.id}`}>{askHeading(ask)}</a></span><RunnerTag ask={ask} /><RoutedTag ask={ask} /><Fold>{folded}</Fold></td>
       <td className="recw">{status ?? ask.recommendation ?? ""}</td><td className="r"><Time iso={answered && ask.answered_at ? ask.answered_at : ask.since} /></td></tr>
   );
 });
@@ -555,7 +555,7 @@ function useBar(part, scroll, ready) {
 
 const Nav = ({ to, label, name }) => (to
   ? <a className="iconbtn" href={`/asks/${to.id}`} aria-label={label}><Icon name={name} size="s20" /></a>
-  : <span className="iconbtn" aria-disabled="true" aria-label={label}><Icon name={name} size="s20" /></span>);
+  : <span className="iconbtn" role="link" aria-disabled="true" aria-label={label}><Icon name={name} size="s20" /></span>);
 
 // The answer sheet (DESIGN.md, Answer while reading): every option of the ask on screen, opened by the bar's "N options".
 const sheet = () => document.getElementById("answer");

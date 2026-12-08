@@ -241,7 +241,7 @@ fn a_comment_written_before_the_done_gate_wakes_nothing_and_a_later_one_wakes_th
     let own = thread_comment().time(herdr_bus::Timestamp::from_second(written).unwrap());
 
     let mut other = thread_comment();
-    other.data["actor"] = json!("max");
+    other.data["actor"] = json!("sam");
     other.data["github_id"] = json!(803);
 
     setup.publish(&own);
@@ -252,7 +252,7 @@ fn a_comment_written_before_the_done_gate_wakes_nothing_and_a_later_one_wakes_th
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
     assert!(
-        typed[2].starts_with("wait 2 fired: max commented"),
+        typed[2].starts_with("wait 2 fired: sam commented"),
         "{typed:?}"
     );
 }
@@ -350,7 +350,7 @@ fn an_approving_or_dismissed_review_neither_wakes_the_done_gate_nor_reopens_a_do
 }
 
 #[test]
-fn a_comment_on_the_merged_pull_request_of_a_done_task_reopens_nothing() {
+fn a_comment_that_names_no_pull_request_state_on_a_merged_pull_request_reopens_nothing() {
     let setup = gated("reopen-merged");
     setup.publish(&closed());
     setup.until("tasks", |rows| rows[0][4] == "done");

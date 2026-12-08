@@ -236,6 +236,7 @@ impl Github {
                 data["github_id"] = review["id"].clone();
                 super::pulls::associate(&mut data, &review["author_association"]);
                 data["open"] = json!(pull["state"] == "open");
+                data["pull_state"] = pull_state(&pull["state"], merged(pull));
                 author(&mut data, &pull["user"]["login"]);
                 if review["user"]["type"] == "Bot" {
                     data["bot"] = json!(true);
@@ -295,6 +296,7 @@ fn feedback(event: &str, repo: &str, payload: &Value) -> Option<Observed> {
             "head_sha": pull["head"]["sha"],
             "base_branch": pull["base"]["ref"],
             "open": pull["state"] == "open",
+            "pull_state": pull_state(&pull["state"], merged(pull)),
         });
         head_repo(&mut branches, pull);
         author(&mut branches, &pull["user"]["login"]);
@@ -318,7 +320,10 @@ fn feedback(event: &str, repo: &str, payload: &Value) -> Option<Observed> {
     });
     super::pulls::associate(&mut data, &found["author_association"]);
     // The issue in the payload names no branch: routing finds the task by its pull request.
-    let mut branches = json!({ "open": issue["state"] == "open" });
+    let mut branches = json!({
+        "open": issue["state"] == "open",
+        "pull_state": pull_state(&issue["state"], merged(&issue["pull_request"])),
+    });
     author(&mut branches, &issue["user"]["login"]);
     Some(comment(
         COMMENTED,
@@ -327,6 +332,20 @@ fn feedback(event: &str, repo: &str, payload: &Value) -> Option<Observed> {
         &branches,
         data,
     ))
+}
+
+/// `open`, `merged` or `closed`, from a pull request's or its issue's `state` and whether it merged.
+fn pull_state(state: &Value, merged: bool) -> Value {
+    match (state.as_str(), merged) {
+        (Some("open"), _) => json!("open"),
+        (_, true) => json!("merged"),
+        _ => json!("closed"),
+    }
+}
+
+/// Whether the payload's `pull` merged: a `pull_request` event says `merged`, every payload `merged_at`.
+fn merged(pull: &Value) -> bool {
+    pull["merged"] == true || pull["merged_at"].is_string()
 }
 
 /// Sets `head_repo` from the payload's `pull` when it names the head's repository.
@@ -392,17 +411,17 @@ mod tests {
         }
     }
 
-    /// A delivery of `event` on pull request 3 of `o/r`, which `max` opened, with `extra` merged in.
+    /// A delivery of `event` on pull request 3 of `o/r`, which `sam` opened, with `extra` merged in.
     fn on_pull(event: &str, extra: &Value) -> Observed {
         let mut payload = json!({
             "action": if event == "pull_request_review" { "submitted" } else { "created" },
             "repository": { "full_name": "o/r" },
             "pull_request": {
-                "number": 3, "state": "open", "user": { "login": "max" },
+                "number": 3, "state": "open", "user": { "login": "sam" },
                 "head": { "ref": "h", "sha": "s" }, "base": { "ref": "main" },
             },
             "issue": {
-                "number": 3, "state": "open", "user": { "login": "max" },
+                "number": 3, "state": "open", "user": { "login": "sam" },
                 "pull_request": { "url": "u" },
             },
         });
@@ -438,24 +457,24 @@ mod tests {
             &json!({ "review": {
                 "id": 5, "state": "commented", "body": "", "commit_id": "s",
                 "html_url": "https://github.com/o/r/pull/3#r", "submitted_at": "2026-01-01T00:00:00Z",
-                "author_association": "MEMBER", "user": { "login": "rayon-bot[bot]", "type": "Bot" },
+                "author_association": "MEMBER", "user": { "login": "acme-bot[bot]", "type": "Bot" },
             } }),
         );
         let thread = on_pull("pull_request_review_comment", &comment_by("ana", "User"));
         let conversation = on_pull("issue_comment", &comment_by("ana", "User"));
 
-        assert_eq!(review.data["author"], "max");
+        assert_eq!(review.data["author"], "sam");
         assert_eq!(review.data["bot"], true);
-        assert_eq!(thread.data["author"], "max");
-        assert_eq!(conversation.data["author"], "max");
+        assert_eq!(thread.data["author"], "sam");
+        assert_eq!(conversation.data["author"], "sam");
         assert!(thread.data.get("bot").is_none());
     }
 
     #[test]
-    fn a_feedback_trigger_skips_a_closed_pull_request_and_a_marked_comment_by_the_login_gh_runs_as()
+    fn a_feedback_trigger_takes_a_closed_pull_request_only_with_closed_and_skips_a_marked_comment()
     {
-        let mine = feedback_trigger("pull_request.comment", &json!({ "author": "max" }));
-        let threads = feedback_trigger("pull_request_review_comment", &json!({ "author": "max" }));
+        let mine = feedback_trigger("pull_request.comment", &json!({ "author": "sam" }));
+        let threads = feedback_trigger("pull_request_review_comment", &json!({ "author": "sam" }));
         let triggers = [("mine", &mine), ("threads", &threads)];
         let matched = |observed: &Observed, viewer: Option<&str>| {
             observed.message(&triggers, viewer, &[]).unwrap().data["triggers"].clone()
@@ -466,16 +485,123 @@ mod tests {
             on_pull("issue_comment", &comment)
         };
         let ana = on_pull("issue_comment", &comment_by("ana", "User"));
-        let max = on_pull("issue_comment", &comment_by("max", "User"));
-        let mut closed = on_pull("pull_request_review_comment", &comment_by("ana", "User"));
-        closed.data["open"] = json!(false);
+        let sam = on_pull("issue_comment", &comment_by("sam", "User"));
+        let closed = on_closed_pull(
+            "merged",
+            "pull_request_review_comment",
+            &comment_by("ana", "User"),
+        );
+        let mut late = feedback_trigger("pull_request_review_comment", &json!({ "author": "sam" }));
+        late.closed = Some(true);
 
-        assert_eq!(matched(&ana, Some("max")), json!(["mine"]));
+        assert_eq!(matched(&ana, Some("sam")), json!(["mine"]));
         // The person shares the agents' login: only the marker makes a comment an agent's.
-        assert_eq!(matched(&max, Some("max")), json!(["mine"]));
-        assert_eq!(matched(&marked("max"), Some("max")), json!([]));
-        assert_eq!(matched(&marked("ana"), Some("max")), json!(["mine"]));
+        assert_eq!(matched(&sam, Some("sam")), json!(["mine"]));
+        assert_eq!(matched(&marked("sam"), Some("sam")), json!([]));
+        assert_eq!(matched(&marked("ana"), Some("sam")), json!(["mine"]));
+        // A closed pull request starts a task only for a trigger that asks for one.
         assert_eq!(matched(&closed, None), json!([]));
+        let message = closed.message(&[("late", &late)], None, &[]).unwrap();
+        assert_eq!(message.data["triggers"], json!(["late"]));
+    }
+
+    /// A delivery of `event` as `on_pull` makes it, on pull request 3 once it `merged` or `closed`.
+    fn on_closed_pull(state: &str, event: &str, extra: &Value) -> Observed {
+        let merged_at = match state {
+            "merged" => json!("2026-01-01T00:00:00Z"),
+            _ => Value::Null,
+        };
+        let mut extra = extra.clone();
+        extra["pull_request"] = json!({
+            "number": 3, "state": "closed", "merged_at": merged_at, "user": { "login": "sam" },
+            "head": { "ref": "h", "sha": "s" }, "base": { "ref": "main" },
+        });
+        extra["issue"] = json!({
+            "number": 3, "state": "closed", "user": { "login": "sam" },
+            "pull_request": { "url": "u", "merged_at": merged_at },
+        });
+        on_pull(event, &extra)
+    }
+
+    fn review_by(login: &str, kind: &str, state: &str, body: &str) -> Value {
+        json!({ "review": {
+            "id": 5, "state": state, "body": body, "commit_id": "s",
+            "html_url": "https://github.com/o/r/pull/3#r", "submitted_at": "2026-01-01T00:00:00Z",
+            "author_association": "MEMBER", "user": { "login": login, "type": kind },
+        } })
+    }
+
+    #[test]
+    fn a_delivered_comment_or_review_says_whether_its_pull_request_is_open_merged_or_closed() {
+        let kinds = [
+            (
+                "pull_request_review",
+                review_by("ana", "User", "commented", ""),
+            ),
+            ("pull_request_review_comment", comment_by("ana", "User")),
+            ("issue_comment", comment_by("ana", "User")),
+        ];
+        for (event, extra) in &kinds {
+            let open = on_pull(event, extra);
+            let merged = on_closed_pull("merged", event, extra);
+            let closed = on_closed_pull("closed", event, extra);
+
+            let states = [&open, &merged, &closed].map(|observed| {
+                [
+                    observed.data["pull_state"].clone(),
+                    observed.data["open"].clone(),
+                ]
+            });
+            assert_eq!(
+                states,
+                [
+                    [json!("open"), json!(true)],
+                    [json!("merged"), json!(false)],
+                    [json!("closed"), json!(false)]
+                ],
+                "{event}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_closed_trigger_keeps_the_marker_outsider_and_bot_filters_on_a_closed_pull_request() {
+        let mut late = feedback_trigger("pull_request.comment", &json!({ "author": "sam" }));
+        late.closed = Some(true);
+        let mut bots = feedback_trigger(
+            "pull_request_review.submitted",
+            &json!({ "author": "sam", "commenter": "acme-bot[bot]" }),
+        );
+        bots.closed = Some(true);
+        let mut reviews =
+            feedback_trigger("pull_request_review.submitted", &json!({ "author": "sam" }));
+        reviews.closed = Some(true);
+        let triggers = [("late", &late), ("bots", &bots), ("reviews", &reviews)];
+        let matched = |observed: &Observed| {
+            observed.message(&triggers, Some("sam"), &[]).unwrap().data["triggers"].clone()
+        };
+        let mut marked = comment_by("sam", "User");
+        marked["comment"]["body"] = json!("Fixed in abc.\n\n<!-- agent-comment -->");
+        let mut outsider = comment_by("eve", "User");
+        outsider["comment"]["author_association"] = json!("NONE");
+        let comment = |extra: &Value| on_closed_pull("merged", "issue_comment", extra);
+        let review = |extra: &Value| on_closed_pull("closed", "pull_request_review", extra);
+
+        assert_eq!(matched(&comment(&marked)), json!([]));
+        assert_eq!(
+            matched(&comment(&comment_by("sam", "User"))),
+            json!(["late"])
+        );
+        assert_eq!(matched(&comment(&outsider)), json!([]));
+        let by_bot = review_by("acme-bot[bot]", "Bot", "commented", "Looks off.");
+        assert_eq!(matched(&review(&by_bot)), json!(["bots"]));
+        let by_ana = review_by("ana", "User", "commented", "");
+        assert_eq!(matched(&review(&by_ana)), json!(["reviews"]));
+        // The empty review that wraps an agent's marked thread replies is the agent's too.
+        let wrapper = review(&review_by("sam", "User", "commented", ""));
+        let replies = [json!({ "body": "Done.\n\n<!-- agent-comment -->" })];
+        let message = wrapper.message(&triggers, Some("sam"), &replies).unwrap();
+        assert_eq!(message.data["triggers"], json!([]));
     }
 
     proptest! {

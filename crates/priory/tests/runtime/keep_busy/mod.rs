@@ -1,10 +1,15 @@
-//! Keep busy, slice 1: a pool trigger's events fill a pool, and the picker requests one yellow
-//! item's task while the queue is idle and the factory has headroom (docs/daemon/runs.md#keep-busy).
+//! Keep busy: a pool trigger's events fill a pool, and the picker requests one item's task while
+//! the queue is idle and the factory has headroom (docs/daemon/runs.md#keep-busy).
 
 use super::*;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const POOL_TRIGGER: &str = r#"
+mod desk;
+pub(crate) mod shared;
+mod walk;
+mod zones;
+
+pub(crate) const POOL_TRIGGER: &str = r#"
 source = "linear.view"
 view = "6b3c2f9a1d4e"
 on = "issue.entered"
@@ -14,7 +19,7 @@ key = "issue.identifier"
 pool = "backlog"
 "#;
 
-const KEEP_BUSY: &str = "depth = 1\n\n[[pools]]\nname = \"backlog\"\n";
+pub(crate) const KEEP_BUSY: &str = "depth = 1\n\n[[pools]]\nname = \"backlog\"\n";
 
 /// How long a test waits to see that the picker requested nothing.
 const QUIET: Duration = Duration::from_millis(3000);
@@ -33,13 +38,21 @@ impl Setup {
     }
 
     /// Publishes Linear issue `issue` entering the view with `labels`, and the request its pool
-    /// trigger makes, with `extra` fields.
-    fn enter(&self, issue: &str, labels: &[&str], extra: serde_json::Value) {
-        let source = linear_event(
-            "linear.issue.entered",
-            issue,
-            json!({ "labels": labels, "view": "Backlog" }),
-        );
+    /// trigger makes, with `extra` fields. Returns the request.
+    fn enter(&self, issue: &str, labels: &[&str], extra: serde_json::Value) -> Message {
+        self.enter_with(issue, json!({ "labels": labels }), extra)
+    }
+
+    /// Publishes Linear issue `issue` entering the view with the event fields `fields`, and the
+    /// request its pool trigger makes, with `extra` fields. Returns the request.
+    fn enter_with(
+        &self,
+        issue: &str,
+        mut fields: serde_json::Value,
+        extra: serde_json::Value,
+    ) -> Message {
+        fields["view"] = json!("Backlog");
+        let source = linear_event("linear.issue.entered", issue, fields);
         let key = format!("linear:{issue}");
         let mut data = json!({
             "workflow": "implement",
@@ -53,7 +66,9 @@ impl Setup {
             .unwrap()
             .extend(extra.as_object().unwrap().clone());
         self.publish(&source);
-        self.publish(&Message::new("factory.task.requested", data).subject(key));
+        let request = Message::new("factory.task.requested", data).subject(key);
+        self.publish(&request);
+        request
     }
 
     /// `priory pools --json`.
@@ -69,6 +84,19 @@ impl Setup {
             String::from_utf8_lossy(&output.stderr)
         );
         serde_json::from_slice(&output.stdout).unwrap()
+    }
+
+    /// `priory pools --json`, once `done` holds of it.
+    fn until_pools(&self, done: impl Fn(&serde_json::Value) -> bool) -> serde_json::Value {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let pools = self.pools();
+            if done(&pools) {
+                return pools;
+            }
+            assert!(Instant::now() < deadline, "{pools}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 
     /// The pool's items as key and skip reason, once `done` holds of them.
@@ -349,7 +377,7 @@ fn an_active_key_and_an_open_pull_request_skip_an_item() {
     setup.publish(&active);
     fs::write(
         setup.dir.join("fake/prs"),
-        r#"[{"number":9,"url":"https://github.com/owner/repo/pull/9"}]"#,
+        r#"[{"number":9,"url":"https://github.com/owner/repo/pull/9","title":"Fix ENG-6"}]"#,
     )
     .unwrap();
     setup.enter("ENG-5", &["zone:yellow"], json!({}));
@@ -421,7 +449,7 @@ fn a_persons_drop_keeps_the_item_out_until_a_person_unskips_it() {
     let items = setup.until_items(|items| items.len() == 1);
     assert_eq!(
         items[0].1,
-        "a person dropped task 1: `priory pools unskip linear:ENG-5` puts it back"
+        "a person dropped task 1: `priory pools unskip linear:ENG-5` or a zone change puts it back"
     );
     setup.keys_stay(&["linear:ENG-5"]);
 
@@ -451,6 +479,24 @@ fn an_open_pull_request_whose_branch_names_the_issue_skips_its_item() {
         "pull request https://github.com/owner/repo/pull/11 is open"
     );
     setup.keys_stay(&[]);
+    // The search found nothing, so only the branch list could name it. It searched the quoted id.
+    let calls = fs::read_to_string(setup.dir.join("fake/gh.log")).unwrap();
+    assert!(calls.contains(r#""--search","\"ENG-6\"""#), "{calls}");
+}
+
+#[test]
+fn a_pull_request_that_names_a_longer_id_leaves_the_item_pickable() {
+    let mut setup = Setup::pooled("pool-longer-id");
+    setup.calls(&[result("passed")]);
+    // The search and the branch list both print it: it names ENG-60 and the words ENG and 6.
+    let pull = r#"[{"number":12,"url":"https://github.com/owner/repo/pull/12","title":"Fix ENG-60",
+        "body":"An ENG task, step 6","headRefName":"fix/eng-60-login"}]"#;
+    fs::write(setup.dir.join("fake/searched"), pull).unwrap();
+    fs::write(setup.dir.join("fake/branches"), pull).unwrap();
+    setup.enter("ENG-6", &["zone:yellow"], json!({}));
+    setup.start();
+
+    setup.until_keys(|keys| keys == ["linear:ENG-6"]);
 }
 
 /// Gives runner `setup` the backlog trigger and a pool that `pinned` fills and picks.
@@ -500,4 +546,279 @@ fn a_pool_pinned_to_one_runner_of_two_fills_and_picks_only_there() {
     assert_eq!(backlog_outcomes(&a), ["pooled elsewhere", "elsewhere"]);
     assert_eq!(backlog_outcomes(&b)[0], "pooled");
     a.keys_stay(&[]);
+}
+
+#[test]
+fn a_pick_whose_key_another_runner_holds_frees_its_depth() {
+    let mut a = runner("pool-held-elsewhere", "a", None);
+    let mut b = runner("pool-held-elsewhere", "b", Some(&a));
+    pinned_pool(&a, "b");
+    pinned_pool(&b, "b");
+    b.calls(&[result("passed")]);
+    let mut held = requested(42);
+    held.data["key"] = json!("linear:ENG-5");
+    held.data["hold"] = json!({ "reason": "waits for a person" });
+    a.publish(&held);
+    a.start();
+    a.until_keys(|keys| keys == ["linear:ENG-5"]);
+    logged(
+        &a,
+        "priory.task.claimed",
+        json!({ "key": "linear:ENG-5", "runner": "a" }),
+    );
+    b.start();
+
+    a.enter("ENG-5", &["zone:yellow"], json!({}));
+    a.enter("ENG-6", &["zone:yellow"], json!({}));
+
+    b.until_keys(|keys| keys == ["linear:ENG-6"]);
+}
+
+#[test]
+fn a_hung_pull_request_lookup_holds_the_loop_no_longer_than_the_loop_timeout() {
+    let mut setup = Setup::pooled("pool-lookup-hangs");
+    fs::write(setup.dir.join("fake/pr-list-hang"), "").unwrap();
+    setup.enter("ENG-5", &["zone:yellow"], json!({}));
+    setup.start();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while setup.dir.join("fake/pr-list-hang").exists() {
+        assert!(
+            Instant::now() < deadline,
+            "the picker never looked up ENG-5"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    setup.publish(&requested(42));
+
+    setup.until_keys(|keys| keys.iter().any(|key| key.ends_with("#42")));
+}
+
+/// A pool whose `[zones]` is `zones`, whose trigger names a lead and whose green workflow is `ship`.
+fn zoned(name: &str, zones: &str) -> Setup {
+    let setup = Setup::pooled(name);
+    for (path, content) in [
+        (
+            "factory/triggers/backlog.toml",
+            format!("{POOL_TRIGGER}lead = \"lead\"\n"),
+        ),
+        ("factory/keep-busy.toml", format!("{KEEP_BUSY}\n{zones}")),
+        ("factory/workflows/ship.toml", WORKFLOW.to_owned()),
+        ("factory/agents/lead/agent.md", LEAD.to_owned()),
+    ] {
+        fs::create_dir_all(setup.dir.join(path).parent().unwrap()).unwrap();
+        fs::write(setup.dir.join(path), content).unwrap();
+    }
+    setup
+}
+
+/// Linear's answer to who set the label `label`: `actor` added it, after the issue's creation.
+fn set_by(setup: &Setup, label: &str, actor: &str) {
+    let answer = json!({ "data": {
+        "viewer": { "id": "factory" },
+        "issue": {
+            "creator": { "id": "person" },
+            "labels": { "nodes": [{ "id": "l-1", "name": label }] },
+            "history": { "nodes": [
+                { "createdAt": "2026-12-01T00:00:00Z", "actor": { "id": actor }, "addedLabelIds": ["l-1"] },
+            ] },
+        },
+    } });
+    fs::write(setup.dir.join("fake/linear"), answer.to_string()).unwrap();
+}
+
+/// Each task's key, workflow, intervention and labels, in task order.
+fn zone_fields(setup: &Setup) -> Vec<[String; 4]> {
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(10)).unwrap();
+    db.prepare(
+        "SELECT key, workflow, coalesce(intervention, '-'), coalesce(labels, '-')
+         FROM tasks ORDER BY id",
+    )
+    .unwrap()
+    .query_map([], |row| {
+        Ok([row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?])
+    })
+    .unwrap()
+    .collect::<rusqlite::Result<_>>()
+    .unwrap()
+}
+
+fn linear_key() -> [(&'static str, &'static str); 1] {
+    [("LINEAR_API_KEY", "lin_api_test")]
+}
+
+#[test]
+fn each_zone_picks_with_its_intervention_workflow_and_label_and_a_person_makes_green() {
+    let mut setup = zoned(
+        "zones-fields",
+        "[zones]\nprefix = \"agent:\"\n\n[zones.green]\nworkflow = \"ship\"\n",
+    );
+    set_by(&setup, "agent:green", "person");
+    setup.calls(&[result("passed"), result("passed")]);
+    setup.enter("ENG-1", &["agent:green"], json!({}));
+    setup.enter("ENG-2", &["agent:yellow"], json!({}));
+    setup.enter("ENG-3", &["zone:yellow"], json!({}));
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+
+    setup.until_keys(|keys| keys.len() == 2);
+
+    assert_eq!(
+        zone_fields(&setup),
+        [
+            [
+                "linear:ENG-1",
+                "ship",
+                "hands-off",
+                r#"{"pool":"backlog","zone":"green"}"#
+            ],
+            [
+                "linear:ENG-2",
+                "implement",
+                "plan",
+                r#"{"pool":"backlog","zone":"yellow"}"#
+            ],
+        ]
+        .map(|row| row.map(str::to_owned))
+    );
+    let items = setup.until_items(|items| items.len() == 1);
+    assert_eq!(items[0].1, "zone red: never picked");
+}
+
+#[test]
+fn a_green_label_the_factorys_own_login_set_last_is_picked_as_yellow() {
+    let mut setup = zoned(
+        "zones-factory-green",
+        "[zones.green]\nworkflow = \"ship\"\n",
+    );
+    set_by(&setup, "zone:green", "factory");
+    setup.calls(&[result("passed")]);
+    setup.enter("ENG-1", &["zone:green"], json!({}));
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+
+    setup.until_keys(|keys| keys.len() == 1);
+
+    assert_eq!(
+        zone_fields(&setup)[0],
+        [
+            "linear:ENG-1",
+            "implement",
+            "plan",
+            r#"{"pool":"backlog","zone":"yellow"}"#
+        ]
+        .map(str::to_owned)
+    );
+    assert!(linear_log(&setup).contains("query ZoneSetter"));
+    assert_eq!(setup.pools()["green"], "person");
+}
+
+/// Each body the daemon sent to Linear's API, one per line.
+fn linear_log(setup: &Setup) -> String {
+    fs::read_to_string(setup.dir.join("fake/linear.log")).unwrap_or_default()
+}
+
+#[test]
+fn a_green_label_any_setter_added_is_picked_as_green_with_no_read_when_green_trusts_any() {
+    let mut setup = zoned(
+        "zones-trust-any",
+        "[zones.green]\nworkflow = \"ship\"\ntrust = \"any\"\n",
+    );
+    set_by(&setup, "zone:green", "factory");
+    setup.calls(&[result("passed")]);
+    setup.enter("ENG-1", &["zone:green"], json!({}));
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+
+    setup.until_keys(|keys| keys.len() == 1);
+
+    assert_eq!(
+        zone_fields(&setup)[0],
+        [
+            "linear:ENG-1",
+            "ship",
+            "hands-off",
+            r#"{"pool":"backlog","zone":"green"}"#
+        ]
+        .map(str::to_owned)
+    );
+    assert!(!linear_log(&setup).contains("ZoneSetter"));
+    assert_eq!(setup.pools()["green"], "any");
+    let text = setup.priory(&["pools", setup.dir.join("factory").to_str().unwrap()]);
+    assert!(
+        String::from_utf8_lossy(&text.stdout)
+            .lines()
+            .any(|line| line == "green: picked as green whoever set its label")
+    );
+}
+
+#[test]
+fn a_failed_read_of_who_set_green_keeps_the_item_out() {
+    let mut setup = zoned("zones-read-failed", "[zones.green]\nworkflow = \"ship\"\n");
+    fs::write(
+        setup.dir.join("fake/linear"),
+        r#"{"errors":[{"message":"rate limited"}]}"#,
+    )
+    .unwrap();
+    setup.enter("ENG-1", &["zone:green"], json!({}));
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+
+    let items = setup.until_items(|items| items.len() == 1 && items[0].1 != "-");
+
+    assert_eq!(
+        items[0].1,
+        "the read of who set its zone failed: it is tried again within the hour"
+    );
+    setup.keys_stay(&[]);
+}
+
+#[test]
+fn a_zone_from_a_field_picks_yellow_and_a_green_field_as_yellow() {
+    let mut setup = zoned(
+        "zones-field",
+        "[zones]\nfrom = \"field\"\nfield = \"zone\"\n\n[zones.green]\nintervention = \"plan\"\nworkflow = \"ship\"\n",
+    );
+    setup.calls(&[result("passed")]);
+    setup.enter_with("ENG-1", json!({ "zone": "green" }), json!({}));
+    setup.enter_with("ENG-2", json!({ "zone": "red" }), json!({}));
+    setup.enter("ENG-3", &["zone:yellow"], json!({}));
+    setup.start();
+
+    setup.until_keys(|keys| keys.len() == 1);
+
+    assert_eq!(
+        zone_fields(&setup)[0],
+        [
+            "linear:ENG-1",
+            "implement",
+            "plan",
+            r#"{"pool":"backlog","zone":"yellow"}"#
+        ]
+        .map(str::to_owned)
+    );
+    let items = setup.until_items(|items| items.len() == 2);
+    assert_eq!(
+        items,
+        [
+            ("linear:ENG-2", "zone red: never picked"),
+            ("linear:ENG-3", "zone red: never picked"),
+        ]
+        .map(|(key, skip)| (key.to_owned(), skip.to_owned()))
+    );
+    setup.keys_stay(&["linear:ENG-1"]);
+}
+
+#[test]
+fn a_zone_change_after_the_pick_changes_no_task() {
+    let mut setup = Setup::pooled("zones-change");
+    let held = json!({ "hold": { "reason": "waits for a person" } });
+    setup.enter("ENG-5", &["zone:yellow"], held);
+    setup.start();
+    setup.until_keys(|keys| keys.len() == 1);
+    let picked = zone_fields(&setup);
+
+    setup.enter("ENG-5", &["zone:red"], json!({}));
+
+    let items = setup.until_items(|items| items.len() == 1);
+    assert_eq!(items[0].1, "zone red: never picked");
+    assert_eq!(zone_fields(&setup), picked);
+    assert_eq!(picked[0][2], "plan");
 }

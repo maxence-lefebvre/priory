@@ -40,6 +40,10 @@ const SWEEP: Duration = Duration::from_secs(600);
 const AFTER: Duration = Duration::from_secs(1800);
 /// How often the daemon looks for merged tasks a `held` scorer is due to grade.
 const HELD: Duration = Duration::from_secs(60);
+/// How often a running daemon forgets the call ids no client can send again.
+const FORGET: Duration = Duration::from_secs(60);
+/// How often the daemon deletes old heartbeats from the inbox.
+const BEATS_PRUNED: Duration = Duration::from_secs(3600);
 /// How long a sweep script may run when it sets no `timeout`.
 const SCRIPT_TIMEOUT: Duration = Duration::from_secs(300);
 /// How long the daemon waits to publish a pick's pending request again after a publish failed.
@@ -94,6 +98,27 @@ type Error = Box<dyn std::error::Error>;
 /// Otherwise it also runs agents: it starts runs, types their prompts and takes their signals.
 pub fn run(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(), String> {
     serve(factory, once, metrics).map_err(|error| error.to_string())
+}
+
+/// Waits until the replay that started this daemon closes its stdin, as the kernel does when the
+/// replay dies by any signal. Then it stops the daemon's own tmux server, so no agent keeps
+/// spending, and exits.
+fn end_with_replay() {
+    let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+    // Only the scratch's own server: without `TMUX_TMPDIR` the default socket is the person's.
+    if let Some(dir) = std::env::var_os("TMUX_TMPDIR") {
+        let _ = std::process::Command::new("tmux")
+            .env_remove("TMUX")
+            .arg("-S")
+            .arg(runtime::tmux_socket_in(Path::new(&dir)))
+            .arg("kill-server")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+    eprintln!("priory daemon: the replay that started it ended");
+    std::process::exit(1);
 }
 
 /// Why a view-only machine refuses a write on its socket.
@@ -232,12 +257,16 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         Some(_) => state::migrate()?,
         None => state::open()?,
     };
+    if !once && state::replaying(&db)? {
+        std::thread::spawn(end_with_replay);
+    }
     // Started only now, so no read of the state meets the schema before this migration.
     metrics.start()?;
     let bus = log::open(factory.log())?;
     tools::backfill_endings(&mut db, &factory.workflows)?;
     state::bands(&mut db, &factory.bands(), factory.age())?;
-    state::fairness(&db, factory.fair())?;
+    state::fairness(&mut db, factory.fair(), &factory.lanes().weights())?;
+    state::pattern_least(&db, factory.pattern_least())?;
     state::irreversible_asks(&mut db, &factory.workflows)?;
     state::wake_bands(&mut db, &factory.workflows)?;
     let embedder = factory.search().embedder().map(|spec| embed::name(&spec));
@@ -286,6 +315,7 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         }
         runners::flush(&db, &*bus)?;
         crate::held::tick(&mut db, &trace, intake::now()?)?;
+        crate::report::attention::notice(&db, factory, &intake::now()?.to_string())?;
         match state::waiting(&db)? {
             0 => {}
             1 => println!("1 task waits: --once only routes; a running daemon starts it"),
@@ -303,7 +333,11 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
     if let Err(error) = push::keys(&home) {
         eprintln!("priory daemon: notifications are off: {error}");
     }
-    let searching = search::answering(state::read_only()?, home.clone());
+    let searching = search::answering(
+        state::read_only()?,
+        home.clone(),
+        crate::secrets::daemon_env(factory),
+    );
     let listening = match held {
         Held::Listening(listening) => listening,
         Held::Lock(Some(lock)) => runtime::listen(&home, lock)?,
@@ -316,8 +350,8 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         None => None,
     };
     if let Some(name) = embedder.clone() {
-        let home = home.clone();
-        std::thread::spawn(move || embed_all(&name, embed::Lazy::new(&home, true)));
+        let (home, env) = (home.clone(), crate::secrets::daemon_env(factory));
+        std::thread::spawn(move || embed_all(&name, embed::Lazy::new(&home, true, env)));
     }
     let share = Share::of(factory, trace.machine.as_deref());
     let slice = slice::name();
@@ -327,14 +361,20 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
             Ok(()) => slice::cap(&slice, share.cpu, share.memory),
             Err(_) => Ok(()),
         })
-        .and_then(|()| slice::scope(&slice))
+        .and_then(|()| slice::scope(Some(&slice)))
         .unwrap_or_else(|error| {
             eprintln!(
                 "priory daemon: no systemd user manager, so runs start outside {slice} and only the room check caps them: {error}"
             );
             Vec::new()
         });
+    if !scope.is_empty() {
+        // Outside the agents slice too, so its CPU quota never stalls the daemon's tmux calls.
+        let server = slice::scope(slice::parent(&slice).as_deref());
+        runtime::start_servers_in(server.unwrap_or_default());
+    }
     sweep::clear_refusal(&home);
+    crate::unit::check(&home);
     let mut limits = (!scope.is_empty()).then(|| sweep::Limits::new(&slice, &home, claimed.err()));
     let mut starting = HashMap::new();
     // Checked once, as the slice is: a jailed task never starts unjailed where this fails.
@@ -382,6 +422,16 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         runtime::kill(&run.tmux);
         if !tools::gone(&mut db, &run.session, &trace)? {
             tools::lost(&mut db, &trace, &run.session, &run.tmux)?;
+        }
+    }
+    // A kept process outlives a restart, unless its pane is gone or it started with another kit.
+    for held in crate::kept::all(&db)? {
+        let pane = runtime::pane(&held.tmux, &held.session).is_some();
+        if pane && kept_kit(&db, factory, kit.current(), &held)? {
+            continue;
+        }
+        if let Some(tmux) = crate::kept::stop(&db, held.task)? {
+            runtime::kill(&tmux);
         }
     }
     // No one bounds a script a stopped daemon started; one whose pid another process reused is gone.
@@ -474,6 +524,8 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
     let mut sweeping = sweep::Sweeping::default();
     let mut reclaiming = sweep::Reclaim::default();
     let mut held: Option<Instant> = None;
+    let mut forgot = Instant::now();
+    let mut beats: Option<Instant> = None;
     let mut alive = None;
     let mut aged = None;
     let mut link = Link::default();
@@ -515,7 +567,8 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         if live.poll(&mut db, &trace, true)? {
             let factory = live.factory();
             state::bands(&mut db, &factory.bands(), factory.age())?;
-            state::fairness(&db, factory.fair())?;
+            state::fairness(&mut db, factory.fair(), &factory.lanes().weights())?;
+            state::pattern_least(&db, factory.pattern_least())?;
             state::irreversible_asks(&mut db, &factory.workflows)?;
             state::wake_bands(&mut db, &factory.workflows)?;
             // A reload that jails a workflow probes as a start would.
@@ -698,6 +751,18 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         if held.is_none_or(|at| at.elapsed() >= HELD) {
             held = Some(Instant::now());
             crate::held::tick(&mut db, &trace, intake::now()?)?;
+            crate::report::attention::notice(&db, factory, &intake::now()?.to_string())?;
+        }
+        if forgot.elapsed() >= FORGET {
+            forgot = Instant::now();
+            calls::forget_unspooled(&db, &runtime::spooled(&home))?;
+        }
+        if beats.is_none_or(|at| at.elapsed() >= BEATS_PRUNED) {
+            beats = Some(Instant::now());
+            // Pruning only drops dedup rows, so a failure must not stop the daemon.
+            if let Err(error) = runners::prune(&db) {
+                eprintln!("priory daemon: pruning heartbeats: {error}");
+            }
         }
         if runtime::stopping() {
             continue;
@@ -840,12 +905,14 @@ impl<'a> Live<'a> {
             },
             Polled::Current => {
                 self.held = None;
+                crate::keep_busy::reloaded(db, &[]).map_err(Error::from)?;
                 return Ok(false);
             }
             Polled::Refused(problems) => {
                 self.held = None;
                 reload::report("daemon", Err(&problems));
                 reload::record(db, &self.trace(base), Err(&problems))?;
+                crate::keep_busy::reloaded(db, &problems).map_err(Error::from)?;
                 return Ok(false);
             }
             // The newer edit replaces the held one, and holds itself if it strands a task.
@@ -867,14 +934,16 @@ impl<'a> Live<'a> {
             return Ok(false);
         }
         let restart = reload::restart_only(self.factory(), &new);
+        // Logged first, so the line is out before a client can see the change.
+        reload::report("daemon", Ok(&restart));
         if let Some(server) = &self.server {
             server.update(&new);
         }
         self.watch.applied(&new, files);
         self.revision = runtime::revision(&new.dir);
         self.reloaded = Some(*new);
-        reload::report("daemon", Ok(&restart));
         reload::record(db, &self.trace(base), Ok(&restart))?;
+        crate::keep_busy::reloaded(db, &[]).map_err(Error::from)?;
         Ok(true)
     }
 }
@@ -974,7 +1043,8 @@ fn summarize(
     for (task, title, request) in summary::due(db, summary::CALLS.saturating_sub(calls.len()))? {
         let id = summary::called(db, task)?;
         let prompt = summary::prompt(&title, &request);
-        match runtime::ask_claude(dir, id, model, &prompt, HANDLER_TIMEOUT) {
+        let env = crate::secrets::daemon_env(trace.factory);
+        match runtime::ask_claude(dir, id, model, &prompt, &env, HANDLER_TIMEOUT) {
             Ok(script) => {
                 summary::spawned(db, id, script.pid(), memory::start_time(script.pid()))?;
                 calls.push((id, script));
@@ -1100,7 +1170,8 @@ fn handle_stalls(
         }
         let id = handler::called(db, run.run, &screen)?;
         let prompt = handler::prompt(db, factory, run.run, stalled_for, &screen)?;
-        match runtime::ask_claude(&dir, id, model, &prompt, HANDLER_TIMEOUT) {
+        let env = crate::secrets::daemon_env(factory);
+        match runtime::ask_claude(&dir, id, model, &prompt, &env, HANDLER_TIMEOUT) {
             Ok(script) => {
                 handler::spawned(db, id, script.pid(), memory::start_time(script.pid()))?;
                 stalls.calls.push(Handling {
@@ -1275,7 +1346,7 @@ fn sweep_scripts(
                 .filter(|script| script.when.is_some_and(|when| when.name() == resource))
             {
                 if !stall::adopt(db, stall, &script.run)? {
-                    start_script(db, home, Some(stall), script, running)?;
+                    start_script(db, factory, home, Some(stall), script, running)?;
                 }
             }
             stall::swept(db)?;
@@ -1287,7 +1358,7 @@ fn sweep_scripts(
         if let Some(every) = script.every
             && stall::due(db, &script.run, every)?
         {
-            start_script(db, home, None, script, running)?;
+            start_script(db, factory, home, None, script, running)?;
         }
     }
     Ok(swept)
@@ -1296,6 +1367,7 @@ fn sweep_scripts(
 /// Starts a sweep script for `stall`, or on its schedule without one.
 fn start_script(
     db: &Connection,
+    factory: &Factory,
     home: &Path,
     stall: Option<i64>,
     script: &factory::Script,
@@ -1303,7 +1375,8 @@ fn start_script(
 ) -> Result<(), Error> {
     let id = stall::started(db, stall, &script.run)?;
     let timeout = script.timeout.unwrap_or(SCRIPT_TIMEOUT);
-    match script::spawn(&script.run, home, &log_of(home, id), timeout) {
+    let env = crate::secrets::daemon_env(factory);
+    match script::spawn(&script.run, &env, home, &log_of(home, id), timeout) {
         Ok(child) => {
             stall::spawned(db, id, child.pid(), memory::start_time(child.pid()))?;
             running.push((id, child));
@@ -1348,6 +1421,7 @@ enum Person {
     Dismiss(Called<Dismiss>),
     Act(Act),
     Overturn(crate::overturn::Line),
+    LaneAct(crate::bulk::LaneLine),
 }
 
 impl Person {
@@ -1358,6 +1432,7 @@ impl Person {
             Input::Dismiss(dismiss) => Some(Person::Dismiss(dismiss)),
             Input::Act(act) => Some(Person::Act(act)),
             Input::Overturn(line) => Some(Person::Overturn(line)),
+            Input::LaneAct(line) => Some(Person::LaneAct(line)),
             _ => None,
         }
     }
@@ -1375,6 +1450,7 @@ impl Person {
             Person::Dismiss(dismiss) => (tools::dismiss(db, dismiss, trace.factory)?, None),
             Person::Act(act) => tools::act(db, act, trace)?,
             Person::Overturn(line) => crate::overturn::apply(db, line, trace)?,
+            Person::LaneAct(line) => (crate::bulk::apply(db, &line.lane_act, trace.factory)?, None),
         })
     }
 }
@@ -1421,9 +1497,11 @@ enum Input {
     Private(crate::private::Line),
     Evidence(crate::evidence::AddLine),
     Connector(crate::todo::ConnectorLine),
+    Usage(crate::plan_usage::readings::Line),
     Scoped(crate::scoped::Line),
     News(crate::news::Line),
     Gauge(crate::gauge::Line),
+    Budget(crate::notice::Line),
     Todo(crate::todo::Line),
     Subscribe(subscribe::Line),
     Unsubscribe(subscribe::EndLine),
@@ -1439,8 +1517,8 @@ enum Input {
     Snooze(Snooze),
     Choice(sections::Choice),
     Comment(sections::Comment),
-    PlanComment(crate::plan::CommentLine),
-    PlanUncomment(crate::plan::UncommentLine),
+    PlanComment(Called<crate::plan::CommentLine>),
+    PlanUncomment(Called<crate::plan::UncommentLine>),
     Progress(progress::Put),
     Gate(Gate),
     Proof(crate::proof::Line),
@@ -1450,6 +1528,7 @@ enum Input {
     Read(crate::post::ReadLine),
     BatchEdit(crate::batch::EditLine),
     Move(state::MoveLine),
+    LaneAct(crate::bulk::LaneLine),
     Keyboard(crate::keyboard::TakeLine),
     KeyboardReturn(crate::keyboard::ReturnLine),
     Keys(crate::keyboard::KeysLine),
@@ -1591,11 +1670,16 @@ fn added(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
 #[derive(Default)]
 struct Reads {
     started: std::collections::HashMap<(Reader, i64), Instant>,
+    /// The waits whose last read failed.
+    failed: std::collections::HashSet<i64>,
     done: Vec<std::thread::JoinHandle<(Reader, i64, Option<Read>)>>,
 }
 
 /// How often the daemon reads the state of a hold's unmet Linear issue again, as the intake polls.
 const HOLD_READ_EVERY: Duration = Duration::from_secs(60);
+
+/// How long after a failed read the daemon reads a wait's state again.
+const WAIT_READ_AGAIN: Duration = Duration::from_secs(30);
 
 /// Whose condition a read is for: a wait's or a hold's.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -1615,16 +1699,29 @@ fn read_states(db: &mut Connection, reads: &mut Reads) -> Result<(), Error> {
     let readable = tools::readable(db)?
         .into_iter()
         .map(|(wait, kind, resource)| (Reader::Wait, wait, kind, resource))
-        .chain(holds.map(|(id, resource)| (Reader::Hold, id, "linear_state".to_owned(), resource)));
+        .chain(holds.map(|(id, resource)| (Reader::Hold, id, "linear_state".to_owned(), resource)))
+        .collect::<Vec<_>>();
+    let open: std::collections::HashSet<(Reader, i64)> = readable
+        .iter()
+        .map(|(reader, id, ..)| (*reader, *id))
+        .collect();
+    reads.started.retain(|key, _| open.contains(key));
+    reads
+        .failed
+        .retain(|id| open.contains(&(Reader::Wait, *id)));
     for (reader, id, kind, resource) in readable {
         let due = match reads.started.get(&(reader, id)) {
             None => true,
-            Some(at) => reader == Reader::Hold && at.elapsed() >= HOLD_READ_EVERY,
+            Some(at) if reader == Reader::Hold => at.elapsed() >= HOLD_READ_EVERY,
+            Some(at) => reads.failed.contains(&id) && at.elapsed() >= WAIT_READ_AGAIN,
         };
         if !due {
             continue;
         }
         reads.started.insert((reader, id), Instant::now());
+        if reader == Reader::Wait {
+            reads.failed.remove(&id);
+        }
         reads.done.push(std::thread::spawn(move || {
             (reader, id, current_state(&kind, &resource))
         }));
@@ -1635,9 +1732,13 @@ fn read_states(db: &mut Connection, reads: &mut Reads) -> Result<(), Error> {
     reads.done = running;
     for read in finished {
         match read.join().expect("a state read does not panic") {
-            (Reader::Wait, wait, Some(Ok(state))) => tools::read(db, wait, &state)?,
+            (Reader::Wait, wait, Some(Ok(state))) => {
+                reads.failed.remove(&wait);
+                tools::read(db, wait, &state)?
+            }
             (Reader::Hold, id, Some(Ok(state))) => hold::read(db, id, &state)?,
             (Reader::Wait, id, Some(Err(error))) => {
+                reads.failed.insert(id);
                 eprintln!("priory daemon: cannot read the current state of wait {id}: {error}")
             }
             (Reader::Hold, id, Some(Err(error))) => eprintln!(
@@ -1765,11 +1866,17 @@ fn take_line(
             crate::todo::connector_used(db, &line.connector_used)?;
             Ok((replied(Ok(String::new())), None))
         }
+        Ok(Input::Usage(line)) => {
+            let home = runtime::home();
+            let kept = crate::plan_usage::readings::sent(db, &home, &line, jiff::Timestamp::now())?;
+            Ok((replied(kept.map(|()| String::new())), None))
+        }
         Ok(Input::Scoped(line)) => Ok((replied(crate::scoped::sent(db, &line.scoped)?), None)),
         Ok(Input::News(line)) => Ok((replied(crate::news::asked(db, &line.news)?), None)),
         Ok(Input::Gauge(line)) => {
             Ok((replied(crate::gauge::warned(db, &line.gauge, trace)?), None))
         }
+        Ok(Input::Budget(line)) => Ok((replied(crate::notice::taken(db, &line.budget)?), None)),
         Ok(Input::Todo(line)) => Ok((
             replied(crate::todo::change(db, &line, trace.factory)?),
             None,
@@ -1919,6 +2026,10 @@ fn take_line(
             let (reply, kill) = Person::Overturn(line).apply(db, trace)?;
             Ok((replied(reply), kill))
         }
+        Ok(Input::LaneAct(line)) => {
+            let (reply, kill) = Person::LaneAct(line).apply(db, trace)?;
+            Ok((replied(reply), kill))
+        }
         Ok(Input::Snooze(snooze)) => Ok((replied(snooze::snooze(db, &snooze, trace)?), None)),
         Ok(Input::Choice(choice)) => Ok((replied(sections::pick(db, &choice, trace)?), None)),
         Ok(Input::Comment(comment)) => Ok((
@@ -1984,6 +2095,12 @@ fn tend(
             live.iter().any(|run| run.session == session)
         });
     }
+    priory_runtime::trust::forget(&runtime::consults(home), &|task| {
+        live.iter().any(|run| run.task.to_string() == task)
+    });
+    priory_runtime::secrets::forget(home, &|session| {
+        live.iter().any(|run| run.session == session)
+    });
     starting.retain(|id, _| live.iter().any(|run| run.id == *id && !run.ready));
     for mut run in live {
         // Each run can cost a tmux call, so a stop does not wait for them all.
@@ -2124,6 +2241,7 @@ fn tend(
     if runtime::stopping() {
         return Ok(());
     }
+    state::lift_pause(db)?;
     crate::cloud::tick(db, trace, kit)?;
     state::due(db, factory, &|worktree, branch| {
         runtime::kept_head(home, Path::new(worktree), branch)
@@ -2147,6 +2265,7 @@ fn tend(
     for tmux in crate::spend::tick(db, trace, &now, &watched)? {
         runtime::kill(&tmux);
     }
+    crate::plan_usage::probe::tick(db, factory, home)?;
     // Before admission, so a run's slow start never delays another run's Enter.
     entering.tick(db)?;
     // The last measurement of this tick, for the metrics.
@@ -2163,6 +2282,9 @@ fn tend(
                 return Some(crate::connectors::CHECKING.to_owned());
             }
             // A mount in the folder its worktree would replace: asked again each tick.
+            if admission.trigger == crate::consult::TRIGGER {
+                return None;
+            }
             let repo = repo_of(trace.factory, &admission.trigger, admission.repo.as_deref())?;
             let name = worktree_name(db, trace.runner.as_deref(), admission.task).ok()?;
             runtime::mounted_orphan(home, repo, &name)
@@ -2194,6 +2316,15 @@ fn tend(
                 None => break (pass.promised, None),
             }
         }
+        if admission.kept {
+            let kept = crate::kept::of(db, admission.task)?;
+            if kept.is_some_and(|kept| runtime::pane(&kept.tmux, &kept.session).is_some()) {
+                crate::kept::wake(db, admission.task, &admission.step)?;
+                continue;
+            }
+            // Its pane died while it slept: the task resumes its session in a new process.
+            crate::kept::stop(db, admission.task)?;
+        }
         if let Err(reason) = start(
             db,
             trace,
@@ -2210,6 +2341,17 @@ fn tend(
             state::block(db, trace, admission.task, "failed", &reason)?;
         }
     };
+    for tmux in crate::kept::due(db, factory)? {
+        runtime::kill(&tmux);
+    }
+    // An idle kept process gives its memory to a queued task before any live run stops.
+    if waiting
+        .as_ref()
+        .is_some_and(|waiting| waiting.get("memory").is_some_and(|count| *count > 0))
+        && let Some(tmux) = crate::kept::yield_one(db)?
+    {
+        runtime::kill(&tmux);
+    }
     // Only an idle queue gets a picked task: a pass that started nothing and stopped short of no task.
     if let Some(waiting) = waiting.as_ref().filter(|_| !runtime::stopping()) {
         let short = |agent: Option<&factory::Agent>| {
@@ -2238,7 +2380,7 @@ fn tend(
             runtime::kill(&tmux);
         }
     }
-    for tmux in tools::unwatched(db, &watched)? {
+    for tmux in tools::unwatched(db, factory, &watched)? {
         runtime::kill(&tmux);
     }
     for session in crate::preempt::idle(db)? {
@@ -2812,15 +2954,25 @@ fn start_command(
     let id = tools::launched(db, due.task, step)?;
     let folder = std::path::absolute(&factory.dir)?;
     let dir = due.worktree.as_deref().map(Path::new).unwrap_or(&folder);
-    let env = command_env(home, factory, due.task)?;
-    let env: Vec<_> = env
-        .iter()
-        .map(|(name, value)| (*name, value.as_os_str()))
-        .collect();
+    let env = match crate::secrets::command_env(
+        home,
+        factory,
+        due.task,
+        &format!("step {}", step.id),
+        step.secrets.as_deref(),
+        repo_of(factory, &due.trigger, due.repo.as_deref()),
+    ) {
+        Ok(env) => env,
+        Err(error) => {
+            tools::ran(db, trace, id, &format!("cannot start: {error}"), "", "")?;
+            return Ok(());
+        }
+    };
     let run = step.run.as_deref().unwrap_or_default();
+    let argv = ["sh", "-c", run, "sh"];
     let (out, err) = outputs_of(home, id);
     let timeout = step.timeout.unwrap_or(factory.command_timeout());
-    match script::spawn_held(&["sh", "-c", run, "sh"], &env, dir, &out, &err, timeout) {
+    match script::spawn_held(&argv, &env, dir, &out, &err, timeout) {
         Ok(mut child) => {
             state::command_spawned(db, id, child.pid(), memory::start_time(child.pid()))?;
             child.release();
@@ -2829,22 +2981,6 @@ fn start_command(
         Err(error) => tools::ran(db, trace, id, &format!("cannot start: {error}"), "", "")?,
     }
     Ok(())
-}
-
-/// The environment a `run` action's or an answer's command gets: the task, Priory home, the state
-/// file and the factory folder, each absolute.
-pub(crate) fn command_env(
-    home: &Path,
-    factory: &Factory,
-    task: i64,
-) -> Result<[(&'static str, std::ffi::OsString); 4], Error> {
-    let state_file = std::path::absolute(std::env::var_os("PRIORY_DB").unwrap_or_default())?;
-    Ok([
-        ("PRIORY_TASK", task.to_string().into()),
-        ("PRIORY_HOME", std::path::absolute(home)?.into()),
-        ("PRIORY_DB", state_file.into()),
-        ("PRIORY_FACTORY", std::path::absolute(&factory.dir)?.into()),
-    ])
 }
 
 /// Starts the command of each answer stored to run it, in the folder it was asked with, bounded by
@@ -2884,11 +3020,13 @@ fn start_answers(
                 }
             }
         }
-        let env = command_env(home, trace.factory, task)?;
-        let env: Vec<_> = env
-            .iter()
-            .map(|(name, value)| (*name, value.as_os_str()))
-            .collect();
+        let env = match answer_env(db, trace.factory, home, id, task)? {
+            Ok(env) => env,
+            Err(error) => {
+                tools::ran(db, trace, id, &format!("cannot start: {error}"), "", "")?;
+                continue;
+            }
+        };
         let program = ran.program();
         let argv: Vec<&str> = std::iter::once(program.as_str())
             .chain(ran.argv[1..].iter().map(String::as_str))
@@ -2907,6 +3045,32 @@ fn start_answers(
         }
     }
     Ok(())
+}
+
+/// The environment of answer `id`'s command: the secrets the agent whose run asked it names, for
+/// the task's repository.
+fn answer_env(
+    db: &Connection,
+    factory: &Factory,
+    home: &Path,
+    id: i64,
+    task: i64,
+) -> Result<Result<script::Env, String>, Error> {
+    let (trigger, repo, agent): (String, Option<String>, Option<String>) = db.query_row(
+        "SELECT t.trigger, t.repo, r.agent FROM actions a JOIN tasks t ON t.id = a.task
+         LEFT JOIN asks k ON k.id = a.ask LEFT JOIN runs r ON r.id = k.run WHERE a.id = ?1",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    let named = agent
+        .as_deref()
+        .and_then(|agent| factory.agents.get(agent))
+        .and_then(|agent| agent.value.secrets.as_deref());
+    let who = format!("the command of answer {id}");
+    let repo = repo_of(factory, &trigger, repo.as_deref());
+    Ok(crate::secrets::command_env(
+        home, factory, task, &who, named, repo,
+    ))
 }
 
 /// Where `run` action `id` writes its stdout and its stderr.
@@ -2967,6 +3131,21 @@ fn open_pr(
                 .branch
                 .as_deref()
                 .expect("a commit comes from the branch");
+            if let Some((merged, opened_at)) = merged_pull_request(db, due.task, own)? {
+                return Ok(match opened_at.as_deref() == Some(commit) {
+                    true => Done {
+                        status: "opened",
+                        pull_request: None,
+                        commit: Some(commit.to_owned()),
+                        error: None,
+                        stdout: None,
+                        stack: Vec::new(),
+                    },
+                    false => failed(format!(
+                        "{merged} from {own} merged: make the change in a new pull request from the default branch"
+                    )),
+                });
+            }
             let branches = branches.unwrap_or_else(|| vec![own.to_owned()]);
             let cap = factory.workflows[&due.workflow].value.max_prs;
             if let Some(cap) = cap.filter(|cap| branches.len() > cap.get()) {
@@ -3005,6 +3184,24 @@ fn open_pr(
         },
         Err(error) => failed(error),
     })
+}
+
+/// The merged pull request of `task` from `branch`, and the commit `open-pr` opened it at: a reopen
+/// after its merge may reply on it, but never push to its branch or open it again.
+fn merged_pull_request(
+    db: &Connection,
+    task: i64,
+    branch: &str,
+) -> rusqlite::Result<Option<(String, Option<String>)>> {
+    db.query_row(
+        "SELECT resource, (SELECT commit_sha FROM actions WHERE task = ?1
+           AND pull_request = pull_requests.resource AND status = 'opened' ORDER BY id DESC LIMIT 1)
+         FROM pull_requests WHERE task = ?1 AND branch = ?2 AND state = 'merged'
+         ORDER BY rowid DESC LIMIT 1",
+        rusqlite::params![task, branch],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .optional()
 }
 
 /// The title and body of the pull request or issue a result describes: the first line of its
@@ -3226,6 +3423,22 @@ fn jailing_workflow(db: &Connection, helper: i64) -> rusqlite::Result<Result<Str
     )))
 }
 
+/// Whether the kept run `held` started with the kit a new run of its agent would get now.
+fn kept_kit(
+    db: &Connection,
+    factory: &Factory,
+    kit: crate::kit::Current<'_>,
+    held: &crate::kept::Held,
+) -> rusqlite::Result<bool> {
+    let agent = held
+        .agent
+        .as_ref()
+        .and_then(|name| factory.agents.get(name));
+    let candidates = crate::memories::layer(db, Some(held.task))?;
+    let sources = crate::kit::sources(factory, kit, &candidates, agent.map(|agent| &agent.value));
+    Ok(sources.hash() == held.kit_hash)
+}
+
 /// Starts a run for `admission`. The outer error stops the daemon; the inner one blocks the task.
 #[allow(clippy::too_many_arguments)]
 fn start(
@@ -3291,62 +3504,37 @@ fn start(
         };
         eprintln!("priory daemon: agent {name} names skill {skill}, {held}");
     }
-    let Some(repo) = repo_of(factory, &admission.trigger, admission.repo.as_deref()) else {
-        return Ok(Err(format!("task {} names no repo", admission.task)));
-    };
-    let folder = worktree_name(db, runner, admission.task)?;
-    let base = base_branch(db, admission.task)?;
-    if base.is_some() && parent_moved(db, home, admission.task)? {
-        return Ok(Ok(()));
-    }
-    let (worktree, branch, added) = match runtime::worktree(
-        home,
-        repo,
-        &folder,
-        base.as_deref(),
-        factory.trust_worktrees(),
-        factory.cloud_repo(repo),
-    ) {
-        Ok((worktree, branch, added)) => {
-            if let runtime::Added::Kept(Some(recovery)) = &added {
-                let tx = db.transaction()?;
-                crate::trace::worktree_recovered(&tx, trace, admission.task, &worktree, recovery)?;
-                tx.commit()?;
-            }
-            let start = added.base();
-            state::set_base(db, admission.task, start, factory.trust_worktrees())?;
-            if base.is_some() && start.is_some() {
-                db.execute(
-                    "UPDATE tasks SET parent_head = ?2 WHERE id = ?1",
-                    rusqlite::params![admission.task, start],
-                )?;
-            }
-            (worktree, branch, added)
+    let repo = repo_of(factory, &admission.trigger, admission.repo.as_deref());
+    let consulted = admission.trigger == crate::consult::TRIGGER;
+    let (worktree, branch, head, base) = if consulted {
+        match runtime::consult_folder(home, admission.task) {
+            Ok(folder) => (folder, None, None, None),
+            Err(reason) => return Ok(Err(reason)),
         }
-        Err(reason) if runtime::waits(&reason) => {
-            set_reason(db, admission.task, &reason)?;
-            return Ok(Ok(()));
+    } else {
+        let Some(repo) = repo else {
+            return Ok(Err(format!("task {} names no repo", admission.task)));
+        };
+        match worktree_of(db, trace, runner, home, admission, recipes, repo)? {
+            Ok(Some(Worktree { path, branch, base })) => {
+                let head = runtime::head(&path, &branch);
+                (path, Some(branch), head, base)
+            }
+            Ok(None) => return Ok(Ok(())),
+            Err(reason) => return Ok(Err(reason)),
         }
-        Err(reason) => return Ok(Err(reason)),
     };
-    let task = admission.task;
-    match crate::recipe::before_run(db, factory, home, task, repo, &worktree, &added, recipes)? {
-        crate::recipe::Before::Go => {}
-        crate::recipe::Before::Waits => return Ok(Ok(())),
-        crate::recipe::Before::Blocked(reason) => return Ok(Err(reason)),
-    }
-    let head = runtime::head(&worktree, &branch);
     if !tools::approved(db, admission.task, step, head.as_deref())? {
         return Ok(Ok(()));
     }
     let staged = admission.staged || factory.staged(&admission.trigger);
-    if step.effect == factory::Effect::Irreversible && staged {
-        return Ok(Err(format!(
-            "staged: step {} is irreversible, so its run did not start",
-            step.id
-        )));
-    }
     if crate::cloud::is_cloud(&agent.value) {
+        let (Some(repo), Some(branch)) = (repo, branch) else {
+            return Ok(Err(format!(
+                "step {} runs in no worktree, and a cloud run needs one",
+                step.id
+            )));
+        };
         if state::replaying(db)? {
             return Ok(Err(format!(
                 "a replay starts no cloud session, and step {} needs one",
@@ -3411,8 +3599,8 @@ fn start(
                 agent: name,
                 tmux: &crate::cloud::tmux(admission.task),
                 session: &session,
-                repo,
-                branch: &branch,
+                repo: Some(repo),
+                branch: Some(&branch),
                 worktree: &worktree.to_string_lossy(),
                 prompt: None,
                 ending: &tools::ending(step),
@@ -3461,6 +3649,7 @@ fn start(
             head,
             prompt: factory.prompt(&agent.value),
             session: reused,
+            env: crate::secrets::daemon_env(factory),
         };
         let gateway = factory.cloud_gateway().is_some();
         crate::cloud::dispatch(
@@ -3489,9 +3678,19 @@ fn start(
         Ok(servers) => servers,
         Err(reason) => return Ok(Err(reason)),
     };
+    let secrets = match crate::secrets::resolve(
+        factory,
+        &format!("agent {name}"),
+        agent.value.secrets.as_deref(),
+        repo,
+    ) {
+        Ok(secrets) => secrets,
+        Err(reason) => return Ok(Err(reason)),
+    };
     if !servers.connectors.is_empty() {
         let connectors = &agent.value.connectors;
-        match probes.before_run(admission.task, name, connectors, &worktree) {
+        let env = crate::secrets::daemon_env(factory);
+        match probes.before_run(admission.task, name, connectors, &worktree, &env) {
             crate::connectors::Before::Go => {}
             crate::connectors::Before::Waits => {
                 db.execute(
@@ -3541,8 +3740,9 @@ fn start(
         (false, _) => None,
         (true, None) => {
             return Ok(Err(format!(
-                "step {} checks out the head of {branch}, which Priory cannot read",
-                step.id
+                "step {} checks out the head of {}, which Priory cannot read",
+                step.id,
+                branch.as_deref().unwrap_or("no branch")
             )));
         }
         (true, Some(head)) => Some(review(db, admission.task, &worktree, head)?),
@@ -3558,8 +3758,8 @@ fn start(
         }
         false => None,
     };
-    let checkout = match head.as_deref().filter(|_| detached) {
-        Some(head) => match runtime::checkout(home, repo, &session, head) {
+    let checkout = match (head.as_deref().filter(|_| detached), repo) {
+        (Some(head), Some(repo)) => match runtime::checkout(home, repo, &session, head) {
             Ok(path) => Some(path),
             Err(reason) => {
                 return Ok(Err(format!(
@@ -3568,7 +3768,7 @@ fn start(
                 )));
             }
         },
-        None => None,
+        _ => None,
     };
     let run = state::start(
         db,
@@ -3579,7 +3779,7 @@ fn start(
             tmux: &tmux,
             session: &session,
             repo,
-            branch: &branch,
+            branch: branch.as_deref(),
             worktree: &worktree.to_string_lossy(),
             prompt: (admission.fresh || turn.is_some()).then_some(prompt.as_str()),
             ending: &tools::ending(step),
@@ -3606,6 +3806,11 @@ fn start(
         Harness::Codex => state::claim(db, run)?.map(|text| runtime::typable(&text)),
         Harness::ClaudeCode | Harness::ClaudeCloud => None,
     };
+    // The agent reaches the factory's own scripts, such as a starter's `bin/`, through this.
+    let factory_dir = format!(
+        "PRIORY_FACTORY={}",
+        std::path::absolute(&factory.dir)?.display()
+    );
     let env: Vec<String> = factory
         .otlp()
         .map(|_| {
@@ -3620,24 +3825,31 @@ fn start(
         .chain(crate::todo::connectors_env(db)?)
         .chain(crate::gauge::env(&agent.value))
         .chain(servers_env(&agent.value, &servers))
+        .chain(std::iter::once(factory_dir))
         .chain(
             checkout
                 .is_some()
                 .then(|| "PRIORY_CHECKOUT=detached".to_owned()),
         )
+        .chain(
+            (staged && step.effect == factory::Effect::Irreversible)
+                .then(|| "PRIORY_STAGED=1".to_owned()),
+        )
         .collect();
     let mut trust = false;
     let mut direnv = None;
     if factory.trust_worktrees() {
-        let grants = if factory.names_repo(repo) {
-            priory_runtime::trust::grant(harness(&agent.value.harness), home, repo, dir)
-        } else {
-            vec![priory_runtime::trust::Grant {
+        let grants = match repo.filter(|_| !consulted) {
+            None => priory_runtime::trust::grant_consult(harness(&agent.value.harness), home, dir),
+            Some(repo) if factory.names_repo(repo) => {
+                priory_runtime::trust::grant(harness(&agent.value.harness), home, repo, dir)
+            }
+            Some(repo) => vec![priory_runtime::trust::Grant {
                 path: worktree.clone(),
                 file: std::path::PathBuf::new(),
                 outcome: priory_runtime::trust::Outcome::Refused,
                 why: Some(format!("the factory does not name {repo}")),
-            }]
+            }],
         };
         let tx = db.transaction()?;
         for grant in &grants {
@@ -3649,7 +3861,9 @@ fn start(
             matches!(grant.outcome, Outcome::Granted | Outcome::Present)
         });
         // direnv's grant names the task's worktree, so a detached checkout loads no `.envrc`.
-        if factory.names_repo(repo) && checkout.is_none() {
+        if let Some(repo) = repo.filter(|repo| !consulted && factory.names_repo(repo))
+            && checkout.is_none()
+        {
             let folder = priory_runtime::trust::direnv_folder(home, &session);
             let base = state::root_base(db, admission.task)?;
             let grants =
@@ -3684,12 +3898,80 @@ fn start(
         jail: jail.as_ref(),
         trust,
         direnv: direnv.as_deref(),
+        secrets: &secrets,
     };
     let launched = launch(factory, &agent.value, &sources, home, scope, &env, &started);
     if launched.is_ok() && step.attach {
         crate::attach::start(db, trace, home, admission.task, run, &tmux, attaching)?;
     }
     Ok(launched)
+}
+
+/// A task's worktree, made or kept, its branch and the branch it stacks on.
+struct Worktree {
+    path: std::path::PathBuf,
+    branch: String,
+    base: Option<String>,
+}
+
+/// The task's worktree, with the recipe's setup done. None while it waits. The outer error stops
+/// the daemon; the inner one blocks the task.
+fn worktree_of(
+    db: &mut Connection,
+    trace: &crate::trace::Trace,
+    runner: Option<&str>,
+    home: &Path,
+    admission: &Admission,
+    recipes: &mut crate::recipe::Running,
+    repo: &str,
+) -> Result<Result<Option<Worktree>, String>, Error> {
+    let factory = trace.factory;
+    let folder = worktree_name(db, runner, admission.task)?;
+    let base = base_branch(db, admission.task)?;
+    if base.is_some() && parent_moved(db, home, admission.task)? {
+        return Ok(Ok(None));
+    }
+    let (worktree, branch, added) = match runtime::worktree(
+        home,
+        repo,
+        &folder,
+        base.as_deref(),
+        factory.trust_worktrees(),
+        factory.cloud_repo(repo),
+    ) {
+        Ok((worktree, branch, added)) => {
+            if let runtime::Added::Kept(Some(recovery)) = &added {
+                let tx = db.transaction()?;
+                crate::trace::worktree_recovered(&tx, trace, admission.task, &worktree, recovery)?;
+                tx.commit()?;
+            }
+            let start = added.base();
+            state::set_base(db, admission.task, start, factory.trust_worktrees())?;
+            if base.is_some() && start.is_some() {
+                db.execute(
+                    "UPDATE tasks SET parent_head = ?2 WHERE id = ?1",
+                    rusqlite::params![admission.task, start],
+                )?;
+            }
+            (worktree, branch, added)
+        }
+        Err(reason) if runtime::waits(&reason) => {
+            set_reason(db, admission.task, &reason)?;
+            return Ok(Ok(None));
+        }
+        Err(reason) => return Ok(Err(reason)),
+    };
+    let task = admission.task;
+    match crate::recipe::before_run(db, factory, home, task, repo, &worktree, &added, recipes)? {
+        crate::recipe::Before::Go => {}
+        crate::recipe::Before::Waits => return Ok(Ok(None)),
+        crate::recipe::Before::Blocked(reason) => return Ok(Err(reason)),
+    }
+    Ok(Ok(Some(Worktree {
+        path: worktree,
+        branch,
+        base,
+    })))
 }
 
 /// The most of the diff a detached run's first prompt carries.
@@ -3794,6 +4076,8 @@ struct Started<'a> {
     trust: bool,
     /// The direnv config folder that trusts the run's folders, so the harness starts in `.envrc`.
     direnv: Option<&'a Path>,
+    /// The daemon's variables the run loses, and the secrets it gets.
+    secrets: &'a crate::secrets::Resolved,
 }
 
 /// The MCP servers `agent` names, found in the person's own config of its harness when its run
@@ -3888,6 +4172,9 @@ fn launch(
                 .map_or("manual", PermissionMode::as_str),
             scope,
             env: &env,
+            unset: &started.secrets.unset,
+            hidden: &factory.own_secret_envs(),
+            secrets: &started.secrets.given,
             debate: started.debate,
             gives_up: started.gives_up,
             servers: started.servers,
@@ -3982,6 +4269,14 @@ fn compact_idle(
                 continue;
             }
         };
+        // A compaction does no work of a task, so it gets no secret, and loses the daemon's.
+        let secrets = crate::secrets::Resolved {
+            unset: trace
+                .factory
+                .scrub(agent.value.secrets.as_deref(), None)
+                .unset,
+            given: Vec::new(),
+        };
         let started = Started {
             name,
             tmux: &tmux,
@@ -3998,6 +4293,7 @@ fn compact_idle(
             jail: None,
             trust: false,
             direnv: None,
+            secrets: &secrets,
         };
         let env: Vec<String> = guard_env(trace.factory).collect();
         if let Err(error) = launch(

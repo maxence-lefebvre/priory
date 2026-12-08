@@ -5,6 +5,11 @@ if [ -e "$FAKE_DIR/no-systemd" ]; then
   echo 'Failed to connect to bus: No medium found' >&2
   exit 1
 fi
+# `show --property=KillMode` prints FAKE_DIR/kill-mode, or process.
+if [ "${2-}" = show ] && [ "${4-}" = --property=KillMode ]; then
+  cat "$FAKE_DIR/kill-mode" 2>/dev/null || echo process
+  exit 0
+fi
 # `show` prints the cgroup path in FAKE_DIR/slice-cgroup, logged in FAKE_DIR/shown.log.
 if [ "${2-}" = show ]; then
   echo "$*" >> "$FAKE_DIR/shown.log"

@@ -10,7 +10,7 @@ fn a_run_starts_in_its_own_scope_inside_the_agents_slice_capped_at_90_percent() 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
     assert_eq!(
         fake_log(&setup, "systemd-run.log"),
-        ["--user --scope --quiet --collect --expand-environment=no --slice=priory-agents.slice"]
+        scopes("priory.slice", "priory-agents.slice")
     );
     let cpus = std::thread::available_parallelism().unwrap().get();
     // CPU weights split the CPU between siblings, so the weight goes on the top-level slice.
@@ -25,6 +25,37 @@ fn a_run_starts_in_its_own_scope_inside_the_agents_slice_capped_at_90_percent() 
         ]
     );
     assert_eq!(setup.rows("runs")[0][7], "-");
+}
+
+/// The `systemd-run` options of the tmux server's scope in `server`, then of the run's in `run`.
+fn scopes(server: &str, run: &str) -> [String; 2] {
+    [server, run].map(|slice| {
+        format!("--user --scope --quiet --collect --expand-environment=no --slice={slice}")
+    })
+}
+
+#[test]
+fn the_tmux_server_starts_in_its_own_scope_so_a_stop_of_the_daemons_unit_spares_it() {
+    let mut setup = Setup::new("slice-server");
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
+    assert_eq!(
+        fake_log(&setup, "systemd-run.log"),
+        scopes("priory.slice", "priory-agents.slice")
+    );
+    let pid = setup.tmux(&["display-message", "-p", "#{pid}"]);
+    let pid = String::from_utf8(pid.stdout).unwrap();
+    let Ok(environ) = fs::read(format!("/proc/{}/environ", pid.trim())) else {
+        eprintln!("skipped the check: this host has no /proc to read the tmux server's scope");
+        return;
+    };
+    let scope = environ
+        .split(|byte| *byte == 0)
+        .find_map(|variable| variable.strip_prefix(b"FAKE_SCOPE="));
+    assert_eq!(scope, Some(&b"priory.slice"[..]));
 }
 
 #[test]
@@ -55,7 +86,10 @@ fn a_systemd_older_than_254_starts_runs_without_the_expand_environment_option() 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
     assert_eq!(
         fake_log(&setup, "systemd-run.log"),
-        ["--user --scope --quiet --collect --slice=priory-agents.slice"]
+        [
+            "--user --scope --quiet --collect --slice=priory.slice",
+            "--user --scope --quiet --collect --slice=priory-agents.slice"
+        ]
     );
 }
 
@@ -73,9 +107,13 @@ fn the_agents_slice_takes_its_name_from_priory_slice_and_its_caps_from_the_runne
     );
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
+    // A top-level slice has no parent outside its quota, so the server goes to the default slice.
     assert_eq!(
         fake_log(&setup, "systemd-run.log"),
-        ["--user --scope --quiet --collect --expand-environment=no --slice=scratch.slice"]
+        [
+            "--user --scope --quiet --collect --expand-environment=no",
+            "--user --scope --quiet --collect --expand-environment=no --slice=scratch.slice"
+        ]
     );
     let cpus = std::thread::available_parallelism().unwrap().get();
     assert_eq!(
@@ -133,7 +171,7 @@ fn left_alone(setup: &Setup, why: &str) {
     assert!(fake_log(setup, "systemctl.log").is_empty());
     assert_eq!(
         fake_log(setup, "systemd-run.log"),
-        ["--user --scope --quiet --collect --expand-environment=no --slice=priory-agents.slice"]
+        scopes("priory.slice", "priory-agents.slice")
     );
     let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap();
     let line = format!("left the limits of priory-agents.slice alone: {why}");
@@ -154,6 +192,98 @@ fn a_daemon_inside_the_agents_slice_leaves_its_limits_alone() {
     setup.start();
 
     left_alone(&setup, "this daemon runs inside it");
+}
+
+const UNIT: &str = "/user.slice/user-1000.slice/user@1000.service/app.slice/priory-daemon.service";
+
+/// A daemon run by the user unit `priory-daemon.service` with KillMode `mode`, started with a tmux
+/// server in the unit's cgroup when `server` holds, once its run started, and that server's pid.
+fn started_by_a_unit(name: &str, mode: &str, server: bool) -> (Setup, Option<String>) {
+    let mut setup = Setup::new(name);
+    let in_unit = |pid: &str| {
+        fs::create_dir_all(setup.dir.join("proc").join(pid)).unwrap();
+        fs::write(
+            setup.dir.join("proc").join(pid).join("cgroup"),
+            format!("0::{UNIT}\n"),
+        )
+        .unwrap();
+    };
+    in_unit("self");
+    let pid = server.then(|| {
+        assert!(
+            setup
+                .tmux(&["new-session", "-d", "-s", "old", "sleep 600"])
+                .status
+                .success()
+        );
+        let pid = setup.tmux(&["display-message", "-p", "#{pid}"]).stdout;
+        String::from_utf8(pid).unwrap().trim().to_owned()
+    });
+    if let Some(pid) = &pid {
+        in_unit(pid);
+    }
+    fs::write(setup.dir.join("fake/kill-mode"), format!("{mode}\n")).unwrap();
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
+    (setup, pid)
+}
+
+fn daemon_log(setup: &Setup) -> String {
+    fs::read_to_string(setup.dir.join("daemon.log")).unwrap()
+}
+
+const KILLS: &str = "the daemon's unit priory-daemon.service has KillMode=control-group, so a stop of it kills every process left in its cgroup: set KillMode=process";
+
+#[test]
+fn a_daemon_whose_unit_kills_its_whole_cgroup_says_so_once() {
+    let (setup, _) = started_by_a_unit("unit-control-group", "control-group", false);
+
+    let (desk, log) = (desk_text(&setup), daemon_log(&setup));
+    assert_eq!(desk.matches(KILLS).count(), 1, "desk: {desk}");
+    assert_eq!(log.matches(KILLS).count(), 1, "daemon log: {log}");
+    assert!(!desk.contains("tmux server"), "desk: {desk}");
+}
+
+#[test]
+fn a_daemon_whose_unit_kills_its_whole_cgroup_names_the_tmux_server_inside_it() {
+    let (setup, pid) = started_by_a_unit("unit-server", "mixed", true);
+
+    let said = format!(
+        "the tmux server {} runs in the cgroup of priory-daemon.service, so a stop of it ends every run",
+        pid.unwrap()
+    );
+    let desk = desk_text(&setup);
+    assert!(desk.contains("has KillMode=mixed"), "desk: {desk}");
+    assert_eq!(desk.matches(&said).count(), 1, "desk: {desk}");
+    assert_eq!(daemon_log(&setup).matches(&said).count(), 1);
+}
+
+#[test]
+fn a_daemon_whose_unit_kills_only_the_daemon_says_nothing_even_with_the_server_inside() {
+    let (setup, _) = started_by_a_unit("unit-process", "process", true);
+
+    let (desk, log) = (desk_text(&setup), daemon_log(&setup));
+    assert!(!desk.contains("priory-daemon.service"), "desk: {desk}");
+    assert!(!log.contains("priory-daemon.service"), "daemon log: {log}");
+}
+
+#[test]
+fn a_restart_with_killmode_process_takes_the_warning_off_the_desk() {
+    let (mut setup, _) = started_by_a_unit("unit-fixed", "control-group", false);
+    assert!(desk_text(&setup).contains(KILLS));
+
+    setup.crash();
+    fs::write(setup.dir.join("fake/kill-mode"), "process\n").unwrap();
+    setup.start();
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while desk_text(&setup).contains(KILLS) {
+        assert!(Instant::now() < deadline, "{}", desk_text(&setup));
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// Another home whose daemon runs until the returned lock drops, as the slice's owner.

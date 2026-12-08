@@ -169,12 +169,19 @@ fn bench_replay_plays_a_case_from_its_start_commit_to_its_irreversible_step_and_
         ]
     );
     let env = setup.replay_log("env");
-    for dropped in ["GH_TOKEN", "FAKE_DIR", "PRIORY_FACTORY"] {
+    for dropped in ["GH_TOKEN", "FAKE_DIR"] {
         assert!(
             !env.iter().any(|name| name == dropped),
             "{dropped} reached the run: {env:?}"
         );
     }
+    // The run gets the scratch copy of the factory, never the person's own.
+    let factory = setup.replay_log("factory");
+    assert!(
+        Path::new(&factory[0]).starts_with(&scratch),
+        "the run's PRIORY_FACTORY is {factory:?}, outside the scratch folder {}",
+        scratch.display()
+    );
     assert!(
         !setup.dir.join("home/worktrees").exists(),
         "the replay worked in this machine's own worktrees"
@@ -242,6 +249,87 @@ fn bench_replay_ends_a_turn_past_its_turn_timeout() {
     assert!(stdout.contains("\nending: timed out\n"), "{stdout}");
     assert!(stdout.starts_with("estimate: $0.0000 of a $1.0000 budget, plus at most $0.0000 if it ends inside a turn of 3s\n"), "{stdout}");
     assert!(!scratch_of(&stdout).exists());
+}
+
+/// Kills, on drop, every process a replay's scratch folder `0` started, so a failed test leaks none.
+struct Started(PathBuf);
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        let found = tmux_dir::inheriting(&self.0).unwrap_or_default();
+        if !found.is_empty() {
+            let _ = harness::command("kill").arg("-9").args(&found).output();
+        }
+    }
+}
+
+/// The `priory daemon` among `pids`, by its command line.
+fn daemon_of(pids: &[String]) -> Option<String> {
+    pids.iter()
+        .find(|pid| {
+            fs::read(format!("/proc/{pid}/cmdline"))
+                .is_ok_and(|line| line.split(|byte| *byte == 0).any(|arg| arg == b"daemon"))
+        })
+        .cloned()
+}
+
+#[test]
+fn bench_replay_killed_with_sigkill_takes_its_daemon_and_agents_down_and_the_next_replay_sweeps_its_folder()
+ {
+    if !Path::new("/proc/self/environ").exists() {
+        eprintln!("skipped: this host has no /proc to find the replay's daemon");
+        return;
+    }
+    let (setup, case, _) = replayable("replay-killed", 1);
+    setup.calls(&[result("passed")]);
+    setup.hold("hold-call");
+    let factory = setup.dir.join("factory");
+    let args = |timeout| {
+        let mut args = vec!["replay", factory.to_str().unwrap(), case.to_str().unwrap()];
+        args.extend(["--budget", "1", "--turn-timeout", timeout]);
+        args
+    };
+    let mut replay = setup.start_bench(&args("10m"));
+    let scratch = setup
+        .tmux
+        .path()
+        .join(format!("priory-replay-{}", replay.id()));
+    let _started = Started(scratch.clone());
+    setup.until_faked("replay/where");
+    let running = || tmux_dir::inheriting(&scratch).unwrap();
+    let started = running();
+    assert!(
+        started.len() > 1,
+        "only the daemon runs, no tmux server or agent: {started:?}"
+    );
+    let daemon =
+        daemon_of(&started).unwrap_or_else(|| panic!("no daemon runs in {}", scratch.display()));
+
+    replay.kill().unwrap();
+    replay.wait().unwrap();
+
+    // An exiting daemon no longer reads as running, but keeps its pid until it is reaped.
+    let gone = || priory_runtime::owner::started(&daemon).is_none() && running().is_empty();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !gone() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(
+        priory_runtime::owner::started(&daemon).is_none(),
+        "the daemon {daemon} outlived its replay by 10s"
+    );
+    assert_eq!(
+        running(),
+        Vec::<String>::new(),
+        "the tmux server or an agent of the killed replay outlived it by 10s"
+    );
+    let next = setup.bench(&args("3s"), Duration::from_secs(120));
+    assert!(next.status.success(), "{next:?}");
+    assert!(
+        !scratch.exists(),
+        "the next replay left {}",
+        scratch.display()
+    );
 }
 
 #[test]

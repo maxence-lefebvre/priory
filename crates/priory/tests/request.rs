@@ -51,7 +51,7 @@ impl Setup {
             .args(args)
             .env("HERDR_BUS_DB", self.dir.join("bus.db"))
             .env("PRIORY_DB", self.dir.join("priory.db"))
-            .env("USER", "max")
+            .env("USER", "sam")
             .output()
             .unwrap()
     }
@@ -124,7 +124,7 @@ fn a_request_publishes_its_source_event_then_the_task_request() {
     let (source, task) = (&published[0].message, &published[1].message);
     assert_eq!(source.subject.as_deref(), Some("cli:docs-1"));
     assert_eq!(source.data["text"], "Fix the docs");
-    assert_eq!(source.data["person"], "max");
+    assert_eq!(source.data["person"], "sam");
     assert_eq!(source.data["repo"], "owner/repo");
     assert!(source.data["time"].as_str().unwrap().ends_with('Z'));
     assert_eq!(
@@ -426,7 +426,7 @@ impl Setup {
             .env("PRIORY_DB", self.dir.join("priory.db"))
             .env("PRIORY_NOW", "2026-11-20T10:00:00Z")
             .env("TZ", "UTC")
-            .env("USER", "max")
+            .env("USER", "sam")
             .output()
             .unwrap()
     }
@@ -803,7 +803,7 @@ impl Setup {
             .env("PRIORY_DB", self.dir.join("priory.db"))
             .env("PRIORY_NOW", "2026-11-20T10:00:00Z")
             .env("TZ", "UTC")
-            .env("USER", "max")
+            .env("USER", "sam")
             .output()
             .unwrap()
     }

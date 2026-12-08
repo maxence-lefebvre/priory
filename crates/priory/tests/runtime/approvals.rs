@@ -161,21 +161,43 @@ fn a_staged_task_resumed_once_its_trigger_is_no_longer_staged_opens_its_pull_req
 }
 
 #[test]
-fn a_staged_task_never_starts_an_irreversible_model_step() {
-    let mut setup = Setup::with_workflow("build-staged", &autonomous_build(""));
+fn a_staged_irreversible_model_step_runs_and_records_the_writes_it_would_make() {
+    let mut setup = Setup::with_workflow(
+        "build-staged",
+        &autonomous_build(r#"guard = { allow = ["gh-pr-comment"] }"#),
+    );
     setup.staged();
+    let comment = "gh pr comment 12 --body hi";
+    let create = "gh pr create --title T --body B";
+    setup.calls(&[json!([bash(comment), bash(create), result("passed")])]);
     setup.publish(&requested(42));
 
     setup.start();
 
+    let replies = setup.replied(3);
+    for reply in &replies[..2] {
+        let reason = guard_denied(reply).unwrap_or_else(|| panic!("{reply}"));
+        assert!(reason.contains("is a staged trial"), "{reason}");
+    }
     let tasks = setup.until("tasks", |rows| {
         rows.first().is_some_and(|row| row[4] == "blocked")
     });
     assert_eq!(tasks[0][3], "build");
-    assert!(setup.rows("runs").is_empty(), "no run starts");
+    let actions = setup.rows("actions");
+    assert_eq!(actions.len(), 1, "{actions:?}");
+    assert_eq!(actions[0][2..5], ["build", "model-step", "staged"]);
+    let preview = &actions[0][8];
+    assert!(
+        preview.contains(&format!("would run (gh-pr-comment): {}", json!(comment))),
+        "{preview}"
+    );
+    assert!(
+        preview.contains(&format!("would run (staged-publish): {}", json!(create))),
+        "{preview}"
+    );
     let shown = desk(&setup, &[])[0].join(" ");
     assert!(
-        shown.contains("staged: step build is irreversible, so its run did not start"),
+        shown.contains("staged: step build ran as a trial and wrote nothing, holding back 2 calls"),
         "{shown}"
     );
 }
@@ -202,7 +224,7 @@ fn a_done_task_reopens_at_the_model_step_whose_result_opened_its_pull_request() 
 }
 
 #[test]
-fn a_comment_on_a_closed_pull_request_reopens_nothing_before_its_close_arrives() {
+fn a_comment_read_closed_that_names_no_pull_request_state_reopens_nothing_before_its_close() {
     let setup = gated("reopen-closed");
     setup.publish(&check(1, 0));
     setup.until("tasks", |rows| rows[0][4] == "done");

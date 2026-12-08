@@ -11,7 +11,7 @@ request was retargeted (see [Stacks in routing.md](../daemon/routing.md#stacks))
 | ----- | --------- | ------ |
 | opened | the repository's `issues` list | `github.issues.opened` |
 | label added, closed | the repository's `issues/events` | `github.issues.labeled` |
-| reviews and comments | a GraphQL query of every open pull request, and every pull request a new event above names | `github.pull_request_review.submitted` |
+| reviews and comments | a GraphQL query of every open pull request, every pull request that a new event above or a comment among the repository's newest 100 names, and every closed pull request a task owned in the last 7 days | `github.pull_request_review.submitted` |
 | review thread comments | the repository's `pulls/comments`, newest 100, kept for the pull requests the query read | `github.pull_request_review.submitted` |
 | check runs and snapshots | the same query, on each pull request's head commit | `github.check_run.completed` |
 | check runs at a merge | the commit's `check-runs`, for each task pull request merged in the last 7 days | `github.check_run.completed` |
@@ -30,8 +30,8 @@ A `github` trigger can start a task from five pull request events. Its keys are 
 | `pull_request.opened` | none | `pull_request.number` |
 | `pull_request.comment`, `pull_request_review_comment`, `pull_request_review.submitted` | `author`, and `commenter`, optional | `pull_request.number` |
 
-A comment or review matches a trigger when its pull request is open and the pull request's
-`author` is the filter's `author`.
+A comment or review matches a trigger when its pull request is open, or the trigger sets
+`closed = true`, and the pull request's `author` is the filter's `author`.
 With `commenter`, the comment's `actor` must be that login too. Without it, a bot's review matches
 no trigger. A comment or review by someone without write access, whose `association` is not
 `OWNER`, `MEMBER` or `COLLABORATOR`, matches no trigger either, and neither does one marked `agent`.
@@ -90,6 +90,24 @@ to find a revert.
 The intake reads check runs, not check suites. Branch protection and R6.6 name required checks by
 check run, such as `test (ubuntu)`, while a suite folds every run of one app into one conclusion.
 Commit statuses are not published. A re-run gets a new check run id, so it publishes again.
+
+### A red check's error line
+
+A red check's event carries `error`, its first error line, so the daemon's
+[breaker](../daemon/waits.md#a-fix-that-fails-the-same-way) can tell two failures of one job apart.
+For each completed check run whose conclusion is not `success`, `neutral` or `skipped`, the intake
+reads the run's annotations once, with `repos/{repo}/check-runs/{id}/annotations`. It keeps the
+first line of the first `failure` annotation, skipping GitHub Actions' `Process completed with exit
+code N.`, which every failed job has. Without one, it keeps the first line of the run's output
+title, which the open pull request query reads beside the run. A fork's CI writes these, so the
+intake drops their terminal escape sequences and control and format characters, such as BEL or a
+zero-width space. The line is then trimmed and cut to 200 characters.
+
+GitHub Actions leaves a job's output title empty and puts the errors a problem matcher or an
+`::error` command finds in its annotations, so the annotations come first. A completed run's
+annotations do not change, so the intake keeps what it read for each run id until it restarts. A
+read that fails, a rate limit among them, keeps the output title's line for that event and is not
+kept, so the next poll reads the annotations again.
 
 ### Superseded runs
 
@@ -208,6 +226,26 @@ grace period counts from the last push or later.
 - When an event names a pull request that is also open, the poll takes the snapshot from the open
   list, the later of its two reads.
 
+### Check runs on the base branch
+
+When the base branch is red, every pull request into it fails the same checks. The daemon tells
+that failure from the pull request's own by the checks at the base branch's tip (see
+[A red base branch](../daemon/waits.md#a-red-base-branch)). So the intake publishes
+`github.branch.check_runs`, the newest run of each check name there.
+
+- It reads the base branch of each open pull request whose head has a failing check, once per
+  branch and poll: `repos/{repo}/commits/heads/{base}/check-runs?per_page=100`, with `{base}`
+  percent-encoded, then `&page=2` and on until it holds `total_count` runs, up to 10 pages. It
+  stops once no open pull request into that branch is red.
+- It publishes the event before the poll's pull request checks, so the daemon reads the base first.
+- It publishes once per tip and set of red and pending checks, so an unchanged tip publishes nothing.
+- A check counts by its name. A cancelled run counts as red: a newer push gives the branch a new tip
+  and a new event.
+- Each red check carries its first error line, read as for the pull request's own checks.
+- A branch with no check run publishes nothing. So does any failed read, such as a 404 or a rate
+  limit, and a read whose pages end short of `total_count`. Neither fails the poll: the daemon then
+  judges the pull request's checks as before.
+
 ## Keys and ids
 
 | What | Value |
@@ -235,6 +273,11 @@ Each message id is the UUIDv5 of a name:
 - Reviews and checks are read for open pull requests and for any pull request a new issue event
   names, such as its `closed` event. A check that completes after its pull request closed and a
   poll passed is missed.
+- After a close, a pull request's comments are read while they are among the repository's newest
+  100. Its reviews with no comment are read for 7 days after its owning task was done, and later
+  only by webhook. A repository nothing else names stops being polled after those 7 days.
+- A comment on a closed pull request makes each poll read that pull request again until the comment
+  leaves the newest 100: up to one more GraphQL request per poll, for 25 pull requests.
 - The query reads the last 50 reviews, the last 50 comments and the first 100 checks of the head
   commit per pull request.
 - A poll reads the repository's newest 100 review thread comments. More than 100 between two polls

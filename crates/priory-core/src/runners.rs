@@ -6,8 +6,9 @@ use jiff::{SignedDuration, Timestamp};
 use priory_factory::factory::{EventLog, Factory};
 use priory_factory::filters::{self, Labels};
 use priory_intake::intake::{
-    self, ASK_ANSWERED as ANSWERED, ASK_APPLIED as APPLIED, ASK_DISMISSED as DISMISSED,
-    ASK_POSTED as POSTED, DIOCESE_ALIVE, OUTPUT, RUNNER_ALIVE as ALIVE, TASK_ACTED as ACTED,
+    self, ASK_ANSWERED as ANSWERED, ASK_APPLIED as APPLIED, ASK_COMMENTED as COMMENTED,
+    ASK_DISMISSED as DISMISSED, ASK_POSTED as POSTED, ASK_UNCOMMENTED as UNCOMMENTED,
+    DIOCESE_ALIVE, OUTPUT, POOL_RELEASED, RUNNER_ALIVE as ALIVE, TASK_ACTED as ACTED,
     TASK_APPLIED as ACT_APPLIED, TASK_CLAIMED as CLAIMED, TASK_DROPPED as DROPPED,
     TASK_HELD as HELD,
 };
@@ -120,15 +121,18 @@ pub(crate) fn view(
 }
 
 /// The messages that name the runner they come from or go to, refused for a runner without a file.
-const NAMED: [&str; 8] = [
+const NAMED: [&str; 11] = [
     ALIVE,
     HELD,
     POSTED,
     APPLIED,
     ANSWERED,
     DISMISSED,
+    COMMENTED,
+    UNCOMMENTED,
     ACTED,
     ACT_APPLIED,
+    POOL_RELEASED,
 ];
 
 /// Handles `message` when ownership decides it, and returns the tmux sessions to kill. `None` leaves
@@ -157,6 +161,7 @@ pub(crate) fn handle(
                 None => offer(tx, None, trace.factory, message.time)?,
                 Some(me) if text("runner") == me => {
                     take_over(tx, me, trace.factory, message)?;
+                    release_picks(tx, me, trace.factory, message)?;
                     offer(tx, Some(me), trace.factory, message.time)?;
                 }
                 Some(_) => {}
@@ -193,6 +198,10 @@ pub(crate) fn handle(
             "noted"
         }
         CLAIMED => return claimed(tx, message, me, trace, counter).map(Some),
+        POOL_RELEASED => {
+            crate::keep_busy::released(tx, trace.factory, message)?;
+            "noted"
+        }
         POSTED => {
             if text("runner") != me {
                 mirror(tx, message)?;
@@ -209,6 +218,13 @@ pub(crate) fn handle(
                 "elsewhere"
             } else {
                 apply(tx, message, me, trace)?
+            }
+        }
+        COMMENTED | UNCOMMENTED => {
+            comment_submitted(tx, message)?;
+            match text("runner") == me {
+                true => apply(tx, message, me, trace)?,
+                false => "elsewhere",
             }
         }
         ACT_APPLIED => {
@@ -415,7 +431,9 @@ pub(crate) fn apply(
     let submission = submission(message);
     let ask = message.data["ask"].as_i64();
     // Anyone can publish on the log, so a malformed write is refused, never fatal.
-    let applied = if message.kind == ANSWERED {
+    let applied = if message.kind == COMMENTED || message.kind == UNCOMMENTED {
+        commented(tx, message)?
+    } else if message.kind == ANSWERED {
         match serde_json::from_value::<crate::tools::Answer>(message.data.clone()) {
             Ok(answer) => {
                 let head = |worktree: &std::path::Path, branch: &str| {
@@ -461,6 +479,48 @@ pub(crate) fn apply(
     })
 }
 
+/// Applies a comment, or the removal of one, that another machine sent to an ask of this runner.
+fn commented(
+    tx: &Transaction,
+    message: &Message,
+) -> rusqlite::Result<Result<&'static str, String>> {
+    let data = &message.data;
+    let int = |field: &str| data[field].as_i64();
+    let line = |field: &str| {
+        data[field]
+            .as_u64()
+            .and_then(|line| usize::try_from(line).ok())
+    };
+    if message.kind == UNCOMMENTED {
+        let removal = (|| {
+            Some(crate::plan::UncommentLine {
+                plan_uncomment: int("comment")?,
+                ask: int("ask")?,
+                revision: int("revision")?,
+            })
+        })();
+        return match removal {
+            Some(removal) => Ok(crate::plan::uncomment_in(tx, &removal)?.map(|_| "uncommented")),
+            None => Ok(Err("a malformed removal of a comment".to_owned())),
+        };
+    }
+    let comment = (|| {
+        Some(crate::plan::CommentLine {
+            plan_comment: int("ask")?,
+            revision: int("revision")?,
+            file: data["file"].as_str().map(str::to_owned),
+            first: line("first")?,
+            last: line("last")?,
+            quote: data["quote"].as_str()?.to_owned(),
+            body: data["body"].as_str()?.to_owned(),
+        })
+    })();
+    match comment {
+        Some(comment) => Ok(crate::plan::comment_in(tx, &comment)?.map(|_| "commented")),
+        None => Ok(Err("a malformed comment".to_owned())),
+    }
+}
+
 /// The id a sender knows its answer or dismiss by: the one it put in the message, else the
 /// message's own, as an answer sent before submissions existed carries.
 fn submission(message: &Message) -> String {
@@ -496,24 +556,65 @@ fn submitted(tx: &Transaction, message: &Message) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Records what the owner made of a submission.
+/// Records a comment or its removal sent to another runner's ask, pending until that runner
+/// applies it.
+fn comment_submitted(tx: &Transaction, message: &Message) -> rusqlite::Result<()> {
+    let data = &message.data;
+    let (Some(runner), Some(ask)) = (data["runner"].as_str(), data["ask"].as_i64()) else {
+        return Ok(());
+    };
+    let verb = if message.kind == COMMENTED {
+        "comment"
+    } else {
+        "uncomment"
+    };
+    tx.execute(
+        "INSERT OR IGNORE INTO remote_comment_submissions
+           (submission, runner, ask, revision, verb, comment, file, first, last, body, sent)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        params![
+            submission(message),
+            runner,
+            ask,
+            data["revision"].as_i64(),
+            verb,
+            data["comment"].as_i64(),
+            data["file"].as_str(),
+            data["first"].as_i64(),
+            data["last"].as_i64(),
+            data["body"].as_str(),
+            message.time.to_string()
+        ],
+    )?;
+    Ok(())
+}
+
+/// Records what the owner made of a submission: an answer, a dismiss, a comment or a removal.
 fn outcome(tx: &Transaction, message: &Message) -> rusqlite::Result<()> {
     let data = &message.data;
     let outcome = data["outcome"].as_str();
-    if !matches!(outcome, Some("answered" | "dismissed" | "refused")) {
-        return Ok(());
+    let tables: &[&str] = match outcome {
+        Some("answered" | "dismissed") => &["remote_submissions"],
+        Some("commented" | "uncommented") => &["remote_comment_submissions"],
+        // A refusal names no verb, and its submission is in one of the two.
+        Some("refused") => &["remote_submissions", "remote_comment_submissions"],
+        _ => return Ok(()),
+    };
+    for table in tables {
+        tx.execute(
+            &format!(
+                "UPDATE {table} SET outcome = ?2, why = ?3, applied = ?4
+                 WHERE submission = ?1 AND runner = ?5 AND outcome IS NULL"
+            ),
+            params![
+                data["submission"].as_str(),
+                outcome,
+                data["why"].as_str(),
+                message.time.to_string(),
+                data["runner"].as_str()
+            ],
+        )?;
     }
-    tx.execute(
-        "UPDATE remote_submissions SET outcome = ?2, why = ?3, applied = ?4
-         WHERE submission = ?1 AND runner = ?5 AND outcome IS NULL",
-        params![
-            data["submission"].as_str(),
-            outcome,
-            data["why"].as_str(),
-            message.time.to_string(),
-            data["runner"].as_str()
-        ],
-    )?;
     Ok(())
 }
 
@@ -1021,6 +1122,7 @@ fn claimed(
         None => None,
     };
     let request = data["request"].as_str().unwrap_or_default();
+    crate::keep_busy::landed(tx, request)?;
     // Every runner records the log in its order, so inbox positions compare alike everywhere.
     let at = tx
         .query_row("SELECT seq FROM inbox WHERE id = ?1", [request], |row| {
@@ -1228,6 +1330,36 @@ fn take_over(
         send(
             tx,
             &stamped(CLAIMED, claim, &id).subject(key).time(alive.time),
+        )?;
+    }
+    Ok(())
+}
+
+/// Releases each pick of a shared pool whose picker's lease ended before this runner's `alive`
+/// while no claim of its key reached the log, unless a task holds the key. Every runner sends the
+/// release under one id, so the log keeps one.
+fn release_picks(
+    tx: &Transaction,
+    me: &str,
+    factory: &Factory,
+    alive: &Message,
+) -> rusqlite::Result<()> {
+    let diocese = diocese(tx)?;
+    for (pick, key, from, at) in crate::keep_busy::unlanded(tx, factory, me)? {
+        // The pick itself shows its runner alive when it sent it.
+        let picked = Timestamp::from_second(at).ok();
+        let renewed = lease(tx, &from)?.max(picked);
+        if !lapsed(renewed, diocese, alive.time)
+            || owner(tx, &key)?.is_some_and(|owner| owner.hold != Hold::Ended)
+        {
+            continue;
+        }
+        let release = json!({ "pick": pick, "key": key, "from": from, "runner": me });
+        send(
+            tx,
+            &stamped(POOL_RELEASED, release, &format!("pool-release/{pick}"))
+                .subject(key)
+                .time(alive.time),
         )?;
     }
     Ok(())
@@ -1622,6 +1754,28 @@ pub(crate) fn flush(db: &Connection, log: &dyn Log) -> Result<(), Error> {
     Ok(())
 }
 
+/// How long the inbox keeps a heartbeat, as dedup for a log read again: liveness reads the
+/// `leases` and `diocese` tables.
+const BEATS_KEPT: SignedDuration = SignedDuration::from_hours(24);
+
+/// Deletes the noted alive and diocese heartbeats older than `BEATS_KEPT` before the newest one
+/// the tables hold, so every machine deletes the same rows. Keeps a heartbeat that a foreign key
+/// references. Returns how many it deleted.
+pub(crate) fn prune(db: &Connection) -> rusqlite::Result<usize> {
+    db.execute(
+        "DELETE FROM inbox WHERE type IN (?1, ?2) AND outcome = 'noted'
+           AND julianday(time) < julianday(
+             max(coalesce((SELECT max(alive) FROM leases), 0), coalesce((SELECT last FROM diocese), 0))
+               - ?3, 'unixepoch')
+           AND NOT EXISTS (SELECT 1 FROM results WHERE results.inbox = inbox.seq)
+           AND NOT EXISTS (SELECT 1 FROM actions WHERE actions.inbox = inbox.seq)
+           AND NOT EXISTS (SELECT 1 FROM waits WHERE waits.inbox = inbox.seq)
+           AND NOT EXISTS (
+             SELECT 1 FROM subscription_deliveries WHERE subscription_deliveries.seq = inbox.seq)",
+        params![ALIVE, DIOCESE_ALIVE, BEATS_KEPT.as_secs()],
+    )
+}
+
 /// Another runner's ask `ask` as this runner's mirror holds it, listed as `asks` lists it.
 pub fn mirrored(db: &Connection, runner: &str, ask: i64) -> rusqlite::Result<Option<Value>> {
     let found = db
@@ -1772,6 +1926,14 @@ fn remote_row(
         db,
         "SELECT submission, verb, revision, text, sent, outcome, why, applied
          FROM remote_submissions WHERE runner = ?1 AND ask = ?2 ORDER BY sent, submission",
+        params![runner, ask],
+    )?;
+    listed["comment_submissions"] = crate::listing::rows(
+        db,
+        "SELECT submission, verb, revision, comment, file, first, last, body, sent, outcome, why,
+                applied
+         FROM remote_comment_submissions WHERE runner = ?1 AND ask = ?2
+         ORDER BY sent, submission",
         params![runner, ask],
     )?;
     Ok(listed)
@@ -1993,7 +2155,7 @@ pub(crate) fn unaccepted_desk_items(db: &Connection) -> rusqlite::Result<Vec<Val
             let band = row["band"].as_str().unwrap_or("-");
             let reason = row["reason"].as_str().unwrap_or_default();
             json!({
-                "since": row["since"], "kind": "queue", "id": row["key"], "task": null, "key": row["key"],
+                "since": row["since"], "priority": "info", "kind": "queue", "id": row["key"], "task": null, "key": row["key"],
                 "step": null, "lane": row["lane"], "what": format!("{band}: {reason}"),
                 "generation": null, "snoozed_until": null, "snoozed_at": null, "back_early": null,
             })
@@ -2137,7 +2299,7 @@ pub(crate) fn remote_desk_items(db: &Connection) -> rusqlite::Result<Vec<Value>>
             }
         });
         items.push(json!({
-            "since": ask["since"], "kind": "ask", "id": ask["id"], "task": null, "key": key,
+            "since": ask["since"], "priority": "warning", "kind": "ask", "id": ask["id"], "task": null, "key": key,
             "step": ask["step"], "lane": ask["lane"], "what": what, "routed_to": ask["routed_to"],
             "autopilot_left": ask["autopilot_left"], "generation": null,
             "snoozed_until": null, "snoozed_at": null, "back_early": null, "title": title,
@@ -2358,7 +2520,7 @@ pub(crate) struct Claim<'a> {
 }
 
 /// The diocese's heartbeats as a machine read them from the log.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Diocese {
     pub(crate) last: Timestamp,
     /// The first heartbeat after the latest gap: the log has been up since then.
@@ -2854,6 +3016,113 @@ mod tests {
     }
 
     #[test]
+    fn prune_keeps_the_last_day_of_heartbeats_and_what_liveness_reads() {
+        let mut b = Reader::new(0);
+        for minute in 0..2880 {
+            b.alive("a", minute);
+            b.beat(minute);
+        }
+        let last = at(2879) + SignedDuration::from_secs(30);
+        b.read(ALIVE, json!({ "runner": "a" }), last);
+        let beats = |db: &Connection| {
+            db.query_row(
+                "SELECT count(*) FROM inbox WHERE type IN (?1, ?2)",
+                [ALIVE, DIOCESE_ALIVE],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap()
+        };
+        let liveness = |db: &mut Connection| {
+            let tx = db.transaction().unwrap();
+            let lease = lease(&tx, "a").unwrap();
+            drop(tx);
+            (lease, diocese(db).unwrap())
+        };
+        let read = liveness(&mut b.db);
+        assert_eq!(beats(&b.db), 5761);
+
+        assert_eq!(prune(&b.db), Ok(2880));
+
+        assert_eq!(beats(&b.db), 2881);
+        assert_eq!(liveness(&mut b.db), read);
+        assert_eq!(prune(&b.db), Ok(0));
+    }
+
+    #[test]
+    fn prune_keeps_an_old_heartbeat_a_result_or_an_action_references() {
+        let mut b = Reader::new(0);
+        b.db.pragma_update(None, "foreign_keys", true).unwrap();
+        for minute in [0, 1, 2, 3000] {
+            b.alive("a", minute);
+        }
+        let seq = |minute: i64| {
+            b.db.query_row(
+                "SELECT seq FROM inbox WHERE time = ?1",
+                [at(minute).to_string()],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap()
+        };
+        let (result, action) = (seq(0), seq(1));
+        b.db.execute_batch(
+            "INSERT INTO tasks (key, workflow, step, state, trigger, source)
+               VALUES ('cli:1', 'default', 'implement', 'running', 'cli', 'cli');
+             INSERT INTO runs (task, step, agent, tmux, session)
+               VALUES (1, 'implement', 'implementer', 'priory-1', 's1');",
+        )
+        .unwrap();
+        b.db.execute(
+            "INSERT INTO results (run, task, step, outcome, summary, inbox)
+               VALUES (1, 1, 'implement', 'done', 'done', ?1)",
+            [result],
+        )
+        .unwrap();
+        b.db.execute(
+            "INSERT INTO actions (task, step, action, status, inbox)
+               VALUES (1, 'implement', 'open-pr', 'done', ?1)",
+            [action],
+        )
+        .unwrap();
+
+        assert_eq!(prune(&b.db), Ok(1));
+
+        let left =
+            b.db.prepare("SELECT seq FROM inbox WHERE type = ?1 ORDER BY seq")
+                .unwrap()
+                .query_map([ALIVE], |row| row.get::<_, i64>(0))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap();
+        assert_eq!(left, vec![result, action, seq(3000)]);
+    }
+
+    #[test]
+    fn prune_checks_every_foreign_key_into_the_inbox() {
+        let db = crate::state::memory();
+        let keys = db
+            .prepare(
+                "SELECT m.name || '.' || f.\"from\" FROM sqlite_master m,
+                   pragma_foreign_key_list(m.name) f
+                 WHERE m.type = 'table' AND f.\"table\" = 'inbox' ORDER BY 1",
+            )
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(
+            keys,
+            [
+                "actions.inbox",
+                "results.inbox",
+                "subscription_deliveries.seq",
+                "waits.inbox"
+            ],
+            "add a NOT EXISTS for the new key to `prune`"
+        );
+    }
+
+    #[test]
     fn a_heartbeat_after_a_pause_over_three_minutes_marks_the_log_back() {
         let mut b = Reader::new(0);
         b.beat(0);
@@ -2929,7 +3198,7 @@ mod tests {
                 (
                     "triggers/feedback.toml",
                     "source = \"github\"\nrepo = \"owner/name\"\non = \"pull_request.comment\"\n\
-                     filter = { author = \"max\" }\nworkflow = \"implement\"\n",
+                     filter = { author = \"sam\" }\nworkflow = \"implement\"\n",
                 ),
             ] {
                 let file = dir.join(path);
@@ -2974,7 +3243,7 @@ mod tests {
         fn comment(&mut self, first: usize) {
             let data = json!({
                 "repo": "owner/name", "pull_request": 3, "head_branch": "fix", "open": true,
-                "author": "max", "commenter": "max", "url": "https://github.com/owner/name/pull/3#c1",
+                "author": "sam", "commenter": "sam", "url": "https://github.com/owner/name/pull/3#c1",
             });
             let comment = Message::new(COMMENTED, data);
             let id = comment.id.to_string();

@@ -92,6 +92,30 @@ fn a_persons_consult_prints_the_investigators_report() {
 }
 
 #[test]
+fn a_persons_consult_with_no_repository_prints_the_report() {
+    if skipped_in_a_run("a_persons_consult_with_no_repository_prints_the_report") {
+        return;
+    }
+    let mut setup = consulting("consult-person-no-repo", "");
+    setup.memory(60);
+    setup.calls(&[reported("Release 4.2 introduced WEB-41.")]);
+    setup.start();
+    let factory = setup.dir.join("factory");
+
+    let output = setup.priory(&["consult", factory.to_str().unwrap(), "sentry", QUESTION]);
+
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        stdout(&output).starts_with("consult 1 reported by sentry:\n"),
+        "{output:?}"
+    );
+    assert!(
+        stdout(&output).ends_with("\n> Release 4.2 introduced WEB-41.\n"),
+        "{output:?}"
+    );
+}
+
+#[test]
 fn a_persons_consult_of_an_agent_that_is_no_investigator_is_refused_with_the_names() {
     if skipped_in_a_run(
         "a_persons_consult_of_an_agent_that_is_no_investigator_is_refused_with_the_names",
@@ -341,10 +365,10 @@ fn a_persons_consult_asking_for_help_prints_its_usage_and_stores_nothing() {
         let output = setup.priory(&[&["consult"], args.as_slice()].concat());
 
         assert!(output.status.success(), "{args:?}: {output:?}");
-        assert_eq!(
-            stdout(&output),
-            "usage: priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION\n",
-            "{args:?}"
+        assert!(
+            stdout(&output)
+                .starts_with("usage: priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION\n\n"),
+            "{args:?}: {output:?}"
         );
     }
     assert_eq!(consults(&setup), 0);

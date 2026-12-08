@@ -133,6 +133,16 @@ test("the Activity timeline draws every answered ask, event and run, newest firs
   assert.ok(!html.includes('id="answered-head"') && !html.includes('id="inbox"') && !html.includes('id="trace"'), "the three lists are gone");
 });
 
+test("a plan approval a person answered with an instruction reads as redirected by them", (t) => {
+  const asks = [
+    { id: 5, task: 7, state: "answered", title: "plan: approve the plan graded green?", answer: "film a way to reproduce first", redirected: true, answered_by: "serve", answered_at: "2026-11-25T10:01:00Z" },
+    { id: 6, task: 7, state: "answered", title: "plan: approve the plan graded green?", answer: "approved", redirected: false, answered_by: "serve", answered_at: "2026-11-25T10:09:00Z" },
+  ];
+  const html = draw(t, { asks });
+  assert.match(html, /<p class="said">Redirected <b>film a way to reproduce first<\/b> by a person<\/p>/);
+  assert.match(html, /<p class="said">Answered <b>approved<\/b> by a person<\/p>/);
+});
+
 test("a run's context lines say each gauge warning and compaction in plain text", (t) => {
   const html = draw(t, {
     runs: [{ id: 3, step: "implement", started: "2026-11-25T10:00:00Z", ended: "2026-11-25T10:05:00Z", end: "moved" }],

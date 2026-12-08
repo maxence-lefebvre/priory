@@ -632,6 +632,9 @@ fn verdict(
     if held(tx, task)? {
         return Ok(Err("its task is held".to_owned()));
     }
+    if crate::audit::of(tx, ask.id)? {
+        return Ok(Err("it is an audit sample of auto_answer".to_owned()));
+    }
     let Some(flow) = factory.workflows.get(&ask.workflow) else {
         return Ok(Err(format!(
             "its workflow {} is no longer in the factory",
@@ -754,6 +757,7 @@ pub(crate) fn judge(
         revision: ask.revision,
         run: false,
         by: AUTOPILOT.to_owned(),
+        comments: Vec::new(),
     };
     // A batch's go and any other refusal leaves the ask to the person, with no refusal noted on it.
     if let Err(why) = tools::answer_in(tx, &answer, trace, head)? {

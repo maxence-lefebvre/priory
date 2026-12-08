@@ -4,10 +4,10 @@ This page explains how the daemon could stop a fix loop that makes no progress: 
 red check or a repair that fails the same way as the attempt before. It holds the model, the slice
 that is built, the slices after it, and the open questions with a recommendation for each.
 
-The first slice is built: [A fix that fails the same way](../daemon/waits.md#a-fix-that-fails-the-same-way)
-describes it. It covers the red checks of the done gate, the `ci-fix-exhausted` reason. Slice 2 is
-built: [Checks that stay pending](../daemon/waits.md#checks-that-stay-pending) describes the
-`ci-timeout` reason. The other later slices are not built.
+Status: built. The first slice, the `ci-fix-exhausted` reason for the done gate's red checks, is
+described in [A fix that fails the same way](../daemon/waits.md#a-fix-that-fails-the-same-way).
+Every later slice is built, and each links to the page that describes it. Slice 6, a red base
+branch, came after the others.
 
 ## Why
 
@@ -52,22 +52,53 @@ The options are `try again` and `stop`. An answer ends the streak, so each answe
 
 ## Later slices
 
-1. `stuck`: `priory gate` keeps the first error line of its output, the trace record carries it,
-   and two failed gate runs in a row with the same line and exit code ask a person. The run is
-   mid-turn, so the ask holds the task at the turn's end. See open question 1.
-2. Built. `ci-timeout`: a gate whose checks stay pending past a factory duration asks a person.
-3. The first error line of a check: the intake reads the check run's output, so a fix that changes
-   which test fails inside one job no longer matches.
-4. A `factory.loop.stopped` trace record with the reason and both signatures, so a report can count
-   loops by workflow.
-5. Budget notices: tell the agent how much of its step's budget is left, so it wraps up instead of
-   being cut off.
+1. Built. `stuck`: `priory gate` keeps the first error line of its output, the trace record
+   carries it, and two failed gate runs in a row with the same line and exit code ask a person. See
+   [A gate that fails the same way](../daemon/tools.md#a-gate-that-fails-the-same-way).
+2. Built. `ci-timeout`: a gate whose checks stay pending past a factory duration asks a person. See
+   [waits.md](../daemon/waits.md#checks-that-stay-pending).
+3. Built. The first error line of a check: the intake reads the check run's annotations and output
+   title, so a fix that changes which test fails inside one job no longer matches. See
+   [A red check's error line](../intake/pull-requests.md#a-red-checks-error-line).
+4. Built. A `factory.loop.stopped` trace record with the reason and the signature, so a report can
+   count loops by workflow. See [the trace schema](../trace-schema.md#factoryloopstopped).
+5. Built. Budget notices: tell the agent how much of its step's budget is left, so it wraps up
+   instead of being cut off. See [The budget notice](../daemon/health.md#the-budget-notice).
+6. Built. A red base branch: when the base branch fails every check that the pull request fails,
+   the gate neither wakes the agent nor asks. It waits for the base to turn green, then wakes the
+   agent to merge it. One desk row says how many tasks wait. A red main once cost one fix run and
+   one `ci-fix-exhausted` ask per task. See [waits.md](../daemon/waits.md#a-red-base-branch).
+
+## Choices made while building
+
+The note left these open. Each is the smallest option consistent with it.
+
+- **The gate's first error line** is the first output line, stderr before stdout, that holds an
+  error marker, such as `error:` or `FAILED`, and does not end in ` ok`. A bare `error` anywhere
+  would match a passing test named after errors, which every run prints, and stop a loop that
+  makes progress. A gate run with no such line never trips, since an exit code alone cannot
+  tell honest work from a loop.
+- **A check's first error line** comes from its first `failure` annotation, skipping GitHub
+  Actions' `Process completed with exit code N.`, else from its output title. GitHub Actions leaves
+  the output empty and puts errors in annotations, so reading the output alone would miss most
+  checks. The intake reads each red run's annotations once per process, and again after a read
+  that failed. A fork's CI writes them, so the intake drops their escape sequences and control
+  characters, and the ask names the lines as data.
+- **The record keeps one signature and the two commits.** A loop trips only when both attempts
+  match, so "both signatures" are one value. All three reasons write the record, `ci-timeout` with
+  the seconds it waited, so one query counts every stopped loop.
+- **The streak after an answer** restarts at the first gate run after the stop: a failure counts
+  against the run before it only when no `factory.loop.stopped` record of the task lies between.
+- **The budget notice** goes out once per run, recorded in the `notices` table so a daemon restart
+  does not send it again, at 80% of the step's budget, through the
+  `PreToolUse` hook's context. The share is fixed, as open question 2 keeps the breaker's count
+  fixed. It does not use task news, since news holds the next push and result once.
 
 ## Open questions
 
 1. **Can the daemon stop a `priory gate` loop inside a turn?** It cannot end a turn early (see
-   [urgent wakes](urgent-wakes.md#open-questions)). Recommendation: `priory gate` exits with a line
-   that tells the agent a person decides next, and the ask's open state makes the run end asleep at
-   its `Stop`.
+   [urgent wakes](urgent-wakes.md#open-questions)). Resolved as recommended: `priory gate` prints a
+   line that tells the agent a person decides next, and the ask belongs to the run, so the run ends
+   asleep at its `Stop`.
 2. **Should a factory turn the breaker off or raise its count?** Recommendation: not until a month
    of asks shows false trips. A count of 2 matches the loop guide.

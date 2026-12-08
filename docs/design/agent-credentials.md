@@ -5,6 +5,12 @@ run's environment only, and how `priory check` could prove that no review agent 
 can push. It builds nothing. It holds the model, the first code slice with its tests, the slices
 after it, and the open questions with a recommendation for each.
 
+Status: partly built. Part of the first slice, and later slices 4 and 5, are on main
+([secrets.md](../daemon/secrets.md)): `[secrets.<name>]`, `secrets` on an agent and on a step, the
+check rules that need no probe, the `--explain` table, the scrub and the file handoff. `push`, the
+short list for a `push = false` agent and the token's probe are not built, since no probe is shown to
+work on real tokens yet (open question 7).
+
 The idea comes from a read of other agent factories on 2026-11-22. [OpenHands' software factory
 guide](https://docs.openhands.dev/openhands/usage/use-cases/software-factory) gives triage,
 developer and reviewer three fine-grained tokens, so the reviewer "cannot push code". [Devin's
@@ -162,6 +168,23 @@ table says so under it.
 
 ## The first slice: named secrets, the scrub, the check and the token's proof
 
+Partly built. Items 1, 2, 3 and 5 are built without `push`: the secrets, the check rules that need
+no probe, the run's environment without the short list, and the blocked task. Items 4 and 6, and
+the `push = false` parts of 1, 2, 3 and 7, are not built. Item 7 is built as
+[agents.md](../reference/agents.md), [factory.md](../reference/factory.md),
+[secrets.md](../daemon/secrets.md) and [How to give an agent its own token](../giving-an-agent-its-own-token.md).
+
+Choices the build made where the note left them open:
+
+- The unset list is the daemon's own secret variables and every declared `env`. It leaves out
+  `[serve] redact_env`, since a person may list a variable there that the harness needs.
+- tmux's global environment loses the same variables when a run starts, so `tmux show-environment
+  -g` in a run does not read them.
+- The redaction list holds every declared `env` all the time, not only while a run holds it.
+- A secret's `as` cannot name one of the daemon's own secret variables. A cloud agent cannot take
+  `secrets`.
+- An idle compaction of a shared session gets no secret, and loses the same variables.
+
 1. `[secrets.<name>]` in `factory.toml`, and `secrets` and `push` on an agent, in the schema and
    the JSON Schemas.
 2. The check rules above, and the `--explain` table.
@@ -205,19 +228,22 @@ harness. GitHub is a local HTTP server, the network's stand-in:
 
 ## Later slices
 
-1. A check of an MCP server's own credential, where the service has a request that shows what
-   it can do.
-2. Network policy, and with it the wall. On a systemd host, a run starts in its own scope
+1. Not built. A check of an MCP server's own credential, where the service has a request that shows
+   what it can do.
+2. Not built. Network policy, and with it the wall. On a systemd host, a run starts in its own scope
    ([agents-slice.md](../daemon/agents-slice.md)). An agent gains `network`, a list of hosts. The
-   run reaches the network only through a local proxy that allows those hosts, and the same
-   change hides the person's `~/.ssh` and `gh` login from a `push = false` run. See open
-   question 2.
-3. `priory check --tokens`, run by a person on a runner: the same question to GitHub for every
-   declared secret and every repository of the factory, before any task runs. It prints each
+   run reaches the network only through a local proxy that allows those hosts, and the same change
+   hides the person's `~/.ssh` and `gh` login from a `push = false` run. See open question 2.
+3. Not built. `priory check --tokens`, run by a person on a runner: the same question to GitHub for
+   every declared secret and every repository of the factory, before any task runs. It prints each
    secret's name and verdict, never a value, and joins the `priory-person` guard.
-4. Secrets for a step's `record` command and a `run` action, which start with the same scrub.
-5. A secret per repository: `[secrets.<name>]` gains `repos`, so a factory of several repositories
-   gives a run the token of its task's repository only.
+4. Built. Secrets for a step's `record` command and a `run` action, which start with the same
+   scrub. The step names them with `secrets`, since neither command has an agent. A missing value
+   fails the `run` action and the `record` command. See [secrets.md](../daemon/secrets.md).
+5. Built. A secret per repository: `[secrets.<name>]` gains `repos`, so a factory of several
+   repositories gives a run the token of its task's repository only. A secret of another
+   repository is not given, and the task does not block. Two secrets of one agent may share an
+   `as` when no repository gives both. See [secrets.md](../daemon/secrets.md#one-repositorys-secret).
 
 ## Open questions
 

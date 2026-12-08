@@ -41,6 +41,17 @@ fn ci_timeout_a_gate_pending_past_the_timeout_asks_a_person() {
         .filter(|reason| !reason.is_null())
         .collect();
     assert_eq!(gates, ["asked"]);
+    let stops: Vec<serde_json::Value> = setup
+        .trace()
+        .into_iter()
+        .filter(|record| record["type"] == "factory.loop.stopped")
+        .map(|record| record["data"].clone())
+        .collect();
+    assert_eq!(stops.len(), 1, "{stops:?}");
+    assert_eq!(
+        [&stops[0]["reason"], &stops[0]["ask"], &stops[0]["waited_s"]],
+        [&json!("ci-timeout"), &json!("ci-timeout-1-2"), &json!(3600)]
+    );
 }
 
 #[test]

@@ -65,10 +65,10 @@ fn a_pool_check_refuses_each_rule_of_slice_one_with_its_line() {
             "keep-busy.toml:1:9: invalid value: integer `0`, expected a nonzero u32\n",
         ),
         (
-            "pool-later-key",
+            "pool-unknown-key",
             POOL_TRIGGER.to_owned(),
-            format!("{KEEP_BUSY}cooldown = \"7d\"\n"),
-            "keep-busy.toml:6:1: unknown field `cooldown`, expected one of `name`, `band`, `runner`\n",
+            format!("{KEEP_BUSY}size = 2\n"),
+            "keep-busy.toml:6:1: unknown field `size`, expected one of `name`, `band`, `runner`, `weight`, `share`, `cooldown`\n",
         ),
     ];
     for (name, trigger, keep_busy, refused) in cases {
@@ -112,7 +112,8 @@ fn a_pool_check_warns_of_a_pool_no_trigger_fills_and_of_a_staged_pool_trigger() 
 }
 
 #[test]
-fn a_pool_check_refuses_an_unpinned_pool_or_an_unknown_runner_in_a_factory_of_two_runners() {
+fn a_pool_check_takes_a_shared_or_pinned_pool_and_refuses_an_unknown_runner_in_a_factory_of_two_runners()
+ {
     let two = |name: &str, keep_busy: &str| {
         let mut files = valid();
         files.push(("runners/server.toml", RUNNER));
@@ -121,14 +122,8 @@ fn a_pool_check_refuses_an_unpinned_pool_or_an_unknown_runner_in_a_factory_of_tw
         check(&factory(name, &files))
     };
 
-    let unpinned = two("pool-unpinned", KEEP_BUSY);
-    assert_eq!(
-        (unpinned.code, unpinned.stderr.as_str()),
-        (
-            1,
-            "keep-busy.toml:3: pool `backlog` needs `runner` in a factory of 2 runners: name the one runner that fills and picks it\n"
-        )
-    );
+    let shared = two("pool-shared", KEEP_BUSY);
+    assert_eq!((shared.code, shared.stderr.as_str()), (0, ""));
 
     let unknown = two(
         "pool-unknown-runner",
@@ -144,4 +139,201 @@ fn a_pool_check_refuses_an_unpinned_pool_or_an_unknown_runner_in_a_factory_of_tw
 
     let pinned = two("pool-pinned", &format!("{KEEP_BUSY}runner = \"server\"\n"));
     assert_eq!((pinned.code, pinned.stderr.as_str()), (0, ""));
+}
+
+#[test]
+fn a_zone_table_with_a_prefix_and_each_zones_workflow_passes() {
+    let zones = format!(
+        "{KEEP_BUSY}\n[zones]\nprefix = \"agent:\"\n\n[zones.green]\nintervention = \"plan\"\nworkflow = \"implement\"\n\n[zones.yellow]\nworkflow = \"implement\"\n"
+    );
+
+    let outcome = pooled("zones-valid", POOL_TRIGGER, &zones);
+
+    assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
+}
+
+#[test]
+fn a_zone_check_refuses_each_rule_of_slice_two_with_its_line() {
+    let cases = [
+        (
+            "zones-red",
+            "[zones.red]\nintervention = \"plan\"\n",
+            "keep-busy.toml:7:8: unknown field `red`, expected one of `from`, `prefix`, `field`, `green`, `yellow`\n",
+        ),
+        (
+            "zones-blue",
+            "[zones.blue]\n",
+            "keep-busy.toml:7:8: unknown field `blue`, expected one of `from`, `prefix`, `field`, `green`, `yellow`\n",
+        ),
+        (
+            "zones-intervention",
+            "[zones.yellow]\nintervention = \"auto\"\n",
+            "keep-busy.toml:8:16: unknown variant `auto`, expected `plan` or `hands-off`\n",
+        ),
+        (
+            "zones-workflow",
+            "[zones.yellow]\nworkflow = \"ship\"\n",
+            "keep-busy.toml:7: `[zones.yellow]` names workflow `ship`, which does not exist\n",
+        ),
+        (
+            "zones-no-field",
+            "[zones]\nfrom = \"field\"\n",
+            "keep-busy.toml:7: `[zones]` has `from = \"field\"` and needs `field`: the issue field that names the zone\n",
+        ),
+        (
+            "zones-field-label",
+            "[zones]\nfield = \"zone\"\n",
+            "keep-busy.toml:7: `[zones]` has `field`, which needs `from = \"field\"`\n",
+        ),
+        (
+            "zones-field-prefix",
+            "[zones]\nfrom = \"field\"\nfield = \"zone\"\nprefix = \"zone:\"\n",
+            "keep-busy.toml:7: `[zones]` has `from = \"field\"`, which takes no `prefix`\n",
+        ),
+        (
+            "zones-trust",
+            "[zones.green]\ntrust = \"maybe\"\n",
+            "keep-busy.toml:8:9: unknown variant `maybe`, expected `person` or `any`\n",
+        ),
+        (
+            "zones-yellow-trust",
+            "[zones.yellow]\ntrust = \"any\"\n",
+            "keep-busy.toml:8:1: unknown field `trust`, expected `intervention` or `workflow`\n",
+        ),
+        (
+            "zones-no-lead",
+            "[zones.green]\n",
+            "keep-busy.toml:7: `[zones.green]` is `hands-off`, so trigger `backlog`, which fills pool `backlog`, needs a `lead`: the agent that answers asks in the person's place\n",
+        ),
+    ];
+    for (name, zones, refused) in cases {
+        let outcome = pooled(name, POOL_TRIGGER, &format!("{KEEP_BUSY}\n{zones}"));
+
+        assert_eq!(
+            (outcome.code, outcome.stderr.as_str()),
+            (1, refused),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_pool_check_refuses_a_cooldown_below_an_hour() {
+    let refused = pooled(
+        "pool-cooldown-short",
+        POOL_TRIGGER,
+        &format!("{KEEP_BUSY}cooldown = \"30m\"\n"),
+    );
+    assert_eq!(
+        (refused.code, refused.stderr.as_str()),
+        (
+            1,
+            "keep-busy.toml:6: pool `backlog` has a `cooldown` below 1h: a failing item would loop\n"
+        )
+    );
+
+    // The second pool's `cooldown` line, not the first pool's.
+    let second = pooled(
+        "pool-cooldown-second",
+        POOL_TRIGGER,
+        &format!("{KEEP_BUSY}\n[[pools]]\nname = \"errors\"\ncooldown = \"10m\"\n"),
+    );
+    assert_eq!(
+        (second.code, second.stderr.as_str()),
+        (
+            1,
+            "keep-busy.toml:9: pool `errors` has a `cooldown` below 1h: a failing item would loop\n"
+        )
+    );
+
+    for (name, cooldown) in [("pool-cooldown-hour", "1h"), ("pool-cooldown-week", "7d")] {
+        let outcome = pooled(
+            name,
+            POOL_TRIGGER,
+            &format!("{KEEP_BUSY}cooldown = \"{cooldown}\"\n"),
+        );
+        assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""), "{name}");
+    }
+}
+
+#[test]
+fn a_pool_check_takes_a_weight_from_1_to_10_on_any_pool_and_refuses_a_share_or_a_gap() {
+    let errors = "\n[[pools]]\nname = \"errors\"\n";
+    let taken = pooled(
+        "pool-weight",
+        POOL_TRIGGER,
+        &format!("{KEEP_BUSY}weight = 10\n{errors}weight = 1\n"),
+    );
+    assert_eq!(
+        (taken.code, taken.stderr.as_str()),
+        (
+            0,
+            "warning: keep-busy.toml:3: no trigger fills pool `errors`: give a trigger `pool = \"errors\"`\n"
+        )
+    );
+
+    let later = "\n[[pools]]\nname = \"later\"\n";
+    let cases = [
+        (
+            "pool-share",
+            format!("{KEEP_BUSY}{errors}share = 25\n"),
+            "keep-busy.toml:9: pool `errors` has `share`, which `weight` replaced: give the weighted pools a relative `weight` each\n",
+        ),
+        (
+            "pool-weight-zero",
+            format!("{KEEP_BUSY}{errors}weight = 0\n"),
+            "keep-busy.toml:9: pool `errors` has `weight = 0`: give a whole number from 1 to 10, or no weight to wait for the pools above it\n",
+        ),
+        (
+            "pool-weight-eleven",
+            format!("{KEEP_BUSY}weight = 1\n{errors}weight = 11\n"),
+            "keep-busy.toml:10: pool `errors` has `weight = 11`: give a whole number from 1 to 10, or no weight to wait for the pools above it\n",
+        ),
+        (
+            "pool-weight-gap",
+            format!("{KEEP_BUSY}weight = 2\n{errors}{later}weight = 1\n"),
+            "keep-busy.toml:9: pool `errors` has no `weight` but sits between weighted pools: give it a `weight`, or move it above or below them\n",
+        ),
+    ];
+    for (name, keep_busy, refused) in cases {
+        let outcome = pooled(name, POOL_TRIGGER, &keep_busy);
+
+        assert_eq!(
+            (outcome.code, outcome.stderr.as_str()),
+            (1, refused),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_green_that_trusts_any_setter_warns_of_each_autonomous_irreversible_step_it_reaches() {
+    let trigger = format!("{POOL_TRIGGER}lead = \"lead\"\n");
+    let lead = AGENT.replace("session = \"per-task\"", "session = \"shared\"");
+    let keep_busy = format!("{KEEP_BUSY}\n[zones.green]\ntrust = \"any\"\n");
+    let autonomous = WORKFLOW.replace("approves = [\"open-pr\"]\n", "").replace(
+        "effect = \"irreversible\"",
+        "effect = \"irreversible\"\nautonomous = \"a person reviews the pull request\"",
+    );
+    let check_with = |name: &str, workflow: &str| {
+        let mut files: Vec<(&str, &str)> = valid();
+        files.retain(|(path, _)| *path != "workflows/implement.toml");
+        files.push(("workflows/implement.toml", workflow));
+        files.push(("triggers/backlog.toml", &trigger));
+        files.push(("keep-busy.toml", &keep_busy));
+        files.push(("agents/lead/agent.md", &lead));
+        check(&factory(name, &files))
+    };
+
+    let warned = check_with("zones-trust-autonomous", &autonomous);
+    let quiet = check_with("zones-trust-approved", WORKFLOW);
+
+    assert_eq!(
+        (warned.code, warned.stderr.as_str()),
+        (
+            0,
+            "warning: keep-busy.toml:7: `[zones.green]` has `trust = \"any\"` and workflow `implement` runs irreversible step `open-pr` autonomously: an item whose green label no person set can reach it with no person\n"
+        )
+    );
+    assert_eq!((quiet.code, quiet.stderr.as_str()), (0, ""));
 }

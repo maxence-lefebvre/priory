@@ -1,0 +1,131 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.ask.commented.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "AskCommented": {
+      "additionalProperties": false,
+      "description": "A person comments on lines of the plan an ask of another runner shows, with\n`POST /api/asks/RUNNER:ASK/comments`. Only that runner applies it, with the checks of a local\ncomment.",
+      "properties": {
+        "ask": {
+          "description": "The ask's id on that runner.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "body": {
+          "description": "What the person wrote.",
+          "type": "string"
+        },
+        "file": {
+          "description": "The part's path as the posted plan lists it; null for the result's summary.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "first": {
+          "description": "The first line, from 1.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "last": {
+          "description": "The last line.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "quote": {
+          "description": "The text of those lines, joined by newlines.",
+          "type": "string"
+        },
+        "revision": {
+          "description": "The question revision the person read.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "runner": {
+          "description": "The runner whose ask it comments on.",
+          "type": "string"
+        },
+        "submission": {
+          "description": "The message's own id, which the runner's `priory.ask.applied` names.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "runner",
+        "ask",
+        "revision",
+        "file",
+        "first",
+        "last",
+        "quote",
+        "body",
+        "submission"
+      ],
+      "type": "object"
+    },
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A person comments on lines of the plan an ask of another runner shows, with\n`POST /api/asks/RUNNER:ASK/comments`. Only that runner applies it, with the checks of a local\ncomment.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/AskCommented"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.ask.commented",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.ask.commented",
+  "type": "object"
+}

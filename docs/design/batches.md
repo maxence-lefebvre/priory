@@ -1,9 +1,14 @@
-# Batches: what is not built yet
+# Batches
 
-This page explains the parts of batches that later slices build. It builds nothing.
+This page explains the parts of batches that were left after the first slices, and the open
+questions.
 [docs/daemon/batches.md](../daemon/batches.md) describes what works today: `priory batch add`, the
 plan and its refusals, edits, splits, the go, `merged` and `waiting` moments, stacked entries, the
 failure, revive and issue asks, the desk line, the HTTP API and the web view.
+
+Status: built. Every stacked entry item below is on main, as
+[daemon/batches.md](../daemon/batches.md#the-waiting-condition-and-stacked-entries) describes. The
+open questions stay open.
 
 It is the design round for bowtie idea 10, trimmed to what is left. A **batch** is a set of issues
 that one planning task turns into ordered tasks under one ask. An **entry** is one task of a batch.

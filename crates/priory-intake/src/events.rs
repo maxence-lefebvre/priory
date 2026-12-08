@@ -264,9 +264,13 @@ pub struct ReviewSubmitted {
     /// The GitHub login who opened the pull request; absent when GitHub does not say.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
-    /// Whether the pull request was open when the intake read it; a done task reopens only
-    /// for feedback on an open one.
+    /// Whether the pull request was open when the intake read it.
     pub open: bool,
+    /// `open`, `merged` or `closed`: the pull request's state when the intake read it. Feedback on
+    /// a merged or closed pull request still reaches the task that owned it, for 7 days after that
+    /// task ended. An older intake leaves it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pull_state: Option<String>,
     /// GitHub's review id.
     pub github_id: u64,
     /// GitHub's `author_association` of the author, such as `OWNER`, `COLLABORATOR` or `NONE`.
@@ -303,9 +307,13 @@ pub struct PullRequestComment {
     /// The GitHub login who opened the pull request; absent when GitHub does not say.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
-    /// Whether the pull request was open when the intake read it; a done task reopens only
-    /// for feedback on an open one.
+    /// Whether the pull request was open when the intake read it.
     pub open: bool,
+    /// `open`, `merged` or `closed`: the pull request's state when the intake read it. Feedback on
+    /// a merged or closed pull request still reaches the task that owned it, for 7 days after that
+    /// task ended. An older intake leaves it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pull_state: Option<String>,
     /// The comment's Markdown, as written.
     pub body: String,
     /// GitHub's comment id.
@@ -343,9 +351,13 @@ pub struct ReviewThreadComment {
     /// The GitHub login who opened the pull request; absent when GitHub does not say.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
-    /// Whether the pull request was open when the intake read it; a done task reopens only
-    /// for feedback on an open one.
+    /// Whether the pull request was open when the intake read it.
     pub open: bool,
+    /// `open`, `merged` or `closed`: the pull request's state when the intake read it. Feedback on
+    /// a merged or closed pull request still reaches the task that owned it, for 7 days after that
+    /// task ended. An older intake leaves it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pull_state: Option<String>,
     /// The comment's Markdown, as written.
     pub body: String,
     /// The file the thread is on.
@@ -409,6 +421,11 @@ pub struct CheckRunCompleted {
     /// same name succeeded, so the cancelled run counts as passing. Absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub superseded_by: Option<String>,
+    /// For a red check: its first error line, from its first failure annotation other than GitHub
+    /// Actions' `Process completed with exit code N.`, else from its output's title, trimmed and
+    /// cut to 200 characters. Absent when neither has one, or when GitHub did not answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     #[serde(flatten)]
     pub source: Source,
 }
@@ -425,6 +442,33 @@ pub struct CheckRuns {
     /// When GitHub last updated the pull request, before the poll.
     #[schemars(extend("format" = "date-time"))]
     pub updated_at: String,
+    #[serde(flatten)]
+    pub source: Source,
+}
+
+/// The check runs at the tip of a base branch that an open pull request with a red check merges
+/// into, once per tip and set of red and pending checks.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BranchCheckRuns {
+    /// `owner/name`.
+    pub repo: String,
+    /// The base branch, such as `main`.
+    pub branch: String,
+    /// The tip commit the check runs ran on.
+    pub head_sha: String,
+    /// The tip commit's page.
+    pub url: String,
+    /// The names of the checks whose newest run at the tip failed or was cancelled, sorted.
+    pub red: Vec<String>,
+    /// The names of the checks whose newest run at the tip has not concluded.
+    pub pending: Vec<String>,
+    /// The names of the checks whose newest run at the tip succeeded, was neutral or skipped.
+    pub passed: Vec<String>,
+    /// The first error line of each red check that has one, by name. The daemon compares it with
+    /// the pull request's line for the same check.
+    #[serde(default)]
+    pub errors: std::collections::BTreeMap<String, String>,
     #[serde(flatten)]
     pub source: Source,
 }
@@ -568,6 +612,10 @@ pub struct LinearIssueCreated {
     pub actor: Option<String>,
     /// The identifiers of the open issues that block it; null past 20 relations.
     pub blockers: Option<Vec<String>>,
+    /// The identifiers of the completed issues in `blockers` that wait for a release; absent
+    /// unless `linear_blocker_closes` is `released`, or when `blockers` is null.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unreleased: Option<Vec<String>>,
     /// The `Linear-Delivery` of the webhook delivery that reported it; absent when a poll did.
     /// Linear does not sign it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -596,6 +644,10 @@ pub struct LinearStateChanged {
     pub actor: Option<String>,
     /// The identifiers of the open issues that block it; null past 20 relations.
     pub blockers: Option<Vec<String>>,
+    /// The identifiers of the completed issues in `blockers` that wait for a release; absent
+    /// unless `linear_blocker_closes` is `released`, or when `blockers` is null.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unreleased: Option<Vec<String>>,
     /// The `Linear-Delivery` of the webhook delivery that reported it; absent when a poll did.
     /// Linear does not sign it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -638,6 +690,10 @@ pub struct LinearBlockers {
     pub issue: LinearIssue,
     /// The identifiers of the open issues that block it; null past 20 relations.
     pub blockers: Option<Vec<String>>,
+    /// The identifiers of the completed issues in `blockers` that wait for a release; absent
+    /// unless `linear_blocker_closes` is `released`, or when `blockers` is null.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unreleased: Option<Vec<String>>,
     /// The identifier of the blocker whose change published the event.
     pub blocker: String,
     #[serde(flatten)]
@@ -962,6 +1018,12 @@ pub struct TaskRequested {
     /// that runner claims the task. Picked requests only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runner: Option<String>,
+    /// The `id` of the trigger's request that put the item in its pool. Every runner of a shared
+    /// pool takes the item out when it reads the pick, and puts it back from this request when the
+    /// pick is released. Picked requests only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("format" = "uuid"))]
+    pub pool_item: Option<String>,
 }
 
 /// What a trigger's `pre` script did to a request: its name alone when it changed nothing.
@@ -1198,6 +1260,22 @@ pub struct RunRevoked {
     pub grant: String,
 }
 
+/// A runner releases a pick of a shared pool: the runner that picked it lost its lease before its
+/// claim of the item's key reached the log. Every runner puts the item back in its pool.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PoolReleased {
+    /// The `id` of the picked task request it releases.
+    #[schemars(extend("format" = "uuid"))]
+    pub pick: String,
+    /// The item's key, such as `linear:ENG-7`.
+    pub key: String,
+    /// The runner that picked it, whose lease ended.
+    pub from: String,
+    /// The runner that releases it.
+    pub runner: String,
+}
+
 /// A runner renews its lease, once a minute while its daemon runs. Its lease ends 30 minutes after
 /// this message's `time`.
 #[derive(JsonSchema)]
@@ -1229,7 +1307,8 @@ pub struct Watched {
     /// The time the intake reads it from, RFC 3339.
     pub since: String,
     /// Which the intake reads first when a source limits its reads: 0 for an open wait or hold, 1
-    /// for an active task, 2 for a task that ended.
+    /// for an active task, 2 for a task that ended, 3 for a pull request a task owned that closed in
+    /// the last 7 days, whose reviews and comments the intake still reads.
     pub rank: u8,
 }
 
@@ -1263,10 +1342,29 @@ pub struct AskAnswered {
     pub run: bool,
     /// Where the answer came from: `cli` or `serve`.
     pub by: String,
+    /// Comments on lines of the plan the answered revision shows, stored with the answer: each a
+    /// part's path or its end, such as `.priory/plan.md`, or null for the result's summary, a line
+    /// range and a text.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<AnswerComment>,
     /// The answer's own message id, which the runner's `priory.ask.applied` names.
     #[schemars(extend("format" = "uuid"))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub submission: Option<String>,
+}
+
+/// A comment that rides an answer to another runner's ask.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AnswerComment {
+    /// The part's path, or its end such as `.priory/plan.md`; null for the result's summary.
+    pub file: Option<String>,
+    /// The first line, from 1.
+    pub first: u64,
+    /// The last line.
+    pub last: u64,
+    /// What the person wrote.
+    pub body: String,
 }
 
 /// A person dismisses an ask of another runner, with `priory dismiss RUNNER:ASK` or its endpoint.
@@ -1309,7 +1407,53 @@ pub struct AskPosted {
     pub plan_file: Option<serde_json::Value>,
 }
 
-/// A runner applied or refused an answer or dismiss that another machine sent to one of its asks.
+/// A person comments on lines of the plan an ask of another runner shows, with
+/// `POST /api/asks/RUNNER:ASK/comments`. Only that runner applies it, with the checks of a local
+/// comment.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AskCommented {
+    /// The runner whose ask it comments on.
+    pub runner: String,
+    /// The ask's id on that runner.
+    pub ask: i64,
+    /// The question revision the person read.
+    pub revision: i64,
+    /// The part's path as the posted plan lists it; null for the result's summary.
+    pub file: Option<String>,
+    /// The first line, from 1.
+    pub first: u64,
+    /// The last line.
+    pub last: u64,
+    /// The text of those lines, joined by newlines.
+    pub quote: String,
+    /// What the person wrote.
+    pub body: String,
+    /// The message's own id, which the runner's `priory.ask.applied` names.
+    #[schemars(extend("format" = "uuid"))]
+    pub submission: String,
+}
+
+/// A person removes a comment on the plan an ask of another runner shows, with
+/// `POST /api/asks/RUNNER:ASK/comments/COMMENT/delete`. Only that runner applies it.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AskUncommented {
+    /// The runner whose ask the comment is on.
+    pub runner: String,
+    /// The ask's id on that runner.
+    pub ask: i64,
+    /// The question revision the person read.
+    pub revision: i64,
+    /// The comment's id on that runner.
+    pub comment: i64,
+    /// The message's own id, which the runner's `priory.ask.applied` names.
+    #[schemars(extend("format" = "uuid"))]
+    pub submission: String,
+}
+
+/// A runner applied or refused an answer, dismiss or comment that another machine sent to one of
+/// its asks.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AskApplied {
@@ -1317,10 +1461,11 @@ pub struct AskApplied {
     pub runner: String,
     /// The ask's id on that runner.
     pub ask: i64,
-    /// The `id` of the `priory.ask.answered` or `priory.ask.dismissed` message.
+    /// The `id` of the `priory.ask.answered`, `priory.ask.dismissed`, `priory.ask.commented` or
+    /// `priory.ask.uncommented` message.
     #[schemars(extend("format" = "uuid"))]
     pub submission: String,
-    /// `answered`, `dismissed` or `refused`.
+    /// `answered`, `dismissed`, `commented`, `uncommented` or `refused`.
     pub outcome: String,
     /// Why it was refused.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1550,7 +1695,7 @@ pub struct Baseline {
     /// review. Linear view, Linear project and review request streams only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub members: Option<Members>,
-    /// The ids of the events at the position's instant. Linear issue and comment streams only.
+    /// The ids of the events at or after the position's instant, which the next poll skips. Linear issue and comment streams only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seen: Option<Vec<String>>,
     /// The view's filter, as Linear reported it at the poll, or the project trigger's filter.

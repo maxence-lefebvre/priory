@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { shortcut } from "./shortcuts.js";
+import { rowsOf, shortcut } from "./shortcuts.js";
 
 const rows = [{ href: "/asks/1" }, { href: "/asks/2", current: true }, { href: "/asks/3" }];
 // A key pressed on the page's body, or in `field`, the selector of the element it was typed in.
@@ -80,4 +80,21 @@ test("no key is a shortcut while the person types in a field, such as the Say bo
     later();
     assert.deepEqual([press("/", {}, field), press("n", {}, field), press("j", {}, field), press("?", {}, field), press("g", {}, field), press("t", {}, field)], [[], [], [], [], [], []], field);
   }
+});
+
+// A wide ask row as the page draws it: the row, then the question's link inside it.
+function wideRow(id, current) {
+  const row = { getAttribute: (name) => (name === "aria-current" ? String(current) : null), dataset: { href: `/asks/${id}` } };
+  row.closest = (selector) => (selector.startsWith("tr") ? row : null);
+  const link = { getAttribute: (name) => (name === "href" ? `/asks/${id}` : null), dataset: {}, closest: row.closest };
+  return [row, link];
+}
+
+test("J and K move between wide ask rows whose question is a link", () => {
+  later();
+  const rows = rowsOf([...wideRow(3, true), ...wideRow(5, false)]);
+  assert.deepEqual(rows, [{ href: "/asks/3", current: true }, { href: "/asks/5", current: false }]);
+  assert.deepEqual(press("j", { rows }), ["/asks/5"]);
+  const back = rowsOf([...wideRow(3, false), ...wideRow(5, true)]);
+  assert.deepEqual([press("j", { rows: back }), press("k", { rows: back })], [["/asks/5"], ["/asks/3"]]);
 });

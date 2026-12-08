@@ -50,22 +50,22 @@ const EVENTS_PATH: &str = "repos/owner/repo/issues/events?per_page=100&page=1";
 
 const OPEN_PULLS: &str = "graphql -F";
 
-/// A trigger on the comments people write on `max`'s pull requests.
+/// A trigger on the comments people write on `sam`'s pull requests.
 const COMMENTS: &str = r#"
 source = "github"
 repo = "owner/repo"
 on = "pull_request.comment"
-filter = { author = "max" }
+filter = { author = "sam" }
 workflow = "file"
 key = "pull_request.number"
 "#;
 
-/// A trigger on the reviews `max` submits on his own pull requests.
+/// A trigger on the reviews `sam` submits on their own pull requests.
 const REVIEWS: &str = r#"
 source = "github"
 repo = "owner/repo"
 on = "pull_request_review.submitted"
-filter = { author = "max", commenter = "max" }
+filter = { author = "sam", commenter = "sam" }
 workflow = "file"
 key = "pull_request.number"
 "#;
@@ -127,7 +127,7 @@ impl Setup {
         fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    /// Makes the fake `gh` answer as `max`, with pull request 43 by `max` as the only open one,
+    /// Makes the fake `gh` answer as `sam`, with pull request 43 by `sam` as the only open one,
     /// and the comments of each review in `threads`.
     fn answer_pull(&self, pull: Value, threads: &[(u64, Value)]) {
         let paths: Vec<String> = threads
@@ -135,7 +135,7 @@ impl Setup {
             .map(|(id, _)| format!("repos/owner/repo/pulls/43/reviews/{id}/comments?per_page=100"))
             .collect();
         let open = json!({ "data": { "repository": { "pullRequests": { "nodes": [pull] } } } });
-        let mut answers = vec![("user", json!({ "login": "max" })), (OPEN_PULLS, open)];
+        let mut answers = vec![("user", json!({ "login": "sam" })), (OPEN_PULLS, open)];
         let threads = threads.iter().map(|(_, thread)| thread.clone());
         answers.extend(paths.iter().map(String::as_str).zip(threads));
         self.answers(&answers);
@@ -252,14 +252,14 @@ fn labeled(id: u64, number: u64, label: &str) -> Value {
         "id": id,
         "event": "labeled",
         "created_at": "2026-11-17T10:00:00Z",
-        "actor": { "login": "max" },
+        "actor": { "login": "sam" },
         "label": { "name": label, "color": "ededed" },
         "issue": {
             "id": 9000 + number,
             "number": number,
             "title": "Fix the thing",
             "html_url": format!("https://github.com/owner/repo/issues/{number}"),
-            "user": { "login": "max" },
+            "user": { "login": "sam" },
             "created_at": "2026-11-17T09:00:00Z"
         }
     })
@@ -385,7 +385,7 @@ fn try_refuses_an_unknown_trigger_and_a_schedule_trigger() {
     );
 }
 
-/// Open pull request 43 by `max`, with `comments` and `reviews` as the GraphQL query returns them.
+/// Open pull request 43 by `sam`, with `comments` and `reviews` as the GraphQL query returns them.
 fn pull(comments: Value, reviews: Value) -> Value {
     json!({
         "number": 43,
@@ -395,7 +395,7 @@ fn pull(comments: Value, reviews: Value) -> Value {
         "merged": false,
         "state": "OPEN",
         "updatedAt": "2999-01-01T00:00:00Z",
-        "author": { "login": "max" },
+        "author": { "login": "sam" },
         "comments": { "nodes": comments },
         "reviews": { "nodes": reviews },
         "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "contexts": {
@@ -416,7 +416,7 @@ fn comment(id: u64, at: &str) -> Value {
     })
 }
 
-/// A COMMENTED review by `max`, the login `gh` runs as, submitted at `at`.
+/// A COMMENTED review by `sam`, the login `gh` runs as, submitted at `at`.
 fn review(id: u64, body: &str, at: &str) -> Value {
     json!({
         "databaseId": id,
@@ -425,12 +425,12 @@ fn review(id: u64, body: &str, at: &str) -> Value {
         "submittedAt": at,
         "url": format!("https://github.com/owner/repo/pull/43#pullrequestreview-{id}"),
         "commit": { "oid": "abc123" },
-        "author": { "login": "max", "__typename": "User" },
+        "author": { "login": "sam", "__typename": "User" },
         "authorAssociation": "OWNER"
     })
 }
 
-/// A thread reply by `max` that holds the agent comment marker.
+/// A thread reply by `sam` that holds the agent comment marker.
 fn agent_reply(id: u64) -> Value {
     json!({
         "id": id,
@@ -441,7 +441,7 @@ fn agent_reply(id: u64) -> Value {
         "line": 12,
         "in_reply_to_id": 801,
         "pull_request_url": "https://api.github.com/repos/owner/repo/pulls/43",
-        "user": { "login": "max", "type": "User" }
+        "user": { "login": "sam", "type": "User" }
     })
 }
 
@@ -461,7 +461,7 @@ fn pull_setup(name: &str, trigger: &str, toml: &str) -> Setup {
     setup.write(&format!("factory/triggers/{trigger}.toml"), toml);
     setup.answers(&[
         (EVENTS_PATH, json!([labeled(100, 41, "bug")])),
-        ("user", json!({ "login": "max" })),
+        ("user", json!({ "login": "sam" })),
     ]);
     succeeded(&setup.priory(&["intake", "--once", &setup.factory()]));
     setup

@@ -3,9 +3,11 @@
 This page explains why a trigger names the outcome it exists for and the cases that must cost no
 attention, and what reads them. It holds the model, the first slice, and the slices after it.
 
-The first slice is built. [triggers.md](../reference/triggers.md#intent-and-noop) lists the keys,
+Status: partly built. The model below is the first slice, and it is built:
+[triggers.md](../reference/triggers.md#intent-and-noop) lists the keys,
 [score.md](../daemon/score.md#an-intent-scorer) the scorer, and
-[trace.md](../daemon/trace.md#no-op-tasks) the report. The later slices are not built.
+[trace.md](../daemon/trace.md#no-op-tasks) the report. Later slices 1 to 4 are built. Slice 5 is
+not.
 
 ## Why
 
@@ -39,11 +41,25 @@ runs.
 
 ## Later slices
 
-1. Calibrate the intent scorer against a person's labeled cases, as a judge is, before its
-   verdicts count in the report.
-2. Weights: a case that costs more attention, such as a pull request, weighs more than an ask.
-3. Bulk verbs: score every ended task of a trigger in one command, so the report needs no
-   `priory score` per task.
-4. Budget notices: tell the person when a trigger's `should have` minutes pass a set share of the
-   week's attention.
-5. Show the intent and the cases on the web and Herdr task pages, from a design a person reviewed.
+1. Built. Calibrate the intent scorer against a person's labeled cases, as a judge is, before its
+   verdicts count in the report ([score.md](../daemon/score.md#calibrating-an-intent-scorer)). The
+   cases reuse a judge's `*.eval.toml`, with four keys more: `intent`, `noop`, `asked` and `wrote`.
+   The calibration is tied to the SHA-256 of the decision model file, since Priory cannot read which
+   model a script calls before it answers, and to the model that answered. Choice: an uncalibrated
+   intent scorer still grades, and its verdict stands as a score and in a gate. Only the report
+   leaves it out. That is the smallest change, and it holds no gated result on a new ask. Choice:
+   calibration takes no `--budget`, since Priory prices no decision model call.
+2. Built. Weights: a case that costs more attention, such as a pull request, weighs more than an
+   ask ([trace.md](../daemon/trace.md#no-op-tasks)). Choice: fixed weights in code, 1 per ask, 2 per
+   pull request and 1 for a commit with no pull request, not a factory key. Person-minutes stay the
+   measured figure, and the weight counts the attention that leaves no act.
+3. Built. Bulk verbs: score every ended task of a trigger in one command, so the report needs no
+   `priory score` per task ([score.md](../daemon/score.md#every-ended-task-of-a-trigger)). Choice: it
+   skips a task whose latest finished run each scorer it runs already graded, so a weekly timer calls
+   no model twice.
+4. Built. Budget notices: tell the person when a trigger's `should have` minutes pass a set share
+   of the week's attention ([trace.md](../daemon/trace.md#attention-notices)). Choice: one
+   factory-wide share, `[attention] notice`, and a desk report from source `attention`, not an ask,
+   once per trigger and week from Monday, as the spend caps count a week.
+5. Not built. Show the intent and the cases on the web and Herdr task pages, from a design a person
+   reviewed.

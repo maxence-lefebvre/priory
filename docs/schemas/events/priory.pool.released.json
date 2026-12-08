@@ -1,0 +1,97 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.pool.released.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    },
+    "PoolReleased": {
+      "additionalProperties": false,
+      "description": "A runner releases a pick of a shared pool: the runner that picked it lost its lease before its\nclaim of the item's key reached the log. Every runner puts the item back in its pool.",
+      "properties": {
+        "from": {
+          "description": "The runner that picked it, whose lease ended.",
+          "type": "string"
+        },
+        "key": {
+          "description": "The item's key, such as `linear:ENG-7`.",
+          "type": "string"
+        },
+        "pick": {
+          "description": "The `id` of the picked task request it releases.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "runner": {
+          "description": "The runner that releases it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pick",
+        "key",
+        "from",
+        "runner"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A runner releases a pick of a shared pool: the runner that picked it lost its lease before its\nclaim of the item's key reached the log. Every runner puts the item back in its pool.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/PoolReleased"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.pool.released",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.pool.released",
+  "type": "object"
+}

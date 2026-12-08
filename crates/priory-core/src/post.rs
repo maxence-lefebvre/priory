@@ -11,12 +11,14 @@ use std::time::Duration;
 pub const REPORT: &str = "priory.report";
 
 /// The first segment of every message type the intake and the daemon publish.
-const DAEMON_SOURCES: [&str; 11] = [
+const DAEMON_SOURCES: [&str; 13] = [
+    "attention",
     "autopilot",
     "cli",
     "factory",
     "github",
     "intake",
+    "keep-busy",
     "linear",
     "priory",
     "schedule",
@@ -230,20 +232,27 @@ pub fn pre_ran(db: &mut Connection, trigger: &str, failure: Option<&str>) -> Res
     tx.commit().map_err(|error| error.to_string())
 }
 
+/// The oldest poll of a live intake: a tick records every source it polls, so a row 5 minutes
+/// behind the newest is one no intake polls any more.
+pub(crate) const LIVE_SINCE: &str =
+    "(SELECT strftime('%Y-%m-%dT%H:%M:%SZ', max(polled), '-5 minutes') FROM intake_sources)";
+
 /// The intake's banner: when no source polled in the last 5 minutes, or else which fail, on which
 /// host and why. A source that has not reported yet reads `retries`. A tick records every source it
 /// polls, so a row 5 minutes behind the newest is one no intake polls any more, and is left out.
 pub fn intake_banner(db: &Connection) -> rusqlite::Result<Option<String>> {
     db.query_row(
-        "SELECT CASE WHEN newest < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 minutes')
+        &format!(
+            "SELECT CASE WHEN newest < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 minutes')
            THEN 'the intake has not polled since ' || newest
              || ': waits on GitHub, Linear and Slack cannot fire'
            ELSE (SELECT group_concat('the intake on ' || host || CASE WHEN report IS NULL
                THEN ' retries ' ELSE ' fails to poll ' END || source || ' since ' || failing_since
                || ': ' || error, '; ') FROM intake_sources WHERE error IS NOT NULL
-               AND polled >= strftime('%Y-%m-%dT%H:%M:%SZ', newest, '-5 minutes'))
+               AND polled >= {LIVE_SINCE})
            END
-         FROM (SELECT max(polled) AS newest FROM intake_sources)",
+         FROM (SELECT max(polled) AS newest FROM intake_sources)"
+        ),
         [],
         |row| row.get(0),
     )

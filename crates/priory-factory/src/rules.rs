@@ -2,7 +2,7 @@ use crate::factory::{
     ASK_SHAPE, Agent, Backend, Benchmark, CODEX_PROMPT_LIMIT, Caps, Checkout, Confidence, Debate,
     Decider, Effect, Factory, FilterValue, HELD_SIGNALS, Harness, INSTRUCTIONS, Intervention,
     Loaded, Moment, OPEN_MEMORIES_PR, OnChange, PermissionMode, Problem, Proof, Recipe, ScoreKind,
-    ScoreOn, Scorer, Session, Step, Trigger, Until, Workflow, join_instructions,
+    ScoreOn, Scorer, Session, Step, Terminal, Trigger, Until, Workflow, join_instructions,
 };
 use crate::guard::{NEED_APPROVAL, OUTSIDE, PERSON, SIGN_IN, UNREADABLE};
 use crate::labels;
@@ -162,7 +162,7 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
         }
         if let Some(kit) = &settings.value.kit {
             let at = settings.lines.field("kit");
-            for message in kit_problems(kit) {
+            for message in kit_problems(kit, settings.value.memories.is_some()) {
                 problems.push(problem(settings, at, message));
             }
         }
@@ -178,7 +178,7 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
         }
         if let Some(memories) = &settings.value.memories {
             let at = settings.lines.field("memories");
-            for message in memories_problems(memories) {
+            for message in memories_problems(memories, settings.value.kit.as_ref()) {
                 problems.push(problem(settings, at, message));
             }
         }
@@ -377,6 +377,34 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
                 "`[log] url_env` names the environment variable that holds the connection \
                  string, such as PRIORY_LOG_URL, never the string itself"
                     .to_owned(),
+            ));
+        }
+        if let Some(share) = settings
+            .value
+            .attention
+            .notice
+            .filter(|share| !(*share > 0.0 && *share <= 1.0))
+        {
+            problems.push(problem(
+                settings,
+                settings.lines.field("attention"),
+                format!(
+                    "`[attention] notice` is {share}: give a share above 0 and at most 1, such as 0.1"
+                ),
+            ));
+        }
+        if let Some(minutes) = settings
+            .value
+            .attention
+            .notice_minutes
+            .filter(|minutes| !(*minutes >= 0.0 && minutes.is_finite()))
+        {
+            problems.push(problem(
+                settings,
+                settings.lines.field("attention"),
+                format!(
+                    "`[attention] notice_minutes` is {minutes}: give person-minutes of 0 or more, such as 60"
+                ),
             ));
         }
         if let Some(decision) = &settings.value.decisions.triage {
@@ -618,6 +646,18 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
         check_auto_answer(trigger, &mut problems);
         check_pre(factory, trigger, &mut problems);
         check_intent(trigger, &mut problems);
+        let feedback =
+            trigger.value.source == "github" && FEEDBACK.contains(&trigger.value.on.as_str());
+        if trigger.value.closed.is_some() && !feedback {
+            problems.push(problem(
+                trigger,
+                trigger.lines.field("closed"),
+                format!(
+                    "only a GitHub `{}` trigger has `closed`",
+                    FEEDBACK.join("`, `")
+                ),
+            ));
+        }
         match trigger.value.source.as_str() {
             "github" => check_github(trigger, &mut problems),
             "linear" | "linear.view" | "linear.project" => check_linear(trigger, &mut problems),
@@ -737,6 +777,7 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
                 ("days", value.days.is_some()),
                 ("every", value.every.is_some()),
                 ("until", value.until.is_some()),
+                ("late", value.late.is_some()),
                 ("timezone", value.timezone.is_some()),
                 ("prompt", value.prompt.is_some()),
             ];
@@ -761,6 +802,7 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
         check_skills(factory, agent, &mut problems);
         check_connectors(agent, &mut problems);
     }
+    problems.extend(crate::secrets::problems(factory));
     for workflow in factory.workflows.values() {
         check_band(
             workflow,
@@ -973,17 +1015,29 @@ fn check_scorer(factory: &Factory, scorer: &Loaded<Scorer>, problems: &mut Vec<P
     if value.kind == ScoreKind::Judge {
         check_judge(factory, scorer, problems);
     } else {
-        for (field, set) in [
-            ("model", value.model.is_some()),
-            ("prompt", value.prompt.is_some()),
-            ("evaluation", value.evaluation.is_some()),
-            ("agreement", value.agreement.is_some()),
+        if value.kind == ScoreKind::Intent {
+            check_cases(factory, scorer, problems);
+        }
+        let intent = value.kind == ScoreKind::Intent;
+        for (field, set, kinds) in [
+            ("model", value.model.is_some(), "`judge`"),
+            ("prompt", value.prompt.is_some(), "`judge`"),
+            (
+                "evaluation",
+                value.evaluation.is_some() && !intent,
+                "`judge` or `intent`",
+            ),
+            (
+                "agreement",
+                value.agreement.is_some() && !intent,
+                "`judge` or `intent`",
+            ),
         ] {
             if set {
                 problems.push(problem(
                     scorer,
                     scorer.lines.field(field),
-                    format!("`{field}` is for kind `judge`, not `{kind}`"),
+                    format!("`{field}` is for kind {kinds}, not `{kind}`"),
                 ));
             }
         }
@@ -1157,29 +1211,54 @@ fn check_judge(factory: &Factory, scorer: &Loaded<Scorer>, problems: &mut Vec<Pr
             }
         }
     }
-    match &value.evaluation {
-        None => problems.push(problem(
+    if value.evaluation.is_none() {
+        problems.push(problem(
             scorer,
             at("kind"),
             "a `judge` scorer needs `evaluation`: a file beside it with its labeled cases"
                 .to_owned(),
-        )),
-        Some(file) => match beside(factory, scorer, file) {
+        ));
+    }
+    check_cases(factory, scorer, problems);
+}
+
+/// Checks a judge's or an intent scorer's `evaluation` file, when it names one, and `agreement`.
+fn check_cases(factory: &Factory, scorer: &Loaded<Scorer>, problems: &mut Vec<Problem>) {
+    let value = &scorer.value;
+    let at = |field| scorer.lines.field(field).or(scorer.lines.field("kind"));
+    if let Some(file) = &value.evaluation {
+        match beside(factory, scorer, file) {
             Err(why) => problems.push(problem(
                 scorer,
                 at("evaluation"),
                 format!("`evaluation` names {why}"),
             )),
-            Ok(path) => {
-                if let Err(why) = labels::load(&path) {
-                    problems.push(problem(
-                        scorer,
-                        at("evaluation"),
-                        format!("`evaluation` {}: {why}", file.display()),
-                    ));
+            Ok(path) => match labels::load(&path) {
+                Err(why) => problems.push(problem(
+                    scorer,
+                    at("evaluation"),
+                    format!("`evaluation` {}: {why}", file.display()),
+                )),
+                Ok(labels) if value.kind == ScoreKind::Intent => {
+                    let bare = labels
+                        .cases
+                        .iter()
+                        .find(|case| case.intent.is_none() && case.noop.is_empty());
+                    if let Some(case) = bare {
+                        problems.push(problem(
+                            scorer,
+                            at("evaluation"),
+                            format!(
+                                "`evaluation` {}: case {} names no `intent` and no `noop`: an intent scorer grades nothing without them",
+                                file.display(),
+                                case.name
+                            ),
+                        ));
+                    }
                 }
-            }
-        },
+                Ok(_) => {}
+            },
+        }
     }
     if let Some(agreement) = value.agreement
         && !(agreement > 0.0 && agreement <= 1.0)
@@ -1231,7 +1310,9 @@ pub fn warnings(factory: &Factory, host: Option<&str>) -> Vec<Problem> {
     warnings.extend(caps_warnings(factory));
     warnings.extend(usage_warnings(factory));
     warnings.extend(cloud_warnings(factory));
+    warnings.extend(crate::secrets::warnings(factory));
     warnings.extend(crate::keep_busy::warnings(factory));
+    warnings.extend(keep_warnings(factory));
     if let Some(settings) = &factory.settings
         && factory.intake_elsewhere(host).is_none()
     {
@@ -1244,6 +1325,29 @@ pub fn warnings(factory: &Factory, host: Option<&str>) -> Vec<Problem> {
                     settings.lines.field("intake"),
                     format!("`[intake] github_tokens.{owner}` names `{variable}`, which is unset or empty here: the intake fails the polls of `{owner}`'s repositories without it"),
                 ));
+            }
+        }
+    }
+    warnings
+}
+
+/// A kept run with `attach` opens a terminal no one can type into without `[serve] terminal = "type"`.
+fn keep_warnings(factory: &Factory) -> Vec<Problem> {
+    let typing = factory
+        .serve()
+        .is_some_and(|serve| serve.terminal == Terminal::Type);
+    if typing {
+        return Vec::new();
+    }
+    let mut warnings = Vec::new();
+    for workflow in factory.workflows.values() {
+        for (index, step) in workflow.value.steps.iter().enumerate() {
+            if step.keep && step.attach {
+                let message = format!(
+                    "step `{}` has `keep = true` and `attach = true`, and `[serve] terminal` is not \"type\": no one can take the keyboard of its kept run, so people only watch it",
+                    step.id
+                );
+                warnings.push(problem(workflow, workflow.lines.step(index), message));
             }
         }
     }
@@ -1766,6 +1870,11 @@ fn check_cloud(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
             value.context_window.is_some(),
             "Priory cannot read a cloud session's context",
         ),
+        (
+            "secrets",
+            value.secrets.is_some(),
+            "Priory cannot set a cloud session's environment",
+        ),
     ];
     for (field, _, why) in refused.iter().filter(|(_, set, _)| *set) {
         problems.push(problem(
@@ -1799,6 +1908,7 @@ fn cloud_step_problems(factory: &Factory, step: &Step, sandboxed: bool) -> Vec<S
         (!step.gate.is_empty(), "a `gate`"),
         (step.budget.is_some(), "a `budget`"),
         (step.attach, "`attach`"),
+        (step.keep, "`keep`"),
         (
             step.checkout == Checkout::Detached,
             "`checkout = \"detached\"`",
@@ -2132,6 +2242,14 @@ fn check_schedule(trigger: &Loaded<Trigger>, problems: &mut Vec<Problem>) {
             "`every` is shorter than the intake's 1-minute poll".into(),
         ));
     }
+    // The intake polls each minute plus its tick's work, so a slot can be first seen two polls on.
+    if value.late.is_some_and(|late| late.as_secs() < 5 * 60) {
+        problems.push(problem(
+            trigger,
+            trigger.lines.field("late"),
+            "`late` is under 5 minutes, so a firing the intake sees a poll late is skipped".into(),
+        ));
+    }
     if matches!(value.until, Some(Until::At(until)) if until < at) {
         problems.push(problem(
             trigger,
@@ -2278,7 +2396,7 @@ fn host_name(name: &str) -> bool {
 }
 
 /// Whether `name` is an environment variable name: a letter or `_`, then letters, digits or `_`.
-fn variable_name(name: &str) -> bool {
+pub(crate) fn variable_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars
         .next()
@@ -2286,7 +2404,7 @@ fn variable_name(name: &str) -> bool {
         && chars.all(|next| next.is_ascii_alphanumeric() || next == '_')
 }
 
-fn owner_name(repo: &str) -> bool {
+pub(crate) fn owner_name(repo: &str) -> bool {
     priory_runtime::runtime::check_repo(repo).is_ok()
 }
 
@@ -2836,6 +2954,7 @@ fn check_workflow(factory: &Factory, workflow: &Loaded<Workflow>, problems: &mut
             (step.budget.is_some(), Decider::Model, "a `budget`"),
             (step.record.is_some(), Decider::Model, "a `record` command"),
             (step.attach, Decider::Model, "`attach = true`"),
+            (step.keep, Decider::Model, "`keep = true`"),
             (
                 step.checkout == Checkout::Detached,
                 Decider::Model,
@@ -2852,6 +2971,21 @@ fn check_workflow(factory: &Factory, workflow: &Loaded<Workflow>, problems: &mut
         }
         if step.debate.is_some() && step.decides != Decider::Model {
             report("only a model step has a `debate`".into());
+        }
+        if step.debate.is_some() && step.keep {
+            report(
+                "a debate step cannot have `keep = true`: each debate turn is a run of its own"
+                    .into(),
+            );
+        }
+        if step.keep
+            && let Some(agent) = step
+                .agent
+                .as_ref()
+                .and_then(|name| factory.agents.get(name))
+            && matches!(agent.value.session, Session::Shared)
+        {
+            report("a step whose agent shares its session cannot have `keep = true`: another task resumes that session in its own process".into());
         }
         if step.debate.is_some() && step.checkout == Checkout::Detached {
             report("a debate step cannot have `checkout = \"detached\"`: its turns share the task's worktree".into());
@@ -3093,6 +3227,17 @@ fn check_workflow(factory: &Factory, workflow: &Loaded<Workflow>, problems: &mut
                 ));
             }
         }
+        for (key, cap) in [
+            ("max_per_run", step.max_per_run),
+            ("max_per_day", step.max_per_day),
+        ] {
+            // The guard counts only the calls of the guards a step's own `guard.allow` names.
+            if cap.is_some() && (!grants || step.guard.allow.is_empty()) {
+                report(format!(
+                    "`{key}` caps the calls an irreversible model step's `guard.allow` grants, and this step grants none"
+                ));
+            }
+        }
         if step.effect == Effect::Irreversible && autonomous.is_none() {
             let unapproved = reachable(&steps, start, |other| {
                 other.decides == Decider::Human && other.approves.contains(&step.id)
@@ -3277,7 +3422,7 @@ fn sandbox_problems(
     problems
 }
 
-fn problem<T>(loaded: &Loaded<T>, line: Option<usize>, message: String) -> Problem {
+pub(crate) fn problem<T>(loaded: &Loaded<T>, line: Option<usize>, message: String) -> Problem {
     Problem {
         file: loaded.file.clone(),
         at: line.map(|line| line.to_string()),
@@ -3319,20 +3464,72 @@ fn has_go(workflow: &Workflow) -> bool {
 
 /// What `priory check` refuses in `[kit]`: an empty repository or ref, one git would read as an
 /// option, and a path that leaves the repository.
-fn kit_problems(kit: &crate::factory::Kit) -> Vec<String> {
+fn kit_problems(kit: &crate::factory::Kit, memories: bool) -> Vec<String> {
     let mut problems = repo_problems("kit", &kit.repo, kit.reference.as_deref());
     problems.extend(path_problems("kit", "a kit path", &kit.paths()));
+    if let Some(index) = kit.index.as_deref() {
+        if memories {
+            problems.push(
+                "`[kit]` `index` is unused beside `[memories]`, where the pull request goes: set `[memories]` `index`".to_owned(),
+            );
+        }
+        problems.extend(index_problems("kit", index, kit.paths()[2].1, Some(kit)));
+    }
+    problems
+}
+
+/// An `index` of `[table]` that leaves the repository, that sits in the memories folder `folder`
+/// under any name but `MEMORY.md`, the one file that folder skips, or that is a file runs read from
+/// `kit`, the kit in the same repository: its instructions file or a file under its skills folder.
+fn index_problems(
+    table: &str,
+    index: &str,
+    folder: &str,
+    kit: Option<&crate::factory::Kit>,
+) -> Vec<String> {
+    let mut problems = path_problems(table, "an index path", &[("index", index)]);
+    if !problems.is_empty() {
+        return problems;
+    }
+    let path = std::path::Path::new(index);
+    if let Some([(_, skills), (_, instructions), _]) = kit.map(|kit| kit.paths()) {
+        if path == std::path::Path::new(instructions) {
+            problems.push(format!(
+                "`[{table}]` `index` is `{index}`, the kit's instructions file, which runs read: name another file"
+            ));
+        }
+        if path.starts_with(skills) {
+            problems.push(format!(
+                "`[{table}]` `index` is `{index}`, in the kit's skills folder, which runs read: name a file outside it"
+            ));
+        }
+    }
+    let inside = path
+        .parent()
+        .is_some_and(|parent| parent == std::path::Path::new(folder.trim_end_matches('/')));
+    if inside && path.file_name() != Some("MEMORY.md".as_ref()) {
+        problems.push(format!(
+            "`[{table}]` `index` is `{index}`, in the memories folder: name it `MEMORY.md`, the one file that folder skips"
+        ));
+    }
     problems
 }
 
 /// What `priory check` refuses in `[memories]`, as in `[kit]`.
-fn memories_problems(memories: &crate::factory::MemoriesRepo) -> Vec<String> {
+fn memories_problems(
+    memories: &crate::factory::MemoriesRepo,
+    kit: Option<&crate::factory::Kit>,
+) -> Vec<String> {
     let mut problems = repo_problems("memories", &memories.repo, memories.reference.as_deref());
     problems.extend(path_problems(
         "memories",
         "a memories path",
         &[("path", memories.path())],
     ));
+    if let Some(index) = memories.index.as_deref() {
+        let kit = kit.filter(|kit| kit.repo == memories.repo);
+        problems.extend(index_problems("memories", index, memories.path(), kit));
+    }
     problems
 }
 

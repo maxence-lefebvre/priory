@@ -86,6 +86,32 @@ fn paused_holds_a_revived_task_until_unpause() {
 }
 
 #[test]
+fn a_revive_during_a_timed_pause_names_the_pauses_end() {
+    let mut setup = Setup::with_workflow("paused-revive-timed", STEPS);
+    setup.calls(&[result("hopeless")]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "dropped")
+    });
+    setup.gone("priory-1");
+    let paused = person(&setup, "pause", &["budget", "--for", "1h"]);
+    let end = paused
+        .strip_prefix("priory is paused until ")
+        .and_then(|rest| rest.get(..20))
+        .unwrap_or_else(|| panic!("{paused}"));
+
+    let revived = person(&setup, "revive", &["1"]);
+
+    assert_eq!(
+        revived,
+        format!(
+            "task 1 is ready at plan, generation 2; waits: priory is paused until {end}: budget\n"
+        )
+    );
+}
+
+#[test]
 fn a_revive_onto_a_human_step_leaves_the_answer_free_to_start_the_task_while_paused() {
     let mut setup = Setup::with_workflow("paused-revive-asleep", STEPS);
     setup.calls(&[result("hopeless"), result("passed")]);
@@ -131,4 +157,150 @@ fn paused_holds_a_done_task_that_feedback_reopens_until_unpause() {
     setup.publish(&comment.time(herdr_bus::Timestamp::now()));
 
     waits_for_unpause(&setup);
+}
+
+/// A clock later than any test run, so a pause that ends there holds on the real clock.
+const T0: &str = "2030-01-01T10:00:00Z";
+const END: &str = "2030-01-01T10:00:02Z";
+
+/// `priory` with `args`, standing at the time `now`.
+fn at(setup: &Setup, now: &str, args: &[&str]) -> Exit {
+    setup
+        .command(env!("CARGO_BIN_EXE_priory"))
+        .env("PRIORY_NOW", now)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// The desk's `paused` and `paused_until`, at the time `now`.
+fn desk_pause(setup: &Setup, now: &str) -> (serde_json::Value, serde_json::Value) {
+    let desk = at(setup, now, &["desk", "--json"]);
+    assert!(desk.status.success(), "{desk:?}");
+    let desk: serde_json::Value = serde_json::from_slice(&desk.stdout).unwrap();
+    (desk["paused"].clone(), desk["paused_until"].clone())
+}
+
+#[test]
+fn a_pause_with_an_end_lifts_by_itself_once_the_clock_passes_it() {
+    let mut setup = Setup::new("pause-ends");
+    let paused = at(&setup, T0, &["pause", "lunch", "--for", "2s"]);
+    assert!(paused.status.success(), "{paused:?}");
+    assert!(
+        String::from_utf8_lossy(&paused.stdout).contains(&format!("paused until {END}")),
+        "{paused:?}"
+    );
+    let (banner, until) = desk_pause(&setup, "2030-01-01T10:00:01Z");
+    assert!(
+        banner
+            .as_str()
+            .is_some_and(|banner| banner.starts_with("paused since ")
+                && banner.ends_with(&format!(" until {END}: lunch"))),
+        "{banner}"
+    );
+    assert_eq!(until, END);
+    assert_eq!(
+        desk_pause(&setup, "2030-01-01T10:00:03Z"),
+        (serde_json::Value::Null, serde_json::Value::Null)
+    );
+
+    setup.publish(&requested(42));
+    setup.start();
+    let waits = format!("waits: priory is paused until {END}: lunch");
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[7] == waits)
+    });
+    assert!(setup.rows("runs").is_empty());
+    setup.crash();
+    setup.start_with(
+        Path::new(env!("CARGO_BIN_EXE_priory")),
+        &[("PRIORY_NOW", "2030-01-01T10:00:03Z")],
+    );
+
+    setup.until("runs", |rows| rows.len() == 1);
+    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap();
+    assert_eq!(
+        log.matches(&format!("the pause ended at {END}")).count(),
+        1,
+        "{log}"
+    );
+    assert_eq!(setup.banner(), None);
+}
+
+#[test]
+fn pause_refuses_a_past_end_and_both_flags() {
+    let setup = Setup::new("pause-refused");
+    for (args, error) in [
+        (
+            &["pause", "--until", "2030-01-01T09:00:00Z"][..],
+            "2030-01-01T09:00:00Z is not in the future",
+        ),
+        (
+            &["pause", "x", "--until", "11:00", "--for", "1h"][..],
+            "give --until or --for, not both",
+        ),
+    ] {
+        let refused = at(&setup, T0, args);
+
+        assert!(!refused.status.success(), "{args:?}");
+        assert!(
+            String::from_utf8_lossy(&refused.stderr).contains(error),
+            "{args:?}: {refused:?}"
+        );
+    }
+    assert_eq!(
+        desk_pause(&setup, T0),
+        (serde_json::Value::Null, serde_json::Value::Null)
+    );
+}
+
+/// The desk's `queue` items and its `pause`, at the time `now`.
+fn desk_queue(setup: &Setup, now: &str) -> (Vec<serde_json::Value>, serde_json::Value) {
+    let desk = at(setup, now, &["desk", "--json"]);
+    assert!(desk.status.success(), "{desk:?}");
+    let desk: serde_json::Value = serde_json::from_slice(&desk.stdout).unwrap();
+    let items = desk["items"].as_array().unwrap().iter();
+    let queue = items.filter(|item| item["kind"] == "queue").cloned();
+    (queue.collect(), desk["pause"].clone())
+}
+
+#[test]
+fn the_pause_folds_the_tasks_it_holds_until_it_ends() {
+    let mut setup = Setup::new("pause-folds");
+    let paused = at(&setup, T0, &["pause", "lunch", "--for", "2s"]);
+    assert!(paused.status.success(), "{paused:?}");
+    setup.publish(&requested(42));
+    setup.publish(&requested(43));
+    setup.start();
+    let waits = format!("waits: priory is paused until {END}: lunch");
+    setup.until("tasks", |rows| {
+        rows.len() == 2 && rows.iter().all(|row| row[7] == waits)
+    });
+
+    let (queue, pause) = desk_queue(&setup, "2030-01-01T10:00:01Z");
+    assert_eq!(queue, Vec::<serde_json::Value>::new());
+    let folded = pause["folded"].as_array().unwrap().iter();
+    let folded: Vec<_> = folded
+        .map(|item| (item["kind"].clone(), item["task"].clone()))
+        .collect();
+    assert_eq!(
+        folded,
+        [("queue".into(), 1.into()), ("queue".into(), 2.into())]
+    );
+    assert_eq!(pause["until"], END);
+    let desk = at(&setup, "2030-01-01T10:00:01Z", &["desk"]);
+    let line =
+        format!(" until {END}: lunch; 2 queued tasks wait for it; see them with `priory queue`");
+    assert!(
+        String::from_utf8_lossy(&desk.stdout)
+            .lines()
+            .any(|text| text.starts_with("paused since ") && text.ends_with(&line)),
+        "{desk:?}"
+    );
+
+    setup.crash();
+    let (queue, pause) = desk_queue(&setup, "2030-01-01T10:00:03Z");
+    assert_eq!(pause, serde_json::Value::Null);
+    let tasks: Vec<_> = queue.iter().map(|item| item["task"].clone()).collect();
+    assert_eq!(tasks, [1, 2]);
 }

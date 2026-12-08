@@ -6,6 +6,21 @@ kept by Priory, which is the same feature. It builds nothing. It holds the decis
 options it rejects, the first slice and the slices after it. A person approved every decision and
 the slice cut on 2026-11-26.
 
+Status: the first slice and the PRD amendment are built. [kept-runs.md](../daemon/kept-runs.md)
+says how kept runs work now. The other slices are not built.
+
+The first slice differs from this note in four places:
+
+- A kept run ends `asleep`, and the `kept_runs` table marks it, one row per task. The note's
+  `runs.kept` column and `kept` end reason would have changed every reader of `ended_as = 'asleep'`
+  for the same fact.
+- `priory check` refuses `keep` on a step whose agent shares its session: another task resumes
+  that session in its own process while the kept one still holds it.
+- A queued task that waits for memory stops the longest idle kept process, whatever its band. The
+  room's preemption marks still take only live runs.
+- The daemon's start stops a kept process with an old kit hash. The socket's line format has no
+  version yet, so nothing stops a kept process when it changes.
+
 A **kept run** is a run that ended asleep while Priory keeps its agent process and tmux session.
 The run that its task's next wake starts uses that same process.
 
@@ -301,6 +316,8 @@ Add **kept run** to the Concepts table: a run that ended asleep while Priory kee
 
 ## The first slice: bonjour's process stays alive after its report
 
+Built. See the status at the top for where it differs.
+
 It ships on its own, with every part a kept run needs to be safe for a day. People only watch a
 kept run in it: no grants and no human turns.
 
@@ -326,17 +343,17 @@ Herdr terminal shows the agent at 18:30.
 
 ## Later slices
 
-2. A person types: the keyboard grant from Herdr's bar and `priory attach`, its renewal while
-   attached, the desk's `waits for the keyboard`, and the person's turn that starts a run. The
+2. Not built. A person types: the keyboard grant from Herdr's bar and `priory attach`, its renewal
+   while attached, the desk's `waits for the keyboard`, and the person's turn that starts a run. The
    readers it needs: `tools::run`, `state::live_run` for the Terminal read and the grant's reply,
    and the grant sweep.
-3. Runner filters stop excluded kept processes.
-4. Compaction on demand for kept runs: a compact queued for a kept run's task first starts a run on
-   its process. `idleCompactAt` compacts in place.
-5. `priory session [--agent NAME] [TITLE]`: a task of a built-in `session` workflow whose one step
-   keeps its process, opens a read-write attach with a grant, and restarts after a reboot.
-6. The Priory bar's kept line in Herdr.
-7. The PRD amendment, with the first slice's merge.
+3. Not built. Runner filters stop excluded kept processes.
+4. Not built. Compaction on demand for kept runs: a compact queued for a kept run's task first
+   starts a run on its process. `idleCompactAt` compacts in place.
+5. Not built. `priory session [--agent NAME] [TITLE]`: a task of a built-in `session` workflow whose
+   one step keeps its process, opens a read-write attach with a grant, and restarts after a reboot.
+6. Not built. The Priory bar's kept line in Herdr.
+7. Built. The PRD amendment, with the first slice's merge.
 
 ## Decided questions
 

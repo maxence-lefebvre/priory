@@ -5,6 +5,9 @@ mistake, and the same person spends another minute to reject it again. This note
 applying those reasons at the gate, before an approval ask reaches the desk, from the second scout
 report of other agent factories (idea 9).
 
+Status: partly built. The first slice, lessons and the pre-review gate, is built and described in
+[score.md](../daemon/score.md#pre-review), with later slices 1 and 3. Slices 2 and 4 are not built.
+
 Three tools inspired it, from their public pages on 2026-11-22. CrewAI's
 `@human_feedback(learn=True)` extracts lessons from a person's feedback, and recalls them to improve
 the next output before the person sees it. LangSmith Engine learns from the reason given when an
@@ -32,12 +35,23 @@ Built. See [score.md](../daemon/score.md#pre-review).
 
 ## Later slices
 
-1. Lessons from a review with changes requested on the task's pull request, not only from an ask.
-2. A model that turns a note into a general lesson before the person accepts it, and merges a new
-   lesson into a close one, so the list stays short.
-3. A count of the asks a pre-review saved, and of results it sent back that a person approved
-   unchanged anyway, per step, in `priory report`.
-4. The desk shows that a result went back for a lesson, from a reviewed design.
+1. Built: see [score.md](../daemon/score.md#lessons-from-a-pull-request-review). Lessons from a
+   review with changes requested on the task's pull request, not only from an ask. Choices made:
+   - The lesson is for the approval step of the task's latest approval, since a person approved
+     there the work that the pull request holds. A task with no approval gets no lesson.
+   - The review's summary body is the note. A review with only line comments, or a body over the
+     4096-byte memory limit, proposes none.
+   - A review counts as a person's as for routing: no bot, no agent, no outsider.
+2. Not built. A model that turns a note into a general lesson before the person accepts it, and
+   merges a new lesson into a close one, so the list stays short.
+3. Built: see [trace.md](../daemon/trace.md#reports). A count of the asks a pre-review saved, and
+   of results it sent back that a person approved unchanged anyway, per step, in `priory report`.
+   Choices made:
+   - Each result the pre-review sends back counts as one ask saved, and a new trace record,
+     `factory.result.sent_back`, keeps it.
+   - "Unchanged" means the person's next approval at that step names the commit the task's branch
+     had when the pre-review refused. A refusal with no known commit never counts as unchanged.
+4. Not built. The desk shows that a result went back for a lesson, from a reviewed design.
 
 ## Open questions
 

@@ -62,7 +62,7 @@ fn a_pull_request_the_worker_opened_on_its_branch_is_claimed_and_its_comments_wa
 }
 
 #[test]
-fn a_closed_subscribed_pull_request_stops_polling_its_repository() {
+fn a_closed_subscribed_pull_request_keeps_its_repository_polled_while_its_task_is_active() {
     let mut setup = linear_task("owned-closed", WORKFLOW);
     // No free memory keeps the task queued, with no branch of its own to poll.
     setup.memory(0);
@@ -82,7 +82,8 @@ fn a_closed_subscribed_pull_request_stops_polling_its_repository() {
 
     setup.intake();
 
-    assert_eq!(setup.api_calls(), polled, "{:?}", setup.gh());
+    // Feedback after the close still reaches the task, so its pull request is still read.
+    assert!(setup.api_calls() > polled, "{:?}", setup.gh());
 }
 
 #[test]
@@ -180,7 +181,7 @@ fn an_unsubscribed_claimed_pull_request_is_not_claimed_again() {
 }
 
 #[test]
-fn a_done_tasks_branch_stops_being_polled_once_its_pull_request_closed() {
+fn a_done_tasks_closed_pull_request_is_polled_for_7_days_then_stops() {
     let mut setup = linear_task("claim-closed", WORKFLOW);
     setup.calls(&[result("passed")]);
     setup.start();
@@ -194,8 +195,21 @@ fn a_done_tasks_branch_stops_being_polled_once_its_pull_request_closed() {
             .any(|row| row[1] == "github.pull_request.closed")
     });
     setup.github(&[]);
+    setup.intake();
+    let polled = setup.api_calls();
+    assert!(
+        polled > 0,
+        "a pull request closed after done was not polled"
+    );
+    rusqlite::Connection::open(setup.dir.join("priory.db"))
+        .unwrap()
+        .execute(
+            "UPDATE tasks SET changed = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-8 days')",
+            [],
+        )
+        .unwrap();
 
     setup.intake();
 
-    assert_eq!(setup.api_calls(), 0);
+    assert_eq!(setup.api_calls(), polled, "{:?}", setup.gh());
 }

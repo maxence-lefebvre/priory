@@ -6,9 +6,9 @@ holds the interface, the calibration, the fallback, the caps, the trace, the dec
 the order they would ship, the first code slice with its tests, and the open questions with a
 recommendation for each.
 
-The first slice, triage, is built: [decisions.md](../daemon/decisions.md) describes it, and
-[`examples/decisions/`](../../examples/decisions/README.md) is its starter. The later slices are
-not built.
+Status: partly built. The first slice, triage, is built: [decisions.md](../daemon/decisions.md)
+describes it, and [`examples/decisions/`](../../examples/decisions/README.md) is its starter. The
+later slices are not built.
 
 Principle 2 of the [PRD](../prd.md#principles) does not move: code decides what code can decide,
 and models judge. A decision model judges. Priory's code reads its answer against a threshold a
@@ -250,6 +250,8 @@ diff over the model's context is `error`, as a diff over 100,000 bytes is for a 
 
 ## The first slice: triage
 
+Built. See [decisions.md](../daemon/decisions.md#triage).
+
 1. `[decisions.triage]` in `factory.toml`, its `priory check` rules, and the triage cases' loader.
 2. The call: run the command with the cleared environment and the timeout, parse and check the
    answer, and append `factory.decision.answered`.
@@ -286,11 +288,12 @@ Tests, through the CLI with the fake model only. None calls a real API:
 
 ## Later slices
 
-1. Triage's `persons-call` at the threshold raises the ask itself, naming the item, with no run.
-2. The noise and band of a trigger's `pre` script.
-3. The second confidence for approve-by-confidence, after its first slice.
-4. The `decision` scorer kind.
-5. The task page and the desk say which items a decision model sorted.
+1. Not built. Triage's `persons-call` at the threshold raises the ask itself, naming the item, with
+   no run.
+2. Not built. The noise and band of a trigger's `pre` script.
+3. Not built. The second confidence for approve-by-confidence, after its first slice.
+4. Not built. The `decision` scorer kind.
+5. Not built. The task page and the desk say which items a decision model sorted.
 
 ## Open questions
 

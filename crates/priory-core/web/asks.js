@@ -177,7 +177,7 @@ export const CONFIDENCE_BARS = { high: 3, medium: 2, low: 1 };
 
 /**
  * The answered asks of this runner's task `task`, newest answer first, as its page shows them: who
- * answered, the confidence and rationale the agent stated, and the recommendation when another option won.
+ * answered, whether the answer redirected a plan, the confidence and rationale the agent stated, and the recommendation when another option won.
  * @param {any[]} asks @param {number} task
  */
 export const answeredAsks = (asks, task) => asks
@@ -188,6 +188,7 @@ export const answeredAsks = (asks, task) => asks
     title: askHeading(ask),
     question: ask.question ?? null,
     answer: ask.answer,
+    redirected: ask.redirected === true,
     at: ask.answered_at ?? null,
     answerer: answererOf(ask.answered_by),
     by: answeredBy(ask.answered_by),
@@ -307,6 +308,10 @@ export const answerComments = (ask, task) => (task?.plan_file?.ask === ask.id ? 
 /** The note beside the options while comments go with the answer, else null. @param {number} count */
 export const commentsNote = (count) => (count ? `${count === 1 ? "1 comment goes" : `${count} comments go`} with your answer, whichever option you pick.` : null);
 
+// The call id of each comment or removal: a resend of the same one to the same revision carries
+// it again, so it is stored once. A stored one forgets it.
+const commentCalls = new Map();
+
 /**
  * Posts a comment on `anchor`, or removes comment `remove`, on the ask's revision. Resolves to null
  * once applied, else to why not, as an answer's note says it.
@@ -315,13 +320,19 @@ export const commentsNote = (count) => (count ? `${count === 1 ? "1 comment goes
  */
 export async function writeComment(post, ask, { anchor, body, remove }, ago) {
   const id = encodeURIComponent(ask.id);
+  const key = JSON.stringify([ask.id, ask.revision, anchor ?? null, body ?? null, remove ?? null]);
+  if (!commentCalls.has(key)) commentCalls.set(key, crypto.randomUUID());
+  const call = commentCalls.get(key);
   const sent = await (remove === undefined
-    ? post(`/api/asks/${id}/comments`, { revision: ask.revision, ...anchor, body })
-    : post(`/api/asks/${id}/comments/${remove}/delete`, { revision: ask.revision })
+    ? post(`/api/asks/${id}/comments`, { revision: ask.revision, ...anchor, body, call })
+    : post(`/api/asks/${id}/comments/${remove}/delete`, { revision: ask.revision, call })
   ).catch(() => ({ status: 0, body: {} }));
-  if (sent.status === 200) return null;
-  // A comment carries no call id, so a second send of a stored one stores it twice.
-  if (sent.status === 504 || sent.status === 0) return "The connection dropped before Priory confirmed this comment. It may be stored: wait for the plan to refresh before you send it again.";
+  if (sent.status === 200) {
+    commentCalls.delete(key);
+    return null;
+  }
+  // The comment carries its call id, so sending the same comment again stores it once.
+  if (sent.status === 504 || sent.status === 0) return "The connection dropped before Priory confirmed this comment. It may be stored: send it again, and it is stored once.";
   if (sent.status === 409 && sent.body?.ask?.state === "open") return `The plan changed. Read revision ${sent.body.ask.revision}; your comment was not sent.`;
   return writeNote(sent.status, sent.body, ago, ask);
 }

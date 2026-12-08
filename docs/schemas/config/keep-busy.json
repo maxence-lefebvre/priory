@@ -3,6 +3,54 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
+    "GreenRule": {
+      "additionalProperties": false,
+      "description": "`[zones.green]`: how a green item's task runs, and whose green label the picker trusts.",
+      "properties": {
+        "intervention": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Intervention"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who answers the task's asks; `hands-off` when unset."
+        },
+        "trust": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Trust"
+            }
+          ],
+          "description": "Whose green label makes an item green: `person`, a person other than the factory's own\nlogin, or `any` setter, read from nowhere; `person` when unset."
+        },
+        "workflow": {
+          "description": "The workflow of the task; the pool trigger's when unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Intervention": {
+      "description": "Who answers a task's asks. Unset, every ask goes to a person.",
+      "oneOf": [
+        {
+          "const": "plan",
+          "description": "A person approves the plan: a grading step's result waits for an answer before the task\nmoves on, even for a green grade.",
+          "type": "string"
+        },
+        {
+          "const": "hands-off",
+          "description": "The trigger's `lead` answers asks in the person's place, except an ask whose answer lets an\nirreversible step run and an ask whose answer runs a command.",
+          "type": "string"
+        }
+      ]
+    },
     "Pool": {
       "additionalProperties": false,
       "description": "`[[pools]]`: one named, ordered list of items that a trigger with `pool` fills.",
@@ -14,14 +62,30 @@
             "null"
           ]
         },
+        "cooldown": {
+          "default": null,
+          "description": "How long an item waits after a task with its key failed; 7 days when unset, 1 hour at least.",
+          "pattern": "^0*[1-9][0-9]*[smhd]$",
+          "type": "string"
+        },
         "name": {
           "description": "The name a trigger's `pool` gives.",
           "type": "string"
         },
         "runner": {
-          "description": "The runner that fills and picks it, which a factory of several runners needs until runners\nclaim pool items on the log.",
+          "description": "The one runner that fills and picks it. Without it, in a factory of several runners, every\nrunner fills it and picks from it, and the first pick of an item in the log wins.",
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "weight": {
+          "description": "The pool's part of recent picks, relative to the other weights, 1 to 10: the weighted pools\nsplit the last 20 picks of the weighted pools the runner picks in proportion to their\nweights. Without it, the pool waits for the pools above it.",
+          "format": "uint32",
+          "maximum": 10,
+          "minimum": 1,
+          "type": [
+            "integer",
             "null"
           ]
         }
@@ -29,6 +93,105 @@
       "required": [
         "name"
       ],
+      "type": "object"
+    },
+    "Trust": {
+      "description": "Whose green label the picker trusts.",
+      "oneOf": [
+        {
+          "const": "person",
+          "description": "A person other than the factory's own login, as the issue's history says.",
+          "type": "string"
+        },
+        {
+          "const": "any",
+          "description": "Any setter: the picker reads no history.",
+          "type": "string"
+        }
+      ]
+    },
+    "ZoneFrom": {
+      "description": "Where an item's zone comes from.",
+      "enum": [
+        "label",
+        "field"
+      ],
+      "type": "string"
+    },
+    "ZoneRule": {
+      "additionalProperties": false,
+      "description": "`[zones.green]` or `[zones.yellow]`: how the picked task of a zone runs.",
+      "properties": {
+        "intervention": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Intervention"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who answers the task's asks; `hands-off` for green and `plan` for yellow when unset."
+        },
+        "workflow": {
+          "description": "The workflow of the task; the pool trigger's when unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Zones": {
+      "additionalProperties": false,
+      "description": "`[zones]`: where an item's zone comes from, and how the picked task of each zone runs. Red has\nno table: a red item is never picked.",
+      "properties": {
+        "field": {
+          "description": "The issue field whose value names the zone. With `from = \"field\"` only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ZoneFrom"
+            }
+          ],
+          "description": "Whether the zone is a label with `prefix` or the value of the issue's `field`."
+        },
+        "green": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/GreenRule"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How a green item's task runs, and whose green label it trusts. Without it, a green item is\nnever picked."
+        },
+        "prefix": {
+          "description": "The prefix of a zone label; `zone:` when unset. With `from = \"label\"` only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "yellow": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ZoneRule"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How a yellow item's task runs; `intervention = \"plan\"` when unset."
+        }
+      },
       "type": "object"
     }
   },
@@ -47,6 +210,14 @@
         "$ref": "#/definitions/Pool"
       },
       "type": "array"
+    },
+    "zones": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/Zones"
+        }
+      ],
+      "description": "Where an item's zone comes from, and how each zone's task runs."
     }
   },
   "title": "keep-busy",

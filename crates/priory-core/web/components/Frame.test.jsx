@@ -16,25 +16,34 @@ const draw = (t, element) => {
   t.after(() => cache.clear());
   return renderToStaticMarkup(<QueryClientProvider client={cache}>{element}</QueryClientProvider>);
 };
-const frame = (t, href, size, open = 2) => draw(t, <Frame shell={shellOf(where(href), { size, list: "desk", layout })} size={size} views={views} open={open} onRetry={() => {}}><main /></Frame>);
+const frame = (t, href, size, open = 2) => draw(t, <Frame shell={shellOf(where(href), { size, list: "desk", layout })} size={size} views={views} open={open} onRetry={() => {}}><p /></Frame>);
 
 test("a wide screen draws the top bar, the rail with every panel, then the page", (t) => {
   const html = frame(t, "/", "wide");
   assert.match(html, /^<header class="wtop"><span class="fac">shop<\/span><span class="sp"><\/span><button type="button" class="addtop" data-action="add-open" aria-label="Add a task" aria-keyshortcuts="N" aria-haspopup="dialog">/);
-  assert.match(html, /<div class="wide"><nav class="rail" aria-label="Panels"><a href="\/" aria-current="page">/);
+  assert.match(html, /<main class="wide"><nav class="rail" aria-label="Panels"><a href="\/" aria-current="page">/);
   assert.match(html, /<span class="badge num" aria-label="2 open asks">2<\/span>/);
-  assert.match(html, /<a href="\/inbox" aria-current="false">.*<a class="settings" href="\/settings\/appearance" aria-current="false">.*Settings<\/a><\/nav><main><\/main><\/div>$/);
+  assert.match(html, /<a href="\/inbox" aria-current="false">.*<a class="settings" href="\/settings\/appearance" aria-current="false">.*Settings<\/a><\/nav><p><\/p><\/main>$/);
+});
+
+test("the page sits in the main landmark at every size, with the top bar and phone tabs outside it", (t) => {
+  for (const [href, size] of [["/", "wide"], ["/", "medium"], ["/queue", "compact"], ["/asks/4", "compact"]]) {
+    const html = frame(t, href, size);
+    assert.equal(html.match(/<main[ >]/g)?.length, 1, `${size} ${href}`);
+    assert.match(html, /<p><\/p><\/main>/, `${size} ${href}`);
+    assert.doesNotMatch(html.match(/<main[^]*<\/main>/)[0], /<header class="wtop"|<nav class="tabbar"/, `${size} ${href}`);
+  }
 });
 
 test("a phone draws the page, then four tabs and More", (t) => {
   const html = frame(t, "/queue", "compact", 0);
-  assert.match(html, /^<div class="flat"><main><\/main><\/div><nav class="tabbar" aria-label="Panels">/);
+  assert.match(html, /^<main class="flat"><p><\/p><\/main><nav class="tabbar" aria-label="Panels">/);
   assert.deepEqual([...html.matchAll(/href="([^"]+)" aria-current="(\w+)"/g)].map(([, href, current]) => `${href} ${current}`), ["/ false", "/asks false", "/tasks false", "/runs false", "/more page"]);
   assert.ok(!html.includes("badge"));
 });
 
 test("an ask takes the phone's whole screen", (t) => {
-  assert.equal(frame(t, "/asks/4", "compact"), '<div class="flat"><main></main></div>');
+  assert.equal(frame(t, "/asks/4", "compact"), '<main class="flat"><p></p></main>');
 });
 
 test("a lost connection says reconnecting beside the factory; a live one says nothing", (t) => {

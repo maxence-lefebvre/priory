@@ -14,6 +14,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 
+mod bulk;
+mod follow;
+mod help;
+
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args_os()
         .skip(1)
@@ -25,6 +29,17 @@ fn main() -> ExitCode {
             words[0]
         );
         return ExitCode::from(2);
+    }
+    if words.first().is_some_and(|verb| verb == "consult")
+        && let Some(marker) = priory_runtime::runtime::run_marker()
+    {
+        eprintln!(
+            "priory consult: a run consults with its consult tool, and this shell is a run's ({marker})"
+        );
+        return ExitCode::from(2);
+    }
+    if let Some(code) = help::intercept(&words) {
+        return code;
     }
     let mut args = std::env::args_os().skip(1);
     match args.next().as_deref().and_then(|verb| verb.to_str()) {
@@ -89,6 +104,12 @@ fn main() -> ExitCode {
                 ["probe", dir] => upgrade_probe(Path::new(dir)),
                 ["startable", dir] => upgrade_startable(Path::new(dir), None),
                 ["startable", dir, bound] => upgrade_startable(Path::new(dir), Some(bound)),
+                ["--rollback"] => priory_core::upgrade::roll_back(false),
+                ["--rollback", "--yes"] => priory_core::upgrade::roll_back(true),
+                ["--release", version] => priory_core::upgrade::stage_release(version),
+                [path] if !matches!(path, "retry" | "probe" | "startable") && !path.starts_with('-') => {
+                    priory_core::upgrade::stage_build(Path::new(path))
+                }
                 _ => return usage(),
             };
             exit("upgrade", done)
@@ -158,16 +179,7 @@ fn main() -> ExitCode {
             None,
             false,
         ),
-        Some("pause") => match (args.next(), args.next()) {
-            (reason, None) => {
-                let reason = reason.map(|reason| reason.to_string_lossy().into_owned());
-                let paused = state::open().and_then(|db| {
-                    state::pause(&db, reason.as_deref()).map_err(|error| error.to_string())
-                });
-                exit("pause", paused.map(|text| println!("{text}")))
-            }
-            _ => usage(),
-        },
+        Some("pause") => pause(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("autopilot") => {
             autopilot(args.map(|arg| arg.to_string_lossy().into_owned()).collect())
         }
@@ -185,8 +197,9 @@ fn main() -> ExitCode {
         Some("actions") => list(
             "id\ttask\tstep\taction\tstatus\tpull_request\tcommit\terror\tstdout\tstderr",
             "SELECT id, task, step, action, status, pull_request, commit_sha,
-             replace(error, char(10), '\\n'), replace(stdout, char(10), '\\n'),
-             replace(stderr, char(10), '\\n') FROM actions ORDER BY id",
+             replace(replace(error, '\\', '\\\\'), char(10), '\\n'),
+             replace(replace(stdout, '\\', '\\\\'), char(10), '\\n'),
+             replace(replace(stderr, '\\', '\\\\'), char(10), '\\n') FROM actions ORDER BY id",
         ),
         Some("task") => match (args.next(), args.next(), args.next()) {
             (Some(task), Some(flag), None) if flag == "--json" => task_json(&task.to_string_lossy()),
@@ -302,10 +315,7 @@ fn main() -> ExitCode {
 }
 
 fn usage() -> ExitCode {
-    eprintln!(
-        "usage: priory --version\n       priory check [DIR] [--explain [--json]]\n       priory check [DIR] --repo PATH [--json]\n       priory draw [DIR] WORKFLOW\n       priory intake [DIR] [--once]\n       priory intake pre [DIR] TRIGGER < EVENT.json    runs the trigger's pre script on one event, publishes nothing\n       priory daemon [DIR] [--once]    --once routes pending events, starts no task and exits\n       priory daemon --view-only [--diocese] [DIR]    mirrors every runner's asks and tasks and serves them, runs nothing; --diocese also publishes the heartbeat\n       priory batch add [DIR] ISSUE... [--repo <owner/name>] [--entries <workflow>] [--band <band>] [--lane <lane>]\n       priory batch show [BATCH] [--json]\n       priory batch edit BATCH --expected REVISION (--drop ENTRY [--with-successors] | --move ENTRY (--top | --before OTHER | --after OTHER) | --moment ENTRY OTHER MOMENT)\n       priory add [DIR] [--workflow <name>] [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... <text>\n       priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--hold <reason> [CONDITION]...] <text>\n       priory adopt [DIR] TRIGGER [PR...]\n       priory trigger try [DIR] NAME    polls the trigger once and requests one staged task\n       priory serve [DIR] [--listen ADDR]\n       priory inbox [--unrouted] [--since SEQ] [--json]\n       priory inbox read SEQ\n       priory post SOURCE LINE\n       priory tasks [--all] [--lane <lane>] [--grade red|yellow|green] [--json]\n       priory tasks --graph [TASK] [--mermaid]\n       priory queue [DIR] [--json]\n       priory schedules [DIR] [--json]\n       priory links [DIR] [--json]\n       priory flows [DIR] --json\n       priory views [DIR] --json\n       priory runs [--json]\n       priory outbox\n       priory asks [--all] [--band <band>[,<band>...]]... [--risk <risk>[,<risk>...]]... [--json]\n       priory waits\n       priory actions\n       priory attach (TASK | --run RUN) [--read-only] [--print]\n       priory screen [DIR] (TASK | --run RUN) [--history N] [--json]\n       priory desk [--all] [--json] [--person NAME]\n       priory seen [--person NAME] [--at TIME] [--task ID]\n       priory wait --since REV [--timeout D]\n       priory snooze (ask | blocked | failed | prompt) ID (--for DURATION | --until TIME | --clear)\n       priory todo add TEXT [--band B] [--due TIME]\n       priory todo done ID\n       priory todo list [--json]\n       priory trace\n       priory recap [--since <instant-or-duration>] [--max-bytes N]\n       priory report put TASK FILE|-\n       priory report show [TASK] [--json]\n       priory report list [--json]\n       priory report pick PICK OPTION --expected REVISION\n       priory report comment ROW --expected REVISION TEXT\n       priory report (reply COMMENT TEXT | resolve COMMENT | reopen COMMENT)\n       priory report [DIR] --workflow <name> [--since <instant-or-duration>] [--cost] [--by lane]\n       priory report risk [DIR] [--workflow <name>] [--since <instant-or-duration>] [--by lane] [--json]\n       priory report attention [--since <instant-or-duration>] [--by workflow|lane|kind] [--json]\n       priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane] [--json]\n       priory grades [--since <instant-or-duration>] [--by lane] [--json]\n       priory score [DIR] TASK [--scorer NAME] [--budget USD] [--json]\n       priory score [DIR] --calibrate SCORER --budget USD [--json]\n       priory calibrate triage [DIR] [--json]\n       priory bench capture [DIR] TASK --into FOLDER\n       priory bench replay [DIR] CASE --budget USD [--turn-timeout DURATION]\n       priory bench FILE --base REF --head REF --budget USD [--runs N] [--case NAME] [--turn-timeout DURATION] [--post OWNER/NAME#N]\n       priory move TASK [--band <band>] [--top | --before TASK | --after TASK] [--expected REVISION]\n       priory resume TASK\n       priory say [--generation N] TASK TEXT\n       priory pools [DIR] [--json]\n       priory pools unskip KEY\n       priory pause [REASON]\n       priory unpause\n       priory autopilot on [DIR] [--until TIME | --for DURATION] [--level high|medium] [--lane LANE]...\n       priory autopilot off [DIR]\n       priory autopilot [status [--json]]\n       priory autopilot report [WINDOW] [--json]\n       priory cancel TASK [--expected REVISION]\n       priory revive TASK [--step STEP]\n       priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--now] [--expected REVISION]\n       priory release TASK [--expected REVISION]\n       priory (resume | cancel | release | revive [--step STEP]) [--generation N] [DIR] RUNNER:KEY\n       priory cancel [DIR] KEY\n       priory say [--generation N] [DIR] (KEY | RUNNER:KEY) TEXT\n       priory task TASK [--json]\n       priory label [DIR] TASK wrong (--evidence URL [--happened DATE] | --clear)\n       priory patterns [--all] [--json]\n       priory patterns find [DIR] [--since <instant-or-duration>]\n       priory patterns show ID [--json]\n       priory patterns (close | dismiss) [DIR] ID\n       priory patterns capture [DIR] ID --into FOLDER\n       priory relate TASK builds-on|fixes|takes-up|relates OTHER [--remove]\n       priory subscribe TASK RESOURCE [--expected REVISION]\n       priory unsubscribe TASK RESOURCE\n       priory tldr TASK TEXT\n       priory progress TASK JSON\n       priory search QUERY [--state STATE[,STATE...]] [--limit N]\n       priory gate\n       priory evidence add FILE --caption TEXT\n       priory evidence TASK [--json]\n       priory memory [(acquire | lease) [--gb N] [--timeout D] -- COMMAND...]\n       priory cloud setup-script [DIR] [--agent NAME]\n       priory log intake-role ROLE\n       priory log gateway-role ROLE\n       priory log copy [DIR] --from herdr-bus PATH [--dry-run]\n       priory log compact-role ROLE\n       priory log compact [DIR] [--dry-run]\n       priory gateway [DIR] [--listen ADDR]\n       priory gateway grant [DIR] --for DURATION\n       priory gateway revoke [DIR] GRANT\n       priory journal append --kind KIND [--trigger NAME] [BODY]\n       priory journal read [--last N] [--since TIME] [--kind KIND] [--json] [--trigger NAME | --from NAME]\n       priory journal put NAME [--trigger NAME] < BODY\n       priory journal get [NAME] [--json] [--trigger NAME | --from NAME]\n       priory journal prune [DIR] --trigger NAME\n       priory journal import [DIR] TRIGGER [--entries FILE [--kind KIND] [--skip N]] [--document NAME FILE]... [--again]\n       priory journal export TRIGGER --into FOLDER\n       priory memories [DIR] [--all] [--json]\n       priory memories (accept | drop) [DIR] CANDIDATE\n       priory answer [--revision N | --expected N] [--run] [--] [DIR] [RUNNER:]ASK OPTION-OR-TEXT\n       priory overturn ASK TEXT\n       priory give [DIR] KEY RUNNER [--force]\n       priory ask ID JSON\n       priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION\n       priory dismiss [--revision N | --expected N] [DIR] [RUNNER:]ASK\n       priory deliver ASK (--retry | --clear)\n       priory mcp --session ID [--debate] [--gives-up] [--consult | --investigator]\n       priory mcp --outside\n       priory mcp --eval LOG [--describe TOOL TEXT]\n       priory eval FILE --budget USD [--case NAME] [--runs N] [--model MODEL]\n       priory upgrade retry VERSION\n       priory upgrade resume\n       priory upgrade probe DIR\n       priory upgrade startable DIR [ADDR]\n       priory hook EVENT\n       priory hook PreToolUse --outside"
-    );
-    ExitCode::from(2)
+    help::usage()
 }
 
 /// The factory, or `None` after printing its problems.
@@ -574,14 +584,15 @@ fn metrics(
 }
 
 /// Attaches this terminal to the tmux session of a task's live run, or of one run, or prints the
-/// command that would. tmux keeps owning the session.
+/// command that would. tmux keeps owning the session. `--follow` attaches to each of a task's runs.
 fn attach(args: Vec<String>) -> ExitCode {
-    let (mut target, mut print, mut read_only) = (None, false, false);
+    let (mut target, mut print, mut read_only, mut follow) = (None, false, false, false);
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--print" => print = true,
             "--read-only" => read_only = true,
+            "--follow" => follow = true,
             "--run" if target.is_none() => match args.next().map(|run| run.parse()) {
                 Some(Ok(run)) => target = Some(state::Attach::Run(run)),
                 _ => return usage(),
@@ -596,13 +607,50 @@ fn attach(args: Vec<String>) -> ExitCode {
     let Some(target) = target else {
         return usage();
     };
+    if follow {
+        let state::Attach::Task(task) = target else {
+            return exit(
+                "attach",
+                Err("--follow follows a task; name TASK, not --run".into()),
+            );
+        };
+        if !read_only {
+            return exit(
+                "attach",
+                Err(
+                    "--follow needs --read-only: following never wakes a task or types into it"
+                        .into(),
+                ),
+            );
+        }
+        return exit(
+            "attach",
+            if print {
+                follow::print(task)
+            } else {
+                follow::follow(task)
+            },
+        );
+    }
     let found = state::open().and_then(|db| {
         let pane = |run: state::Attached| {
             runtime::attach(&run.tmux, &run.session, read_only)
                 .map(|command| (run.id, command))
                 .ok_or_else(|| state::no_pane(&run))
         };
-        match (state::live_run(&db, &target), target) {
+        let live = state::live_run(&db, &target);
+        if live.is_err()
+            && let Some(kept) = state::kept_run(&db, &target)?
+        {
+            if !read_only {
+                return Err(format!(
+                    "run {} of task {} is kept between wakes, and no one types into a kept run; attach with --read-only to watch it",
+                    kept.id, kept.task
+                ));
+            }
+            return pane(kept);
+        }
+        match (live, target) {
             (Err(_), state::Attach::Task(task)) if state::wakeable(&db, task)? => {
                 if read_only {
                     return Err(format!(
@@ -772,15 +820,22 @@ fn trace() -> ExitCode {
     exit("trace", printed)
 }
 
-/// Prints `priory recap [--since <window>] [--max-bytes N]`: the window's results, answers, says,
-/// step ends, failed or blocked tasks and candidate names, redacted and bounded, for a dream to read.
+/// Prints `priory recap [--since <window>] [--max-bytes N] [--outcome]`: the window's results,
+/// answers, says, step ends, failed or blocked tasks and candidate names, redacted and bounded, for
+/// a dream to read. With `--outcome`, one line: `empty` when nothing in it is worth a dream, else
+/// `day`.
 fn recap(args: Vec<String>) -> ExitCode {
     let (mut since, mut max_bytes) = (
         priory_core::recap::SINCE.to_owned(),
         priory_core::recap::MAX_BYTES,
     );
+    let mut outcome = false;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
+        if arg == "--outcome" {
+            outcome = true;
+            continue;
+        }
         match (arg.as_str(), args.next()) {
             ("--since", Some(window)) => since = window,
             ("--max-bytes", Some(bytes)) => match bytes.parse() {
@@ -794,6 +849,14 @@ fn recap(args: Vec<String>) -> ExitCode {
         let now = now.to_string();
         let db = state::open()?;
         let start = report::start(&db, &since, &now)?;
+        if outcome {
+            let except = priory_core::recap::own_key(&db, std::env::var("PRIORY_TASK").ok())
+                .map_err(|error| error.to_string())?;
+            let empty = priory_core::recap::empty(&db, &start, &now, except.as_deref())
+                .map_err(|error| error.to_string())?;
+            println!("{}", if empty { "empty" } else { "day" });
+            return Ok(());
+        }
         let recap = priory_core::recap::recap(&db, &start, &now, max_bytes)
             .map_err(|error| error.to_string())?;
         print!("{recap}");
@@ -806,11 +869,12 @@ fn recap(args: Vec<String>) -> ExitCode {
 /// `prices.toml`.
 /// `priory score [DIR] TASK [--scorer NAME] [--budget USD] [--json]`: grades the latest finished
 /// run of each step of the task with the factory's scorers, one row per run and scorer.
-/// `priory score [DIR] --calibrate SCORER --budget USD [--json]` measures a judge on its labeled
-/// cases instead.
+/// `priory score [DIR] --trigger NAME [--scorer NAME] [--budget USD] [--limit N] [--json]` grades
+/// each ended task of the trigger that is left to grade, up to N tasks that call a model. `priory score [DIR] --calibrate SCORER [--budget USD]
+/// [--json]` measures a judge or an intent scorer on its labeled cases instead.
 fn score(args: Vec<String>) -> ExitCode {
     let (mut only, mut json, mut positional) = (None, false, Vec::new());
-    let (mut budget, mut calibrate) = (None, None);
+    let (mut budget, mut calibrate, mut trigger, mut limit) = (None, None, None, None);
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -822,6 +886,14 @@ fn score(args: Vec<String>) -> ExitCode {
             "--calibrate" => match args.next() {
                 Some(name) => calibrate = Some(name),
                 None => return usage(),
+            },
+            "--trigger" => match args.next() {
+                Some(name) => trigger = Some(name),
+                None => return usage(),
+            },
+            "--limit" => match args.next().and_then(|value| value.parse::<usize>().ok()) {
+                Some(value) if value > 0 => limit = Some(value),
+                _ => return usage(),
             },
             "--budget" => match args.next().and_then(|value| value.parse::<f64>().ok()) {
                 Some(value) if value > 0.0 && value.is_finite() => budget = Some(value),
@@ -837,10 +909,28 @@ fn score(args: Vec<String>) -> ExitCode {
             [dir] => Some(dir.as_str()),
             _ => return usage(),
         };
-        if only.is_some() {
+        if only.is_some() || trigger.is_some() || limit.is_some() {
             return usage();
         }
         return calibrate_judge(&factory::folder(dir), &name, budget, json);
+    }
+    if let Some(trigger) = trigger {
+        let dir = match &positional[..] {
+            [] => None,
+            [dir] => Some(dir.as_str()),
+            _ => return usage(),
+        };
+        return score_trigger(
+            &factory::folder(dir),
+            &trigger,
+            only.as_deref(),
+            budget,
+            limit.unwrap_or(SCORE_LIMIT),
+            json,
+        );
+    }
+    if limit.is_some() {
+        return usage();
     }
     let (dir, task) = match &positional[..] {
         [task] => (None, task),
@@ -881,13 +971,86 @@ fn score(args: Vec<String>) -> ExitCode {
     exit("score", scored)
 }
 
-/// `priory score [DIR] --calibrate SCORER --budget USD [--json]`.
-fn calibrate_judge(dir: &Path, name: &str, budget: Option<f64>, json: bool) -> ExitCode {
-    let Some(budget) = budget else {
-        eprintln!("priory score: give --budget USD, the most the calibration may spend");
+/// How many tasks that call a model `priory score --trigger` grades when `--limit` is not given.
+const SCORE_LIMIT: usize = 10;
+
+/// `priory score [DIR] --trigger NAME [--scorer NAME] [--budget USD] [--limit N] [--json]`, one
+/// row per task, run and scorer.
+fn score_trigger(
+    dir: &Path,
+    trigger: &str,
+    only: Option<&str>,
+    budget: Option<f64>,
+    limit: usize,
+    json: bool,
+) -> ExitCode {
+    let Some(factory) = load(dir) else {
         return ExitCode::FAILURE;
     };
+    let scored = state::open().and_then(|mut db| {
+        let priory_core::score::Bulk { scored, left } = priory_core::score::score_trigger(
+            &mut db,
+            &factory,
+            &runtime::home(),
+            trigger,
+            only,
+            budget,
+            limit,
+        )?;
+        let scores = || {
+            scored
+                .iter()
+                .flat_map(|(task, scores)| scores.iter().map(move |score| (task, score)))
+        };
+        let rows = serde_json::Value::Array(
+            scores()
+                .map(|(task, score)| {
+                    let mut row = score.json();
+                    row["task"] = json!(task);
+                    row
+                })
+                .collect(),
+        );
+        if json {
+            println!("{}", json!({ "scores": rows, "left": left }));
+        } else if scored.is_empty() && left == 0 {
+            eprintln!("no ended task of trigger {trigger} is left to score");
+        } else {
+            let mut columns = vec!["task", "run", "step", "scorer", "verdict", "reason"];
+            if scores().any(|(_, score)| score.judged.is_some()) {
+                columns.push("agreement");
+            }
+            listing::print(&columns, &rows);
+        }
+        let spent: f64 = scores().map(|(_, score)| score.cost).sum();
+        if spent > 0.0 {
+            eprintln!("the judges spent ${spent:.4}");
+        }
+        if left > 0 {
+            eprintln!(
+                "{left} ended tasks of trigger {trigger} are left to score: run it again to score more"
+            );
+        }
+        Ok(())
+    });
+    exit("score", scored)
+}
+
+/// `priory score [DIR] --calibrate SCORER [--budget USD] [--json]`: a judge needs the budget, an
+/// intent scorer does not.
+fn calibrate_judge(dir: &Path, name: &str, budget: Option<f64>, json: bool) -> ExitCode {
     let Some(factory) = load(dir) else {
+        return ExitCode::FAILURE;
+    };
+    let intent = factory
+        .scorers
+        .get(name)
+        .is_some_and(|scorer| scorer.value.kind == factory::ScoreKind::Intent);
+    if intent {
+        return calibrate_intent(&factory, name, json);
+    }
+    let Some(budget) = budget else {
+        eprintln!("priory score: give --budget USD, the most the calibration may spend");
         return ExitCode::FAILURE;
     };
     let calibrated = state::open().and_then(|mut db| {
@@ -920,6 +1083,38 @@ fn calibrate_judge(dir: &Path, name: &str, budget: Option<f64>, json: bool) -> E
                 "the budget ran out before every labeled case ran, so nothing was stored: give a larger --budget"
                     .to_owned(),
             ),
+        }
+    });
+    exit("score", calibrated)
+}
+
+/// `priory score [DIR] --calibrate SCORER [--json]` on an intent scorer.
+fn calibrate_intent(factory: &factory::Factory, name: &str, json: bool) -> ExitCode {
+    let calibrated = state::open().and_then(|mut db| {
+        let measured = priory_core::intent::calibrate(&mut db, factory, name)?;
+        let rows: Vec<serde_json::Value> = measured.rows.iter().map(|row| row.json()).collect();
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "scorer": name,
+                    "cases": rows,
+                    "agreed": measured.agreed(),
+                    "of": measured.cases,
+                    "needs": measured.needs,
+                    "complete": measured.refused.is_none(),
+                })
+            );
+        } else {
+            listing::print(
+                &["case", "label", "verdict", "agreed", "reason"],
+                &serde_json::Value::Array(rows),
+            );
+            println!("{}", measured.line());
+        }
+        match &measured.refused {
+            None => Ok(()),
+            Some(refused) => Err(format!("{refused}, so nothing was stored")),
         }
     });
     exit("score", calibrated)
@@ -1252,10 +1447,11 @@ fn patterns(args: Vec<String>) -> ExitCode {
     match words[..] {
         [] if since.is_none() && into.is_none() => {
             let listed = state::open().and_then(|db| {
+                let least = priory_core::patterns::least(&db).map_err(|error| error.to_string())?;
                 let patterns = priory_core::patterns::patterns(&db)
                     .map_err(|error| error.to_string())?
                     .into_iter()
-                    .filter(|pattern| all || priory_core::patterns::shown(pattern))
+                    .filter(|pattern| all || priory_core::patterns::shown(pattern, least))
                     .collect::<Vec<_>>();
                 if json {
                     let listed: Vec<Value> = patterns
@@ -1529,6 +1725,33 @@ fn report_attention(args: Vec<String>) -> ExitCode {
     exit("report", printed)
 }
 
+/// Prints `priory report asks [--since <window>] [--json]`.
+fn report_asks(args: Vec<String>) -> ExitCode {
+    let (mut since, mut json) = (report::SINCE.to_owned(), false);
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--json" => json = true,
+            "--since" => match args.next() {
+                Some(window) => since = window,
+                None => return usage(),
+            },
+            _ => return usage(),
+        }
+    }
+    let printed = intake::now().and_then(|now| {
+        let db = state::open()?;
+        let start = report::start(&db, &since, &now.to_string())?;
+        let rows = report::asks::asks(&db, &start)?;
+        match json {
+            true => state::emit(&report::asks::json(&start, &rows).to_string()),
+            false => report::asks::print(&rows),
+        }
+        Ok(())
+    });
+    exit("report", printed)
+}
+
 /// Prints `priory report risk [DIR] [--workflow <name>] [--since <window>] [--by lane] [--json]`.
 /// It reads the factory for each irreversible step and the human steps that approve it.
 fn report_risk(args: Vec<String>) -> ExitCode {
@@ -1594,6 +1817,7 @@ fn report(args: Vec<String>) -> ExitCode {
         Some("list") => return report_list(&args[1..]),
         Some("pick") => return report_pick(&args[1..]),
         Some("attention") => return report_attention(args[1..].to_vec()),
+        Some("asks") => return report_asks(args[1..].to_vec()),
         Some("risk") => return report_risk(args[1..].to_vec()),
         Some(verb @ ("comment" | "reply" | "resolve" | "reopen")) => {
             return report_comment(verb, &args[1..]);
@@ -2063,16 +2287,90 @@ fn snooze(args: Vec<String>) -> ExitCode {
     send("snooze", &line)
 }
 
-/// `priory pools [DIR] [--json]` lists each pool's items in pick order, and `priory pools unskip
-/// KEY` lets the picker take an item whose task a person dropped.
+/// `priory pause [REASON] [--until TIME | --for DURATION]`: TIME is the next `HH:MM` on this
+/// machine's clock or an RFC 3339 instant, and DURATION a span such as `2h`.
+fn pause(args: Vec<String>) -> ExitCode {
+    let (mut reason, mut at, mut span) = (None, None, None);
+    let mut args = args.iter().map(String::as_str);
+    while let Some(arg) = args.next() {
+        let (slot, value) = match arg {
+            "--until" => (&mut at, args.next()),
+            "--for" => (&mut span, args.next()),
+            flag if flag.starts_with("--") => return usage(),
+            text => (&mut reason, Some(text)),
+        };
+        match value {
+            Some(value) if slot.replace(value).is_none() => {}
+            _ => return usage(),
+        }
+    }
+    let paused = (|| {
+        let until = match (span, at) {
+            (Some(_), Some(_)) => return Err("give --until or --for, not both".to_owned()),
+            (None, None) => None,
+            (span, at) => {
+                let end = autopilot::until(span, at, intake::now()?, jiff::tz::TimeZone::system())?;
+                Some(end.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
+            }
+        };
+        let db = state::open()?;
+        state::pause(&db, reason, until.as_deref()).map_err(|error| error.to_string())
+    })();
+    exit("pause", paused.map(|text| println!("{text}")))
+}
+
+/// `priory pools [DIR] [--json]` lists each pool's items in pick order. `skip KEY [--until TIME]`
+/// and `unskip KEY` keep an item out and put it back, and `off NAME [DIR]` and `on NAME [DIR]` stop
+/// and restart one pool.
 fn pools(mut args: Vec<String>) -> ExitCode {
-    if let [verb, key] = &args[..]
-        && verb == "unskip"
-    {
-        let unskipped = state::open().and_then(|db| {
-            priory_core::keep_busy::unskip(&db, key).map_err(|error| error.to_string())
-        });
-        return exit("pools unskip", unskipped.map(|text| println!("{text}")));
+    let keep_busy = |verb: &str, done: Result<String, String>| {
+        exit(
+            &format!("pools {verb}"),
+            done.map(|text| println!("{text}")),
+        )
+    };
+    match &args[..] {
+        [verb, key] if verb == "unskip" => {
+            let done = state::open().and_then(|db| {
+                priory_core::keep_busy::unskip(&db, key).map_err(|error| error.to_string())
+            });
+            return keep_busy(verb, done);
+        }
+        [verb, key, rest @ ..] if verb == "skip" => {
+            let until = match rest {
+                [] => None,
+                [flag, time] if flag == "--until" => match snooze::until(None, Some(time)) {
+                    Ok(until) => until,
+                    Err(error) => return keep_busy(verb, Err(error)),
+                },
+                _ => return usage(),
+            };
+            let done = state::open().and_then(|db| {
+                priory_core::keep_busy::skip(&db, key, until.as_deref())
+                    .map_err(|error| error.to_string())
+            });
+            return keep_busy(verb, done);
+        }
+        [verb, name, rest @ ..] if verb == "off" || verb == "on" => {
+            let dir = match rest {
+                [] => None,
+                [dir] if !dir.starts_with("--") => Some(dir.as_str()),
+                _ => return usage(),
+            };
+            let Some(dir) = factory::named_folder(dir) else {
+                return keep_busy(
+                    verb,
+                    Err("name the factory folder, or set PRIORY_FACTORY".into()),
+                );
+            };
+            let Some(factory) = load(&dir) else {
+                return ExitCode::FAILURE;
+            };
+            let done = state::open()
+                .and_then(|db| priory_core::keep_busy::switch(&db, &factory, name, verb == "on"));
+            return keep_busy(verb, done);
+        }
+        _ => {}
     }
     let json = args
         .iter()
@@ -2116,6 +2414,9 @@ fn pools(mut args: Vec<String>) -> ExitCode {
                 item["title"].as_str().unwrap_or_default(),
             );
         }
+    }
+    if listed["green"] == "any" {
+        println!("green: picked as green whoever set its label");
     }
     match listed["next"]["key"].as_str() {
         Some(key) => println!("next: {key}"),
@@ -2185,7 +2486,7 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
         args.clear();
     }
     let (mut lane, mut grade, mut since, mut person) = (None, None, None, None);
-    let (mut bands, mut risks) = (Vec::new(), Vec::new());
+    let (mut bands, mut risks, mut labels) = (Vec::new(), Vec::new(), Vec::new());
     for pair in args.chunks(2) {
         match (verb, pair) {
             ("asks", [flag, value]) if flag == "--band" => bands.extend(value.split(',')),
@@ -2201,6 +2502,12 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
             }
             ("tasks", [flag, value]) if flag == "--lane" && lane.is_none() => {
                 lane = Some(value.as_str())
+            }
+            ("tasks", [flag, value]) if flag == "--label" => {
+                let Ok(label) = priory_factory::filters::parse_label(value) else {
+                    return usage();
+                };
+                labels.push(label)
             }
             ("tasks", [flag, value])
                 if flag == "--grade"
@@ -2225,7 +2532,7 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
             match verb {
                 "inbox" if unrouted => listing::unrouted(db, since.unwrap_or(0), now),
                 "inbox" => listing::inbox(db, since.unwrap_or(0)),
-                "tasks" => listing::tasks(db, lane, grade, all),
+                "tasks" => listing::tasks(db, lane, grade, &labels, all),
                 "asks" => listing::asks(db, &bands, &risks),
                 "desk" => listing::desk(db, &home, all, person.unwrap_or(listing::ME), now),
                 _ => {
@@ -2321,7 +2628,11 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
             }
             "desk" => {
                 if let Some(paused) = value["paused"].as_str() {
-                    state::emit(paused);
+                    state::emit(&match value["pause"]["folded"].as_array().map_or(0, Vec::len) {
+                        0 => paused.to_owned(),
+                        1 => format!("{paused}; 1 queued task waits for it; see it with `priory queue`"),
+                        n => format!("{paused}; {n} queued tasks wait for it; see them with `priory queue`"),
+                    });
                 }
                 if let Some(line) = autopilot::line(&value["autopilot"]) {
                     state::emit(&line);
@@ -2331,6 +2642,9 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
                 }
                 for review in value["reviews"].as_array().into_iter().flatten() {
                     state::emit(review.as_str().unwrap_or_default());
+                }
+                for line in value["keep_busy"]["lines"].as_array().into_iter().flatten() {
+                    state::emit(line.as_str().unwrap_or_default());
                 }
                 if let Some(banner) = value["banner"].as_str() {
                     state::emit(banner);
@@ -2380,6 +2694,7 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
                 listing::print(
                     &[
                         "since",
+                        "priority",
                         "kind",
                         "id",
                         "task",
@@ -2739,9 +3054,10 @@ fn serve_http(args: Vec<String>) -> ExitCode {
             reload::Polled::Refused(problems) => reload::report("serve", Err(&problems)),
             reload::Polled::Loaded(new, files) => {
                 let restart = reload::restart_only(&live, &new);
+                // Logged first, so the line is out before a client can see the change.
+                reload::report("serve", Ok(&restart));
                 server.update(&new);
                 watch.applied(&new, files);
-                reload::report("serve", Ok(&restart));
                 live = *new;
             }
         }
@@ -3512,15 +3828,16 @@ fn project_gate() -> ExitCode {
     let nanos = jiff::Timestamp::now().as_nanosecond();
     let marker = std::env::temp_dir().join(format!("priory-gate-{}-{nanos}", std::process::id()));
     let clock = Instant::now();
-    let status = Command::new("sh")
-        .args(["-c", &started.command])
-        .env(GATE_MARKER, &marker)
-        .current_dir(&started.worktree)
-        .status();
+    let ran = run_copied(
+        Command::new("sh")
+            .args(["-c", &started.command])
+            .env(GATE_MARKER, &marker)
+            .current_dir(&started.worktree),
+    );
     let gave_up = std::fs::remove_file(&marker).is_ok();
-    let exit = match status {
+    let (exit, error) = match ran {
         // shortcut: a gate killed by a signal records -1, the way a shell would not; fine for a proof.
-        Ok(status) => status.code().unwrap_or(-1),
+        Ok((status, error)) => (status.code().unwrap_or(-1), error),
         Err(error) => {
             eprintln!("priory gate: cannot run sh: {error}");
             return ExitCode::FAILURE;
@@ -3539,6 +3856,7 @@ fn project_gate() -> ExitCode {
         commit: started.commit,
         exit,
         duration_ms: clock.elapsed().as_millis() as u64,
+        error,
     });
     match recorded {
         Ok(text) => eprintln!("priory gate: {text}"),
@@ -3548,6 +3866,59 @@ fn project_gate() -> ExitCode {
         }
     }
     ExitCode::from(u8::try_from(exit).unwrap_or(1))
+}
+
+/// Runs `gate` with its output copied to this pane line by line, stdout to stdout and stderr to
+/// stderr, and returns its status and the first line that names an error: stderr's first, else
+/// stdout's, so the same failure gives the same line however the two streams interleave.
+fn run_copied(gate: &mut Command) -> std::io::Result<(std::process::ExitStatus, Option<String>)> {
+    use std::io::{BufRead, Write};
+    use std::sync::{Arc, Mutex, PoisonError};
+    let mut child = gate
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    let (done, finished) = std::sync::mpsc::channel();
+    let copy = |from: Box<dyn std::io::Read + Send>, mut to: Box<dyn Write + Send>| {
+        let first = Arc::new(Mutex::new(None::<String>));
+        let (kept, done) = (first.clone(), done.clone());
+        std::thread::spawn(move || {
+            let mut from = std::io::BufReader::new(from);
+            let mut line = Vec::new();
+            while from.read_until(b'\n', &mut line).is_ok_and(|read| read > 0) {
+                let _ = to.write_all(&line).and_then(|()| to.flush());
+                let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
+                if kept.is_none() {
+                    *kept = priory_core::breaker::error_line(&String::from_utf8_lossy(&line));
+                }
+                line.clear();
+            }
+            let _ = done.send(());
+        });
+        first
+    };
+    let mut firsts = Vec::new();
+    if let Some(stderr) = child.stderr.take() {
+        firsts.push(copy(Box::new(stderr), Box::new(std::io::stderr())));
+    }
+    if let Some(stdout) = child.stdout.take() {
+        firsts.push(copy(Box::new(stdout), Box::new(std::io::stdout())));
+    }
+    let status = child.wait()?;
+    // A process the gate left running may hold the pipes open, so the copies get a short while.
+    let by = Instant::now() + Duration::from_secs(2);
+    for _ in 0..firsts.len() {
+        if finished
+            .recv_timeout(by.saturating_duration_since(Instant::now()))
+            .is_err()
+        {
+            break;
+        }
+    }
+    let error = firsts
+        .iter()
+        .find_map(|first| first.lock().unwrap_or_else(PoisonError::into_inner).clone());
+    Ok((status, error))
 }
 
 /// `priory evidence add FILE --caption TEXT`, from a run's pane, sends a cast to the daemon, which
@@ -3644,6 +4015,23 @@ fn answer(mut args: Vec<String>) -> ExitCode {
     if let Some(at) = run {
         args.remove(at);
     }
+    let mut comments = Vec::new();
+    let mut commented = String::new();
+    while let Some(at) = args
+        .iter()
+        .take_while(|arg| *arg != "--")
+        .position(|arg| arg == "--comment")
+    {
+        let [_, anchor, body] = &args[at..(at + 3).min(args.len())] else {
+            return usage();
+        };
+        match tools::LineComment::parse(anchor, body) {
+            Ok(comment) => comments.push(comment),
+            Err(refused) => return exit("answer", Err(refused)),
+        }
+        commented.push_str(&format!("--comment {} {} ", quoted(anchor), quoted(body)));
+        args.drain(at..at + 3);
+    }
     let Some((revision, rest)) = revised(args) else {
         return usage();
     };
@@ -3656,7 +4044,10 @@ fn answer(mut args: Vec<String>) -> ExitCode {
         let run = if run.is_some() { "--run " } else { "" };
         let rest = [dir, Some(ask.as_str()), Some(text.as_str())];
         return unrevised("answer", ask, |revision| {
-            format!("priory answer --revision {revision} {run}{}", words(&rest))
+            format!(
+                "priory answer --revision {revision} {run}{commented}{}",
+                words(&rest)
+            )
         });
     };
     // This machine's ask by its number or name, else another runner's, which goes through the log
@@ -3677,6 +4068,7 @@ fn answer(mut args: Vec<String>) -> ExitCode {
         text: text.clone(),
         run: run.is_some(),
         by: "cli".to_owned(),
+        comments,
     };
     if let Some((runner, _)) = remote {
         let Some(factory) = load(&factory::folder(dir)) else {
@@ -3687,6 +4079,18 @@ fn answer(mut args: Vec<String>) -> ExitCode {
             Ok(mirrored) => mirrored,
             Err(refused) => return exit("answer", Err(refused)),
         };
+        // A runner older than comments on answers would apply the answer and drop its comments.
+        let takes_comments = mirrored
+            .as_ref()
+            .is_some_and(|ask| ask["plan_file"]["comments"].is_array());
+        if !answer.comments.is_empty() && !takes_comments {
+            return exit(
+                "answer",
+                Err(format!(
+                    "ask {label} shows no plan with comments here, so {runner} may drop them: answer without --comment, or wait for its plan to show"
+                )),
+            );
+        }
         // The command runs on the ask's own runner, so the person confirms it knowing where.
         let runs = mirrored.as_ref().is_some_and(|ask| {
             ask["command"]["runs"]
@@ -4324,16 +4728,7 @@ fn current_revision(ask: &str) -> Option<i64> {
 /// it, after `--` when one starts with `-`.
 fn words(words: &[Option<&str>]) -> String {
     let words: Vec<&str> = words.iter().flatten().copied().collect();
-    let quoted = words.iter().map(|word| {
-        let plain = !word.is_empty()
-            && word
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "-_./:@%+=,".contains(c));
-        match plain {
-            true => (*word).to_owned(),
-            false => format!("'{}'", word.replace('\'', "'\\''")),
-        }
-    });
+    let quoted = words.iter().map(|word| quoted(word));
     let dashes = words.iter().any(|word| word.starts_with('-'));
     dashes
         .then(|| "--".to_owned())
@@ -4341,6 +4736,18 @@ fn words(words: &[Option<&str>]) -> String {
         .chain(quoted)
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// `word` as one shell word.
+fn quoted(word: &str) -> String {
+    let plain = !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./:@%+=,".contains(c));
+    match plain {
+        true => word.to_owned(),
+        false => format!("'{}'", word.replace('\'', "'\\''")),
+    }
 }
 
 /// Splits `[--revision N | --expected N] [--] ARGS` into the revision and the other arguments.
@@ -4452,16 +4859,6 @@ fn consult_args(args: Vec<String>) -> Option<ConsultArgs> {
 /// `priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION`: asks an investigator one question,
 /// waits for its report and prints it, or prints why none came and fails.
 fn consult(args: Vec<String>) -> ExitCode {
-    if let Some(marker) = priory_runtime::runtime::run_marker() {
-        eprintln!(
-            "priory consult: a run consults with its consult tool, and this shell is a run's ({marker})"
-        );
-        return ExitCode::from(2);
-    }
-    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        println!("usage: priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION");
-        return ExitCode::SUCCESS;
-    }
     let Some(ConsultArgs {
         dir,
         repo,
@@ -4475,16 +4872,10 @@ fn consult(args: Vec<String>) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let repo = repo.or_else(|| factory.triggers.get("cli")?.value.repo.clone());
-    let Some(repo) = repo else {
-        return exit(
-            "consult",
-            Err("name the repository the investigator works in with --repo OWNER/NAME: triggers/cli.toml sets no repo".to_owned()),
-        );
-    };
     let trace = person_trace(&factory);
     let asked = state::open().and_then(|mut db| {
         let (id, deadline) =
-            priory_core::consult::ask_person(&mut db, &trace, &agent, &question, &repo)
+            priory_core::consult::ask_person(&mut db, &trace, &agent, &question, repo.as_deref())
                 .map_err(|error| error.to_string())??;
         eprintln!("consult {id} asked of {agent}; waiting for its report");
         // The daemon ends the consult at its deadline; past that and a minute, none is running.
@@ -4901,7 +5292,11 @@ fn search(args: Vec<String>) -> ExitCode {
     let Some(query) = query else {
         return usage();
     };
-    let mut embedder = embed::Lazy::new(&runtime::home(), false);
+    let mut embedder = embed::Lazy::new(
+        &runtime::home(),
+        false,
+        priory_runtime::script::Env::persons(),
+    );
     let printed = state::open()
         .and_then(|db| search::search(&db, &query, &states, limit, &mut embedder))
         .map(|found| {
@@ -4915,6 +5310,9 @@ fn search(args: Vec<String>) -> ExitCode {
 
 /// Sets a task's band and its place in the band's person order.
 fn move_task(args: Vec<String>) -> ExitCode {
+    if bulk::names_lane(&args) {
+        return bulk::lane_verb("move", args);
+    }
     let Some((expected, args)) = expected(args) else {
         return usage();
     };
@@ -4959,6 +5357,9 @@ fn move_task(args: Vec<String>) -> ExitCode {
 
 /// Sends `priory hold TASK --reason TEXT [CONDITION]` to the daemon, which applies it.
 fn hold(args: Vec<String>) -> ExitCode {
+    if bulk::names_lane(&args) {
+        return bulk::lane_verb("hold", args);
+    }
     let mut args = args.into_iter();
     let Some(task) = args.next() else {
         return usage();
@@ -5005,6 +5406,9 @@ fn hold(args: Vec<String>) -> ExitCode {
 /// the daemon, which applies it. Each but `hold` also takes `[DIR] RUNNER:KEY [--generation N]`,
 /// another runner's task, which it publishes on the log for that runner to apply.
 fn act(act: &str, mut args: Vec<String>, hold: Option<factory::Hold>, now: bool) -> ExitCode {
+    if act == "release" && bulk::names_lane(&args) {
+        return bulk::lane_verb(act, args);
+    }
     // Taken first, so a text such as `--step` stays text.
     let text = match act {
         "say" if (2..=5).contains(&args.len()) => args.pop(),
@@ -5492,6 +5896,21 @@ fn print_explanation(factory: &factory::Factory, json: bool) {
             if !investigators.is_empty() {
                 flows.insert("investigators".to_owned(), investigators.into());
             }
+            let credentials: Vec<_> = priory_factory::secrets::credentials(factory)
+                .into_iter()
+                .map(|row| {
+                    serde_json::json!({
+                        "agent": row.agent,
+                        "secrets": row.secrets,
+                        "gets": row.gets.iter().map(|(name, repos)| {
+                            serde_json::json!({ "env": name, "repos": repos })
+                        }).collect::<Vec<_>>(),
+                    })
+                })
+                .collect();
+            if !credentials.is_empty() {
+                flows.insert("credentials".to_owned(), credentials.into());
+            }
         }
         state::emit(&flows.to_string());
         return;
@@ -5643,6 +6062,41 @@ fn print_explanation(factory: &factory::Factory, json: bool) {
             }
         }
     }
+    let credentials = priory_factory::secrets::credentials(factory);
+    if !credentials.is_empty() {
+        state::emit("");
+        state::emit("agent\tsecrets\tgets");
+    }
+    for row in &credentials {
+        let (secrets, gets) = match row.secrets {
+            None => ("-".to_owned(), "the person's own credentials".to_owned()),
+            Some(secrets) => (
+                secrets.join(", "),
+                row.gets
+                    .iter()
+                    .map(|(name, repos)| match repos {
+                        None => (*name).to_owned(),
+                        Some(repos) => format!("{name} ({})", repos.join(", ")),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ),
+        };
+        let none = |text: String| {
+            if text.is_empty() {
+                "none".to_owned()
+            } else {
+                text
+            }
+        };
+        let (secrets, gets) = (none(secrets), none(gets));
+        state::emit(&format!(
+            "{}\t{}\t{}",
+            cell(row.agent),
+            cell(&secrets),
+            cell(&gets)
+        ));
+    }
     let debates: Vec<_> = factory
         .workflows
         .iter()
@@ -5762,11 +6216,58 @@ fn guard(input: &Value) -> (Option<String>, bool) {
             }
         }
     }
+    if let Some(reason) = staged_publish(input, tool, command.as_deref(), &session, &git) {
+        return deny(&reason);
+    }
     if let Some(reason) = private_terms(input, tool, command.as_deref(), &session) {
         return deny(&reason);
     }
     report_connector_use(tool);
     (None, guarded)
+}
+
+/// The daemon's denial of a call that may write outside the machine, at the irreversible step of
+/// a staged task, whose pane sets `PRIORY_STAGED`. Staging denies by default: every call but the
+/// reads `staged::writes` lists goes to the daemon, which records it as what the step would do.
+/// Anything but the daemon's yes denies.
+fn staged_publish(
+    input: &Value,
+    tool: &str,
+    command: Option<&str>,
+    session: &str,
+    git: priory_factory::guard::Git,
+) -> Option<String> {
+    std::env::var_os("PRIORY_STAGED").filter(|flag| !flag.is_empty())?;
+    let path = input["tool_input"]["file_path"]
+        .as_str()
+        .or_else(|| input["tool_input"]["notebook_path"].as_str());
+    for call in priory_factory::staged::writes(tool, command, path, git) {
+        // An MCP call's arguments are what it would write.
+        let call = match tool.starts_with("mcp__") {
+            true => format!("{call} {}", input["tool_input"]),
+            false => call,
+        };
+        let line = serde_json::json!({ "guard": {
+            "session": session, "guard": priory_factory::guard::STAGED_PUBLISH,
+            "call": call, "tool": tool, "moves_head": false,
+        } });
+        let reply =
+            runtime::call(&runtime::home(), &line.to_string(), GUARD_WAIT).and_then(|reply| {
+                serde_json::from_str::<Result<String, String>>(&reply)
+                    .map_err(|error| format!("unreadable reply {reply:?}: {error}"))
+            });
+        match reply {
+            Ok(Ok(_)) => {}
+            Ok(Err(reason)) => return Some(reason),
+            Err(error) => {
+                return Some(format!(
+                    "Priory denied `{call}`: this task is a staged trial, and the daemon did not record the call within {}s ({error}).",
+                    GUARD_WAIT.as_secs()
+                ));
+            }
+        }
+    }
+    None
 }
 
 /// Why the call may not publish, when the factory has private terms: one is in what it would
@@ -5988,6 +6489,24 @@ fn gauge_context(input: &Value) -> Option<String> {
         .filter(|line| !line.is_empty())
 }
 
+/// The budget notice the daemon left for this run's main agent, taken so it shows once. None
+/// without the file the daemon writes, so a call costs no round trip without one.
+fn budget_context(input: &Value) -> Option<String> {
+    if input["agent_id"].as_str().is_some_and(|id| !id.is_empty()) {
+        return None;
+    }
+    let session = hook_session(input)?;
+    if !priory_core::notice::marker(&runtime::home(), &session).exists() {
+        return None;
+    }
+    let line = json!({ "budget": { "session": session } });
+    runtime::call(&runtime::home(), &line.to_string(), GAUGE_WAIT)
+        .ok()
+        .and_then(|reply| serde_json::from_str::<Result<String, String>>(&reply).ok())
+        .and_then(Result::ok)
+        .filter(|text| !text.is_empty())
+}
+
 /// How long the hook waits for the daemon to say which matching files a run has not got yet.
 const SCOPED_WAIT: Duration = Duration::from_secs(1);
 
@@ -6123,9 +6642,35 @@ fn report_connector_use(tool: &str) {
     let _ = runtime::call(&runtime::home(), &line.to_string(), Duration::from_secs(1));
 }
 
+/// Sends the plan's rate limits in a Claude Code status line's input to the daemon, as a usage
+/// cap's reading of the run in `PRIORY_SESSION`. It prints nothing and never fails, so the run's
+/// status line stays empty. The daemon names the account, so this never reads `.claude.json`.
+fn status_line() {
+    use priory_core::plan_usage::readings;
+    let Some(session) = std::env::var("PRIORY_SESSION")
+        .ok()
+        .filter(|s| !s.is_empty())
+    else {
+        return;
+    };
+    let Ok(input) = serde_json::from_reader::<_, Value>(std::io::stdin()) else {
+        return;
+    };
+    let Some(snapshot) = readings::status_line(&input, jiff::Timestamp::now()) else {
+        return;
+    };
+    if let Some(line) = readings::line(&session, &snapshot) {
+        let _ = runtime::call(&runtime::home(), &line, Duration::from_secs(1));
+    }
+}
+
 /// Reports a harness hook to the daemon: `event`, with the session and prompt from the hook's JSON
 /// on stdin. A run's pane sets `PRIORY_SESSION`; a stdin session apart from it is the harness's own.
 fn hook(event: &str) -> ExitCode {
+    if event == "StatusLine" {
+        status_line();
+        return ExitCode::SUCCESS;
+    }
     if event == "PreToolUse" {
         // A hook that fails or that Claude kills lets the call through, so a guard that panics or
         // hangs anywhere, in git, the connect or the reply, denies before Claude's timeout.
@@ -6179,6 +6724,7 @@ fn hook(event: &str) -> ExitCode {
             );
             (Some(reason), None, None)
         });
+        let budget = input.as_ref().and_then(budget_context);
         let gauge = input.clone().and_then(|input| {
             // Best effort too: a slow daemon adds nothing.
             let (sender, receiver) = std::sync::mpsc::channel();
@@ -6194,7 +6740,12 @@ fn hook(event: &str) -> ExitCode {
         let news = news.map(|news| {
             format!("Priory news for this task, which may end its work. {}\n{news}\nDecide with it before you open a pull request, push or end the step.", priory_core::news::DATA)
         });
-        let context: Vec<String> = news.into_iter().chain(scoped).chain(gauge).collect();
+        let context: Vec<String> = news
+            .into_iter()
+            .chain(budget)
+            .chain(scoped)
+            .chain(gauge)
+            .collect();
         if let Some(reason) = denied {
             print_deny(&reason);
         } else if !context.is_empty() {
@@ -6248,6 +6799,21 @@ fn hook(event: &str) -> ExitCode {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    #[test]
+    fn a_gate_that_prints_errors_to_both_streams_gives_stderrs_first_line() {
+        let (status, error) = run_copied(Command::new("sh").args([
+            "-c",
+            "echo 'test a ... FAILED'; sleep 0.2; echo 'error: b' >&2; echo 'error: c' >&2; exit 3",
+        ]))
+        .unwrap();
+        assert_eq!(status.code(), Some(3));
+        assert_eq!(error.as_deref(), Some("error: b"));
+        let (_, error) =
+            run_copied(Command::new("sh").args(["-c", "echo 'test a ... FAILED'; exit 1"]))
+                .unwrap();
+        assert_eq!(error.as_deref(), Some("test a ... FAILED"));
+    }
 
     proptest! {
         #[test]

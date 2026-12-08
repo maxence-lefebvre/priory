@@ -1,0 +1,14 @@
+{
+  "id": "0196f1c6-4e5f-7061-9b2c-3d4e5f6a7b8c",
+  "type": "priory.ask.uncommented",
+  "subject": "desktop:7",
+  "time": "2026-11-21T10:23:00Z",
+  "data": {
+    "runner": "desktop",
+    "ask": 7,
+    "revision": 1,
+    "comment": 3,
+    "submission": "0196f1c6-4e5f-7061-9b2c-3d4e5f6a7b8c"
+  },
+  "links": []
+}

@@ -480,6 +480,11 @@ pub(crate) fn tools() -> Value {
                     "brief": text("For a plan step: what to change and why. Shown to the person approving the plan."),
                     "verification": text("For a plan step: how the change will be proved, the commands or checks. The next step's prompt names it."),
                     "reason": text("For a red, yellow or green outcome: why, in one line. Defaults to the summary's first line."),
+                    "confidence": {
+                        "enum": ["high", "medium", "low"],
+                        "description": "For a red, yellow or green outcome: how sure you are that a person would approve your plan as it is. With it, rationale says why. Leave it out when you cannot say.",
+                    },
+                    "rationale": text("With confidence: why, in one line of at most 200 characters a person can check later."),
                     "risk": {
                         "type": "object",
                         "description": "For a low, medium or high outcome, the merge risk verdict: one line per dimension, each starting with its level, such as \"low: one revert undoes it\". The outcome must be the highest level.",
@@ -496,6 +501,11 @@ pub(crate) fn tools() -> Value {
                         "type": "object",
                         "description": "When the prompt carried review feedback: each item's URL mapped to its class. trivial: one obvious answer inside this change's scope, fix it and reply, ending the reply with the line <!-- agent-comment -->. nothing-to-do: an approval or thanks. persons-call: a behaviour, design or scope change, a disagreement or anything unclear, ask the person.",
                         "additionalProperties": { "enum": ["trivial", "nothing-to-do", "persons-call"] },
+                    },
+                    "replies": {
+                        "type": "object",
+                        "description": "When the prompt carried comments on your plan: each comment's number mapped to your reply, what you changed or why you kept the line.",
+                        "additionalProperties": { "type": "string" },
                     },
                     "branches": {
                         "type": "array",
