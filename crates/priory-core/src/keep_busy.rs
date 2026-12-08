@@ -293,6 +293,42 @@ pub(crate) fn left(tx: &Transaction, resource: &str) -> rusqlite::Result<()> {
         .map(drop)
 }
 
+/// Gives each pool item of the issue that `message`, a `linear.issue.updated`, edits the zone of
+/// the labels it carries now. A changed zone drops the item's read of who set it, so a green item
+/// is read again before its pick. A picked item has left its pool, so its task keeps its zone.
+pub(crate) fn updated(
+    tx: &Transaction,
+    factory: &Factory,
+    message: &Message,
+) -> rusqlite::Result<()> {
+    let Some(keep_busy) = &factory.keep_busy else {
+        return Ok(());
+    };
+    let zones = &keep_busy.value.zones;
+    // An update carries no custom field, so a zone from a field keeps the one it entered with.
+    if message.kind != "linear.issue.updated" || zones.from != ZoneFrom::Label {
+        return Ok(());
+    }
+    let (Some(issue), Some(labels)) = (
+        message.data["issue"].as_str(),
+        message.data["labels"].as_array(),
+    ) else {
+        return Ok(());
+    };
+    let key = format!("linear:{issue}");
+    let zone = zones.of(labels.iter().filter_map(Value::as_str), |_| None);
+    tx.execute(
+        "DELETE FROM pool_reads WHERE key = ?1 AND pool IN
+           (SELECT pool FROM pool_items WHERE key = ?1 AND zone != ?2)",
+        params![key, zone.as_str()],
+    )?;
+    tx.execute(
+        "UPDATE pool_items SET zone = ?2 WHERE key = ?1 AND zone != ?2",
+        params![key, zone.as_str()],
+    )
+    .map(drop)
+}
+
 /// Marks the pick a picked request came from as routed, with the task it created, if any.
 pub(crate) fn routed(
     tx: &Transaction,

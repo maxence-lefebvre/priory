@@ -8,8 +8,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// How old a folder with no owner file must be to sweep: its process writes the file right after
-/// the folder, so only a folder of an older release has none.
+/// How old a folder with no owner file must be to sweep: its process writes the file before it
+/// makes the folder, so only a folder of an older release, or of a system without `/proc`, has none.
 const UNOWNED: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The file beside folder `dir` that names its owner. Beside it, not in it, so the folder holds only

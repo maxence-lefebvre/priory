@@ -117,11 +117,8 @@ impl<'f> Checks<'f> {
             return Ok(Some(Wait::factory(reason)));
         }
         if start.new_work {
-            let first_band = factory.bands().first().copied();
             let scope = (start.lane, start.batch, start.band);
-            if let Some(reason) =
-                crate::review::waits(db, factory.review_limit(), first_band, scope)?
-            {
+            if let Some(reason) = crate::review::waits(db, factory, scope)? {
                 return Ok(Some(Wait::own(reason)));
             }
         }

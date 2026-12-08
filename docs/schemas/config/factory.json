@@ -104,6 +104,15 @@
             "null"
           ]
         },
+        "rollout": {
+          "description": "How many pull requests a batch may open in a day before its new entries wait to start; no\nwindow when unset.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "workflow": {
           "description": "The workflow of a batch's planning task. It needs a human step after a model step: the go.",
           "type": "string"
