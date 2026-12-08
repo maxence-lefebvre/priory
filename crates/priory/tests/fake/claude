@@ -32,7 +32,7 @@
 # handler-args.log, then prints Claude's --output-format json with the first line of
 # FAKE_DIR/handler as its result, which it pops, or a leave answer when none is left. A line that
 # starts with a double quote is a JSON string, decoded, so a result can hold several lines. With
-# FAKE_DIR/handler-fail, it then exits 1.
+# FAKE_DIR/handler-fail, it then exits 1. FAKE_DIR/handler-probe, a shell script, runs first.
 # --version prints Claude Code 2.1.330's version line.
 # FAKE_DIR/probe, a shell script, runs once at start in the run's folder, with its output in probe.log.
 # A call with an `output` key stands for a built-in tool that ran: it appends the tool_use and its
@@ -56,8 +56,9 @@ fi
 # `git commit --trailer '<trailer>'`, unless cloud-wip exists, which one push consumes.
 # `claude -p --cloud ID` reads MSG on stdin. A session's first MSG is its prompt; each later one
 # appends ID, MSG and --- to cloud-wake.log, as a message to a session, then waits while
-# cloud-wake-hang exists.
+# cloud-wake-hang exists. FAKE_DIR/cloud-wake-probe, a shell script, runs first.
 if [ "${1-}" = -p ] && [ "${2-}" = --cloud ]; then
+  [ -e "$FAKE_DIR/cloud-wake-probe" ] && sh "$FAKE_DIR/cloud-wake-probe"
   if [ -e "$FAKE_DIR/cloud-wake-fail" ]; then
     echo 'Error: Could not send to cloud session.' >&2
     exit 1
@@ -146,7 +147,9 @@ if [ "${1-}" = --cloud ] && [[ " $* " != *" -p "* ]]; then
 fi
 # `claude mcp get NAME` logs NAME to mcp-get.log, then finds it as Claude Code 2.1.330 does when
 # FAKE_DIR/connectors lists it, one name a line, and otherwise exits 1 naming no such server.
+# FAKE_DIR/mcp-get-probe, a shell script, runs first.
 if [ "${1-}" = mcp ] && [ "${2-}" = get ]; then
+  [ -e "$FAKE_DIR/mcp-get-probe" ] && sh "$FAKE_DIR/mcp-get-probe"
   printf '%s\n' "$3" >> "$FAKE_DIR/mcp-get.log"
   if grep -qxF -- "$3" "$FAKE_DIR/connectors" 2>/dev/null; then
     printf '%s:\n  Scope: claude.ai\n  Status: \xe2\x9c\x93 Connected\n' "$3"
@@ -158,8 +161,10 @@ fi
 # A -p call with stream-json is the usage probe: it appends its args, ended by ---, to
 # usage-probe.log, exits 1 with FAKE_DIR/usage-probe-fail, and otherwise prints an init line, a
 # rate_limit_event whose rate_limit_info is FAKE_DIR/rate-limit-info when that file exists, and a result.
+# FAKE_DIR/handler-probe, a shell script, runs first.
 if [[ " $* " == *" -p "* && " $* " == *" stream-json "* ]]; then
   { printf '%s\n' "$@"; echo '---'; } >> "$FAKE_DIR/usage-probe.log"
+  [ -e "$FAKE_DIR/handler-probe" ] && sh "$FAKE_DIR/handler-probe"
   if [ -e "$FAKE_DIR/usage-probe-fail" ]; then
     echo 'Error: not logged in' >&2
     exit 1
@@ -172,6 +177,7 @@ fi
 if [[ " $* " == *" -p "* ]]; then
   { cat; echo '---'; } >> "$FAKE_DIR/handler.log"
   printf '%s\n' "$@" >> "$FAKE_DIR/handler-args.log"
+  [ -e "$FAKE_DIR/handler-probe" ] && sh "$FAKE_DIR/handler-probe"
   answer='{"action":"leave","why":"no answer queued"}'
   if [ -s "$FAKE_DIR/handler" ]; then
     answer=$(head -n 1 "$FAKE_DIR/handler")

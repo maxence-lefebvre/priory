@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 164;
+pub(crate) const VERSION: i64 = 165;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2917,6 +2917,15 @@ CREATE TABLE IF NOT EXISTS audit_blocks (
 "
 );
 
+// The runs that heard their budget notice, so a daemon restart does not send it again. A side
+// table, so the upgrade tests can migrate it again.
+const SCHEMA_165: &str = "
+CREATE TABLE IF NOT EXISTS notices (
+  run INTEGER PRIMARY KEY
+);
+PRAGMA user_version = 165;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2939,7 +2948,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
-    SCHEMA_162, SCHEMA_163, SCHEMA_164,
+    SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165,
 ];
 
 /// What a migration does to the releases before it.
@@ -3031,6 +3040,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 164 only adds `result_confidence`, `audits` and `audit_blocks`: a release before it shows an
     // audited ask's confidence.
+    Kind::Additive,
+    // 165 only adds `notices`: a release before it may send a budget notice again.
     Kind::Additive,
 ];
 

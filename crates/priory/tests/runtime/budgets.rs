@@ -341,3 +341,35 @@ fn a_turn_that_passes_its_steps_budget_ends_before_its_turn_does() {
     under.release("hold-call");
     under.until_task("done");
 }
+
+/// Each turn n of the fake `claude` costs (111 + 2n) * $0.01 at this price.
+const DEARER: &str =
+    "[claude-fake-5]\ninput = 10000.0\noutput = 10000.0\ncache_read = 0.0\ncache_write = 0.0\n";
+
+#[test]
+fn a_run_past_most_of_its_steps_budget_hears_it_once_during_its_turn() {
+    let turn = json!([bash("ls"), bash("ls"), result("passed")]);
+    let setup = Setup::spend_held("budget-notice", "1.25", DEARER, &[turn], &["hold-call"]);
+    setup.written("fake/submitted");
+    let session = setup.rows("runs")[0][4].clone();
+    setup.written(&format!("home/news/{session}/budget"));
+
+    setup.release("hold-call");
+
+    let replies = setup.replied(3);
+    let context = |reply: &serde_json::Value| {
+        reply["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .map(str::to_owned)
+    };
+    assert_eq!(
+        context(&replies[0]).as_deref(),
+        Some(
+            "Priory: this step spent $1.12 of its $1.25 budget. Wrap up: commit what works, then send your result before the budget ends the run."
+        ),
+        "{}",
+        replies[0]
+    );
+    assert_eq!(context(&replies[1]), None, "{}", replies[1]);
+    setup.until_task("done");
+}

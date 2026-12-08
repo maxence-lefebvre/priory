@@ -1,3 +1,4 @@
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::process::CommandExt;
@@ -16,21 +17,27 @@ pub struct Script {
     started: Instant,
 }
 
-/// Starts `run` with `sh -c` in `home`, writing its output to `log`.
-pub fn spawn(run: &str, home: &Path, log: &Path, timeout: Duration) -> Result<Script, String> {
-    let mut command = Command::new("sh");
+/// Starts `run` with `sh -c` and `env` in `home`, writing its output to `log`.
+pub fn spawn(
+    run: &str,
+    env: &Env,
+    home: &Path,
+    log: &Path,
+    timeout: Duration,
+) -> Result<Script, String> {
+    let mut command = env.command("sh");
     command.args(["-c", run]);
     spawn_command(command, home, log, timeout)
 }
 
 /// Starts `command` in `dir` in its own process group, writing its output to `log`.
 pub fn spawn_command(
-    command: Command,
+    command: Prepared,
     dir: &Path,
     log: &Path,
     timeout: Duration,
 ) -> Result<Script, String> {
-    start(command, dir, log, None, Stdio::null(), timeout)
+    start(command.0, dir, log, None, Stdio::null(), timeout)
 }
 
 /// Execs `argv` with `env` in `dir`, in its own process group, its stdout going to `log` and its
@@ -67,24 +74,82 @@ pub fn spawn_held_merged(
     start(held(argv, env), dir, log, None, Stdio::piped(), timeout)
 }
 
-/// What a held command's environment changes from the daemon's: the variables it loses, by name,
-/// and the ones it gets. No name or value is on its command line.
-#[derive(Debug, Default)]
+/// What a child's environment changes from the daemon's: the variables it loses, by name, and the
+/// ones it gets. No name or value is on its command line. Every constructor states what the child
+/// loses, so no caller can start one with the daemon's secrets by leaving the scrub out.
+#[derive(Debug, Clone)]
 pub struct Env {
-    pub remove: Vec<String>,
-    pub set: Vec<(String, std::ffi::OsString)>,
+    clear: bool,
+    remove: Vec<String>,
+    set: Vec<(String, OsString)>,
+}
+
+impl Env {
+    /// The daemon's environment without each variable of `remove`.
+    pub fn scrubbed(remove: Vec<String>) -> Self {
+        Self {
+            clear: false,
+            remove,
+            set: Vec::new(),
+        }
+    }
+
+    /// No variable of the daemon's environment at all: the child gets only what `set` adds.
+    pub fn cleared() -> Self {
+        Self {
+            clear: true,
+            remove: Vec::new(),
+            set: Vec::new(),
+        }
+    }
+
+    /// The environment of a process the person started themselves, such as the CLI: theirs.
+    pub fn persons() -> Self {
+        Self::scrubbed(Vec::new())
+    }
+
+    /// Adds `name` with `value`, which wins over a variable of the same name it removed.
+    pub fn set(mut self, name: impl Into<String>, value: impl Into<OsString>) -> Self {
+        self.set.push((name.into(), value.into()));
+        self
+    }
+
+    /// A command of `program` that starts with this environment.
+    pub fn command(&self, program: impl AsRef<OsStr>) -> Prepared {
+        let mut command = Command::new(program);
+        if self.clear {
+            command.env_clear();
+        }
+        for name in &self.remove {
+            command.env_remove(name);
+        }
+        command.envs(self.set.iter().map(|(name, value)| (name, value)));
+        Prepared(command)
+    }
+}
+
+/// A command whose environment an [`Env`] set, the only kind the spawners here start.
+pub struct Prepared(Command);
+
+impl std::ops::Deref for Prepared {
+    type Target = Command;
+    fn deref(&self) -> &Command {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Prepared {
+    fn deref_mut(&mut self) -> &mut Command {
+        &mut self.0
+    }
 }
 
 fn held(argv: &[&str], env: &Env) -> Command {
-    let mut command = Command::new("sh");
+    let mut command = env.command("sh");
     command
         .args(["-c", "read -r _ && exec \"$@\" </dev/null", "sh"])
         .args(argv);
-    for name in &env.remove {
-        command.env_remove(name);
-    }
-    command.envs(env.set.iter().map(|(name, value)| (name, value)));
-    command
+    command.0
 }
 
 fn start(
@@ -421,7 +486,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let log = dir.join("poll.log");
         let run = "sleep 30 & echo $!";
-        let mut script = spawn(run, &dir, &log, Duration::from_secs(20)).unwrap();
+        let mut script = spawn(run, &Env::persons(), &dir, &log, Duration::from_secs(20)).unwrap();
         let (status, background) = loop {
             if let Some(ended) = script.poll() {
                 break ended;
@@ -441,5 +506,31 @@ mod tests {
         assert_eq!(bounded.ended, Ended::Exit(0));
         let background = String::from_utf8(bounded.stdout).unwrap();
         assert!(gone(background.trim()), "sleep {background} still runs");
+    }
+
+    #[test]
+    fn a_scrubbed_env_starts_its_child_without_each_named_variable() {
+        let dir = std::env::temp_dir().join(format!("priory-env-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("env.log");
+        // The test's own process holds it, as the daemon holds its secrets.
+        let held = std::env::vars()
+            .find(|(name, _)| name != "PATH" && !name.is_empty())
+            .map(|(name, _)| name)
+            .expect("the test runs with a variable besides PATH");
+        let env = Env::scrubbed(vec![held.clone()]).set("PRIORY_FAKE_SET", "fake-set-value");
+        let run = format!(
+            "printenv {held} || echo held-gone; printenv PATH >/dev/null && echo path-kept; printenv PRIORY_FAKE_SET"
+        );
+        let mut script = spawn(&run, &env, &dir, &log, Duration::from_secs(20)).unwrap();
+        let (status, output) = loop {
+            if let Some(ended) = script.poll() {
+                break ended;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(status, "exit 0");
+        assert_eq!(output.trim(), "held-gone\npath-kept\nfake-set-value");
+        let _ = fs::remove_dir_all(&dir);
     }
 }
