@@ -80,9 +80,10 @@ Three rows already stand for many items: one `memories` row for every memory can
 `batch` row for a going batch's held entries, and one `pattern` row for the tasks that stopped at
 one step for one reason ([patterns.md](../daemon/patterns.md)). Nothing groups asks.
 
-Nothing suppresses an item that a known cause explains. While the factory is paused, the pause
-line shows, and each queue row it holds also shows its own `waits: priory is paused` reason. A
-runner cut off from the log shows its banner line, and the desk ties no other item to it.
+Before slice 8, nothing suppressed an item that a known cause explains: while the factory was
+paused, the pause line showed, and each queue row it held also showed its own
+`waits: priory is paused` reason. A runner cut off from the log shows its banner line, and the
+desk ties no other item to it.
 
 ### Palettes
 
@@ -361,7 +362,7 @@ Claude Design artifact that a person reviewed, before any code.
    slice adds a `stall` row while the queue is stalled, ranked as a warning. After 5 minutes the
    row ranks as an alarm, and that alarm's push replaces the separate stall push. The stall line
    before the rows goes.
-8. Not built. Suppression by the pause: tasks whose reason is `waits: priory is paused` fold under
+8. Built. Suppression by the pause: tasks whose reason is `waits: priory is paused` fold under
    the pause line, with a test that they return when the pause ends.
 9. Not built. Suppression by a spend cap: tasks that wait on a reached cap fold under it, with a
    test that they return when the cap clears.
