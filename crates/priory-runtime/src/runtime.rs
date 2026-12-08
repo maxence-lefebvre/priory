@@ -2856,6 +2856,7 @@ fn settings(exe: &Path, permissions: &serde_json::Value) -> String {
         "hooks": hooks,
         "permissions": permissions,
         "skillOverrides": { "auto-mode-setup": "off" },
+        "statusLine": { "type": "command", "command": format!("{quoted} hook StatusLine") },
     })
     .to_string()
 }
@@ -2882,6 +2883,25 @@ pub fn ask_claude(
         quote(&file("json"))
     );
     crate::script::spawn(&run, dir, &file("log"), timeout)
+}
+
+/// Starts a one-word `claude -p` call on the cheapest model, in `dir`, whose stream-json output
+/// carries the plan's `rate_limit_event`. The stream goes to `stream`, which the caller reads once
+/// the script ended.
+pub fn probe_claude(
+    dir: &Path,
+    stream: &Path,
+    timeout: Duration,
+) -> Result<crate::script::Script, String> {
+    fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let unset: String = NESTED.iter().map(|name| format!("-u {name} ")).collect();
+    let run = format!(
+        "exec env {unset}claude -p --output-format stream-json --verbose --model haiku \
+         --no-session-persistence --strict-mcp-config --setting-sources project hi \
+         < /dev/null > {}",
+        quote(stream)
+    );
+    crate::script::spawn(&run, dir, &dir.join("probe.log"), timeout)
 }
 
 /// Whether the person's `claude`, run in `dir`, finds the MCP server `server`, as
