@@ -732,3 +732,60 @@ pub fn banner(db: &Connection) -> rusqlite::Result<Option<String>> {
     }
     Ok((!lines.is_empty()).then(|| lines.join("; ")))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ACCEPT: i64 = 1_000;
+
+    /// A fetched commit whose memories folder holds `head` as `fact.md`, with `history` its
+    /// earlier texts, each with the time of the newest commit that wrote it.
+    fn fetched(head: &[u8], history: &[(&[u8], i64)]) -> Fetched {
+        let mut files = KitFiles::default();
+        files.memories.insert(
+            "fact".to_owned(),
+            factory::Loaded {
+                file: PathBuf::from("memories/fact.md"),
+                value: Memory {
+                    description: "What fact says.".to_owned(),
+                    paths: Vec::new(),
+                    step: None,
+                    bytes: head.to_vec(),
+                },
+                lines: Default::default(),
+            },
+        );
+        let versions = history
+            .iter()
+            .map(|(bytes, time)| (bytes.to_vec(), *time))
+            .collect();
+        Fetched {
+            commit: "c0ffee".to_owned(),
+            files,
+            history: BTreeMap::from([("fact".to_owned(), versions)]),
+        }
+    }
+
+    #[test]
+    fn held_when_only_the_head_holds_the_accepted_file() {
+        let commit = fetched(b"accepted", &[(b"accepted", ACCEPT - 1)]);
+        assert!(commit.held("fact", b"accepted", ACCEPT));
+    }
+
+    #[test]
+    fn held_when_only_a_commit_at_or_after_the_accept_wrote_the_file() {
+        let commit = fetched(b"edited", &[(b"accepted", ACCEPT), (b"edited", ACCEPT + 1)]);
+        assert!(commit.held("fact", b"accepted", ACCEPT));
+    }
+
+    #[test]
+    fn held_not_when_the_head_differs_and_only_an_older_commit_wrote_the_file() {
+        let commit = fetched(
+            b"edited",
+            &[(b"accepted", ACCEPT - 1), (b"edited", ACCEPT + 1)],
+        );
+        assert!(!commit.held("fact", b"accepted", ACCEPT));
+        assert!(!commit.held("other", b"accepted", ACCEPT));
+    }
+}
