@@ -330,11 +330,13 @@ const DESK: &str = concat!(
                SELECT 0, min(parked_gates.since), 'base',
                  parked_gates.repo || '@' || parked_gates.branch, NULL, NULL,
                  parked_gates.branch || ' of ' || parked_gates.repo || ' is red: '
-                   || coalesce((SELECT group_concat(value, ', ') FROM json_each((SELECT
-                     json_extract(data, '$.red') FROM inbox WHERE type = 'github.branch.check_runs'
+                   || coalesce((SELECT group_concat(red.value || coalesce(' (' || (SELECT
+                       line.value FROM json_each(tip.data, '$.errors') AS line
+                       WHERE line.key = red.value) || ')', ''), ', ')
+                     FROM (SELECT data FROM inbox WHERE type = 'github.branch.check_runs'
                        AND json_extract(data, '$.repo') = parked_gates.repo
                        AND json_extract(data, '$.branch') = parked_gates.branch
-                     ORDER BY seq DESC LIMIT 1))), '-')
+                     ORDER BY seq DESC LIMIT 1) AS tip, json_each(tip.data, '$.red') AS red), '-')
                    || '; ' || count(*) || CASE count(*) WHEN 1 THEN ' task waits'
                      ELSE ' tasks wait' END || ' on it: ' || group_concat(waits.task, ', ')
                FROM parked_gates JOIN waits ON waits.id = parked_gates.wait
