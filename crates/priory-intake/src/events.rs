@@ -459,12 +459,16 @@ pub struct BranchCheckRuns {
     pub head_sha: String,
     /// The tip commit's page.
     pub url: String,
-    /// The names of the checks whose newest run at the tip failed, sorted.
+    /// The names of the checks whose newest run at the tip failed or was cancelled, sorted.
     pub red: Vec<String>,
-    /// The names of the checks whose newest run at the tip has not concluded, or was cancelled.
+    /// The names of the checks whose newest run at the tip has not concluded.
     pub pending: Vec<String>,
     /// The names of the checks whose newest run at the tip succeeded, was neutral or skipped.
     pub passed: Vec<String>,
+    /// The first error line of each red check that has one, by name. The daemon compares it with
+    /// the pull request's line for the same check.
+    #[serde(default)]
+    pub errors: std::collections::BTreeMap<String, String>,
     #[serde(flatten)]
     pub source: Source,
 }

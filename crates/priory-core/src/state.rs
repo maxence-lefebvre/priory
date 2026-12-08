@@ -4366,7 +4366,8 @@ pub(crate) fn wake_bands(
 }
 
 /// Fires every time wait whose instant passed and task wait whose task ended, and asks about each
-/// done gate pending past the factory's `ci_timeout`. `head` reads the commit a branch points to in
+/// done gate pending past the factory's `ci_timeout` or waiting on its base past its
+/// `red_base_timeout`. `head` reads the commit a branch points to in
 /// a worktree.
 pub(crate) fn due(
     db: &mut Connection,
@@ -4381,6 +4382,12 @@ pub(crate) fn due(
         .and_then(|settings| settings.value.ci_timeout)
         .unwrap_or(crate::tools::CI_TIMEOUT);
     crate::tools::timed_out(&tx, factory, ci_timeout)?;
+    let red_base_timeout = factory
+        .settings
+        .as_ref()
+        .and_then(|settings| settings.value.red_base_timeout)
+        .unwrap_or(crate::red_base::RED_BASE_TIMEOUT);
+    crate::red_base::timed_out(&tx, factory, red_base_timeout)?;
     crate::hold::due(&tx)?;
     crate::hold::merged(&tx, factory, head)?;
     tx.commit()

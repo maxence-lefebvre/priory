@@ -397,13 +397,13 @@ pub(super) fn reviews_and_checks<'a>(
 
 #[derive(Deserialize)]
 pub(super) struct CommitRuns {
-    total_count: usize,
+    pub(super) total_count: usize,
     pub(super) check_runs: Vec<Run>,
 }
 
 #[derive(Deserialize)]
 pub(super) struct Run {
-    id: u64,
+    pub(super) id: u64,
     pub(super) name: String,
     #[serde(default)]
     pub(super) head_sha: String,
@@ -450,6 +450,11 @@ impl Run {
 
     pub(super) fn rank(&self) -> Rank {
         (super::ran(self.conclusion.as_deref()), self.id)
+    }
+
+    /// The title of the run's output, which holds its error line when no annotation does.
+    pub(super) fn title(&self) -> Option<&str> {
+        self.output.as_ref()?.title.as_deref()
     }
 
     fn actions_suite(&self) -> Option<u64> {
@@ -616,11 +621,7 @@ pub(super) fn merge_checks(
             data["origin"] = json!(run.origin(&workflows));
             let red = !super::PASSING.contains(&conclusion(run).as_str())
                 && !matches!(later, Later::Succeeded(_));
-            let title = run
-                .output
-                .as_ref()
-                .and_then(|output| output.title.as_deref());
-            if red && let Some(error) = super::check_errors::error(repo, run.id, title) {
+            if red && let Some(error) = super::check_errors::error(repo, run.id, run.title()) {
                 data["error"] = json!(error);
             }
             if let Later::Succeeded(sha) = later {

@@ -1729,6 +1729,12 @@
     "queue": {
       "$ref": "#/definitions/Queue"
     },
+    "red_base_timeout": {
+      "default": null,
+      "description": "How long a done gate may wait for its red base branch to turn green before the daemon asks\na person.",
+      "pattern": "^0*[1-9][0-9]*[smhd]$",
+      "type": "string"
+    },
     "repos": {
       "additionalProperties": {
         "$ref": "#/definitions/Repo"

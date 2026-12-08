@@ -2433,11 +2433,14 @@ fn signature(seen: &[Seen], commit: &str, upto: i64) -> Vec<String> {
     red.into_iter().collect()
 }
 
-/// The names of the red checks of `signature`.
-fn red_names(seen: &[Seen], commit: &str, upto: i64) -> BTreeSet<String> {
+/// The names of the red checks of `signature`, each with its error line when the intake read one.
+fn red_names(seen: &[Seen], commit: &str, upto: i64) -> BTreeMap<String, Option<String>> {
     red_at(seen, commit, upto)
         .iter()
-        .map(|event| event.data["name"].as_str().unwrap_or("-").to_owned())
+        .map(|event| {
+            let name = event.data["name"].as_str().unwrap_or("-").to_owned();
+            (name, event.data["error"].as_str().map(str::to_owned))
+        })
         .collect()
 }
 
@@ -2584,6 +2587,7 @@ pub(crate) fn timed_out(
             title: &title,
         };
         let waited = crate::breaker::Loop::Waited {
+            reason: "ci-timeout",
             waited: timeout.as_secs(),
         };
         crate::breaker::stop(tx, factory, &ask, waited)?;

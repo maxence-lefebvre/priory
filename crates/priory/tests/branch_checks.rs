@@ -63,6 +63,7 @@ impl Setup {
         let script = format!(
             "#!/bin/sh\necho \"$*\" >> '{dir}/gh.log'\ncase \"$*\" in\n  \
              \"api graphql -F\"*) cat '{dir}/open.json' 2>/dev/null || echo '{{}}' ;;\n  \
+             \"api {BASE_PATH}&page=2\"*) cat '{dir}/base2.json' ;;\n  \
              \"api {BASE_PATH}\"*) cat '{dir}/base.json' ;;\n  \
              *) echo '[]' ;;\nesac\n",
             dir = dir.display()
@@ -105,19 +106,35 @@ impl Setup {
     }
 
     /// Makes the tip `sha` of `main` hold the runs `runs`, each a name, a status and a conclusion.
+    /// A failed run's output title is `<name> broke`.
     fn base(&self, sha: &str, runs: &[(&str, &str, Option<&str>)]) {
-        let runs: Vec<Value> = runs
-            .iter()
-            .enumerate()
-            .map(|(id, (name, status, conclusion))| {
-                json!({ "id": 900 + id, "name": name, "head_sha": sha, "status": status,
-                        "conclusion": conclusion, "completed_at": "2026-11-17T12:00:00Z",
-                        "html_url": format!("https://github.com/owner/repo/runs/{}", 900 + id),
-                        "app": { "slug": "github-actions" } })
-            })
-            .collect();
+        let runs = base_runs(sha, runs);
         let answer = json!({ "total_count": runs.len(), "check_runs": runs });
         write(&self.dir.join("base.json"), &answer.to_string());
+    }
+
+    /// Makes the tip `sha` of `main` answer `first` on its first page and `second` on its second,
+    /// with a `total_count` of `total`.
+    fn base_pages(
+        &self,
+        sha: &str,
+        total: usize,
+        first: &[(&str, &str, Option<&str>)],
+        second: &[(&str, &str, Option<&str>)],
+    ) {
+        let page = |runs: &[(&str, &str, Option<&str>)], from: usize| {
+            let runs: Vec<Value> = base_runs(sha, runs)
+                .into_iter()
+                .enumerate()
+                .map(|(at, mut run)| {
+                    run["id"] = json!(900 + from + at);
+                    run
+                })
+                .collect();
+            json!({ "total_count": total, "check_runs": runs }).to_string()
+        };
+        write(&self.dir.join("base.json"), &page(first, 0));
+        write(&self.dir.join("base2.json"), &page(second, first.len()));
     }
 
     fn intake(&self) -> Output {
@@ -161,6 +178,22 @@ impl Setup {
         let log = fs::read_to_string(self.dir.join("gh.log")).unwrap_or_default();
         log.lines().filter(|line| line.contains(BASE_PATH)).count()
     }
+}
+
+fn base_runs(sha: &str, runs: &[(&str, &str, Option<&str>)]) -> Vec<Value> {
+    runs.iter()
+        .enumerate()
+        .map(|(id, (name, status, conclusion))| {
+            let mut run = json!({ "id": 900 + id, "name": name, "head_sha": sha, "status": status,
+                    "conclusion": conclusion, "completed_at": "2026-11-17T12:00:00Z",
+                    "html_url": format!("https://github.com/owner/repo/runs/{}", 900 + id),
+                    "app": { "slug": "github-actions" } });
+            if *conclusion == Some("failure") {
+                run["output"] = json!({ "title": format!("{name} broke") });
+            }
+            run
+        })
+        .collect()
 }
 
 fn write(file: &Path, content: &str) {
@@ -208,6 +241,7 @@ fn a_red_pull_request_reads_its_base_and_publishes_each_new_state_once() {
             "red": ["test"],
             "pending": ["lint"],
             "passed": ["build"],
+            "errors": { "test": "test broke" },
             "baseline": false,
             "triggers": []
         })
@@ -238,4 +272,53 @@ fn a_green_pull_request_reads_no_base() {
 
     assert_eq!(setup.base_reads(), 0);
     assert!(setup.snapshots().is_empty());
+}
+
+#[test]
+fn a_cancelled_run_at_the_tip_is_red() {
+    let setup = Setup::new("cancelled");
+    setup.pull("FAILURE");
+    setup.base("m1", &[("test", "completed", Some("cancelled"))]);
+
+    succeeded(&setup.intake());
+
+    let snapshots = setup.snapshots();
+    assert_eq!(snapshots.len(), 1);
+    assert_eq!(snapshots[0]["data"]["red"], json!(["test"]));
+    assert_eq!(snapshots[0]["data"]["pending"], json!([]));
+}
+
+#[test]
+fn a_tip_with_more_runs_than_a_page_reads_every_page() {
+    let setup = Setup::new("pages");
+    setup.pull("FAILURE");
+    let names: Vec<String> = (0..150).map(|at| format!("job-{at:03}")).collect();
+    let runs: Vec<(&str, &str, Option<&str>)> = names
+        .iter()
+        .map(|name| (name.as_str(), "completed", Some("success")))
+        .collect();
+    let mut second = runs[100..].to_vec();
+    second[49] = ("test", "completed", Some("failure"));
+    setup.base_pages("m1", 150, &runs[..100], &second);
+
+    succeeded(&setup.intake());
+
+    let snapshots = setup.snapshots();
+    assert_eq!(snapshots.len(), 1);
+    assert_eq!(snapshots[0]["data"]["red"], json!(["test"]));
+    assert_eq!(
+        snapshots[0]["data"]["passed"].as_array().unwrap().len(),
+        149
+    );
+}
+
+#[test]
+fn a_read_short_of_the_total_publishes_nothing() {
+    let setup = Setup::new("short");
+    setup.pull("FAILURE");
+    setup.base_pages("m1", 150, &[("test", "completed", Some("failure"))], &[]);
+
+    succeeded(&setup.intake());
+
+    assert!(setup.snapshots().is_empty(), "{:?}", setup.snapshots());
 }

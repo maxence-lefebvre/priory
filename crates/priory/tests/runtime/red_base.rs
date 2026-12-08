@@ -5,6 +5,11 @@ use super::*;
 
 /// The checks at the tip `sha` of `main` in `owner/repo`, as the intake publishes them.
 fn base(sha: &str, red: &[&str], passed: &[&str]) -> Message {
+    base_lines(sha, red, passed, json!({}))
+}
+
+/// `base`, with `errors` the error line of each red check.
+fn base_lines(sha: &str, red: &[&str], passed: &[&str], errors: serde_json::Value) -> Message {
     Message::new(
         "github.branch.check_runs",
         json!({
@@ -15,6 +20,7 @@ fn base(sha: &str, red: &[&str], passed: &[&str]) -> Message {
             "red": red,
             "pending": [],
             "passed": passed,
+            "errors": errors,
         }),
     )
     .subject("owner/repo@main")
@@ -202,4 +208,116 @@ fn two_tasks_waiting_on_one_red_base_show_one_desk_row() {
         "{rows:?}"
     );
     assert!(open_asks(&setup).is_empty(), "{:?}", open_asks(&setup));
+}
+
+#[test]
+fn a_gate_that_waits_for_its_base_past_red_base_timeout_asks_once() {
+    let setup = gated("red-base-timeout");
+    setup.publish(&base("m1", &["test"], &[]));
+    setup.publish(&red_on(7, 1, "test", ABC));
+    until_parked(&setup, 1);
+
+    setup.edit("UPDATE parked_gates SET since = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 hours')");
+
+    setup.until("asks", |rows| rows.len() == 1);
+    let asks = open_asks(&setup);
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    assert_eq!(asks[0]["id"], "red-base-timeout-1-2");
+    assert_eq!(
+        asks[0]["question"],
+        "github:owner/repo#7 has waited 4h for main of owner/repo to turn green: test still \
+         fail there. What should the worker do?"
+    );
+    assert_eq!(
+        gate_state(&setup, 2),
+        (false, true),
+        "the ask ends the gate"
+    );
+    stays_asleep_after(&setup, 2);
+    assert_eq!(open_asks(&setup).len(), 1, "it asks once");
+    let stops: Vec<serde_json::Value> = setup
+        .trace()
+        .into_iter()
+        .filter(|record| record["type"] == "factory.loop.stopped")
+        .map(|record| record["data"].clone())
+        .collect();
+    assert_eq!(stops.len(), 1, "{stops:?}");
+    assert_eq!(
+        [&stops[0]["reason"], &stops[0]["ask"], &stops[0]["waited_s"]],
+        [
+            &json!("red-base-timeout"),
+            &json!("red-base-timeout-1-2"),
+            &json!(14400)
+        ]
+    );
+}
+
+#[test]
+fn a_check_its_base_fails_with_another_error_line_wakes_the_agent() {
+    let setup = gated("red-base-other-line");
+    setup.calls(&[passed_at(DEF)]);
+    setup.publish(&base_lines(
+        "m1",
+        &["test"],
+        &[],
+        json!({ "test": "test a::b panicked" }),
+    ));
+
+    let mut red = red_on(7, 1, "test", ABC);
+    red.data["error"] = json!("test fix::c panicked");
+    setup.publish(&red);
+
+    setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[4].contains("check test at abc0000"))
+    });
+    assert!(base_rows(&setup).is_empty());
+    assert!(reason(&setup, 1).is_none_or(|reason| !reason.contains("main of")));
+}
+
+#[test]
+fn a_check_its_base_fails_with_the_same_error_line_waits() {
+    let setup = gated("red-base-same-line");
+    setup.publish(&base_lines(
+        "m1",
+        &["test"],
+        &[],
+        json!({ "test": "test a::b panicked" }),
+    ));
+
+    let mut red = red_on(7, 1, "test", ABC);
+    red.data["error"] = json!("test a::b panicked");
+    setup.publish(&red);
+
+    assert_eq!(
+        until_parked(&setup, 1),
+        "waits for main of owner/repo to turn green: test fail there too"
+    );
+}
+
+#[test]
+fn a_check_with_no_run_at_the_new_tip_keeps_the_gate_waiting() {
+    let setup = gated("red-base-no-run");
+    setup.calls(&[passed_at(DEF)]);
+    setup.publish(&base("m1", &["test"], &["build"]));
+    setup.publish(&red_on(7, 1, "test", ABC));
+    until_parked(&setup, 1);
+
+    setup.publish(&base("m2", &[], &["build"]));
+
+    stays_asleep_after(&setup, 2);
+    assert_eq!(gate_state(&setup, 2), (false, false), "the gate stays open");
+    assert!(
+        !setup
+            .rows("outbox")
+            .iter()
+            .any(|row| row[4].contains("is green again")),
+    );
+
+    setup.publish(&base("m3", &[], &["build", "test"]));
+
+    setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[4].contains("is green again at m3"))
+    });
 }

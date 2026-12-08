@@ -15,6 +15,14 @@
           "description": "The base branch, such as `main`.",
           "type": "string"
         },
+        "errors": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "The first error line of each red check that has one, by name. The daemon compares it with\nthe pull request's line for the same check.",
+          "type": "object"
+        },
         "head_sha": {
           "description": "The tip commit the check runs ran on.",
           "type": "string"
@@ -27,14 +35,14 @@
           "type": "array"
         },
         "pending": {
-          "description": "The names of the checks whose newest run at the tip has not concluded, or was cancelled.",
+          "description": "The names of the checks whose newest run at the tip has not concluded.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "red": {
-          "description": "The names of the checks whose newest run at the tip failed, sorted.",
+          "description": "The names of the checks whose newest run at the tip failed or was cancelled, sorted.",
           "items": {
             "type": "string"
           },
@@ -76,6 +84,7 @@
         "red",
         "pending",
         "passed",
+        "errors",
         "time",
         "baseline",
         "triggers"

@@ -235,13 +235,16 @@ that failure from the pull request's own by the checks at the base branch's tip 
 
 - It reads the base branch of each open pull request whose head has a failing check, once per
   branch and poll: `repos/{repo}/commits/heads/{base}/check-runs?per_page=100`, with `{base}`
-  percent-encoded. It stops once no open pull request into that branch is red.
+  percent-encoded, then `&page=2` and on until it holds `total_count` runs, up to 10 pages. It
+  stops once no open pull request into that branch is red.
 - It publishes the event before the poll's pull request checks, so the daemon reads the base first.
 - It publishes once per tip and set of red and pending checks, so an unchanged tip publishes nothing.
-- A check counts by its name. A cancelled run counts as pending, since the push that cancelled it
-  starts its own run.
+- A check counts by its name. A cancelled run counts as red: a newer push gives the branch a new tip
+  and a new event.
+- Each red check carries its first error line, read as for the pull request's own checks.
 - A branch with no check run publishes nothing. So does any failed read, such as a 404 or a rate
-  limit, and it does not fail the poll: the daemon then judges the pull request's checks as before.
+  limit, and a read whose pages end short of `total_count`. Neither fails the poll: the daemon then
+  judges the pull request's checks as before.
 
 ## Keys and ids
 

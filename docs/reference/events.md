@@ -448,9 +448,10 @@ merges into. A poll publishes it once per tip and set of red and pending checks.
 | `branch` | string | The base branch, such as `main` |
 | `head_sha` | string | The tip commit the runs ran on |
 | `url` | string | The tip commit's page |
-| `red` | array of strings | The checks whose newest run there failed, by name, sorted |
-| `pending` | array of strings | The checks whose newest run there has not concluded, or was cancelled |
+| `red` | array of strings | The checks whose newest run there failed or was cancelled, by name, sorted |
+| `pending` | array of strings | The checks whose newest run there has not concluded |
 | `passed` | array of strings | The checks whose newest run there succeeded, was neutral or skipped |
+| `errors` | object | The first error line of each red check that has one, by name |
 
 ```json
 {
@@ -461,6 +462,7 @@ merges into. A poll publishes it once per tip and set of red and pending checks.
   "red": ["lint", "test"],
   "pending": [],
   "passed": ["build"],
+  "errors": { "test": "test checks::red_base panicked at src/lib.rs:12:5" },
   "time": "2026-11-17T16:06:01.482913Z"
 }
 ```
