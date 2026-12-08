@@ -452,14 +452,35 @@ as a trial: model steps run with the real harness on the real event, but nothing
 step would write reaches GitHub or another service. The daemon checks the step's approval first,
 as for a real task.
 
-An irreversible model step starts its run. The [tool guard](guard.md#staged-tasks) denies each call
-the run would have been let through, and records it as `factory.tool.staged`. It also denies and
-records each push, `gh pr create` and pull request MCP tool, which no guard matches in a real run.
-When the run sends its result, the daemon records an action with status `staged` and action
-`model-step`, whose stdout lists each held-back call as `would run (<guard>): <call>`. Then it
-blocks the task with `staged: step <id> ran as a trial and wrote nothing, holding back <n> calls:
-priory actions shows them`. A cloud agent's step still starts no session, since a cloud start
-pushes the branch.
+An irreversible model step starts its run, and staging denies by default. The
+[tool guard](guard.md#staged-tasks) denies and records, as `factory.tool.staged`, each call that a
+guard matches and that the run would have been let through. Then the run's hook denies and records
+every other call that may write outside the machine. It lets through only these:
+
+- A call of a program other than `gh`, `git`, `curl`, `wget`, `http`, `https`, `xh` and `xhs`.
+- `gh` with no subcommand, a help request, and the reads `pr view`, `pr list`, `pr diff`,
+  `pr checks`, `pr status`, `issue view`, `issue list`, `issue status`, `run view`, `run list`,
+  `run watch`, `repo view`, `release view`, `release list`, `workflow view`, `workflow list`,
+  `label list`, `search`, `status` and `auth status`.
+- `gh api` with no method other than GET and no field or body, and `gh api graphql` whose fields
+  hold a `query` with no `mutation`, a variable or a substitution.
+- A git built-in that sends nothing, such as `status`, `fetch`, `commit` or `log`, and
+  `git push --dry-run`. Priory resolves an alias with `git config --get alias.<name>` before it
+  decides. It records `push`, `send-email`, `svn` and `p4`, `submodule foreach`, `rebase --exec`
+  and `bisect run`, an alias that runs a shell command, a `-c alias.*` setting, an alias it cannot
+  read, and any other git subcommand.
+- An HTTP call that sends no body, no file and no method other than GET or HEAD, or whose every URL
+  is on this machine (`localhost`, `127.0.0.1` or `[::1]`).
+- A tool of Priory's own MCP server, and an MCP tool whose name starts with `get_`, `list_`,
+  `search_` or `read_`, unless a built-in guard names it.
+
+The hook cannot read what a script file, or a program in another language, sends, so it lets that
+through. When the run sends its result, the daemon records an action with status `staged` and
+action `model-step`. Its stdout starts with a line saying the calls are untrusted data, then lists
+each held-back call as `would run (<guard>): "<call>"`, quoted as a JSON string so that a call
+cannot add a line of its own. Then the daemon blocks the task with `staged: step <id> ran as a
+trial and wrote nothing, holding back <n> calls: priory actions shows them`. A cloud agent's step
+still starts no session, since a cloud start pushes the branch.
 
 A code step records an action with status `staged` and blocks the task with
 `staged: step <id> would run <action>, and wrote nothing: priory actions shows what it would do`.

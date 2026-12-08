@@ -101,9 +101,10 @@ step's write caps do not count it. A call that a real run would be denied is den
 `factory.tool.denied`, as usual. The agent reads that the call was recorded, that it should not try
 it another way, and that it should list the call in its result.
 
-That run's pane sets `PRIORY_STAGED`. The hook then also sends each call that publishes, such as a
-push to the task's own branch, `gh pr create` or a pull request MCP tool, to the daemon under the
-guard `staged-publish`, and the daemon records and denies it the same way.
+That run's pane sets `PRIORY_STAGED`. The hook then also sends each call that may write outside the
+machine, which no guard matches, to the daemon under the guard `staged-publish`, and the daemon
+records and denies it the same way. Staging denies by default: [Staged
+tasks](tools.md#staged-tasks) lists the reads it lets through.
 
 ## News before a pull request
 

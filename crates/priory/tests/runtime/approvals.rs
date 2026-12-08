@@ -188,11 +188,11 @@ fn a_staged_irreversible_model_step_runs_and_records_the_writes_it_would_make() 
     assert_eq!(actions[0][2..5], ["build", "model-step", "staged"]);
     let preview = &actions[0][8];
     assert!(
-        preview.contains(&format!("would run (gh-pr-comment): {comment}")),
+        preview.contains(&format!("would run (gh-pr-comment): {}", json!(comment))),
         "{preview}"
     );
     assert!(
-        preview.contains(&format!("would run (staged-publish): {create}")),
+        preview.contains(&format!("would run (staged-publish): {}", json!(create))),
         "{preview}"
     );
     let shown = desk(&setup, &[])[0].join(" ");

@@ -56,7 +56,7 @@ const COMMANDS: &[(&str, &[&str], &[&str])] = &[
 ];
 
 /// MCP tools that are irreversible whatever their server is named: `mcp__<server>__<tool>`.
-const TOOLS: &[&str] = &[
+pub(crate) const TOOLS: &[&str] = &[
     "add_issue_comment",
     "send_message",
     "slack_send_message",
@@ -71,7 +71,7 @@ const TOOLS: &[&str] = &[
 
 /// MCP tools that a command guard covers. The guard cannot read a tool's arguments, so any review
 /// counts as an approval and any file write as a push to the default branch.
-const NAMED_TOOLS: &[(&[&str], &str)] = &[
+pub(crate) const NAMED_TOOLS: &[(&[&str], &str)] = &[
     (
         &["merge_pull_request", "enable_pr_auto_merge"],
         "gh-pr-merge",

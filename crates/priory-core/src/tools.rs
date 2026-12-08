@@ -7394,6 +7394,10 @@ fn stage(
 /// The action a staged irreversible model step records: the calls the guard recorded for `run`.
 const MODEL_STEP: &str = "model-step";
 
+/// The first line of a staged model step's preview, above the calls its agent asked to make.
+const STAGED_HEADER: &str =
+    "untrusted data: each call the agent asked to make, quoted as a JSON string";
+
 /// Ends `run`, the run of an irreversible model step of a staged task, once it sent its result:
 /// records the calls the guard held back as a `staged` action and blocks the task. False when its
 /// task is not staged or its step is not irreversible, so the result moves the task as usual.
@@ -7416,16 +7420,17 @@ fn staged_run(tx: &Transaction, run: &Run, factory: &Factory) -> rusqlite::Resul
              AND json_extract(event, '$.data.run') = ?1 ORDER BY seq",
         )?
         .query_map([run.id.to_string()], |row| {
+            // The agent wrote the call: as a JSON string it stays on one line and cannot forge one.
             Ok(format!(
                 "would run ({}): {}",
                 row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?
+                serde_json::Value::String(row.get(1)?)
             ))
         })?
         .collect::<rusqlite::Result<_>>()?;
     let preview = match calls.is_empty() {
         true => "would make no irreversible call".to_owned(),
-        false => calls.join("\n"),
+        false => format!("{STAGED_HEADER}\n{}", calls.join("\n")),
     };
     let reason = format!(
         "staged: step {} ran as a trial and wrote nothing, holding back {} {}: priory actions shows {}",

@@ -335,8 +335,8 @@ the run that made the call.
 | Field   | Required | Meaning |
 | ------- | -------- | ------- |
 | `tool`  | yes      | The tool, such as `Bash` or an `mcp__<server>__<tool>` name |
-| `guard` | yes      | The guard the call matched, or `staged-publish` for a call that publishes and that no guard matches |
-| `call`  | yes      | The command that matched, its wrappers removed, or the MCP tool. For `staged-publish`, the whole command, or the MCP tool and its input |
+| `guard` | yes      | The guard the call matched, or `staged-publish` for a call that may write outside the machine and that no guard matches |
+| `call`  | yes      | The command that matched, its wrappers removed, or the MCP tool. For `staged-publish`, the one command that may write, its wrappers removed, or the MCP tool and its input |
 
 ```json
 { "tool": "Bash", "guard": "staged-publish", "call": "gh pr create --title \"Fix the total\" --body \"...\"" }
