@@ -165,10 +165,15 @@ pub(crate) fn keep(
     if *at > now + SKEW {
         return Err(format!("it is dated {at}, past now ({now})"));
     }
-    if let Some(Snapshot::Plan { at: kept, .. }) = stored(home, account)
-        && kept > *at
+    if let Some(Snapshot::Plan {
+        at: kept,
+        windows: kept_windows,
+    }) = stored(home, account)
     {
-        return Ok(());
+        if kept > *at {
+            return Ok(());
+        }
+        lower(snapshot, &kept_windows)?;
     }
     let file = path(home, account);
     let folder = file.parent().expect("the file is in a folder");
@@ -178,6 +183,28 @@ pub(crate) fn keep(
         std::fs::rename(&partial, &file)
     });
     written.map_err(|error| format!("{}: {error}", file.display()))
+}
+
+/// Refuses `snapshot` when it puts a window lower than `kept` does for the same window, the one
+/// with the same `resets_at`, so a run cannot lower its own cap's reading. A window with a
+/// different or missing `resets_at` may be a new one, so it passes.
+fn lower(snapshot: &Snapshot, kept: &BTreeMap<PlanWindow, Reading>) -> Result<(), String> {
+    let Snapshot::Plan { windows, .. } = snapshot else {
+        return Ok(());
+    };
+    for (window, reading) in windows {
+        if let Some(old) = kept.get(window)
+            && reading.resets_at.is_some()
+            && reading.resets_at == old.resets_at
+            && reading.used < old.used
+        {
+            return Err(format!(
+                "its {window} reading of {}% is below the kept {}% of the same window",
+                reading.used, old.used
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Keeps the reading a run's status line sent, as a reading of this machine's account, the one
@@ -203,17 +230,21 @@ pub(crate) fn sent(
 }
 
 /// The source a cap on `window` reads: the newer of the kept reading and the snapshot file that
-/// has one for `window`; else the kept reading, which says the window has none; else the file.
+/// has one for `window`, leaving out one dated past `now`, which would win until the clock caught
+/// up; else the kept reading, which says the window has none; else the file.
 pub(crate) fn newest<'s>(
     window: PlanWindow,
     stored: Option<&'s Result<Snapshot, String>>,
     snapshot: &'s Result<Snapshot, String>,
+    now: Timestamp,
 ) -> &'s Result<Snapshot, String> {
     let with_window = stored
         .into_iter()
         .chain([snapshot])
         .filter_map(|source| match source {
-            Ok(Snapshot::Plan { at, windows }) if windows.contains_key(&window) => {
+            Ok(Snapshot::Plan { at, windows })
+                if windows.contains_key(&window) && *at <= now + SKEW =>
+            {
                 Some((*at, source))
             }
             _ => None,
@@ -336,6 +367,52 @@ mod tests {
     }
 
     #[test]
+    fn plan_usage_refuses_a_lower_reading_for_the_same_window_and_takes_a_new_window() {
+        let home = std::env::temp_dir().join(format!("priory-usage-{}", uuid::Uuid::new_v4()));
+        let home = home.as_path();
+        let reading = |second, used, resets: i64| {
+            let input = json!({ "rate_limits": { "seven_day": {
+                "used_percentage": used, "resets_at": resets } } });
+            status_line(&input, at(second)).unwrap()
+        };
+        let now = at(1_000_000);
+        let reset = 1_500_000;
+        keep(home, "a-1", &reading(999_000, 41.0, reset), now).unwrap();
+        let lowered = keep(home, "a-1", &reading(999_060, 0.0, reset), now);
+        assert!(lowered.unwrap_err().contains("below"));
+        assert_eq!(
+            seven_day(&Ok(stored(home, "a-1").unwrap())),
+            Some((999_000, 41.0))
+        );
+        keep(home, "a-1", &reading(999_120, 42.0, reset), now).unwrap();
+        keep(home, "a-1", &reading(999_180, 3.0, reset + 604_800), now).unwrap();
+        assert_eq!(
+            seven_day(&Ok(stored(home, "a-1").unwrap())),
+            Some((999_180, 3.0))
+        );
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn plan_usage_reads_past_a_snapshot_file_dated_ahead_of_now() {
+        let plan = |second, used| -> Result<Snapshot, String> {
+            let input = json!({ "rate_limits": { "seven_day": { "used_percentage": used } } });
+            Ok(status_line(&input, at(second)).unwrap())
+        };
+        let window = PlanWindow::SevenDay;
+        let now = 1_000_000;
+        let kept = plan(now, 41.0);
+        assert_eq!(
+            seven_day(newest(window, Some(&kept), &plan(now + 3600, 0.0), at(now))),
+            Some((now, 41.0))
+        );
+        assert_eq!(
+            seven_day(newest(window, Some(&kept), &plan(now + 60, 42.0), at(now))),
+            Some((now + 60, 42.0))
+        );
+    }
+
+    #[test]
     fn plan_usage_reads_the_newer_of_the_kept_reading_and_the_snapshot_file() {
         let plan = |second, used| -> Result<Snapshot, String> {
             let input = json!({ "rate_limits": { "seven_day": { "used_percentage": used } } });
@@ -344,22 +421,22 @@ mod tests {
         let window = PlanWindow::SevenDay;
         let (old, new) = (plan(100, 50.0), plan(200, 12.0));
         assert_eq!(
-            seven_day(newest(window, Some(&new), &old)),
+            seven_day(newest(window, Some(&new), &old, at(1000))),
             Some((200, 12.0))
         );
         assert_eq!(
-            seven_day(newest(window, Some(&old), &new)),
+            seven_day(newest(window, Some(&old), &new, at(1000))),
             Some((200, 12.0))
         );
         let missing = Err("missing".to_owned());
         assert_eq!(
-            seven_day(newest(window, Some(&old), &missing)),
+            seven_day(newest(window, Some(&old), &missing, at(1000))),
             Some((100, 50.0))
         );
-        assert_eq!(newest(window, None, &missing), &missing);
+        assert_eq!(newest(window, None, &missing, at(1000)), &missing);
         let api = Ok(Snapshot::Api);
         assert_eq!(
-            seven_day(newest(window, Some(&old), &api)),
+            seven_day(newest(window, Some(&old), &api, at(1000))),
             Some((100, 50.0))
         );
         let five_hour_only = Ok(Snapshot::Plan {
@@ -367,7 +444,7 @@ mod tests {
             windows: BTreeMap::new(),
         });
         assert_eq!(
-            newest(window, Some(&five_hour_only), &missing),
+            newest(window, Some(&five_hour_only), &missing, at(1000)),
             &five_hour_only
         );
     }
