@@ -70,6 +70,14 @@ ask, and `priory tasks` shows why: `waits: spend cap: lane core/intake spent $12
 of $10.00`. It starts once the next day or week begins, or once the cap is raised in the factory's
 files. A running task carries on. A lane's `day` and `week` caps only ever hold new runs.
 
+While the cap holds, the desk folds the `queue` rows of the tasks that wait on it under the cap's
+line: it matches each task's stored reason against the cap and lists no row for it. A task that
+waits on anything else keeps its row. `priory desk` adds their count to the line, such as
+``spend cap reached: lane core/intake spent $12.40 of its day cap of $10.00; its new runs wait for
+the next day; 2 queued tasks wait for it; see them with `priory queue` ``. `priory desk --json`
+and `/api/desk` carry them in `spend_caps`. Once the cap clears, each task still queued shows as
+its own row again.
+
 A lead's or an investigator's task waits too, though the pause, the review limit and `max_running`
 let it pass. It would spend past the cap, and the task it answers could not use the answer yet. A
 consult whose deadline passes in the wait wakes its task with no report. See
