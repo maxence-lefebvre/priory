@@ -3,8 +3,9 @@
 //! snapshot's format. See `docs/daemon/spend.md#where-a-reading-comes-from`.
 
 use super::{Reading, Snapshot, parse};
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use priory_factory::usage::PlanWindow;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -17,7 +18,10 @@ const FOLDER: &str = "usage";
 /// The account of a config that names none.
 const DEFAULT: &str = "default";
 
-/// A run's status line reading: `{"usage": {"account": "...", "reading": {"at": ..., ...}}}`.
+/// How far past now a reading's `at` may be, for clocks that differ a little.
+const SKEW: SignedDuration = SignedDuration::from_secs(120);
+
+/// A run's status line reading: `{"usage": {"session": "...", "reading": {"at": ..., ...}}}`.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Line {
@@ -27,14 +31,14 @@ pub(crate) struct Line {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Sent {
-    account: String,
+    session: String,
     reading: Value,
 }
 
-/// The socket line that carries `snapshot`, a reading of `account`.
-pub fn line(account: &str, snapshot: &Snapshot) -> Option<String> {
+/// The socket line that carries `snapshot`, a reading the run of `session` took.
+pub fn line(session: &str, snapshot: &Snapshot) -> Option<String> {
     let reading = to_json(snapshot)?;
-    Some(json!({ "usage": { "account": account, "reading": reading } }).to_string())
+    Some(json!({ "usage": { "session": session, "reading": reading } }).to_string())
 }
 
 /// The snapshot file's JSON of a plan reading; none for an account billed by use.
@@ -147,11 +151,20 @@ pub(crate) fn stored(home: &Path, account: &str) -> Option<Snapshot> {
     parse(&text).ok()
 }
 
-/// Keeps `snapshot` as the latest reading of `account`, unless a newer one is kept already.
-pub(crate) fn keep(home: &Path, account: &str, snapshot: &Snapshot) -> Result<(), String> {
+/// Keeps `snapshot` as the latest reading of `account`, unless a newer one is kept already. It
+/// refuses a reading dated past `now`, which would hide every later one until the clock caught up.
+pub(crate) fn keep(
+    home: &Path,
+    account: &str,
+    snapshot: &Snapshot,
+    now: Timestamp,
+) -> Result<(), String> {
     let (Snapshot::Plan { at, .. }, Some(value)) = (snapshot, to_json(snapshot)) else {
         return Err("it has no plan window".to_owned());
     };
+    if *at > now + SKEW {
+        return Err(format!("it is dated {at}, past now ({now})"));
+    }
     if let Some(Snapshot::Plan { at: kept, .. }) = stored(home, account)
         && kept > *at
     {
@@ -167,12 +180,26 @@ pub(crate) fn keep(home: &Path, account: &str, snapshot: &Snapshot) -> Result<()
     written.map_err(|error| format!("{}: {error}", file.display()))
 }
 
-/// Keeps the reading a run's status line sent.
-pub(crate) fn sent(home: &Path, line: &Line) -> Result<(), String> {
-    let account = named(&Value::from(line.usage.account.as_str()))
-        .ok_or("its account is not an account id")?;
-    let snapshot = parse(&line.usage.reading.to_string())?;
-    keep(home, &account, &snapshot)
+/// Keeps the reading a run's status line sent, as a reading of this machine's account, the one
+/// the run uses. It refuses a line whose session is no live run that Priory started.
+pub(crate) fn sent(
+    db: &Connection,
+    home: &Path,
+    line: &Line,
+    now: Timestamp,
+) -> rusqlite::Result<Result<(), String>> {
+    let live = db
+        .query_row(
+            "SELECT 1 FROM runs WHERE session = ?1 AND ended IS NULL",
+            [&line.usage.session],
+            |_| Ok(()),
+        )
+        .optional()?;
+    if live.is_none() {
+        return Ok(Err("its session is no live run".to_owned()));
+    }
+    Ok(parse(&line.usage.reading.to_string())
+        .and_then(|snapshot| keep(home, &account(), &snapshot, now)))
 }
 
 /// The source a cap on `window` reads: the newer of the kept reading and the snapshot file that
@@ -273,16 +300,38 @@ mod tests {
             let input = json!({ "rate_limits": { "seven_day": { "used_percentage": used } } });
             status_line(&input, at(second)).unwrap()
         };
-        keep(home, "a-1", &reading(200, 41.0)).unwrap();
-        keep(home, "a-1", &reading(100, 12.0)).unwrap();
-        keep(home, "b-2", &reading(300, 90.0)).unwrap();
+        keep(home, "a-1", &reading(200, 41.0), at(1000)).unwrap();
+        keep(home, "a-1", &reading(100, 12.0), at(1000)).unwrap();
+        keep(home, "b-2", &reading(300, 90.0), at(1000)).unwrap();
         assert_eq!(
             seven_day(&Ok(stored(home, "a-1").unwrap())),
             Some((200, 41.0))
         );
         assert!(stored(home, "c-3").is_none());
-        let line: Line = serde_json::from_str(&line("../x", &reading(400, 1.0)).unwrap()).unwrap();
-        assert!(sent(home, &line).is_err());
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn plan_usage_refuses_a_reading_dated_past_now_so_later_readings_still_land() {
+        let home = std::env::temp_dir().join(format!("priory-usage-{}", uuid::Uuid::new_v4()));
+        let home = home.as_path();
+        let reading = |second, used| {
+            let input = json!({ "rate_limits": { "seven_day": { "used_percentage": used } } });
+            status_line(&input, at(second)).unwrap()
+        };
+        let now = at(1_000_000);
+        let ahead = keep(home, "a-1", &reading(1_003_600, 0.0), now);
+        assert!(ahead.unwrap_err().contains("past now"));
+        keep(home, "a-1", &reading(1_000_000, 41.0), now).unwrap();
+        assert_eq!(
+            seven_day(&Ok(stored(home, "a-1").unwrap())),
+            Some((1_000_000, 41.0))
+        );
+        keep(home, "a-1", &reading(1_000_060, 42.0), now).unwrap();
+        assert_eq!(
+            seven_day(&Ok(stored(home, "a-1").unwrap())),
+            Some((1_000_060, 42.0))
+        );
         let _ = std::fs::remove_dir_all(home);
     }
 

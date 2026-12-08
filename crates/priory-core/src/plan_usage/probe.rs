@@ -44,8 +44,9 @@ pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite:
         let probe = running.take().expect("a probe runs");
         let stream = std::fs::read_to_string(&probe.stream).unwrap_or_default();
         let _ = std::fs::remove_file(&probe.stream);
-        let kept = match readings::probe_stream(&stream, Timestamp::now()) {
-            Some(snapshot) => readings::keep(home, &probe.account, &snapshot),
+        let now = Timestamp::now();
+        let kept = match readings::probe_stream(&stream, now) {
+            Some(snapshot) => readings::keep(home, &probe.account, &snapshot, now),
             None => Err(format!("it gave no rate_limit_event ({status}): {log}")),
         };
         if let Err(error) = kept {

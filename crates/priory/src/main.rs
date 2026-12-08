@@ -6411,16 +6411,23 @@ fn report_connector_use(tool: &str) {
 }
 
 /// Sends the plan's rate limits in a Claude Code status line's input to the daemon, as a usage
-/// cap's reading. It prints nothing and never fails, so the run's status line stays empty.
+/// cap's reading of the run in `PRIORY_SESSION`. It prints nothing and never fails, so the run's
+/// status line stays empty. The daemon names the account, so this never reads `.claude.json`.
 fn status_line() {
     use priory_core::plan_usage::readings;
+    let Some(session) = std::env::var("PRIORY_SESSION")
+        .ok()
+        .filter(|s| !s.is_empty())
+    else {
+        return;
+    };
     let Ok(input) = serde_json::from_reader::<_, Value>(std::io::stdin()) else {
         return;
     };
     let Some(snapshot) = readings::status_line(&input, jiff::Timestamp::now()) else {
         return;
     };
-    if let Some(line) = readings::line(&readings::account(), &snapshot) {
+    if let Some(line) = readings::line(&session, &snapshot) {
         let _ = runtime::call(&runtime::home(), &line, Duration::from_secs(1));
     }
 }
