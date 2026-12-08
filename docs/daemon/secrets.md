@@ -95,6 +95,55 @@ A Codex run gets the same environment, since the handoff happens before the harn
 Whether Codex then passes a variable to the commands it runs depends on its own
 `shell_environment_policy`.
 
+## A staged run
+
+With a [`[staged]`](../reference/factory.md#staged) table, the irreversible run of a
+[staged task](tools.md#staged-tasks) gets the secrets `[staged]` names in place of its agent's own,
+through the same file. Its other runs, and every run of a task that is not staged, get their
+agent's secrets as before. A missing value blocks the task, and the daemon never falls back to the
+agent's secrets or its own `GH_TOKEN`:
+
+```text
+staged: secret github-read: PRIORY_GH_READ is not set
+```
+
+A `[staged]` secret with [`repos`](#one-repositorys-secret) that do not serve the task's repository
+is left out. If it was the run's only token, the run gets no GitHub token at all.
+
+That run also starts from a short list, not the daemon's environment. It keeps `PATH`, `LANG`,
+`TERM`, `HOME`, `XDG_RUNTIME_DIR`, `USER`, `LOGNAME`, `SHELL`, `DBUS_SESSION_BUS_ADDRESS`, the
+harness's config folder (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`), its sign-in variables
+(`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `CODEX_API_KEY`), and the
+variables Priory gives the run. So `SSH_AUTH_SOCK` and any token the factory does not declare are
+not in its environment. It also gets:
+
+| Variable | Why |
+| -------- | --- |
+| `GH_CONFIG_DIR` | an empty folder in the run's spool, so `gh` finds no stored login and uses `GH_TOKEN` |
+| `GIT_TERMINAL_PROMPT=0` | a refused push fails instead of asking |
+| `GIT_CONFIG_COUNT` and its pairs | git sends `git@github.com:` and `ssh://git@github.com/` remotes over HTTPS, drops the person's credential helpers, and asks `gh auth git-credential`, which answers with `GH_TOKEN` |
+
+The run reads its secrets after the worktree's `.envrc`, and drops `GH_TOKEN`, `GITHUB_TOKEN`,
+`GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN` just before. So an `.envrc` that direnv loads
+cannot give the run a GitHub token, and it cannot read the staged secrets either.
+
+In a [jail](sandboxes.md), the read-only token is the run's only GitHub credential, and a write the
+hook misses fails at GitHub. Without a jail, the run is still the person's Unix user and can reach
+other credentials on purpose:
+
+- `~/.config/gh/hosts.yml` and the keys in `~/.ssh`, since it keeps `HOME`. The empty
+  `GH_CONFIG_DIR` stops `gh` from reading them by itself, not a command that reads the files.
+- The tmux server's global environment, with `tmux show-environment -g`. It holds the daemon's own
+  `GH_TOKEN`, since the server starts with the daemon's environment.
+- `/proc/<pid>/environ` of the tmux server and the daemon, which also hold the daemon's
+  `GH_TOKEN`.
+
+A jail hides the home folders, `/tmp` where the tmux socket is, and the host's processes. A jail
+for every staged run is a later slice of the [design note](../design/staged-credentials.md#later-slices).
+A factory without `[staged]` keeps today's behaviour. [How to give an agent its own
+token](../giving-an-agent-its-own-token.md#give-staged-runs-a-read-only-token) shows how to make
+the token.
+
 ## What this does not do
 
 The run is still the person's Unix user. It can read `~/.ssh`, `~/.config/gh` and the rest of their
