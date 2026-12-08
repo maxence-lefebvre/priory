@@ -6,7 +6,7 @@ desk: many systems raise conditions, and one tired person must see the urgent on
 trust that nothing else was lost. The page builds nothing. It holds the model, the slices that would
 build it, and the open questions with a recommendation for each.
 
-Status: designed, not built. No slice is on `main`: a desk item has no `priority` field, and no
+Status: slice 1 is built: each desk item carries its `priority`, and nothing ranks by it yet. No
 command acknowledges an item.
 
 An **alert** in this page is a desk item, a banner or a desk line, seen as a condition that needs a
@@ -178,6 +178,7 @@ Each kind of item, and where it goes:
 | `blocked`, `failed` | Alarms | Alarm | |
 | `prompt`, `command` (uncertain) | Alarms | Alarm | |
 | `report` from `intake`, `landed wrong` or `stall` | Alarms | Alarm | |
+| `base`, a red base branch that tasks wait on | Alarms | Alarm | |
 | `delivery` | The rest | Alarm | An answer that never reached its session is work stopped as surely as a blocked task |
 | Ask that opens a door, plan, other ask | Three ask groups | Warning | An agent asleep on an ask holds no process, so waiting costs time, not harm. The three groups stay as the order inside Warning |
 | The stall banner | Not ranked | Warning, an alarm after 5 minutes | The 5 minutes is today's notification delay for a queue stall, and BAM's ceiling for escalation |
@@ -338,7 +339,7 @@ web view's Appearance screen and Herdr each come in their own slice.
 Each slice is one pull request. Every slice that changes the web view or Herdr starts from a
 Claude Design artifact that a person reviewed, before any code.
 
-1. Not built. The priority field: `priority` on every item of `priory desk --json` and
+1. Built. The priority field: `priority` on every item of `priory desk --json` and
    `/api/desk`, with the priority the model gives its kind. `priory desk` prints the priority
    before the kind. The reference pages list it. Ranking, `next` and notifications stay as today,
    so `delivery`, `pattern` and a long `memory` grant still rank with the rest for now.
