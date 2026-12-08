@@ -1533,6 +1533,58 @@ const FAILURE: Option<&str> = Some("FAILURE");
 const SUCCESS: Option<&str> = Some("SUCCESS");
 
 #[test]
+fn a_red_check_carries_its_first_error_line_and_a_green_or_unread_one_carries_none() {
+    let setup = Setup::baseline("pr-check-error");
+    let mut titled = check_run(703, "build", 30, CI, FAILURE);
+    titled["title"] = json!("\n2 errors\nmore");
+    let runs = json!([
+        check_run(701, "test", 10, CI, FAILURE),
+        check_run(702, "lint", 20, CI, SUCCESS),
+        titled,
+        check_run(704, "docs", 40, CI, FAILURE),
+    ]);
+    let failure = json!([
+        { "annotation_level": "warning", "message": "Node.js 16 actions are deprecated." },
+        { "annotation_level": "failure", "message": "Process completed with exit code 101." },
+        { "annotation_level": "failure", "message": "test a::b panicked\nat src/a.rs:3" }
+    ]);
+    setup.answer(&[
+        (OPEN_PULLS, open_pulls(&[pull(43, false, json!([]), runs)])),
+        (
+            "repos/owner/repo/check-runs/701/annotations",
+            failure.clone(),
+        ),
+        ("repos/owner/repo/check-runs/702/annotations", failure),
+        ("repos/owner/repo/check-runs/703/annotations", json!([])),
+        (
+            "repos/owner/repo/check-runs/704/annotations",
+            json!({ "message": "Not Found" }),
+        ),
+    ]);
+
+    succeeded(&setup.intake());
+
+    let errors: Vec<(u64, serde_json::Value)> = setup
+        .published()
+        .iter()
+        .filter(|event| event.message.kind == "github.check_run.completed")
+        .map(|event| {
+            let data = &event.message.data;
+            (data["github_id"].as_u64().unwrap(), data["error"].clone())
+        })
+        .collect();
+    assert_eq!(
+        errors,
+        [
+            (701, json!("test a::b panicked")),
+            (702, serde_json::Value::Null),
+            (703, json!("2 errors")),
+            (704, serde_json::Value::Null),
+        ]
+    );
+}
+
+#[test]
 fn a_rerun_check_of_a_duplicate_workflow_run_counts_once_as_its_newest_run() {
     let runs = json!([
         check_run(1, "gate", 10, CI, FAILURE),

@@ -445,9 +445,9 @@ An agent's settings and its shell call these. A person rarely does.
   the factory does not load, `PRIORY_DB` is unset, a token or a webhook secret is unset, or the
   `[serve]` address is taken. `ADDR` is the address the running daemon holds, which counts as
   free.
-- `priory gate`: runs the factory's `gate` in the run's worktree and records its exit code for the
-  branch's head.
-  See [tools.md](../daemon/tools.md#proofs).
+- `priory gate`: runs the factory's `gate` in the run's worktree, copies its output to the pane, and
+  records its exit code and first error line for the branch's head. A second failure in a row with
+  the same exit code and line asks a person. See [tools.md](../daemon/tools.md#proofs).
 - `priory evidence add FILE --caption TEXT`: adds an asciicast v2 recording inside the run's
   worktree to the run's result, once it passes the admission checks. It refuses an image or a
   video. See [evidence.md](../daemon/evidence.md#a-cast-the-agent-adds).

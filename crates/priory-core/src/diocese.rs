@@ -379,16 +379,22 @@ impl Drop for Waiting<'_> {
 impl Gate {
     /// Records each grant and revocation the log holds past the gateway's cursor, and moves it. A
     /// message it cannot record is skipped with an audit line, so it never blocks the ones after it.
+    /// It counts as current from the start of each read that reaches the log's newest message,
+    /// so a log that never empties while calls flow does not make it stale.
     fn sync(&self, log: &dyn Log, db: &Connection) -> Result<(), String> {
         loop {
+            let began = Instant::now();
+            let newest = log
+                .messages(OUTPUT, None, 1)
+                .map_err(|error| error.to_string())?
+                .first()
+                .map(|newest| newest.seq);
             let read = log
                 .read(GATEWAY_CONSUMER, OUTPUT, 100)
                 .map_err(|error| error.to_string())?;
             if read.is_empty() {
                 prune(db)?;
-                if let Ok(mut synced) = self.synced.lock() {
-                    *synced = Instant::now();
-                }
+                self.synced_at(began);
                 return Ok(());
             }
             for delivery in &read {
@@ -405,6 +411,19 @@ impl Gate {
                 log.ack(GATEWAY_CONSUMER, delivery)
                     .map_err(|error| error.to_string())?;
             }
+            if read
+                .last()
+                .is_some_and(|last| newest.is_none_or(|newest| last.seq >= newest))
+            {
+                self.synced_at(began);
+            }
+        }
+    }
+
+    /// Notes that every message published before `began` is recorded.
+    fn synced_at(&self, began: Instant) {
+        if let Ok(mut synced) = self.synced.lock() {
+            *synced = began;
         }
     }
 
@@ -1083,6 +1102,76 @@ mod tests {
             "tradeoff": "None." });
         let refused = gate().hand_over(&db, &Down, &grant, "ask", &ask);
         assert_eq!(refused, Err(UNREACHABLE.to_owned()));
+    }
+
+    /// A log that keeps getting messages: each read returns its newest one, and the next lands
+    /// right after. A request reaches `gate` during each read, and the log keeps its status.
+    struct Busy<'g> {
+        gate: &'g Gate,
+        head: Mutex<i64>,
+        last: i64,
+        answered: Mutex<Vec<u16>>,
+    }
+
+    impl Log for Busy<'_> {
+        fn declare(&self, _: &Output) -> LogResult<()> {
+            Ok(())
+        }
+        fn publish(&self, _: &str, _: &Message) -> LogResult<Seq> {
+            Err("read only".into())
+        }
+        fn message(&self, _: Seq) -> LogResult<Stored> {
+            Err("read only".into())
+        }
+        fn messages(&self, _: &str, _: Option<Seq>, _: usize) -> LogResult<Vec<Stored>> {
+            let head = (*self.head.lock().unwrap()).min(self.last);
+            Ok(vec![Stored {
+                seq: Seq(head),
+                output: OUTPUT.to_owned(),
+                published: herdr_bus::Timestamp::now(),
+                message: Message::new(CALLED, json!({})),
+                request: None,
+            }])
+        }
+        fn read(&self, _: &str, _: &str, _: usize) -> LogResult<Vec<Delivery>> {
+            let seq = *self.head.lock().unwrap();
+            if seq > self.last {
+                return Ok(Vec::new());
+            }
+            let db = Connection::open_in_memory().unwrap();
+            let request = Request::get(PATH, Instant::now());
+            let status = self.gate.handle(&db, self, &request).status;
+            self.answered.lock().unwrap().push(status);
+            *self.head.lock().unwrap() = seq + 1;
+            Ok(vec![Delivery {
+                output: OUTPUT.to_owned(),
+                seq: Seq(seq),
+                message: Message::new(CALLED, json!({})),
+                logged: None,
+            }])
+        }
+        fn ack(&self, _: &str, _: &Delivery) -> LogResult<()> {
+            Ok(())
+        }
+        fn backlog(&self, _: &str) -> LogResult<Vec<(String, u64)>> {
+            Ok(Vec::new())
+        }
+    }
+
+    #[test]
+    fn a_gateway_that_reads_a_log_that_never_empties_to_its_newest_message_is_not_stale() {
+        let db = open(Path::new(":memory:")).unwrap();
+        let gate = gate();
+        *gate.synced.lock().unwrap() = Instant::now() - STALE - Duration::from_secs(1);
+        let log = Busy {
+            gate: &gate,
+            head: Mutex::new(1),
+            last: 3,
+            answered: Mutex::new(Vec::new()),
+        };
+        gate.sync(&log, &db).unwrap();
+        // Stale until the first read reaches the newest message, then current while more land.
+        assert_eq!(*log.answered.lock().unwrap(), [503, 405, 405]);
     }
 
     #[test]
