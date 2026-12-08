@@ -36,6 +36,14 @@ pub(super) fn released(since: &str) -> Value {
     })
 }
 
+/// Sets the `blockers` of an event about `issue`, and its `unreleased` under `released`.
+pub(super) fn set_blockers(data: &mut Value, issue: &Value, closes: BlockerCloses) {
+    data["blockers"] = blockers(issue, closes);
+    if let Some(unreleased) = unreleased(issue, closes) {
+        data["unreleased"] = unreleased;
+    }
+}
+
 /// The identifiers of the issues that still block `issue` under `closes`. Null when Linear has
 /// more relations, or more releases of a completed blocker, than one page holds, since one of
 /// those could change the answer.
@@ -66,6 +74,22 @@ pub(super) fn blockers(issue: &Value, closes: BlockerCloses) -> Value {
         }
     }
     json!(open)
+}
+
+/// The identifiers of the completed blockers of `issue` that no completed release holds yet,
+/// which stay open under `released` only; none under `closed` or when the blockers are unknown.
+pub(super) fn unreleased(issue: &Value, closes: BlockerCloses) -> Option<Value> {
+    if closes == BlockerCloses::Closed || blockers(issue, closes).is_null() {
+        return None;
+    }
+    let relations = issue["inverseRelations"]["nodes"].as_array().into_iter();
+    let waiting = relations
+        .flatten()
+        .filter(|relation| relation["type"] == "blocks")
+        .map(|relation| &relation["issue"])
+        .filter(|blocker| blocker["state"]["type"] == "completed" && shipped(blocker) == Some(false))
+        .map(|blocker| &blocker["identifier"]);
+    Some(json!(waiting.collect::<Vec<_>>()))
 }
 
 /// Whether one of `blocker`'s releases is at a completed stage; none when the page Linear gave
@@ -146,6 +170,32 @@ mod tests {
     }
 
     #[test]
+    fn unreleased_names_the_completed_blockers_that_wait_for_a_release() {
+        for (state, stages, waits) in [
+            ("completed", &[][..], json!(["ENG-3"])),
+            ("completed", &["started"][..], json!(["ENG-3"])),
+            ("completed", &["completed"][..], json!([])),
+            ("canceled", &[][..], json!([])),
+            ("started", &[][..], json!([])),
+        ] {
+            let issue = blocked_by(state, stages, false);
+            assert_eq!(
+                unreleased(&issue, BlockerCloses::Released),
+                Some(waits),
+                "{state} {stages:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn unreleased_is_absent_under_closed_and_when_the_blockers_are_unknown() {
+        let issue = blocked_by("completed", &[], false);
+        assert_eq!(unreleased(&issue, BlockerCloses::Closed), None);
+        let unknown = blocked_by("completed", &["started"], true);
+        assert_eq!(unreleased(&unknown, BlockerCloses::Released), None);
+    }
+
+    #[test]
     fn closed_counts_a_blocker_closed_once_completed_or_canceled() {
         for (state, stages, more, open) in [
             ("completed", &["started"][..], false, json!([])),
@@ -170,6 +220,8 @@ mod tests {
             let issue = json!({ "inverseRelations": { "pageInfo": { "hasNextPage": has_next }, "nodes": nodes } });
             let complete = json!({ "inverseRelations": { "pageInfo": { "hasNextPage": false }, "nodes": issue["inverseRelations"]["nodes"] } });
             for closes in [BlockerCloses::Closed, BlockerCloses::Released] {
+                unreleased(&issue, closes);
+                unreleased(&complete, closes);
                 blockers(&issue, closes);
                 blockers(&complete, closes);
                 blockers(&nodes, closes);

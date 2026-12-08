@@ -1,5 +1,5 @@
 use super::curl::fed;
-use super::linear_blockers::{RELEASED, blockers, blocking, released};
+use super::linear_blockers::{RELEASED, blocking, released, set_blockers};
 use super::{
     BASELINE, OUTPUT, Watch, claim, dispatch, id, publish, publish_polled, recent, same_change,
 };
@@ -341,7 +341,7 @@ impl<'a> Linear<'a> {
             if after(since, &issue["createdAt"]) {
                 let mut data = fields(issue);
                 data["actor"] = issue["creator"]["displayName"].clone();
-                data["blockers"] = blockers(issue, self.closes);
+                set_blockers(&mut data, issue, self.closes);
                 data["time"] = issue["createdAt"].clone();
                 let name = format!("linear:issue:{}:created", text(&issue["id"]));
                 events.push(self.message(CREATED, &name, data, since.is_none())?);
@@ -359,7 +359,7 @@ impl<'a> Linear<'a> {
                 data["to_type"] = change["toState"]["type"].clone();
                 data["duplicate_of"] = duplicate_of(issue);
                 data["actor"] = change["actor"]["displayName"].clone();
-                data["blockers"] = blockers(issue, self.closes);
+                set_blockers(&mut data, issue, self.closes);
                 data["time"] = change["createdAt"].clone();
                 let name = format!("linear:history:{}", text(&change["id"]));
                 events.push(self.message(STATE_CHANGED, &name, data, since.is_none())?);
@@ -450,7 +450,7 @@ impl<'a> Linear<'a> {
                 continue;
             };
             let mut data = fields(issue);
-            data["blockers"] = blockers(issue, self.closes);
+            set_blockers(&mut data, issue, self.closes);
             data["blocker"] = blocker["identifier"].clone();
             data["time"] = time;
             let name = format!("linear:blockers:{id}:{}:{change}", text(&blocker["id"]));

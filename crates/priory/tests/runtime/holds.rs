@@ -530,8 +530,18 @@ fn under_released_a_blockers_hold_waits_for_the_blockers_release_to_complete() {
         ),
     ]);
     setup.intake();
-    std::thread::sleep(Duration::from_millis(1100));
-    assert_eq!(held_as(&setup, "1")[0], "held");
+    // The reason names the blocker that waits for a release, so the hold is not silent.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !held_as(&setup, "1")[1].contains("for a release") && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(
+        held_as(&setup, "1"),
+        [
+            "held",
+            "held: blocked, until linear:ENG-7 has no open blocker (ENG-3 is done, waits for a release)"
+        ]
+    );
 
     // Its release reaches a completed stage, which changes no issue.
     let mut released = blocker_3(done);
