@@ -202,8 +202,9 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   [tools.md](tools.md#asks-from-outside-priory).
 - `priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION`: asks the investigator `AGENT` one
   question, waits for its report, and prints it. It exits 0 with the report, and 1 with the line
-  that says why no report came. The investigator's task works in `--repo`, else in
-  `triggers/cli.toml`'s `repo`. Any agent with `investigator = true` answers a person, and
+  that says why no report came. The investigator works in an empty folder of its own. Its task
+  takes `--repo`, else `triggers/cli.toml`'s `repo`, when one is set, and gets that repository's
+  secrets. Any agent with `investigator = true` answers a person, and
   `[consult] deadline` and `cap` bound it. It exits 2 in a run's shell: where `PRIORY_SESSION`
   is set, under a process that sets it, or inside the agents slice, whatever its arguments. It
   reads the real `/proc`, so `PRIORY_PROC` or `PRIORY_SLICE` cannot hide a run. `--help` or `-h`
