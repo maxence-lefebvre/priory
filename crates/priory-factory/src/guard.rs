@@ -1522,7 +1522,7 @@ fn printed(found: &[Vec<String>]) -> Option<Vec<String>> {
     let text = found.iter().any(|words| words[0] == TEXT);
     let mut rest = found
         .iter()
-        .filter(|words| words[0] != SCOPE && words[0] != TEXT);
+        .filter(|words| ![SCOPE, TEXT, STDIN].contains(&words[0].as_str()));
     let (Some(cat), None) = (rest.next(), rest.next()) else {
         return None;
     };
@@ -2139,6 +2139,13 @@ mod tests {
         assert!(moves_head("git -C repo pull && gh pr merge 12"));
         assert!(!moves_head("gh pr merge 12"));
         assert!(!moves_head("git status && gh pr merge 12"));
+    }
+
+    #[test]
+    fn a_substitution_that_cats_a_heredoc_prints_its_text() {
+        let found = read("gh pr create -t x -b \"$(cat <<'EOF'\non vault9\nEOF\n)\"");
+        assert!(found.iter().any(|words| words[0] == PRINTED), "{found:?}");
+        assert!(!found.iter().any(|words| words[0] == OPAQUE), "{found:?}");
     }
 
     #[test]
