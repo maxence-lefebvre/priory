@@ -74,7 +74,7 @@ picker fills an idle queue from, and the zones that set how each picked task run
 | `preempt` | list of bands | no | `[]` | The bands whose task at the head of the queue, waiting for memory or disk, may stop runs of a lower band at the end of their turn | `["blocker"]` |
 | `age` | duration | no | none: no task moves | How long a task waits in the queue for each band it moves up in start order, up to the highest band not in `preempt` | `"24h"` |
 | `review_limit` | integer, at least 1 | no | no limit | How many pull requests of a lane, or of a batch, may wait for a person before its new tasks wait to start. A lane's own [`review_limit`](lanes.md#lane-keys) replaces it for that lane. A task of the first band never waits | `5` |
-| `fair` | `lane` | no | oldest first | What the queue takes turns between inside a band, among the tasks no person ordered | `"lane"` |
+| `fair` | `lane` or `trigger` | no | oldest first | What the queue takes turns between inside a band, among the tasks no person ordered. A lane's [`weight`](lanes.md#lane-keys) counts only under `lane` | `"lane"` |
 
 ## `[patterns]`
 
@@ -877,7 +877,7 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `preempt` names band `<band>`, which is not one of <bands> `` | `[queue] preempt` names a band the factory lacks |
 | `` `preempt` names band `<band>`, the last band, which has no band below it `` | `[queue] preempt` names the last band, which has no lower band to stop |
 | ``invalid value: integer `0`, expected a nonzero u32`` | `[queue] review_limit` is 0 |
-| `` unknown variant `<value>`, expected `lane` `` | `[queue] fair` is not `lane` |
+| `` unknown variant `<value>`, expected `lane` or `trigger` `` | `[queue] fair` is neither `lane` nor `trigger` |
 | `` `[kit]` `<key>` is empty `` | `[kit] repo` or `ref` is blank |
 | `` `[kit]` `<key>` is `<value>`: it cannot start with `-` `` | `repo` or `ref` starts with `-`, which git would read as an option |
 | `` `[kit]` `<key>` is `<path>`: a kit path is relative and stays inside the repository `` | `skills`, `instructions` or `memories` is empty, absolute, or holds `.` or `..` |

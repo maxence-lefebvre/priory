@@ -60,6 +60,7 @@ mod detached;
 mod direnv;
 mod done_gate;
 mod dream;
+mod fair_lanes;
 mod feedback;
 mod filters;
 mod findings;

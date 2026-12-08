@@ -154,3 +154,58 @@ impl<'f> Checks<'f> {
         })
     }
 }
+
+/// The desk's lines for each lane and trigger whose `max_running` holds a waiting task now.
+pub(crate) fn desk_lines(db: &Connection) -> rusqlite::Result<Vec<String>> {
+    let mut lines = Vec::new();
+    for kind in ["lane", "trigger"] {
+        let prefix = format!("waits for its {kind}: ");
+        let mut statement = db.prepare(&format!(
+            // SQLite takes the bare `reason` from the row whose running count is largest, so
+            // `10 of 10` wins over `9 of 9`.
+            "SELECT {kind}, substr(reason, length(?1) + 1), count(*),
+               max(CAST(substr(reason, length(?1) + 1) AS INTEGER)) FROM tasks
+             WHERE state IN ('queued', 'ready') AND substr(reason, 1, length(?1)) = ?1
+             GROUP BY {kind} ORDER BY {kind}"
+        ))?;
+        let rows = statement.query_map([&prefix], |row| {
+            let (name, running, count) = (
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+            );
+            let waiting = if count == 1 {
+                "1 task waits".to_owned()
+            } else {
+                format!("{count} tasks wait")
+            };
+            Ok(format!(
+                "{kind} {name} at max_running: {running}; {waiting}"
+            ))
+        })?;
+        lines.extend(rows.collect::<rusqlite::Result<Vec<_>>>()?);
+    }
+    Ok(lines)
+}
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::Connection;
+
+    #[test]
+    fn a_desk_line_shows_the_largest_running_count_by_number() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE tasks (lane TEXT, trigger TEXT, state TEXT, reason TEXT);
+             INSERT INTO tasks VALUES
+               ('a/x', 'cli', 'queued', 'waits for its lane: 9 of 9 running'),
+               ('a/x', 'cli', 'ready', 'waits for its lane: 10 of 10 running');",
+        )
+        .unwrap();
+
+        assert_eq!(
+            super::desk_lines(&db).unwrap(),
+            ["lane a/x at max_running: 10 of 10 running; 2 tasks wait"]
+        );
+    }
+}

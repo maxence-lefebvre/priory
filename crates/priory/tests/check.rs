@@ -1871,7 +1871,7 @@ fn a_lanes_review_limit_and_a_batch_rollout_take_a_positive_number() {
 #[test]
 fn fair_lanes_and_max_running_pass_and_a_bad_one_names_its_line() {
     let settings = "name = \"demo\"\n\n[queue]\nfair = \"lane\"\n";
-    let lanes = format!("{LANES}\n[lane.\"3D/mobile\"]\nmax_running = 2\n");
+    let lanes = format!("{LANES}\n[lane.\"3D/mobile\"]\nmax_running = 2\nweight = 3\n");
     let trigger = format!("{TRIGGER}max_running = 3\n");
     let files = |settings: &str, lanes: &str, trigger: &str| -> Vec<(String, String)> {
         let mut files: Vec<_> = valid()
@@ -1893,11 +1893,39 @@ fn fair_lanes_and_max_running_pass_and_a_bad_one_names_its_line() {
     };
 
     let ok = run("fair-ok", files(settings, &lanes, &trigger));
-    let unknown = run(
-        "fair-unknown",
+    let by_trigger = run(
+        "fair-trigger",
         files(
             &settings.replace("\"lane\"", "\"trigger\""),
             &lanes,
+            &trigger,
+        ),
+    );
+    let unknown = run(
+        "fair-unknown",
+        files(&settings.replace("\"lane\"", "\"team\""), &lanes, &trigger),
+    );
+    let no_weight = run(
+        "weight-zero",
+        files(
+            settings,
+            &lanes.replace("weight = 3", "weight = 0"),
+            &trigger,
+        ),
+    );
+    let heaviest = run(
+        "weight-ten",
+        files(
+            settings,
+            &lanes.replace("weight = 3", "weight = 10"),
+            &trigger,
+        ),
+    );
+    let too_heavy = run(
+        "weight-eleven",
+        files(
+            settings,
+            &lanes.replace("weight = 3", "weight = 11"),
             &trigger,
         ),
     );
@@ -1915,14 +1943,34 @@ fn fair_lanes_and_max_running_pass_and_a_bad_one_names_its_line() {
     );
 
     assert_eq!((ok.code, ok.stderr.as_str()), (0, ""));
+    assert_eq!((by_trigger.code, by_trigger.stderr.as_str()), (0, ""));
     assert_eq!(unknown.code, 1);
     assert!(
         unknown.stderr.starts_with("factory.toml:4:")
             && unknown
                 .stderr
-                .contains("unknown variant `trigger`, expected `lane`"),
+                .contains("unknown variant `team`, expected `lane` or `trigger`"),
         "{}",
         unknown.stderr
+    );
+    assert_eq!(no_weight.code, 1);
+    assert!(
+        no_weight.stderr.starts_with("lanes.toml:")
+            && no_weight
+                .stderr
+                .contains("`weight` is 0: give at least 1, or hold the lane's tasks instead"),
+        "{}",
+        no_weight.stderr
+    );
+    assert_eq!((heaviest.code, heaviest.stderr.as_str()), (0, ""));
+    assert_eq!(too_heavy.code, 1);
+    assert!(
+        too_heavy.stderr.starts_with("lanes.toml:")
+            && too_heavy.stderr.contains(
+                "`weight` is 11: give at most 10, or move the other lanes' tasks to a lower band"
+            ),
+        "{}",
+        too_heavy.stderr
     );
     assert_eq!(zero.code, 1);
     assert!(

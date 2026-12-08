@@ -1327,7 +1327,8 @@ pub struct Queue {
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub age: Option<Duration>,
-    /// `lane` makes the queue take turns between lanes inside a band; oldest first when unset.
+    /// `lane` or `trigger`: what the queue takes turns between inside a band; oldest first when
+    /// unset.
     pub fair: Option<Fair>,
 }
 
@@ -1336,6 +1337,7 @@ pub struct Queue {
 #[serde(rename_all = "lowercase")]
 pub enum Fair {
     Lane,
+    Trigger,
 }
 
 fn on() -> bool {
@@ -3607,7 +3609,7 @@ impl Factory {
             .is_none_or(|settings| settings.value.queue.overlap)
     }
 
-    /// Whether the queue takes turns between lanes inside a band.
+    /// What the queue takes turns between inside a band.
     pub fn fair(&self) -> Option<Fair> {
         self.settings
             .as_ref()

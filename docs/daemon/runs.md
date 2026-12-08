@@ -191,6 +191,19 @@ A person's order still wins: the tasks placed with `priory move` start first, an
 band in its fair order. Fairness changes only the order: a task that waits for room still holds back
 every task behind it.
 
+`fair = "trigger"` takes turns between triggers in the same way, for a factory whose lanes do not
+match its sources: the oldest task of each trigger first, then the trigger whose last run started
+longest ago. A task with no trigger file, such as one from `priory request` or `priory add`, has
+the trigger `cli`. So all such tasks share one turn.
+
+### Weights
+
+Under `fair = "lane"`, a lane's [`weight`](../reference/lanes.md#lane-keys) gives it that many turns
+for each turn of a lane of weight 1. A lane of weight 2 shares a turn between its two oldest tasks,
+and counts its run two runs back as its last. So four tasks in `a/x` of weight 2 and two in `b/y`
+start as `a/x`, `a/x`, `b/y`, `a/x`, `a/x`, `b/y`. The order still derives from the state file on
+each tick, with no turn state to keep. A weight counts only under `fair = "lane"`.
+
 ### At most so many running
 
 `max_running` on a [lane](../reference/lanes.md) or a [trigger](../reference/triggers.md) holds new
@@ -200,6 +213,10 @@ waits with the reason `waits for its lane: 2 of 2 running`, or `waits for its tr
 a task that waits for room, it holds no one back, and it starts on the tick after one of those runs
 ends. A woken task waits too, since its run is a new start, and so does a task a person ordered. The
 cap never stops a running task.
+
+While a lane's or a trigger's cap holds a task, `priory desk` and the web desk show one line for it,
+such as `lane core/intake at max_running: 2 of 2 running; 3 tasks wait`. The line goes once the
+tasks start or stop waiting.
 
 The cap is hard: a task of the first band waits too, unlike under the [review limit](#review-limit).
 A lane or a trigger caps its runs for a service that limits its rate, and an urgent task would hit
@@ -212,6 +229,18 @@ The daemon reads its clock on each tick. When the window opens with more live ru
 carry on, and new starts wait with a reason such as `waits for its lane: 3 of 2 running`. `priory
 queue DIR` and the web Queue panel show each capped lane's live runs, the cap in force and its
 window. With several runners, each daemon counts only its own runs.
+
+### A lane's tasks at once
+
+`priory move --lane LANE` and `priory hold --lane LANE` act on every `queued` or `ready` task of a
+lane in one change: a refusal for one task applies to none. A running task is left as it is.
+`move --lane` keeps the lane's order: with `--top`, its first task goes to the top of the band and
+the others follow. `hold --lane` takes only `--reason` and `--until`.
+
+`priory release --lane LANE` releases only the tasks that `hold --lane` holds. A task held another
+way, such as with `--merge` or `--after`, stays held until its own conditions are met or a person
+runs `priory release TASK`. A task held again with `priory hold TASK` after a lane hold is held
+another way. See [cli.md](../reference/cli.md).
 
 ### Review limit
 
