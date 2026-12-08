@@ -494,23 +494,27 @@ subcommand should stand, or a setting that can make git run a command. It lets t
   given its script on the command line (`python -c`, `node -e` or `-p`, `perl -e`, `ruby -e`,
   `php -r` or `deno eval`), `script -c`, `watch` with a command, any `ssh`, `scp` or `rsync` with a
   remote operand such as `host:path` or `rsync://`, or a publishing call other than as a dry run:
-  - `npm`, `pnpm` or `yarn` with any subcommand other than `view`, `info`, `show`, `ls`, `list`,
-    `outdated`, `test`, `run`, `install`, `ci` and their short forms. So `npm pub`, `npm
-    unpublish` and `npm dist-tag add` count, and so does a package script called by name, such
-    as `pnpm build`.
+  - `npm`, `pnpm` or `yarn` with `publish`, `pub`, `unpublish`, `dist-tag`, `deprecate`,
+    `owner`, `access`, `login`, `adduser`, `token`, `team`, `org`, `hook`, `star` or `npm`. Any
+    other subcommand counts as a package script or a local command, such as `pnpm build`. Priory
+    finds the subcommand after the options and the values of `--filter`, `-F`, `-C`, `--dir`,
+    `--prefix`, `--cwd`, `--registry`, `--loglevel` and `--userconfig`. After `-w` or
+    `--workspace`, it judges both the next word and the word after it.
   - `cargo` with `publish`, `yank`, `owner` or `login`.
   - `docker` or `podman` with `push`, or `--push` on any subcommand.
   - `twine upload` and `gem push`.
 
   Priory judges the program that `npx`, `corepack`, `npm exec`, `pnpm dlx` or `exec`, `yarn dlx`
-  or `exec`, and `python -m` run, as if it ran alone.
+  or `exec`, and `python -m` run, as if it ran alone, without its version: `npm@latest` is `npm`.
 - No write to a git path: a file under `.git`, a path that names `GIT_DIR`, a `.gitconfig`, or
   git's directory under `~/.config` or `$XDG_CONFIG_HOME`. A setting or a hook there can make git
   run any command. A shell redirection, `tee`, `cp`, `mv` or `sed -i` writes there when its target
   is a git path, and so does the Write, Edit, MultiEdit or NotebookEdit tool. Any other program
   writes there when an argument names a git path, as in `install x .git/hooks/pre-commit`, `dd
-  of=.git/config` or `tar -xf x -C .git`, unless it only reads, such as `cat`, `grep`, `ls` or
-  `find`. After a `cd` or `pushd` into a git path, every redirection and every such program with
+  of=.git/config`, `tar -xf x -C .git` or `curl -o .git/hooks/pre-commit URL`, unless it only
+  reads, such as `cat`, `grep`, `ls` or `find`. The rule holds whatever else the program does,
+  for an HTTP call or a publisher too. A git path in an `--exclude=` or `--exclude-dir=` value is
+  not a target. After a `cd` or `pushd` into a git path, every redirection and every such program with
   an argument counts.
 - `gh` with no subcommand, a help request, and the reads `pr view`, `pr list`, `pr diff`,
   `pr checks`, `pr status`, `issue view`, `issue list`, `issue status`, `run view`, `run list`,
@@ -559,7 +563,15 @@ Known limits:
 - A program that runs another command from an argument, other than the ones the guard unwraps
   (`env`, `sudo`, `xargs`, `find -exec`, `timeout`, `nice` and the like), `script -c` and `watch`,
   gets through with its command: `parallel`, `entr`, `flock`, `make` or `just` recipes.
-- A program off these lists that publishes, such as `sftp`, gets through.
+- A program off these lists that publishes, such as `sftp`, gets through. So do `bun publish`,
+  `uv publish`, `poetry publish`, `cargo release --execute`, `docker buildx build --output
+  type=registry`, and an npm, pnpm or yarn subcommand off the publish list, such as `npm profile`.
+- `script --command=` with its command attached gets through, and so does a `LESSOPEN` the script
+  sets for `less`.
+- The git-path rule knows only git's own files. A hook file of another tool, such as `.husky/`,
+  gets through, and runs at the next commit.
+- A value-taking npm, pnpm or yarn option off the list makes its value read as the subcommand, so
+  a publish after it gets through.
 - A write into a git path by a name the hook cannot read gets through: a symlink made with `ln`,
   a path built by a variable or a program, or a `cd` into a git directory through a variable.
 - A proxy or an editor set outside the script, in the environment the run starts with, does not
