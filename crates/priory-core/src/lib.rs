@@ -94,6 +94,7 @@ mod starts;
 pub mod state;
 pub mod subscribe;
 mod summary;
+mod suppress;
 pub mod swap;
 pub mod sweep;
 mod talk;

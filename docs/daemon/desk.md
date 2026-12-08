@@ -253,6 +253,13 @@ the task `asleep` holds nothing: the answer or event that wakes it later starts 
 lead's or an investigator's task still starts: it answers a task that already ran (see
 [runs.md](runs.md#work-already-running)).
 
+While the pause holds, the desk folds the `queue` rows of the tasks it holds under its line: it
+matches each task's stored reason, `waits: priory is paused`, and lists no row for it. `priory desk`
+adds their count to the line, such as
+``paused since <since>: budget; 2 queued tasks wait for it; see them with `priory queue` ``.
+`priory desk --json` and `/api/desk` carry them as `pause.folded`. Once the pause ends, each task
+still queued shows as its own row again.
+
 The pause lives in the state file, so it survives a daemon restart, and `pause` and `unpause` work
 while the daemon is stopped. A second `pause` keeps the first one's start and takes the new reason
 and the new end, or no end when it gives none.

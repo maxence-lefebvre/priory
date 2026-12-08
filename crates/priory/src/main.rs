@@ -2628,7 +2628,11 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
             }
             "desk" => {
                 if let Some(paused) = value["paused"].as_str() {
-                    state::emit(paused);
+                    state::emit(&match value["pause"]["folded"].as_array().map_or(0, Vec::len) {
+                        0 => paused.to_owned(),
+                        1 => format!("{paused}; 1 queued task waits for it; see it with `priory queue`"),
+                        n => format!("{paused}; {n} queued tasks wait for it; see them with `priory queue`"),
+                    });
                 }
                 if let Some(line) = autopilot::line(&value["autopilot"]) {
                     state::emit(&line);
