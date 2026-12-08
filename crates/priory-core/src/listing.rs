@@ -109,6 +109,18 @@ fn urgency() -> String {
     )
 }
 
+/// A desk item's priority in the desk alerts model (`docs/design/desk-alerts.md`), from its kind
+/// alone. It does not rank: `urgency` does.
+const PRIORITY: &str = "CASE
+       WHEN desk.kind IN ('blocked', 'failed', 'prompt', 'command', 'delivery', 'base')
+         OR desk.kind = 'report' AND (desk.what LIKE 'intake: %'
+           OR desk.what LIKE 'priory: landed wrong: %' OR desk.what LIKE 'stall: %')
+         THEN 'alarm'
+       WHEN desk.kind IN ('ask', 'pattern') OR desk.kind = 'memory' AND desk.what LIKE 'holds %'
+         THEN 'warning'
+       WHEN desk.kind IN ('held', 'retired', 'memory') THEN 'caution'
+       ELSE 'info' END AS priority";
+
 /// An item's title as a notification carries it: an ask's title, or its task and step when it
 /// has none, since a question can hold a result's summary; a task's key and kind; a report's
 /// source, never its line, which can quote an error.
@@ -143,7 +155,7 @@ fn desk_items() -> String {
            (SELECT key FROM tasks WHERE tasks.id = desk.task) AS key,
            (SELECT step FROM tasks WHERE tasks.id = desk.task) AS step, desk.lane, desk.what,
            (SELECT generation FROM tasks WHERE tasks.id = desk.task) AS generation, {},
-           {}, {DESK_TITLE}
+           {}, {PRIORITY}, {DESK_TITLE}
          FROM ({DESK}) AS desk
          LEFT JOIN snoozes ON snoozes.item = CASE WHEN typeof(desk.id) = 'integer' THEN desk.id
              WHEN desk.kind = 'ask' THEN (SELECT id FROM asks WHERE asks.name = desk.id) END
@@ -1848,7 +1860,7 @@ pub fn desk(
     list.extend(crate::runners::unaccepted_desk_items(db)?);
     for (path, task, reason) in sweep::stays(db, home)? {
         list.push(json!({
-            "since": null, "kind": "worktree", "id": path, "task": task, "key": null,
+            "since": null, "priority": "info", "kind": "worktree", "id": path, "task": task, "key": null,
             "step": null, "lane": null, "what": reason, "generation": null,
             "snoozed_until": null, "snoozed_at": null, "back_early": null,
         }));
