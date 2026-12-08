@@ -5,8 +5,8 @@ import { plural } from "../desk.js";
 import { KINDS, edgeStyle, historyRows, lockBadge, nodeShape, timeline, ungatedPairs } from "../flows.js";
 import { Icon } from "../components/Icon.jsx";
 import { PageTop, Panel } from "../components/PhonePage.jsx";
+import { PageState } from "../components/PageState.jsx";
 import { useFlows } from "../hooks/useFlows.js";
-import { failureWords } from "../session.js";
 import { listClass, usePlace } from "./place.js";
 
 const KIND_WORD = { read: "read", reversible: "reversible write", irreversible: "irreversible write", ask: "ask", answer: "answer", verdict: "verdict" };
@@ -79,8 +79,7 @@ export const Flows = memo(function Flows() {
   const { data: flows, error, refetch } = useFlows();
   const head = size === "compact" ? <PageTop title="Flows" /> : <div className="lhead"><h1>Flows</h1></div>;
   let body;
-  if (!flows && error) body = <><p className="empty" role="alert">{`The flows did not load: ${failureWords(error)}. Run `}<code>priory check --explain</code> meanwhile.</p><p className="empty"><button type="button" className="btn secondary" onClick={() => refetch()}>Retry</button></p></>;
-  else if (!flows) body = <p className="empty" role="status">Loading the flows…</p>;
+  if (!flows) body = <Panel label="Flows"><PageState what="the flows" error={error} onRetry={() => refetch()} /></Panel>;
   else body = <Panel label="Flows"><div className="scroll">{flows.workflows.length ? <><Legend />{flows.workflows.map((workflow) => <Flow key={workflow.name} workflow={workflow} paths={flows.paths} irreversible={flows.irreversible} />)}</> : <p className="empty">This factory has no workflows. Add one under <code>workflows/</code>.</p>}</div></Panel>;
   return <div className={listClass(size, "list")}>{head}{body}</div>;
 });

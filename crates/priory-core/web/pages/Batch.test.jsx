@@ -26,11 +26,12 @@ const BATCH = {
   ],
 };
 
-function draw(t, { batch, tasks = [], size = "wide" }) {
+function draw(t, { batch, tasks = [], size = "wide", error = null }) {
   const cache = client({ api: async () => ({}) });
   cache.setQueryData(keyOf("links"), []);
   if (tasks) cache.setQueryData(keyOf("tasks"), { tasks, older: 0 });
   if (batch) cache.setQueryData(batchRead("1").queryKey, batch);
+  if (error) cache.getQueryCache().build(cache, { queryKey: batchRead("1").queryKey }).setState({ status: "error", error });
   t.after(() => cache.clear());
   const place = { size, href: "/batches/1", at: { here: "batches", batch: "1" }, trail: { list: "desk", listUrl: "/" }, entry: { from: "/tasks" } };
   return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={place}><BatchPage id="1" /></Place.Provider></QueryClientProvider>);
@@ -51,5 +52,7 @@ test("a batch page draws its head, stages, one lane row per entry and the issues
 
 test("a batch waits for the tasks, then says why it could not be read", (t) => {
   assert.match(draw(t, { batch: null, tasks: null }), /^<div class="list page"><div class="top"><a class="back" href="\/tasks">.*<\/a><\/div><h1 class="sr">Batch 1<\/h1><\/div>$/, "the head draws while the tasks load");
-  assert.match(draw(t, { batch: null, size: "compact" }), /^<div class="flat"><div class="top">.*<h1 class="sr">Batch 1<\/h1><p class="empty">Loading batch 1…<\/p><\/div>$/);
+  assert.match(draw(t, { batch: null, size: "compact" }), /^<div class="flat"><div class="top">.*<h1 class="sr">Batch 1<\/h1><\/div>$/, "the head draws while the batch loads");
+  const failed = draw(t, { batch: null, error: Object.assign(new Error("/api/batches/1 answered 500"), { path: "/api/batches/1", status: 500 }) });
+  assert.match(failed, /<h1 class="sr">Batch 1<\/h1><div class="pagestate" role="alert"><svg[^]*?<\/svg><h2>Could not load batch 1<\/h2><p>The server answered 500\./);
 });

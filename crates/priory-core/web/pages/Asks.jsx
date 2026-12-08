@@ -781,7 +781,7 @@ function AskDetail({ id, wide, compact, part }) {
     if (onScreen.id === id) onScreen = { ...onScreen, id: null, ask: null };
   }, [id]);
   const heading = compact ? <h1 className="sr">{`Ask #${id}`}</h1> : null;
-  if (!ask) return <>{heading}<p className="empty">{older ? `Loading ask ${id}…` : <>{`No ask ${id} here. It may belong to another factory. Check `}<code>priory asks --all</code>.</>}</p></>;
+  if (!ask) return <>{heading}{older ? <PageState what={`ask ${id}`} shape="detail" /> : <p className="empty">{`No ask ${id} here. It may belong to another factory. Check `}<code>priory asks --all</code>.</p>}</>;
   return <>{heading}<AskBody ask={ask} id={id} wide={wide} compact={compact} list={trail.list} listUrl={trail.listUrl} listed={listed} part={part} /></>;
 }
 

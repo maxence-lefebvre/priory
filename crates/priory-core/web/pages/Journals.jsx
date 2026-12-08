@@ -2,12 +2,13 @@
 // journal's bodies and summaries are agent text, so each is a text child, never HTML or Markdown.
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon.jsx";
+import { PageState } from "../components/PageState.jsx";
 import { Time } from "../components/Text.jsx";
 import { useStore } from "../hooks/useData.js";
 import { useJournalDocument, useJournalDocuments, useJournalEntries, useJournals } from "../hooks/useJournals.js";
 import { arrive, bodyText, counts, journalHref, keepWords, size, summary, usage, writer } from "../journals.js";
 import { decoded } from "../pages.js";
-import { failureWords, session } from "../session.js";
+import { session } from "../session.js";
 import { listClass, usePlace } from "./place.js";
 
 // A body longer than this shows clipped, with "Show the whole entry".
@@ -28,17 +29,14 @@ export const Journals = memo(function Journals() {
 
 const Back = ({ href, label }) => <div className="top"><a className="back" href={href}><Icon name="chevron-left" size="s22" />{label}</a></div>;
 
-/** What a read says before its rows: offline, an error with Retry, or loading. */
-function Status({ read, what }) {
+/** What a read says before its rows: the page's skeleton or its error until the first read lands, then whether it is stale. */
+const Status = memo(function Status({ read, what, shape = "rows" }) {
   const { failed } = useStore(session);
+  if (!read.data) return <PageState what={what} error={read.error} shape={shape} onRetry={() => read.refetch()} />;
+  if (!failed && !read.error) return null;
   const at = read.dataUpdatedAt ? new Date(read.dataUpdatedAt).toISOString() : null;
-  if (read.error) {
-    return <p className="note warn jstate" role="alert"><Icon name="circle-x" size="s15" /><span>{`Could not load ${what}: ${failureWords(read.error)}. Check that the daemon runs on its runner, then retry.`}</span><button type="button" className="btn secondary" onClick={() => read.refetch()}>Retry</button></p>;
-  }
-  if (failed && read.data) return <p className="stale" role="status">Reconnecting.{at ? <> Last update <Time iso={at} />.</> : null}</p>;
-  if (!read.data) return <p className="empty" role="status">{`Loading ${what}…`}</p>;
-  return null;
-}
+  return <p className="stale" role="status">Reconnecting.{at ? <> Last update <Time iso={at} />.</> : null}</p>;
+});
 
 const Bar = ({ use, wide = false }) => (
   <span className={`jbar${use.near ? " near" : ""}${wide ? " wide" : ""}`} role="img" aria-label={use.label}><span style={{ width: use.pct }} /></span>
@@ -214,7 +212,7 @@ const Opened = memo(function Opened({ trigger, document }) {
   const copy = () => navigator.clipboard?.writeText(text).then(() => setCopied(true), () => setCopied(false));
   return (
     <div className="jopen">
-      <Status read={read} what={`the document ${document.name}`} />
+      <Status read={read} what={`the document ${document.name}`} shape="detail" />
       {read.data ? <pre className="jbody">{text}</pre> : null}
       <p className="acts">{read.data ? <button type="button" className="btn secondary" onClick={copy}>{copied ? "Copied" : "Copy"}</button> : null}{document.task_id ? <a className="btn ghost" href={`/tasks/${document.task_id}`}>Open its run</a> : null}</p>
     </div>

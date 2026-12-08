@@ -6,6 +6,7 @@ import { activityOf } from "../activity.js";
 import { answeredAsks, askHeading, openAsksOf } from "../asks.js";
 import { Activity } from "../components/Activity.jsx";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
+import { PageState } from "../components/PageState.jsx";
 import { TaskActs } from "../components/TaskActs.jsx";
 import { Section, TaskSections, sectionsOf } from "../components/TaskSections.jsx";
 import { Linked, Time } from "../components/Text.jsx";
@@ -145,6 +146,6 @@ export const TaskPage = memo(function TaskPage({ id }) {
   const top = <div className="top"><a className="back" href={back}><Icon name="chevron-left" size="s22" />{label}</a></div>;
   const body = task
     ? <><TaskHead task={task} tabs={taskTabs(task, tasks, openAsksOf(asks, task).length, wide)} lit={lit} /><div className="scroll" id="task-scroll" ref={scroll}>{error ? <p className="note" role="status">{`Could not read task ${id} again: ${error.message}. This is its last read.`}</p> : null}<TaskBody task={task} asks={asks} tasks={tasks} /><Terminal task={task} /></div></>
-    : <><h1 className="sr">Task {id}</h1><p className="empty">{error ? `Could not load task ${id}: ${error.message}.` : `Loading task ${id}…`}</p></>;
+    : <><h1 className="sr">Task {id}</h1><PageState what={`task ${id}`} error={error} shape="detail" /></>;
   return <div className={listClass(size, "list page")}>{top}{body}</div>;
 });

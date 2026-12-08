@@ -1,5 +1,5 @@
 // What a page draws in its own region until its first read lands: its shape after 300 ms, or why it could not read.
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { refresh } from "../data.js";
 import { session } from "../session.js";
 import { useStore } from "../hooks/useData.js";
@@ -43,14 +43,23 @@ const SHAPES = {
 export const PageState = memo(function PageState({ what, error, shape = "rows", onRetry = refresh, desk = false }) {
   const { failed } = useStore(session);
   const late = useLate();
-  if (error || failed) {
+  const shown = Boolean(error || failed);
+  // A Retry empties the read until it answers, so a second failure draws a new button: focus goes back to it.
+  const retried = useRef(false);
+  const button = useRef(null);
+  useEffect(() => {
+    if (!shown || !retried.current) return;
+    retried.current = false;
+    button.current?.focus();
+  }, [shown]);
+  if (shown) {
     const more = detail(error);
     return (
       <div className="pagestate" role="alert">
         <Icon name="unplug" size="s20" />
         <h2>{`Could not load ${what}`}</h2>
         <p>{`${why(error)} Check that `}<code>priory serve</code> or the daemon runs, then retry.</p>
-        <div className="acts"><button type="button" className="btn primary" onClick={onRetry}>Retry</button>{desk ? null : <a className="btn secondary" href="/">Open the Desk</a>}</div>
+        <div className="acts"><button type="button" className="btn primary" ref={button} onClick={() => { retried.current = true; onRetry(); }}>Retry</button>{desk ? null : <a className="btn secondary" href="/">Open the Desk</a>}</div>
         {more ? <p className="more">{more}</p> : null}
       </div>
     );

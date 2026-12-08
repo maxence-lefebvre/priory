@@ -2,6 +2,7 @@
 import { memo, useEffect, useState } from "react";
 import { ARM_MS } from "../asks.js";
 import { Icon, Tile } from "../components/Icon.jsx";
+import { PageState } from "../components/PageState.jsx";
 import { Time } from "../components/Text.jsx";
 import { refresh } from "../data.js";
 import { memoryNote, memoryTag, plural } from "../desk.js";
@@ -56,18 +57,19 @@ function toggleCurrent(event, id) {
 
 export const Memories = memo(function Memories() {
   const { size } = usePlace();
-  const candidates = useDesk().data?.items.find((item) => item.kind === "memories")?.candidates || [];
+  const { data: desk, error } = useDesk();
+  const candidates = desk?.items.find((item) => item.kind === "memories")?.candidates || [];
   // An Accept armed here does not outlive the page.
   useEffect(() => disarmMemory, []);
   const n = candidates.length;
   return (
     <div className={listClass(size, "list page")}>
       <div className="top"><a className="back" href="/"><Icon name="chevron-left" size="s22" />Desk</a></div>
-      <div className="scroll">
+      {desk ? <div className="scroll">
         <div className="ask mhead"><h1 className="question">{plural(n, "memory candidate")}</h1>
           <p className="note"><Icon name="brain" size="s15" /><span>An agent wrote each one. Accept gives it to every task&apos;s runs, on every runner. Drop discards it, and the task that wrote it stops getting it.</span></p></div>
         {n ? candidates.map((candidate) => <Candidate key={candidate.id} candidate={candidate} />) : <p className="empty">No memory candidate waits. Agents write them with the remember and forget tools.</p>}
-      </div>
+      </div> : <><h1 className="sr">Memory candidates</h1><PageState what="memory candidates" error={error} /></>}
     </div>
   );
 });

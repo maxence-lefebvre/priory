@@ -205,10 +205,7 @@ export const BatchPage = memo(function BatchPage({ id }) {
   // The lane graph names each entry's task: the page draws once the tasks are read.
   if (!tasks.data) return <div className={listClass(size, "list page")}>{top}<h1 className="sr">{`Batch ${id}`}</h1><PageState what={`batch ${id}`} error={tasks.error} shape="detail" /></div>;
   if (!batch) {
-    return (
-      <div className={listClass(size, "list page")}>{top}<h1 className="sr">{`Batch ${id}`}</h1>
-        <p className="empty">{error ? <>{`Could not load batch ${id}: ${error.message}. `}<code>{`priory batch show ${id}`}</code> shows it.</> : `Loading batch ${id}…`}</p></div>
-    );
+    return <div className={listClass(size, "list page")}>{top}<h1 className="sr">{`Batch ${id}`}</h1><PageState what={`batch ${id}`} error={error} shape="detail" /></div>;
   }
   return (
     <div className={listClass(size, "list page")}>{top}
