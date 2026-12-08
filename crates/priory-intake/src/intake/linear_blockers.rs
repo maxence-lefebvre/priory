@@ -87,7 +87,9 @@ pub(super) fn unreleased(issue: &Value, closes: BlockerCloses) -> Option<Value> 
         .flatten()
         .filter(|relation| relation["type"] == "blocks")
         .map(|relation| &relation["issue"])
-        .filter(|blocker| blocker["state"]["type"] == "completed" && shipped(blocker) == Some(false))
+        .filter(|blocker| {
+            blocker["state"]["type"] == "completed" && shipped(blocker) == Some(false)
+        })
         .map(|blocker| &blocker["identifier"]);
     Some(json!(waiting.collect::<Vec<_>>()))
 }

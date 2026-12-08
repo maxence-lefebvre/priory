@@ -587,6 +587,7 @@ One message per issue created.
 | ----- | ---- | ------- |
 | `actor` | string or null | Who created it, by display name |
 | `blockers` | array of strings or null | Its open blockers |
+| `unreleased` | array of strings, optional | The completed issues in `blockers` that wait for a release. Only with `linear_blocker_closes = "released"`, and absent when `blockers` is null |
 
 ```json
 {
@@ -618,6 +619,7 @@ history entry, or the issue from a webhook, which sees no history entry.
 | `duplicate_of` | string or null | The issue it duplicates, from its `duplicate` relation; null without one, and from a webhook |
 | `actor` | string or null | Who moved it |
 | `blockers` | array of strings or null | Its open blockers |
+| `unreleased` | array of strings, optional | The completed issues in `blockers` that wait for a release. Only with `linear_blocker_closes = "released"`, and absent when `blockers` is null |
 
 ```json
 {
@@ -681,6 +683,7 @@ stage. Linear does not update an issue when its blocker closes, so this event ca
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `blockers` | array of strings or null | Its open blockers |
+| `unreleased` | array of strings, optional | The completed issues in `blockers` that wait for a release. Only with `linear_blocker_closes = "released"`, and absent when `blockers` is null |
 | `blocker` | string | The blocker whose change, or whose release, published the event |
 
 ```json

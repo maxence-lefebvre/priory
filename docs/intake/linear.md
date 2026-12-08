@@ -158,7 +158,11 @@ blocker in no release stays open, so a team that turns `released` on sees the wa
 start. A release completing changes no issue, so with `released` each poll of the issues stream
 also reads the issues with a release that completed since its position, and publishes
 `linear.issue.blockers` for each issue they block. The release's `completedAt` is the event's
-`time` and moves the stream's position.
+`time`. It does not move the stream's position, since an issue update before it may still be
+unread. Each poll reads the release again until the position passes it, and the marker's `seen`
+skips the event it already published. With `released`, these events also carry `unreleased`, the
+completed blockers that wait for a release, and a held task's reason names each one as "done,
+waits for a release".
 
 | Event | Carries `blockers` |
 | ----- | ------------------ |
@@ -297,6 +301,9 @@ reads its blocker's first completed release. That takes a relation from about 3.
 - With `released`, `blockers` reads one completed release of each blocker, and the poll reads 5
   completed releases of each issue. A release that moves back out of its completed stage publishes
   nothing, so a blocker it reopens shows only in the next event that carries `blockers`.
+- With `released`, a completed blocker in no release holds its task until it joins a release that
+  completes, or a person releases the task. The task's reason names it as "done, waits for a
+  release".
 - A removed blocking relation, unlike a closed blocker, publishes no event about the issue it
   blocked, since the blocker no longer names it. A hold on its blockers stays until another event
   about the issue says it has none, or a person releases it.

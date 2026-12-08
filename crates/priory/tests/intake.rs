@@ -4185,7 +4185,12 @@ fn under_released_a_completed_release_never_skips_an_earlier_issue_update() {
     });
     succeeded(&setup.intake());
     setup.answer_linear(&Linear {
-        issues: vec![moved(9, "history-9", "In Progress", "2026-11-17T11:30:00.000Z")],
+        issues: vec![moved(
+            9,
+            "history-9",
+            "In Progress",
+            "2026-11-17T11:30:00.000Z",
+        )],
         released: vec![blocker],
         blocked: vec![blocked_by_released(&["completed"])],
         ..Linear::default()
