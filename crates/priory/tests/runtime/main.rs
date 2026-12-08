@@ -54,6 +54,7 @@ mod command_asks;
 mod compact;
 mod crashes;
 mod daemon;
+mod daemon_secrets;
 mod deliveries;
 mod detached;
 mod direnv;

@@ -48,6 +48,33 @@ pub fn write(file: &Path, secrets: &[(String, Value)]) -> Result<(), String> {
         .map_err(|error| format!("{}: {error}", file.display()))
 }
 
+/// Removes the secrets file of each session of `home` that is not `live`. A wrapper removes its
+/// own once it runs, so this finds only the file of a pane that died before its wrapper ran, or of
+/// a daemon that stopped between writing it and starting tmux.
+pub fn forget(home: &Path, live: &dyn Fn(&str) -> bool) {
+    let files = |dir: PathBuf, inside: Option<&'static str>| {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| !entry.file_name().to_str().is_some_and(live))
+            .map(move |entry| match inside {
+                Some(name) => entry.path().join(name),
+                None => entry.path(),
+            })
+    };
+    let plain = files(home.join("secrets"), None);
+    let jailed = files(home.join("spools"), Some("secrets"));
+    for file in plain.chain(jailed) {
+        match std::fs::remove_file(&file) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                eprintln!("priory daemon: {}: {error}", file.display());
+            }
+            _ => {}
+        }
+    }
+}
+
 fn variable(name: &str) -> bool {
     let mut chars = name.chars();
     chars
@@ -91,5 +118,24 @@ mod tests {
             format!("{:?}", Value::new("fake-value".to_owned())),
             "[secret]"
         );
+    }
+
+    #[test]
+    fn forget_removes_the_secrets_files_of_sessions_that_are_not_live_only() {
+        let home = std::env::temp_dir().join(format!("priory-forget-{}", std::process::id()));
+        let value = [("FAKE_TOKEN".to_owned(), Value::new("fake-value".to_owned()))];
+        let jailed = |session: &str| home.join("spools").join(session).join("secrets");
+        for session in ["live", "gone"] {
+            write(&file(&home, session), &value).unwrap();
+            write(&jailed(session), &value).unwrap();
+        }
+        forget(&home, &|session| session == "live");
+        assert!(file(&home, "live").exists() && jailed("live").exists());
+        assert!(!file(&home, "gone").exists() && !jailed("gone").exists());
+        assert!(
+            home.join("spools").join("gone").is_dir(),
+            "the spool itself stays"
+        );
+        let _ = std::fs::remove_dir_all(&home);
     }
 }

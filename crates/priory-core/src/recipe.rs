@@ -201,7 +201,7 @@ fn start(
         "UPDATE recipes SET started = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?1",
         [id],
     )?;
-    // A recipe is no step, so it names no secret: it loses every one the factory declares.
+    // A recipe names no secret: it loses the factory's secret variables, keeps the `as` ones.
     let env =
         match crate::secrets::command_env(home, factory, task, &format!("recipe {id}"), None, None)
         {
