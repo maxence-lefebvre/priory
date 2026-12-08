@@ -3640,6 +3640,7 @@ pub(crate) fn route_in(
         return Ok(Vec::new());
     }
     crate::keep_busy::read_pick(tx, factory, trace.runner.as_deref(), message)?;
+    crate::keep_busy::updated(tx, factory, message)?;
     if let Some(me) = trace.runner.as_deref()
         && let Some(kill) = crate::runners::handle(tx, message, me, trace, counter)?
     {
@@ -4381,9 +4382,10 @@ pub fn ended(db: &Connection, key: &str) -> rusqlite::Result<u64> {
 /// was dropped, then the branch of each
 /// active task, or of a task done in the last 10 minutes whose branch no event named yet, so the
 /// intake sees a pull request its worker opened itself, then each pull request whose close ended a
-/// subscription of a task still active or done for under 8 days. Each comes with its rank: 0 for an
-/// open wait or hold, 1 for an active task, 2 for one that ended, 3 for a closed pull request, whose
-/// feedback the intake reads.
+/// subscription of a task still active or done for under 8 days, then each Linear issue a pool
+/// holds, from its entry on. Each comes with its rank: 0 for an open wait or hold, 1 for an active
+/// task, 2 for one that ended or a pool item, 3 for a closed pull request, whose feedback the intake
+/// reads.
 pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
     db.prepare(
         "SELECT resource, since, rank FROM (
@@ -4421,6 +4423,10 @@ pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
            AND EXISTS (SELECT 1 FROM inbox WHERE type = 'github.pull_request.closed'
              AND 'github:' || json_extract(data, '$.repo') || '#' || json_extract(data, '$.pull_request')
                = closed_subscriptions.resource)
+           UNION ALL
+           -- A Linear pool item, whose label edits change the zone the picker reads.
+           SELECT 5, pool_items.rowid, pool_items.key, pool_items.entered, 2 FROM pool_items
+           WHERE pool_items.key GLOB 'linear:*'
            UNION ALL
            SELECT 3, owns.rowid, owns.resource, tasks.changed,
              CASE WHEN tasks.state IN ('done', 'failed', 'dropped') THEN 2 ELSE 1 END FROM owns

@@ -210,4 +210,24 @@ mod tests {
 
         assert_eq!(reopened, [Some(1), None]);
     }
+
+    #[test]
+    fn a_linear_pool_item_is_watched_from_its_entry_so_a_label_edit_reaches_its_zone() {
+        let db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO pool_items (pool, key, id, request, zone, entered)
+             VALUES ('backlog', 'linear:ENG-5', 'r-1', '{}', 'red', '2026-12-01T10:00:00Z'),
+               ('errors', 'sentry:42', 'r-2', '{}', 'red', '2026-12-01T10:00:00Z');",
+        )
+        .unwrap();
+
+        assert_eq!(
+            crate::state::watched(&db).unwrap(),
+            [(
+                "linear:ENG-5".to_owned(),
+                "2026-12-01T10:00:00Z".to_owned(),
+                2
+            )]
+        );
+    }
 }

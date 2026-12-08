@@ -324,12 +324,14 @@ when:
   out for an hour;
 - a task with its key failed within the pool's `cooldown`, 7 days by default;
 - a person dropped a task with its key, with `priory cancel` or a hold's drop, until
-  `priory pools unskip KEY`, or until the item enters its pool in another zone than the one it was
-  picked in. A drop from before Priory recorded the pick's zone holds until the unskip;
+  `priory pools unskip KEY`, or until the item's zone differs from the one it was picked in,
+  after it enters its pool again or a label edit changes it. A drop from before Priory recorded the pick's zone holds until the unskip;
 - the read of who set its green label failed within the hour.
 
 By default, only a person makes an item green. Before it takes a green item, the picker asks Linear
-who added the label last, once per item. A green label that the factory's own login set, or whose
+who added the label last, once per item and again after a label edit changes its zone. A Linear
+label edit of an item in its pool sets its zone from its labels now, through
+`linear.issue.updated`, since the intake watches every Linear issue a pool holds. A green label that the factory's own login set, or whose
 setter it cannot read, counts as yellow ([keep-busy.md](../reference/keep-busy.md#zones) lists each
 case). With `trust = "any"` in `[zones.green]`, the picker reads no setter and takes every green
 item as green.
