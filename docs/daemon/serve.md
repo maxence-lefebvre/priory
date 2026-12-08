@@ -220,11 +220,12 @@ token, passes the Origin rule, and reaches the daemon on its socket. The page se
 first time the Notifications screen opens after a load, so a daemon that lost it, such as with a
 new state file, gets it back.
 
-A trigger in the state queues a notification in the same transaction as the change, and only while
-a browser subscribes:
+The state queues a notification in the same transaction as the change, and only while a browser
+subscribes:
 
 - for a new ask, and an ask asked again, such as an approval whose branch moved;
 - for a task that turns `blocked` or `failed`;
+- for an answer whose [delivery](asks.md) failed after its last try;
 - for every other item the desk ranks as an alarm: an intake report when a poll fails, a prompt or
   an answer's command that turned `uncertain`, and a merge that
   [landed wrong](desk.md#the-next-thing);
@@ -239,9 +240,9 @@ its default.
 
 The daemon sends the queue one notification at a time. Before each send it reads the item again,
 and sends nothing when the ask closed, the task left that state, a cap is no longer reached, a
-stall ended, or a person snoozed it. A notification leaves the queue once every browser got it or
-the daemon gave up on that browser, so a queue left by a stopped daemon goes out when the next one
-starts.
+failed delivery was queued again or cleared, a stall ended, or a person snoozed it. A notification
+leaves the queue once every browser got it or the daemon gave up on that browser, so a queue left
+by a stopped daemon goes out when the next one starts.
 
 ### Several runners
 
@@ -292,6 +293,7 @@ tap. Android and desktop browsers subscribe from a tab or from the installed app
 
 With `[notify] desktop = true`, the daemon also runs `notify-send -- <title>` on its own machine,
 never through a shell. Each second it reads the desk's `next` ([desk.md](desk.md#the-next-thing)),
-and notifies once for each ask or alarm there, with the Web Push title. A snoozed item never ranks,
+and notifies once for each ask or alarm there, with the Web Push title. A to-do, a `pattern` or a
+long `memory` grant can be `next` too, and never notifies. A snoozed item never ranks,
 so it never notifies. The state file's `notified` table records each item told, so a restarted
 daemon does not tell it again.
