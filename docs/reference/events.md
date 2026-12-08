@@ -1086,7 +1086,7 @@ stream otherwise.
 | `position` | integer or string | A GitHub id or number, a count of set changes, a Linear time or a Slack `ts` |
 | `members` | array, optional | The issue fields and `order` of every issue in the view or project, or the pull request fields of every review request. Linear view, Linear project and review request streams only |
 | `filter` | any JSON value, optional | The view's filter, as Linear reported it at the poll, or the project trigger's filter. Linear view and project streams only |
-| `seen` | array of strings, optional | The ids of the events at the position's instant. Linear issue and comment streams only |
+| `seen` | array of strings, optional | The ids of the events at or after the position's instant, which the next poll skips. Linear issue and comment streams only |
 
 ```json
 { "repo": "acme/widgets", "stream": "github.issues.labeled", "position": 36430795541 }

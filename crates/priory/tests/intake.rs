@@ -4161,6 +4161,53 @@ fn under_released_a_blockers_completed_release_publishes_the_issues_it_blocks() 
 }
 
 #[test]
+fn under_released_a_completed_release_never_skips_an_earlier_issue_update() {
+    let setup = Setup::linear("linear-released-race", &[("started", STATE_TRIGGER)]);
+    write(
+        &setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[intake]\nlinear_blocker_closes = \"released\"\n",
+    );
+    setup.answer_linear(&Linear {
+        issues: vec![linear_issue(1)],
+        ..Linear::default()
+    });
+    succeeded(&setup.intake());
+    let mut blocker = moved(3, "history-3", "Done", "2026-11-17T11:00:00.000Z");
+    blocker["relations"] =
+        json!({ "nodes": [{ "type": "blocks", "relatedIssue": { "id": "issue-7" } }] });
+    blocker["releases"] =
+        json!({ "nodes": [{ "id": "release-1", "completedAt": "2026-11-17T12:00:00.000Z" }] });
+    // The release completed after an issue update that this poll's Issues query did not read.
+    setup.answer_linear(&Linear {
+        released: vec![blocker.clone()],
+        blocked: vec![blocked_by_released(&["completed"])],
+        ..Linear::default()
+    });
+    succeeded(&setup.intake());
+    setup.answer_linear(&Linear {
+        issues: vec![moved(9, "history-9", "In Progress", "2026-11-17T11:30:00.000Z")],
+        released: vec![blocker],
+        blocked: vec![blocked_by_released(&["completed"])],
+        ..Linear::default()
+    });
+
+    succeeded(&setup.intake());
+
+    let published = setup.published();
+    assert_eq!(
+        kinds(&published),
+        [
+            "linear.issue.created",
+            "linear.issue.blockers",
+            "linear.issue.state_changed",
+            "factory.task.requested"
+        ],
+        "the update is read, and the release read twice publishes once"
+    );
+    assert_eq!(published[2].message.subject.as_deref(), Some("ENG-9"));
+}
+
+#[test]
 fn a_trigger_with_a_hold_files_its_tasks_held() {
     let trigger =
         format!("{VIEW_TRIGGER}hold = {{ reason = \"triage first\", blockers = true }}\n");

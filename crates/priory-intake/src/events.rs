@@ -1585,7 +1585,7 @@ pub struct Baseline {
     /// review. Linear view, Linear project and review request streams only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub members: Option<Members>,
-    /// The ids of the events at the position's instant. Linear issue and comment streams only.
+    /// The ids of the events at or after the position's instant, which the next poll skips. Linear issue and comment streams only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seen: Option<Vec<String>>,
     /// The view's filter, as Linear reported it at the poll, or the project trigger's filter.

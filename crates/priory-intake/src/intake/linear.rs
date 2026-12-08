@@ -420,12 +420,10 @@ impl<'a> Linear<'a> {
                 blocking.push((issue, id, updated.clone(), change));
             }
         }
-        let mut completions = Vec::new();
         for issue in &released {
             let releases = issue["releases"]["nodes"].as_array().into_iter().flatten();
             for release in releases.filter(|release| after(since, &release["completedAt"])) {
                 let completed = &release["completedAt"];
-                completions.push(json!({ "updatedAt": completed }));
                 for id in blocks(issue) {
                     let change = format!("release:{}:{}", text(&release["id"]), text(completed));
                     blocking.push((issue, id, completed.clone(), change));
@@ -458,10 +456,9 @@ impl<'a> Linear<'a> {
             let name = format!("linear:blockers:{id}:{}:{change}", text(&blocker["id"]));
             events.push(self.message(BLOCKERS, &name, data, since.is_none())?);
         }
-        // A completed release moves the position too, so the next poll reads it no more.
-        let mut times = issues;
-        times.extend(completions);
-        Ok(polled(ISSUES, events, &times, "updatedAt", since))
+        // A completed release leaves the position alone: an issue update older than it may still
+        // be unread. The next poll reads the release again, and the log keeps one message per id.
+        Ok(polled(ISSUES, events, &issues, "updatedAt", since))
     }
 
     /// One `linear.issue.updated` per history entry that moved `issue` out of a team while a task
@@ -676,7 +673,7 @@ fn after(since: Option<&str>, time: &Value) -> bool {
 
 /// A time stream's poll: its events oldest first, and its position, the latest `field` of
 /// `nodes`. A first page with nothing means Linear holds none yet, so the stream starts at 1970.
-/// The marker lists the events at that position, which the next poll reads again.
+/// The marker lists the events at or after that position, which the next poll reads again.
 fn polled(
     stream: &str,
     mut events: Vec<Message>,
@@ -696,9 +693,10 @@ fn polled(
             |(_, raw)| raw.to_string(),
         );
     let position = latest.parse::<Timestamp>().ok();
+    // A completed release's event can be past the position, so the next poll reads it again too.
     let seen: Vec<String> = events
         .iter()
-        .filter(|event| Some(event.time) == position)
+        .filter(|event| position.is_some_and(|position| event.time >= position))
         .map(|event| event.id.to_string())
         .collect();
     Polled {
@@ -775,20 +773,10 @@ fn recover(marker: &Value, events: &[Message]) -> Value {
         marker["members"] = json!(members.into_values().collect::<Vec<_>>());
         return marker;
     }
-    let newest = events.iter().map(|event| event.time).max();
-    let at: Vec<&Message> = events
-        .iter()
-        .filter(|event| Some(event.time) == newest)
-        .collect();
-    let position = text(&marker["position"]).parse::<Timestamp>().ok();
-    // Still at the old instant: the events the old marker lists stay handled.
-    let mut seen: Vec<Value> = marker["seen"]
-        .as_array()
-        .filter(|_| newest == position)
-        .cloned()
-        .unwrap_or_default();
-    seen.extend(at.iter().map(|event| json!(event.id.to_string())));
-    marker["position"] = at[0].data["time"].clone();
+    // The position stays: a release's event can be newer than an issue update the poll had not
+    // read yet. The next poll reads the published events again and skips them.
+    let mut seen: Vec<Value> = marker["seen"].as_array().cloned().unwrap_or_default();
+    seen.extend(events.iter().map(|event| json!(event.id.to_string())));
     marker["seen"] = json!(seen);
     marker
 }
