@@ -263,7 +263,9 @@ matches each task's stored reason, `waits: priory is paused`, and lists no row f
 adds their count to the line, such as
 ``paused since <since>: budget; 2 queued tasks wait for it; see them with `priory queue` ``.
 `priory desk --json` and `/api/desk` carry them as `pause.folded`. Once the pause ends, each task
-still queued shows as its own row again.
+still queued shows as its own row again. The pause folds no task whose reason names something else:
+a task that waits on `max_running` keeps its row, and one that waits on a spend cap folds under
+that cap's line (see [spend.md](spend.md#new-runs-wait)).
 
 The pause lives in the state file, so it survives a daemon restart, and `pause` and `unpause` work
 while the daemon is stopped. A second `pause` keeps the first one's start and takes the new reason

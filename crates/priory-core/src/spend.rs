@@ -704,6 +704,31 @@ pub(crate) fn waits(
     Ok(None)
 }
 
+/// Each day or week cap reached: its id, its desk line, and the start and the period part of the
+/// reason that `waits` stores for a task it holds. The reason's spend grows, so it is left out.
+pub(crate) fn reached_waits(db: &Connection) -> rusqlite::Result<Vec<[String; 4]>> {
+    let reached: Vec<(String, String)> = db
+        .prepare("SELECT cap, line FROM spend_reached ORDER BY cap")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(reached
+        .into_iter()
+        .filter_map(|(cap, line)| {
+            let (scope, period) = cap.rsplit_once('.')?;
+            let scope = match scope {
+                "factory" => "factory".to_owned(),
+                _ => match scope.split_once(':')? {
+                    (kind @ ("trigger" | "lane"), name) => format!("{kind} {name}"),
+                    _ => return None,
+                },
+            };
+            let start = format!("waits: spend cap: {scope} spent ");
+            let part = format!(" of its {period} cap of ");
+            Some([cap, line, start, part])
+        })
+        .collect())
+}
+
 /// The desk's lines for the day and week caps reached and the usage caps that hold now.
 pub fn desk_lines(db: &Connection) -> rusqlite::Result<Vec<String>> {
     db.prepare("SELECT line FROM spend_reached WHERE cap NOT LIKE '%.' || ?1 ORDER BY cap")?
