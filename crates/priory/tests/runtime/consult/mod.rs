@@ -3,6 +3,7 @@
 
 use super::*;
 
+mod folder;
 mod person;
 
 /// A factory whose implementer may consult sentry, and nobody else; honeycomb is an investigator

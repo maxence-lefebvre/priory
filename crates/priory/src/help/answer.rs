@@ -62,7 +62,7 @@ pub const COMMANDS: &[Command] = &[
         about: "Asks the investigator AGENT one question, waits for its report and prints it. It exits 1 with the reason when no report came, and 2 in a run's shell.",
         flags: &[(
             "--repo OWNER/NAME",
-            "the repository the investigator works in",
+            "the repository whose secrets the investigator gets; triggers/cli.toml's repo when unset",
         )],
     },
     Command {

@@ -4740,16 +4740,10 @@ fn consult(args: Vec<String>) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let repo = repo.or_else(|| factory.triggers.get("cli")?.value.repo.clone());
-    let Some(repo) = repo else {
-        return exit(
-            "consult",
-            Err("name the repository the investigator works in with --repo OWNER/NAME: triggers/cli.toml sets no repo".to_owned()),
-        );
-    };
     let trace = person_trace(&factory);
     let asked = state::open().and_then(|mut db| {
         let (id, deadline) =
-            priory_core::consult::ask_person(&mut db, &trace, &agent, &question, &repo)
+            priory_core::consult::ask_person(&mut db, &trace, &agent, &question, repo.as_deref())
                 .map_err(|error| error.to_string())??;
         eprintln!("consult {id} asked of {agent}; waiting for its report");
         // The daemon ends the consult at its deadline; past that and a minute, none is running.

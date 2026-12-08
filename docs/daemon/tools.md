@@ -222,8 +222,10 @@ effect `read` and no `guard.allow`, so the tool guard denies every guarded call.
 passes the pause, the review limit and `max_running` ([runs.md](runs.md#work-already-running)).
 
 The asking agent ends its turn, and its task sleeps. The investigator's run starts a fresh session
-in its own worktree, with its own `mcpServers` and `connectors`. Its first prompt asks for facts
-and gives the question in a `priory.consult.asked` event. It cannot consult in turn: a consult is
+in an empty folder of its own, `PRIORY_HOME/consults/<task>`, with its own `mcpServers` and
+`connectors`. It gets no worktree, branch or clone: it reads outside systems, and the run that asked
+has the code. The daemon removes the folder once the run ended. Its first prompt asks for facts and
+gives the question in a `priory.consult.asked` event. It cannot consult in turn: a consult is
 one hop. Claude Code merges `permissions.allow` across the person's settings, the repository's and
 `--settings`, so the daemon starts the investigator's `claude` with `--setting-sources ""`, which
 loads only Priory's `--settings`, and with `--disallowedTools` for `Edit`, `MultiEdit`, `Write`,
@@ -257,7 +259,8 @@ or in their own session. The command stores the consult and queues the investiga
 tool does, then waits and prints the report, under the same outside-data line, or why none came.
 The run, the secret search, `deadline` and `cap` are the tool's. `[consult.allow]` and `per_task`
 bound agents only, so a person may consult every investigator. The task takes the factory's first
-band, no lane, and the command's repository. Its records hold `agent` `person` and no task.
+band, no lane, and the command's repository when one is named. Its records hold `agent` `person`
+and no task.
 
 ## Intervention
 
