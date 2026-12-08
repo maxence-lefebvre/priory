@@ -353,12 +353,15 @@ pub(crate) fn starts<S: AsRef<str>>(words: &[String], run: &[S], flags: &[S]) ->
     if words[0] != program.as_ref() {
         return false;
     }
-    let positional = positional(words);
-    let leads = positional.len() >= rest.len()
-        && rest
-            .iter()
-            .zip(&positional)
-            .all(|(want, got)| want.as_ref() == *got);
+    let leads_with = |positional: Vec<&str>| {
+        positional.len() >= rest.len()
+            && rest
+                .iter()
+                .zip(&positional)
+                .all(|(want, got)| want.as_ref() == *got)
+    };
+    // A flag before gh's subcommand may take the next word as its value, so read it both ways.
+    let leads = leads_with(positional(words)) || words[0] == "gh" && leads_with(gh_command(words));
     let flagged = flags.is_empty()
         || words[1..].iter().any(|word| {
             flags.iter().any(|flag| {
@@ -418,6 +421,30 @@ pub(crate) fn positional(words: &[String]) -> Vec<&str> {
     positional
 }
 
+/// The positional words of a `gh` call when every flag before its subcommand takes the next word
+/// as its value, as cobra lets an unknown flag do. It differs from `positional` when a flag stands
+/// before the subcommand, which leaves the call unsure.
+pub(crate) fn gh_command(words: &[String]) -> Vec<&str> {
+    let mut positional = Vec::new();
+    let mut args = words[1..].iter();
+    while let Some(arg) = args.next() {
+        if arg == "--" {
+            positional.extend(args.map(String::as_str));
+            break;
+        }
+        let path = match positional.first() {
+            Some(&("api" | "status")) => 1,
+            _ => 2,
+        };
+        if !arg.starts_with('-') || arg == "-" {
+            positional.push(arg.as_str());
+        } else if takes_value("gh", arg) || positional.len() < path && !arg.contains('=') {
+            args.next();
+        }
+    }
+    positional
+}
+
 /// A `gh api` call that writes: a method other than GET, or a field or body, which makes it a POST.
 pub(crate) struct Request {
     method: Option<String>,
@@ -452,9 +479,21 @@ pub(crate) fn gh_request(words: &[String]) -> Option<Request> {
             "--input" => opaque = value().is_some(),
             "-R" | "--repo" | "-H" | "--header" | "-q" | "--jq" | "-t" | "--template"
             | "--hostname" | "-p" | "--preview" | "--cache" => drop(value()),
-            _ if arg.starts_with("-X") && arg.len() > 2 => method = Some(arg[2..].to_owned()),
-            _ if (arg.starts_with("-f") || arg.starts_with("-F")) && arg.len() > 2 => {
-                fields.push(arg[2..].to_owned())
+            // A cluster such as `-iXPUT`: the first letter that takes a value takes the rest.
+            _ if !arg.starts_with("--") && arg.len() > 2 && arg.starts_with('-') => {
+                let letters = &arg[1..];
+                if let Some(at) = letters.find(['X', 'f', 'F', 'H', 'q', 't', 'p']) {
+                    let attached = &letters[at + 1..];
+                    let value = match attached.is_empty() {
+                        true => value(),
+                        false => Some(attached.to_owned()),
+                    };
+                    match &letters[at..=at] {
+                        "X" => method = value,
+                        "f" | "F" => fields.extend(value),
+                        _ => {}
+                    }
+                }
             }
             _ if arg.starts_with('-') => {}
             _ if !api => api = true,
@@ -1612,6 +1651,12 @@ fn unwrap(words: &[String], depth: usize, found: &mut Vec<Vec<String>>) {
                         if let Some(script) =
                             rest[flag + 1..].iter().find(|arg| !arg.starts_with('-'))
                         {
+                            // An empty script came from a substitution, whose output is unknown.
+                            if script.is_empty() {
+                                let mut command = vec![program.to_owned()];
+                                command.extend_from_slice(rest);
+                                found.push(command);
+                            }
                             parse(script, depth + 1, found);
                         }
                         return;
@@ -2411,6 +2456,16 @@ mod tests {
                 Some(guard),
                 "{tool}"
             );
+        }
+    }
+
+    #[test]
+    fn a_gh_flag_before_the_subcommand_or_an_api_cluster_keeps_the_merge_guard() {
+        for command in [
+            "gh pr --body view merge 12",
+            "gh api -iXPUT repos/o/r/pulls/1/merge",
+        ] {
+            assert_eq!(hit(command).as_deref(), Some("gh-pr-merge"), "{command}");
         }
     }
 

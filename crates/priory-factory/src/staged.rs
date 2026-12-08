@@ -3,8 +3,8 @@
 //! subcommand it does not know or a git alias that pushes is recorded, never run.
 
 use crate::guard::{
-    Git, NAMED_TOOLS, SIGN_IN_TOOLS, TOOLS, commands, dry_run, gh_request, help, positional,
-    takes_value,
+    Git, NAMED_TOOLS, NOTES, SIGN_IN_TOOLS, TEXT, TOOLS, dry_run, gh_command, gh_request, help,
+    positional, read, takes_value,
 };
 
 /// The `gh` calls a staged run lets through: each the leading positional words of a read.
@@ -127,6 +127,29 @@ const ALIASES: usize = 4;
 /// The MCP tool name prefixes of a read, for a tool no built-in guard names.
 const MCP_READS: &[&str] = &["get_", "list_", "search_", "read_"];
 
+/// The tools of Priory's own server that act beyond the run: they start or steer other tasks, or
+/// answer for a person.
+const PRIORY_WRITES: &[&str] = &[
+    "add",
+    "finding",
+    "answer",
+    "dismiss",
+    "message",
+    "hand_over",
+];
+
+/// The `GIT_*` variables that cannot make git run a command or read another config.
+const GIT_SAFE_ENV: &[&str] = &[
+    "GIT_TERMINAL_PROMPT",
+    "GIT_OPTIONAL_LOCKS",
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_AUTHOR_DATE",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
+    "GIT_COMMITTER_DATE",
+];
+
 /// Programs that send HTTP requests.
 const HTTP: &[&str] = &["curl", "wget", "http", "https", "xh", "xhs"];
 
@@ -142,20 +165,44 @@ pub fn writes(tool: &str, command: Option<&str>, git: Git) -> Vec<String> {
     let Some(command) = command else {
         return Vec::new();
     };
-    commands(command)
-        .into_iter()
-        .filter(|words| writes_words(words, git))
-        .map(|words| match words[0].strip_prefix('\0') {
-            Some(note) => note.to_owned(),
-            None => words.join(" "),
-        })
-        .collect()
+    // Once a script sets a `GIT_*` variable that can run a command, every later git call counts.
+    let mut git_env = false;
+    let mut found = Vec::new();
+    for words in read(command) {
+        if NOTES.contains(&words[0].as_str()) {
+            git_env |= words[0] == TEXT && words[1..].iter().any(|word| git_variable(word));
+            continue;
+        }
+        if matches!(
+            words[0].as_str(),
+            "export" | "declare" | "typeset" | "readonly" | "local"
+        ) {
+            git_env |= words[1..].iter().any(|word| git_variable(word));
+        }
+        if writes_words(&words, git) || words[0] == "git" && git_env {
+            found.push(match words[0].strip_prefix('\0') {
+                Some(note) => note.to_owned(),
+                None => words.join(" "),
+            });
+        }
+    }
+    found
+}
+
+/// Whether `word` sets a `GIT_*` variable other than the safe ones.
+fn git_variable(word: &str) -> bool {
+    word.split_once('=')
+        .is_some_and(|(name, _)| name.starts_with("GIT_") && !GIT_SAFE_ENV.contains(&name))
 }
 
 /// Whether one simple command may write outside the machine.
 fn writes_words(words: &[String], git: Git) -> bool {
     // The splitter's note for a script it could not read.
     if words[0].starts_with('\0') {
+        return true;
+    }
+    // A program named by an expansion, or by a substitution, which leaves its word empty.
+    if words[0].is_empty() || words[0].contains(['$', '`']) {
         return true;
     }
     if help(words) {
@@ -165,8 +212,34 @@ fn writes_words(words: &[String], git: Git) -> bool {
         "gh" => !gh_reads(words),
         "git" => git_sends(words, git, 0),
         program if HTTP.contains(&program) => http_sends(words),
-        _ => false,
+        // `unwrap` keeps a shell's `-c` call only when its script came from a substitution.
+        "sh" | "bash" | "zsh" | "dash" | "ksh" => words[1..]
+            .iter()
+            .any(|arg| arg.starts_with('-') && !arg.starts_with("--") && arg.contains('c')),
+        _ => inline_script(words),
     }
+}
+
+/// Whether an interpreter runs a script given on its command line, which the hook cannot read.
+fn inline_script(words: &[String]) -> bool {
+    let program = words[0].as_str();
+    let letters = match program {
+        _ if program.starts_with("python") || program.starts_with("pypy") => "c",
+        "node" | "nodejs" | "bun" => "ep",
+        "perl" | "ruby" => "eE",
+        "php" => "rBRFE",
+        "deno" => return words.get(1).is_some_and(|word| word == "eval"),
+        _ => return false,
+    };
+    words[1..].iter().any(|arg| match arg.strip_prefix("--") {
+        Some(long) => {
+            let name = long.split('=').next().unwrap_or_default();
+            ["eval", "print", "command"].contains(&name)
+        }
+        None => arg
+            .strip_prefix('-')
+            .is_some_and(|short| short.chars().any(|c| letters.contains(c))),
+    })
 }
 
 /// Whether an MCP tool is a read: a tool of Priory's own server, or one whose name reads.
@@ -177,12 +250,17 @@ fn mcp_reads(name: &str) -> bool {
     let named = TOOLS.contains(&short)
         || SIGN_IN_TOOLS.contains(&short)
         || NAMED_TOOLS.iter().any(|(names, _)| names.contains(&short));
-    server == "priory" || !named && MCP_READS.iter().any(|prefix| short.starts_with(prefix))
+    server == "priory" && !PRIORY_WRITES.contains(&short)
+        || server != "priory" && !named && MCP_READS.iter().any(|prefix| short.starts_with(prefix))
 }
 
 /// Whether a `gh` call is a read on the list, or a `gh api` call that sends no write.
 fn gh_reads(words: &[String]) -> bool {
     let positional = positional(words);
+    // A flag before the subcommand may take the next word, so the subcommand is unsure.
+    if positional != gh_command(words) {
+        return false;
+    }
     if positional.is_empty() {
         return true;
     }
@@ -218,15 +296,18 @@ fn git_sends(words: &[String], git: Git, depth: usize) -> bool {
         let Some((at, arg)) = args.next() else {
             return false;
         };
+        // A setting, another repository or another exec path can make git run any command.
+        let option = arg
+            .split_once('=')
+            .map_or(arg.as_str(), |(option, _)| option);
+        if ["--config-env", "--git-dir", "--work-tree", "--exec-path"].contains(&option)
+            && (option != "--exec-path" || arg.contains('='))
+            || arg.starts_with("-c")
+        {
+            return true;
+        }
         if arg == "-C" {
             dir = args.next().map(|(_, dir)| dir.as_str());
-        } else if arg == "-c" || arg == "--config-env" {
-            let setting = args.next().map_or("", |(_, setting)| setting.as_str());
-            if setting.starts_with("alias.") {
-                return true;
-            }
-        } else if arg.starts_with("--config-env=alias.") {
-            return true;
         } else if takes_value("git", arg) {
             args.next();
         } else if !arg.starts_with('-') {
@@ -234,6 +315,12 @@ fn git_sends(words: &[String], git: Git, depth: usize) -> bool {
         }
     };
     let rest = &words[at + 1..];
+    if runs_command(sub, rest) {
+        return true;
+    }
+    if sub == "config" {
+        return config_sets(rest);
+    }
     if GIT_SENDS.contains(&sub) {
         return !dry_run(rest);
     }
@@ -264,6 +351,81 @@ fn git_sends(words: &[String], git: Git, depth: usize) -> bool {
     git_sends(&expanded, git, depth + 1)
 }
 
+/// Whether a git subcommand's options name a program or a config for it to run.
+fn runs_command(sub: &str, args: &[String]) -> bool {
+    const RUNS: &[&str] = &[
+        "--upload-pack",
+        "--receive-pack",
+        "--exec",
+        "--template",
+        "--config",
+    ];
+    args.iter().any(|arg| {
+        let option = arg
+            .split_once('=')
+            .map_or(arg.as_str(), |(option, _)| option);
+        RUNS.contains(&option)
+            || matches!(sub, "clone" | "ls-remote")
+                && !arg.starts_with("--")
+                && (arg.starts_with("-u") || arg.starts_with("-c"))
+    })
+}
+
+/// Whether `git config` sets anything. Only a get of one key, or a listing, is a read.
+fn config_sets(args: &[String]) -> bool {
+    const READS: &[&str] = &[
+        "--get",
+        "--get-all",
+        "--get-regexp",
+        "--get-urlmatch",
+        "--get-color",
+        "--get-colorbool",
+        "--list",
+        "-l",
+    ];
+    const MODIFIERS: &[&str] = &[
+        "--global",
+        "--local",
+        "--system",
+        "--worktree",
+        "--show-origin",
+        "--show-scope",
+        "-z",
+        "--null",
+        "--name-only",
+        "--includes",
+        "--no-includes",
+        "--bool",
+        "--int",
+        "--bool-or-int",
+        "--path",
+        "--expiry-date",
+    ];
+    const VALUES: &[&str] = &["-f", "--file", "--blob", "--type", "--default"];
+    let mut positional = Vec::new();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let option = arg
+            .split_once('=')
+            .map_or(arg.as_str(), |(option, _)| option);
+        if READS.contains(&option) {
+            return false;
+        } else if VALUES.contains(&option) {
+            if !arg.contains('=') {
+                args.next();
+            }
+        } else if arg.starts_with('-') && !MODIFIERS.contains(&option) {
+            return true;
+        } else if !arg.starts_with('-') {
+            positional.push(arg.as_str());
+        }
+    }
+    match positional.first() {
+        Some(&("get" | "list")) => false,
+        _ => positional.len() != 1,
+    }
+}
+
 /// Whether an HTTP call sends a body, a method other than GET or HEAD, or a file, to a host other
 /// than this machine.
 fn http_sends(words: &[String]) -> bool {
@@ -272,7 +434,6 @@ fn http_sends(words: &[String]) -> bool {
         .iter()
         .filter_map(|arg| arg.split_once("://").map(|(_, rest)| rest))
         .collect();
-    let local = |rest: &str| LOCAL.iter().any(|host| rest.starts_with(host));
     if !urls.is_empty() && urls.iter().all(|rest| local(rest)) {
         return false;
     }
@@ -286,6 +447,22 @@ fn http_sends(words: &[String]) -> bool {
 /// Hosts on this machine, which a staged run may send to.
 const LOCAL: &[&str] = &["localhost", "127.0.0.1", "[::1]"];
 
+/// Whether a URL, after its `scheme://`, names a host on this machine.
+fn local(rest: &str) -> bool {
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    let host = match host.find(']') {
+        Some(end) if host.starts_with('[') => &host[..=end],
+        _ => host.split(':').next().unwrap_or_default(),
+    };
+    LOCAL.contains(&host)
+}
+
+/// The short curl options that take a value, other than the ones `curl_sends` reads.
+const CURL_VALUES: &str = "AbcCDeEHmoPQrtuUwxyYz";
+
 fn curl_sends(args: &[String]) -> bool {
     const DATA: &[&str] = &[
         "-d",
@@ -298,8 +475,6 @@ fn curl_sends(args: &[String]) -> bool {
         "-F",
         "--form",
         "--form-string",
-        "-T",
-        "--upload-file",
     ];
     let get = args.iter().any(|arg| arg == "-G" || arg == "--get");
     let mut sends = false;
@@ -309,21 +484,42 @@ fn curl_sends(args: &[String]) -> bool {
             Some((option, value)) if arg.starts_with("--") => (option, Some(value)),
             _ => (arg.as_str(), None),
         };
-        if option == "-X" || option == "--request" {
-            let method = attached.map(str::to_owned).or_else(|| args.next().cloned());
-            if method.is_none_or(|method| !is_read(&method)) {
-                return true;
+        match option {
+            "-X" | "--request" => {
+                let method = attached.map(str::to_owned).or_else(|| args.next().cloned());
+                if method.is_none_or(|method| !is_read(&method)) {
+                    return true;
+                }
             }
-        } else if let Some(method) = arg.strip_prefix("-X").filter(|method| !method.is_empty()) {
-            if !is_read(method) {
-                return true;
+            // An upload sends even with `-G`, and a config file can set any option.
+            "-T" | "--upload-file" | "-K" | "--config" => return true,
+            _ if DATA.contains(&option) => sends = true,
+            _ if arg.starts_with('-') && !arg.starts_with("--") => {
+                for (at, letter) in arg.char_indices().skip(1) {
+                    let value = &arg[at + 1..];
+                    match letter {
+                        'T' | 'K' => return true,
+                        'd' | 'F' => sends = true,
+                        'X' => {
+                            let method = match value.is_empty() {
+                                true => args.next().cloned(),
+                                false => Some(value.to_owned()),
+                            };
+                            if method.is_none_or(|method| !is_read(&method)) {
+                                return true;
+                            }
+                        }
+                        _ if CURL_VALUES.contains(letter) => {
+                            if value.is_empty() {
+                                args.next();
+                            }
+                        }
+                        _ => continue,
+                    }
+                    break;
+                }
             }
-        } else if DATA.contains(&option)
-            || ["-d", "-F", "-T"]
-                .iter()
-                .any(|short| arg.starts_with(short) && arg.len() > 2 && !arg.starts_with("--"))
-        {
-            sends = true;
+            _ => {}
         }
     }
     sends && !get
@@ -335,7 +531,9 @@ fn wget_sends(args: &[String]) -> bool {
             .split_once('=')
             .map_or(arg.as_str(), |(option, _)| option);
         match option {
-            "--post-data" | "--post-file" | "--body-data" | "--body-file" => true,
+            "--post-data" | "--post-file" | "--body-data" | "--body-file" | "--execute" => true,
+            // `-e` runs a wgetrc command, such as `post_data=...`.
+            _ if arg.starts_with("-e") => true,
             "--method" => arg
                 .split_once('=')
                 .is_none_or(|(_, method)| !is_read(method)),
@@ -346,11 +544,49 @@ fn wget_sends(args: &[String]) -> bool {
 
 /// HTTPie and xh: a method word, or a request item that sends data, as `a=b`, `a:=1` or `a@file`.
 fn httpie_sends(args: &[String]) -> bool {
-    let items: Vec<&String> = args.iter().filter(|arg| !arg.starts_with('-')).collect();
-    if let Some(method) = items.first()
-        && method.chars().all(|c| c.is_ascii_uppercase())
-    {
-        return !is_read(method);
+    const VALUES: &[&str] = &[
+        "-a",
+        "--auth",
+        "-A",
+        "--auth-type",
+        "--session",
+        "--session-read-only",
+        "-o",
+        "--output",
+        "--verify",
+        "--cert",
+        "--cert-key",
+        "--cert-key-pass",
+        "--ssl",
+        "--ciphers",
+        "--proxy",
+        "--timeout",
+        "--default-scheme",
+        "-p",
+        "--print",
+        "-P",
+        "--history-print",
+        "--pretty",
+        "-s",
+        "--style",
+        "--format-options",
+        "--max-redirects",
+        "--boundary",
+        "--response-charset",
+        "--response-mime",
+    ];
+    let mut items: Vec<&String> = Vec::new();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        if VALUES.contains(&arg.as_str()) {
+            rest.next();
+        } else if !arg.starts_with('-') {
+            items.push(arg);
+        }
+    }
+    // HTTPie reads a first word of letters before a URL as the method, in any case.
+    if items.len() > 1 && items[0].chars().all(|c| c.is_ascii_alphabetic()) {
+        return !is_read(items[0]);
     }
     let form = args
         .iter()
@@ -401,6 +637,7 @@ mod tests {
             "git unknown-subcommand",
             "git submodule foreach 'git push'",
             "git rebase -x 'git push' main",
+            "git -c user.name=x commit -m x",
         ] {
             assert_eq!(bash(command, &aliased).len(), 1, "{command}");
         }
@@ -469,6 +706,55 @@ mod tests {
     }
 
     #[test]
+    fn every_known_bypass_is_recorded() {
+        for command in [
+            "x=gh; $x issue close 3",
+            "$(echo gh) issue close 3",
+            "gh issue --comment view close 3",
+            "gh pr -b view comment 12",
+            "gh api -iXPUT repos/o/r/pulls/1/merge",
+            "gh api repos/o/r/issues -iFtitle=x",
+            "gh api graphql -ifquery=mutation{x}",
+            "git -c core.fsmonitor='gh issue close 3' status",
+            "git -c core.sshCommand='sh -c x' fetch origin",
+            "git fetch --upload-pack='gh issue close 3' origin",
+            "git -c include.path=/tmp/x status",
+            "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=x git status",
+            "git --git-dir=/tmp/evil status",
+            "git -c core.editor='gh issue close 3' commit",
+            "git -c credential.helper='!gh issue close 3' fetch",
+            "git config core.fsmonitor 'gh issue close 3'",
+            "curl -X POST https://localhost@api.github.com/repos/o/r/issues",
+            "curl -X POST https://localhost.evil.com/x",
+            "curl -sd x=1 https://api.github.com/repos/o/r/issues",
+            "curl -sXDELETE https://api.github.com/repos/o/r/labels/x",
+            "curl -G -T f https://api.github.com/x",
+            "curl -K cfg https://api.github.com/x",
+            "curl --config cfg https://api.github.com/x",
+            "wget -e post_data=x https://api.github.com/x",
+            "http -a u:p DELETE api.github.com/x",
+            "http delete api.github.com/x",
+            "python3 -c 'import os'",
+            "node -e 'x'",
+            "perl -e 'x'",
+            "ruby -e 'x'",
+            "bash -c \"$(echo gh issue close 3)\"",
+        ] {
+            assert_eq!(bash(command, &no_git).len(), 1, "{command}");
+        }
+        for tool in [
+            "mcp__priory__add",
+            "mcp__priory__finding",
+            "mcp__priory__answer",
+            "mcp__priory__dismiss",
+            "mcp__priory__message",
+            "mcp__priory__hand_over",
+        ] {
+            assert_eq!(writes(tool, None, &no_git), [tool], "{tool}");
+        }
+    }
+
+    #[test]
     fn the_read_list_passes() {
         for command in [
             "gh pr view 12",
@@ -487,12 +773,17 @@ mod tests {
             "git fetch origin",
             "git log --oneline -3",
             "git -C sub commit -m x",
-            "git -c user.name=x commit -m x",
             "curl -s https://api.github.com/repos/o/r",
             "curl -G -d q=x https://api.github.com/search",
             "curl -X POST http://localhost:8080/run",
             "wget https://example.com/file",
             "cargo test --lib foo",
+            "bash scripts/build.sh",
+            "python3 -m pytest -x",
+            "git config --get user.name",
+            "git -C sub config user.email",
+            "curl -sSL https://localhost:8080/x -X DELETE",
+            "gh -R o/r pr view 12",
             "http api.github.com/repos/o/r",
         ] {
             assert_eq!(bash(command, &aliased), Vec::<String>::new(), "{command}");
