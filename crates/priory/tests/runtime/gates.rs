@@ -236,3 +236,111 @@ fn a_gate_in_a_worktree_away_from_the_branch_head_runs_nothing_and_records_nothi
     let (text, error) = setup.proved();
     assert!(error && text.contains("no gate ran for task 1"), "{text}");
 }
+
+/// A gate that prints `error: run N` to stderr, N counting its runs from 1, and exits 1.
+const COUNTING: &str = "n=$(($(cat ../runs 2>/dev/null || echo 0) + 1)); echo $n > ../runs; echo \"error: run $n\" >&2; exit 1";
+
+/// The `factory.loop.stopped` records of the trace.
+fn stops(setup: &Setup) -> Vec<serde_json::Value> {
+    setup
+        .trace()
+        .into_iter()
+        .filter(|record| record["type"] == "factory.loop.stopped")
+        .map(|record| record["data"].clone())
+        .collect()
+}
+
+#[test]
+fn a_gate_that_fails_twice_the_same_way_asks_a_person_and_its_run_sleeps_on_the_ask() {
+    let setup = Setup::proving(
+        "stuck-same",
+        "echo building; echo 'error: x' >&2; exit 1",
+        "passed",
+    );
+    assert_eq!(setup.gate().status.code(), Some(1));
+
+    let gate = setup.gate();
+
+    let stderr = String::from_utf8_lossy(&gate.stderr);
+    assert_eq!(gate.status.code(), Some(1), "{stderr}");
+    assert_eq!(String::from_utf8_lossy(&gate.stdout), "building\n");
+    assert_eq!(
+        stderr.lines().last().unwrap(),
+        format!(
+            "priory gate: gate run recorded for task 1: exit 1 at {}; the gate failed as its run before did, with exit 1: error: x. A person decides what comes next: end your turn now, and the answer comes as your next prompt.",
+            setup.head()
+        )
+    );
+    let asks = setup.open_asks();
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    assert!(
+        asks[0]["id"].as_str().unwrap().starts_with("stuck-1-"),
+        "{asks:?}"
+    );
+    assert_eq!(asks[0]["title"], "stuck: exit 1: error: x");
+    assert_eq!(
+        asks[0]["question"],
+        "The gate failed twice in a row the same way, with exit 1: error: x. What should the worker do?"
+    );
+    assert_eq!(asks[0]["options"], json!(["try again", "stop"]));
+    let stops = stops(&setup);
+    assert_eq!(stops.len(), 1, "{stops:?}");
+    assert_eq!(stops[0]["reason"], "stuck");
+    assert_eq!(stops[0]["task"], "1");
+    assert_eq!(stops[0]["run"], "1");
+    assert_eq!(stops[0]["ask"], asks[0]["id"]);
+    assert_eq!(stops[0]["signature"], json!(["exit 1: error: x"]));
+    assert_eq!(stops[0]["attempts"], json!([setup.head(), setup.head()]));
+    let (text, error) = setup.proved();
+    assert!(error, "{text}");
+    setup.until("runs", |rows| rows[0][7] == "asleep");
+    assert_eq!(setup.rows("tasks")[0][4], "asleep");
+}
+
+#[test]
+fn a_gate_that_fails_with_another_line_or_no_error_line_asks_nobody() {
+    for (name, gate) in [
+        ("stuck-other", COUNTING),
+        ("stuck-unnamed", "echo 'tests failed'; exit 1"),
+    ] {
+        let setup = Setup::proving(name, gate, "passed");
+
+        for _ in 0..3 {
+            let gate = setup.gate();
+            let stderr = String::from_utf8_lossy(&gate.stderr);
+            assert_eq!(gate.status.code(), Some(1), "{stderr}");
+            assert!(!stderr.contains("A person decides"), "{stderr}");
+        }
+
+        assert!(setup.open_asks().is_empty(), "{name}");
+        assert!(stops(&setup).is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn the_first_failure_after_an_answer_asks_nobody() {
+    let setup = Setup::proving("stuck-answered", "echo 'error: x' >&2; exit 1", "passed");
+    setup.gate();
+    setup.gate();
+    setup.proved();
+    setup.until("runs", |rows| rows[0][7] == "asleep");
+    setup.calls(&[result("passed")]);
+    setup.hold("hold-call");
+
+    let answered = setup.priory(&["answer", "1", "try again", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "-");
+    let session = &setup.rows("runs")[1][4];
+    let gate = setup
+        .command(env!("CARGO_BIN_EXE_priory"))
+        .env("PRIORY_SESSION", session)
+        .arg("gate")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&gate.stderr);
+    assert_eq!(gate.status.code(), Some(1), "{stderr}");
+    assert!(!stderr.contains("A person decides"), "{stderr}");
+    assert!(setup.open_asks().is_empty());
+    assert_eq!(stops(&setup).len(), 1);
+}
