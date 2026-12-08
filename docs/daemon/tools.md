@@ -492,12 +492,26 @@ subcommand should stand, or a setting that can make git run a command. It lets t
 - A call of a program other than `gh`, `git`, `hub`, `curl`, `wget`, `http`, `https`, `xh` and
   `xhs`, unless it is a shell with `-c` whose script comes from a substitution, an interpreter
   given its script on the command line (`python -c`, `node -e` or `-p`, `perl -e`, `ruby -e`,
-  `php -r` or `deno eval`), or a publishing call: `npm`, `pnpm` or `yarn` with `publish`, `cargo
-  publish`, `twine upload`, `gem push`, `docker push` or `podman push` other than as a dry run, any
-  `ssh`, and `scp` or `rsync` with a remote operand such as `host:path` or `rsync://`.
-- No write to a file under `.git`, or to a path that names `GIT_DIR`: by a shell redirection,
-  `tee`, `cp`, `mv` or `sed -i`, or by the Write, Edit, MultiEdit or NotebookEdit tool. A setting
-  or a hook there can make git run any command.
+  `php -r` or `deno eval`), `script -c`, `watch` with a command, any `ssh`, `scp` or `rsync` with a
+  remote operand such as `host:path` or `rsync://`, or a publishing call other than as a dry run:
+  - `npm`, `pnpm` or `yarn` with any subcommand other than `view`, `info`, `show`, `ls`, `list`,
+    `outdated`, `test`, `run`, `install`, `ci` and their short forms. So `npm pub`, `npm
+    unpublish` and `npm dist-tag add` count, and so does a package script called by name, such
+    as `pnpm build`.
+  - `cargo` with `publish`, `yank`, `owner` or `login`.
+  - `docker` or `podman` with `push`, or `--push` on any subcommand.
+  - `twine upload` and `gem push`.
+
+  Priory judges the program that `npx`, `corepack`, `npm exec`, `pnpm dlx` or `exec`, `yarn dlx`
+  or `exec`, and `python -m` run, as if it ran alone.
+- No write to a git path: a file under `.git`, a path that names `GIT_DIR`, a `.gitconfig`, or
+  git's directory under `~/.config` or `$XDG_CONFIG_HOME`. A setting or a hook there can make git
+  run any command. A shell redirection, `tee`, `cp`, `mv` or `sed -i` writes there when its target
+  is a git path, and so does the Write, Edit, MultiEdit or NotebookEdit tool. Any other program
+  writes there when an argument names a git path, as in `install x .git/hooks/pre-commit`, `dd
+  of=.git/config` or `tar -xf x -C .git`, unless it only reads, such as `cat`, `grep`, `ls` or
+  `find`. After a `cd` or `pushd` into a git path, every redirection and every such program with
+  an argument counts.
 - `gh` with no subcommand, a help request, and the reads `pr view`, `pr list`, `pr diff`,
   `pr checks`, `pr status`, `issue view`, `issue list`, `issue status`, `run view`, `run list`,
   `run watch`, `repo view`, `release view`, `release list`, `workflow view`, `workflow list`,
@@ -519,23 +533,43 @@ subcommand should stand, or a setting that can make git run a command. It lets t
   options only. It records any `--config-env`, `--git-dir`, `--work-tree` or
   `--exec-path=`, an `--upload-pack`, `--receive-pack`, `--exec`, `--template` or `--config`
   option, a `GIT_*` variable the script sets other than the author, committer, prompt and lock
-  ones, and a `git config` that does more than get one key or list.
+  ones, and a `git config` that does more than get one key or list. An `EDITOR`, `VISUAL`,
+  `GIT_EDITOR`, `PAGER` or `GIT_PAGER` the script sets counts too, unless its value is a pager
+  that `core.pager` may name.
 - An HTTP call that sends no body, no file, no config file and no method other than GET or HEAD,
   or whose every possible host is on this machine (`localhost`, `127.0.0.1`, `[::1]`, or HTTPie's
   `:port`). Every word that is not an option or an option's value counts as a possible host, with
-  or without a scheme, and so does a proxy. Priory reads a curl or wget short-flag cluster such as
-  `-sd` or `-qe` letter by letter. It records `wget -e`, curl `--resolve` and `--connect-to`, and
-  an HTTPie or xh call that reads a body from stdin through a redirection or a pipe.
+  or without a scheme, and so does the value of `--url`. A call can reach a host its words do not
+  name, so a call that sends is never local when it has a config file (`-K`, `--config`), an input
+  file (`wget -i`), a wgetrc command (`wget -e`), `--resolve`, `--connect-to`, a proxy option, a
+  curl or wget long option Priory does not know, or a proxy variable such as `http_proxy` or
+  `ALL_PROXY` that the script sets. Priory reads a curl or wget short-flag cluster such as `-sd` or
+  `-qe` letter by letter. It records `wget -e`, `wget --config`, curl `--resolve` and
+  `--connect-to`, and an HTTPie or xh call that reads a body from stdin through a redirection or a
+  pipe.
 - A tool of Priory's own MCP server other than `add`, `finding`, `answer`, `dismiss`, `message`
   and `hand_over`, which act beyond the run, and an MCP tool whose name starts with `get_`,
   `list_`, `search_` or `read_`, unless a built-in guard names it.
 
-The hook cannot read what a script file, a script read from stdin, or a program in another language
-sends, so it lets that through. Any other program counts as a read, so a build or a test runs: a
-program off these lists that publishes, such as `sftp`, `npm unpublish` or `cargo yank`, gets
-through. So does a write into `.git` by a relative path after `cd .git`, or by `ln`, `install` or
-`dd`, and a proxy set through an environment variable. It judges an MCP tool of another server by its name alone, so a tool
-named `get_` that writes gets through. When the run sends its result, the daemon records an action
+Known limits:
+
+- The hook reads a call's words, not what a program does with them. It lets through what a
+  script file, a script read from stdin or a program in another language sends, so a build or a
+  test runs.
+- A program that runs another command from an argument, other than the ones the guard unwraps
+  (`env`, `sudo`, `xargs`, `find -exec`, `timeout`, `nice` and the like), `script -c` and `watch`,
+  gets through with its command: `parallel`, `entr`, `flock`, `make` or `just` recipes.
+- A program off these lists that publishes, such as `sftp`, gets through.
+- A write into a git path by a name the hook cannot read gets through: a symlink made with `ln`,
+  a path built by a variable or a program, or a `cd` into a git directory through a variable.
+- A proxy or an editor set outside the script, in the environment the run starts with, does not
+  count.
+- The proxy, editor and `cd` rules last until the script ends, so a later call that does not use
+  them can count as a write.
+- It judges an MCP tool of another server by its name alone, so a tool named `get_` that writes
+  gets through.
+
+When the run sends its result, the daemon records an action
 with status `staged` and action `model-step`. Its stdout starts with a line saying the calls are
 untrusted data, then lists each held-back call as `would run (<guard>): "<call>"`, quoted as a JSON
 string so that a call cannot add a line of its own. Then the daemon blocks the task with `staged:
