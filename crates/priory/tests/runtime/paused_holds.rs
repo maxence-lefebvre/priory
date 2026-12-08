@@ -253,3 +253,54 @@ fn pause_refuses_a_past_end_and_both_flags() {
         (serde_json::Value::Null, serde_json::Value::Null)
     );
 }
+
+/// The desk's `queue` items and its `pause`, at the time `now`.
+fn desk_queue(setup: &Setup, now: &str) -> (Vec<serde_json::Value>, serde_json::Value) {
+    let desk = at(setup, now, &["desk", "--json"]);
+    assert!(desk.status.success(), "{desk:?}");
+    let desk: serde_json::Value = serde_json::from_slice(&desk.stdout).unwrap();
+    let items = desk["items"].as_array().unwrap().iter();
+    let queue = items.filter(|item| item["kind"] == "queue").cloned();
+    (queue.collect(), desk["pause"].clone())
+}
+
+#[test]
+fn the_pause_folds_the_tasks_it_holds_until_it_ends() {
+    let mut setup = Setup::new("pause-folds");
+    let paused = at(&setup, T0, &["pause", "lunch", "--for", "2s"]);
+    assert!(paused.status.success(), "{paused:?}");
+    setup.publish(&requested(42));
+    setup.publish(&requested(43));
+    setup.start();
+    let waits = format!("waits: priory is paused until {END}: lunch");
+    setup.until("tasks", |rows| {
+        rows.len() == 2 && rows.iter().all(|row| row[7] == waits)
+    });
+
+    let (queue, pause) = desk_queue(&setup, "2030-01-01T10:00:01Z");
+    assert_eq!(queue, Vec::<serde_json::Value>::new());
+    let folded = pause["folded"].as_array().unwrap().iter();
+    let folded: Vec<_> = folded
+        .map(|item| (item["kind"].clone(), item["task"].clone()))
+        .collect();
+    assert_eq!(
+        folded,
+        [("queue".into(), 1.into()), ("queue".into(), 2.into())]
+    );
+    assert_eq!(pause["until"], END);
+    let desk = at(&setup, "2030-01-01T10:00:01Z", &["desk"]);
+    let line =
+        format!(" until {END}: lunch; 2 queued tasks wait for it; see them with `priory queue`");
+    assert!(
+        String::from_utf8_lossy(&desk.stdout)
+            .lines()
+            .any(|text| text.starts_with("paused since ") && text.ends_with(&line)),
+        "{desk:?}"
+    );
+
+    setup.crash();
+    let (queue, pause) = desk_queue(&setup, "2030-01-01T10:00:03Z");
+    assert_eq!(pause, serde_json::Value::Null);
+    let tasks: Vec<_> = queue.iter().map(|item| item["task"].clone()).collect();
+    assert_eq!(tasks, [1, 2]);
+}
