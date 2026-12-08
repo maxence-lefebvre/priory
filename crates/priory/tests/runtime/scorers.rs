@@ -188,6 +188,220 @@ fn an_intent_scorer_whose_call_fails_is_not_evaluated_and_one_without_intent_doe
     );
 }
 
+/// `priory <args>` with the intent scorer's key set, in the setup's factory folder.
+fn with_key(setup: &Setup, args: &[&str]) -> std::process::Output {
+    setup
+        .command(env!("CARGO_BIN_EXE_priory"))
+        .env("TYPESAFE_API_KEY", "test-key")
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// Ten labeled cases for the intent scorer, five `pass` and five `fail`, each with the trigger's
+/// intent and one no-op case.
+fn intent_cases() -> String {
+    (0..10)
+        .map(|n| {
+            let verdict = if n < 5 { "pass" } else { "fail" };
+            format!(
+                "[[cases]]\nname = \"c{n}\"\nintent = \"Fix bugs.\"\nnoop = [\"A question.\"]\nrequest = \"Fix the crash.\"\nresult = {{ outcome = \"passed\" }}\nwrote = true\nverdict = \"{verdict}\"\n"
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn an_intent_scorers_verdicts_are_calibrated_once_it_agreed_with_a_persons_labels() {
+    let setup = intent_task("score-intent-calibrate");
+    let factory = setup.dir.join("factory");
+    scorer(
+        &setup,
+        "intent",
+        &format!("{INTENT_SCORER}evaluation = \"intent.eval.toml\"\nagreement = 0.5\n"),
+    );
+    fs::write(factory.join("scorers/intent.eval.toml"), intent_cases()).unwrap();
+    let dir = factory.to_str().unwrap();
+
+    let refused = with_key(&setup, &["score", dir, "--calibrate", "intent"]);
+    answers(&setup, "YES", "NO", true);
+    let before = intent_scores(&setup);
+    let calibrated = with_key(&setup, &["score", dir, "--calibrate", "intent"]);
+    let after = intent_scores(&setup);
+
+    assert!(!refused.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&refused.stderr),
+        "priory score: the call for c0 failed, so nothing was stored\n"
+    );
+    assert!(calibrated.status.success(), "{calibrated:?}");
+    assert!(
+        String::from_utf8_lossy(&calibrated.stdout)
+            .ends_with("agreement: 5/10 labeled cases, 50%, needs 50%: calibrated\n"),
+        "{calibrated:?}"
+    );
+    assert_eq!(before[1][1], "pass");
+    assert_eq!(after[1][1], "pass");
+    let stored: Vec<_> = setup
+        .trace()
+        .into_iter()
+        .filter(|record| record["type"] == "factory.scorer.calibrated")
+        .collect();
+    assert_eq!(stored.len(), 1, "a refused calibration stores nothing");
+    assert_eq!(stored[0]["data"]["kind"], "intent");
+    assert_eq!(stored[0]["data"]["model"], "jev-1.14.0");
+    assert_eq!(stored[0]["data"]["agreed"], 5);
+    let records = scored_records(&setup);
+    let calibrated: Vec<_> = records
+        .iter()
+        .filter(|record| record["data"]["run"] == "2")
+        .map(|record| {
+            (
+                record["data"]["calibrated"].clone(),
+                record["data"]["cases"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        calibrated,
+        [(json!(false), json!(null)), (json!(true), json!(10))]
+    );
+}
+
+#[test]
+fn priory_score_trigger_grades_each_ended_task_of_the_trigger_left_to_grade() {
+    let setup = intent_task("score-intent-trigger");
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let dir = setup.dir.join("factory");
+    let tasks = || {
+        let output = with_key(
+            &setup,
+            &[
+                "score",
+                dir.to_str().unwrap(),
+                "--trigger",
+                "agent-label",
+                "--scorer",
+                "intent",
+                "--json",
+            ],
+        );
+        assert!(output.status.success(), "{output:?}");
+        let shown: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        shown["scores"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| (row["task"].clone(), row["run"].clone()))
+            .collect::<Vec<_>>()
+    };
+    answers(&setup, "YES", "NO", true);
+
+    db.execute("UPDATE tasks SET state = 'running'", [])
+        .unwrap();
+    let running = tasks();
+    db.execute("UPDATE tasks SET state = 'done', trigger = 'other'", [])
+        .unwrap();
+    let other = tasks();
+    db.execute("UPDATE tasks SET trigger = 'agent-label'", [])
+        .unwrap();
+    let ended = tasks();
+    let again = tasks();
+
+    assert_eq!((running, other), (vec![], vec![]));
+    assert_eq!(ended, [(json!(1), json!(1)), (json!(1), json!(2))]);
+    assert_eq!(again, vec![], "a task each scorer graded is left alone");
+}
+
+/// `priory score --trigger agent-label` with `args` and the intent scorer's key set: each row's
+/// task, run and verdict, and how many tasks it left.
+fn trigger_scores(setup: &Setup, args: &[&str]) -> (Vec<(String, String, String)>, u64) {
+    let dir = setup.dir.join("factory");
+    let mut all = vec![
+        "score",
+        dir.to_str().unwrap(),
+        "--trigger",
+        "agent-label",
+        "--json",
+    ];
+    all.extend_from_slice(args);
+    let output = with_key(setup, &all);
+    assert!(output.status.success(), "{output:?}");
+    let shown: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let text = |value: &serde_json::Value| {
+        value
+            .as_str()
+            .map_or_else(|| value.to_string(), str::to_owned)
+    };
+    let rows = shown["scores"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| (text(&row["task"]), text(&row["run"]), text(&row["verdict"])))
+        .collect();
+    (rows, shown["left"].as_u64().unwrap())
+}
+
+#[test]
+fn priory_score_trigger_grades_again_a_failed_intent_call_and_stops_at_its_limit() {
+    let setup = intent_task("score-intent-resume");
+    setup.calls(&[result("ready"), result("passed")]);
+    setup.publish(&requested(43));
+    setup.until("tasks", |rows| {
+        rows.len() == 2 && rows.iter().all(|row| row[4] == "done")
+    });
+    let rows = |rows: &[(&str, &str, &str)]| {
+        rows.iter()
+            .map(|(task, run, verdict)| ((*task).into(), (*run).into(), (*verdict).into()))
+            .collect::<Vec<(String, String, String)>>()
+    };
+
+    let failed = trigger_scores(&setup, &["--scorer", "intent"]);
+    answers(&setup, "YES", "NO", true);
+    let first = trigger_scores(&setup, &["--scorer", "intent", "--limit", "1"]);
+    let second = trigger_scores(&setup, &["--scorer", "intent", "--limit", "1"]);
+    let done = trigger_scores(&setup, &["--scorer", "intent"]);
+
+    let na = "not applicable";
+    assert_eq!(
+        failed,
+        (
+            rows(&[
+                ("1", "1", na),
+                ("1", "2", "error"),
+                ("2", "3", na),
+                ("2", "4", "error")
+            ]),
+            0
+        ),
+        "no answers: the decision model fails"
+    );
+    assert_eq!(first, (rows(&[("1", "2", "pass")]), 1));
+    assert_eq!(second, (rows(&[("2", "4", "pass")]), 0));
+    assert_eq!(done, (vec![], 0));
+}
+
+#[test]
+fn priory_score_trigger_grades_again_a_judge_that_had_no_budget() {
+    let (setup, _) = committed_task("score-trigger-judge");
+    judge_scorer(&setup, "0.8");
+    judge_answers(&setup, &AGREE_NINE);
+    assert!(calibrate(&setup, &["--budget", "1"]).status.success());
+
+    let unpaid = trigger_scores(&setup, &["--scorer", "asked"]);
+    judge_answers(&setup, &["pass\nIt adds a.txt."]);
+    let paid = trigger_scores(&setup, &["--scorer", "asked", "--budget", "1"]);
+
+    let row = |run: &str, verdict: &str| ("1".to_owned(), run.to_owned(), verdict.to_owned());
+    assert_eq!(unpaid, (vec![row("1", "error"), row("2", "error")], 0));
+    assert_eq!(paid, (vec![row("1", "pass"), row("2", "error")], 0));
+    assert_eq!(
+        judge_prompts(&setup).len(),
+        11,
+        "one call past the ten cases"
+    );
+}
+
 #[test]
 fn priory_score_waits_for_a_write_that_commits_while_it_reads() {
     let setup = scored_task("score-locked");

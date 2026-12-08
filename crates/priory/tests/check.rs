@@ -1,9 +1,11 @@
 #[allow(dead_code)]
 mod harness;
 mod keep_busy_check;
+mod keep_check;
 mod log_compact;
 #[cfg(feature = "postgres")]
 mod log_copy;
+mod secrets_check;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -191,7 +193,7 @@ fn an_unknown_field_names_its_file_and_line() {
     assert_eq!(outcome.code, 1);
     assert_eq!(
         outcome.stderr,
-        "agents/implementer/agent.md:4:1: unknown field `modle`, expected one of description, harness, model, effort, runner, session, compactAt, idleCompactAt, contextGauge, contextWindow, onChange, memory, disk, mcpServers, connectors, skills, connectorSignIn, investigator, permissions\n"
+        "agents/implementer/agent.md:4:1: unknown field `modle`, expected one of description, harness, model, effort, runner, session, compactAt, idleCompactAt, contextGauge, contextWindow, onChange, memory, disk, mcpServers, connectors, skills, connectorSignIn, secrets, investigator, permissions\n"
     );
 }
 
@@ -1299,19 +1301,24 @@ fn a_schedule_repeats_at_most_once_a_minute() {
 }
 
 #[test]
-fn a_schedule_waits_at_least_a_minute_before_it_skips_a_late_firing() {
-    let outcome = schedule(
-        "schedule-late-seconds",
-        &format!("{SCHEDULE}late = \"10s\"\n"),
-    );
+fn a_schedule_waits_at_least_five_polls_before_it_skips_a_late_firing() {
+    for late in ["10s", "2m", "299s"] {
+        let outcome = schedule(
+            &format!("schedule-late-{late}"),
+            &format!("{SCHEDULE}late = \"{late}\"\n"),
+        );
 
-    assert_eq!(
-        (outcome.code, outcome.stderr.as_str()),
-        (
-            1,
-            "triggers/support-day.toml:11: `late` is shorter than the intake's 1-minute poll\n"
-        )
-    );
+        assert_eq!(
+            (outcome.code, outcome.stderr.as_str()),
+            (
+                1,
+                "triggers/support-day.toml:11: `late` is under 5 minutes, so a firing the intake sees a poll late is skipped\n"
+            ),
+            "{late}"
+        );
+    }
+    let outcome = schedule("schedule-late-5m", &format!("{SCHEDULE}late = \"5m\"\n"));
+    assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
 }
 
 #[test]
@@ -1825,6 +1832,39 @@ fn review_limit_takes_a_positive_number() {
     assert_eq!(
         zero.stderr,
         "factory.toml:4:16: invalid value: integer `0`, expected a nonzero u32\n"
+    );
+}
+
+#[test]
+fn a_lanes_review_limit_and_a_batch_rollout_take_a_positive_number() {
+    let lanes = format!("{LANES}\n[lane.\"3D/mobile\"]\nreview_limit = 2\n");
+    let batch = "name = \"demo\"\n\n[batch]\nworkflow = \"implement\"\nrollout = 3\n";
+    let mut files = with("factory.toml", batch);
+    files.push(("lanes.toml", &lanes));
+    let ok = check(&factory("lane-review-ok", &files));
+    let lanes_zero = lanes.replace("review_limit = 2", "review_limit = 0");
+    let lane_zero = check(&factory(
+        "lane-review-zero",
+        &with("lanes.toml", &lanes_zero),
+    ));
+    let batch_zero = batch.replace("rollout = 3", "rollout = 0");
+    let rollout_zero = check(&factory("rollout-zero", &with("factory.toml", &batch_zero)));
+
+    assert_eq!((ok.code, ok.stderr.as_str()), (0, ""));
+    assert_eq!(lane_zero.code, 1);
+    assert!(
+        lane_zero
+            .stderr
+            .ends_with(": invalid value: integer `0`, expected a nonzero u32\n"),
+        "{}",
+        lane_zero.stderr
+    );
+    assert_eq!(
+        (rollout_zero.code, rollout_zero.stderr.as_str()),
+        (
+            1,
+            "factory.toml:5:11: invalid value: integer `0`, expected a nonzero u32\n"
+        )
     );
 }
 
@@ -5342,6 +5382,57 @@ fn an_intent_scorer_reads_results_with_a_decision_model_in_the_factory_folder() 
          scorers/b.toml:5: `key_env` names the environment variable that holds the model's key, such as TYPESAFE_API_KEY, never the key itself\n\
          scorers/b.toml:4: `run` names scripts/gone, which is missing from the factory folder\n\
          scorers/c.toml:5: `key_env` is for kind `intent`, not `outcome`\n"
+    );
+}
+
+#[test]
+fn an_intent_scorers_labeled_cases_each_name_an_intent_or_a_noop_case() {
+    use std::os::unix::fs::PermissionsExt;
+    let scorer = "description = \"I.\"\non = \"result\"\nkind = \"intent\"\nrun = \"scripts/decide\"\nevaluation = \"intent.eval.toml\"\nagreement = 0.9\n";
+    let intent = "intent = \"Fix each labeled bug.\"\n";
+    let good: String = labeled(5, 5).replace("verdict", &format!("{intent}verdict"));
+    let bare = format!(
+        "{}{}",
+        labeled(5, 4).replace("verdict", &format!("{intent}verdict")),
+        labeled(0, 1).replace("c0", "bare")
+    );
+    let outcomes: Vec<_> = [("intent-cases-ok", good), ("intent-cases-bare", bare)]
+        .into_iter()
+        .map(|(name, cases)| {
+            let mut files = valid();
+            files.extend_from_slice(&[
+                ("scorers/intent.toml", scorer),
+                ("scorers/intent.eval.toml", &cases),
+                ("scripts/decide", "#!/bin/sh\nexit 0\n"),
+            ]);
+            let dir = factory(name, &files);
+            fs::set_permissions(
+                dir.join("scripts/decide"),
+                fs::Permissions::from_mode(0o755),
+            )
+            .unwrap();
+            check(&dir)
+        })
+        .collect();
+    let outcome = with_scorers(
+        "intent-cases-outcome",
+        &[(
+            "scorers/wrong.toml",
+            "description = \"W.\"\non = \"result\"\nkind = \"outcome\"\nexpect = [\"passed\"]\nagreement = 0.9\n",
+        )],
+    );
+
+    assert_eq!((outcomes[0].code, outcomes[0].stderr.as_str()), (0, ""));
+    assert_eq!(
+        (outcomes[1].code, outcomes[1].stderr.as_str()),
+        (
+            1,
+            "scorers/intent.toml:5: `evaluation` intent.eval.toml: case bare names no `intent` and no `noop`: an intent scorer grades nothing without them\n"
+        )
+    );
+    assert_eq!(
+        outcome.stderr,
+        "scorers/wrong.toml:5: `agreement` is for kind `judge` or `intent`, not `outcome`\n"
     );
 }
 

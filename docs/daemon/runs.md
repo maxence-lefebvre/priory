@@ -35,7 +35,9 @@ harness, so one workflow can mix `claude-code` and [`codex`](codex.md). `claude`
   `priory` MCP server's tools plus the agent's `allow` and `deny` rules; a `PreToolUse` hook that
   denies `AskUserQuestion` and tells the agent to call `ask`; the permission hooks; and a
   `skillOverrides` that turns off `auto-mode-setup`, whose panel would hold the session until a key
-  closes it.
+  closes it; and a `statusLine` command, `priory hook StatusLine`, that sends the plan's usage to
+  the daemon ([spend.md](spend.md#where-the-reading-comes-from)). It replaces a status line of the
+  person's own settings in the run.
 - `--mcp-config`: `$PRIORY_HOME/prompts/<session>.mcp.json`, readable by its owner only. It holds
   the `priory` MCP server and the servers the agent's `mcpServers` names, copied from the user scope
   of the person's Claude config at each start. A definition can hold tokens, so it never goes on the
@@ -252,6 +254,10 @@ A pull request waits for a person while it is open and its task is not `queued`,
 with the pull request still open. A task that a review wakes is `ready`, so its pull request stops
 counting while its agent answers.
 
+A lane's own [`review_limit`](../reference/lanes.md#lane-keys) in `lanes.toml` replaces the
+factory's for that lane, and holds even when the factory sets none. A batch counts against
+`[queue] review_limit`.
+
 Each tick, a `queued` task at a model step whose first run has not started counts the pull requests
 that wait for a person in its batch, when it is a [batch](batches.md) entry, then in its lane (tasks
 with no lane count together). When either count reaches the limit, the task stays `queued` with the
@@ -272,7 +278,25 @@ Known limits:
 - A pull request counts until the intake reports its merge or close. A draft counts too.
 - A workflow whose first step is a code step starts that step whatever the count.
 - With several runners, each daemon counts only the tasks of its own state file.
-- One limit applies to every lane and batch.
+
+### Rollout window
+
+[`[batch] rollout`](../reference/factory.md#batch) caps how many pull requests a [batch](batches.md)
+opens in a day, beside the review limit. It sets the pace of a batch however fast its person merges.
+
+Each tick, a batch entry whose first run has not started counts the pull requests its batch's tasks
+opened in the last 24 hours, open, merged or closed. When the count reaches the window, the entry
+stays `queued` with the reason `waits: rollout window: batch 4 opened 3 pull requests in the last
+day, at the window of 3`. It starts once the oldest of them is a day old. The batch's review limit
+counts first. The same exceptions apply: a task of the first band, a lead's or an investigator's task
+and a task's later runs never wait. `priory desk` prints one line per batch that the window holds:
+`rollout window reached: batch 4 opened 3 pull requests in the last day, at the window of 3; its new
+runs wait`.
+
+Known limits:
+
+- A claimed pull request counts as opened when its task claims it, since its `created` time
+  defaults to the moment the daemon records it.
 
 ### Work already running
 
@@ -329,12 +353,14 @@ when:
   out for an hour;
 - a task with its key failed within the pool's `cooldown`, 7 days by default;
 - a person dropped a task with its key, with `priory cancel` or a hold's drop, until
-  `priory pools unskip KEY`, or until the item enters its pool in another zone than the one it was
-  picked in. A drop from before Priory recorded the pick's zone holds until the unskip;
+  `priory pools unskip KEY`, or until the item's zone differs from the one it was picked in,
+  after it enters its pool again or a label edit changes it. A drop from before Priory recorded the pick's zone holds until the unskip;
 - the read of who set its green label failed within the hour.
 
 By default, only a person makes an item green. Before it takes a green item, the picker asks Linear
-who added the label last, once per item. A green label that the factory's own login set, or whose
+who added the label last, once per item and again after a label edit changes its zone. A Linear
+label edit of an item in its pool sets its zone from its labels now, through
+`linear.issue.updated`, since the intake watches every Linear issue a pool holds. A green label that the factory's own login set, or whose
 setter it cannot read, counts as yellow ([keep-busy.md](../reference/keep-busy.md#zones) lists each
 case). With `trust = "any"` in `[zones.green]`, the picker reads no setter and takes every green
 item as green.

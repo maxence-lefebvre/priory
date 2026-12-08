@@ -12,6 +12,7 @@ pub mod protection;
 pub mod room;
 pub mod runtime;
 pub mod script;
+pub mod secrets;
 pub mod servers;
 pub mod slice;
 pub mod ticks;

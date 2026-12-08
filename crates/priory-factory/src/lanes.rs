@@ -40,6 +40,9 @@ pub struct Lane {
     #[serde(default, deserialize_with = "weight")]
     #[schemars(range(min = 1, max = 10))]
     pub weight: Option<u32>,
+    /// How many of the lane's pull requests may wait for a person before its new tasks wait to
+    /// start; `[queue] review_limit` when unset.
+    pub review_limit: Option<std::num::NonZeroU32>,
 }
 
 /// The largest `weight`, so one lane cannot take nearly every turn of its band.

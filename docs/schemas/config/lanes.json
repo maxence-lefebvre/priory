@@ -27,6 +27,15 @@
             "null"
           ]
         },
+        "review_limit": {
+          "description": "How many of the lane's pull requests may wait for a person before its new tasks wait to\nstart; `[queue] review_limit` when unset.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "weight": {
           "default": null,
           "description": "How many turns the lane takes under `[queue] fair = \"lane\"` for each turn of a lane of\nweight 1: from 1 to 10.",

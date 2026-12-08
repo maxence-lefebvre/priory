@@ -6,30 +6,32 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, ToSpan};
 use priory_factory::factory::{Trigger, Until};
 use serde_json::json;
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 pub(super) const FIRED: &str = "schedule.fired";
 
 /// Publishes each schedule's latest firing, under an id that names it so the log drops a repeat.
 /// A trigger with a `pre` script runs it for a new firing only, and on the intake's first poll for
 /// the latest one, which a stopped intake may not have decided. A firing older than the trigger's
-/// `late` is skipped, and logged once in `skipped`.
+/// `late` is skipped and logged. `handled` keeps each trigger's last slot it published or skipped,
+/// so a slot is decided once.
 pub(super) fn fire(
     bus: &dyn Log,
     triggers: &[(&str, &Trigger)],
     now: Timestamp,
     first: bool,
-    skipped: &mut HashSet<String>,
+    handled: &mut HashMap<String, Timestamp>,
 ) -> Result<(), String> {
     for (name, trigger) in triggers {
         let Some(slot) = latest(trigger, now) else {
             continue;
         };
+        if handled.insert((*name).to_owned(), slot) == Some(slot) {
+            continue;
+        }
         let firing = format!("{name}@{slot}");
         if trigger.expired(slot, now) {
-            if skipped.insert(firing) {
-                eprintln!("schedule {name}: skipped the {slot} firing, later than `late` at {now}");
-            }
+            eprintln!("schedule {name}: skipped the {slot} firing, later than `late` at {now}");
             continue;
         }
         let data = json!({ "trigger": name, "scheduled": slot.to_string() });
@@ -143,4 +145,49 @@ fn days(
             };
             Some((first, end))
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use herdr_bus::Bus;
+
+    #[test]
+    fn days_of_polls_keep_one_handled_firing_per_trigger_and_publish_each_day_once() {
+        let dir = std::env::temp_dir().join(format!("priory-schedule-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let bus = Bus::open(&dir.join("bus.db")).unwrap();
+        bus.declare(&super::super::output()).unwrap();
+        let trigger: Trigger = serde_json::from_value(json!({
+            "source": "schedule", "repo": "o/n", "at": "07:00", "timezone": "UTC",
+            "workflow": "w", "late": "3h"
+        }))
+        .unwrap();
+        let triggers = [("report", &trigger)];
+        let mut handled = Default::default();
+
+        for day in 1..=3 {
+            for time in ["07:00:30", "10:00:31", "23:00:00"] {
+                let now = format!("2026-12-0{day}T{time}Z").parse().unwrap();
+                fire(
+                    &bus,
+                    &triggers,
+                    now,
+                    day == 1 && time == "07:00:30",
+                    &mut handled,
+                )
+                .unwrap();
+            }
+        }
+
+        let requests = Log::messages(&bus, super::super::OUTPUT, None, 100)
+            .unwrap()
+            .into_iter()
+            .filter(|stored| stored.message.kind == super::super::TASK_REQUESTED)
+            .count();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(requests, 3);
+        assert_eq!(handled.len(), 1);
+    }
 }

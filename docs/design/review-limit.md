@@ -8,7 +8,8 @@ its rollout windows set the rate at which changesets publish, and its bulk opera
 changeset that matches a filter.
 
 Status: partly built. The first slice, `[queue] review_limit` with its desk line, is on main, as
-[runs.md](../daemon/runs.md#review-limit) describes. None of the later slices is built.
+[runs.md](../daemon/runs.md#review-limit) describes. So are a lane's own limit, from later slice 1,
+and the rollout window of later slice 4.
 
 ## The first slice: hold new starts at the limit
 
@@ -26,17 +27,22 @@ Built. See [runs.md](../daemon/runs.md#review-limit).
 
 ## Later slices
 
-1. Not built. A limit per lane in `lanes.toml`, and a weight per pull request, such as by its
-   changed lines.
+1. Partly built. A limit per lane in `lanes.toml` is built: `[lane."x"] review_limit` replaces
+   `[queue] review_limit` for that lane. Not built: a weight per pull request, such as by its
+   changed lines. The intake records no changed lines yet, and the weight's formula is open.
 2. Not built. Bulk verbs on a batch: one action over several entries, such as a comment on each
-   pull request or a re-queue of the failed entries.
+   pull request or a re-queue of the failed entries. Build them on the lane bulk verbs of the
+   [fair lanes](fair-lanes.md) note, as a batch selector.
 3. Not built. Adopting a pull request a person opened as a batch entry, so the limit counts it.
-4. Not built. A rollout window for a batch: at most N new pull requests per day, beside the review
-   limit.
+4. Built. A rollout window for a batch: `[batch] rollout` holds a batch's new entries while it
+   opened that many pull requests in the last 24 hours, beside the review limit. It counts every
+   pull request the batch opened, merged or closed ones too, since it paces publishing, not review.
+   See [runs.md](../daemon/runs.md#rollout-window).
 5. Not built. A preview of the difference between a batch's applied plan and an edited one, before
    the go.
 6. Not built. The desk line on the web and Herdr Desks, from a design a person reviewed.
-7. Not built. A notice when the count stays at the limit for a long time, such as a day.
+7. Not built. A notice when the count stays at the limit for a long time, such as a day. The
+   daemon records no time at which a lane or batch reached its limit, so this needs new state.
 
 ## Open questions
 

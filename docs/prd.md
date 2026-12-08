@@ -74,7 +74,8 @@ The Warp column comes from Warp's public page and is blank where that page says 
 | Trigger    | An event source, a filter and the workflow its events start              | automation   | watch            |
 | Workflow   | The typed steps a task goes through                                       |              | brief and rules  |
 | Task       | One unit of work, from intake to an outcome                               |              | pick             |
-| Run        | One agent process working on a task, from start to sleep or exit         | run          | worker launch    |
+| Run        | One stretch of an agent process's work on a task, from its start or a wake to its sleep or exit. A kept run's process outlives its sleep, and the run its task's next wake starts uses the same process | run | worker launch |
+| Kept run   | A run that ended asleep while Priory keeps its agent process              |              |                  |
 | Cloud run  | A run in a Claude cloud session, which ends its step by pushing a branch |              |                  |
 | Session    | An agent's conversation, which survives the runs that resume it          |              | session          |
 | Event      | Something that happened: a poll result, a webhook, a schedule, an answer | delivery     | event            |

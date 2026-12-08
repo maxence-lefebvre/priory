@@ -336,6 +336,21 @@ pub fn plan_refusal(workflow: &Workflow, at: &str) -> Option<String> {
     undelegable(workflow, at, false)
 }
 
+/// Whether the daemon approves the green plan a step grades at `at`, stated at `confidence`, for a
+/// task whose `auto_answer` is `level`. The workflow's shape decides first, through
+/// `plan_refusal`, the rule autopilot approves plans by.
+pub fn plan_auto_approvable(
+    workflow: &Workflow,
+    at: &str,
+    level: Option<Confidence>,
+    confidence: Option<Confidence>,
+) -> bool {
+    let (Some(level), Some(confidence)) = (level, confidence) else {
+        return false;
+    };
+    level != Confidence::Low && confidence >= level && plan_refusal(workflow, at).is_none()
+}
+
 /// Whether answering the ask of human step `ask` can let an irreversible step run before a
 /// person decides again.
 pub fn answer_lets_irreversible_run(workflow: &Workflow, ask: &str) -> bool {
@@ -495,6 +510,28 @@ next = { opened = "done", failed = "stop" }
                 .unwrap();
 
         assert!(answer_lets_irreversible_run(&workflow, "approve-plan"));
+    }
+
+    #[test]
+    fn a_confident_green_plan_is_auto_approvable_only_when_a_person_decides_before_any_irreversible_step()
+     {
+        let workflow: Workflow = toml::from_str(IMPLEMENT).unwrap();
+        let unattended: Workflow =
+            toml::from_str(&IMPLEMENT.replace("passed = \"approve-pr\"", "passed = \"open-pr\""))
+                .unwrap();
+        let (high, medium) = (Some(Confidence::High), Some(Confidence::Medium));
+
+        assert!(plan_auto_approvable(&workflow, "plan", high, high));
+        assert!(plan_auto_approvable(&workflow, "plan", medium, high));
+        assert!(!plan_auto_approvable(&workflow, "plan", high, medium));
+        assert!(!plan_auto_approvable(&workflow, "plan", None, high));
+        assert!(!plan_auto_approvable(
+            &workflow,
+            "plan",
+            Some(Confidence::Low),
+            high
+        ));
+        assert!(!plan_auto_approvable(&unattended, "plan", high, high));
     }
 
     mod generated {

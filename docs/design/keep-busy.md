@@ -167,8 +167,11 @@ Zones are not plan grades. A plan grade of green, yellow or red is an agent's ve
 before any agent looks at it. The task carries the zone as a label, `zone=green`, so traces and
 `priory report risk` can compare zones later. The risk estimate never sets a zone.
 
-The task copies the zone when it is requested. A person who moves the issue to another zone later
-changes no running task, as editing a trigger changes no running task.
+The pool reads the zone when the item enters it, and again when a person edits the issue's labels
+while the item waits. So moving an issue from red to yellow makes it pickable at the next pick, with
+no need to take it out of the view and put it back. The task copies the zone when it is requested.
+A person who moves the issue to another zone later changes no running task, as editing a trigger
+changes no running task.
 
 ### The errors pool
 

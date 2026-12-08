@@ -201,11 +201,16 @@ fn start(
         "UPDATE recipes SET started = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?1",
         [id],
     )?;
-    let env = crate::daemon::command_env(home, factory, task)?;
-    let env: Vec<_> = env
-        .iter()
-        .map(|(name, value)| (*name, value.as_os_str()))
-        .collect();
+    // A recipe names no secret: it loses the factory's secret variables, keeps the `as` ones.
+    let env =
+        match crate::secrets::command_env(home, factory, task, &format!("recipe {id}"), None, None)
+        {
+            Ok(env) => env,
+            Err(error) => {
+                ended(db, factory, id, &format!("cannot start: {error}"), "")?;
+                return Ok(Err(()));
+            }
+        };
     let timeout = std::time::Duration::from_secs(timeout.unsigned_abs());
     match script::spawn_held_merged(
         &argv,

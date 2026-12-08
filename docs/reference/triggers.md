@@ -395,7 +395,7 @@ Starts or wakes a task at a time of day. See [schedule.md](../intake/schedule.md
 | `days` | array of `mon` to `sun` | no | every day | The weekdays it fires on | `["mon", "fri"]` |
 | `every` | duration | no | once a day | How often it fires again after `at`, the same day. At least `1m` | `"1h"` |
 | `until` | `HH:MM` or duration | no | the end of the day | When its day of firings ends: a time of day, or a duration after `at` | `"18:00"`, `"9h"` |
-| `late` | duration | no | never | The longest a firing may wait past its slot before it is skipped. At least `1m` | `"3h"` |
+| `late` | duration | no | never | The longest a firing may wait past its slot before it is skipped. At least `5m` | `"3h"` |
 | `timezone` | string | no | the machine's zone | The IANA zone `at` is read in | `"Europe/Paris"` |
 | `key` | string | no | one task per firing | A fixed key: every firing names the same task, `schedule:<key>` | `"support-day"` |
 | `prompt` | string | no | | What a firing tells the asleep task it wakes | `"Sweep the support queue."` |
@@ -667,7 +667,7 @@ reads = ["daily-report"]
 | `` only a schedule trigger has `<key>` `` | `at`, `days`, `every`, `until`, `late`, `timezone` or `prompt` on another source |
 | `` a schedule trigger needs `at = "HH:MM"` `` | A schedule without `at` |
 | `` `every` is shorter than the intake's 1-minute poll `` | `every` under `1m` |
-| `` `late` is shorter than the intake's 1-minute poll `` | `late` under `1m` |
+| `` `late` is under 5 minutes, so a firing the intake sees a poll late is skipped `` | `late` under `5m` |
 | `` `until` is before `at`, so it never fires `` | A time-of-day `until` earlier than `at` |
 | `"<text>" is not a time of day such as "09:00"` | A bad `at` |
 | `"<text>" is not a day: use mon, tue, wed, thu, fri, sat or sun` | A bad entry in `days` |

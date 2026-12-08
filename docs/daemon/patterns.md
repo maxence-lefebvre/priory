@@ -14,8 +14,8 @@ the fault once, fixes the factory, and checks the fix on the tasks that showed i
 
 | Kind | Evidence | Step | Text |
 | ---- | -------- | ---- | ---- |
-| `failed` | A task that is `failed` now and changed state in the window | The step it sits at | Its reason |
-| `blocked` | A task that is `blocked` now and changed state in the window | The step it sits at | Its reason |
+| `failed` | A task that stopped as `failed` in the window | The step it stopped at | Its reason |
+| `blocked` | A task that stopped as `blocked` in the window, even if it was resumed since | The step it stopped at | Its reason |
 | `repaired` | A `factory.task.repaired` record of the window | The record's step | Its cause |
 | `marked-wrong` | A `priory label TASK wrong` mark of the window that no `--clear` withdrew | The step that graded the task, else the step it sits at | `marked wrong by a person` |
 
@@ -32,15 +32,20 @@ records of its id, so it needs no table, and a second run over one window record
 stopped task counts once per generation and reason. The text is redacted of credential shapes
 before it is recorded.
 
+The state logs each stop when it happens: each time a task becomes `failed` or `blocked`, a
+trigger adds a row to `task_stops` with the step, the reason and the time. A reason written after
+the stop fills an empty one. A note appended to the reason later, such as the daemon's word on a
+cloud session, leaves the row as it is, so the task counts once. `find` reads that log, so a task
+that blocked and was resumed before `find` ran is still found.
+
 The [`dreaming`](../../examples/dreaming/README.md) starter runs `find` each night from a schedule
-trigger, in a workflow of one code step that costs no model. A task that blocked and was resumed
-before the step ran is not found, since it is not `blocked` any more. Run the step more often, such
-as every hour, to catch those.
+trigger, in a workflow of one code step that costs no model.
 
 ## On the desk
 
 The desk shows one `pattern` row for each open pattern of at least 2 tasks, titled `tasks stopped
-for one reason`:
+for one reason`. The factory's [`[patterns] least`](../reference/factory.md#patterns) raises that
+number:
 
 ```text
 implement/implement: 5 tasks stopped for one reason: cargo test failed: 12 tests failed in 9s; see it with `priory patterns show 3fa2b1c0`

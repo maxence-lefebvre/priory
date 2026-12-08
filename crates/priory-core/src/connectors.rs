@@ -3,6 +3,7 @@
 //! one, so a missing or doubled connector blocks the task with a reason instead of leaving the
 //! agent without its tools.
 
+use priory_runtime::script::Env;
 use priory_runtime::{runtime, servers};
 use std::collections::HashMap;
 use std::path::Path;
@@ -57,13 +58,14 @@ impl Probes {
     }
 
     /// Looks at the `connectors` agent `agent` names for `task`'s run in `dir`, and starts a check
-    /// of those not found lately.
+    /// of those not found lately, with `env`.
     pub(crate) fn before_run(
         &mut self,
         task: i64,
         agent: &str,
         connectors: &[String],
         dir: &Path,
+        env: &Env,
     ) -> Before {
         if let Some(check) = self.checks.get(&task) {
             let verdict = check
@@ -96,8 +98,9 @@ impl Probes {
         }
         let verdict = Arc::new(Mutex::new(None));
         let (filled, names, dir) = (verdict.clone(), unchecked.clone(), dir.to_path_buf());
+        let env = env.clone();
         std::thread::spawn(move || {
-            let found = check(&names, &dir);
+            let found = check(&names, &dir, &env);
             if let Ok(mut verdict) = filled.lock() {
                 *verdict = Some(found);
             }
@@ -114,20 +117,20 @@ impl Probes {
 }
 
 /// Asks `claude mcp get` in `dir` for each of `names`, and for a second connector of that name,
-/// which Claude Code names `claude.ai <name> (2)`.
-fn check(names: &[String], dir: &Path) -> Verdict {
+/// which Claude Code names `claude.ai <name> (2)`. Each call starts with `env`.
+fn check(names: &[String], dir: &Path, env: &Env) -> Verdict {
     for name in names {
         let server = servers::connector_server(name);
         let twin = format!("{server} (2)");
         let failed = |error: String| {
             format!("cannot check its connector {name}: claude mcp get \"{server}\" {error}")
         };
-        if !runtime::claude_finds(dir, &server, TIMEOUT).map_err(failed)? {
+        if !runtime::claude_finds(dir, &server, env, TIMEOUT).map_err(failed)? {
             return Err(format!(
                 "names connector {name}, which the claude.ai account that claude signs in with on this runner does not have: connect it in claude.ai under Settings, Connectors, then resume the task"
             ));
         }
-        if runtime::claude_finds(dir, &twin, TIMEOUT).map_err(|error| {
+        if runtime::claude_finds(dir, &twin, env, TIMEOUT).map_err(|error| {
             format!("cannot check its connector {name}: claude mcp get \"{twin}\" {error}")
         })? {
             return Err(format!(

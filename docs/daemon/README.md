@@ -86,6 +86,9 @@ and every command is in [the command reference](../reference/cli.md).
 - [sandboxes.md](sandboxes.md): the bubblewrap jail a workflow's `sandbox` starts its agents in, and
   what a jailed run sees and keeps. To turn one on, follow
   [How to jail a workflow's agents](../jailing-a-workflow.md).
+- [secrets.md](secrets.md): which of the daemon's variables a run keeps, and how a run, a `run`
+  action and a `record` command get the secrets they name. To give one, follow
+  [How to give an agent its own token](../giving-an-agent-its-own-token.md).
 - [memory-gate.md](memory-gate.md): `priory memory acquire`, which queues heavy commands for memory.
 - [sessions.md](sessions.md): shared sessions, the context gauge and compaction, attaching to a run,
   and trusting the worktrees and each clone.
@@ -115,6 +118,8 @@ and every command is in [the command reference](../reference/cli.md).
 - [debates.md](debates.md): debate steps: two agents' turns, when the debate ends, and its cost.
 - [asks.md](asks.md): delivering an outside ask's answer to the session that asked.
 - [outbox.md](outbox.md): prompt states and how the daemon types a prompt.
+- [kept-runs.md](kept-runs.md): runs of a step with `keep = true`, whose agent process outlives their
+  sleep, and how a wake, `[keep]` and a restart treat them.
 - [reports.md](reports.md): reports of sections that a workflow writes, and the picks a person
   makes on them.
 - [trace.md](trace.md): trace records, tokens, the OpenTelemetry export, `priory report`, costs,
