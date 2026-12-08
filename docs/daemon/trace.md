@@ -80,6 +80,13 @@ is tried again 5 seconds later. A 4xx other than 408 and 429 is the exception: O
 request will never be accepted, so the daemon logs it and skips the batch. A new endpoint starts
 from the first record.
 
+Before each send starts, the daemon records the batch's upper cursors and counts the send, in the
+`export_sends` table. A daemon that stops while `curl` runs never sees the send end, so its next start sends
+that same batch again, with no records that landed since. A send whose failure the daemon saw does
+not count, so ordinary failures retry for as long as they last. After 3 sends that no daemon saw
+end, the daemon logs that it gave up and skips the batch. A daemon that restarts in a loop then
+sends each batch at most 3 times, where it used to send it once per restart.
+
 Each harness process gets `OTEL_RESOURCE_ATTRIBUTES` with `priory.task.id` and `priory.run.id`,
 after the daemon's own value when it has one. A harness that exports its own telemetry, such as
 Claude Code with `CLAUDE_CODE_ENABLE_TELEMETRY`, then tags it with the same ids. A process lives as
@@ -87,7 +94,9 @@ long as its first run's agent keeps the task, so a run carried into the next ste
 the run that started it.
 
 Known limits: a daemon that stops after `curl` succeeded but before its next tick sends that batch
-again, with the same ids, and a 2xx whose body names rejected spans counts as accepted.
+again, with the same ids, up to 3 times in all. A daemon that stops 3 times after it recorded a
+send but before `curl` started skips a batch it never sent. A 2xx whose body names rejected spans
+counts as accepted.
 `factory.task.repaired` and `factory.handler.called` records are not exported. An active task's
 spans name a root that arrives later. A root span's id uses the daemon's current factory name and
 host name, so renaming either during a task leaves the root with another id than its children name.
