@@ -17,6 +17,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `handler` | string | no | none: no handler runs | The agent whose model reads a stalled run's screen. It needs `harness = "claude-code"`. See [health.md](../daemon/health.md) | `"reviewer"` |
 | `stalled` | duration | no | `"10m"` | How long a run goes without a hook event or a pane change before it counts as stalled. A stalled run gets a `stall` report on the desk, with or without `handler`. See [health.md](../daemon/health.md#stalls-and-the-handler) | `"15m"` |
 | `ci_timeout` | duration | no | `"1h"` | How long a done gate's checks may stay pending before the daemon ends the gate and asks a person. At least `"10m"`. See [waits.md](../daemon/waits.md#checks-that-stay-pending) | `"2h"` |
+| `red_base_timeout` | duration | no | `"4h"` | How long a done gate may wait for its red base branch to turn green before the daemon ends the gate and asks a person. See [waits.md](../daemon/waits.md#a-red-base-branch) | `"8h"` |
 | `command_timeout` | duration | no | `"5m"` | How long one `git`, `gh` or `tmux` command may run before Priory kills it. See [home.md](../daemon/home.md) | `"20m"` |
 | `gate` | string | no | none: no step can name the `gate-passed` proof | The project's check, such as its tests. `priory gate` runs it with `sh -c` in a task's worktree. See Proofs in [tools.md](../daemon/tools.md#proofs) | `"cargo test"` |
 | `critic` | string | no | none: a plan no person reads moves on unread | A [scorer](scorers.md) on `result` that grades a plan no person reads: a `red`, `yellow` or `green` outcome that leads to a model or code step, of a task without `intervention = "plan"`. It can only refuse the plan. See Gates in [score.md](../daemon/score.md#gates) | `"plan-is-sound"` |
@@ -760,6 +761,7 @@ bands = ["blocker", "now", "today", "later"]   # the default bands, highest firs
 handler = "reviewer"                           # reads a stalled run's screen; claude-code only
 stalled = "10m"                                # no hook event and no pane change for this long
 ci_timeout = "1h"                              # pending checks of a done gate ask a person
+red_base_timeout = "4h"                        # a gate waiting on a red base asks a person
 command_timeout = "5m"                         # the limit on one git, gh or tmux command
 gate = "cargo test"                            # what `priory gate` runs in a worktree
 

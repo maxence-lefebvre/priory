@@ -19,8 +19,9 @@ pub(crate) enum Loop<'a> {
         signature: &'a [String],
         attempts: [&'a str; 2],
     },
-    /// A gate's checks stayed pending for `waited` seconds.
-    Waited { waited: u64 },
+    /// A gate waited `waited` seconds: for its pending checks (`ci-timeout`), or for its base
+    /// branch to turn green (`red-base-timeout`).
+    Waited { reason: &'a str, waited: u64 },
 }
 
 /// One ask a breaker puts on the desk for `task`, held by `run` when one is live.
@@ -65,8 +66,8 @@ pub(crate) fn stop(
             "signature": signature,
             "attempts": attempts,
         }),
-        Loop::Waited { waited } => json!({
-            "reason": "ci-timeout",
+        Loop::Waited { reason, waited } => json!({
+            "reason": reason,
             "ask": ask.name,
             "waited_s": waited,
         }),

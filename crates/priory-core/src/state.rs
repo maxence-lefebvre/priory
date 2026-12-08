@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 168;
+pub(crate) const VERSION: i64 = 169;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2990,6 +2990,22 @@ const SCHEMA_168: &str = concat!(
 "
 );
 
+// The checks gates that wait for their base branch, which fails the same checks, to turn green.
+// A side table, so the upgrade tests can migrate it again.
+const SCHEMA_169: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS parked_gates (
+  wait   INTEGER PRIMARY KEY,
+  repo   TEXT NOT NULL,
+  branch TEXT NOT NULL,
+  checks TEXT NOT NULL,
+  since  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+",
+    bumps!("parked_gates"),
+    "PRAGMA user_version = 169;
+"
+);
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -3012,7 +3028,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
-    SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168,
+    SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
 ];
 
 /// What a migration does to the releases before it.
@@ -3114,6 +3130,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // it keeps the table current, and they write no table that release reads.
     Kind::Additive,
     // 168 only adds `pattern_least`: a release before it shows a pattern from 2 tasks, as before.
+    Kind::Additive,
+    // 169 only adds `parked_gates`: a release before it times a parked gate out and asks.
     Kind::Additive,
 ];
 
@@ -3940,6 +3958,9 @@ pub(crate) fn route_in(
     // The keyed task keeps the event; another task that shares the resource hears it through its
     // wait or its subscription. A merge that fires a gate may end a run a person's `say` started.
     let mut kill = settled;
+    if message.kind == priory_intake::intake::BRANCH_CHECKS {
+        kill.extend(crate::red_base::moved(tx, &message.data, factory)?);
+    }
     for other in owners.iter().filter(|other| Some(other.id) != task) {
         let (fired, ended) = crate::tools::event(tx, other.id, seq, factory)?;
         kill.extend(ended);
@@ -4428,7 +4449,8 @@ pub(crate) fn wake_bands(
 }
 
 /// Fires every time wait whose instant passed and task wait whose task ended, and asks about each
-/// done gate pending past the factory's `ci_timeout`. `head` reads the commit a branch points to in
+/// done gate pending past the factory's `ci_timeout` or waiting on its base past its
+/// `red_base_timeout`. `head` reads the commit a branch points to in
 /// a worktree.
 pub(crate) fn due(
     db: &mut Connection,
@@ -4443,6 +4465,12 @@ pub(crate) fn due(
         .and_then(|settings| settings.value.ci_timeout)
         .unwrap_or(crate::tools::CI_TIMEOUT);
     crate::tools::timed_out(&tx, factory, ci_timeout)?;
+    let red_base_timeout = factory
+        .settings
+        .as_ref()
+        .and_then(|settings| settings.value.red_base_timeout)
+        .unwrap_or(crate::red_base::RED_BASE_TIMEOUT);
+    crate::red_base::timed_out(&tx, factory, red_base_timeout)?;
     crate::hold::due(&tx)?;
     crate::hold::merged(&tx, factory, head)?;
     tx.commit()

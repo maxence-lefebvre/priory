@@ -2179,7 +2179,7 @@ impl Seen {
 /// result that names another head wakes the agent. The newest check at the result's commit then
 /// decides: red wakes the agent, and green with none pending or failing marks the task done. With
 /// no check at the commit, a newest snapshot of no check runs marks it done too.
-fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite::Result<Fired> {
+pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite::Result<Fired> {
     type Gate = (i64, String, Option<String>, Option<i64>, bool);
     let (task, resource, pinned, mark, after): Gate = tx.query_row(
         "SELECT waits.task, waits.resource, waits.head_sha, coalesce(
@@ -2284,6 +2284,21 @@ fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite::Result<Fir
         _ => None,
     };
     if let Some(red) = red {
+        let repo = red.data["repo"].as_str().unwrap_or_default();
+        let base = red.data["base_branch"].as_str().unwrap_or_default();
+        let names = red_names(&seen, &commit, i64::MAX);
+        match crate::red_base::judge(tx, wait, repo, base, &names)? {
+            crate::red_base::Base::Red(shared) => {
+                crate::red_base::park(tx, wait, task, repo, base, &shared)?;
+                return Ok((false, None));
+            }
+            crate::red_base::Base::Green { sha, seq } => {
+                let line = crate::red_base::green_line(wait, repo, base, &sha);
+                fire(tx, wait, task, &line, Some(seq))?;
+                return Ok((true, None));
+            }
+            crate::red_base::Base::Unshared => {}
+        }
         if let Some(stopped) = repeated(tx, factory, wait, task, &resource, &seen, &commit)? {
             return Ok((stopped, None));
         }
@@ -2405,13 +2420,8 @@ fn judge_heard(
 /// later run superseded by then, as `name (conclusion)` sorted by name, with `: error` after it
 /// when the intake read the check's first error line.
 fn signature(seen: &[Seen], commit: &str, upto: i64) -> Vec<String> {
-    let known: Vec<&Seen> = seen
+    let red: BTreeSet<String> = red_at(seen, commit, upto)
         .iter()
-        .filter(|event| event.head == commit && event.seq <= upto)
-        .collect();
-    let red: BTreeSet<String> = known
-        .iter()
-        .filter(|event| event.red_among(known.iter().copied()))
         .map(|event| {
             let name = event.data["name"].as_str().unwrap_or("-");
             let conclusion = event.data["conclusion"].as_str().unwrap_or("none");
@@ -2422,6 +2432,30 @@ fn signature(seen: &[Seen], commit: &str, upto: i64) -> Vec<String> {
         })
         .collect();
     red.into_iter().collect()
+}
+
+/// The names of the red checks of `signature`, each with its error line when the intake read one.
+fn red_names(seen: &[Seen], commit: &str, upto: i64) -> BTreeMap<String, Option<String>> {
+    red_at(seen, commit, upto)
+        .iter()
+        .map(|event| {
+            let name = event.data["name"].as_str().unwrap_or("-").to_owned();
+            (name, event.data["error"].as_str().map(str::to_owned))
+        })
+        .collect()
+}
+
+/// Each red check in `seen` at `commit` up to the event `upto` that no later run superseded by then.
+fn red_at<'a>(seen: &'a [Seen], commit: &str, upto: i64) -> Vec<&'a Seen> {
+    let known: Vec<&Seen> = seen
+        .iter()
+        .filter(|event| event.head == commit && event.seq <= upto)
+        .collect();
+    known
+        .iter()
+        .copied()
+        .filter(|event| event.red_among(known.iter().copied()))
+        .collect()
 }
 
 /// What stands above the red checks in a `ci-fix-exhausted` ask: a pull request's CI, a fork's
@@ -2506,6 +2540,7 @@ pub(crate) fn timed_out(
              JOIN tasks ON tasks.id = waits.task
              WHERE waits.daemon AND waits.kind = 'checks' AND waits.fired IS NULL
                AND waits.withdrawn IS NULL AND waits.green IS NOT 1
+               AND waits.id NOT IN (SELECT wait FROM parked_gates)
                AND tasks.state NOT IN ('done', 'failed', 'dropped')
                AND waits.created <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1)
              ORDER BY waits.id",
@@ -2553,6 +2588,7 @@ pub(crate) fn timed_out(
             title: &title,
         };
         let waited = crate::breaker::Loop::Waited {
+            reason: "ci-timeout",
             waited: timeout.as_secs(),
         };
         crate::breaker::stop(tx, factory, &ask, waited)?;
