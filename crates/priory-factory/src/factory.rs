@@ -1277,6 +1277,21 @@ pub struct IntakeSettings {
     /// unset, the intake runs on any machine.
     #[schemars(regex(pattern = r"^[A-Za-z0-9][A-Za-z0-9.-]*$"))]
     pub host: Option<String>,
+    /// When a Linear blocker stops blocking: `closed` once its issue is completed or canceled,
+    /// `released` once a completed issue is also in a release at a completed stage.
+    #[serde(default)]
+    pub linear_blocker_closes: BlockerCloses,
+}
+
+/// When a Linear blocker stops blocking the issues it blocks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum BlockerCloses {
+    /// Once its issue is completed or canceled.
+    #[default]
+    Closed,
+    /// Once its issue is canceled, or completed and in a release at a completed stage.
+    Released,
 }
 
 /// `[cloud]`: the bounds of cloud runs, which take no room and whose cost Priory cannot read.
@@ -3216,6 +3231,15 @@ impl Factory {
     pub fn github_login(&self) -> Option<&str> {
         let settings = self.settings.as_ref()?;
         settings.value.intake.github_login.as_deref()
+    }
+
+    /// When a Linear blocker stops blocking, from `[intake] linear_blocker_closes`.
+    pub fn linear_blocker_closes(&self) -> BlockerCloses {
+        self.settings
+            .as_ref()
+            .map_or_else(BlockerCloses::default, |settings| {
+                settings.value.intake.linear_blocker_closes
+            })
     }
 
     /// How long a gated command waits on the runner named `host` before it gives up; none never does.

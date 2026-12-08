@@ -85,6 +85,16 @@
           },
           "type": "array"
         },
+        "unreleased": {
+          "description": "The identifiers of the completed issues in `blockers` that wait for a release; absent\nunless `linear_blocker_closes` is `released`, or when `blockers` is null.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "url": {
           "description": "The issue's page, or the comment's for a comment.",
           "type": "string"

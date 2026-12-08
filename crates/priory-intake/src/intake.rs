@@ -12,6 +12,7 @@ mod honeycomb;
 mod intercom;
 mod issues;
 mod linear;
+mod linear_blockers;
 mod linear_webhook;
 mod linear_zone;
 mod pulls;
@@ -466,7 +467,13 @@ pub fn run(
         error
     };
     let mut linear = (!linear_triggers.is_empty())
-        .then(|| linear::Linear::start(bus, linear_triggers.clone()))
+        .then(|| {
+            linear::Linear::start(
+                bus,
+                linear_triggers.clone(),
+                factory.linear_blocker_closes(),
+            )
+        })
         .transpose()
         .map_err(|error| started("linear", error))?;
     let mut reviews = (!review_triggers.is_empty())
@@ -526,7 +533,7 @@ pub fn run(
         // missing key fails that poll only.
         let mut failed: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
         if linear.is_none() && names("linear:") {
-            match linear::Linear::start(bus, Vec::new()) {
+            match linear::Linear::start(bus, Vec::new(), factory.linear_blocker_closes()) {
                 Ok(started) => linear = Some(started),
                 Err(error) => failed.entry("linear").or_default().push(error),
             }

@@ -1,10 +1,11 @@
 use super::curl::fed;
+use super::linear_blockers::{RELEASED, blocking, released, set_blockers};
 use super::{
     BASELINE, OUTPUT, Watch, claim, dispatch, id, publish, publish_polled, recent, same_change,
 };
 use crate::log::{self, Log};
 use herdr_bus::{Message, Timestamp};
-use priory_factory::factory::{FilterValue, Trigger};
+use priory_factory::factory::{BlockerCloses, FilterValue, Trigger};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Command, Stdio};
@@ -35,9 +36,6 @@ const LABELS: &str = "labels { nodes { name } }";
 /// whose cost the history of each issue already fills, and its labels cost most of a page.
 const PLACED: &str =
     "labels(first: 20) { nodes { name } } sortOrder projectMilestone { id sortOrder targetDate }";
-/// The issues that block an issue, kept small: Linear multiplies a query's cost by page sizes.
-const BLOCKING: &str = "inverseRelations(first: 20) { nodes { type issue { identifier state { type } } } \
-    pageInfo { hasNextPage } }";
 const PAGE: &str = "pageInfo { hasNextPage endCursor }";
 /// The fields of a history entry that say what an edit changed. Linear records that a description
 /// changed, not its text.
@@ -50,6 +48,7 @@ pub(super) struct Linear<'a> {
     key: String,
     triggers: Vec<(&'a str, &'a Trigger)>,
     streams: BTreeMap<String, Option<Value>>,
+    closes: BlockerCloses,
 }
 
 /// What one poll of a stream found: its new events, oldest first, and its new marker data.
@@ -65,6 +64,7 @@ impl<'a> Linear<'a> {
     pub(super) fn start(
         bus: &dyn Log,
         triggers: Vec<(&'a str, &'a Trigger)>,
+        closes: BlockerCloses,
     ) -> Result<Self, String> {
         let key = std::env::var(KEY)
             .ok()
@@ -99,6 +99,7 @@ impl<'a> Linear<'a> {
             key,
             triggers,
             streams,
+            closes,
         })
     }
 
@@ -324,6 +325,7 @@ impl<'a> Linear<'a> {
         watched: &BTreeMap<&str, Timestamp>,
     ) -> Result<Polled, String> {
         let since = marker.and_then(|marker| marker["position"].as_str());
+        let fragment = blocking(self.closes);
         let query = format!(
             "query Issues($filter: IssueFilter, $first: Int!, $after: String) {{ \
              issues(filter: $filter, first: $first, after: $after, orderBy: updatedAt, \
@@ -331,7 +333,7 @@ impl<'a> Linear<'a> {
              ...issue {LABELS} description history(first: 50, orderBy: createdAt) {{ nodes {{ id createdAt \
              fromState {{ name }} toState {{ name type }} fromTeam {{ key }} toTeam {{ key }} \
              actor {{ displayName }} {EDITS} }} }} previousIdentifiers \
-             {BLOCKING} relations(first: 20) {{ nodes {{ type relatedIssue {{ id identifier }} }} }} }} {PAGE} }} }} {ISSUE}"
+             {fragment} relations(first: 20) {{ nodes {{ type relatedIssue {{ id identifier }} }} }} }} {PAGE} }} }} {ISSUE}"
         );
         let issues = self.nodes(&query, page(since, "updatedAt"), "/issues", since.is_some())?;
         let mut events = Vec::new();
@@ -339,7 +341,7 @@ impl<'a> Linear<'a> {
             if after(since, &issue["createdAt"]) {
                 let mut data = fields(issue);
                 data["actor"] = issue["creator"]["displayName"].clone();
-                data["blockers"] = blockers(issue);
+                set_blockers(&mut data, issue, self.closes);
                 data["time"] = issue["createdAt"].clone();
                 let name = format!("linear:issue:{}:created", text(&issue["id"]));
                 events.push(self.message(CREATED, &name, data, since.is_none())?);
@@ -357,7 +359,7 @@ impl<'a> Linear<'a> {
                 data["to_type"] = change["toState"]["type"].clone();
                 data["duplicate_of"] = duplicate_of(issue);
                 data["actor"] = change["actor"]["displayName"].clone();
-                data["blockers"] = blockers(issue);
+                set_blockers(&mut data, issue, self.closes);
                 data["time"] = change["createdAt"].clone();
                 let name = format!("linear:history:{}", text(&change["id"]));
                 events.push(self.message(STATE_CHANGED, &name, data, since.is_none())?);
@@ -394,23 +396,47 @@ impl<'a> Linear<'a> {
                 events.push(self.message(UPDATED, &name, data, since.is_none())?);
             }
         }
-        // A blocker that closes changes the issues it blocks, which Linear does not update.
-        let blocking: Vec<(&Value, &str)> = issues
-            .iter()
-            .flat_map(|issue| {
-                let relations = issue["relations"]["nodes"].as_array().into_iter().flatten();
-                relations
-                    .filter(|relation| relation["type"] == "blocks")
-                    .map(move |relation| (issue, text(&relation["relatedIssue"]["id"])))
-            })
-            .collect();
-        let ids: Vec<&str> = blocking.iter().map(|(_, id)| *id).collect();
+        // A blocker that closes, or whose release completes, changes the issues it blocks, which
+        // Linear does not update.
+        let released = match (self.closes, since) {
+            (BlockerCloses::Released, Some(since)) => {
+                self.nodes(RELEASED, released(since), "/issues", true)?
+            }
+            _ => Vec::new(),
+        };
+        let blocks = |issue: &Value| -> Vec<String> {
+            let relations = issue["relations"]["nodes"].as_array().into_iter().flatten();
+            relations
+                .filter(|relation| relation["type"] == "blocks")
+                .map(|relation| text(&relation["relatedIssue"]["id"]).to_owned())
+                .collect()
+        };
+        // Each blocker, the issue it blocks, when it changed and the change's name.
+        let mut blocking: Vec<(&Value, String, Value, String)> = Vec::new();
+        for issue in &issues {
+            let updated = &issue["updatedAt"];
+            for id in blocks(issue) {
+                let change = text(updated).to_owned();
+                blocking.push((issue, id, updated.clone(), change));
+            }
+        }
+        for issue in &released {
+            let releases = issue["releases"]["nodes"].as_array().into_iter().flatten();
+            for release in releases.filter(|release| after(since, &release["completedAt"])) {
+                let completed = &release["completedAt"];
+                for id in blocks(issue) {
+                    let change = format!("release:{}:{}", text(&release["id"]), text(completed));
+                    blocking.push((issue, id, completed.clone(), change));
+                }
+            }
+        }
+        let ids: Vec<&str> = blocking.iter().map(|(_, id, ..)| id.as_str()).collect();
         let mut blocked = BTreeMap::new();
         for ids in ids.chunks(50) {
             let query = format!(
                 "query Blocked($ids: [ID!], $first: Int!) {{ \
                  issues(filter: {{ id: {{ in: $ids }} }}, first: $first) {{ nodes {{ \
-                 ...issue {LABELS} {BLOCKING} }} {PAGE} }} }} {ISSUE}"
+                 ...issue {LABELS} {fragment} }} {PAGE} }} }} {ISSUE}"
             );
             let found = self.nodes(&query, json!({ "ids": ids, "first": 50 }), "/issues", false)?;
             blocked.extend(
@@ -419,21 +445,19 @@ impl<'a> Linear<'a> {
                     .map(|issue| (text(&issue["id"]).to_owned(), issue)),
             );
         }
-        for (blocker, id) in blocking {
-            let Some(issue) = blocked.get(id) else {
+        for (blocker, id, time, change) in blocking {
+            let Some(issue) = blocked.get(&id) else {
                 continue;
             };
             let mut data = fields(issue);
-            data["blockers"] = blockers(issue);
+            set_blockers(&mut data, issue, self.closes);
             data["blocker"] = blocker["identifier"].clone();
-            data["time"] = blocker["updatedAt"].clone();
-            let name = format!(
-                "linear:blockers:{id}:{}:{}",
-                text(&blocker["id"]),
-                text(&blocker["updatedAt"])
-            );
+            data["time"] = time;
+            let name = format!("linear:blockers:{id}:{}:{change}", text(&blocker["id"]));
             events.push(self.message(BLOCKERS, &name, data, since.is_none())?);
         }
+        // A completed release leaves the position alone: an issue update older than it may still
+        // be unread. The next poll reads the release again, and the log keeps one message per id.
         Ok(polled(ISSUES, events, &issues, "updatedAt", since))
     }
 
@@ -649,7 +673,7 @@ fn after(since: Option<&str>, time: &Value) -> bool {
 
 /// A time stream's poll: its events oldest first, and its position, the latest `field` of
 /// `nodes`. A first page with nothing means Linear holds none yet, so the stream starts at 1970.
-/// The marker lists the events at that position, which the next poll reads again.
+/// The marker lists the events at or after that position, which the next poll reads again.
 fn polled(
     stream: &str,
     mut events: Vec<Message>,
@@ -669,9 +693,10 @@ fn polled(
             |(_, raw)| raw.to_string(),
         );
     let position = latest.parse::<Timestamp>().ok();
+    // A completed release's event can be past the position, so the next poll reads it again too.
     let seen: Vec<String> = events
         .iter()
-        .filter(|event| Some(event.time) == position)
+        .filter(|event| position.is_some_and(|position| event.time >= position))
         .map(|event| event.id.to_string())
         .collect();
     Polled {
@@ -748,20 +773,10 @@ fn recover(marker: &Value, events: &[Message]) -> Value {
         marker["members"] = json!(members.into_values().collect::<Vec<_>>());
         return marker;
     }
-    let newest = events.iter().map(|event| event.time).max();
-    let at: Vec<&Message> = events
-        .iter()
-        .filter(|event| Some(event.time) == newest)
-        .collect();
-    let position = text(&marker["position"]).parse::<Timestamp>().ok();
-    // Still at the old instant: the events the old marker lists stay handled.
-    let mut seen: Vec<Value> = marker["seen"]
-        .as_array()
-        .filter(|_| newest == position)
-        .cloned()
-        .unwrap_or_default();
-    seen.extend(at.iter().map(|event| json!(event.id.to_string())));
-    marker["position"] = at[0].data["time"].clone();
+    // The position stays: a release's event can be newer than an issue update the poll had not
+    // read yet. The next poll reads the published events again and skips them.
+    let mut seen: Vec<Value> = marker["seen"].as_array().cloned().unwrap_or_default();
+    seen.extend(events.iter().map(|event| json!(event.id.to_string())));
     marker["seen"] = json!(seen);
     marker
 }
@@ -915,29 +930,6 @@ fn duplicate_of(issue: &Value) -> Value {
         })
 }
 
-/// The identifiers of the issues that block `issue` and are neither completed nor canceled. Null
-/// when Linear has more relations than one page holds, since one of those could block it.
-fn blockers(issue: &Value) -> Value {
-    let relations = &issue["inverseRelations"];
-    if relations["pageInfo"]["hasNextPage"] != false {
-        return Value::Null;
-    }
-    let open: Vec<&Value> = relations["nodes"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|relation| {
-            relation["type"] == "blocks"
-                && !matches!(
-                    relation["issue"]["state"]["type"].as_str(),
-                    Some("completed" | "canceled")
-                )
-        })
-        .map(|relation| &relation["issue"]["identifier"])
-        .collect();
-    json!(open)
-}
-
 /// Fills each stream with its newest marker, read back newest first, and returns the events of
 /// each stream published after that marker, oldest first: those of a poll a crash stopped.
 fn resume(
@@ -1065,22 +1057,11 @@ mod tests {
         #![proptest_config(ProptestConfig::with_cases(256))]
 
         #[test]
-        fn an_issue_of_any_shape_gives_its_fields_and_blockers_without_panicking(issue in json_value()) {
+        fn an_issue_of_any_shape_gives_its_fields_without_panicking(issue in json_value()) {
             member(&issue);
-            blockers(&issue);
             edited(&issue);
             excerpt(&issue);
             excerpt(&issue["description"]);
-        }
-
-        #[test]
-        fn relations_of_any_shape_give_blockers_without_panicking(
-            nodes in json_value(),
-            has_next in json_value(),
-        ) {
-            let issue = json!({ "inverseRelations": { "pageInfo": { "hasNextPage": has_next }, "nodes": nodes } });
-            blockers(&issue);
-            blockers(&json!({ "inverseRelations": { "pageInfo": { "hasNextPage": false }, "nodes": issue["inverseRelations"]["nodes"] } }));
         }
 
         #[test]

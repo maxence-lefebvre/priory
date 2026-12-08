@@ -612,6 +612,10 @@ pub struct LinearIssueCreated {
     pub actor: Option<String>,
     /// The identifiers of the open issues that block it; null past 20 relations.
     pub blockers: Option<Vec<String>>,
+    /// The identifiers of the completed issues in `blockers` that wait for a release; absent
+    /// unless `linear_blocker_closes` is `released`, or when `blockers` is null.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unreleased: Option<Vec<String>>,
     /// The `Linear-Delivery` of the webhook delivery that reported it; absent when a poll did.
     /// Linear does not sign it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -640,6 +644,10 @@ pub struct LinearStateChanged {
     pub actor: Option<String>,
     /// The identifiers of the open issues that block it; null past 20 relations.
     pub blockers: Option<Vec<String>>,
+    /// The identifiers of the completed issues in `blockers` that wait for a release; absent
+    /// unless `linear_blocker_closes` is `released`, or when `blockers` is null.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unreleased: Option<Vec<String>>,
     /// The `Linear-Delivery` of the webhook delivery that reported it; absent when a poll did.
     /// Linear does not sign it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -682,6 +690,10 @@ pub struct LinearBlockers {
     pub issue: LinearIssue,
     /// The identifiers of the open issues that block it; null past 20 relations.
     pub blockers: Option<Vec<String>>,
+    /// The identifiers of the completed issues in `blockers` that wait for a release; absent
+    /// unless `linear_blocker_closes` is `released`, or when `blockers` is null.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unreleased: Option<Vec<String>>,
     /// The identifier of the blocker whose change published the event.
     pub blocker: String,
     #[serde(flatten)]
@@ -1683,7 +1695,7 @@ pub struct Baseline {
     /// review. Linear view, Linear project and review request streams only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub members: Option<Members>,
-    /// The ids of the events at the position's instant. Linear issue and comment streams only.
+    /// The ids of the events at or after the position's instant, which the next poll skips. Linear issue and comment streams only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seen: Option<Vec<String>>,
     /// The view's filter, as Linear reported it at the poll, or the project trigger's filter.

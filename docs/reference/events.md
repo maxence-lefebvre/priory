@@ -534,8 +534,9 @@ the issue's fields, as the intake saw them:
 | `stream` | string, optional | `linear.project:<project>`, then `:` and the trigger's filter as JSON when it has one. Project events only |
 | `order` | object or null, optional | The issue's place in its project: `project_id`, `milestone` (its `id`, `sort_order` and `target_date`, or null) and `sort_order`. Lower orders come first. Null without a project |
 
-`blockers` lists the identifiers of the open issues that block the issue. It is null when the issue
-has more than 20 relations. `linear.issue.created`, `linear.issue.state_changed` and
+`blockers` lists the identifiers of the open issues that block the issue, as
+[`[intake] linear_blocker_closes`](factory.md#intake) counts them (see
+[linear.md](../intake/linear.md#blockers)). It is null when the issue has more than 20 relations. `linear.issue.created`, `linear.issue.state_changed` and
 `linear.comment.created` carry `delivery`, its `Linear-Delivery`, when a webhook delivery published
 them (see [webhooks.md](../intake/webhooks.md#linear)).
 
@@ -619,6 +620,7 @@ One message per issue created.
 | ----- | ---- | ------- |
 | `actor` | string or null | Who created it, by display name |
 | `blockers` | array of strings or null | Its open blockers |
+| `unreleased` | array of strings, optional | The completed issues in `blockers` that wait for a release. Only with `linear_blocker_closes = "released"`, and absent when `blockers` is null |
 
 ```json
 {
@@ -650,6 +652,7 @@ history entry, or the issue from a webhook, which sees no history entry.
 | `duplicate_of` | string or null | The issue it duplicates, from its `duplicate` relation; null without one, and from a webhook |
 | `actor` | string or null | Who moved it |
 | `blockers` | array of strings or null | Its open blockers |
+| `unreleased` | array of strings, optional | The completed issues in `blockers` that wait for a release. Only with `linear_blocker_closes = "released"`, and absent when `blockers` is null |
 
 ```json
 {
@@ -706,13 +709,15 @@ trigger.
 
 ### `linear.issue.blockers`
 
-One message per issue that another issue blocks, each time the blocker changes. Linear does not
-update an issue when its blocker closes, so this event carries the news.
+One message per issue that another issue blocks, each time the blocker changes, and with
+`linear_blocker_closes = "released"`, each time one of the blocker's releases reaches a completed
+stage. Linear does not update an issue when its blocker closes, so this event carries the news.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `blockers` | array of strings or null | Its open blockers |
-| `blocker` | string | The blocker whose change published the event |
+| `unreleased` | array of strings, optional | The completed issues in `blockers` that wait for a release. Only with `linear_blocker_closes = "released"`, and absent when `blockers` is null |
+| `blocker` | string | The blocker whose change, or whose release, published the event |
 
 ```json
 {
@@ -1117,7 +1122,7 @@ stream otherwise.
 | `position` | integer or string | A GitHub id or number, a count of set changes, a Linear time or a Slack `ts` |
 | `members` | array, optional | The issue fields and `order` of every issue in the view or project, or the pull request fields of every review request. Linear view, Linear project and review request streams only |
 | `filter` | any JSON value, optional | The view's filter, as Linear reported it at the poll, or the project trigger's filter. Linear view and project streams only |
-| `seen` | array of strings, optional | The ids of the events at the position's instant. Linear issue and comment streams only |
+| `seen` | array of strings, optional | The ids of the events at or after the position's instant, which the next poll skips. Linear issue and comment streams only |
 
 ```json
 { "repo": "acme/widgets", "stream": "github.issues.labeled", "position": 36430795541 }

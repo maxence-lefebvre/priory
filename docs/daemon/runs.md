@@ -455,7 +455,7 @@ the ask meets the condition and answers the ask. A close whose `merged` is null,
 longer returns the pull request, asks whatever `--if-closed` says.
 
 `--blockers` reads the `blockers` field of Linear events (see
-[linear.md](../intake/linear.md)), and is refused for a task whose source event is not a Linear one.
+[linear.md](../intake/linear.md#blockers), which says when a blocker closes), and is refused for a task whose source event is not a Linear one.
 The newest event about the issue that carries `blockers` decides: an empty list releases the task,
 and a null one, which Linear's paging left unknown, does not. `--after <issue>` reads the newest
 Linear event about the issue, and the intake polls Linear for the issue while the condition is unmet

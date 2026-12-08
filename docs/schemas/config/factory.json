@@ -123,6 +123,21 @@
       ],
       "type": "object"
     },
+    "BlockerCloses": {
+      "description": "When a Linear blocker stops blocking the issues it blocks.",
+      "oneOf": [
+        {
+          "const": "closed",
+          "description": "Once its issue is completed or canceled.",
+          "type": "string"
+        },
+        {
+          "const": "released",
+          "description": "Once its issue is canceled, or completed and in a release at a completed stage.",
+          "type": "string"
+        }
+      ]
+    },
     "Caps": {
       "additionalProperties": false,
       "description": "The factory's spend caps, in dollars, which the daemon enforces from `prices.toml` and the\nsteps' token counts.",
@@ -511,6 +526,14 @@
             "string",
             "null"
           ]
+        },
+        "linear_blocker_closes": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/BlockerCloses"
+            }
+          ],
+          "description": "When a Linear blocker stops blocking: `closed` once its issue is completed or canceled,\n`released` once a completed issue is also in a release at a completed stage."
         }
       },
       "type": "object"
