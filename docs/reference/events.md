@@ -435,6 +435,38 @@ and:
 }
 ```
 
+### `github.branch.check_runs`
+
+The newest run of each check at the tip of a base branch that an open pull request with a red check
+merges into. A poll publishes it once per tip and set of red and pending checks. Subject:
+`owner/name@<branch>`. It carries no pull request fields. See
+[pull-requests.md](../intake/pull-requests.md#check-runs-on-the-base-branch).
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `repo` | string | `owner/name` |
+| `branch` | string | The base branch, such as `main` |
+| `head_sha` | string | The tip commit the runs ran on |
+| `url` | string | The tip commit's page |
+| `red` | array of strings | The checks whose newest run there failed or was cancelled, by name, sorted |
+| `pending` | array of strings | The checks whose newest run there has not concluded |
+| `passed` | array of strings | The checks whose newest run there succeeded, was neutral or skipped |
+| `errors` | object | The first error line of each red check that has one, by name |
+
+```json
+{
+  "repo": "acme/widgets",
+  "branch": "main",
+  "head_sha": "e97900240ba9f77d54d59ab97ced618f024fb9aa",
+  "url": "https://github.com/acme/widgets/commit/e97900240ba9f77d54d59ab97ced618f024fb9aa",
+  "red": ["lint", "test"],
+  "pending": [],
+  "passed": ["build"],
+  "errors": { "test": "test checks::red_base panicked at src/lib.rs:12:5" },
+  "time": "2026-11-17T16:06:01.482913Z"
+}
+```
+
 ### `github.pull_request.review_requested`
 
 One message per open pull request, in any repository, that asks a reviewer for a review and did not
@@ -502,8 +534,9 @@ the issue's fields, as the intake saw them:
 | `stream` | string, optional | `linear.project:<project>`, then `:` and the trigger's filter as JSON when it has one. Project events only |
 | `order` | object or null, optional | The issue's place in its project: `project_id`, `milestone` (its `id`, `sort_order` and `target_date`, or null) and `sort_order`. Lower orders come first. Null without a project |
 
-`blockers` lists the identifiers of the open issues that block the issue. It is null when the issue
-has more than 20 relations. `linear.issue.created`, `linear.issue.state_changed` and
+`blockers` lists the identifiers of the open issues that block the issue, as
+[`[intake] linear_blocker_closes`](factory.md#intake) counts them (see
+[linear.md](../intake/linear.md#blockers)). It is null when the issue has more than 20 relations. `linear.issue.created`, `linear.issue.state_changed` and
 `linear.comment.created` carry `delivery`, its `Linear-Delivery`, when a webhook delivery published
 them (see [webhooks.md](../intake/webhooks.md#linear)).
 
@@ -587,6 +620,7 @@ One message per issue created.
 | ----- | ---- | ------- |
 | `actor` | string or null | Who created it, by display name |
 | `blockers` | array of strings or null | Its open blockers |
+| `unreleased` | array of strings, optional | The completed issues in `blockers` that wait for a release. Only with `linear_blocker_closes = "released"`, and absent when `blockers` is null |
 
 ```json
 {
@@ -618,6 +652,7 @@ history entry, or the issue from a webhook, which sees no history entry.
 | `duplicate_of` | string or null | The issue it duplicates, from its `duplicate` relation; null without one, and from a webhook |
 | `actor` | string or null | Who moved it |
 | `blockers` | array of strings or null | Its open blockers |
+| `unreleased` | array of strings, optional | The completed issues in `blockers` that wait for a release. Only with `linear_blocker_closes = "released"`, and absent when `blockers` is null |
 
 ```json
 {
@@ -674,13 +709,15 @@ trigger.
 
 ### `linear.issue.blockers`
 
-One message per issue that another issue blocks, each time the blocker changes. Linear does not
-update an issue when its blocker closes, so this event carries the news.
+One message per issue that another issue blocks, each time the blocker changes, and with
+`linear_blocker_closes = "released"`, each time one of the blocker's releases reaches a completed
+stage. Linear does not update an issue when its blocker closes, so this event carries the news.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `blockers` | array of strings or null | Its open blockers |
-| `blocker` | string | The blocker whose change published the event |
+| `unreleased` | array of strings, optional | The completed issues in `blockers` that wait for a release. Only with `linear_blocker_closes = "released"`, and absent when `blockers` is null |
+| `blocker` | string | The blocker whose change, or whose release, published the event |
 
 ```json
 {
@@ -1085,7 +1122,7 @@ stream otherwise.
 | `position` | integer or string | A GitHub id or number, a count of set changes, a Linear time or a Slack `ts` |
 | `members` | array, optional | The issue fields and `order` of every issue in the view or project, or the pull request fields of every review request. Linear view, Linear project and review request streams only |
 | `filter` | any JSON value, optional | The view's filter, as Linear reported it at the poll, or the project trigger's filter. Linear view and project streams only |
-| `seen` | array of strings, optional | The ids of the events at the position's instant. Linear issue and comment streams only |
+| `seen` | array of strings, optional | The ids of the events at or after the position's instant, which the next poll skips. Linear issue and comment streams only |
 
 ```json
 { "repo": "acme/widgets", "stream": "github.issues.labeled", "position": 36430795541 }
@@ -1264,6 +1301,7 @@ answer, and says what became of it in `priory.ask.applied`. Subject: `<runner>:<
 | `text` | string | The answer |
 | `run` | boolean | `--run` or `run: true`: the person confirmed that the answer runs the ask's command, on that runner |
 | `by` | string | `cli` or `serve` |
+| `comments` | array, optional | The comments of `priory answer --comment`, stored with the answer: each with `file`, a part's path or its end such as `.priory/plan.md`, or null for the result's summary, `first` and `last`, its line range, and `body`. See [Comments on a plan](../daemon/asks.md#comments-on-a-plan) |
 | `submission` | UUID string, optional | The message's own `id`, which `priory.ask.applied` names. A message without it is known by its `id` |
 
 ```json
@@ -1297,6 +1335,61 @@ dismiss. Subject: `<runner>:<ask>`.
   "ask": 8,
   "revision": 2,
   "submission": "0196f1c4-2c3d-7e5f-9a0b-1c2d3e4f5a6b"
+}
+```
+
+### `priory.ask.commented`
+
+One message per comment on the plan of another runner's ask, from `POST
+/api/asks/RUNNER:ASK/comments`. Only that runner applies it, with the checks of a local comment,
+and says what became of it in `priory.ask.applied`. Subject: `<runner>:<ask>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner whose ask it comments on |
+| `ask` | integer | The ask's id on that runner |
+| `revision` | integer | The question revision the person read |
+| `file` | string or null | The part's path as the posted plan lists it; null for the result's summary |
+| `first`, `last` | integer | The 1-based line range |
+| `quote` | string | The text of those lines, joined by newlines |
+| `body` | string | What the person wrote, at most 4 KB |
+| `submission` | UUID string | The message's own `id`, which `priory.ask.applied` names |
+
+```json
+{
+  "runner": "desktop",
+  "ask": 7,
+  "revision": 1,
+  "file": "/w/7/.priory/plan.md",
+  "first": 14,
+  "last": 15,
+  "quote": "- Add an ask_comments table.\n- One schema bump.",
+  "body": "Why a new table?",
+  "submission": "0196f1c5-3d4e-7f60-8a1b-2c3d4e5f6a7b"
+}
+```
+
+### `priory.ask.uncommented`
+
+One message per removal of a comment on the plan of another runner's ask, from `POST
+/api/asks/RUNNER:ASK/comments/COMMENT/delete`. Only that runner applies it. Subject:
+`<runner>:<ask>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner whose ask the comment is on |
+| `ask` | integer | The ask's id on that runner |
+| `revision` | integer | The question revision the person read |
+| `comment` | integer | The comment's id on that runner |
+| `submission` | UUID string | The message's own `id`, which `priory.ask.applied` names |
+
+```json
+{
+  "runner": "desktop",
+  "ask": 7,
+  "revision": 1,
+  "comment": 3,
+  "submission": "0196f1c6-4e5f-7061-9b2c-3d4e5f6a7b8c"
 }
 ```
 
@@ -1343,15 +1436,15 @@ never posted. Subject: `<runner>:<ask>`.
 
 ### `priory.ask.applied`
 
-The owner of an ask applied or refused an answer or dismiss another machine sent. Subject:
-`<runner>:<ask>`.
+The owner of an ask applied or refused an answer, dismiss or comment another machine sent.
+Subject: `<runner>:<ask>`.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `runner` | string | The runner that owns the ask |
 | `ask` | integer | The ask's id on that runner |
-| `submission` | UUID string | The `submission` of the answer or dismiss |
-| `outcome` | `answered`, `dismissed` or `refused` | What became of it |
+| `submission` | UUID string | The `submission` of the answer, dismiss or comment |
+| `outcome` | `answered`, `dismissed`, `commented`, `uncommented` or `refused` | What became of it |
 | `why` | string, optional | Why it was refused, as the local CLI would say it |
 
 ```json

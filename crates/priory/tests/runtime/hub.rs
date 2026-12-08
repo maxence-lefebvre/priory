@@ -18,6 +18,7 @@ fn another_runners_open_ask_is_listed_with_its_runner_on_the_asks_and_desk_endpo
         .find(|item| item["id"] == id)
         .unwrap_or_else(|| panic!("{desk}"));
     assert_eq!(item["runner"], "a");
+    assert_eq!(item["priority"], "warning");
     assert!(
         desk["ranked"]
             .as_array()

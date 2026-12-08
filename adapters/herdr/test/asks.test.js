@@ -6,9 +6,9 @@ import { askDetail, asksList, press, refusal, tomorrowAt } from "../mods/priory-
 process.env.TZ = "UTC";
 
 // Captured from `priory asks --all --json` on a scratch factory, its asks seeded by SQL as
-// crates/priory/tests/serve.rs seeds them. asks-revised.json is the same state after ask 1 moved
-// to revision 3 and ask 2, snoozed, to revision 2. Each ask's `risk` is the one the CLI lists with
-// task 2 graded red and task 3 green.
+// crates/priory/tests/serve/main.rs seeds them. asks-revised.json is the same state after ask 1
+// moved to revision 3 and ask 2, snoozed, to revision 2. Each ask's `risk` is the one the CLI lists
+// with task 2 graded red and task 3 green.
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
 const { asks } = fixture("asks.json");
 const now = Date.parse("2026-11-20T20:50:00Z");

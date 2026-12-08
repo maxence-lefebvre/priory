@@ -194,6 +194,13 @@ fn a_view_only_machine_lists_each_task_no_runner_accepts_with_the_runners_reason
         .filter(|item| item["kind"] == "queue")
         .map(|item| (&item["id"], &item["what"]))
         .collect();
+    let unaccepted = desk["items"].as_array().unwrap().iter();
+    assert!(
+        unaccepted
+            .filter(|item| item["kind"] == "queue")
+            .all(|item| item["priority"] == "info"),
+        "{desk}"
+    );
     let what = json!("-: no runner accepts it until 18:00");
     assert_eq!(
         items,

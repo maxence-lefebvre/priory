@@ -265,7 +265,7 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
     let bus = log::open(factory.log())?;
     tools::backfill_endings(&mut db, &factory.workflows)?;
     state::bands(&mut db, &factory.bands(), factory.age())?;
-    state::fairness(&db, factory.fair())?;
+    state::fairness(&mut db, factory.fair(), &factory.lanes().weights())?;
     state::pattern_least(&db, factory.pattern_least())?;
     state::irreversible_asks(&mut db, &factory.workflows)?;
     state::wake_bands(&mut db, &factory.workflows)?;
@@ -567,7 +567,7 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         if live.poll(&mut db, &trace, true)? {
             let factory = live.factory();
             state::bands(&mut db, &factory.bands(), factory.age())?;
-            state::fairness(&db, factory.fair())?;
+            state::fairness(&mut db, factory.fair(), &factory.lanes().weights())?;
             state::pattern_least(&db, factory.pattern_least())?;
             state::irreversible_asks(&mut db, &factory.workflows)?;
             state::wake_bands(&mut db, &factory.workflows)?;
@@ -1421,6 +1421,7 @@ enum Person {
     Dismiss(Called<Dismiss>),
     Act(Act),
     Overturn(crate::overturn::Line),
+    LaneAct(crate::bulk::LaneLine),
 }
 
 impl Person {
@@ -1431,6 +1432,7 @@ impl Person {
             Input::Dismiss(dismiss) => Some(Person::Dismiss(dismiss)),
             Input::Act(act) => Some(Person::Act(act)),
             Input::Overturn(line) => Some(Person::Overturn(line)),
+            Input::LaneAct(line) => Some(Person::LaneAct(line)),
             _ => None,
         }
     }
@@ -1448,6 +1450,7 @@ impl Person {
             Person::Dismiss(dismiss) => (tools::dismiss(db, dismiss, trace.factory)?, None),
             Person::Act(act) => tools::act(db, act, trace)?,
             Person::Overturn(line) => crate::overturn::apply(db, line, trace)?,
+            Person::LaneAct(line) => (crate::bulk::apply(db, &line.lane_act, trace.factory)?, None),
         })
     }
 }
@@ -1514,8 +1517,8 @@ enum Input {
     Snooze(Snooze),
     Choice(sections::Choice),
     Comment(sections::Comment),
-    PlanComment(crate::plan::CommentLine),
-    PlanUncomment(crate::plan::UncommentLine),
+    PlanComment(Called<crate::plan::CommentLine>),
+    PlanUncomment(Called<crate::plan::UncommentLine>),
     Progress(progress::Put),
     Gate(Gate),
     Proof(crate::proof::Line),
@@ -1525,6 +1528,7 @@ enum Input {
     Read(crate::post::ReadLine),
     BatchEdit(crate::batch::EditLine),
     Move(state::MoveLine),
+    LaneAct(crate::bulk::LaneLine),
     Keyboard(crate::keyboard::TakeLine),
     KeyboardReturn(crate::keyboard::ReturnLine),
     Keys(crate::keyboard::KeysLine),
@@ -1863,7 +1867,8 @@ fn take_line(
             Ok((replied(Ok(String::new())), None))
         }
         Ok(Input::Usage(line)) => {
-            let kept = crate::plan_usage::readings::sent(&runtime::home(), &line);
+            let home = runtime::home();
+            let kept = crate::plan_usage::readings::sent(db, &home, &line, jiff::Timestamp::now())?;
             Ok((replied(kept.map(|()| String::new())), None))
         }
         Ok(Input::Scoped(line)) => Ok((replied(crate::scoped::sent(db, &line.scoped)?), None)),
@@ -2019,6 +2024,10 @@ fn take_line(
         }
         Ok(Input::Overturn(line)) => {
             let (reply, kill) = Person::Overturn(line).apply(db, trace)?;
+            Ok((replied(reply), kill))
+        }
+        Ok(Input::LaneAct(line)) => {
+            let (reply, kill) = Person::LaneAct(line).apply(db, trace)?;
             Ok((replied(reply), kill))
         }
         Ok(Input::Snooze(snooze)) => Ok((replied(snooze::snooze(db, &snooze, trace)?), None)),

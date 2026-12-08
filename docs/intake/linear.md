@@ -143,6 +143,27 @@ Linear does not update an issue when its blocker closes. So for each updated iss
 reads the issues it blocks, and the issues stream publishes one `linear.issue.blockers` per blocked
 issue, with that issue's fields and open blockers.
 
+[`[intake] linear_blocker_closes`](../reference/factory.md#intake) says when a blocker stops
+blocking:
+
+| Blocker's state type | `closed`, the default | `released` |
+| -------------------- | --------------------- | ---------- |
+| `completed` | closed | open until one of its releases is in a stage of type `completed` |
+| `canceled` | closed | closed |
+| any other | open | open |
+
+Many teams complete an issue when its pull request merges, before the change reaches production.
+With `released`, a task that waits on its blockers waits for the release instead. A completed
+blocker in no release stays open, so a team that turns `released` on sees the wait, not an early
+start. A release completing changes no issue, so with `released` each poll of the issues stream
+also reads the issues with a release that completed since its position, and publishes
+`linear.issue.blockers` for each issue they block. The release's `completedAt` is the event's
+`time`. It does not move the stream's position, since an issue update before it may still be
+unread. Each poll reads the release again until the position passes it, and the marker's `seen`
+skips the event it already published. With `released`, these events also carry `unreleased`, the
+completed blockers that wait for a release, and a held task's reason names each one as "done,
+waits for a release".
+
 | Event | Carries `blockers` |
 | ----- | ------------------ |
 | `linear.issue.created`, `linear.issue.state_changed`, `linear.issue.blockers` | yes |
@@ -165,7 +186,7 @@ Each message id is a UUIDv5 of a name (see [envelope.md](envelope.md)):
 | `linear.issue.state_changed` | `linear:history:{history id}`; a webhook's is `linear:webhook:state_changed:{issue id}:{state id}:{createdAt}`, and the two match by content (see [webhooks.md](webhooks.md#linear)) |
 | `linear.issue.updated` | `linear:history:{history id}:updated`; a team move's is `linear:history:{history id}:moved` |
 | `linear.comment.created` | `linear:comment:{comment id}` |
-| `linear.issue.blockers` | `linear:blockers:{blocked issue id}:{blocker issue id}:{blocker updatedAt}` |
+| `linear.issue.blockers` | `linear:blockers:{blocked issue id}:{blocker issue id}:{blocker updatedAt}`; for a completed release, `linear:blockers:{blocked issue id}:{blocker issue id}:release:{release id}:{completedAt}` |
 
 ## Positions and baselines
 
@@ -223,7 +244,7 @@ leaves no marker, so the next poll is a baseline again. It reports no issue that
 | Key | `LINEAR_API_KEY`. The intake refuses to start without it when the factory has a Linear trigger |
 | Endpoint | `https://api.linear.app/graphql`, through `curl` |
 | Timeout | 60 seconds per request; the next poll retries it |
-| Queries per poll | one per view, one per project and filter, two for issues and comments, one per extra page of 100, and one per 50 issues that the updated issues block |
+| Queries per poll | one per view, one per project and filter, two for issues and comments, one per extra page of 100, one per 50 issues that the updated issues block, and with `linear_blocker_closes = "released"`, one per 50 issues whose release completed |
 | Rate limit | Linear allows 2,500 requests an hour per user, across the user's keys. See [Complexity](#complexity) for its other limit |
 
 `curl` reads the key from standard input, so it stays out of process lists. `--disable` makes curl
@@ -247,6 +268,10 @@ It reads 20 labels per issue to stay there. At one poll a minute, the hourly bud
 pages per poll, shared by all the factory's views and projects and everything else the user's keys
 read. An unfiltered project also reads its completed issues on each poll, so give a `linear.project`
 trigger a `state` filter, such as `["triage", "backlog", "unstarted", "started"]`.
+
+With `linear_blocker_closes = "released"`, each of the 20 blocking relations an issue reads also
+reads its blocker's first completed release. That takes a relation from about 3.3 points to about
+6.6, so 66 more points per issue that the issues stream or a blocked-issues query reads.
 
 ## Limits
 
@@ -273,6 +298,12 @@ trigger a `state` filter, such as `["triage", "backlog", "unstarted", "started"]
 - A state change past the last 50 history entries of an issue between two polls is missed.
 - `blockers` reads 20 relations of an issue, and `linear.issue.blockers` follows 20 relations of
   each updated blocker. An issue with more is unknown. A blocker with more misses some.
+- With `released`, `blockers` reads one completed release of each blocker, and the poll reads 5
+  completed releases of each issue. A release that moves back out of its completed stage publishes
+  nothing, so a blocker it reopens shows only in the next event that carries `blockers`.
+- With `released`, a completed blocker in no release holds its task until it joins a release that
+  completes, or a person releases the task. The task's reason names it as "done, waits for a
+  release".
 - A removed blocking relation, unlike a closed blocker, publishes no event about the issue it
   blocked, since the blocker no longer names it. A hold on its blockers stays until another event
   about the issue says it has none, or a person releases it.

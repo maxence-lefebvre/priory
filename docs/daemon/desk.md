@@ -7,11 +7,12 @@ reading each task.
 `priory desk` first prints the lines that hold work back: the pause (see [Pause](#pause)),
 [autopilot](waits.md#autopilot), each [spend cap](spend.md) reached, each
 [review limit](runs.md#review-limit) and [rollout window](runs.md#rollout-window) that holds a
+task, each lane or trigger at its [`max_running`](runs.md#at-most-so-many-running) that holds a
 task, the [keep busy](runs.md#keep-busy)
 lines while pooled items wait and the picker requests nothing, and one per pool that is skipped,
 off or down, the stall banner while the queue is stalled, and the
 [intake banner](#intake-banner). Then it lists what waits on a person, oldest
-first: since, kind, id, task, lane, what and the task's generation.
+first: since, [priority](#priority), kind, id, task, lane, what and the task's generation.
 [serve.md](../reference/serve.md#desk) lists the fields of `priory desk --json`.
 
 | Kind | Id | What | Since |
@@ -27,6 +28,7 @@ first: since, kind, id, task, lane, what and the task's generation.
 | `memory` | the memory grant | `waits for <N> GB: <command>`, then `; grant <id> of task <task> holds <N> GB for <time>` for the longest held grant. A grant held past an hour while others wait has its own row: `holds <N> GB for <time> while <n> grants wait: <command>` (see [memory-gate.md](memory-gate.md)) | it was requested, or granted for the held row |
 | `memories` | `memories` | `` <n> memory candidates wait for a person: <name>, <name>; see them with `priory memories` ``. One row while any candidate waits (see [Memory candidates](#memory-candidates)) | the oldest candidate was written |
 | `pattern` | the failure pattern's id | `` <workflow>/<step>: <n> tasks stopped for one reason: <text>; see it with `priory patterns show <id>` ``, for an open pattern of at least `[patterns] least` tasks, 2 by default (see [patterns.md](patterns.md)) | its latest task stopped |
+| `base` | the repository and branch, such as `owner/repo@main` | `main of owner/repo is red: lint, test; 2 tasks wait on it: 12, 14`, one row per base branch that the checks gates of active tasks wait on (see [waits.md](waits.md#a-red-base-branch)) | the first gate began to wait |
 | `queue` | the task's place in the queue | its band, then its reason when it has one | the task last changed state |
 | `sweep` | the script's run | its command, then `running`, or its status and output: for the open stall, or for a scheduled run, with no task, while it runs or after it failed | it started |
 | `report` | the report's inbox sequence number | `<source>: <line>`, for an unread report | it was posted |
@@ -72,7 +74,7 @@ groups, first to last:
 
 | Group | Items | `why` |
 | ----- | ----- | ----- |
-| Alarms | `blocked`, `failed`, an `uncertain` `prompt` or `command`, an unread `intake` report: a source that fails to poll, an unread `landed wrong` report: a task's merge that is red on its base branch or was reverted, and an unread `stall` report: a run that stalled or sat behind a Claude Code panel (see [health.md](health.md#stalls-and-the-handler)) | `work stopped and waits on a person` |
+| Alarms | `blocked`, `failed`, an `uncertain` `prompt` or `command`, a `base` row: a red base branch that tasks wait on, an unread `intake` report: a source that fails to poll, an unread `landed wrong` report: a task's merge that is red on its base branch or was reverted, and an unread `stall` report: a run that stalled or sat behind a Claude Code panel (see [health.md](health.md#stalls-and-the-handler)) | `work stopped and waits on a person` |
 | Asks that open a door | an ask whose answer lets an irreversible step run (its risk is `irreversible`), and an ask of a task that reviews a pull request, whose key ends in `:review:<login>` | ``it runs `<argv[0]>` in <target>`` for an ask that runs a command (see [tools.md](../reference/tools.md#commands-an-answer-runs)), ``it lets step `<step>` run`` for another ask that approves an irreversible step, or `it reviews a pull request` |
 | Plans | another ask at a human step, such as `approve-plan` | `it approves a plan` |
 | Other asks | every other ask, such as an agent's or an outside one | `it waits on a person` |
@@ -82,6 +84,19 @@ groups, first to last:
 Each group lists its items oldest first. The queue, the worktrees that stay and a snoozed item never
 rank, even with `--all`. Each ranked item also carries `title`, the line a notification carries
 (see [serve.md](serve.md#desktop-notifications)).
+
+## Priority
+
+Each item carries a `priority`, one of `alarm`, `warning`, `caution` and `info`, from the model in
+[desk-alerts.md](../design/desk-alerts.md#the-model). It names how much the item needs a person.
+It does not rank yet: [The next thing](#the-next-thing) still orders the items by its groups.
+
+| Priority | Items |
+| -------- | ----- |
+| `alarm` | `blocked`, `failed`, `prompt`, `command`, `delivery`, `base`, and an unread `intake`, `landed wrong` or `stall` report |
+| `warning` | every `ask`, a `pattern`, and a `memory` row for a grant held past an hour while others wait |
+| `caution` | `held`, `retired`, and a `memory` row for a grant that waits for room |
+| `info` | `todo`, `memories`, every other `report`, `sweep`, `batch`, `queue` and `worktree` |
 
 ## To-dos
 
@@ -250,6 +265,13 @@ next run starts, with the reason `waits: priory is paused: <reason>`, or
 the task `asleep` holds nothing: the answer or event that wakes it later starts its run as usual. A
 lead's or an investigator's task still starts: it answers a task that already ran (see
 [runs.md](runs.md#work-already-running)).
+
+While the pause holds, the desk folds the `queue` rows of the tasks it holds under its line: it
+matches each task's stored reason, `waits: priory is paused`, and lists no row for it. `priory desk`
+adds their count to the line, such as
+``paused since <since>: budget; 2 queued tasks wait for it; see them with `priory queue` ``.
+`priory desk --json` and `/api/desk` carry them as `pause.folded`. Once the pause ends, each task
+still queued shows as its own row again.
 
 The pause lives in the state file, so it survives a daemon restart, and `pause` and `unpause` work
 while the daemon is stopped. A second `pause` keeps the first one's start and takes the new reason

@@ -89,9 +89,11 @@ Each time it checks, the daemon takes, for each window, the newest reading of th
 
 - **Its own runs.** Each Claude run's `--settings` names `priory hook StatusLine` as its status
   line command ([runs.md](runs.md)). Claude Code calls it after each turn with `rate_limits` in its
-  input, and the command sends the `five_hour` and `seven_day` windows to the daemon on the socket.
-  It prints nothing, so the run's status line stays empty. Input with no `rate_limits`, as for an
-  account billed by use, sends nothing.
+  input, and the command sends the `five_hour` and `seven_day` windows to the daemon on the socket,
+  with the run's `PRIORY_SESSION`. It prints nothing, so the run's status line stays empty. Input
+  with no `rate_limits`, as for an account billed by use, sends nothing, and so does a command
+  with no `PRIORY_SESSION`. The daemon refuses a reading whose session names no live run. A run's
+  id is no secret, so this check does not stop a process that knows one.
 - **The probe.** See [The probe](#the-probe).
 - **The snapshot file.** `~/.cache/over9k/usage/claude.json` in the daemon's own `HOME`:
   `{"at": 1796224222, "five_hour": null, "seven_day": {"used_percentage": 12, "resets_at":
@@ -101,11 +103,18 @@ Each time it checks, the daemon takes, for each window, the newest reading of th
   between Priory's runs.
 
 The daemon keeps the latest reading of its runs and of the probe in `usage/<account>.json` in
-[Priory home](home.md), in the snapshot file's format, and drops a reading older than the one it
-keeps. `<account>` is `oauthAccount.accountUuid` of `$CLAUDE_CONFIG_DIR/.claude.json`, else of
-`~/.claude.json`, or `default` when it names none. A run uses the daemon's account, so the daemon
-reads only that account's file: after a login to another account, the old account's readings no
-longer count. The snapshot file names no account, so it counts for whichever account is logged in.
+[Priory home](home.md), in the snapshot file's format. It drops a reading older than the one it
+keeps, and refuses one dated more than 2 minutes past its clock, which would hide every later
+reading until the clock caught up. It also refuses a reading that puts a window lower than the kept
+reading of the same window, the one with the same `resets_at`, so a run cannot lower a window's
+reading. A reading with a later `resets_at` is of a new window, and the daemon keeps it, so a run
+that sends a later `resets_at` still can. When it picks the newest source, it skips a snapshot file
+dated more than 2 minutes past its clock in the same way. The daemon names the account, never the
+run, so the status line command never reads Claude's config. `<account>` is
+`oauthAccount.accountUuid` of `$CLAUDE_CONFIG_DIR/.claude.json`, else of `~/.claude.json`, or
+`default` when it names none. A run uses the daemon's account, so the daemon reads only that
+account's file: after a login to another account, the old account's readings no longer count. The
+snapshot file names no account, so it counts for whichever account is logged in.
 
 ### The probe
 

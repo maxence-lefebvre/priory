@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 
+mod bulk;
 mod follow;
 mod help;
 
@@ -819,15 +820,22 @@ fn trace() -> ExitCode {
     exit("trace", printed)
 }
 
-/// Prints `priory recap [--since <window>] [--max-bytes N]`: the window's results, answers, says,
-/// step ends, failed or blocked tasks and candidate names, redacted and bounded, for a dream to read.
+/// Prints `priory recap [--since <window>] [--max-bytes N] [--outcome]`: the window's results,
+/// answers, says, step ends, failed or blocked tasks and candidate names, redacted and bounded, for
+/// a dream to read. With `--outcome`, one line: `empty` when nothing in it is worth a dream, else
+/// `day`.
 fn recap(args: Vec<String>) -> ExitCode {
     let (mut since, mut max_bytes) = (
         priory_core::recap::SINCE.to_owned(),
         priory_core::recap::MAX_BYTES,
     );
+    let mut outcome = false;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
+        if arg == "--outcome" {
+            outcome = true;
+            continue;
+        }
         match (arg.as_str(), args.next()) {
             ("--since", Some(window)) => since = window,
             ("--max-bytes", Some(bytes)) => match bytes.parse() {
@@ -841,6 +849,14 @@ fn recap(args: Vec<String>) -> ExitCode {
         let now = now.to_string();
         let db = state::open()?;
         let start = report::start(&db, &since, &now)?;
+        if outcome {
+            let except = priory_core::recap::own_key(&db, std::env::var("PRIORY_TASK").ok())
+                .map_err(|error| error.to_string())?;
+            let empty = priory_core::recap::empty(&db, &start, &now, except.as_deref())
+                .map_err(|error| error.to_string())?;
+            println!("{}", if empty { "empty" } else { "day" });
+            return Ok(());
+        }
         let recap = priory_core::recap::recap(&db, &start, &now, max_bytes)
             .map_err(|error| error.to_string())?;
         print!("{recap}");
@@ -2612,7 +2628,11 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
             }
             "desk" => {
                 if let Some(paused) = value["paused"].as_str() {
-                    state::emit(paused);
+                    state::emit(&match value["pause"]["folded"].as_array().map_or(0, Vec::len) {
+                        0 => paused.to_owned(),
+                        1 => format!("{paused}; 1 queued task waits for it; see it with `priory queue`"),
+                        n => format!("{paused}; {n} queued tasks wait for it; see them with `priory queue`"),
+                    });
                 }
                 if let Some(line) = autopilot::line(&value["autopilot"]) {
                     state::emit(&line);
@@ -2674,6 +2694,7 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
                 listing::print(
                     &[
                         "since",
+                        "priority",
                         "kind",
                         "id",
                         "task",
@@ -3994,6 +4015,23 @@ fn answer(mut args: Vec<String>) -> ExitCode {
     if let Some(at) = run {
         args.remove(at);
     }
+    let mut comments = Vec::new();
+    let mut commented = String::new();
+    while let Some(at) = args
+        .iter()
+        .take_while(|arg| *arg != "--")
+        .position(|arg| arg == "--comment")
+    {
+        let [_, anchor, body] = &args[at..(at + 3).min(args.len())] else {
+            return usage();
+        };
+        match tools::LineComment::parse(anchor, body) {
+            Ok(comment) => comments.push(comment),
+            Err(refused) => return exit("answer", Err(refused)),
+        }
+        commented.push_str(&format!("--comment {} {} ", quoted(anchor), quoted(body)));
+        args.drain(at..at + 3);
+    }
     let Some((revision, rest)) = revised(args) else {
         return usage();
     };
@@ -4006,7 +4044,10 @@ fn answer(mut args: Vec<String>) -> ExitCode {
         let run = if run.is_some() { "--run " } else { "" };
         let rest = [dir, Some(ask.as_str()), Some(text.as_str())];
         return unrevised("answer", ask, |revision| {
-            format!("priory answer --revision {revision} {run}{}", words(&rest))
+            format!(
+                "priory answer --revision {revision} {run}{commented}{}",
+                words(&rest)
+            )
         });
     };
     // This machine's ask by its number or name, else another runner's, which goes through the log
@@ -4027,6 +4068,7 @@ fn answer(mut args: Vec<String>) -> ExitCode {
         text: text.clone(),
         run: run.is_some(),
         by: "cli".to_owned(),
+        comments,
     };
     if let Some((runner, _)) = remote {
         let Some(factory) = load(&factory::folder(dir)) else {
@@ -4037,6 +4079,18 @@ fn answer(mut args: Vec<String>) -> ExitCode {
             Ok(mirrored) => mirrored,
             Err(refused) => return exit("answer", Err(refused)),
         };
+        // A runner older than comments on answers would apply the answer and drop its comments.
+        let takes_comments = mirrored
+            .as_ref()
+            .is_some_and(|ask| ask["plan_file"]["comments"].is_array());
+        if !answer.comments.is_empty() && !takes_comments {
+            return exit(
+                "answer",
+                Err(format!(
+                    "ask {label} shows no plan with comments here, so {runner} may drop them: answer without --comment, or wait for its plan to show"
+                )),
+            );
+        }
         // The command runs on the ask's own runner, so the person confirms it knowing where.
         let runs = mirrored.as_ref().is_some_and(|ask| {
             ask["command"]["runs"]
@@ -4674,16 +4728,7 @@ fn current_revision(ask: &str) -> Option<i64> {
 /// it, after `--` when one starts with `-`.
 fn words(words: &[Option<&str>]) -> String {
     let words: Vec<&str> = words.iter().flatten().copied().collect();
-    let quoted = words.iter().map(|word| {
-        let plain = !word.is_empty()
-            && word
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "-_./:@%+=,".contains(c));
-        match plain {
-            true => (*word).to_owned(),
-            false => format!("'{}'", word.replace('\'', "'\\''")),
-        }
-    });
+    let quoted = words.iter().map(|word| quoted(word));
     let dashes = words.iter().any(|word| word.starts_with('-'));
     dashes
         .then(|| "--".to_owned())
@@ -4691,6 +4736,18 @@ fn words(words: &[Option<&str>]) -> String {
         .chain(quoted)
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// `word` as one shell word.
+fn quoted(word: &str) -> String {
+    let plain = !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./:@%+=,".contains(c));
+    match plain {
+        true => word.to_owned(),
+        false => format!("'{}'", word.replace('\'', "'\\''")),
+    }
 }
 
 /// Splits `[--revision N | --expected N] [--] ARGS` into the revision and the other arguments.
@@ -5253,6 +5310,9 @@ fn search(args: Vec<String>) -> ExitCode {
 
 /// Sets a task's band and its place in the band's person order.
 fn move_task(args: Vec<String>) -> ExitCode {
+    if bulk::names_lane(&args) {
+        return bulk::lane_verb("move", args);
+    }
     let Some((expected, args)) = expected(args) else {
         return usage();
     };
@@ -5297,6 +5357,9 @@ fn move_task(args: Vec<String>) -> ExitCode {
 
 /// Sends `priory hold TASK --reason TEXT [CONDITION]` to the daemon, which applies it.
 fn hold(args: Vec<String>) -> ExitCode {
+    if bulk::names_lane(&args) {
+        return bulk::lane_verb("hold", args);
+    }
     let mut args = args.into_iter();
     let Some(task) = args.next() else {
         return usage();
@@ -5343,6 +5406,9 @@ fn hold(args: Vec<String>) -> ExitCode {
 /// the daemon, which applies it. Each but `hold` also takes `[DIR] RUNNER:KEY [--generation N]`,
 /// another runner's task, which it publishes on the log for that runner to apply.
 fn act(act: &str, mut args: Vec<String>, hold: Option<factory::Hold>, now: bool) -> ExitCode {
+    if act == "release" && bulk::names_lane(&args) {
+        return bulk::lane_verb(act, args);
+    }
     // Taken first, so a text such as `--step` stays text.
     let text = match act {
         "say" if (2..=5).contains(&args.len()) => args.pop(),
@@ -6577,16 +6643,23 @@ fn report_connector_use(tool: &str) {
 }
 
 /// Sends the plan's rate limits in a Claude Code status line's input to the daemon, as a usage
-/// cap's reading. It prints nothing and never fails, so the run's status line stays empty.
+/// cap's reading of the run in `PRIORY_SESSION`. It prints nothing and never fails, so the run's
+/// status line stays empty. The daemon names the account, so this never reads `.claude.json`.
 fn status_line() {
     use priory_core::plan_usage::readings;
+    let Some(session) = std::env::var("PRIORY_SESSION")
+        .ok()
+        .filter(|s| !s.is_empty())
+    else {
+        return;
+    };
     let Ok(input) = serde_json::from_reader::<_, Value>(std::io::stdin()) else {
         return;
     };
     let Some(snapshot) = readings::status_line(&input, jiff::Timestamp::now()) else {
         return;
     };
-    if let Some(line) = readings::line(&readings::account(), &snapshot) {
+    if let Some(line) = readings::line(&session, &snapshot) {
         let _ = runtime::call(&runtime::home(), &line, Duration::from_secs(1));
     }
 }

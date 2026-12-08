@@ -94,7 +94,7 @@ fn risk_estimates(db: &Connection, asks: &mut [Value]) {
 fn urgency() -> String {
     format!(
         "CASE WHEN desk.part = 1 OR desk.kind = 'batch' THEN NULL
-           WHEN desk.kind IN ('blocked', 'failed', 'prompt', 'command')
+           WHEN desk.kind IN ('blocked', 'failed', 'prompt', 'command', 'base')
              OR desk.kind = 'report' AND (desk.what LIKE 'intake: %'
                OR desk.what LIKE 'priory: landed wrong: %' OR desk.what LIKE 'stall: %')
              THEN 'alarm'
@@ -109,6 +109,18 @@ fn urgency() -> String {
     )
 }
 
+/// A desk item's priority in the desk alerts model (`docs/design/desk-alerts.md`), from its kind
+/// alone. It does not rank: `urgency` does.
+const PRIORITY: &str = "CASE
+       WHEN desk.kind IN ('blocked', 'failed', 'prompt', 'command', 'delivery', 'base')
+         OR desk.kind = 'report' AND (desk.what LIKE 'intake: %'
+           OR desk.what LIKE 'priory: landed wrong: %' OR desk.what LIKE 'stall: %')
+         THEN 'alarm'
+       WHEN desk.kind IN ('ask', 'pattern') OR desk.kind = 'memory' AND desk.what LIKE 'holds %'
+         THEN 'warning'
+       WHEN desk.kind IN ('held', 'retired', 'memory') THEN 'caution'
+       ELSE 'info' END AS priority";
+
 /// An item's title as a notification carries it: an ask's title, or its task and step when it
 /// has none, since a question can hold a result's summary; a task's key and kind; a report's
 /// source, never its line, which can quote an error.
@@ -122,6 +134,7 @@ const DESK_TITLE: &str = concat!(
              AND asks.answer IS NULL AND asks.withdrawn IS NULL)
          WHEN desk.kind = 'memories' THEN 'memory candidates wait for a person'
          WHEN desk.kind = 'pattern' THEN 'tasks stopped for one reason'
+         WHEN desk.kind = 'base' THEN 'a base branch is red'
          WHEN desk.task IS NOT NULL THEN 'task '
            || (SELECT key FROM tasks WHERE tasks.id = desk.task) || ' ' || desk.kind
          WHEN desk.kind = 'report' AND desk.what LIKE 'intake: %' THEN 'the intake fails to poll '
@@ -142,7 +155,7 @@ fn desk_items() -> String {
            (SELECT key FROM tasks WHERE tasks.id = desk.task) AS key,
            (SELECT step FROM tasks WHERE tasks.id = desk.task) AS step, desk.lane, desk.what,
            (SELECT generation FROM tasks WHERE tasks.id = desk.task) AS generation, {},
-           {}, {DESK_TITLE}
+           {}, {PRIORITY}, {DESK_TITLE}
          FROM ({DESK}) AS desk
          LEFT JOIN snoozes ON snoozes.item = CASE WHEN typeof(desk.id) = 'integer' THEN desk.id
              WHEN desk.kind = 'ask' THEN (SELECT id FROM asks WHERE asks.name = desk.id) END
@@ -313,6 +326,22 @@ const DESK: &str = concat!(
                            AND later.seq > closed.seq
                            AND unixepoch(json_extract(later.event, '$.data.happened'))
                              >= unixepoch(closed.time))))
+               UNION ALL
+               SELECT 0, min(parked_gates.since), 'base',
+                 parked_gates.repo || '@' || parked_gates.branch, NULL, NULL,
+                 parked_gates.branch || ' of ' || parked_gates.repo || ' is red: '
+                   || coalesce((SELECT group_concat(value, ', ') FROM json_each((SELECT
+                     json_extract(data, '$.red') FROM inbox WHERE type = 'github.branch.check_runs'
+                       AND json_extract(data, '$.repo') = parked_gates.repo
+                       AND json_extract(data, '$.branch') = parked_gates.branch
+                     ORDER BY seq DESC LIMIT 1))), '-')
+                   || '; ' || count(*) || CASE count(*) WHEN 1 THEN ' task waits'
+                     ELSE ' tasks wait' END || ' on it: ' || group_concat(waits.task, ', ')
+               FROM parked_gates JOIN waits ON waits.id = parked_gates.wait
+               JOIN tasks ON tasks.id = waits.task
+               WHERE waits.fired IS NULL AND waits.withdrawn IS NULL
+                 AND tasks.state NOT IN ('done', 'failed', 'dropped')
+               GROUP BY parked_gates.repo, parked_gates.branch
                UNION ALL
                SELECT 1, tasks.changed, 'queue', queue.place, tasks.id, tasks.lane,
                  coalesce(tasks.band, '-') || coalesce(': ' || tasks.reason, '')
@@ -1825,10 +1854,11 @@ pub fn desk(
         item.remove("title");
     }
     list.retain(|item| all || item["snoozed_until"].is_null());
+    let pause = crate::suppress::pause(db, list)?;
     list.extend(crate::runners::unaccepted_desk_items(db)?);
     for (path, task, reason) in sweep::stays(db, home)? {
         list.push(json!({
-            "since": null, "kind": "worktree", "id": path, "task": task, "key": null,
+            "since": null, "priority": "info", "kind": "worktree", "id": path, "task": task, "key": null,
             "step": null, "lane": null, "what": reason, "generation": null,
             "snoozed_until": null, "snoozed_at": null, "back_early": null,
         }));
@@ -1866,11 +1896,17 @@ pub fn desk(
         .as_array()
         .map_or(0, Vec::len);
     let (paused, paused_until) = state::pause_banner(db)?.unzip();
+    let caps = [
+        crate::spend::desk_lines(db)?,
+        crate::starts::desk_lines(db)?,
+    ]
+    .concat();
     Ok(json!({
         "paused": paused,
         "paused_until": paused_until.flatten(),
+        "pause": pause,
         "autopilot": crate::autopilot::status(db)?,
-        "caps": crate::spend::desk_lines(db)?,
+        "caps": caps,
         "reviews": crate::review::desk_lines(db)?,
         "keep_busy": crate::keep_busy::desk(db)?,
         "banner": stall::banner(db)?,
@@ -2104,14 +2140,9 @@ fn plan_file(db: &Connection, task: i64) -> rusqlite::Result<Value> {
         params![task, crate::plan::NO_PLAN],
     )?;
     let mut plan = parsed_plan(found);
-    // The comments show on this runner's own view; the hub's view takes none yet.
     if let Some(ask) = plan["ask"].as_i64() {
-        plan["comments"] = rows(
-            db,
-            "SELECT id, revision, file, first, last, quote, body, at FROM ask_comments
-             WHERE ask = ?1 ORDER BY revision, file IS NULL, file, first, id",
-            [ask],
-        )?;
+        plan["comments"] = crate::plan::listed(db, ask)?;
+        plan["earlier_comments"] = crate::plan::earlier(db, task, ask)?;
     }
     Ok(plan)
 }
@@ -2124,7 +2155,11 @@ pub(crate) fn ask_plan(db: &Connection, ask: i64) -> rusqlite::Result<Value> {
          FROM ask_plans JOIN asks ON asks.id = ask_plans.ask WHERE asks.id = ?1",
         [ask],
     )?;
-    Ok(parsed_plan(found))
+    let mut plan = parsed_plan(found);
+    if !plan.is_null() {
+        plan["comments"] = crate::plan::listed(db, ask)?;
+    }
+    Ok(plan)
 }
 
 fn parsed_plan(mut found: Value) -> Value {

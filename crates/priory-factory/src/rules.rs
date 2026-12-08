@@ -162,7 +162,7 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
         }
         if let Some(kit) = &settings.value.kit {
             let at = settings.lines.field("kit");
-            for message in kit_problems(kit) {
+            for message in kit_problems(kit, settings.value.memories.is_some()) {
                 problems.push(problem(settings, at, message));
             }
         }
@@ -178,7 +178,7 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
         }
         if let Some(memories) = &settings.value.memories {
             let at = settings.lines.field("memories");
-            for message in memories_problems(memories) {
+            for message in memories_problems(memories, settings.value.kit.as_ref()) {
                 problems.push(problem(settings, at, message));
             }
         }
@@ -3464,20 +3464,72 @@ fn has_go(workflow: &Workflow) -> bool {
 
 /// What `priory check` refuses in `[kit]`: an empty repository or ref, one git would read as an
 /// option, and a path that leaves the repository.
-fn kit_problems(kit: &crate::factory::Kit) -> Vec<String> {
+fn kit_problems(kit: &crate::factory::Kit, memories: bool) -> Vec<String> {
     let mut problems = repo_problems("kit", &kit.repo, kit.reference.as_deref());
     problems.extend(path_problems("kit", "a kit path", &kit.paths()));
+    if let Some(index) = kit.index.as_deref() {
+        if memories {
+            problems.push(
+                "`[kit]` `index` is unused beside `[memories]`, where the pull request goes: set `[memories]` `index`".to_owned(),
+            );
+        }
+        problems.extend(index_problems("kit", index, kit.paths()[2].1, Some(kit)));
+    }
+    problems
+}
+
+/// An `index` of `[table]` that leaves the repository, that sits in the memories folder `folder`
+/// under any name but `MEMORY.md`, the one file that folder skips, or that is a file runs read from
+/// `kit`, the kit in the same repository: its instructions file or a file under its skills folder.
+fn index_problems(
+    table: &str,
+    index: &str,
+    folder: &str,
+    kit: Option<&crate::factory::Kit>,
+) -> Vec<String> {
+    let mut problems = path_problems(table, "an index path", &[("index", index)]);
+    if !problems.is_empty() {
+        return problems;
+    }
+    let path = std::path::Path::new(index);
+    if let Some([(_, skills), (_, instructions), _]) = kit.map(|kit| kit.paths()) {
+        if path == std::path::Path::new(instructions) {
+            problems.push(format!(
+                "`[{table}]` `index` is `{index}`, the kit's instructions file, which runs read: name another file"
+            ));
+        }
+        if path.starts_with(skills) {
+            problems.push(format!(
+                "`[{table}]` `index` is `{index}`, in the kit's skills folder, which runs read: name a file outside it"
+            ));
+        }
+    }
+    let inside = path
+        .parent()
+        .is_some_and(|parent| parent == std::path::Path::new(folder.trim_end_matches('/')));
+    if inside && path.file_name() != Some("MEMORY.md".as_ref()) {
+        problems.push(format!(
+            "`[{table}]` `index` is `{index}`, in the memories folder: name it `MEMORY.md`, the one file that folder skips"
+        ));
+    }
     problems
 }
 
 /// What `priory check` refuses in `[memories]`, as in `[kit]`.
-fn memories_problems(memories: &crate::factory::MemoriesRepo) -> Vec<String> {
+fn memories_problems(
+    memories: &crate::factory::MemoriesRepo,
+    kit: Option<&crate::factory::Kit>,
+) -> Vec<String> {
     let mut problems = repo_problems("memories", &memories.repo, memories.reference.as_deref());
     problems.extend(path_problems(
         "memories",
         "a memories path",
         &[("path", memories.path())],
     ));
+    if let Some(index) = memories.index.as_deref() {
+        let kit = kit.filter(|kit| kit.repo == memories.repo);
+        problems.extend(index_problems("memories", index, memories.path(), kit));
+    }
     problems
 }
 

@@ -2480,6 +2480,16 @@ fn kit_git_fed(
     command: &mut Command,
     input: Option<Vec<u8>>,
 ) -> Result<String, String> {
+    let stdout = kit_git_bytes(what, command, input)?;
+    Ok(String::from_utf8_lossy(&stdout).trim().to_owned())
+}
+
+/// As `kit_git_fed`, with git's stdout byte for byte.
+fn kit_git_bytes(
+    what: &str,
+    command: &mut Command,
+    input: Option<Vec<u8>>,
+) -> Result<Vec<u8>, String> {
     let output = fed_within(
         command.env("GIT_TERMINAL_PROMPT", "0"),
         input,
@@ -2496,7 +2506,7 @@ fn kit_git_fed(
             .unwrap_or("failed");
         return Err(format!("{what}: {line}"));
     }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    Ok(output.stdout)
 }
 
 /// Fetches `reference` of `repo` into the bare mirror `mirror`, made on first use, and returns the
@@ -2511,6 +2521,81 @@ pub fn kit_fetch(mirror: &Path, repo: &str, reference: &str) -> Result<String, S
         "git rev-parse",
         git(mirror).args(["rev-parse", "--verify", "--quiet", "FETCH_HEAD^{commit}"]),
     )
+}
+
+/// Every version that `folder` of the bare mirror `mirror` held in the history of `commit`: each
+/// file's path, bytes and the Unix time of the newest commit that wrote it, once per distinct content.
+pub fn kit_history(
+    mirror: &Path,
+    commit: &str,
+    folder: &str,
+) -> Result<Vec<(String, Vec<u8>, i64)>, String> {
+    let log = kit_git(
+        "git log",
+        git(mirror).args([
+            "log",
+            "--no-renames",
+            "--format=%ct",
+            "--raw",
+            "--no-abbrev",
+            commit,
+            "--",
+            &format!(":(literal){folder}"),
+        ]),
+    )?;
+    let mut versions: std::collections::BTreeMap<(String, String), i64> =
+        std::collections::BTreeMap::new();
+    let mut time = 0;
+    for line in log.lines() {
+        if let Ok(at) = line.parse() {
+            time = at;
+            continue;
+        }
+        let Some((meta, path)) = line.split_once('\t') else {
+            continue;
+        };
+        let Some(blob) = meta.split_whitespace().nth(3) else {
+            continue;
+        };
+        if blob.bytes().any(|byte| byte != b'0') {
+            let newest = versions
+                .entry((blob.to_owned(), path.to_owned()))
+                .or_insert(time);
+            *newest = (*newest).max(time);
+        }
+    }
+    if versions.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids = versions
+        .keys()
+        .map(|(blob, _)| format!("{blob}\n"))
+        .collect::<String>();
+    let batch = kit_git_bytes(
+        "git cat-file",
+        git(mirror).args(["cat-file", "--batch"]),
+        Some(ids.into_bytes()),
+    )?;
+    let mut rest = batch.as_slice();
+    let mut files = Vec::new();
+    for ((_, path), time) in versions {
+        let end = rest
+            .iter()
+            .position(|&byte| byte == b'\n')
+            .ok_or("git cat-file: short output")?;
+        let header = String::from_utf8_lossy(&rest[..end]).into_owned();
+        let size: usize = header
+            .rsplit(' ')
+            .next()
+            .and_then(|size| size.parse().ok())
+            .ok_or_else(|| format!("git cat-file printed {header:?}"))?;
+        let body = rest
+            .get(end + 1..end + 1 + size)
+            .ok_or("git cat-file: short output")?;
+        files.push((path, body.to_vec(), time));
+        rest = rest.get(end + 2 + size..).unwrap_or_default();
+    }
+    Ok(files)
 }
 
 /// Makes the bare mirror `mirror` unless it exists.
@@ -2534,18 +2619,9 @@ pub struct KitCommit {
     pub changed: Vec<(char, String)>,
 }
 
-/// Fetches `reference` of `repo` into the bare mirror `mirror`, then commits `files` on top of it:
-/// each path with its bytes, or none to remove it. The commit is dated `date` and authored by
-/// Priory, so the same files on the same ref make the same commit. Returns none when the files
-/// leave the ref's tree as it is.
-pub fn kit_commit(
-    mirror: &Path,
-    repo: &str,
-    reference: &str,
-    files: &[(String, Option<Vec<u8>>)],
-    message: &str,
-    date: &str,
-) -> Result<Option<KitCommit>, String> {
+/// Fetches `reference` of `repo` into the bare mirror `mirror` and returns the commit it names,
+/// the base of `kit_commit`. Git's own credentials fetch it.
+pub fn kit_base(mirror: &Path, repo: &str, reference: &str) -> Result<String, String> {
     kit_mirror(mirror)?;
     // A ref of its own, and no FETCH_HEAD, so the kit's own fetch on the daemon's tick never reads
     // this one's.
@@ -2562,7 +2638,7 @@ pub fn kit_commit(
             &format!("+{reference}:{base_ref}"),
         ]),
     )?;
-    let base = kit_git(
+    kit_git(
         "git rev-parse",
         git(mirror).args([
             "rev-parse",
@@ -2570,7 +2646,20 @@ pub fn kit_commit(
             "--quiet",
             &format!("{base_ref}^{{commit}}"),
         ]),
-    )?;
+    )
+}
+
+/// Commits `files` on top of `base`, a commit of the bare mirror `mirror`: each path with its
+/// bytes, or none to remove it. The commit is dated `date` and authored by Priory, so the same
+/// files on the same base make the same commit. Returns none when the files leave the base's tree
+/// as it is.
+pub fn kit_commit(
+    mirror: &Path,
+    base: &str,
+    files: &[(String, Option<Vec<u8>>)],
+    message: &str,
+    date: &str,
+) -> Result<Option<KitCommit>, String> {
     let index = mirror.join(format!("priory-memories.{}.index", std::process::id()));
     let _ = fs::remove_file(&index);
     let indexed = |args: &[&str]| {
@@ -2579,7 +2668,7 @@ pub fn kit_commit(
         command
     };
     let made = (|| {
-        kit_git("git read-tree", &mut indexed(&["read-tree", &base]))?;
+        kit_git("git read-tree", &mut indexed(&["read-tree", base]))?;
         // A zero mode removes the path; `--index-info` needs no work tree, which a mirror lacks.
         let mut info = Vec::new();
         for (path, bytes) in files {
@@ -2604,7 +2693,7 @@ pub fn kit_commit(
         let tree = kit_git("git write-tree", &mut indexed(&["write-tree"]))?;
         let changed = kit_git(
             "git diff-tree",
-            git(mirror).args(["diff-tree", "-r", "--name-status", &base, &tree]),
+            git(mirror).args(["diff-tree", "-r", "--name-status", base, &tree]),
         )?;
         let changed: Vec<(char, String)> = changed
             .lines()
@@ -2617,7 +2706,7 @@ pub fn kit_commit(
             return Ok(None);
         }
         let mut command = git(mirror);
-        command.args(["commit-tree", &tree, "-p", &base, "-F", "-"]);
+        command.args(["commit-tree", &tree, "-p", base, "-F", "-"]);
         for (name, value) in [
             ("GIT_AUTHOR_NAME", "Priory"),
             ("GIT_AUTHOR_EMAIL", "priory@localhost"),
@@ -2692,19 +2781,33 @@ pub fn kit_pull_request(
         .ok_or_else(|| format!("gh pr create printed {url:?}, not a pull request URL"))
 }
 
-/// Checks `commit` of the bare mirror `mirror` out into `<dir>/<commit>`, read-only, unless that
-/// folder holds the commit's files already, and returns it. It goes to a staging folder renamed
-/// into place, so a crash never leaves half a checkout, and a symbolic link becomes a file that
-/// holds its target. An edited checkout is replaced before its files are read again.
-pub fn kit_checkout(mirror: &Path, dir: &Path, commit: &str) -> Result<PathBuf, String> {
-    let target = dir.join(commit);
-    let staging = dir.join(format!(".{commit}.{}", std::process::id()));
-    let index = dir.join(format!(".{commit}.{}.index", std::process::id()));
+/// Checks the files of `commit` under `paths` of the bare mirror `mirror` out into `target`,
+/// read-only, unless that folder holds them already, and returns it. A path names a file or a
+/// folder; one the commit lacks gives nothing. It goes to a staging folder renamed into place, so a
+/// crash never leaves half a checkout, and a symbolic link becomes a file that holds its target. An
+/// edited checkout is replaced before its files are read again.
+pub fn kit_checkout(
+    mirror: &Path,
+    target: &Path,
+    commit: &str,
+    paths: &[&str],
+) -> Result<PathBuf, String> {
+    let dir = target.parent().unwrap_or(target);
+    let name = target
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    // The fetch thread and the memories pull request may check out one commit at once.
+    static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let staging = dir.join(format!(".{name}.{}.{call}", std::process::id()));
+    let index = dir.join(format!(".{name}.{}.{call}.index", std::process::id()));
     remove_sealed(&staging);
     fs::create_dir_all(&staging).map_err(|error| format!("{}: {error}", staging.display()))?;
     let git = |args: &[&str]| {
         let mut command = Command::new("git");
         command
+            .current_dir(&staging)
             .arg("--git-dir")
             .arg(mirror)
             .arg("--work-tree")
@@ -2715,26 +2818,41 @@ pub fn kit_checkout(mirror: &Path, dir: &Path, commit: &str) -> Result<PathBuf, 
         command
     };
     let at = |error: std::io::Error| format!("{}: {error}", target.display());
+    let pathspecs: Vec<String> = paths
+        .iter()
+        .map(|path| {
+            format!(
+                ":(literal){}",
+                path.trim_start_matches("./").trim_end_matches('/')
+            )
+        })
+        .collect();
     let written = kit_git("git read-tree", &mut git(&["read-tree", commit]))
         .and_then(|_| {
-            kit_git(
+            let mut args = vec!["ls-files", "-z", "--"];
+            args.extend(pathspecs.iter().map(String::as_str));
+            kit_git_bytes("git ls-files", &mut git(&args), None)
+        })
+        .and_then(|files| {
+            kit_git_fed(
                 "git checkout-index",
-                &mut git(&["checkout-index", "-a", "-f"]),
+                &mut git(&["checkout-index", "-f", "-z", "--stdin"]),
+                Some(files),
             )
         })
         .and_then(|_| seal(&staging).map_err(at))
         .and_then(|()| {
-            let kept = sealed(&target);
+            let kept = sealed(target);
             if kept.is_some() && kept == sealed(&staging) {
                 return Ok(());
             }
-            replace(&staging, &target).map_err(at)
+            replace(&staging, target).map_err(at)
         });
     let _ = fs::remove_file(&index);
     remove_sealed(&staging);
     match written {
-        Ok(()) => Ok(target),
-        Err(_) if sealed(&target).is_some() => Ok(target),
+        Ok(()) => Ok(target.to_path_buf()),
+        Err(_) if sealed(target).is_some() => Ok(target.to_path_buf()),
         Err(error) => Err(error),
     }
 }
@@ -3870,1414 +3988,4 @@ fn send_to(path: &Path, spool: &Path, line: &str) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use proptest::prelude::*;
-
-    fn listening(path: &Path) {
-        while !path.exists() {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-
-    const UNREAD: &str = r#"{"Err":"unreadable line: unknown field `call`"}"#;
-
-    #[test]
-    fn an_id_is_named_only_where_it_stands_alone() {
-        for (text, named) in [
-            ("abc-1", true),
-            ("max/abc-1-fix", true),
-            ("ABC-1_x", true),
-            ("Fix Abc-1 login", true),
-            ("abc-12", false),
-            ("max/abc-123-fix", false),
-            ("xabc-1", false),
-            ("abc-12 then abc-1", true),
-            ("abc-1-2", true),
-            ("abc-1é", false),
-            ("éabc-1", false),
-            ("abc-1٣", false),
-            ("", false),
-        ] {
-            assert_eq!(names_id(text, "ABC-1"), named, "{text:?}");
-        }
-        assert!(!names_id("abc-1", ""));
-    }
-
-    #[test]
-    fn a_line_over_the_cap_is_dropped_and_the_socket_still_answers() {
-        let home = std::env::temp_dir().join(format!("priory-line-cap-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&home);
-        fs::create_dir_all(&home).unwrap();
-        let listening = listen(&home, lock(&home).unwrap()).unwrap();
-        let answered = std::thread::spawn(move || {
-            let mut sizes = Vec::new();
-            for line in listening.lines.iter() {
-                sizes.push(line.text.len());
-                line.applied
-                    .send(r#"{"Ok":"answered"}"#.to_owned())
-                    .unwrap();
-                if line.text.contains("next") {
-                    return sizes;
-                }
-            }
-            sizes
-        });
-        let mut stream = UnixStream::connect(socket_path(&home)).unwrap();
-        stream
-            .set_write_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
-        let mut oversized = vec![b'x'; 2 << 20];
-        oversized.push(b'\n');
-        // The daemon closes once it read the cap, so the rest of the write may fail.
-        let _ = stream.write_all(&oversized);
-        stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
-        let mut reply = Vec::new();
-        let _ = stream.read_to_end(&mut reply);
-        assert!(reply.is_empty(), "no reply to an oversized line");
-        let reply = call(&home, "next", Duration::from_secs(5)).unwrap();
-        assert_eq!(reply, r#"{"Ok":"answered"}"#);
-        let sizes = answered.join().unwrap();
-        assert_eq!(sizes.len(), 1, "only the second line arrived: {sizes:?}");
-        let _ = fs::remove_dir_all(&home);
-    }
-
-    #[test]
-    fn a_line_of_the_cap_comes_back_whole_and_one_byte_more_does_not() {
-        for (size, whole) in [(LINE_CAP, true), (LINE_CAP + 1, false)] {
-            let (mut client, daemon) = UnixStream::pair().unwrap();
-            let mut sent = vec![b'x'; size - 1];
-            sent.push(b'\n');
-            let writer = std::thread::spawn(move || {
-                let _ = client.write_all(&sent);
-            });
-            let line = line_within(&daemon, Duration::from_secs(5));
-            drop(daemon);
-            writer.join().unwrap();
-            assert_eq!(line.map(|line| line.len()), whole.then_some(size), "{size}");
-        }
-    }
-
-    #[test]
-    fn a_hook_an_old_daemon_stopped_before_applying_goes_to_the_spool_as_a_plain_line() {
-        let dir = std::env::temp_dir().join(format!("priory-old-stop-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("old.sock");
-        let not_applied: &'static str =
-            Box::leak(format!(r#"{{"Err":"{NOT_APPLIED}"}}"#).into_boxed_str());
-        let daemon = answering(
-            &path,
-            Duration::ZERO,
-            Box::leak(Box::new([UNREAD, not_applied])),
-        );
-        listening(&path);
-
-        send_to(&path, &dir.join("signals.spool"), r#"{"signal":"Stop"}"#).unwrap();
-
-        assert_eq!(daemon.join().unwrap()[1].trim_end(), r#"{"signal":"Stop"}"#);
-        assert_eq!(
-            fs::read_to_string(dir.join("signals.spool")).unwrap(),
-            "{\"signal\":\"Stop\"}\n"
-        );
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn a_plain_line_an_old_daemon_stopped_before_applying_goes_again_once_it_restarts() {
-        let dir = std::env::temp_dir().join(format!("priory-old-restart-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("old.sock");
-        fs::write(stopping_path(&path), "").unwrap();
-        let not_applied: &'static str =
-            Box::leak(format!(r#"{{"Err":"{NOT_APPLIED}"}}"#).into_boxed_str());
-        let daemon = answering(
-            &path,
-            Duration::ZERO,
-            Box::leak(Box::new([UNREAD, not_applied, r#"{"Ok":"done"}"#])),
-        );
-        listening(&path);
-
-        let reply = call_at(&path, r#"{"todo":1}"#, REPLY, RESTART, false);
-
-        assert_eq!(reply, Ok(r#"{"Ok":"done"}"#.to_owned()));
-        let got: Vec<_> = daemon.join().unwrap();
-        let got: Vec<_> = got.iter().map(|line| line.trim_end()).collect();
-        assert_eq!(got[1..], [r#"{"todo":1}"#, r#"{"todo":1}"#]);
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn a_daemon_before_call_ids_gets_the_plain_line_once() {
-        let dir = std::env::temp_dir().join(format!("priory-plain-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("old.sock");
-        let listener = UnixListener::bind(&path).unwrap();
-        let daemon = std::thread::spawn(move || {
-            let mut got = Vec::new();
-            for reply in [
-                r#"{"Err":"unreadable line: unknown field `call`"}"#,
-                r#"{"Ok":"done"}"#,
-            ] {
-                let (stream, _) = listener.accept().unwrap();
-                let mut line = String::new();
-                BufReader::new(&stream).read_line(&mut line).unwrap();
-                got.push(line.trim_end().to_owned());
-                (&stream)
-                    .write_all(format!("{reply}\n").as_bytes())
-                    .unwrap();
-            }
-            got
-        });
-
-        let reply = call_at(&path, r#"{"todo":1}"#, REPLY, Duration::ZERO, false).unwrap();
-
-        assert_eq!(reply, r#"{"Ok":"done"}"#);
-        let got = daemon.join().unwrap();
-        assert!(got[0].starts_with(r#"{"call":"#), "{got:?}");
-        assert_eq!(got[1], r#"{"todo":1}"#);
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn a_hook_that_opened_the_spool_the_daemon_takes_writes_to_the_next_one() {
-        let dir = std::env::temp_dir().join(format!("priory-spool-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let path = spool(&dir);
-        fs::write(&path, "first\n").unwrap();
-        // As `drain` takes it, held from before the hook opens it.
-        let taking = File::open(&path).unwrap();
-        taking.lock().unwrap();
-        let hook = std::thread::spawn({
-            let path = path.clone();
-            move || append(&path, "second\n")
-        });
-        std::thread::sleep(Duration::from_millis(300));
-        assert!(!hook.is_finished());
-        let taken = dir.join("signals.spool.taken");
-        fs::rename(&path, &taken).unwrap();
-        assert_eq!(fs::read_to_string(&taken).unwrap(), "first\n");
-        fs::remove_file(&taken).unwrap();
-        drop(taking);
-
-        hook.join().unwrap().unwrap();
-
-        assert_eq!(fs::read_to_string(&path).unwrap(), "second\n");
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn a_drain_waits_for_a_hook_that_holds_the_spool_to_finish_its_line() {
-        let dir = std::env::temp_dir().join(format!("priory-drain-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(spool(&dir), "first\n").unwrap();
-        // A hook between its lock and its write.
-        let mut hook = OpenOptions::new().append(true).open(spool(&dir)).unwrap();
-        hook.lock().unwrap();
-        let drained = std::thread::spawn({
-            let dir = dir.clone();
-            move || {
-                let mut lines = Vec::new();
-                drain(&dir, &mut |line: &str| {
-                    lines.push(line.to_owned());
-                    Ok(())
-                })
-                .map(|()| lines)
-            }
-        });
-        std::thread::sleep(Duration::from_millis(300));
-        hook.write_all(b"second\n").unwrap();
-        drop(hook);
-
-        assert_eq!(drained.join().unwrap().unwrap(), ["first", "second"]);
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    /// A socket at `path` that answers each connection's line with the next of `replies`, and
-    /// returns the lines it read.
-    fn answering(
-        path: &Path,
-        after: Duration,
-        replies: &'static [&'static str],
-    ) -> std::thread::JoinHandle<Vec<String>> {
-        let path = path.to_owned();
-        std::thread::spawn(move || {
-            std::thread::sleep(after);
-            let bound = path.with_extension("new");
-            let listener = UnixListener::bind(&bound).unwrap();
-            fs::rename(&bound, &path).unwrap();
-            let mut lines = Vec::new();
-            for reply in replies {
-                let (mut stream, _) = listener.accept().unwrap();
-                lines.extend(line_within(&stream, Duration::from_secs(5)));
-                stream.write_all(format!("{reply}\n").as_bytes()).unwrap();
-            }
-            lines
-        })
-    }
-
-    #[test]
-    fn a_verb_fails_at_once_on_a_socket_whose_daemon_did_not_stop() {
-        let path = refusing("crashed");
-        let started = Instant::now();
-
-        let reply = call_at(&path, "hello", Duration::from_secs(2), RESTART, false);
-
-        assert!(reply.is_err_and(|error| error.starts_with(NO_DAEMON)));
-        assert!(started.elapsed() < Duration::from_secs(1));
-        fs::remove_dir_all(path.parent().unwrap()).unwrap();
-    }
-
-    #[test]
-    fn a_verb_waits_for_a_missing_socket_while_its_stopped_daemon_restarts() {
-        let path = refusing("restarting");
-        fs::remove_file(&path).unwrap();
-        fs::write(stopping_path(&path), "").unwrap();
-        let daemon = answering(&path, Duration::from_secs(1), &["done"]);
-
-        let reply = call_at(&path, "hello", Duration::from_secs(2), RESTART, false);
-
-        assert_eq!(reply, Ok("done".to_owned()));
-        let sent: Vec<serde_json::Value> = daemon
-            .join()
-            .unwrap()
-            .iter()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect();
-        assert_eq!(sent.len(), 1);
-        assert_eq!(sent[0]["line"], "hello");
-        fs::remove_dir_all(path.parent().unwrap()).unwrap();
-    }
-
-    #[test]
-    fn a_line_a_stop_did_not_apply_goes_to_the_next_daemon() {
-        let path = refusing("not-applied");
-        fs::write(stopping_path(&path), "").unwrap();
-        let refused: &'static str =
-            Box::leak(format!("{{\"Err\":\"{NOT_APPLIED}\"}}").into_boxed_str());
-        let daemon = answering(
-            &path,
-            Duration::ZERO,
-            Box::leak(Box::new([refused, "done"])),
-        );
-
-        let reply = call_at(&path, "hello", Duration::from_secs(2), RESTART, false);
-
-        assert_eq!(reply, Ok("done".to_owned()));
-        let sent: Vec<serde_json::Value> = daemon
-            .join()
-            .unwrap()
-            .iter()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect();
-        assert_eq!(sent.len(), 2);
-        assert_eq!(sent[0]["line"], "hello");
-        // The same call, which the next daemon applies once.
-        assert_eq!(sent[0], sent[1]);
-        fs::remove_dir_all(path.parent().unwrap()).unwrap();
-    }
-
-    #[test]
-    fn a_command_that_answers_more_than_a_pipe_holds_while_it_reads_still_ends() {
-        let input = vec![b'x'; 4 << 20];
-
-        let output = fed_within(
-            &mut Command::new("cat"),
-            Some(input.clone()),
-            Duration::from_secs(20),
-        )
-        .unwrap()
-        .expect("cat ended in time");
-
-        assert!(output.status.success());
-        assert!(output.stdout == input);
-    }
-
-    /// A socket file that refuses every connection, as a stopped daemon's does, in a fresh folder.
-    fn refusing(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("priory-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("d.sock");
-        drop(UnixListener::bind(&path).unwrap());
-        // A child another test spawns keeps the listener open until its exec closes it.
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while UnixStream::connect(&path).is_ok_and(|_| Instant::now() < deadline) {
-            std::thread::yield_now();
-        }
-        path
-    }
-
-    /// Runs `DIRENV_EXEC` for session `s` under a stub `direnv` whose body is `direnv`, around a
-    /// harness that logs its start and exits 1. Returns the exit code, the starts and Priory home.
-    fn direnv_exec(name: &str, direnv: &str) -> (Option<i32>, usize, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("priory-direnv-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("bin")).unwrap();
-        let stub = dir.join("bin/direnv");
-        fs::write(&stub, format!("#!/bin/sh\n{direnv}\n")).unwrap();
-        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
-        let spool = direnv_spool(&dir, "s");
-        fs::create_dir_all(&spool).unwrap();
-        let path = std::env::join_paths(
-            std::iter::once(dir.join("bin"))
-                .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
-        )
-        .unwrap();
-        let log = dir.join("starts");
-        let status = Command::new("sh")
-            .args(["-c", DIRENV_EXEC])
-            .arg(&spool)
-            .arg(&dir)
-            .args(["sh", "-c", r#"echo started >> "$0"; exit 1"#])
-            .arg(&log)
-            .env("PATH", path)
-            .stderr(Stdio::null())
-            .status()
-            .unwrap();
-        let starts = fs::read_to_string(&log).unwrap_or_default().lines().count();
-        (status.code(), starts, dir)
-    }
-
-    #[test]
-    fn a_failing_direnv_starts_the_harness_once_without_it_and_keeps_its_error() {
-        let (code, starts, home) =
-            direnv_exec("failed", "echo 'direnv: error exit status 1' >&2; exit 1");
-
-        assert_eq!((code, starts), (Some(1), 1));
-        assert_eq!(
-            direnv_failed(&home, "s").as_deref(),
-            Some("direnv: error exit status 1\n")
-        );
-        assert!(!direnv_loading(&home, "s"));
-    }
-
-    #[test]
-    fn direnvs_error_is_read_from_a_regular_file_alone_and_up_to_a_cap() {
-        let home = std::env::temp_dir().join(format!("priory-error-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&home);
-        let spool = direnv_spool(&home, "s");
-        fs::create_dir_all(&spool).unwrap();
-        fs::write(spool.join("direnv.failed"), "").unwrap();
-        let error = spool.join("direnv.error");
-        let secret = home.join("secret");
-        fs::write(&secret, "secret").unwrap();
-
-        std::os::unix::fs::symlink(&secret, &error).unwrap();
-        assert_eq!(direnv_failed(&home, "s").as_deref(), Some(""));
-        fs::remove_file(&error).unwrap();
-
-        assert!(
-            Command::new("mkfifo")
-                .arg(&error)
-                .status()
-                .unwrap()
-                .success()
-        );
-        assert_eq!(direnv_failed(&home, "s").as_deref(), Some(""));
-        fs::remove_file(&error).unwrap();
-
-        fs::write(&error, vec![b'x'; 1 << 20]).unwrap();
-        assert_eq!(direnv_failed(&home, "s").unwrap().len(), 64 << 10);
-    }
-
-    proptest! {
-        #[test]
-        fn a_remotes_refs_name_a_full_commit_or_none(
-            refs in ".{0,200}", commit in "[0-9a-f]{0,64}", name in "HEAD|refs/heads/main",
-        ) {
-            prop_assert!(head_of(&refs).is_none_or(|commit| commit.len() >= 40));
-            let line = format!("{commit}\t{name}\n");
-            let full = matches!(commit.len(), 40 | 64) && name == "HEAD";
-            prop_assert_eq!(head_of(&line), full.then_some(commit.as_str()));
-        }
-    }
-
-    #[test]
-    fn a_remotes_head_is_found_among_its_refs() {
-        let commit = "0123456789".repeat(4);
-        let refs = format!("{commit}\tHEAD\nffff\trefs/remotes/origin/HEAD\n");
-        assert_eq!(head_of(&refs), Some(commit.as_str()));
-    }
-
-    #[test]
-    fn a_harness_that_exits_1_under_direnv_starts_once() {
-        let (code, starts, home) = direnv_exec("exits", r#"shift 2; exec "$@""#);
-
-        assert_eq!((code, starts), (Some(1), 1));
-        assert_eq!(direnv_failed(&home, "s"), None);
-        assert!(!direnv_loading(&home, "s"));
-    }
-
-    #[test]
-    fn a_run_whose_direnv_has_not_started_the_harness_is_loading() {
-        let home =
-            std::env::temp_dir().join(format!("priory-direnv-loading-{}", std::process::id()));
-        let spool = direnv_spool(&home, "s");
-        let _ = fs::remove_dir_all(&home);
-        fs::create_dir_all(&spool).unwrap();
-        fs::write(spool.join("direnv.error"), "direnv: loading .envrc\n").unwrap();
-
-        assert!(direnv_loading(&home, "s"));
-        assert_eq!(direnv_failed(&home, "s"), None);
-    }
-
-    #[test]
-    fn a_call_through_a_restart_has_its_whole_wait_after_a_late_connect() {
-        let path = refusing("late");
-        fs::write(stopping_path(&path), "").unwrap();
-        let daemon = {
-            let path = path.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(1500));
-                // Bound beside, then renamed over, as `listen` does, so every connect finds the file.
-                let bound = path.with_extension("new");
-                let listener = UnixListener::bind(&bound).unwrap();
-                fs::rename(&bound, &path).unwrap();
-                let (mut stream, _) = listener.accept().unwrap();
-                let line = line_within(&stream, Duration::from_secs(5));
-                // Longer than what a 2 second budget would leave after the late connect.
-                std::thread::sleep(Duration::from_millis(1500));
-                stream.write_all(b"done\n").unwrap();
-                line
-            })
-        };
-
-        let reply = call_at(&path, "hello", Duration::from_secs(2), RESTART, false);
-
-        assert_eq!(reply, Ok("done".to_owned()));
-        let sent: serde_json::Value =
-            serde_json::from_str(&daemon.join().unwrap().unwrap()).unwrap();
-        assert_eq!(sent["line"], "hello");
-        fs::remove_dir_all(path.parent().unwrap()).unwrap();
-    }
-
-    #[test]
-    fn a_call_without_a_retry_fails_at_once_on_a_refusing_socket() {
-        let path = refusing("refused");
-        let started = Instant::now();
-
-        let reply = call_at(
-            &path,
-            "hello",
-            Duration::from_secs(2),
-            Duration::ZERO,
-            false,
-        );
-
-        assert!(
-            reply
-                .as_ref()
-                .is_err_and(|error| error.starts_with(NO_DAEMON)),
-            "{reply:?}"
-        );
-        assert!(
-            started.elapsed() < Duration::from_secs(1),
-            "{:?}",
-            started.elapsed()
-        );
-        fs::remove_dir_all(path.parent().unwrap()).unwrap();
-    }
-
-    #[test]
-    fn claudes_trust_dialog_is_seen_in_each_version_tested_and_nothing_else_is() {
-        let dialog = |options: &str| {
-            format!(
-                " Accessing workspace:\n /home/a/worktrees/o/r/1\n Quick safety check: Is this a project you created or one you trust?\n{options}\n Enter to confirm · Esc to cancel"
-            )
-        };
-        // 2.1.42 and 2.1.198 preselect yes, 2.1.330 no.
-        assert!(ClaudeCode.asks_trust(&dialog(" ❯ 1. Yes, I trust this folder\n   2. No, exit")));
-        assert!(ClaudeCode.asks_trust(&dialog(" ❯ No, exit\n   Yes, I trust this folder")));
-        assert!(!ClaudeCode.asks_trust("  Trust this folder?"));
-        assert!(!ClaudeCode.asks_trust(" Do you want to use this API key?\n ❯ No (recommended)"));
-        assert!(!Codex.asks_trust(&dialog(" ❯ No, exit")));
-    }
-
-    /// The launch of an investigator, or of a worker when `tools` says so, in a throwaway home.
-    fn launch_of<'a>(home: &'a Path, servers: &'a Servers, tools: crate::mcp::Tools) -> Launch<'a> {
-        Launch {
-            tmux: "priory-7",
-            dir: Path::new("/w/7"),
-            home,
-            session: "s-7",
-            resume: None,
-            model: Some("claude-haiku-5-5"),
-            effort: None,
-            body: "You read Sentry.",
-            instructions: "",
-            plugin: None,
-            memories: None,
-            prompt: Some("One question."),
-            permissions: json!({ "defaultMode": "dontAsk", "allow": ["Read"] }),
-            permission_mode: "dontAsk",
-            scope: &[],
-            env: &[],
-            unset: &[],
-            hidden: &[],
-            secrets: &[],
-            debate: false,
-            gives_up: false,
-            servers,
-            tools,
-            jail: None,
-            trust: false,
-            direnv: None,
-        }
-    }
-
-    #[test]
-    fn an_investigators_claude_loads_no_user_or_project_settings_and_has_no_tool_that_writes() {
-        let home = Path::new("/h");
-        let exe = Path::new("/bin/priory");
-        let servers = Servers::default();
-        let launch = launch_of(home, &servers, crate::mcp::Tools::Investigator);
-
-        let args = ClaudeCode.args(exe, &launch).unwrap();
-
-        assert_eq!(
-            args,
-            [
-                "--session-id",
-                "s-7",
-                "--model",
-                "claude-haiku-5-5",
-                "--append-system-prompt",
-                "You read Sentry.",
-                "--permission-mode",
-                "dontAsk",
-                "--setting-sources",
-                "",
-                "--disallowedTools",
-                "Edit,MultiEdit,Write,NotebookEdit,Bash,Agent,Task",
-                "--settings",
-                &settings(exe, &launch.permissions),
-                "--strict-mcp-config",
-                "--mcp-config",
-                "/h/prompts/s-7.mcp.json",
-            ]
-        );
-
-        let worker = launch_of(home, &servers, crate::mcp::Tools::Worker);
-        let args = ClaudeCode.args(exe, &worker).unwrap();
-        assert!(!args.contains(&"--setting-sources".to_owned()), "{args:?}");
-        assert!(!args.contains(&"--disallowedTools".to_owned()), "{args:?}");
-    }
-
-    #[test]
-    fn remove_sealed_removes_a_home_holding_a_sealed_snapshot() {
-        let home = std::env::temp_dir().join(format!("priory-sealed-{}", std::process::id()));
-        remove_sealed(&home);
-        let files = [(PathBuf::from("skills/a/SKILL.md"), b"text".as_slice())];
-        let plugin = write_once(&home.join("kit/abc"), "plugin", &files).unwrap();
-        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode(&plugin.join("skills/a")), 0o555);
-        assert_eq!(mode(&plugin.join("skills/a/SKILL.md")), 0o444);
-
-        remove_sealed(&home);
-
-        assert!(
-            fs::symlink_metadata(&home).is_err(),
-            "{} is left",
-            home.display()
-        );
-    }
-
-    #[test]
-    fn the_tagged_pane_is_the_live_one_with_the_session_and_its_cursor_shows_only_when_on() {
-        let panes = "%1 0 80 24 1 3 4 0 other\n%2 1 80 24 1 3 4 0 s1\n%3 0 120 30 0 9 9 0 s1\n%4 0 120 30 1 5 6 0 s1";
-        let found = |panes, session| {
-            tagged_pane(panes, session)
-                .map(|(pane, shown)| (pane, shown.width, shown.height, shown.cursor))
-        };
-
-        assert_eq!(found(panes, "s1"), Some(("%3", 120, 30, None)));
-        assert_eq!(
-            found("%4 0 120 30 1 5 6 7 s1", "s1"),
-            Some(("%4", 120, 30, Some((5, 6))))
-        );
-        assert_eq!(
-            tagged_pane("%4 0 120 30 1 5 6 1500 s1", "s1").map(|(_, shown)| shown.scrollback),
-            Some(1500)
-        );
-        assert_eq!(found("%4 0 120 30 2 5 6 0 s1", "s1"), None);
-        assert_eq!(found("%4 0 120 30 1 5 6 many s1", "s1"), None);
-        assert_eq!(found(panes, "s9"), None);
-    }
-
-    proptest! {
-        #[test]
-        fn a_pane_listing_parses_or_is_refused_without_panicking(
-            listing in "(%[0-9]{1,3} [01] [0-9]{1,6} [0-9]{1,6} [0-9] [0-9]{1,6} [0-9]{1,6} [0-9]{1,6} s1\n){0,3}|.{0,80}"
-        ) {
-            if let Some((pane, ..)) = tagged_pane(&listing, "s1") {
-                prop_assert!(listing.contains(pane));
-            }
-        }
-    }
-
-    #[test]
-    fn a_runtime_directory_too_long_for_a_socket_path_falls_back_to_tmp() {
-        let home = std::env::temp_dir();
-        let long = PathBuf::from("/run/").join("u".repeat(90));
-
-        let socket = socket_in(Some(&long), &home);
-
-        assert!(
-            socket.starts_with(format!("/tmp/priory-{}", uid())),
-            "{socket:?}"
-        );
-        assert!(
-            socket_in(Some(Path::new("/run/user/1000")), &home)
-                .starts_with("/run/user/1000/priory")
-        );
-    }
-
-    #[test]
-    fn a_socket_directory_of_another_user_is_refused() {
-        let dir = std::env::temp_dir().join(format!("priory-private-{}", std::process::id()));
-
-        assert_eq!(private_dir(&dir, uid(), None), Ok(()));
-        let refused = private_dir(&dir, uid() + 1, Some("XDG_RUNTIME_DIR is not set")).unwrap_err();
-        fs::remove_dir(&dir).unwrap();
-
-        assert!(
-            refused.contains("not a private folder of this user"),
-            "{refused}"
-        );
-        assert!(
-            refused.contains("falls back here because XDG_RUNTIME_DIR is not set"),
-            "{refused}"
-        );
-    }
-
-    #[test]
-    fn a_socket_directory_of_this_user_that_others_can_enter_is_tightened() {
-        let dir = std::env::temp_dir().join(format!("priory-loose-{}", std::process::id()));
-        fs::create_dir(&dir).unwrap();
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o775)).unwrap();
-
-        let made = private_dir(&dir, uid(), None);
-        let mode = fs::metadata(&dir).unwrap().mode() & 0o777;
-        fs::remove_dir(&dir).unwrap();
-
-        assert_eq!(made, Ok(()));
-        assert_eq!(mode, 0o700);
-    }
-
-    #[test]
-    fn a_tmux_error_becomes_one_line() {
-        let stderr = "error connecting to /tmp/x/default (File name too long)\n\n  more\n";
-
-        assert_eq!(
-            one_line(stderr),
-            "error connecting to /tmp/x/default (File name too long); more"
-        );
-        assert!(tmux_socket_fits(Path::new("/tmp/tmux-1000/default")).is_ok());
-        let long = PathBuf::from("/tmp").join("t".repeat(100)).join("default");
-        assert!(
-            tmux_socket_fits(&long)
-                .unwrap_err()
-                .starts_with("the tmux socket path ")
-        );
-    }
-
-    #[test]
-    fn the_fallback_reason_names_a_runtime_directory_over_the_socket_limit() {
-        let home = std::env::temp_dir();
-        let long = PathBuf::from("/run/").join("u".repeat(90));
-
-        let why = fallback_reason(Some(&long), &home).unwrap();
-
-        assert!(why.contains("over the 108-byte limit"), "{why}");
-        assert!(why.contains(&*long.to_string_lossy()), "{why}");
-        assert_eq!(
-            fallback_reason(Some(Path::new("/run/user/1000")), &home),
-            None
-        );
-    }
-
-    /// A Priory home with a clone of `o/n` from a local bare origin, and task 1's worktree on
-    /// `priory/1`, made by `worktree`.
-    struct Home {
-        dir: PathBuf,
-    }
-
-    impl Drop for Home {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.dir);
-        }
-    }
-
-    /// Git in `dir` with a fixed identity, failing the test when it fails.
-    fn sh(dir: &Path, args: &[&str]) -> String {
-        run(git(dir)
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
-            .args(["-c", "commit.gpgsign=false"])
-            .args(args))
-        .unwrap()
-        .trim()
-        .to_owned()
-    }
-
-    fn commit(dir: &Path, file: &str, text: &str) -> String {
-        fs::write(dir.join(file), text).unwrap();
-        sh(dir, &["add", file]);
-        sh(dir, &["commit", "--quiet", "-m", file]);
-        sh(dir, &["rev-parse", "HEAD"])
-    }
-
-    impl Home {
-        fn new(name: &str) -> Home {
-            // Unique per Home, so two tests that pass one name never share a folder.
-            static NEXT: AtomicUsize = AtomicUsize::new(0);
-            let n = NEXT.fetch_add(1, Ordering::Relaxed);
-            let dir = std::env::temp_dir()
-                .join(format!("priory-recover-{name}-{}-{n}", std::process::id()));
-            let _ = fs::remove_dir_all(&dir);
-            let origin = dir.join("origin.git");
-            let seed = dir.join("seed");
-            fs::create_dir_all(&seed).unwrap();
-            sh(
-                &dir,
-                &["init", "--quiet", "--bare", "-b", "main", "origin.git"],
-            );
-            sh(&seed, &["init", "--quiet", "-b", "main"]);
-            commit(&seed, "README.md", "one\n");
-            sh(
-                &seed,
-                &["push", "--quiet", origin.to_str().unwrap(), "main"],
-            );
-            let clone = dir.join("home/repos/o/n");
-            fs::create_dir_all(clone.parent().unwrap()).unwrap();
-            sh(
-                &dir,
-                &[
-                    "clone",
-                    "--quiet",
-                    "--no-checkout",
-                    origin.to_str().unwrap(),
-                    clone.to_str().unwrap(),
-                ],
-            );
-            let home = Home { dir };
-            // By hand: `worktree` would read GitHub's `o/n` for a new one.
-            let tree = home.tree();
-            let start = ["worktree", "add", "--quiet", "--no-track", "-b", "priory/1"];
-            let path = [tree.to_str().unwrap(), "origin/HEAD"];
-            sh(&clone, &[&start[..], &path[..]].concat());
-            home
-        }
-
-        fn home(&self) -> PathBuf {
-            self.dir.join("home")
-        }
-
-        fn tree(&self) -> PathBuf {
-            self.home().join("worktrees/o/n/1")
-        }
-
-        fn again(&self) -> Result<Added, String> {
-            worktree(&self.home(), "o/n", "1", None, true, false).map(|(_, _, added)| added)
-        }
-    }
-
-    #[test]
-    fn a_clean_detached_worktree_whose_commit_is_pushed_goes_back_on_its_branch() {
-        let home = Home::new("pushed");
-        let tree = home.tree();
-        sh(&tree, &["checkout", "--quiet", "--detach"]);
-        let head = commit(&tree, "a.txt", "a\n");
-        sh(
-            &tree,
-            &["push", "--quiet", "origin", "HEAD:refs/heads/feature"],
-        );
-
-        let added = home.again().unwrap();
-
-        let Added::Kept(Some(recovery)) = added else {
-            panic!("{added:?}")
-        };
-        assert_eq!(
-            recovery,
-            Recovery {
-                head,
-                from_branch: None,
-                branch: "priory/1".to_owned(),
-                kept_branch: None,
-                kept_commits: 0,
-            }
-        );
-        assert_eq!(sh(&tree, &["branch", "--show-current"]), "priory/1");
-        assert_eq!(home.again(), Ok(Added::Kept(None)));
-    }
-
-    #[test]
-    fn a_clean_detached_worktree_whose_commit_was_pushed_rebased_goes_back_on_its_branch() {
-        let home = Home::new("rebased");
-        let tree = home.tree();
-        sh(&tree, &["switch", "--quiet", "-c", "other"]);
-        commit(&tree, "b.txt", "b\n");
-        sh(&tree, &["push", "--quiet", "origin", "other"]);
-        sh(&tree, &["checkout", "--quiet", "--detach", "priory/1"]);
-        sh(&tree, &["branch", "--quiet", "-D", "other"]);
-        fs::write(tree.join("a.txt"), "a\n").unwrap();
-        sh(&tree, &["add", "a.txt"]);
-        run(git(&tree)
-            .env("GIT_AUTHOR_DATE", "2020-01-01T00:00:00Z")
-            .env("GIT_COMMITTER_DATE", "2020-01-01T00:00:00Z")
-            .args([
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@example.com",
-                "-c",
-                "commit.gpgsign=false",
-            ])
-            .args(["commit", "--quiet", "-m", "a"]))
-        .unwrap();
-        let head = sh(&tree, &["rev-parse", "HEAD"]);
-        // The pushed copy sits on another base, so only its patch matches the detached commit.
-        sh(&tree, &["checkout", "--quiet", "--detach", "origin/other"]);
-        sh(&tree, &["cherry-pick", &head]);
-        sh(
-            &tree,
-            &["push", "--quiet", "origin", "HEAD:refs/heads/other"],
-        );
-        sh(&tree, &["checkout", "--quiet", "--detach", &head]);
-
-        let added = home.again().unwrap();
-
-        let Added::Kept(Some(recovery)) = added else {
-            panic!("{added:?}")
-        };
-        assert_eq!(recovery.head, head);
-        assert_eq!(recovery.kept_branch, None);
-        assert_eq!(recovery.kept_commits, 0);
-        assert_eq!(sh(&tree, &["branch", "--show-current"]), "priory/1");
-    }
-
-    #[test]
-    fn a_commit_amended_only_in_whitespace_after_its_push_is_kept() {
-        let home = Home::new("whitespace");
-        let tree = home.tree();
-        sh(&tree, &["checkout", "--quiet", "--detach"]);
-        commit(&tree, "a.txt", "a\n");
-        sh(
-            &tree,
-            &["push", "--quiet", "origin", "HEAD:refs/heads/feature"],
-        );
-        fs::write(tree.join("a.txt"), "    a\n").unwrap();
-        sh(
-            &tree,
-            &["commit", "--quiet", "--all", "--amend", "--no-edit"],
-        );
-        let head = sh(&tree, &["rev-parse", "HEAD"]);
-        let short = sh(&tree, &["rev-parse", "--short", "HEAD"]);
-
-        let added = home.again().unwrap();
-
-        let kept = format!("priory/1-kept-{short}");
-        let Added::Kept(Some(recovery)) = added else {
-            panic!("{added:?}")
-        };
-        assert_eq!(recovery.kept_branch.as_deref(), Some(kept.as_str()));
-        assert_eq!(recovery.kept_commits, 1);
-        assert_eq!(sh(&tree, &["rev-parse", &kept]), head);
-    }
-
-    #[test]
-    fn patches_over_the_byte_cap_count_every_commit_at_risk() {
-        let home = Home::new("cap");
-        let tree = home.tree();
-        sh(&tree, &["checkout", "--quiet", "--detach"]);
-        let head = commit(&tree, "a.txt", "a\n");
-        sh(&tree, &["checkout", "--quiet", "--detach", "origin/main"]);
-        sh(&tree, &["cherry-pick", "-x", &head]);
-        sh(
-            &tree,
-            &["push", "--quiet", "origin", "HEAD:refs/heads/copy"],
-        );
-        sh(&tree, &["checkout", "--quiet", "--detach", &head]);
-
-        assert_eq!(at_risk(&tree, Some("priory/1"), SCAN, PATCHES), Ok(0));
-        assert_eq!(at_risk(&tree, Some("priory/1"), SCAN, 10), Ok(1));
-    }
-
-    #[test]
-    fn a_capped_command_ends_at_its_deadline_and_keeps_no_more_than_its_cap() {
-        let soon = Instant::now() + Duration::from_millis(200);
-        let stuck = capped(Command::new("sleep").arg("60"), soon, 10).unwrap_err();
-        assert!(timed_out(&stuck), "{stuck}");
-
-        let later = Instant::now() + Duration::from_secs(20);
-        assert_eq!(capped(&mut Command::new("yes"), later, 1000), Ok(None));
-        let echo = capped(Command::new("printf").arg("ab"), later, 2);
-        assert_eq!(echo, Ok(Some(b"ab".to_vec())));
-    }
-
-    /// What `work` gives within 20 s: a red test must not hang, since the runner stops none.
-    fn in_time<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
-        let (sender, ended) = mpsc::channel();
-        std::thread::spawn(move || sender.send(work()));
-        ended
-            .recv_timeout(Duration::from_secs(20))
-            .expect("the work ends in time")
-    }
-
-    #[test]
-    fn a_hung_prune_setting_ends_within_its_limit() {
-        let home = Home::new("prune");
-        home.tree();
-        let clone = home.home().join("repos/o/n");
-        let config = clone.join(".git/config");
-        fs::remove_file(&config).unwrap();
-        run(Command::new("mkfifo").arg(&config)).unwrap();
-
-        in_time(move || as_one_within(Duration::from_secs(1), || never_prune(&clone)));
-    }
-
-    #[test]
-    fn a_hung_repository_file_is_an_error() {
-        let home = Home::new("repo-file");
-        home.tree();
-        let head = home.home().join("repos/o/n/.git/refs/remotes/origin/HEAD");
-        let dir = home.home();
-        assert_eq!(repo_file(&dir, "o/n", "README.md").unwrap(), b"one\n");
-        fs::remove_file(&head).unwrap();
-        run(Command::new("mkfifo").arg(&head)).unwrap();
-
-        let hung = in_time(move || {
-            as_one_within(Duration::from_secs(1), || {
-                repo_file(&dir, "o/n", "README.md")
-            })
-        });
-
-        assert!(timed_out(&hung.unwrap_err()));
-    }
-
-    /// Starts a worktree over what `plant` puts at a path in the clone, with a file outside that it
-    /// may lead to, then checks that the setting is off and nothing else of it changed.
-    fn planted(name: &str, plant: impl Fn(&Path, &Path)) {
-        for cloud in [false, true] {
-            let home = Home::new(&format!("{name}-{cloud}"));
-            home.tree();
-            let dir = home.home();
-            let clone = dir.join("repos/o/n");
-            let outside = home.dir.join("secret");
-            fs::write(&outside, "hunter2").unwrap();
-            let path = clone.join(".git/priory-pruned");
-            plant(&path, &outside);
-            let kind = fs::symlink_metadata(&path).unwrap().file_type();
-            let was = if cloud { "true" } else { "false" };
-            sh(&clone, &["config", "remote.origin.prune", was]);
-
-            in_time(move || worktree(&dir, "o/n", "1", None, false, cloud).map(|_| ())).unwrap();
-
-            assert_eq!(fs::read_to_string(&outside).unwrap(), "hunter2");
-            assert_eq!(fs::symlink_metadata(&path).unwrap().file_type(), kind);
-            let set = sh(&clone, &["config", "--get-all", "remote.origin.prune"]);
-            assert_eq!(set, "false");
-        }
-    }
-
-    #[test]
-    fn a_symlink_an_agent_planted_in_the_clone_changes_nothing() {
-        planted("planted-link", |path, outside| {
-            std::os::unix::fs::symlink(outside, path).unwrap();
-        });
-    }
-
-    #[test]
-    fn a_fifo_an_agent_planted_in_the_clone_changes_nothing() {
-        planted("planted-fifo", |path, _| {
-            run(Command::new("mkfifo").arg(path)).unwrap();
-        });
-    }
-
-    #[test]
-    fn a_hung_ancestor_check_is_an_error_and_not_a_no() {
-        let home = Home::new("ancestor");
-        let tree = home.tree();
-        let head = sh(&tree, &["rev-parse", "HEAD"]);
-        assert_eq!(is_ancestor(&tree, &head, "HEAD"), Ok(true));
-        assert_eq!(is_ancestor(&tree, "HEAD", "gone"), Ok(false));
-        // Git blocks on a fifo in place of its config.
-        let config = home.home().join("repos/o/n/.git/config");
-        fs::remove_file(&config).unwrap();
-        run(Command::new("mkfifo").arg(&config)).unwrap();
-
-        let started = Instant::now();
-        let hung = is_ancestor(&tree, &head, "HEAD").unwrap_err();
-
-        assert!(timed_out(&hung), "{hung}");
-        assert!(started.elapsed() < Duration::from_secs(45));
-    }
-
-    #[test]
-    fn a_fetch_that_timed_out_waits_longer_each_time_and_a_good_one_clears_it() {
-        let home = Path::new("/nowhere");
-        let wait = || slow().get("o/slow").map(|(_, wait)| wait.as_secs());
-        assert_eq!(fetch_waits(home, "o/slow", "1"), None);
-
-        let reason = put_off("o/slow");
-        assert_eq!(reason, "waits to fetch o/slow: timed out after 30s");
-        assert_eq!(fetch_waits(home, "o/slow", "1"), Some(reason));
-        assert_eq!(wait(), Some(60));
-        put_off("o/slow");
-        assert_eq!(wait(), Some(120));
-        for _ in 0..5 {
-            put_off("o/slow");
-        }
-        assert_eq!(wait(), Some(600));
-
-        fetched("o/slow");
-        assert_eq!(fetch_waits(home, "o/slow", "1"), None);
-    }
-
-    #[test]
-    fn a_patch_scan_past_its_limit_counts_every_commit_at_risk() {
-        let home = Home::new("scan");
-        let tree = home.tree();
-        sh(&tree, &["checkout", "--quiet", "--detach"]);
-        let head = commit(&tree, "a.txt", "a\n");
-        sh(&tree, &["checkout", "--quiet", "--detach", "origin/main"]);
-        // `-x` changes the message, so the copy is another commit even within the same second.
-        sh(&tree, &["cherry-pick", "-x", &head]);
-        sh(
-            &tree,
-            &["push", "--quiet", "origin", "HEAD:refs/heads/copy"],
-        );
-        sh(&tree, &["checkout", "--quiet", "--detach", &head]);
-
-        assert_eq!(at_risk(&tree, Some("priory/1"), 1, PATCHES), Ok(0));
-        assert_eq!(at_risk(&tree, Some("priory/1"), 0, PATCHES), Ok(1));
-    }
-
-    #[test]
-    fn work_that_origin_lacks_is_unpushed_wherever_it_is() {
-        let home = Home::new("unpushed");
-        let tree = home.tree();
-        let of = |branches: &[&str]| {
-            let branches: Vec<String> = branches.iter().map(|name| (*name).to_owned()).collect();
-            unpushed(&home.dir, &tree, &branches)
-        };
-        assert_eq!(of(&["priory/1"]), Ok(vec![]), "no commits");
-
-        fs::write(tree.join("new.txt"), "n\n").unwrap();
-        assert!(of(&["priory/1"]).unwrap_err().contains("1 untracked file"));
-        sh(&tree, &["add", "new.txt"]);
-        assert!(of(&["priory/1"]).unwrap_err().contains("1 staged file"));
-        commit(&tree, "new.txt", "n\n");
-        assert!(
-            of(&["priory/1"])
-                .unwrap_err()
-                .contains("has commits origin lacks")
-        );
-        sh(&tree, &["push", "--quiet", "origin", "priory/1"]);
-        assert_eq!(of(&["priory/1"]), Ok(vec!["priory/1".to_owned()]));
-
-        sh(&tree, &["branch", "--quiet", "priory/10-api"]);
-        sh(&tree, &["checkout", "--quiet", "-b", "priory/1-api"]);
-        assert_eq!(
-            stacked(&home.dir, &tree, "priory/1"),
-            Ok(vec!["priory/1-api".to_owned()])
-        );
-        commit(&tree, "api.txt", "a\n");
-        sh(&tree, &["checkout", "--quiet", "priory/1"]);
-        assert_eq!(
-            of(&["priory/1", "priory/1-api"])
-                .unwrap_err()
-                .split(':')
-                .next(),
-            Some("branch priory/1-api has commits origin lacks")
-        );
-        sh(&tree, &["push", "--quiet", "origin", "priory/1-api"]);
-        assert_eq!(of(&["priory/1", "priory/1-api"]).unwrap().len(), 2);
-
-        sh(&tree, &["checkout", "--quiet", "--detach"]);
-        commit(&tree, "lost.txt", "l\n");
-        assert!(
-            of(&["priory/1"])
-                .unwrap_err()
-                .starts_with("the checkout has commits")
-        );
-        sh(&tree, &["checkout", "--quiet", "--detach", "priory/1"]);
-        assert!(of(&["priory/1"]).is_ok());
-
-        sh(&tree, &["branch", "--quiet", "-D", "priory/1-api"]);
-        assert!(of(&["priory/1-api"]).is_ok(), "origin still has it");
-        assert!(of(&["priory/gone"]).unwrap_err().contains("is gone"));
-    }
-
-    #[test]
-    fn a_leftover_sequencer_folder_blocks_as_an_operation_in_progress() {
-        let home = Home::new("sequencer");
-        let tree = home.tree();
-        sh(&tree, &["checkout", "--quiet", "--detach"]);
-        let folder = tree.join(sh(&tree, &["rev-parse", "--git-path", "sequencer"]));
-        fs::create_dir_all(&folder).unwrap();
-
-        let reason = home.again().unwrap_err();
-
-        let dir = quote(&tree);
-        assert!(
-            reason.contains(&format!(
-                "has a cherry-pick or revert sequence in progress at {}, not on priory/1. Finish \
-                 it with git -C {dir} cherry-pick --continue, or drop it with git -C {dir} \
-                 cherry-pick --quit",
-                sh(&tree, &["rev-parse", "--short", "HEAD"])
-            )),
-            "{reason}"
-        );
-    }
-
-    #[test]
-    fn a_detached_head_ahead_of_its_branch_with_a_cherry_pick_in_progress_blocks() {
-        let home = Home::new("picking");
-        let tree = home.tree();
-        sh(&tree, &["checkout", "--quiet", "--detach"]);
-        commit(&tree, "a.txt", "a\n");
-        let marker = tree.join(sh(&tree, &["rev-parse", "--git-path", "CHERRY_PICK_HEAD"]));
-        fs::write(&marker, sh(&tree, &["rev-parse", "HEAD"])).unwrap();
-
-        let reason = home.again().unwrap_err();
-
-        assert!(reason.contains("has a cherry-pick in progress"), "{reason}");
-        assert_eq!(sh(&tree, &["branch", "--show-current"]), "");
-    }
-
-    #[test]
-    fn a_clean_worktree_on_another_branch_goes_back_and_that_branch_keeps_its_commits() {
-        let home = Home::new("other");
-        let tree = home.tree();
-        sh(&tree, &["switch", "--quiet", "-c", "side"]);
-        let head = commit(&tree, "a.txt", "a\n");
-
-        let added = home.again().unwrap();
-
-        let Added::Kept(Some(recovery)) = added else {
-            panic!("{added:?}")
-        };
-        assert_eq!(recovery.from_branch.as_deref(), Some("side"));
-        assert_eq!(recovery.kept_branch, None);
-        assert_eq!(recovery.kept_commits, 1);
-        assert_eq!(sh(&tree, &["branch", "--show-current"]), "priory/1");
-        assert_eq!(sh(&tree, &["rev-parse", "side"]), head);
-    }
-
-    #[test]
-    fn a_detached_worktree_with_unpushed_commits_keeps_them_on_a_kept_branch() {
-        let home = Home::new("unpushed");
-        let tree = home.tree();
-        sh(&tree, &["checkout", "--quiet", "--detach"]);
-        commit(&tree, "a.txt", "a\n");
-        let head = commit(&tree, "b.txt", "b\n");
-        let short = sh(&tree, &["rev-parse", "--short", "HEAD"]);
-
-        let added = home.again().unwrap();
-
-        let kept = format!("priory/1-kept-{short}");
-        let Added::Kept(Some(recovery)) = added else {
-            panic!("{added:?}")
-        };
-        assert_eq!(recovery.kept_branch.as_deref(), Some(kept.as_str()));
-        assert_eq!(recovery.kept_commits, 2);
-        assert_eq!(sh(&tree, &["rev-parse", &kept]), head);
-        assert_eq!(sh(&tree, &["branch", "--show-current"]), "priory/1");
-    }
-
-    #[test]
-    fn a_worktree_off_its_branch_with_uncommitted_changes_blocks_with_the_commands() {
-        let home = Home::new("dirty");
-        let tree = home.tree();
-        sh(&tree, &["checkout", "--quiet", "--detach"]);
-        let head = sh(&tree, &["rev-parse", "HEAD"]);
-        fs::write(tree.join("staged.txt"), "s\n").unwrap();
-        sh(&tree, &["add", "staged.txt"]);
-        fs::write(tree.join("README.md"), "two\n").unwrap();
-        fs::write(tree.join("loose.txt"), "l\n").unwrap();
-
-        let reason = home.again().unwrap_err();
-
-        let short = sh(&tree, &["rev-parse", "--short", "HEAD"]);
-        let dir = quote(&tree);
-        assert_eq!(
-            reason,
-            format!(
-                "{} is detached at {short}, not on priory/1, and has 1 staged file, 1 unstaged \
-                 file and 1 untracked file. Keep them on a branch: git -C {dir} switch -c \
-                 priory/1-kept-{short} && git -C {dir} add -A && git -C {dir} commit -m \"Kept \
-                 by hand\". Or drop them: git -C {dir} reset --hard && git -C {dir} clean -fd. \
-                 Then resume the task, and Priory puts the worktree back on priory/1.",
-                tree.display()
-            )
-        );
-        assert_eq!(sh(&tree, &["rev-parse", "HEAD"]), head);
-        assert_eq!(sh(&tree, &["branch", "--show-current"]), "");
-    }
-
-    #[test]
-    fn a_worktree_with_a_rebase_in_progress_blocks_with_the_rebase_commands() {
-        let home = Home::new("rebasing");
-        let tree = home.tree();
-        sh(&tree, &["switch", "--quiet", "-c", "onto"]);
-        commit(&tree, "README.md", "onto\n");
-        sh(&tree, &["checkout", "--quiet", "--detach", "priory/1"]);
-        commit(&tree, "README.md", "mine\n");
-        let rebase = run(git(&tree)
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
-            .args(["rebase", "--quiet", "onto"]));
-        assert!(rebase.is_err(), "the rebase conflicts");
-
-        let reason = home.again().unwrap_err();
-
-        let dir = quote(&tree);
-        assert!(reason.contains("has a rebase in progress at "), "{reason}");
-        assert!(
-            reason.contains(&format!(
-                "Finish it with git -C {dir} rebase --continue, or drop it with git -C {dir} rebase --abort"
-            )),
-            "{reason}"
-        );
-        assert!(
-            tree.join(sh(&tree, &["rev-parse", "--git-path", "rebase-merge"]))
-                .exists()
-        );
-    }
-
-    #[test]
-    fn a_folder_that_is_a_worktree_of_another_clone_still_blocks() {
-        let home = Home::new("foreign");
-        let other = home.dir.join("other");
-        sh(
-            &home.dir,
-            &[
-                "clone",
-                "--quiet",
-                home.dir.join("origin.git").to_str().unwrap(),
-                other.to_str().unwrap(),
-            ],
-        );
-        let path = home.home().join("worktrees/o/n/2");
-        sh(
-            &other,
-            &[
-                "worktree",
-                "add",
-                "--quiet",
-                "-b",
-                "priory/2",
-                path.to_str().unwrap(),
-            ],
-        );
-
-        let reason = worktree(&home.home(), "o/n", "2", None, true, false).unwrap_err();
-
-        assert_eq!(
-            reason,
-            format!(
-                "{} exists but is not priory/2 of {}",
-                path.display(),
-                home.home().join("repos/o/n").display()
-            )
-        );
-    }
-
-    /// Task 1's worktree holds `target/sealed/out` under a 0555 folder that git ignores, as a
-    /// test run that seals a kit leaves.
-    fn sealed(home: &Home) -> PathBuf {
-        let exclude = home.home().join("repos/o/n/.git/info/exclude");
-        fs::write(&exclude, "target/\n").unwrap();
-        let sealed = home.tree().join("target/sealed");
-        fs::create_dir_all(&sealed).unwrap();
-        fs::write(sealed.join("out"), "x\n").unwrap();
-        fs::set_permissions(&sealed, fs::Permissions::from_mode(0o555)).unwrap();
-        sealed
-    }
-
-    #[test]
-    fn retiring_a_worktree_with_a_sealed_folder_under_an_ignored_target_removes_it_whole() {
-        let home = Home::new("retire-sealed");
-        sealed(&home);
-        let found = crate::worktrees::Found {
-            path: home.tree(),
-            repo: "o/n".to_owned(),
-            name: "1".to_owned(),
-            entry: None,
-        };
-
-        crate::worktrees::retire(&home.home(), &found).unwrap();
-
-        assert!(!home.tree().exists());
-        assert!(!home.home().join("repos/o/n/.git/worktrees/1").exists());
-        assert!(head(&home.home().join("repos/o/n"), "priory/1").is_some());
-        assert_eq!(home.again(), Ok(Added::Restored));
-    }
-
-    #[test]
-    fn a_folder_whose_gitdir_is_gone_is_added_back_from_its_branch() {
-        let home = Home::new("orphaned");
-        let sealed = sealed(&home);
-        // What a `git worktree remove` that failed on the sealed folder leaves behind.
-        fs::remove_file(home.tree().join("README.md")).unwrap();
-        fs::remove_dir_all(home.home().join("repos/o/n/.git/worktrees/1")).unwrap();
-
-        assert_eq!(home.again(), Ok(Added::Restored));
-
-        assert!(!sealed.exists());
-        let reclaim = home.home().join("reclaim");
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while fs::read_dir(&reclaim).unwrap().next().is_some() {
-            assert!(Instant::now() < deadline, "the old folder goes on a thread");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(home.tree().join("README.md").is_file());
-        assert_eq!(sh(&home.tree(), &["branch", "--show-current"]), "priory/1");
-    }
-
-    #[test]
-    fn a_folder_whose_gitdir_is_gone_and_that_holds_a_repository_moves_into_the_trash() {
-        let home = Home::new("orphaned-repository");
-        sealed(&home);
-        sh(&home.tree(), &["init", "-q", "--bare", "target/o.git"]);
-        fs::remove_dir_all(home.home().join("repos/o/n/.git/worktrees/1")).unwrap();
-
-        assert_eq!(home.again(), Ok(Added::Restored));
-
-        let trash = home.home().join("trash");
-        let moved = fs::read_dir(trash).unwrap().next().unwrap().unwrap().path();
-        assert!(moved.join("target/o.git/HEAD").is_file());
-        assert!(!home.tree().join("target").exists());
-        remove_sealed(&moved);
-    }
-
-    #[test]
-    fn a_worktree_folder_that_cannot_be_removed_moves_into_the_trash() {
-        let home = Home::new("aside");
-        let leftover = home.home().join("worktrees/o/n/1");
-        fs::create_dir_all(leftover.join("target")).unwrap();
-        fs::write(leftover.join("target/owned-by-root"), "").unwrap();
-
-        move_aside(&home.home(), &leftover).unwrap();
-        fs::create_dir_all(&leftover).unwrap();
-        move_aside(&home.home(), &leftover).unwrap();
-
-        assert!(!leftover.exists());
-        let moved = fs::read_dir(home.home().join("trash")).unwrap().count();
-        assert_eq!(moved, 2, "each move keeps its own name");
-    }
-
-    #[test]
-    fn changes_counts_staged_unstaged_and_untracked_files() {
-        assert_eq!(changes(""), "");
-        assert_eq!(changes("?? a\n"), "1 untracked file");
-        assert_eq!(
-            changes("MM a\nA  b\n?? c\n?? d\n"),
-            "2 staged files, 1 unstaged file and 2 untracked files"
-        );
-        assert_eq!(changes(" D a\n"), "1 unstaged file");
-    }
-}
+mod tests;

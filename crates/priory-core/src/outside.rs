@@ -213,6 +213,7 @@ pub fn decide(
                 revision,
                 run: false,
                 by,
+                comments: Vec::new(),
             };
             tools::answer_in_tx(&tx, &answer, trace, head)?
         }

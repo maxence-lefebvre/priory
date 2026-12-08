@@ -61,6 +61,14 @@ The output lists the day's results, answers, what people said, failed or blocked
 step's tokens, with each credential shape replaced by `[redacted]`. It ends with the count of
 records it left out when the day is over `--max-bytes`.
 
+The dream workflow's first step runs `priory recap --outcome`. It prints `empty` when the day holds
+no result, answer, person's line or failed task, and the task then ends without starting the agent.
+Run it to see what tonight's step would decide:
+
+```sh
+priory recap --outcome
+```
+
 ## 5. Review the candidates in the morning
 
 The desk shows one `memories` row while a candidate waits. Open `/memories` in the web view, or list

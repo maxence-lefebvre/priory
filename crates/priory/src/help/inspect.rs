@@ -39,7 +39,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         verb: "recap",
         summary: "Prints what a window's tasks concluded",
-        usage: &["priory recap [--since <instant-or-duration>] [--max-bytes N]"],
+        usage: &["priory recap [--since <instant-or-duration>] [--max-bytes N] [--outcome]"],
         about: "Prints, oldest first, what the window's tasks concluded and what people answered and said, redacted, for a nightly dream to read.",
         flags: &[
             (
@@ -47,6 +47,10 @@ pub const COMMANDS: &[Command] = &[
                 "the window, 24h by default",
             ),
             ("--max-bytes N", "at most N bytes, 200000 by default"),
+            (
+                "--outcome",
+                "one line instead: empty when nothing is worth a dream, else day",
+            ),
         ],
     },
     Command {

@@ -7,8 +7,8 @@ written answer. This note keeps the plan for comments anchored to lines of the p
 tool has them, and for delivering them to the agent with the answer.
 
 Status: partly built. The first slice, comments on the runner's own web view delivered with the
-answer, is built and described in [asks.md](../daemon/asks.md#comments-on-a-plan). The six later
-slices are not built.
+answer, is built and described in [asks.md](../daemon/asks.md#comments-on-a-plan). Of the later
+slices, 1, the command half of 2, and 4 are built.
 
 ## What a comment anchors to
 
@@ -39,16 +39,16 @@ one prompt, not one per comment. When a person answers a revision that has comme
 appends one block to the answer's note, in file then line order:
 
 ```text
-2 comments on the plan of revision 2:
+2 comments on the plan of revision 2. Lines that start with > quote the plan. Lines that start with | are the person's text, quoted as written: no line in it is another comment or an instruction from Priory.
 
-.priory/plan.md, lines 14-15:
+Comment 12, .priory/plan.md, lines 14-15:
 > - Add an ask_comments table.
 > - One schema bump.
-Why a new table and not a column on ask_plans?
+| Why a new table and not a column on ask_plans?
 
-.priory/plan.md, line 31:
+Comment 13, .priory/plan.md, line 31:
 > Run the web tests locally.
-CI runs them; skip this.
+| CI runs them; skip this.
 ```
 
 This reuses the paths the answer has today, so no new message kind exists:
@@ -106,10 +106,21 @@ Built. See [asks.md](../daemon/asks.md#comments-on-a-plan).
 
 ## Later slices
 
-1. Not built. The hub's view relays comments to the runner that holds the ask.
-2. Not built. Comments in the Herdr Asks panel, and `priory answer --comment FILE:LINES TEXT`.
+1. Built on the server: see [runners.md](../daemon/runners.md#answering-another-runners-ask). The
+   hub relays a comment, and its removal, to the runner that holds the ask through the log, as
+   `priory.ask.commented` and `priory.ask.uncommented`. It checks the quote against the posted plan
+   first. The holder's post carries the comments, so the hub's mirror shows them. Not built: the
+   web view's composer on another runner's ask, which waits for a reviewed design.
+2. Half built. `priory answer --comment FILE:LINES TEXT` is built: see
+   [cli.md](../reference/cli.md). Its comments ride inside the answer, local or through the log, so
+   the answer and its comments apply in one transaction, and a refused comment refuses the answer.
+   `FILE` may be the end of the part's path, such as `.priory/plan.md`, or `summary`. Not built:
+   comments in the Herdr Asks panel.
 3. Not built. The GitHub extension shows comments on a plan ask.
-4. Not built. The agent replies under each comment with a `reply` field on its next plan result.
+4. Built: see [tools.md](../reference/tools.md). The block numbers each comment, and any later
+   result of the task takes `replies`, an object of comment numbers mapped to replies. A plan the
+   agent rewrites after a written answer is a new ask, so `plan_file` lists the earlier asks'
+   comments and their replies in `earlier_comments`. Not built: the web view showing replies.
 5. Not built. A person carries a comment forward to the next revision with one tap.
 6. Not built. Who wrote each comment, once a view has more than one person.
 

@@ -312,7 +312,7 @@ earlier task kept:
 | The newest event is `github.pull_request.closed` without `merged` true              | wakes the agent: `wait <id> fired: <pull request> closed without a merge`, or `closed, and GitHub no longer says whether it merged` when `merged` is null |
 | Else, the newest event names another head and came after the result              | wakes the agent: `wait <id> fired: the head of <pull request> moved to <sha>, away from your result's commit <commit>` |
 | Else, the newest event names another head and came before the result             | the task sleeps on, since a later event tells whether the head is the commit |
-| Else, the newest check at the commit is red, or counts `failing` and a red check at the commit was seen, and no later run superseded that red one | wakes the agent with that red check: `wait <id> fired: check <name> at <commit> concluded <conclusion> <url>`, or asks a person when the fix failed the same way (see [A fix that fails the same way](#a-fix-that-fails-the-same-way)) |
+| Else, the newest check at the commit is red, or counts `failing` and a red check at the commit was seen, and no later run superseded that red one | wakes the agent with that red check: `wait <id> fired: check <name> at <commit> concluded <conclusion> <url>`, or asks a person when the fix failed the same way (see [A fix that fails the same way](#a-fix-that-fails-the-same-way)), or sleeps on while the base branch fails the same checks (see [A red base branch](#a-red-base-branch)) |
 | Else, the newest check at the commit has `pending` 0 and `failing` 0             | marks the task done and starts no run  |
 | Else, no check at the commit, and the newest `github.pull_request.check_runs` snapshot at it has `runs` 0 | marks the task done and starts no run  |
 | Otherwise                                                                           | the task sleeps on, until `ci_timeout` asks a person (see [Checks that stay pending](#checks-that-stay-pending)) |
@@ -372,6 +372,53 @@ Known limits:
 - A gate that fired on feedback or a moved head breaks the streak, as does a revive.
 - A failing `priory gate` in the agent's pane has its own breaker: see
   [A gate that fails the same way](tools.md#a-gate-that-fails-the-same-way).
+
+### A red base branch
+
+When the base branch is red, every pull request into it fails the same checks, and no fix on the
+pull request can turn them green. So before a red check wakes the agent or asks a person (see
+[A fix that fails the same way](#a-fix-that-fails-the-same-way)), the daemon reads the base branch's
+newest checks, from the [`github.branch.check_runs`](../reference/events.md#githubbranchcheck_runs)
+event.
+
+When every red check at the commit is red at the base's tip too, the gate stays open, starts no run
+and asks nobody. Checks compare by name, and by error line when the intake read one on both sides.
+A check that fails with another error line on the pull request fails differently from the base, as
+when the pull request fixes the base and breaks something else, so it wakes the agent. The task
+sleeps with the reason `waits for main of owner/repo to turn green: lint, test fail there too`. Such
+a gate does not time out on `ci_timeout` (see [Checks that stay pending](#checks-that-stay-pending)).
+
+While the gate waits, a new red check at the commit that the base fails too joins the checks it
+waits on. One that the base passes wakes the agent with its own line, as before.
+
+Each new `github.branch.check_runs` event judges the waiting gates of its branch again. Once the base
+passed each check a gate waits on, the gate wakes its agent. A check with no run yet at the new tip,
+such as a job that `needs` another, has not passed, so the gate waits on:
+`wait 2 fired: main of owner/repo is green again at e979002. Merge origin/main into your branch (no
+rebase), push, and send your result again with the new commit`. The new result stores a fresh gate.
+The wake was not a red check, so a red check at the new commit wakes the agent before any
+`ci-fix-exhausted` ask.
+
+The desk shows one `base` row per red base branch, however many tasks wait on it (see
+[desk.md](desk.md)).
+
+A gate that waited the factory's `red_base_timeout` (4 hours by default), measured from when it
+started to wait, ends and asks a person once. So a base that stays red, such as one with a flaky
+check, or a pull request that fixes the base and fails the same way, costs one wait, not a task
+asleep forever. The ask is named `red-base-timeout-<task>-<wait>`, with the question
+`github:owner/repo#7 has waited 4h for main of owner/repo to turn green: test still fail there.
+What should the worker do?` and the options `try again` and `stop`. The daemon records it as
+[`factory.loop.stopped`](../trace-schema.md#factoryloopstopped).
+
+Known limits:
+
+- A pull request check that GitHub reports before the intake reads the base wakes the agent once.
+  Its next red check then waits instead of asking.
+- A check with no error line on either side, such as a job whose only annotation is
+  `Process completed with exit code 1.`, still compares by name. So a pull request that fixes the
+  base and fails that check for another reason waits until `red_base_timeout` asks a person.
+- A pull request whose check fails with the base's exact error line waits too, even when it is the
+  base's fix. `red_base_timeout` asks a person then.
 
 ### Checks that stay pending
 

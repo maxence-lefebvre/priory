@@ -54,6 +54,11 @@ pub struct Settings {
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub ci_timeout: Option<Duration>,
+    /// How long a done gate may wait for its red base branch to turn green before the daemon asks
+    /// a person.
+    #[serde(default, deserialize_with = "duration")]
+    #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
+    pub red_base_timeout: Option<Duration>,
     /// How long one git, gh or tmux command may run before Priory kills it.
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
@@ -579,6 +584,9 @@ pub struct Kit {
     pub instructions: Option<String>,
     /// The memories folder inside the repository; `memories` when unset.
     pub memories: Option<String>,
+    /// The index file of the memories that the daily pull request writes for interactive sessions,
+    /// without `[memories]`; none when unset.
+    pub index: Option<String>,
     /// How often a runner fetches the ref again; every 5 minutes when unset.
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
@@ -600,6 +608,9 @@ pub struct MemoriesRepo {
     pub reference: Option<String>,
     /// The memories folder inside the repository; `memories` when unset.
     pub path: Option<String>,
+    /// The index file of the memories that the daily pull request writes for interactive sessions;
+    /// none when unset.
+    pub index: Option<String>,
     /// How often a runner fetches the ref again; every 5 minutes when unset.
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
@@ -1272,6 +1283,21 @@ pub struct IntakeSettings {
     /// unset, the intake runs on any machine.
     #[schemars(regex(pattern = r"^[A-Za-z0-9][A-Za-z0-9.-]*$"))]
     pub host: Option<String>,
+    /// When a Linear blocker stops blocking: `closed` once its issue is completed or canceled,
+    /// `released` once a completed issue is also in a release at a completed stage.
+    #[serde(default)]
+    pub linear_blocker_closes: BlockerCloses,
+}
+
+/// When a Linear blocker stops blocking the issues it blocks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum BlockerCloses {
+    /// Once its issue is completed or canceled.
+    #[default]
+    Closed,
+    /// Once its issue is canceled, or completed and in a release at a completed stage.
+    Released,
 }
 
 /// `[cloud]`: the bounds of cloud runs, which take no room and whose cost Priory cannot read.
@@ -1322,7 +1348,8 @@ pub struct Queue {
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub age: Option<Duration>,
-    /// `lane` makes the queue take turns between lanes inside a band; oldest first when unset.
+    /// `lane` or `trigger`: what the queue takes turns between inside a band; oldest first when
+    /// unset.
     pub fair: Option<Fair>,
 }
 
@@ -1331,6 +1358,7 @@ pub struct Queue {
 #[serde(rename_all = "lowercase")]
 pub enum Fair {
     Lane,
+    Trigger,
 }
 
 fn on() -> bool {
@@ -3211,6 +3239,15 @@ impl Factory {
         settings.value.intake.github_login.as_deref()
     }
 
+    /// When a Linear blocker stops blocking, from `[intake] linear_blocker_closes`.
+    pub fn linear_blocker_closes(&self) -> BlockerCloses {
+        self.settings
+            .as_ref()
+            .map_or_else(BlockerCloses::default, |settings| {
+                settings.value.intake.linear_blocker_closes
+            })
+    }
+
     /// How long a gated command waits on the runner named `host` before it gives up; none never does.
     pub fn give_up_after(&self, host: Option<&str>) -> Option<Duration> {
         host.and_then(|host| self.runners.get(host))
@@ -3602,7 +3639,7 @@ impl Factory {
             .is_none_or(|settings| settings.value.queue.overlap)
     }
 
-    /// Whether the queue takes turns between lanes inside a band.
+    /// What the queue takes turns between inside a band.
     pub fn fair(&self) -> Option<Fair> {
         self.settings
             .as_ref()

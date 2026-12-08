@@ -17,6 +17,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `handler` | string | no | none: no handler runs | The agent whose model reads a stalled run's screen. It needs `harness = "claude-code"`. See [health.md](../daemon/health.md) | `"reviewer"` |
 | `stalled` | duration | no | `"10m"` | How long a run goes without a hook event or a pane change before it counts as stalled. A stalled run gets a `stall` report on the desk, with or without `handler`. See [health.md](../daemon/health.md#stalls-and-the-handler) | `"15m"` |
 | `ci_timeout` | duration | no | `"1h"` | How long a done gate's checks may stay pending before the daemon ends the gate and asks a person. At least `"10m"`. See [waits.md](../daemon/waits.md#checks-that-stay-pending) | `"2h"` |
+| `red_base_timeout` | duration | no | `"4h"` | How long a done gate may wait for its red base branch to turn green before the daemon ends the gate and asks a person. See [waits.md](../daemon/waits.md#a-red-base-branch) | `"8h"` |
 | `command_timeout` | duration | no | `"5m"` | How long one `git`, `gh` or `tmux` command may run before Priory kills it. See [home.md](../daemon/home.md) | `"20m"` |
 | `gate` | string | no | none: no step can name the `gate-passed` proof | The project's check, such as its tests. `priory gate` runs it with `sh -c` in a task's worktree. See Proofs in [tools.md](../daemon/tools.md#proofs) | `"cargo test"` |
 | `critic` | string | no | none: a plan no person reads moves on unread | A [scorer](scorers.md) on `result` that grades a plan no person reads: a `red`, `yellow` or `green` outcome that leads to a model or code step, of a task without `intervention = "plan"`. It can only refuse the plan. See Gates in [score.md](../daemon/score.md#gates) | `"plan-is-sound"` |
@@ -73,7 +74,7 @@ picker fills an idle queue from, and the zones that set how each picked task run
 | `preempt` | list of bands | no | `[]` | The bands whose task at the head of the queue, waiting for memory or disk, may stop runs of a lower band at the end of their turn | `["blocker"]` |
 | `age` | duration | no | none: no task moves | How long a task waits in the queue for each band it moves up in start order, up to the highest band not in `preempt` | `"24h"` |
 | `review_limit` | integer, at least 1 | no | no limit | How many pull requests of a lane, or of a batch, may wait for a person before its new tasks wait to start. A lane's own [`review_limit`](lanes.md#lane-keys) replaces it for that lane. A task of the first band never waits | `5` |
-| `fair` | `lane` | no | oldest first | What the queue takes turns between inside a band, among the tasks no person ordered | `"lane"` |
+| `fair` | `lane` or `trigger` | no | oldest first | What the queue takes turns between inside a band, among the tasks no person ordered. A lane's [`weight`](lanes.md#lane-keys) counts only under `lane` | `"lane"` |
 
 ## `[patterns]`
 
@@ -104,6 +105,7 @@ See [desk.md](../daemon/desk.md#intake-banner) for the report and the banner a f
 | `alarm_after` | duration | no | `"15m"` | How long a source's polls fail before the intake posts its `intake` report, which the desk ranks as an alarm and Web Push sends. Until then, the desk shows only the banner `the intake on <host> retries <source> ...`. A source that cannot start reports at once | `"5m"` |
 | `github_tokens` | table of strings | no | every call uses `GH_TOKEN` | The environment variable that holds the GitHub token of each repository owner. Every `gh` call the intake makes for a repository of a listed owner runs with `GH_TOKEN` set from that variable, and no other token. A variable whose value starts with `@` names a file that holds the token. The intake reads the variable or file at each call. An owner not listed uses `GH_TOKEN`. `priory check` refuses a key that is not a GitHub owner and a value that is not a variable name, and warns when the variable is unset. See [github-polling.md](../intake/github-polling.md#tokens) | `{ acme = "GH_TOKEN_ACME" }` |
 | `host` | string | no | the intake runs on any machine | The host name of the one machine that runs `priory intake`, such as the diocese. On any other machine, `priory intake` refuses to start and `priory check` skips the `github_tokens` warning, since that machine needs no token. `priory check` refuses a value that is not a host name. Set it only once every machine of the factory runs 1.3.26 or later: an older release refuses the unknown key and so the whole factory. See [desk.md](../daemon/desk.md#intake-banner) | `"diocese"` |
+| `linear_blocker_closes` | `closed` or `released` | no | `closed` | When a Linear blocker stops blocking. `closed`: once its issue is completed or canceled. `released`: a canceled issue at once, a completed one only once one of its releases reaches a stage of type `completed`; a completed issue in no release stays open. `released` also polls Linear for releases that complete. Set it only once every machine of the factory runs 1.3.47 or later: an older release refuses the unknown key and so the whole factory. See [linear.md](../intake/linear.md#blockers) | `"released"` |
 | `github_login` | string | no | the login of the intake's own `gh`, from `gh api user` | The GitHub login the runners' `gh` posts as. A comment or review by it is `own`, and one that also holds the agent marker starts no feedback task. When set, the intake never asks `gh` for its login. Set it when the intake reads GitHub as a GitHub App, whose login is its bot. `priory check` refuses a value that is not a GitHub login | `"octocat"` |
 
 ## `[memory]`
@@ -178,9 +180,14 @@ See [skills.md](../daemon/skills.md#a-kit-repository) for when each runner fetch
 | `skills` | path | no | `"skills"` | The skills folder inside the repository | `"skills"` |
 | `instructions` | path | no | `"instructions.md"` | The instructions file inside the repository | `"claude/CLAUDE.md"` |
 | `memories` | path | no | `"memories"` | The memories folder inside the repository | `"memories"` |
+| `index` | path | no | none: no index is written | Without `[memories]`: the index file of the memories that each `open-memories-pr` pull request writes, for an interactive session to import | `"claude/MEMORY.md"` |
 | `every` | duration | no | `"5m"` | How often each runner fetches the ref again | `"10m"` |
 
-A missing folder or file gives nothing. Each path is relative and stays inside the repository.
+A missing folder or file gives nothing. Each path is relative and stays inside the repository. A
+runner checks out only the `skills`, `instructions` and `memories` paths. An `index` inside the
+memories folder must be named `MEMORY.md`, the one file that folder skips. An `index` must not be
+the `instructions` file or sit under the `skills` folder, since runs read both. `priory check`
+refuses `[kit]` `index` beside `[memories]`, where the pull request goes.
 
 Without `[memories]`, an `open-memories-pr` code step writes accepted memories to the `memories`
 folder, on a branch based on `ref`, and opens a pull request onto it (see
@@ -197,9 +204,12 @@ history. See [skills.md](../daemon/skills.md#a-memories-repository).
 | `repo` | string | yes | | The repository, as `git fetch` takes it: a URL or a path. A relative path starts at the factory folder | `"git@github.com:owner/scriptorium.git"` |
 | `ref` | string | no | `"HEAD"`: the default branch | The branch, tag or commit to fetch | `"main"` |
 | `path` | path | no | `"memories"` | The memories folder inside the repository | `"facts"` |
+| `index` | path | no | none: no index is written | The index file of the memories that each `open-memories-pr` pull request writes, for an interactive session to import | `"MEMORY.md"` |
 | `every` | duration | no | `"5m"` | How often each runner fetches the ref again | `"10m"` |
 
-A missing folder gives nothing. The path is relative and stays inside the repository. The kit's own
+A missing folder gives nothing. Each path is relative and stays inside the repository. A runner
+checks out only `path`. An `index` inside the memories folder must be named `MEMORY.md`. When `repo`
+is the kit's, an `index` must not be the kit's `instructions` file or sit under its `skills` folder. The kit's own
 `memories` folder still counts.
 
 With `[memories]`, an `open-memories-pr` code step writes accepted memories to `path` in this
@@ -760,6 +770,7 @@ bands = ["blocker", "now", "today", "later"]   # the default bands, highest firs
 handler = "reviewer"                           # reads a stalled run's screen; claude-code only
 stalled = "10m"                                # no hook event and no pane change for this long
 ci_timeout = "1h"                              # pending checks of a done gate ask a person
+red_base_timeout = "4h"                        # a gate waiting on a red base asks a person
 command_timeout = "5m"                         # the limit on one git, gh or tmux command
 gate = "cargo test"                            # what `priory gate` runs in a worktree
 
@@ -875,13 +886,18 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `preempt` names band `<band>`, which is not one of <bands> `` | `[queue] preempt` names a band the factory lacks |
 | `` `preempt` names band `<band>`, the last band, which has no band below it `` | `[queue] preempt` names the last band, which has no lower band to stop |
 | ``invalid value: integer `0`, expected a nonzero u32`` | `[queue] review_limit` is 0 |
-| `` unknown variant `<value>`, expected `lane` `` | `[queue] fair` is not `lane` |
+| `` unknown variant `<value>`, expected `lane` or `trigger` `` | `[queue] fair` is neither `lane` nor `trigger` |
 | `` `[kit]` `<key>` is empty `` | `[kit] repo` or `ref` is blank |
 | `` `[kit]` `<key>` is `<value>`: it cannot start with `-` `` | `repo` or `ref` starts with `-`, which git would read as an option |
 | `` `[kit]` `<key>` is `<path>`: a kit path is relative and stays inside the repository `` | `skills`, `instructions` or `memories` is empty, absolute, or holds `.` or `..` |
 | `` `[memories]` `<key>` is empty `` | `[memories] repo` or `ref` is blank |
 | `` `[memories]` `<key>` is `<value>`: it cannot start with `-` `` | `repo` or `ref` starts with `-`, which git would read as an option |
 | `` `[memories]` `path` is `<path>`: a memories path is relative and stays inside the repository `` | `path` is empty, absolute, or holds `.` or `..` |
+| `` `[<table>]` `index` is `<path>`: an index path is relative and stays inside the repository `` | `index` of `[kit]` or `[memories]` is empty, absolute, or holds `.` or `..` |
+| `` `[<table>]` `index` is `<path>`, in the memories folder: name it `MEMORY.md`, the one file that folder skips `` | `index` sits in the memories folder under another name, which the loader would read as a memory |
+| `` `[kit]` `index` is unused beside `[memories]`, where the pull request goes: set `[memories]` `index` `` | `[kit] index` is set and so is `[memories]` |
+| `` `[<table>]` `index` is `<path>`, the kit's instructions file, which runs read: name another file `` | `index` of `[kit]`, or of `[memories]` in the kit's repository, is the kit's `instructions` file |
+| `` `[<table>]` `index` is `<path>`, in the kit's skills folder, which runs read: name a file outside it `` | `index` of `[kit]`, or of `[memories]` in the kit's repository, sits under the kit's `skills` folder |
 | `` the sweeper agent `<name>` does not exist `` | `[sweep] agent` names no folder under `agents/` |
 | `` `[asks] deliver`: <path> is not a file in the factory folder `` | `deliver` names no file under the factory folder |
 | `` `[asks] deliver`: <path> is not executable: chmod +x it `` | The `deliver` file has no execute bit |

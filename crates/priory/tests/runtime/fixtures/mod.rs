@@ -323,7 +323,14 @@ impl Setup {
             .skip(1)
             // The desk's Since you looked list follows its rows after a blank line.
             .take_while(|line| args[0] != "desk" || !line.is_empty())
-            .map(|line| line.split('\t').map(str::to_owned).collect())
+            .map(|line| {
+                let mut row: Vec<String> = line.split('\t').map(str::to_owned).collect();
+                // `tests/priority.rs` pins the desk's priority column; these tests read the rest.
+                if args[0] == "desk" && row.len() > 1 {
+                    row.remove(1);
+                }
+                row
+            })
             .collect()
     }
 

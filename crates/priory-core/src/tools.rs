@@ -30,6 +30,8 @@ pub(crate) struct Call {
     pub arguments: Value,
 }
 
+pub use crate::plan::LineComment;
+
 /// A person's answer to an ask, as `priory answer` sends it on the socket.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Answer {
@@ -43,6 +45,9 @@ pub struct Answer {
     /// session through `priory mcp --outside`.
     #[serde(default)]
     pub by: String,
+    /// Comments on lines of the plan the answered revision shows, stored with the answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<LineComment>,
 }
 
 /// A write of a person's with the id of the press that made it, which each resend carries.
@@ -57,7 +62,10 @@ pub struct Called<T> {
 impl<T: serde::Serialize> Called<T> {
     /// What this call got when it applied before, or why it is refused as another write's. None
     /// when it has no id or never applied.
-    fn before(&self, tx: &Transaction) -> rusqlite::Result<Option<Result<String, String>>> {
+    pub(crate) fn before(
+        &self,
+        tx: &Transaction,
+    ) -> rusqlite::Result<Option<Result<String, String>>> {
         let Some(call) = self.call else {
             return Ok(None);
         };
@@ -75,7 +83,7 @@ impl<T: serde::Serialize> Called<T> {
     }
 
     /// Records that this call applied with `reply`, and forgets the calls no client resends.
-    fn applied(&self, tx: &Transaction, reply: &str) -> rusqlite::Result<()> {
+    pub(crate) fn applied(&self, tx: &Transaction, reply: &str) -> rusqlite::Result<()> {
         let Some(call) = self.call else {
             return Ok(());
         };
@@ -495,6 +503,10 @@ fn result(
         Ok(triage) => triage,
         Err(error) => return Ok(Err(error)),
     };
+    let replies = match crate::plan::replies(tx, run.task, &arguments["replies"])? {
+        Ok(replies) => replies,
+        Err(error) => return Ok(Err(error)),
+    };
     let Some(step) = step(workflows, &run.workflow, &run.step) else {
         return Ok(Err(format!(
             "step {} is not in workflow {}",
@@ -603,6 +615,7 @@ fn result(
             params![run.id, confidence.as_str(), rationale],
         )?;
     }
+    crate::plan::reply(tx, run.id, &replies)?;
     if let Some(record) = step.record.as_deref() {
         let worktree: Option<String> = tx.query_row(
             "SELECT worktree FROM tasks WHERE id = ?1",
@@ -1208,6 +1221,7 @@ fn ask(
             revision,
             run: false,
             by: AUTO.to_owned(),
+            comments: Vec::new(),
         };
         // The agent is never told its ask was answered this way until the answer arrives.
         if answer_in(tx, &answer, trace, head)?.is_ok() {
@@ -2179,7 +2193,7 @@ impl Seen {
 /// result that names another head wakes the agent. The newest check at the result's commit then
 /// decides: red wakes the agent, and green with none pending or failing marks the task done. With
 /// no check at the commit, a newest snapshot of no check runs marks it done too.
-fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite::Result<Fired> {
+pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite::Result<Fired> {
     type Gate = (i64, String, Option<String>, Option<i64>, bool);
     let (task, resource, pinned, mark, after): Gate = tx.query_row(
         "SELECT waits.task, waits.resource, waits.head_sha, coalesce(
@@ -2284,6 +2298,21 @@ fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite::Result<Fir
         _ => None,
     };
     if let Some(red) = red {
+        let repo = red.data["repo"].as_str().unwrap_or_default();
+        let base = red.data["base_branch"].as_str().unwrap_or_default();
+        let names = red_names(&seen, &commit, i64::MAX);
+        match crate::red_base::judge(tx, wait, repo, base, &names)? {
+            crate::red_base::Base::Red(shared) => {
+                crate::red_base::park(tx, wait, task, repo, base, &shared)?;
+                return Ok((false, None));
+            }
+            crate::red_base::Base::Green { sha, seq } => {
+                let line = crate::red_base::green_line(wait, repo, base, &sha);
+                fire(tx, wait, task, &line, Some(seq))?;
+                return Ok((true, None));
+            }
+            crate::red_base::Base::Unshared => {}
+        }
         if let Some(stopped) = repeated(tx, factory, wait, task, &resource, &seen, &commit)? {
             return Ok((stopped, None));
         }
@@ -2405,13 +2434,8 @@ fn judge_heard(
 /// later run superseded by then, as `name (conclusion)` sorted by name, with `: error` after it
 /// when the intake read the check's first error line.
 fn signature(seen: &[Seen], commit: &str, upto: i64) -> Vec<String> {
-    let known: Vec<&Seen> = seen
+    let red: BTreeSet<String> = red_at(seen, commit, upto)
         .iter()
-        .filter(|event| event.head == commit && event.seq <= upto)
-        .collect();
-    let red: BTreeSet<String> = known
-        .iter()
-        .filter(|event| event.red_among(known.iter().copied()))
         .map(|event| {
             let name = event.data["name"].as_str().unwrap_or("-");
             let conclusion = event.data["conclusion"].as_str().unwrap_or("none");
@@ -2422,6 +2446,30 @@ fn signature(seen: &[Seen], commit: &str, upto: i64) -> Vec<String> {
         })
         .collect();
     red.into_iter().collect()
+}
+
+/// The names of the red checks of `signature`, each with its error line when the intake read one.
+fn red_names(seen: &[Seen], commit: &str, upto: i64) -> BTreeMap<String, Option<String>> {
+    red_at(seen, commit, upto)
+        .iter()
+        .map(|event| {
+            let name = event.data["name"].as_str().unwrap_or("-").to_owned();
+            (name, event.data["error"].as_str().map(str::to_owned))
+        })
+        .collect()
+}
+
+/// Each red check in `seen` at `commit` up to the event `upto` that no later run superseded by then.
+fn red_at<'a>(seen: &'a [Seen], commit: &str, upto: i64) -> Vec<&'a Seen> {
+    let known: Vec<&Seen> = seen
+        .iter()
+        .filter(|event| event.head == commit && event.seq <= upto)
+        .collect();
+    known
+        .iter()
+        .copied()
+        .filter(|event| event.red_among(known.iter().copied()))
+        .collect()
 }
 
 /// What stands above the red checks in a `ci-fix-exhausted` ask: a pull request's CI, a fork's
@@ -2506,6 +2554,7 @@ pub(crate) fn timed_out(
              JOIN tasks ON tasks.id = waits.task
              WHERE waits.daemon AND waits.kind = 'checks' AND waits.fired IS NULL
                AND waits.withdrawn IS NULL AND waits.green IS NOT 1
+               AND waits.id NOT IN (SELECT wait FROM parked_gates)
                AND tasks.state NOT IN ('done', 'failed', 'dropped')
                AND waits.created <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1)
              ORDER BY waits.id",
@@ -2553,6 +2602,7 @@ pub(crate) fn timed_out(
             title: &title,
         };
         let waited = crate::breaker::Loop::Waited {
+            reason: "ci-timeout",
             waited: timeout.as_secs(),
         };
         crate::breaker::stop(tx, factory, &ask, waited)?;
@@ -4335,6 +4385,7 @@ fn lead_answer(
         revision,
         run: false,
         by: format!("agent:{}", run.agent.as_deref().unwrap_or_default()),
+        comments: Vec::new(),
     };
     Ok(answer_in_tx(tx, &answer, trace, head)?
         .map(drop)
@@ -4429,6 +4480,7 @@ fn auto_approve(
         revision,
         run: false,
         by: AUTO.to_owned(),
+        comments: Vec::new(),
     };
     // A plan's approval runs no command and pins no commit, so it reads no branch head.
     if answer_in(tx, &answer, trace, &|_, _| None)?.is_err() {
@@ -5019,7 +5071,7 @@ pub(crate) fn answer_in_tx(
     }
     let mut applied = match unfit(&answer.ask.to_string(), &answer.text) {
         Some(refused) if autopilot_answered(tx, answer)?.is_some() => Err(refused),
-        _ => answer_in(tx, answer, trace, head)?,
+        _ => answer_with_comments(tx, answer, trace, head)?,
     };
     if let Err(why) = &mut applied
         && unfit("", &answer.text).is_none()
@@ -5037,6 +5089,25 @@ pub(crate) fn answer_in_tx(
              SELECT id, ?2, ?3, ?4, ?5 FROM asks WHERE id = ?1",
             params![answer.ask, answer.revision, refused, answer.by, why],
         )?;
+    }
+    Ok(applied)
+}
+
+/// `answer_in`, once the comments the answer carries are stored. A refused answer keeps none.
+fn answer_with_comments(
+    tx: &Transaction,
+    answer: &Answer,
+    trace: &Trace,
+    head: &dyn Fn(&Path, &str) -> Option<String>,
+) -> rusqlite::Result<Result<String, String>> {
+    let stored = match crate::plan::with_answer(tx, answer.ask, answer.revision, &answer.comments)?
+    {
+        Ok(stored) => stored,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    let applied = answer_in(tx, answer, trace, head)?;
+    if applied.is_err() {
+        crate::plan::drop_comments(tx, &stored)?;
     }
     Ok(applied)
 }
@@ -5181,6 +5252,7 @@ pub(crate) fn answer_in(
             typed = Answer {
                 text: option.clone(),
                 by: answer.by.clone(),
+                comments: Vec::new(),
                 ..*answer
             };
             &typed
@@ -5202,6 +5274,7 @@ pub(crate) fn answer_in(
                 revision: answer.revision,
                 run: answer.run,
                 by: answer.by.clone(),
+                comments: Vec::new(),
             };
             &commented
         }

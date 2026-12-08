@@ -23,6 +23,8 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+mod relay;
+
 const GITHUB: &str = "/hooks/github";
 const LINEAR: &str = "/hooks/linear";
 const SENTRY: &str = "/hooks/sentry";
@@ -998,6 +1000,8 @@ struct PlanCommentBody {
     last: usize,
     quote: String,
     body: String,
+    /// The same for each send of one press, so a resend stores one comment.
+    call: Option<uuid::Uuid>,
 }
 
 #[derive(serde::Deserialize)]
@@ -1154,7 +1158,9 @@ fn write(
     let Some(write) = write else {
         return Reply::error(405, "only GET is served");
     };
-    if let Some(reply) = remote_write(db, remote, &write, request.body) {
+    if let Some(reply) = remote_write(db, remote, &write, request.body)
+        .or_else(|| relay::remote_comment(db, remote, &write, request.body))
+    {
         return reply;
     }
     if let Write::Memory(id, accept) = write {
@@ -1393,6 +1399,7 @@ fn remote_write(db: &Connection, remote: &Remote, write: &Write, body: &[u8]) ->
                     text,
                     run: body.run,
                     by: "serve".to_owned(),
+                    comments: Vec::new(),
                 };
                 let data = serde_json::to_value(&answer).expect("an answer serializes");
                 (ASK_ANSWERED, body.revision, data, body.call)
@@ -1590,6 +1597,7 @@ fn write_line(
                 text,
                 run: body.run,
                 by: "serve".to_owned(),
+                comments: Vec::new(),
             };
             let answer = tools::Called {
                 write: answer,
@@ -1622,7 +1630,12 @@ fn write_line(
                 quote: body.quote,
                 body: body.body,
             };
-            Ok((line(&comment), Sent::Ask(ask, comment.revision)))
+            let revision = comment.revision;
+            let comment = tools::Called {
+                write: comment,
+                call: body.call,
+            };
+            Ok((line(&comment), Sent::Ask(ask, revision)))
         }
         Write::PlanUncomment(ask, comment) => {
             let body: DismissBody = serde_json::from_slice(body).map_err(bad)?;
@@ -1630,10 +1643,13 @@ fn write_line(
             let comment = comment
                 .parse()
                 .map_err(|_| Reply::error(404, &format!("there is no comment {comment}")))?;
-            let removal = crate::plan::UncommentLine {
-                plan_uncomment: comment,
-                ask,
-                revision: body.revision,
+            let removal = tools::Called {
+                write: crate::plan::UncommentLine {
+                    plan_uncomment: comment,
+                    ask,
+                    revision: body.revision,
+                },
+                call: body.call,
             };
             Ok((line(&removal), Sent::Ask(ask, body.revision)))
         }

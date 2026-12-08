@@ -6,7 +6,7 @@ desk: many systems raise conditions, and one tired person must see the urgent on
 trust that nothing else was lost. The page builds nothing. It holds the model, the slices that would
 build it, and the open questions with a recommendation for each.
 
-Status: designed, not built. No slice is on `main`: a desk item has no `priority` field, and no
+Status: slice 1 is built: each desk item carries its `priority`, and nothing ranks by it yet. No
 command acknowledges an item.
 
 An **alert** in this page is a desk item, a banner or a desk line, seen as a condition that needs a
@@ -80,9 +80,10 @@ Three rows already stand for many items: one `memories` row for every memory can
 `batch` row for a going batch's held entries, and one `pattern` row for the tasks that stopped at
 one step for one reason ([patterns.md](../daemon/patterns.md)). Nothing groups asks.
 
-Nothing suppresses an item that a known cause explains. While the factory is paused, the pause
-line shows, and each queue row it holds also shows its own `waits: priory is paused` reason. A
-runner cut off from the log shows its banner line, and the desk ties no other item to it.
+Before slice 8, nothing suppressed an item that a known cause explains: while the factory was
+paused, the pause line showed, and each queue row it held also showed its own
+`waits: priory is paused` reason. A runner cut off from the log shows its banner line, and the
+desk ties no other item to it.
 
 ### Palettes
 
@@ -178,6 +179,7 @@ Each kind of item, and where it goes:
 | `blocked`, `failed` | Alarms | Alarm | |
 | `prompt`, `command` (uncertain) | Alarms | Alarm | |
 | `report` from `intake`, `landed wrong` or `stall` | Alarms | Alarm | |
+| `base`, a red base branch that tasks wait on | Alarms | Alarm | |
 | `delivery` | The rest | Alarm | An answer that never reached its session is work stopped as surely as a blocked task |
 | Ask that opens a door, plan, other ask | Three ask groups | Warning | An agent asleep on an ask holds no process, so waiting costs time, not harm. The three groups stay as the order inside Warning |
 | The stall banner | Not ranked | Warning, an alarm after 5 minutes | The 5 minutes is today's notification delay for a queue stall, and BAM's ceiling for escalation |
@@ -338,7 +340,7 @@ web view's Appearance screen and Herdr each come in their own slice.
 Each slice is one pull request. Every slice that changes the web view or Herdr starts from a
 Claude Design artifact that a person reviewed, before any code.
 
-1. Not built. The priority field: `priority` on every item of `priory desk --json` and
+1. Built. The priority field: `priority` on every item of `priory desk --json` and
    `/api/desk`, with the priority the model gives its kind. `priory desk` prints the priority
    before the kind. The reference pages list it. Ranking, `next` and notifications stay as today,
    so `delivery`, `pattern` and a long `memory` grant still rank with the rest for now.
@@ -361,7 +363,7 @@ Claude Design artifact that a person reviewed, before any code.
    slice adds a `stall` row while the queue is stalled, ranked as a warning. After 5 minutes the
    row ranks as an alarm, and that alarm's push replaces the separate stall push. The stall line
    before the rows goes.
-8. Not built. Suppression by the pause: tasks whose reason is `waits: priory is paused` fold under
+8. Built. Suppression by the pause: tasks whose reason is `waits: priory is paused` fold under
    the pause line, with a test that they return when the pause ends.
 9. Not built. Suppression by a spend cap: tasks that wait on a reached cap fold under it, with a
    test that they return when the cap clears.
