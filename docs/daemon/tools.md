@@ -448,9 +448,20 @@ the task ran.
 ### Staged tasks
 
 A trigger with [`staged = true`](../reference/triggers.md#keys-every-trigger-takes) runs its tasks
-as a trial: model steps run with the real harness on the real event, but no irreversible step runs.
-After the approval check, at an irreversible step, a model step starts no run and blocks the task
-with `staged: step <id> is irreversible, so its run did not start`. A code step records an action with status `staged` and blocks the task with
+as a trial: model steps run with the real harness on the real event, but nothing an irreversible
+step would write reaches GitHub or another service. The daemon checks the step's approval first,
+as for a real task.
+
+An irreversible model step starts its run. The [tool guard](guard.md#staged-tasks) denies each call
+the run would have been let through, and records it as `factory.tool.staged`. It also denies and
+records each push, `gh pr create` and pull request MCP tool, which no guard matches in a real run.
+When the run sends its result, the daemon records an action with status `staged` and action
+`model-step`, whose stdout lists each held-back call as `would run (<guard>): <call>`. Then it
+blocks the task with `staged: step <id> ran as a trial and wrote nothing, holding back <n> calls:
+priory actions shows them`. A cloud agent's step still starts no session, since a cloud start
+pushes the branch.
+
+A code step records an action with status `staged` and blocks the task with
 `staged: step <id> would run <action>, and wrote nothing: priory actions shows what it would do`.
 That action's stdout says what it would have done: for `open-pr`, each pull request it would open,
 with its commit, title and body, and nothing pushed; for `run`, `would run: <command>`. A missing

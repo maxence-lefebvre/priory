@@ -325,6 +325,23 @@ made the call.
 { "tool": "Bash", "guard": "linear-write", "call": "linear issue create --team ENG --title TypeError in checkout total" }
 ```
 
+## `factory.tool.staged`
+
+The tool guard held back a call that the irreversible model step of a
+[staged task](daemon/tools.md#staged-tasks) would have made: it would have let the call through, or
+the call publishes, such as `gh pr create`. The call did not run. Carries the task fields and `run`,
+the run that made the call.
+
+| Field   | Required | Meaning |
+| ------- | -------- | ------- |
+| `tool`  | yes      | The tool, such as `Bash` or an `mcp__<server>__<tool>` name |
+| `guard` | yes      | The guard the call matched, or `staged-publish` for a call that publishes and that no guard matches |
+| `call`  | yes      | The command that matched, its wrappers removed, or the MCP tool. For `staged-publish`, the whole command, or the MCP tool and its input |
+
+```json
+{ "tool": "Bash", "guard": "staged-publish", "call": "gh pr create --title \"Fix the total\" --body \"...\"" }
+```
+
 ## `factory.task.snoozed` and `factory.task.unsnoozed`
 
 A person snoozed a desk item of a task, or cleared its snooze. Both carry the task fields.
