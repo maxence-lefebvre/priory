@@ -133,7 +133,7 @@ fn a_claude_run_whose_agent_names_an_mcp_server_the_person_never_defined_is_bloc
 /// Plants the person's Claude Code config with the user-scope `sentry` and `linear`, a local-scope
 /// `notion` of some project, and the claude.ai connectors Slack and Linear that once connected on
 /// this machine; and the connectors the fake `claude` finds on the person's claude.ai account.
-fn plant_connectors(setup: &Setup, account: &[&str]) {
+pub(crate) fn plant_connectors(setup: &Setup, account: &[&str]) {
     plant_claude_servers(setup);
     let path = setup.dir.join("claude/.claude.json");
     let mut config: serde_json::Value =
@@ -146,7 +146,7 @@ fn plant_connectors(setup: &Setup, account: &[&str]) {
 }
 
 /// The implementer, with `mcpServers = ["sentry"]` and `connectors` set to `connectors`.
-fn with_connectors(connectors: &str) -> String {
+pub(crate) fn with_connectors(connectors: &str) -> String {
     with_servers(AGENT, "[\"sentry\"]").replacen(
         "+++\n",
         &format!("+++\nconnectors = {connectors}\n"),

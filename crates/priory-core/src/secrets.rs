@@ -55,20 +55,21 @@ pub(crate) fn command_env(
             .map_err(|error| format!("{}: {error}", path.display()))
     };
     let state_file = std::env::var_os("PRIORY_DB").unwrap_or_default();
-    let mut set = vec![
-        ("PRIORY_TASK".to_owned(), OsString::from(task.to_string())),
-        ("PRIORY_HOME".to_owned(), absolute(home)?),
-        ("PRIORY_DB".to_owned(), absolute(Path::new(&state_file))?),
-        ("PRIORY_FACTORY".to_owned(), absolute(&factory.dir)?),
-    ];
-    set.extend(
-        resolved
-            .given
-            .into_iter()
-            .map(|(name, value)| (name, OsString::from(value.expose()))),
-    );
-    Ok(Env {
-        remove: resolved.unset,
-        set,
-    })
+    let env = Env::scrubbed(resolved.unset)
+        .set("PRIORY_TASK", task.to_string())
+        .set("PRIORY_HOME", absolute(home)?)
+        .set("PRIORY_DB", absolute(Path::new(&state_file))?)
+        .set("PRIORY_FACTORY", absolute(&factory.dir)?);
+    Ok(resolved
+        .given
+        .into_iter()
+        .fold(env, |env, (name, value)| env.set(name, value.expose())))
+}
+
+/// The environment of a command the daemon runs for itself rather than for a step, such as a sweep
+/// script, a delivery, the attach command, the embedder or a `claude -p` call: the daemon's, without
+/// the factory's own secret variables and the `env` of each declared secret. It names no secret, so
+/// it keeps the daemon's `as` variables, as a run of an agent without `secrets` does.
+pub(crate) fn daemon_env(factory: &Factory) -> Env {
+    Env::scrubbed(factory.scrub(None, None).unset)
 }
