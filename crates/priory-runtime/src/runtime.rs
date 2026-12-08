@@ -729,7 +729,7 @@ pub fn worktree(
         phased("clone", || {
             run(Command::new("git")
                 .args(["clone", "--quiet", "--no-checkout"])
-                .arg(format!("https://github.com/{repo}.git"))
+                .arg(github(repo))
                 .arg(&partial))
         })?;
         fs::rename(&partial, &clone).map_err(|error| error.to_string())?;
@@ -792,15 +792,18 @@ pub fn worktree(
     };
     let trunk = phased("fetch", || {
         // Before the fetch, which then brings the commit.
-        let trunk = (vouch && from.is_none())
-            .then(|| trunk(repo, loop_timeout()))
+        let vouched = (vouch && from.is_none())
+            .then(|| phased("fetch.trunk", || trunk_named(repo, loop_timeout())))
             .transpose()?;
-        soon(git(&clone).args(["fetch", "--quiet", "origin"]))?;
-        soon(git(&clone).args(["remote", "set-head", "origin", "--auto"]))?;
+        let named = vouched.as_ref().and_then(|(_, branch)| branch.as_deref());
+        fetch_default(&clone, named)?;
+        let trunk = vouched.map(|(commit, _)| commit);
         if let Some(trunk) = &trunk
             && run(git(&clone).args(["cat-file", "-e", trunk])).is_err()
         {
-            soon(git(&clone).args(["fetch", "--quiet", "origin", trunk]))?;
+            phased("fetch.vouched", || {
+                soon(git(&clone).args(["fetch", "--quiet", "origin", trunk]))
+            })?;
         }
         Ok(trunk)
     })
@@ -987,29 +990,102 @@ pub fn fetch_waits(home: &Path, repo: &str, name: &str) -> Option<String> {
     (!exists && !branch()).then_some(reason)
 }
 
+/// Fetches only the default branch of `clone`'s origin: `named` when GitHub just named it, else the
+/// one `origin/HEAD` names. Asks origin which branch that is only when neither names one or the
+/// fetch fails, as after the branch was renamed or deleted; the sweep's full fetch asks every time.
+/// When asking fails too, the error names both failures.
+fn fetch_default(clone: &Path, named: Option<&str>) -> Result<(), String> {
+    let known = origin_head(clone);
+    let mut failed = None;
+    if let Some(branch) = named.map(str::to_owned).or_else(|| known.clone()) {
+        match phased("fetch.refs", || fetch_branch(clone, &branch)) {
+            Ok(()) if known.as_deref() == Some(branch.as_str()) => return Ok(()),
+            Ok(()) => return name_head(clone, &branch),
+            Err(error) if timed_out(&error) => return Err(error),
+            Err(error) => failed = Some(format!("fetch {branch}: {error}")),
+        }
+    }
+    ask_default(clone).map_err(|error| match failed {
+        Some(fetch) => format!("{fetch}; ask origin: {error}"),
+        None => error,
+    })
+}
+
+/// Asks origin for its default branch, fetches it and points `origin/HEAD` at it.
+fn ask_default(clone: &Path) -> Result<(), String> {
+    let refs = phased("fetch.head", || {
+        soon(git(clone).args(["ls-remote", "--symref", "origin", "HEAD"]))
+    })?;
+    let branch = branch_of(&refs).ok_or("origin names no default branch")?;
+    phased("fetch.refs", || fetch_branch(clone, branch))?;
+    name_head(clone, branch)
+}
+
+/// Points `origin/HEAD` at `branch`, whose remote-tracking ref is there, with no network.
+fn name_head(clone: &Path, branch: &str) -> Result<(), String> {
+    soon(git(clone).args(["remote", "set-head", "origin", branch])).map(drop)
+}
+
+fn fetch_branch(clone: &Path, branch: &str) -> Result<(), String> {
+    let refspec = format!("+refs/heads/{branch}:refs/remotes/origin/{branch}");
+    soon(git(clone).args(["fetch", "--quiet", "origin", &refspec])).map(drop)
+}
+
+/// The branch `origin/HEAD` names in `clone`, without its `origin/`.
+fn origin_head(clone: &Path) -> Option<String> {
+    let target = soon(git(clone).args(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]));
+    let target = target.ok()?;
+    let branch = target.trim().strip_prefix("refs/remotes/origin/")?;
+    (!branch.is_empty()).then(|| branch.to_owned())
+}
+
 /// The head of `repo`'s default branch as GitHub has it. It runs outside the clone, whose refs and
 /// config an agent can write.
 pub(crate) fn trunk(repo: &str, within: Duration) -> Result<String, String> {
-    let url = format!("https://github.com/{repo}.git");
+    trunk_named(repo, within).map(|(commit, _)| commit)
+}
+
+/// The head of `repo`'s default branch as GitHub has it, and that branch's name when GitHub says.
+fn trunk_named(repo: &str, within: Duration) -> Result<(String, Option<String>), String> {
+    let url = github(repo);
     let refs = fed_raw_within(
-        git(Path::new("/")).args(["ls-remote", &url, "HEAD"]),
+        git(Path::new("/")).args(["ls-remote", "--symref", &url, "HEAD"]),
         None,
         within,
     )?;
-    head_of(&String::from_utf8_lossy(&refs))
-        .map(str::to_owned)
-        .ok_or_else(|| format!("{url} names no HEAD commit"))
+    let refs = String::from_utf8_lossy(&refs);
+    let commit = head_of(&refs).ok_or_else(|| format!("{url} names no HEAD commit"))?;
+    Ok((commit.to_owned(), branch_of(&refs).map(str::to_owned)))
 }
 
 /// The commit of HEAD in `refs`, the output of `git ls-remote`.
 fn head_of(refs: &str) -> Option<&str> {
     refs.lines()
         .filter_map(|line| line.split_once('\t'))
-        .find(|(_, name)| *name == "HEAD")
+        .filter(|(_, name)| *name == "HEAD")
         .map(|(commit, _)| commit)
-        .filter(|commit| {
+        .find(|commit| {
             matches!(commit.len(), 40 | 64) && commit.bytes().all(|byte| byte.is_ascii_hexdigit())
         })
+}
+
+/// The branch HEAD names in `refs`, the output of `git ls-remote --symref`.
+fn branch_of(refs: &str) -> Option<&str> {
+    refs.lines()
+        .filter_map(|line| {
+            line.strip_prefix("ref: refs/heads/")?
+                .strip_suffix("\tHEAD")
+        })
+        .find(|branch| !branch.is_empty() && !branch.contains(['\t', ':']))
+}
+
+/// The URL Priory clones and reads `repo` from.
+fn github(repo: &str) -> String {
+    #[cfg(test)]
+    if let Some(dir) = tests::GITHUB.with(|github| github.borrow().clone()) {
+        return format!("{}/{repo}.git", dir.display());
+    }
+    format!("https://github.com/{repo}.git")
 }
 
 /// Runs `phase` of a worktree's start, and times it for the metrics by how it ended.

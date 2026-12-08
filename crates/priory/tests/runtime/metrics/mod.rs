@@ -591,7 +591,7 @@ fn a_daemon_sends_each_run_s_start_by_session_and_its_worktree_s_phases() {
     let request = requests.iter().find(|request| started(request)).unwrap();
     let histogram = histogram(request, "priory.run.start.duration");
     assert_eq!(histogram["aggregationTemporality"], 2);
-    for name in ["clone", "fetch", "checkout", "setup"] {
+    for name in ["clone", "fetch", "fetch.refs", "checkout", "setup"] {
         let count = point(request, "priory.worktree.phase.duration", &phase(name));
         assert!(count.is_some_and(|count| count >= 1.0), "{name}: {request}");
     }
