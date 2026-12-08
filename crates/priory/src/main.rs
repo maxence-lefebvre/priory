@@ -5221,7 +5221,11 @@ fn search(args: Vec<String>) -> ExitCode {
     let Some(query) = query else {
         return usage();
     };
-    let mut embedder = embed::Lazy::new(&runtime::home(), false);
+    let mut embedder = embed::Lazy::new(
+        &runtime::home(),
+        false,
+        priory_runtime::script::Env::persons(),
+    );
     let printed = state::open()
         .and_then(|db| search::search(&db, &query, &states, limit, &mut embedder))
         .map(|found| {
