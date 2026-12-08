@@ -7,6 +7,7 @@ reading each task.
 `priory desk` first prints the lines that hold work back: the pause (see [Pause](#pause)),
 [autopilot](waits.md#autopilot), each [spend cap](spend.md) reached, each
 [review limit](runs.md#review-limit) and [rollout window](runs.md#rollout-window) that holds a
+task, each lane or trigger at its [`max_running`](runs.md#at-most-so-many-running) that holds a
 task, the [keep busy](runs.md#keep-busy)
 lines while pooled items wait and the picker requests nothing, and one per pool that is skipped,
 off or down, the stall banner while the queue is stalled, and the

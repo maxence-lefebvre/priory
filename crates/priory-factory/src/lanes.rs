@@ -35,9 +35,29 @@ pub struct Lane {
     #[serde(default, deserialize_with = "crate::factory::max_running")]
     #[schemars(range(min = 1))]
     pub max_running_outside: Option<u32>,
+    /// How many turns the lane takes under `[queue] fair = "lane"` for each turn of a lane of
+    /// weight 1: from 1 to 10.
+    #[serde(default, deserialize_with = "weight")]
+    #[schemars(range(min = 1, max = 10))]
+    pub weight: Option<u32>,
     /// How many of the lane's pull requests may wait for a person before its new tasks wait to
     /// start; `[queue] review_limit` when unset.
     pub review_limit: Option<std::num::NonZeroU32>,
+}
+
+/// The largest `weight`, so one lane cannot take nearly every turn of its band.
+pub const MAX_WEIGHT: u32 = 10;
+
+fn weight<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<u32>, D::Error> {
+    match u32::deserialize(deserializer)? {
+        0 => Err(serde::de::Error::custom(
+            "`weight` is 0: give at least 1, or hold the lane's tasks instead",
+        )),
+        weight if weight > MAX_WEIGHT => Err(serde::de::Error::custom(format!(
+            "`weight` is {weight}: give at most {MAX_WEIGHT}, or move the other lanes' tasks to a lower band"
+        ))),
+        weight => Ok(Some(weight)),
+    }
 }
 
 impl Lane {
@@ -84,6 +104,14 @@ pub struct Subject<'a> {
 }
 
 impl Lanes {
+    /// Each lane that sets a `weight`, with it.
+    pub fn weights(&self) -> Vec<(&str, u32)> {
+        self.lane
+            .iter()
+            .filter_map(|(name, lane)| Some((name.as_str(), lane.weight?)))
+            .collect()
+    }
+
     /// The lane of the first matching rule, else the fallback, else `{team}/misc`.
     pub fn lane(&self, subject: &Subject) -> String {
         self.rules

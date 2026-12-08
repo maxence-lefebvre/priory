@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 169;
+pub(crate) const VERSION: i64 = 170;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3006,6 +3006,22 @@ const SCHEMA_169: &str = concat!(
 "
 );
 
+/// Each lane's `weight` from `lanes.toml`, a row only when set, the index trigger turns read, and
+/// each hold row `priory hold --lane` wrote, which only `priory release --lane` releases.
+/// `lane_holds.hold` has no foreign key, so a release before 170 meets no new constraint on `holds`.
+const SCHEMA_170: &str = "
+CREATE TABLE IF NOT EXISTS lane_weights (
+  lane   TEXT PRIMARY KEY,
+  weight INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lane_holds (
+  hold INTEGER PRIMARY KEY,
+  lane TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tasks_by_trigger ON tasks (band, trigger);
+PRAGMA user_version = 170;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -3029,6 +3045,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
+    SCHEMA_170,
 ];
 
 /// What a migration does to the releases before it.
@@ -3133,6 +3150,9 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 169 only adds `parked_gates`: a release before it times a parked gate out and asks.
     Kind::Additive,
+    // 170 only adds `lane_weights`, `lane_holds` and an index: a release before it orders lanes
+    // unweighted, and releases a lane's holds one task at a time.
+    Kind::Additive,
 ];
 
 /// The oldest schema that opens a file once the migrations `from` to `VERSION` ran on it, when
@@ -3181,12 +3201,47 @@ macro_rules! helper {
     };
 }
 
+/// A task's lane's `weight`, 1 when unset.
+macro_rules! weight {
+    () => {
+        "coalesce((SELECT weight FROM lane_weights WHERE lane_weights.lane = tasks.lane), 1)"
+    };
+}
+
+/// Whether `[queue] fair` orders a task: a queued or ready one that no person ordered.
+macro_rules! fairly {
+    () => {
+        concat!(
+            "CASE WHEN (tasks.position IS NULL OR ",
+            moved_up!(),
+            ") AND tasks.state IN ('queued', 'ready') THEN CASE (SELECT key FROM fairness)"
+        )
+    };
+}
+
+/// A task's place among the queued tasks no person ordered in its band and `$column`.
+macro_rules! ahead {
+    ($column:literal) => {
+        concat!(
+            "(SELECT count(*) FROM tasks AS ahead WHERE ahead.band IS tasks.band
+    AND ahead.",
+            $column,
+            " IS tasks.",
+            $column,
+            " AND ahead.state IN ('queued', 'ready') AND ahead.position IS NULL
+    AND coalesce(ahead.slot, ahead.id) < coalesce(tasks.slot, tasks.id))"
+        )
+    };
+}
+
 /// The order the queue starts tasks in: band, then a waiting lead's or investigator's task, then
 /// a person's order, then age, where the waiting tasks of a Linear project trade places to follow
 /// its milestones. A band the factory no longer has comes after the last one. A task that `[queue] age` moved up starts in the higher
-/// band after the tasks a person ordered there. With `[queue] fair = "lane"`, the tasks a person has
-/// not ordered take turns between lanes before age: the oldest of each lane first, and among those
-/// the lane whose last run started longest ago, so a lane that never ran comes first.
+/// band after the tasks a person ordered there. With `[queue] fair`, the tasks a person has not
+/// ordered take turns between lanes or triggers before age: the oldest of each first, and among
+/// those the one whose last run started longest ago, so one that never ran comes first. A lane of
+/// `weight` W takes W turns: its W oldest tasks share a turn, and its run W runs back counts as
+/// its last.
 pub const START_ORDER: &str = concat!(
     "coalesce(",
     aged!(),
@@ -3199,20 +3254,24 @@ pub const START_ORDER: &str = concat!(
     " OR tasks.position IS NULL, iif(",
     moved_up!(),
     ", NULL, tasks.position),
-  CASE WHEN (tasks.position IS NULL OR ",
-    moved_up!(),
-    ") AND tasks.state IN ('queued', 'ready')
-    AND EXISTS (SELECT 1 FROM fairness WHERE fairness.key = 'lane')
-  THEN (SELECT count(*) FROM tasks AS ahead WHERE ahead.band IS tasks.band
-    AND ahead.lane IS tasks.lane AND ahead.state IN ('queued', 'ready')
-    AND ahead.position IS NULL
-    AND coalesce(ahead.slot, ahead.id) < coalesce(tasks.slot, tasks.id)) END,
-  CASE WHEN (tasks.position IS NULL OR ",
-    moved_up!(),
-    ") AND tasks.state IN ('queued', 'ready')
-    AND EXISTS (SELECT 1 FROM fairness WHERE fairness.key = 'lane')
-  THEN (SELECT max(runs.id) FROM tasks AS served JOIN runs ON runs.task = served.id
-    WHERE served.band IS tasks.band AND served.lane IS tasks.lane) END,
+  ",
+    fairly!(),
+    " WHEN 'lane' THEN ",
+    ahead!("lane"),
+    " / ",
+    weight!(),
+    " WHEN 'trigger' THEN ",
+    ahead!("trigger"),
+    " END END,
+  ",
+    fairly!(),
+    " WHEN 'lane' THEN (SELECT id FROM (SELECT runs.id, row_number() OVER (ORDER BY runs.id DESC) AS n
+      FROM tasks AS served JOIN runs ON runs.task = served.id
+      WHERE served.band IS tasks.band AND served.lane IS tasks.lane) WHERE n = ",
+    weight!(),
+    ")
+    WHEN 'trigger' THEN (SELECT max(runs.id) FROM tasks AS served JOIN runs ON runs.task = served.id
+      WHERE served.band IS tasks.band AND served.trigger IS tasks.trigger) END END,
   coalesce(tasks.slot, tasks.id), tasks.id"
 );
 
@@ -4395,18 +4454,33 @@ pub(crate) fn pattern_least(db: &Connection, least: u32) -> rusqlite::Result<()>
     .map(drop)
 }
 
-/// Records `[queue] fair`, so listings show the order the daemon starts tasks in without the
-/// factory.
-pub(crate) fn fairness(db: &Connection, fair: Option<Fair>) -> rusqlite::Result<()> {
+/// Records `[queue] fair` and each lane's `weight`, so listings show the order the daemon starts
+/// tasks in without the factory.
+pub(crate) fn fairness(
+    db: &mut Connection,
+    fair: Option<Fair>,
+    weights: &[(&str, u32)],
+) -> rusqlite::Result<()> {
+    let tx = db.transaction()?;
     match fair {
-        Some(Fair::Lane) => db.execute(
-            "INSERT INTO fairness (id, key) VALUES (1, 'lane')
-             ON CONFLICT (id) DO UPDATE SET key = 'lane'",
-            [],
+        Some(fair) => tx.execute(
+            "INSERT INTO fairness (id, key) VALUES (1, ?1)
+             ON CONFLICT (id) DO UPDATE SET key = ?1",
+            [match fair {
+                Fair::Lane => "lane",
+                Fair::Trigger => "trigger",
+            }],
         ),
-        None => db.execute("DELETE FROM fairness", []),
+        None => tx.execute("DELETE FROM fairness", []),
+    }?;
+    tx.execute("DELETE FROM lane_weights", [])?;
+    for (lane, weight) in weights {
+        tx.execute(
+            "INSERT INTO lane_weights (lane, weight) VALUES (?1, ?2)",
+            rusqlite::params![lane, weight],
+        )?;
     }
-    .map(drop)
+    tx.commit()
 }
 
 /// Records each workflow's human steps whose answer lets an irreversible step run, so listings
@@ -6809,7 +6883,7 @@ pub fn move_task(
     tx.commit().map_err(|error| error.to_string())
 }
 
-fn moved(
+pub(crate) fn moved(
     tx: &Transaction,
     task: i64,
     band: Option<&str>,

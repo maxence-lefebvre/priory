@@ -4,6 +4,7 @@ pub mod autopilot;
 pub mod batch;
 pub mod bench;
 pub mod breaker;
+pub mod bulk;
 mod calls;
 pub mod capture;
 pub mod cloud;
