@@ -492,6 +492,128 @@ fn a_blockers_hold_releases_the_task_when_its_issue_has_no_open_blocker_left() {
     setup.until("tasks", |rows| rows[0][4] == "running");
 }
 
+#[test]
+fn under_released_a_blockers_hold_waits_for_the_blockers_release_to_complete() {
+    let setup = held_on_an_unreleased_blocker("hold-blockers-released");
+    the_blockers_release_completes(&setup);
+    setup.until("tasks", |rows| rows[0][4] == "running");
+}
+
+#[test]
+fn under_released_a_blockers_hold_survives_a_daemon_restart_until_the_release_completes() {
+    let mut setup = held_on_an_unreleased_blocker("hold-blockers-restart");
+    setup.crash();
+    setup.start();
+    // Give the restarted daemon time to judge its holds before checking that this one stays.
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(held_as(&setup, "1"), UNRELEASED);
+    the_blockers_release_completes(&setup);
+    setup.until("tasks", |rows| rows[0][4] == "running");
+}
+
+const UNRELEASED: [&str; 2] = [
+    "held",
+    "held: blocked, until linear:ENG-7 has no open blocker (ENG-3 is done, waits for a release)",
+];
+
+/// Task 1 on ENG-7, held on its blockers under `released`, once ENG-3 moved to Done before its
+/// release shipped.
+fn held_on_an_unreleased_blocker(name: &str) -> Setup {
+    let mut setup = Setup::new(name);
+    setup.memory(0);
+    let mut source = linear_7("linear.issue.entered", &[]);
+    source.data.as_object_mut().unwrap().remove("blockers");
+    let mut request = requested(42);
+    request.data["key"] = json!("linear:ENG-7");
+    request.data["source"] = json!(source.id.to_string());
+    setup.publish(&source);
+    setup.publish(&request);
+    setup.start();
+    setup.until("tasks", |rows| rows.len() == 1);
+    person(&setup, "hold", &["1", "--reason", "blocked", "--blockers"]);
+    let factory = setup.dir.join("intake-factory/factory.toml");
+    fs::create_dir_all(factory.parent().unwrap()).unwrap();
+    fs::write(
+        &factory,
+        "name = \"demo\"\n\n[intake]\nlinear_blocker_closes = \"released\"\n",
+    )
+    .unwrap();
+    setup.intake();
+    setup.memory(60);
+
+    // ENG-3 moves to Done when its pull request merges; its release has not shipped.
+    let mut blocker = blocker_3(DONE);
+    blocker["state"] = json!({ "name": "Done" });
+    setup.answer_curl(&[
+        ("query Issues", linear_page("issues", json!([blocker]))),
+        ("query Comments", linear_page("comments", json!([]))),
+        ("query Released", linear_page("issues", json!([]))),
+        (
+            "query Blocked",
+            linear_page("issues", json!([blocked_7(&[])])),
+        ),
+    ]);
+    setup.intake();
+    // The reason names the blocker that waits for a release, so the hold is not silent.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !held_as(&setup, "1")[1].contains("for a release") && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(held_as(&setup, "1"), UNRELEASED);
+    setup
+}
+
+const DONE: &str = "2026-11-17T11:00:00.000Z";
+
+/// ENG-3's release reaches a completed stage, which changes no issue.
+fn the_blockers_release_completes(setup: &Setup) {
+    let mut released = blocker_3(DONE);
+    released["releases"] = json!({ "nodes": [
+        { "id": "release-1", "completedAt": "2026-11-17T12:00:00.000Z" }
+    ] });
+    setup.answer_curl(&[
+        ("query Issues", linear_page("issues", json!([]))),
+        ("query Comments", linear_page("comments", json!([]))),
+        ("query Released", linear_page("issues", json!([released]))),
+        (
+            "query Blocked",
+            linear_page("issues", json!([blocked_7(&["completed"])])),
+        ),
+    ]);
+    setup.intake();
+}
+
+/// ENG-3, last updated at `time`, which blocks ENG-7.
+fn blocker_3(time: &str) -> serde_json::Value {
+    json!({
+        "id": "issue-3", "identifier": "ENG-3", "title": "Ship the export", "url": "https://linear.app/acme/issue/ENG-3",
+        "createdAt": "2026-11-17T09:00:00.000Z", "updatedAt": time,
+        "team": { "key": "ENG" }, "project": null, "state": { "name": "In Progress" },
+        "labels": { "nodes": [] }, "creator": { "displayName": "sam" }, "history": { "nodes": [] },
+        "inverseRelations": { "nodes": [], "pageInfo": { "hasNextPage": false } },
+        "relations": { "nodes": [{ "type": "blocks", "relatedIssue": { "id": "issue-7" } }] }
+    })
+}
+
+/// ENG-7, blocked by ENG-3, which is completed and in releases at the stages `stages`.
+fn blocked_7(stages: &[&str]) -> serde_json::Value {
+    let releases: Vec<_> = stages
+        .iter()
+        .map(|stage| json!({ "stage": { "type": stage } }))
+        .collect();
+    json!({
+        "id": "issue-7", "identifier": "ENG-7", "title": "Fix the thing", "url": "https://linear.app/acme/issue/ENG-7",
+        "createdAt": "2026-11-17T09:00:00.000Z", "updatedAt": "2026-11-17T09:00:00.000Z",
+        "team": { "key": "ENG" }, "project": null, "state": { "name": "Todo" },
+        "labels": { "nodes": [] }, "creator": { "displayName": "sam" },
+        "inverseRelations": { "pageInfo": { "hasNextPage": false }, "nodes": [{
+            "type": "blocks",
+            "issue": { "identifier": "ENG-3", "state": { "type": "completed" },
+                "releases": { "nodes": releases, "pageInfo": { "hasNextPage": false } } }
+        }] }
+    })
+}
+
 fn left_view() -> Message {
     let mut left = linear_7("linear.issue.left", &[]);
     left.data["view"] = json!("My loop backlog");

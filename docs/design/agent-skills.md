@@ -6,6 +6,11 @@ agent is: "harness, model, effort, MCP servers, skills, prompt, session". It bui
 holds the model, the first code slice with its tests, the slices after it, and the open questions
 with a recommendation for each.
 
+Status: partly built. The first slice is built, with each open question's recommendation taken:
+[skills.md](../daemon/skills.md#skills-per-agent) describes it. It differs from its section in one
+detail: without a kit commit yet, the daemon's log says the runner has none rather than naming a
+commit. The later slices are not built.
+
 ## What existed when this note was written
 
 - A factory's `skills/<name>/SKILL.md` reach every run on every runner (#203,
@@ -154,10 +159,7 @@ match and its session would never compact.
 
 ## The first slice: `skills` on an agent
 
-This slice is built, with each open question's recommendation taken:
-[skills.md](../daemon/skills.md#skills-per-agent) describes it. It differs from this section in one
-detail: without a kit commit yet, the daemon's log says the runner has none rather than naming a
-commit.
+Built. [skills.md](../daemon/skills.md#skills-per-agent) describes it.
 
 1. `Agent` gains `skills: Option<Vec<String>>`, in the JSON Schema and in
    [agents.md](../reference/agents.md).
@@ -203,12 +205,13 @@ read a run's arguments:
 
 ## Later slices
 
-1. Kit names in `priory check`: `priory check --kit DIR` loads a kit checkout beside the factory,
-   so a name nobody holds is an error before a run, and a kit skill counts toward the Codex limit.
-   It would lift two known limits of [skills.md](../daemon/skills.md#known-limits) at once.
-2. `skills` on a workflow step, which narrows the agent's list for that step. See open question 3.
-3. What each agent gets, in a listing: the skills, by name and source, in `priory flows --json`
-   and on the web's Flows panel, from a design a person reviewed.
+1. Not built. Kit names in `priory check`: `priory check --kit DIR` loads a kit checkout beside the
+   factory, so a name nobody holds is an error before a run, and a kit skill counts toward the Codex
+   limit. It would lift two known limits of [skills.md](../daemon/skills.md#known-limits) at once.
+2. Not built. `skills` on a workflow step, which narrows the agent's list for that step. See open
+   question 3.
+3. Not built. What each agent gets, in a listing: the skills, by name and source, in
+   `priory flows --json` and on the web's Flows panel, from a design a person reviewed.
 
 ## Open questions
 

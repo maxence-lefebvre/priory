@@ -320,6 +320,13 @@
         "null"
       ]
     },
+    "closed": {
+      "description": "Whether feedback on a merged or closed pull request starts a task too; a feedback trigger\nstarts one only on an open pull request when unset.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
     "days": {
       "description": "The weekdays a schedule fires on; every day when unset.",
       "items": {
@@ -419,6 +426,12 @@
         "null"
       ]
     },
+    "late": {
+      "default": null,
+      "description": "The longest a schedule's firing may wait past its slot before it is skipped; never when unset.",
+      "pattern": "^0*[1-9][0-9]*[smhd]$",
+      "type": "string"
+    },
     "lead": {
       "description": "The agent that answers asks of a `hands-off` task: a `claude-code` agent with a `shared`\nsession.",
       "type": [
@@ -448,6 +461,13 @@
       "default": "",
       "description": "The event that starts a task, such as `issues.labeled`; depends on `source`.",
       "type": "string"
+    },
+    "pool": {
+      "description": "The pool of `keep-busy.toml` its matching events fill, in place of requesting a task at once.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "pre": {
       "anyOf": [

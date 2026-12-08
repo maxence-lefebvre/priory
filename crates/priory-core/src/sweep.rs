@@ -918,7 +918,7 @@ struct Noted {
     refused: bool,
 }
 
-fn note(home: &Path, name: &str, what: String, refused: bool) {
+pub(crate) fn note(home: &Path, name: &str, what: String, refused: bool) {
     eprintln!("priory daemon: {what}");
     let file = home.join(name);
     let at = jiff::Timestamp::now();
@@ -930,6 +930,16 @@ fn note(home: &Path, name: &str, what: String, refused: bool) {
 
 fn noted(home: &Path, name: &str) -> Option<Noted> {
     serde_json::from_slice(&std::fs::read(home.join(name)).ok()?).ok()
+}
+
+/// Takes the note in `<home>/<name>` off the desk.
+pub(crate) fn clear(home: &Path, name: &str) {
+    let file = home.join(name);
+    if let Err(error) = std::fs::remove_file(&file)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        eprintln!("priory daemon: removing {}: {error}", file.display());
+    }
 }
 
 /// Takes a refusal that no longer holds off the desk.
@@ -1023,7 +1033,7 @@ pub fn moved_banner(home: &Path) -> Option<String> {
     banner(home, MOVED)
 }
 
-fn banner(home: &Path, name: &str) -> Option<String> {
+pub(crate) fn banner(home: &Path, name: &str) -> Option<String> {
     let noted = noted(home, name)?;
     if noted.refused {
         return Some(noted.what);

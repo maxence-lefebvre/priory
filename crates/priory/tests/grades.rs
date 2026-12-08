@@ -160,7 +160,7 @@ fn review(number: u64, task: u64, head: &str, state: &str, id: u64) -> Message {
         number,
         task,
         head,
-        json!({ "state": state, "actor": "max", "github_id": id, "body": "", "commit": head }),
+        json!({ "state": state, "actor": "sam", "github_id": id, "body": "", "commit": head }),
     )
 }
 
@@ -170,7 +170,7 @@ fn merged(number: u64, task: u64, head: &str, merge_commit: &str) -> Message {
         number,
         task,
         head,
-        json!({ "merged": true, "merge_commit": merge_commit, "actor": "max",
+        json!({ "merged": true, "merge_commit": merge_commit, "actor": "sam",
                 "title": format!("Fix {task}"), "body": "", "github_id": 900 + number }),
     )
 }
@@ -232,7 +232,7 @@ fn a_requested_change_or_a_push_after_review_is_not_one_shot() {
             40,
             4,
             "ggg",
-            json!({ "state": "commented", "actor": "max", "github_id": 4, "body": "",
+            json!({ "state": "commented", "actor": "sam", "github_id": 4, "body": "",
                     "commit": "fff" }),
         ),
         merged(40, 4, "ggg", "m40"),
@@ -269,7 +269,7 @@ fn a_rejected_approval_and_a_close_without_merge_get_their_labels() {
         20,
         2,
         "bbb",
-        json!({ "merged": false, "actor": "max", "title": "Fix 2", "body": "", "github_id": 920 }),
+        json!({ "merged": false, "actor": "sam", "title": "Fix 2", "body": "", "github_id": 920 }),
     )]);
 
     let mut daemon = setup
@@ -322,7 +322,7 @@ fn a_revert_pr_labels_the_original_and_a_failing_check_at_its_merge_commit_too()
             number,
             9,
             "fff",
-            json!({ "merged": true, "merge_commit": format!("m{number}"), "actor": "max",
+            json!({ "merged": true, "merge_commit": format!("m{number}"), "actor": "sam",
                     "title": title, "body": body, "github_id": 900 + number }),
         )
     };
@@ -875,7 +875,7 @@ fn a_cancelled_run_reads_the_tip_of_a_base_branch_with_a_slash() {
         10,
         1,
         "aaa",
-        json!({ "merged": true, "merge_commit": "m10", "actor": "max", "title": "Fix 1",
+        json!({ "merged": true, "merge_commit": "m10", "actor": "sam", "title": "Fix 1",
                 "body": "", "github_id": 910, "base_branch": "release/x" }),
     )
     .time("2026-11-20T10:00:00Z".parse().unwrap());
@@ -1747,7 +1747,7 @@ fn a_red_merge_commit_and_a_revert_each_raise_one_alarm_on_the_desk() {
             40,
             9,
             "fff",
-            json!({ "merged": true, "merge_commit": "m40", "actor": "max",
+            json!({ "merged": true, "merge_commit": "m40", "actor": "sam",
                     "title": "Revert \"Fix 2\"", "body": "Reverts owner/repo#20", "github_id": 940 }),
         ),
     ]);

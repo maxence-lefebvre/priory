@@ -6,9 +6,9 @@ import { context, draw, find, herdr, press, settle, text } from "./kit.js";
 process.env.TZ = "UTC";
 const { default: Inbox } = await import("../mods/priory-inbox/main.js");
 
-// `priory inbox --unrouted --json` with the groups of crates/priory/tests/serve.rs's unrouted test:
-// a dropped, a done and an asleep owner, and one Linear event no task ever owned. Then a blocked and
-// an asleep task's unheard events, as its unheard test serves them.
+// `priory inbox --unrouted --json` with the groups of crates/priory/tests/serve/unrouted.rs's
+// tests: a dropped, a done and an asleep owner, and one Linear event no task ever owned. Then a
+// blocked and an asleep task's unheard events, as its unheard test serves them.
 const fixture = JSON.parse(readFileSync(new URL("./fixtures/unrouted.json", import.meta.url), "utf8"));
 
 /** The Inbox panel after its first read of `read`. */

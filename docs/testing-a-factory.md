@@ -1,19 +1,14 @@
 # How to test a factory end to end
 
 This guide shows how to play a task through your own factory folder, from its request to its final
-state, before any real agent runs. It assumes a clone of this repository with its
-[build prerequisites](../GETTING_STARTED.md#1-build-priory), and a factory that passes
-`priory check`.
+state, before any real agent runs.
 
-The test copies your factory into a scratch folder and replaces its runners with one for the test
-host. It drops the copy's `[serve]` table, so a play needs neither your token nor your daemon's
-port. It then starts this build's daemon with the fake `claude`, `codex` and `gh` of
-`crates/priory/tests/fake/`, and a bare Git origin for each repository your triggers name. It
-asks for one task, plays your scenario, and checks where the task ended. `gh`, `claude`, `codex`
-and Git's GitHub remotes go to fakes, and every process starts with a cleared environment, a
-scratch home and a scratch Priory home. Your factory's own scripts still run as written, so read
-what a `run` step calls before you play it. The fakes serve tests such as this one only.
-Each script's opening comments list its options. Keep them off the `PATH` of a real run.
+## Before you start
+
+- A clone of this repository with its [build prerequisites](../GETTING_STARTED.md#1-build-priory).
+- A factory that passes [`priory check`](reference/cli.md#the-factory).
+- A read of what each `run` step calls. The test fakes the agents and GitHub, but your factory's
+  own scripts still run as written.
 
 ## 1. Write a scenario
 
@@ -59,6 +54,16 @@ Each event must wake the task within 10 seconds, and every event must play befor
 
 ## 2. Run it
 
+The test copies your factory into a scratch folder and replaces its runners with one for the test
+host. It drops the copy's `[serve]` table, so a play needs neither your token nor your daemon's
+port. It then starts this build's daemon with the fake `claude`, `codex` and `gh` of
+`crates/priory/tests/fake/`, and a bare Git origin for each repository your triggers name. It asks
+for one task, plays your scenario, and checks where the task ended.
+
+`gh`, `claude`, `codex` and Git's GitHub remotes go to fakes. Every process starts with a cleared
+environment, a scratch home and a scratch Priory home. The fakes serve tests such as this one only,
+and each script's opening comments list its options. Keep them off the `PATH` of a real run.
+
 From the repository root:
 
 ```sh
@@ -66,9 +71,16 @@ PRIORY_E2E_FACTORY=~/my-factory PRIORY_E2E_SCENARIO=~/my-factory/e2e/green.toml 
   cargo test -p priory --test factory_e2e -- --ignored --nocapture
 ```
 
+Without the two variables, the ignored test plays `examples/groom` with its green scenario. CI
+plays that scenario, `examples/review/e2e/pending.toml`, `examples/ship-and-watch/e2e/merged.toml`
+and `examples/errors/e2e/files-once.toml`, so the harness itself stays covered.
+
+## 3. Check the result
+
 The test prints the path the task took, its final state, the guard's denials, the runs, actions,
-asks and waits, and the fakes' logs. It fails on the first expectation that does not hold, with
-the same report.
+asks and waits, and the fakes' logs. It passes when every expectation in `[expect]` holds. It fails
+on the first expectation that does not hold, with the same report.
+[Read a failure](#read-a-failure) says what to check.
 
 To keep a result, redirect the output to a file:
 
@@ -76,11 +88,7 @@ To keep a result, redirect the output to a file:
 ... --nocapture > ~/my-factory/e2e/results/green.txt 2>&1
 ```
 
-Without the two variables, the ignored test plays `examples/groom` with its green scenario. CI
-plays that scenario, `examples/review/e2e/pending.toml` and `examples/ship-and-watch/e2e/merged.toml`,
-so the harness itself stays covered.
-
-## 3. Read a failure
+## Read a failure
 
 | What you see | What to check |
 | ------------ | ------------- |

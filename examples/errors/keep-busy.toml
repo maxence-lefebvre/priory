@@ -1,0 +1,7 @@
+#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/keep-busy.json
+# While the queue is idle, the picker requests a task for the next filed error.
+depth = 1
+
+[[pools]]
+name = "errors"
+band = "today"

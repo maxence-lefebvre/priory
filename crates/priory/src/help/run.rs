@@ -1,0 +1,381 @@
+use super::Command;
+
+pub const COMMANDS: &[Command] = &[
+    Command {
+        verb: "intake",
+        summary: "Polls the sources and publishes events",
+        usage: &[
+            "priory intake [DIR] [--once]",
+            "priory intake pre [DIR] TRIGGER < EVENT.json",
+        ],
+        about: "Polls the factory's sources and publishes their events. It refuses to start on a machine that is not the factory's [intake] host. pre runs TRIGGER's pre script on one source event read on stdin, and prints the outcome and the message the intake would publish; it publishes nothing.",
+        flags: &[("--once", "polls once and exits")],
+    },
+    Command {
+        verb: "daemon",
+        summary: "Routes events to tasks and runs agents",
+        usage: &[
+            "priory daemon [DIR] [--once]",
+            "priory daemon --view-only [--diocese] [DIR]",
+        ],
+        about: "Routes events to tasks and runs agents. On a state of an older schema it takes the daemon's lock and migrates it. --view-only, on a machine with no runner file, mirrors every runner's asks and tasks, serves them and runs nothing.",
+        flags: &[
+            (
+                "--once",
+                "routes what is pending, grades the tasks a held scorer is due to grade, starts no run and exits",
+            ),
+            (
+                "--view-only",
+                "mirrors and serves every runner's asks and tasks, and runs nothing",
+            ),
+            (
+                "--diocese",
+                "also publishes the diocese heartbeat once a minute",
+            ),
+        ],
+    },
+    Command {
+        verb: "serve",
+        summary: "Runs the HTTP server without a daemon",
+        usage: &["priory serve [DIR] [--listen ADDR]"],
+        about: "Runs the HTTP server and the web view on its own, without a daemon.",
+        flags: &[(
+            "--listen ADDR",
+            "the address to listen on, instead of the factory's",
+        )],
+    },
+    Command {
+        verb: "gateway",
+        summary: "Serves the diocese's MCP endpoint, or grants its access",
+        usage: &[
+            "priory gateway [DIR] [--listen ADDR]",
+            "priory gateway grant [DIR] --for DURATION",
+            "priory gateway revoke [DIR] GRANT",
+        ],
+        about: "Serves the diocese's MCP endpoint at POST /mcp on a loopback address, for cloud runs. grant makes a run grant and prints its token once. revoke ends a grant, which the gateway refuses within a second.",
+        flags: &[
+            (
+                "--listen ADDR",
+                "a loopback address instead of 127.0.0.1:7429",
+            ),
+            ("--for DURATION", "how long the grant lasts, such as 30m"),
+        ],
+    },
+    Command {
+        verb: "add",
+        summary: "Asks for a task from one line of text",
+        usage: &[
+            "priory add [DIR] [--workflow <name>] [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... <text>",
+        ],
+        about: "Asks for a task from one line of text and prints its key.",
+        flags: &[
+            (
+                "--workflow <name>",
+                "the workflow, instead of the CLI trigger's",
+            ),
+            ("--band <band>", "the band the task waits in"),
+            ("--lane <lane>", "the lane, as <team>/<theme>"),
+            ("--repo <owner/name>", "the repository the task works in"),
+            (
+                "--intervention plan|hands-off",
+                "whether a person approves the plan",
+            ),
+            (
+                "--auto-answer high|medium",
+                "lets the daemon answer this task's asks at that level",
+            ),
+            (
+                "--relates KIND:TASK",
+                "records a relation to another task; repeatable",
+            ),
+            ("--label KEY=VALUE", "sets a label; repeatable"),
+        ],
+    },
+    Command {
+        verb: "request",
+        summary: "Asks for a task with a key of your own",
+        usage: &[
+            "priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--hold <reason> [CONDITION]...] <text>",
+        ],
+        about: "Asks for a task with a key of your own, and every field as a flag. A second request with the same key reaches the same task.",
+        flags: &[
+            ("--workflow <name>", "the workflow"),
+            ("--key <key>", "the task's key"),
+            ("--band <band>", "the band the task waits in"),
+            ("--lane <lane>", "the lane, as <team>/<theme>"),
+            ("--repo <owner/name>", "the repository the task works in"),
+            (
+                "--intervention plan|hands-off",
+                "whether a person approves the plan",
+            ),
+            (
+                "--auto-answer high|medium",
+                "lets the daemon answer this task's asks at that level",
+            ),
+            (
+                "--relates KIND:TASK",
+                "records a relation to another task; repeatable",
+            ),
+            ("--label KEY=VALUE", "sets a label; repeatable"),
+            (
+                "--hold <reason>",
+                "holds the task until its conditions are met",
+            ),
+        ],
+    },
+    Command {
+        verb: "batch",
+        summary: "Plans several issues as one batch",
+        usage: &[
+            "priory batch add [DIR] ISSUE... [--repo <owner/name>] [--entries <workflow>] [--band <band>] [--lane <lane>]",
+            "priory batch show [BATCH] [--json]",
+            "priory batch edit BATCH --expected REVISION (--drop ENTRY [--with-successors] | --move ENTRY (--top | --before OTHER | --after OTHER) | --moment ENTRY OTHER MOMENT)",
+        ],
+        about: "add hands several issues to a planning task that orders them under one ask. show prints each batch, or one with its entries. edit drops or moves an entry of a plan, or changes when it starts, before the go.",
+        flags: &[
+            ("--repo <owner/name>", "the repository of the issues"),
+            (
+                "--entries <workflow>",
+                "the workflow each entry's task runs",
+            ),
+            ("--band <band>", "the band the tasks wait in"),
+            ("--lane <lane>", "the lane, as <team>/<theme>"),
+            ("--json", "prints JSON"),
+            (
+                "--expected REVISION",
+                "refuses the edit once the plan's revision differs",
+            ),
+            ("--drop ENTRY", "drops an entry"),
+            (
+                "--with-successors",
+                "drops the entries that start after it too",
+            ),
+            ("--move ENTRY", "moves an entry"),
+            ("--top", "to the top"),
+            ("--before OTHER", "before another entry"),
+            ("--after OTHER", "after another entry"),
+            (
+                "--moment ENTRY OTHER MOMENT",
+                "starts ENTRY at MOMENT of OTHER",
+            ),
+        ],
+    },
+    Command {
+        verb: "adopt",
+        summary: "Parks a task on open pull requests no task owns",
+        usage: &["priory adopt [DIR] TRIGGER [PR...]"],
+        about: "Parks a task on each open pull request of a comment or review trigger's author that no task owns, or on the ones named as 42, owner/name#42 or a URL. Prints the key adopted, or the task that owns it, per pull request.",
+        flags: &[],
+    },
+    Command {
+        verb: "trigger",
+        summary: "Polls a trigger once and requests one staged task",
+        usage: &["priory trigger try [DIR] NAME"],
+        about: "Polls GitHub trigger NAME's repository once, as the intake would, and publishes a trial copy of the oldest new event it matches, then a staged task request. It moves no stream position.",
+        flags: &[],
+    },
+    Command {
+        verb: "pause",
+        summary: "Stops tasks from starting",
+        usage: &["priory pause [REASON] [--until TIME | --for DURATION]"],
+        about: "Stops new, revived, released and reopened tasks from starting, until priory unpause or the pause's end.",
+        flags: &[
+            (
+                "--until TIME",
+                "ends the pause by itself at TIME: the next HH:MM on this machine's clock, or an RFC 3339 instant, at most 7 days away",
+            ),
+            (
+                "--for DURATION",
+                "ends the pause by itself after DURATION, such as 2h, at most 7 days",
+            ),
+        ],
+    },
+    Command {
+        verb: "unpause",
+        summary: "Lets tasks start again",
+        usage: &["priory unpause"],
+        about: "Lets the tasks that priory pause stopped start again.",
+        flags: &[],
+    },
+    Command {
+        verb: "autopilot",
+        summary: "Lets the daemon answer eligible asks for a while",
+        usage: &[
+            "priory autopilot on [DIR] [--until TIME | --for DURATION] [--level high|medium] [--lane LANE]...",
+            "priory autopilot off [DIR]",
+            "priory autopilot [status [--json]]",
+            "priory autopilot report [WINDOW] [--json]",
+        ],
+        about: "on lets the daemon answer eligible asks with their recommendation until it ends, at the next 08:00 without an end, 7 days at most. off ends it here first, then tells the other runners. status prints whether it is on and its counts. report prints what a window answered and left, and how to reverse each answer.",
+        flags: &[
+            (
+                "--until TIME",
+                "ends at the next HH:MM, or an RFC 3339 instant",
+            ),
+            ("--for DURATION", "ends after DURATION"),
+            (
+                "--level high|medium",
+                "the lowest confidence it answers, high by default",
+            ),
+            ("--lane LANE", "answers only this lane's asks; repeatable"),
+            ("--json", "prints JSON"),
+        ],
+    },
+    Command {
+        verb: "move",
+        summary: "Moves a task to another band or place in the queue",
+        usage: &[
+            "priory move TASK [--band <band>] [--top | --before TASK | --after TASK] [--expected REVISION]",
+            "priory move --lane LANE [--band <band>] [--top] [--expected REVISION]",
+        ],
+        about: "Moves a task, or every queued task of a lane, to another band or place in the queue.",
+        flags: &[
+            (
+                "--lane LANE",
+                "moves every queued task of the lane, in order",
+            ),
+            ("--band <band>", "the band to move it to"),
+            ("--top", "to the top of its band"),
+            ("--before TASK", "before another task"),
+            ("--after TASK", "after another task"),
+            (
+                "--expected REVISION",
+                "refuses the move once the state's revision differs",
+            ),
+        ],
+    },
+    Command {
+        verb: "hold",
+        summary: "Holds a task back until its conditions are met",
+        usage: &[
+            "priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--now] [--expected REVISION]",
+            "priory hold --lane LANE --reason TEXT [--until TIME] [--expected REVISION]",
+        ],
+        about: "Holds a task back until a time, another task's end, a merge or its last open blocker. A running task is held at the end of its turn.",
+        flags: &[
+            (
+                "--lane LANE",
+                "holds every queued task of the lane, and no running one",
+            ),
+            ("--reason TEXT", "why, shown on the desk"),
+            ("--until TIME", "until a time"),
+            (
+                "--after TASK-OR-ISSUE",
+                "until that task or issue ends; repeatable",
+            ),
+            ("--merge PR", "until that pull request merges; repeatable"),
+            (
+                "--if-closed release|drop|ask",
+                "what to do when a pull request closes unmerged",
+            ),
+            ("--blockers", "until the task's last open blocker closes"),
+            (
+                "--now",
+                "holds a running task at once, not at the end of its turn",
+            ),
+            (
+                "--expected REVISION",
+                "refuses the hold once the state's revision differs",
+            ),
+        ],
+    },
+    Command {
+        verb: "release",
+        summary: "Lets a held task go",
+        usage: &[
+            "priory release TASK [--expected REVISION]",
+            "priory release --lane LANE [--expected REVISION]",
+        ],
+        about: "Lets a held task go, or keeps a running task from being held after its turn. While priory is paused, a released task waits for priory unpause.",
+        flags: &[
+            (
+                "--lane LANE",
+                "lets go every task of the lane that hold --lane held; other holds stay",
+            ),
+            (
+                "--expected REVISION",
+                "refuses it once the state's revision differs",
+            ),
+        ],
+    },
+    Command {
+        verb: "resume",
+        summary: "Resumes a blocked task",
+        usage: &[
+            "priory resume TASK",
+            "priory (resume | cancel | release | revive [--step STEP]) [--generation N] [DIR] RUNNER:KEY",
+        ],
+        about: "Resumes a blocked task. With RUNNER:KEY, sends resume, cancel, release or revive to another runner's task and waits up to 15 seconds for its outcome.",
+        flags: &[
+            ("--step STEP", "revives from this step"),
+            (
+                "--generation N",
+                "refuses it once the task's generation differs",
+            ),
+        ],
+    },
+    Command {
+        verb: "cancel",
+        summary: "Drops an active task",
+        usage: &[
+            "priory cancel TASK [--expected REVISION]",
+            "priory cancel [DIR] KEY",
+        ],
+        about: "Drops an active task and ends its run. With KEY, drops the requests of a key that no runner claimed.",
+        flags: &[(
+            "--expected REVISION",
+            "refuses it once the state's revision differs",
+        )],
+    },
+    Command {
+        verb: "revive",
+        summary: "Restarts a failed or dropped task",
+        usage: &["priory revive TASK [--step STEP]"],
+        about: "Restarts a failed or dropped task as a new generation. While priory is paused, the task waits for priory unpause.",
+        flags: &[("--step STEP", "starts from this step")],
+    },
+    Command {
+        verb: "say",
+        summary: "Sends a task's agent a message",
+        usage: &[
+            "priory say [--generation N] TASK TEXT",
+            "priory say [--generation N] [DIR] (KEY | RUNNER:KEY) TEXT",
+        ],
+        about: "Sends a task's agent a message, and wakes it if it sleeps. It reopens a done task whose pull request is open, and refuses any other ended task. KEY reaches the task on whichever runner holds it.",
+        flags: &[(
+            "--generation N",
+            "refuses it once the task's generation differs",
+        )],
+    },
+    Command {
+        verb: "give",
+        summary: "Moves a task to another runner",
+        usage: &["priory give [DIR] KEY RUNNER [--force]"],
+        about: "Moves a task to another runner, once its runner's lease ended. A held task stays held there, with its unmet conditions.",
+        flags: &[("--force", "moves it before the lease ends")],
+    },
+    Command {
+        verb: "relate",
+        summary: "Records how a task relates to another",
+        usage: &["priory relate TASK builds-on|fixes|takes-up|relates OTHER [--remove]"],
+        about: "Records how a task relates to another, or removes the relation.",
+        flags: &[("--remove", "removes the relation")],
+    },
+    Command {
+        verb: "subscribe",
+        summary: "Routes a resource's events to a task",
+        usage: &["priory subscribe TASK RESOURCE [--expected REVISION]"],
+        about: "Routes a pull request's, Linear issue's or Slack thread's events to a task.",
+        flags: &[(
+            "--expected REVISION",
+            "refuses it once the state's revision differs",
+        )],
+    },
+    Command {
+        verb: "unsubscribe",
+        summary: "Stops routing a resource's events to a task",
+        usage: &["priory unsubscribe TASK RESOURCE"],
+        about: "Stops routing a resource's events to a task.",
+        flags: &[],
+    },
+];

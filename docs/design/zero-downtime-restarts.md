@@ -4,6 +4,11 @@ This page explains what an upgrade of the `priory` binary does to a running fact
 Priory could swap its binary and restart its processes without breaking a live run. The measurements
 below are from before the first slice. [Later slices](#later-slices) says which slices are built.
 
+Status: partly built. The first slice and later slices 1 to 5 and 8 are built:
+[tools.md](../daemon/tools.md#the-mcp-server), [home.md](../daemon/home.md#socket-spool-and-lock)
+and [upgrades.md](../daemon/upgrades.md) describe them. Slice 6 is built on one machine, its runner
+after runner on a Postgres log is not, and slices 7 and 9 are not built.
+
 ## Why
 
 Installing 1.1.0 moved the state from schema 100 to 106. The live Bonjour run kept the `priory mcp`
@@ -172,8 +177,9 @@ showed. Now only the daemon does, as it starts:
 - The lock is per `PRIORY_HOME`, not per state file, so two homes must not share one database.
 - The file's `application_id` holds its floor: the oldest schema whose binaries may open it. A binary
   opens a newer file when its own schema is at least the floor. 0 lets in that schema alone.
-- A standalone `priory serve` keeps connections open, as the daemon does. `priory upgrade` restarts
-  it after the daemon, and it refuses to start on a schema it does not know.
+- A standalone `priory serve` keeps connections open, as the daemon does. The upgrade's helper
+  restarts only the daemon and the intake, so it puts off a release that migrates while a serve
+  holds a database. A serve refuses to start on a schema it does not know.
 - A migration still runs in one transaction. Under WAL, readers keep reading through it, and other
   writers wait up to their 5 second busy timeout. A migration that would take longer, such as a
   backfill over every trace record, splits in two: a quick schema change at start, then a backfill
@@ -181,26 +187,23 @@ showed. Now only the daemon does, as it starts:
 
 ### The `priory upgrade` verb
 
-`priory upgrade PATH` takes a downloaded binary. `priory upgrade --release vX.Y.Z` downloads one as
-`install.sh` does and checks its `.sha256` and attestation. Then it:
+`priory upgrade PATH` takes a built binary, and `priory upgrade --release vX.Y.Z` downloads one and
+checks its `.sha256` and attestation, as the daemon's automatic upgrade does. The verb does not run
+the upgrade itself: it hands the daemon's staged helper a target. One upgrade path, already tested by
+the automatic upgrade, is better than two.
 
-1. **verifies**: runs `PATH --version` and `PATH check FACTORY`, and refuses a version older than the
-   installed one;
-2. **backs up**: `.backup` of the state and, for a SQLite log, of the log, beside each file with the
-   old version in its name;
-3. **rehearses**: copies the backup, migrates the copy with the new binary, prints how long it took,
-   and removes the copy, so the backup stays at the old schema;
-4. **installs**: copies the new binary next to the installed one, then renames it over the installed
-   path in one step, keeping the old file as `priory.previous`;
-5. **hands over**: `systemctl --user restart priory-daemon priory-intake` when the units exist,
-   then a standalone `priory serve` unit if one runs, otherwise it prints the restarts to run; the
-   new daemon migrates as it starts;
-6. **checks**: waits for the socket to answer, then compares `priory runs` before and after. Every
-   run that was live is still live, or the verb says which one is not and how to roll back.
+1. **verifies**: runs `PATH --version`, refuses a version older than the installed one, and refuses
+   when no daemon answers;
+2. **stages**: puts the binary where the daemon stages a release it found, marked as a person's
+   choice, and for `PATH` as a build no attestation proves;
+3. **hands over**: the daemon takes it through its quiet moment, rehearsal, backups, swap, watch and
+   rollback ([upgrades.md](../daemon/upgrades.md)), even without `[upgrade]`. Its helper skips the
+   attestations of a build alone.
 
-`priory upgrade --rollback` stops both units and a standalone `priory serve`, puts `priory.previous`
-and the backups back, and starts them again. It loses every change since the backup, such as an answer or a stored result, so it
-lists them from the trace and asks before it proceeds.
+`priory upgrade --rollback` says which binary and backups the last upgrade to the running version
+kept, and with `--yes` replays that upgrade's journal from its rollback phase, with the kept binary as
+the helper. It restores only the backups of a migration that is not additive, which lose every
+change since the upgrade, and refuses the version from then on.
 
 ## The first slice: no MCP server opens the state
 
@@ -227,26 +230,29 @@ before keeps its old server, so the first install of this slice still follows th
 
 Each is useful alone, in this order:
 
-1. **The graceful stop.** `SIGTERM` lets the daemon finish the lines it accepted before it exits. Built:
-   [home.md](../daemon/home.md#socket-spool-and-lock) says how. The verbs wait for a restart too.
-2. **Call ids.** A line resent after a reset is applied once, from the MCP server or a hook. Built,
+1. **The graceful stop.** Built. `SIGTERM` lets the daemon finish the lines it accepted before it
+   exits: [home.md](../daemon/home.md#socket-spool-and-lock) says how. The verbs wait for a restart
+   too.
+2. **Call ids.** Built. A line resent after a reset is applied once, from the MCP server or a hook,
    with one limit: a daemon killed between noting the id and storing the reply answers that it may
    have applied the call.
-3. **Hooks that keep their line**, with the spool race closed. Built: a hook spools its line, with
+3. **Hooks that keep their line.** Built, with the spool race closed. A hook spools its line, with
    its id, when no reply comes. The race is closed: a hook appends under a
    lock on the spool, and starts over when the daemon has taken the file.
-4. **Only the daemon migrates**, with its lock taken first. Built.
-5. **Live runs in the quiet moment.** Built: a live run, a tool call or a memory grant no longer holds
-   an upgrade back, since its calls and hooks wait for the restart.
-6. **`priory upgrade`.** Verify, back up, rehearse, install, hand over, check, and `--rollback`. The
-   daemon does this by itself with `[upgrade]` ([upgrades.md](../daemon/upgrades.md)), on a herdr-bus
-   log and one machine. The verb for a person, and one runner after another on a Postgres log, are left.
-   There, a runner would wait until each runner before it by name committed the version, and stop at
-   the first rollback.
-7. **Split migrations.** A long backfill runs in batches from the daemon's loop.
-8. **Additive migrations.** Built: each migration declares whether it only adds, and an additive
+4. **Only the daemon migrates.** Built. It takes its lock first. See
+   [upgrades.md](../daemon/upgrades.md).
+5. **Live runs in the quiet moment.** Built. A live run, a tool call or a memory grant no longer
+   holds an upgrade back, since its calls and hooks wait for the restart.
+6. **`priory upgrade`.** Built on one machine. Verify, back up, rehearse, install, hand over, check, and
+   `--rollback`. The daemon does this by itself with `[upgrade]`, and for a person with
+   `priory upgrade PATH`, `--release` and `--rollback`
+   ([upgrades.md](../daemon/upgrades.md#a-persons-upgrade)), on a herdr-bus log. One runner after
+   another on a Postgres log is left. There, a runner would wait
+   until each runner before it by name committed the version, and stop at the first rollback.
+7. **Split migrations.** Not built. A long backfill runs in batches from the daemon's loop.
+8. **Additive migrations.** Built. Each migration declares whether it only adds, and an additive
    one installs beside live runs ([upgrades.md](../daemon/upgrades.md#additive-migrations)).
-9. **Socket activation**, if the open question below says webhooks need it.
+9. **Socket activation.** Not built. Build it if the open question below says webhooks need it.
 
 ## Open questions
 

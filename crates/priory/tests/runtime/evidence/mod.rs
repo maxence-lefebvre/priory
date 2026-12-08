@@ -219,6 +219,44 @@ fn a_record_command_runs_in_a_checkout_of_the_results_commit_with_a_short_enviro
 }
 
 #[test]
+fn a_record_command_gets_the_secret_its_step_names_under_as() {
+    let workflow = RECORDED.replace(
+        "record = \"record\"\n",
+        "record = \"record\"\nsecrets = [\"review\"]\n",
+    );
+    let mut setup = Setup::recording(
+        "evidence-secret",
+        &workflow,
+        &png_recorder("The login page"),
+    );
+    fs::write(
+        setup.dir.join("factory/factory.toml"),
+        format!("{SERVED}\n[secrets.review]\nenv = \"FAKE_REVIEW_TOKEN\"\nas = \"GH_TOKEN\"\n"),
+    )
+    .unwrap();
+    setup.calls(&[result("passed")]);
+    setup.publish(&requested(42));
+    setup.start_with(
+        Path::new(env!("CARGO_BIN_EXE_priory")),
+        &[
+            ("TEST_TOKEN", SERVE_TOKEN),
+            ("FAKE_REVIEW_TOKEN", "fake-record-value-77"),
+        ],
+    );
+
+    let result = setup.recorded(1);
+
+    assert_eq!(result["record"]["state"], "recorded", "{result}");
+    let env = fs::read_to_string(setup.dir.join("factory/env")).unwrap();
+    assert!(
+        env.lines()
+            .any(|line| line == "GH_TOKEN=fake-record-value-77"),
+        "{env}"
+    );
+    assert!(!env.contains("FAKE_REVIEW_TOKEN"), "{env}");
+}
+
+#[test]
 fn a_record_commands_png_is_the_results_attachment_and_the_endpoint_serves_its_bytes() {
     let caption = "The login page <script>alert(1)</script>";
     let mut setup = Setup::recording("evidence-png", RECORDED, &png_recorder(caption));

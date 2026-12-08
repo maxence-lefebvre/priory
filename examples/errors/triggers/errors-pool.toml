@@ -1,0 +1,10 @@
+#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/trigger.json
+# Each issue the filing step creates waits in the errors pool until the factory has headroom.
+source = "linear"
+on = "issue.created"
+filter = { team = "ENG", label = "found-by:errors" }
+repo = "acme/app"
+workflow = "fix"
+key = "issue.identifier"
+pool = "errors"
+intent = "Fix the error each filed issue names, as a pull request a person reviews."

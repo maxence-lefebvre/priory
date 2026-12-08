@@ -121,7 +121,13 @@ fn open(tx: &Transaction, task: i64) -> rusqlite::Result<(Vec<i64>, String)> {
             reason = row.get("reason")?;
         }
         ids.push(row.get("id")?);
-        texts.push(Condition::read(row)?.text());
+        let condition = Condition::read(row)?;
+        let mut text = condition.text();
+        if condition.kind == "blockers" {
+            let resource = condition.resource.as_deref().unwrap_or_default();
+            text.push_str(&release_note(tx, resource)?);
+        }
+        texts.push(text);
     }
     Ok((ids, format!("{reason}, {}", texts.join(" and "))))
 }
@@ -1294,6 +1300,8 @@ fn judge(tx: &Transaction, id: i64) -> rusqlite::Result<()> {
     if kind == "blockers" {
         if unblocked(tx, &resource)? == Some(true) {
             meet(tx, id, &format!("{resource} has no open blocker"))?;
+        } else {
+            renote(tx, task, &resource)?;
         }
         return Ok(());
     }
@@ -1392,6 +1400,57 @@ fn unblocked(tx: &Transaction, resource: &str) -> rusqlite::Result<Option<bool>>
         |row| row.get(0),
     )
     .optional()
+}
+
+/// What the reason of a blockers hold on `resource` adds after its condition: the completed
+/// blockers that wait for a release, as the newest blockers the inbox holds name them.
+fn release_note(tx: &Transaction, resource: &str) -> rusqlite::Result<String> {
+    let waiting: Option<String> = tx
+        .query_row(
+            "SELECT json_extract(data, '$.unreleased') FROM inbox
+             WHERE 'linear:' || json_extract(data, '$.issue') = ?1
+             AND json_type(data, '$.blockers') IS NOT NULL ORDER BY seq DESC LIMIT 1",
+            [resource],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten();
+    let waiting: Vec<String> = waiting
+        .and_then(|waiting| serde_json::from_str(&waiting).ok())
+        .unwrap_or_default();
+    Ok(match waiting.as_slice() {
+        [] => String::new(),
+        [one] => format!(" ({one} is done, waits for a release)"),
+        more => format!(" ({} are done, wait for a release)", more.join(" and ")),
+    })
+}
+
+/// Replaces the release note in the reason of `task`, held on the blockers of `resource`.
+fn renote(tx: &Transaction, task: i64, resource: &str) -> rusqlite::Result<()> {
+    let reason: Option<String> =
+        tx.query_row("SELECT reason FROM tasks WHERE id = ?1", [task], |row| {
+            row.get(0)
+        })?;
+    let Some(reason) = reason else {
+        return Ok(());
+    };
+    let condition = format!("until {resource} has no open blocker");
+    let Some(start) = reason.find(&condition) else {
+        return Ok(());
+    };
+    let end = start + condition.len();
+    let mut rest = &reason[end..];
+    if rest.starts_with(" (") {
+        rest = &rest[rest.find(')').map_or(rest.len(), |close| close + 1)..];
+    }
+    let renoted = format!("{}{}{rest}", &reason[..end], release_note(tx, resource)?);
+    if renoted != reason {
+        tx.execute(
+            "UPDATE tasks SET reason = ?2 WHERE id = ?1",
+            params![task, renoted],
+        )?;
+    }
+    Ok(())
 }
 
 /// The newest state the inbox holds for the Linear issue `resource`: a state change's `to`, else

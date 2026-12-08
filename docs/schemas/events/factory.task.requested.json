@@ -513,6 +513,21 @@
           ],
           "description": "Where the Linear issue stands in its project, which orders the task in the queue; null\nwithout a project. Linear view and project sources only."
         },
+        "picked": {
+          "description": "True when the keep-busy picker requests the task for an item of a pool: the daemon creates\nthe task instead of keeping the request in the pool again. Absent otherwise.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "pool_item": {
+          "description": "The `id` of the trigger's request that put the item in its pool. Every runner of a shared\npool takes the item out when it reads the pick, and puts it back from this request when the\npick is released. Picked requests only.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "pre": {
           "anyOf": [
             {
@@ -550,6 +565,13 @@
         },
         "repo": {
           "description": "The repository the task works in: `priory request --repo` for a CLI request, the pull\nrequest's for a review request. Those sources only. A task whose `repo` is not a GitHub\n`owner/name` blocks before its first run.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runner": {
+          "description": "The runner whose pool the picker took the item from, in a factory of several runners. Only\nthat runner claims the task. Picked requests only.",
           "type": [
             "string",
             "null"

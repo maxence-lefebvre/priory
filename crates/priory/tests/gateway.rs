@@ -112,7 +112,8 @@ impl Setup {
                 "the gateway exited before it listened: {said}"
             );
             if let Some(address) = line.trim().strip_prefix("priory: serving on http://") {
-                std::thread::spawn(move || std::io::copy(&mut stderr, &mut std::io::sink()));
+                let mut log = fs::File::create(self.dir.join("gateway.log")).unwrap();
+                std::thread::spawn(move || std::io::copy(&mut stderr, &mut log));
                 return address.to_owned();
             }
             said.push_str(&line);
@@ -133,6 +134,10 @@ impl Drop for Setup {
         if let Some(mut gateway) = self.gateway.take() {
             let _ = gateway.kill();
             let _ = gateway.wait();
+        }
+        if std::thread::panicking() {
+            let log = fs::read_to_string(self.dir.join("gateway.log")).unwrap_or_default();
+            eprintln!("gateway stderr:\n{log}");
         }
     }
 }

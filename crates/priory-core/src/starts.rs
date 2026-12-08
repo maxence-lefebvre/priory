@@ -1,0 +1,210 @@
+//! The start checks a new task waits on, which a queued task and a task the picker would request
+//! share: the pause, the runner's filters, spend caps, usage caps, the review limit and
+//! `max_running`.
+
+use crate::plan_usage::Verdict;
+use crate::spend::{Book, Scope};
+use priory_factory::factory::{Factory, Harness};
+use priory_factory::filters::Labels;
+use priory_factory::usage::PlanWindow;
+use rusqlite::Connection;
+
+/// The factory-wide state the checks read once per pass.
+pub(crate) struct Checks<'f> {
+    factory: &'f Factory,
+    runner: Option<&'f str>,
+    paused: Option<String>,
+    book: Book,
+    usage: Vec<(PlanWindow, Verdict)>,
+}
+
+/// Which task a check is for.
+pub(crate) enum Who<'a> {
+    /// A queued or ready task.
+    Queued(i64),
+    /// A task the picker would request, with its labels.
+    Picked(&'a Labels),
+}
+
+/// Why a task waits, and whether the reason holds every new task or only this one's lane, trigger
+/// or batch.
+pub(crate) struct Wait {
+    pub reason: String,
+    pub own: bool,
+}
+
+impl Wait {
+    fn factory(reason: String) -> Wait {
+        Wait { reason, own: false }
+    }
+
+    fn own(reason: String) -> Wait {
+        Wait { reason, own: true }
+    }
+}
+
+/// A task about to start.
+pub(crate) struct Start<'a> {
+    pub who: Who<'a>,
+    pub trigger: &'a str,
+    pub lane: Option<&'a str>,
+    pub band: Option<&'a str>,
+    pub batch: Option<i64>,
+    pub harness: Option<&'a Harness>,
+    /// Its first run: the pause and the review limit hold only that one.
+    pub new_work: bool,
+    /// Ready again after a lifted hold or a revive, which the pause holds too.
+    pub restarted: bool,
+    /// A lead's or an investigator's task, which no lane or trigger cap holds.
+    pub helper: bool,
+}
+
+impl<'f> Checks<'f> {
+    pub(crate) fn new(
+        db: &Connection,
+        factory: &'f Factory,
+        runner: Option<&'f str>,
+    ) -> rusqlite::Result<Self> {
+        Ok(Checks {
+            factory,
+            runner,
+            paused: crate::state::paused(db)?,
+            book: Book::new(factory),
+            usage: crate::plan_usage::verdicts(factory),
+        })
+    }
+
+    /// Why `start` waits, if it does. `checking`, the queue's own probes, runs last: a fetch that
+    /// passes by itself never hides the lane or trigger cap that holds the task.
+    pub(crate) fn waits(
+        &self,
+        db: &Connection,
+        start: &Start,
+        checking: impl FnOnce() -> Option<String>,
+    ) -> rusqlite::Result<Option<Wait>> {
+        let factory = self.factory;
+        if let Some(paused) = self
+            .paused
+            .clone()
+            .filter(|_| start.new_work || start.restarted)
+        {
+            return Ok(Some(Wait::factory(paused)));
+        }
+        let filtered = match start.who {
+            Who::Queued(task) => crate::state::filtered(db, factory, self.runner, task)?,
+            Who::Picked(labels) => crate::state::refused(factory, self.runner, labels),
+        };
+        // A runner's filter may hold by the hour, so it counts as holding every task.
+        if let Some(filtered) = filtered {
+            return Ok(Some(Wait::factory(filtered)));
+        }
+        let task = match start.who {
+            Who::Queued(task) => Some(task),
+            Who::Picked(_) => None,
+        };
+        if let Some((reason, scope)) =
+            crate::spend::waits(db, &self.book, task, (start.trigger, start.lane))?
+        {
+            return Ok(Some(match scope {
+                Scope::Factory => Wait::factory(reason),
+                Scope::Trigger(_) | Scope::Lane(_) => Wait::own(reason),
+            }));
+        }
+        if let Some(reason) = crate::plan_usage::waits(&self.usage, start.harness) {
+            return Ok(Some(Wait::factory(reason)));
+        }
+        if start.new_work {
+            let scope = (start.lane, start.batch, start.band);
+            if let Some(reason) = crate::review::waits(db, factory, scope)? {
+                return Ok(Some(Wait::own(reason)));
+            }
+        }
+        if !start.helper
+            && let Some(reason) = crate::state::crowded(db, factory, start.trigger, start.lane)?
+        {
+            return Ok(Some(Wait::own(reason)));
+        }
+        Ok(checking().map(Wait::factory))
+    }
+
+    /// Why a wake of `task` into its kept process waits, if it does: a spend cap, a usage cap for
+    /// `harness`, then `checking`, as `waits` checks them. A wake needs no room and holds no lane.
+    pub(crate) fn wake(
+        &self,
+        db: &Connection,
+        task: i64,
+        (trigger, lane): (&str, Option<&str>),
+        harness: Option<&Harness>,
+        checking: impl FnOnce() -> Option<String>,
+    ) -> rusqlite::Result<Option<String>> {
+        if let Some((reason, _)) = crate::spend::waits(db, &self.book, Some(task), (trigger, lane))?
+        {
+            return Ok(Some(reason));
+        }
+        Ok(crate::plan_usage::waits(&self.usage, harness).or_else(checking))
+    }
+
+    /// Why a usage cap holds any new run now, whatever its agent: the picker reads a stale or
+    /// missing reading as no headroom.
+    pub(crate) fn usage_holds(&self) -> Option<String> {
+        self.usage.iter().find_map(|(_, verdict)| match verdict {
+            Verdict::Holds { reason, .. } => Some(format!("waits: {reason}")),
+            _ => None,
+        })
+    }
+}
+
+/// The desk's lines for each lane and trigger whose `max_running` holds a waiting task now.
+pub(crate) fn desk_lines(db: &Connection) -> rusqlite::Result<Vec<String>> {
+    let mut lines = Vec::new();
+    for kind in ["lane", "trigger"] {
+        let prefix = format!("waits for its {kind}: ");
+        let mut statement = db.prepare(&format!(
+            // SQLite takes the bare `reason` from the row whose running count is largest, so
+            // `10 of 10` wins over `9 of 9`.
+            "SELECT {kind}, substr(reason, length(?1) + 1), count(*),
+               max(CAST(substr(reason, length(?1) + 1) AS INTEGER)) FROM tasks
+             WHERE state IN ('queued', 'ready') AND substr(reason, 1, length(?1)) = ?1
+             GROUP BY {kind} ORDER BY {kind}"
+        ))?;
+        let rows = statement.query_map([&prefix], |row| {
+            let (name, running, count) = (
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+            );
+            let waiting = if count == 1 {
+                "1 task waits".to_owned()
+            } else {
+                format!("{count} tasks wait")
+            };
+            Ok(format!(
+                "{kind} {name} at max_running: {running}; {waiting}"
+            ))
+        })?;
+        lines.extend(rows.collect::<rusqlite::Result<Vec<_>>>()?);
+    }
+    Ok(lines)
+}
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::Connection;
+
+    #[test]
+    fn a_desk_line_shows_the_largest_running_count_by_number() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE tasks (lane TEXT, trigger TEXT, state TEXT, reason TEXT);
+             INSERT INTO tasks VALUES
+               ('a/x', 'cli', 'queued', 'waits for its lane: 9 of 9 running'),
+               ('a/x', 'cli', 'ready', 'waits for its lane: 10 of 10 running');",
+        )
+        .unwrap();
+
+        assert_eq!(
+            super::desk_lines(&db).unwrap(),
+            ["lane a/x at max_running: 10 of 10 running; 2 tasks wait"]
+        );
+    }
+}

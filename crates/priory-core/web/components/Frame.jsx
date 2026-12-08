@@ -10,9 +10,10 @@ import { useStore } from "../hooks/useData.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { Icon } from "./Icon.jsx";
 
+/** The connection state, shown only while it is lost: a live connection shows nothing. */
 export const Connection = memo(function Connection() {
   const off = Boolean(useStore(session).failed);
-  return <span className={`conn ${off ? "off" : ""}`}>{off ? "reconnecting" : "live"}</span>;
+  return off ? <span className="conn off">reconnecting</span> : null;
 });
 
 // What a page says when one of its listings could not be read again, while answers still go.
@@ -77,7 +78,7 @@ export const Frame = memo(function Frame({ shell, size, views, open, onRetry, on
   return (
     <>
       {strip}{compact ? null : <TopBar factory={views.factory} onAdd={onAdd} />}
-      <div className={compact ? "flat" : shell.grid}>{wide ? <Nav rail layout={layout} current={shell.nav} open={open} /> : null}{children}</div>
+      <main className={compact ? "flat" : shell.grid}>{wide ? <Nav rail layout={layout} current={shell.nav} open={open} /> : null}{children}</main>
       {wide || (compact && !shell.nav) ? null : <Nav layout={layout} current={shell.nav} open={open} />}
     </>
   );

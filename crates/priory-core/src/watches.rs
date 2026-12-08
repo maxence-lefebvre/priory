@@ -99,4 +99,135 @@ mod tests {
         assert!(!due(Some((&one, AGAIN - second)), &one));
         assert!(due(Some((&one, AGAIN)), &one));
     }
+
+    #[test]
+    fn a_closed_pull_request_of_a_task_done_6_days_ago_is_watched_last_and_one_done_8_days_ago_is_not()
+     {
+        let db = crate::state::memory();
+        for (task, days) in [(1, 6), (2, 8)] {
+            db.execute(
+                "INSERT INTO tasks (key, workflow, step, state, trigger, source)
+                 VALUES (?1, 'w', 'done', 'done', 't', 's')",
+                [format!("github:o/n#{task}")],
+            )
+            .unwrap();
+            db.execute(
+                "UPDATE tasks SET changed = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?2) WHERE id = ?1",
+                rusqlite::params![task, format!("-{days} days")],
+            )
+            .unwrap();
+            let pull = 10 + task;
+            db.execute(
+                "INSERT INTO closed_subscriptions (task, resource, created)
+                 VALUES (?1, ?2, '2026-11-26T10:00:00Z')",
+                rusqlite::params![task, format!("github:o/n#{pull}")],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+                 VALUES (?1, 'github.pull_request.closed', ?2, '2026-11-26T10:00:00Z', ?3, '[]', 'kept')",
+                rusqlite::params![
+                    format!("close-{task}"),
+                    format!("o/n#{pull}"),
+                    json!({ "repo": "o/n", "pull_request": pull, "merged": true }).to_string()
+                ],
+            )
+            .unwrap();
+        }
+        // An issue's close ends its subscriptions too, but the intake reads no review on an issue.
+        db.execute(
+            "INSERT INTO closed_subscriptions (task, resource, created)
+             VALUES (1, 'github:o/n#30', '2026-11-26T10:00:00Z')",
+            [],
+        )
+        .unwrap();
+
+        let closed: Vec<_> = crate::state::watched(&db)
+            .unwrap()
+            .into_iter()
+            .filter(|(_, _, rank)| *rank == 3)
+            .collect();
+
+        assert_eq!(
+            closed,
+            [(
+                "github:o/n#11".to_owned(),
+                "2026-11-26T10:00:00Z".to_owned(),
+                3
+            )]
+        );
+    }
+
+    /// Task 1 on github:o/n#1, done at `done`, whose merged pull request github:o/n#11 closed.
+    fn done_with_a_merged_pull(db: &rusqlite::Connection, done: &str) {
+        db.execute_batch(&format!(
+            "INSERT INTO tasks (key, workflow, step, state, trigger, source)
+               VALUES ('github:o/n#1', 'w', 'done', 'done', 't', 's');
+             UPDATE tasks SET changed = {done} WHERE id = 1;
+             INSERT INTO closed_subscriptions (task, resource, created)
+               VALUES (1, 'github:o/n#11', '2026-11-01T09:00:00Z');
+             INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+               VALUES ('close', 'github.pull_request.closed', 'o/n#11', '2026-11-01T09:00:00Z',
+                 '{{\"repo\":\"o/n\",\"pull_request\":11,\"merged\":true}}', '[]', 'kept');"
+        ))
+        .unwrap();
+    }
+
+    fn watches_closed(db: &rusqlite::Connection) -> bool {
+        crate::state::watched(db)
+            .unwrap()
+            .iter()
+            .any(|(resource, _, rank)| resource == "github:o/n#11" && *rank == 3)
+    }
+
+    #[test]
+    fn a_closed_pull_request_stays_watched_past_7_days_so_feedback_written_before_then_is_read() {
+        let db = crate::state::memory();
+        done_with_a_merged_pull(
+            &db,
+            "strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days', '-1 hours')",
+        );
+
+        assert!(watches_closed(&db));
+    }
+
+    #[test]
+    fn feedback_on_a_merged_pull_request_reopens_its_task_only_when_written_under_7_days_after_done()
+     {
+        let mut db = crate::state::memory();
+        done_with_a_merged_pull(&db, "'2026-11-01T10:00:00.000Z'");
+        let comment = |at: &str| {
+            herdr_bus::Message::new(
+                priory_intake::intake::COMMENTED,
+                json!({ "repo": "o/n", "pull_request": 11, "pull_state": "merged" }),
+            )
+            .time(at.parse().unwrap())
+        };
+        let tx = db.transaction().unwrap();
+
+        let reopened = ["2026-11-08T09:59:59Z", "2026-11-08T10:00:00Z"]
+            .map(|at| crate::tools::reopenable(&tx, &comment(at)).unwrap());
+
+        assert_eq!(reopened, [Some(1), None]);
+    }
+
+    #[test]
+    fn a_linear_pool_item_is_watched_from_its_entry_so_a_label_edit_reaches_its_zone() {
+        let db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO pool_items (pool, key, id, request, zone, entered)
+             VALUES ('backlog', 'linear:ENG-5', 'r-1', '{}', 'red', '2026-12-01T10:00:00Z'),
+               ('errors', 'sentry:42', 'r-2', '{}', 'red', '2026-12-01T10:00:00Z');",
+        )
+        .unwrap();
+
+        assert_eq!(
+            crate::state::watched(&db).unwrap(),
+            [(
+                "linear:ENG-5".to_owned(),
+                "2026-12-01T10:00:00Z".to_owned(),
+                2
+            )]
+        );
+    }
 }

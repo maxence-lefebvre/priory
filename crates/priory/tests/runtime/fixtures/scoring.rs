@@ -455,7 +455,7 @@ tokens = {{ input = {input}, output = 0, cache_read = 0, cache_write = 0 }}
     let logs = fake.join("replay");
     fs::create_dir_all(&logs).unwrap();
     let wrapper = format!(
-        "#!/bin/sh\nlog='{logs}'\n{{ git rev-parse HEAD; pwd; }} >> \"$log/where\"\nenv | cut -d= -f1 | sort > \"$log/env\"\n{{ gh issue view 42 --json title; echo \" exit $?\"; gh pr list; echo \" exit $?\"; }} > \"$log/gh\" 2>&1\nFAKE_DIR='{fake}' exec '{claude}' \"$@\"\n",
+        "#!/bin/sh\nlog='{logs}'\n{{ git rev-parse HEAD; pwd; }} >> \"$log/where\"\nenv | cut -d= -f1 | sort > \"$log/env\"\nprintf '%s\\n' \"$PRIORY_FACTORY\" > \"$log/factory\"\n{{ gh issue view 42 --json title; echo \" exit $?\"; gh pr list; echo \" exit $?\"; }} > \"$log/gh\" 2>&1\nFAKE_DIR='{fake}' exec '{claude}' \"$@\"\n",
         logs = logs.display(),
         fake = fake.display(),
         claude = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -482,24 +482,7 @@ impl Setup {
     /// Runs `priory bench` with `args`, as a person with a GitHub token would, with the replay's
     /// `claude` first on `PATH`, and waits up to `limit` for it.
     pub(crate) fn bench(&self, args: &[&str], limit: Duration) -> Exit {
-        // Not the shared fakes: a fake tmux or git finds the real one by dropping the first entry
-        // of `PATH`, which the replay's own `bin` takes.
-        let path = std::env::join_paths(
-            std::iter::once(self.dir.join("replay-bin"))
-                .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
-        )
-        .unwrap();
-        let mut child = self
-            .command(env!("CARGO_BIN_EXE_priory"))
-            .arg("bench")
-            .args(args)
-            .env("PATH", path)
-            .env("TMPDIR", self.tmux.path())
-            .env("GH_TOKEN", "a-person's-token")
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut child = self.start_bench(args);
         let deadline = Instant::now() + limit;
         while child.try_wait().unwrap().is_none() {
             if Instant::now() > deadline {
@@ -520,6 +503,28 @@ impl Setup {
             std::thread::sleep(Duration::from_millis(100));
         }
         child.wait_with_output().unwrap()
+    }
+
+    /// Starts `priory bench` with `args`, as `bench` runs it, and returns without waiting.
+    pub(crate) fn start_bench(&self, args: &[&str]) -> Child {
+        // Not the shared fakes: a fake tmux or git finds the real one by dropping the first entry
+        // of `PATH`, which the replay's own `bin` takes.
+        let path = std::env::join_paths(
+            std::iter::once(self.dir.join("replay-bin"))
+                .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+        )
+        .unwrap();
+        self.command(env!("CARGO_BIN_EXE_priory"))
+            .arg("bench")
+            .args(args)
+            .env("PATH", path)
+            .env("TMPDIR", self.tmux.path())
+            .env("GH_TOKEN", "a-person's-token")
+            .env("PRIORY_FACTORY", self.dir.join("factory"))
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap()
     }
 
     /// What the replay's `claude` logged in `file`, one line each.

@@ -1,9 +1,13 @@
 # How to keep a long task inside its context window
 
 This guide shows how to tune when a Claude Code agent hears that its context is filling, and when
-the daemon compacts its conversation. It assumes a factory whose agents already run. By default,
-every Claude Code agent warns and compacts from 85% of its model's window.
-[sessions.md](daemon/sessions.md#the-context-gauge) explains what the daemon does.
+the daemon compacts its conversation. By default, every Claude Code agent warns and compacts from
+85% of its model's window.
+
+## Before you start
+
+- A factory whose Claude Code agents already run.
+- [sessions.md](daemon/sessions.md#the-context-gauge), which explains what the daemon does.
 
 ## 1. Pick the threshold
 
@@ -43,7 +47,7 @@ priory check my-factory
 It refuses a `contextGauge` past 100, and either key on a Codex or a cloud agent. A Codex agent
 keeps `compactAt`, which counts tokens.
 
-## 4. Watch it on the task's page
+## 4. Check the task's page
 
 Open the task in the web view. Its Trace section lists, under each run, each warning with its
 percent, and each compaction with the tokens before and after. A line marked `timed out` is a

@@ -241,9 +241,10 @@ fn a_judge_that_lost_its_calibration_holds_the_result_on_one_ask_that_names_it()
     assert_eq!(asks_json(&setup)["asks"].as_array().unwrap().len(), 1);
     assert_eq!(gate_scores(&setup).len(), 1, "the judge graded once");
 
-    let answered = setup.priory(&["answer", "1", "let it through", "--revision", "1"]);
+    let answered = setup.priory(&["answer", "1", " Let it through ", "--revision", "1"]);
 
     assert!(answered.status.success(), "{answered:?}");
+    assert_eq!(asks_json(&setup)["asks"][0]["answer"], "let it through");
     setup.until("tasks", |rows| rows[0][4] == "done");
     assert_eq!(results(&setup), 1);
     assert_eq!(setup.typed().len(), 1, "{:?}", setup.typed());
@@ -373,6 +374,43 @@ fn results_that_wait_on_one_uncalibrated_judge_share_one_ask_whose_answer_grades
     setup.until("tasks", |rows| rows.iter().all(|row| row[4] == "done"));
     assert_eq!(results(&setup), 2);
     assert_eq!(setup.rows("runs").len(), 2);
+}
+
+#[test]
+fn a_persons_written_answer_on_a_judges_ask_reruns_the_step_with_it_first() {
+    let (setup, _) = held_by_an_uncalibrated_judge("gate-judge-redirect", "name = \"demo\"\n");
+    setup.until("runs", |rows| rows[0][7] == "asleep");
+    let commit = setup.commit(1, "b.txt");
+    setup.calls(&[json!({ "name": "result", "arguments": {
+        "outcome": "passed", "summary": "Adds b.txt.", "commit": commit
+    } })]);
+
+    let answered = setup.priory(&["answer", "1", "Add b.txt too.", "--revision", "1"]);
+
+    assert_eq!(
+        String::from_utf8_lossy(&answered.stdout),
+        "ask gate-1-1 answered: task 1 back to step implement\n",
+        "{answered:?}"
+    );
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while asks_json(&setup)["asks"].as_array().unwrap().len() < 2 {
+        assert!(Instant::now() < deadline, "the new result raised no ask");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let typed = setup.typed();
+    assert!(
+        typed[1].starts_with(
+            "A person answered the gate that holds your result with an instruction instead of \
+             grading it again: Add b.txt too. Follow it, then end the step again.\n"
+        ),
+        "{typed:?}"
+    );
+    let asks = asks_json(&setup);
+    assert_eq!(asks["asks"][0]["answer"], "Add b.txt too.", "{asks}");
+    assert_eq!(asks["asks"][0]["redirected"], true, "{asks}");
+    assert_eq!(asks["asks"][1]["state"], "open", "{asks}");
+    assert_eq!(results(&setup), 0);
+    assert_eq!(gate_scores(&setup).len(), 2, "the new result was graded");
 }
 
 #[test]

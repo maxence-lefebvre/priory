@@ -5,7 +5,7 @@
   "definitions": {
     "AskApplied": {
       "additionalProperties": false,
-      "description": "A runner applied or refused an answer or dismiss that another machine sent to one of its asks.",
+      "description": "A runner applied or refused an answer, dismiss or comment that another machine sent to one of\nits asks.",
       "properties": {
         "ask": {
           "description": "The ask's id on that runner.",
@@ -13,7 +13,7 @@
           "type": "integer"
         },
         "outcome": {
-          "description": "`answered`, `dismissed` or `refused`.",
+          "description": "`answered`, `dismissed`, `commented`, `uncommented` or `refused`.",
           "type": "string"
         },
         "runner": {
@@ -21,7 +21,7 @@
           "type": "string"
         },
         "submission": {
-          "description": "The `id` of the `priory.ask.answered` or `priory.ask.dismissed` message.",
+          "description": "The `id` of the `priory.ask.answered`, `priory.ask.dismissed`, `priory.ask.commented` or\n`priory.ask.uncommented` message.",
           "format": "uuid",
           "type": "string"
         },
@@ -60,7 +60,7 @@
       "type": "object"
     }
   },
-  "description": "A runner applied or refused an answer or dismiss that another machine sent to one of its asks.",
+  "description": "A runner applied or refused an answer, dismiss or comment that another machine sent to one of\nits asks.",
   "properties": {
     "data": {
       "$ref": "#/definitions/AskApplied"

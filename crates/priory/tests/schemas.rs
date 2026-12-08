@@ -2,6 +2,7 @@ use priory_factory::case::{Answers, Case, GhAnswer};
 use priory_factory::factory::{
     Agent, Benchmark, MemoryFrontmatter, Runner, Scorer, Settings, Trigger, View, Workflow,
 };
+use priory_factory::keep_busy::KeepBusy;
 use priory_factory::labels::{Labels, TriageCases};
 use priory_factory::lanes::Lanes;
 use priory_intake::events::*;
@@ -49,6 +50,7 @@ fn generated() -> Vec<(String, Value)> {
         config::<Trigger>("trigger"),
         config::<Runner>("runner"),
         config::<Lanes>("lanes"),
+        config::<KeepBusy>("keep-busy"),
         config::<View>("view"),
         config::<Scorer>("scorer"),
         config::<Labels>("judge-cases"),
@@ -75,6 +77,7 @@ fn generated() -> Vec<(String, Value)> {
         event::<ReviewThreadComment>("github.pull_request_review_comment"),
         event::<CheckRunCompleted>("github.check_run.completed"),
         event::<CheckRuns>("github.pull_request.check_runs"),
+        event::<BranchCheckRuns>("github.branch.check_runs"),
         event::<ReviewRequested>("github.pull_request.review_requested"),
         event::<ReviewRequestRemoved>("github.pull_request.review_request_removed"),
         event::<ViewChanged>("linear.issue.entered"),
@@ -100,6 +103,7 @@ fn generated() -> Vec<(String, Value)> {
         event::<IntakePolled>("factory.intake.polled"),
         event::<TaskClaimed>("priory.task.claimed"),
         event::<TaskHeld>("priory.task.held"),
+        event::<PoolReleased>("priory.pool.released"),
         event::<RunnerAlive>("priory.runner.alive"),
         event::<RunGranted>("priory.run.granted"),
         event::<RunRevoked>("priory.run.revoked"),
@@ -109,6 +113,8 @@ fn generated() -> Vec<(String, Value)> {
         event::<DioceseAlive>("priory.diocese.alive"),
         event::<AskAnswered>("priory.ask.answered"),
         event::<AskDismissed>("priory.ask.dismissed"),
+        event::<AskCommented>("priory.ask.commented"),
+        event::<AskUncommented>("priory.ask.uncommented"),
         event::<AskPosted>("priory.ask.posted"),
         event::<AskApplied>("priory.ask.applied"),
         event::<TaskActed>("priory.task.acted"),

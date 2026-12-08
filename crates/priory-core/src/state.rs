@@ -5,14 +5,14 @@ use herdr_bus::Message;
 use priory_factory::explain;
 use priory_factory::factory::{Factory, Fair, Loaded, Session, Workflow};
 use priory_factory::lanes::{Lanes, Subject};
-use priory_intake::intake::{CHECKED, ISSUE_CLOSED, PR_CLOSED as CLOSED};
+use priory_intake::intake::{CHECKED, CLOSED_FEEDBACK_DAYS, ISSUE_CLOSED, PR_CLOSED as CLOSED};
 use priory_runtime::room::Room;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 153;
+pub(crate) const VERSION: i64 = 172;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2756,6 +2756,320 @@ CREATE TRIGGER revision_intake_sources_delete AFTER DELETE ON intake_sources
 PRAGMA user_version = 153;
 ";
 
+// Keep busy: the items each pool holds, the picks not routed or started yet, and a person's
+// unskips, each of which lifts the skip of the drops up to its task.
+const SCHEMA_154: &str = "CREATE TABLE IF NOT EXISTS pool_items (
+  pool         TEXT NOT NULL,
+  key          TEXT NOT NULL,
+  id           TEXT NOT NULL,
+  request      TEXT NOT NULL,
+  title        TEXT,
+  url          TEXT,
+  zone         TEXT NOT NULL,
+  entered      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  pull_request TEXT,
+  checked      TEXT,
+  PRIMARY KEY (pool, key)
+);
+CREATE TABLE IF NOT EXISTS pool_picks (
+  id     TEXT PRIMARY KEY,
+  pool   TEXT NOT NULL,
+  key    TEXT NOT NULL,
+  picked TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  routed INTEGER NOT NULL DEFAULT 0,
+  task   INTEGER
+);
+CREATE TABLE IF NOT EXISTS pool_unskips (
+  key  TEXT NOT NULL,
+  task INTEGER NOT NULL,
+  at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+PRAGMA user_version = 154;
+";
+
+// Keep busy: the zone a green item is picked in once the picker read who set its label, or when
+// that read last failed, for the request that filled the item.
+const SCHEMA_155: &str = "CREATE TABLE IF NOT EXISTS pool_reads (
+  pool   TEXT NOT NULL,
+  key    TEXT NOT NULL,
+  id     TEXT NOT NULL,
+  zone   TEXT,
+  failed TEXT,
+  PRIMARY KEY (pool, key)
+);
+PRAGMA user_version = 155;
+";
+
+// The `result` tool looks up the pull request whose head an inbox event carried a commit as. Without
+// this it scans every entry inside the write transaction. `tools::other_pull_request_of_head` repeats
+// the expression.
+const SCHEMA_156: &str = "
+CREATE INDEX IF NOT EXISTS inbox_by_head ON inbox (json_extract(data, '$.head_sha'))
+  WHERE json_extract(data, '$.head_sha') IS NOT NULL;
+PRAGMA user_version = 156;
+";
+
+// Keep busy: the zone each picked item had, so a drop holds only until its zone changes. A table of
+// its own for the same reason as `cloud_heads`.
+const SCHEMA_157: &str = "CREATE TABLE IF NOT EXISTS pool_pick_zones (
+  pick TEXT PRIMARY KEY,
+  zone TEXT NOT NULL
+);
+PRAGMA user_version = 157;
+";
+
+// Keep busy: the items a person skipped, the pools a person turned off, and the picker's last pass,
+// which the desk's `keep_busy` line reads. `pool_status` holds one row.
+const SCHEMA_158: &str = "CREATE TABLE IF NOT EXISTS pool_skips (
+  key   TEXT PRIMARY KEY,
+  until TEXT
+);
+CREATE TABLE IF NOT EXISTS pool_off (
+  name TEXT PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS pool_status (
+  id   INTEGER PRIMARY KEY CHECK (id = 1),
+  data TEXT NOT NULL,
+  at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+PRAGMA user_version = 158;
+";
+
+// Keep busy: each picked request read from the log, in log order. The picks of a shared pool are
+// its claims: the first pick of an item wins, `landed` once its picker's claim of the key is read,
+// and `released` once a release is read. The last 20 picks set the weighted pools' order. The index
+// keeps the scan for unlanded picks short: the rows stay, since a re-pick's id counts the releases.
+const SCHEMA_159: &str = "CREATE TABLE IF NOT EXISTS pool_claims (
+  id       TEXT PRIMARY KEY,
+  pool     TEXT NOT NULL,
+  key      TEXT NOT NULL,
+  item     TEXT,
+  runner   TEXT,
+  at       INTEGER NOT NULL,
+  landed   INTEGER NOT NULL DEFAULT 0,
+  released INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS pool_claims_unlanded ON pool_claims (runner)
+  WHERE landed = 0 AND released = 0;
+PRAGMA user_version = 159;
+";
+
+// Keep busy: the weights' window reads the latest picks of a few pools, which the index finds
+// without a scan of every claim.
+const SCHEMA_160: &str = "CREATE INDEX IF NOT EXISTS pool_claims_by_pool ON pool_claims (pool);
+PRAGMA user_version = 160;
+";
+
+// The journal clock's first value is bounded by the latest task request: `apply` replays the clock
+// under that rule, so a runner that upgrades holds the clock a runner reading the log anew would.
+const SCHEMA_161: &str = "PRAGMA user_version = 161;
+";
+
+// A pause can end by itself at `until`, an RFC 3339 UTC time to the second. A side table, unlike
+// ADD COLUMN, runs again on a file the upgrade tests set back to an older version. Its `since`
+// names the pause it ends, so an end an older release left behind ends no later pause.
+const SCHEMA_162: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS pause_ends (
+  id    INTEGER PRIMARY KEY CHECK (id = 1),
+  since TEXT NOT NULL,
+  until TEXT NOT NULL
+);
+",
+    bumps!("pause_ends"),
+    "PRAGMA user_version = 162;
+"
+);
+
+// The plan approvals a person answered with an instruction, which sent the task back to its
+// grading step. A side table, so the upgrade tests can migrate it again.
+const SCHEMA_163: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS redirects (
+  ask INTEGER PRIMARY KEY
+);
+",
+    bumps!("redirects"),
+    "PRAGMA user_version = 163;
+"
+);
+
+// The confidence and rationale a grading result states, the asks the daemon sent to a person as an
+// audit sample instead of answering them, and each trigger and level's current block of samples. Side tables, so the upgrade tests can migrate them
+// again.
+const SCHEMA_164: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS result_confidence (
+  run        INTEGER PRIMARY KEY,
+  confidence TEXT NOT NULL CHECK (confidence IN ('high', 'medium', 'low')),
+  rationale  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS audits (
+  ask INTEGER PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS audit_blocks (
+  trigger TEXT NOT NULL,
+  level   TEXT NOT NULL,
+  seen    INTEGER NOT NULL,
+  pick    INTEGER NOT NULL,
+  PRIMARY KEY (trigger, level)
+);
+",
+    bumps!("audits"),
+    "PRAGMA user_version = 164;
+"
+);
+
+// The runs that heard their budget notice, so a daemon restart does not send it again. A side
+// table, so the upgrade tests can migrate it again.
+const SCHEMA_165: &str = "
+CREATE TABLE IF NOT EXISTS notices (
+  run INTEGER PRIMARY KEY
+);
+PRAGMA user_version = 165;
+";
+
+// The kept runs: a run of a step with `keep` that ended asleep while its agent process stays, at
+// most one per task. A side table, so the upgrade tests can migrate it again.
+const SCHEMA_166: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS kept_runs (
+  run  INTEGER PRIMARY KEY,
+  task INTEGER NOT NULL UNIQUE,
+  kept TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+",
+    bumps!("kept_runs"),
+    "PRAGMA user_version = 166;
+"
+);
+
+// Each time a task stops as `failed` or `blocked`, so `priory patterns find` sees a stop that a
+// resume ended before it ran. A reason written after the stop fills an empty one, and a reason
+// changed later, such as an appended note, keeps the stop's first reason, so a task counts once per
+// stop. It fills itself once from the tasks stopped now, at their `changed`, so the first `find`
+// after it sees what it saw before.
+const SCHEMA_167: &str = "CREATE TABLE IF NOT EXISTS task_stops (
+  seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+  task       INTEGER NOT NULL,
+  generation INTEGER NOT NULL,
+  workflow   TEXT NOT NULL,
+  step       TEXT NOT NULL,
+  state      TEXT NOT NULL,
+  reason     TEXT,
+  stopped    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS task_stops_by_time ON task_stops (stopped);
+INSERT INTO task_stops (task, generation, workflow, step, state, reason, stopped)
+  SELECT id, generation, workflow, step, state, reason,
+    coalesce(changed, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+  FROM tasks WHERE state IN ('failed', 'blocked')
+    AND NOT EXISTS (SELECT 1 FROM task_stops WHERE task_stops.task = tasks.id
+      AND task_stops.generation = tasks.generation);
+CREATE TRIGGER IF NOT EXISTS task_stopped AFTER UPDATE OF state ON tasks
+  WHEN NEW.state IN ('failed', 'blocked') AND NEW.state IS NOT OLD.state
+BEGIN
+  INSERT INTO task_stops (task, generation, workflow, step, state, reason, stopped)
+    VALUES (NEW.id, NEW.generation, NEW.workflow, NEW.step, NEW.state, NEW.reason,
+      strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
+END;
+CREATE TRIGGER IF NOT EXISTS task_stop_reason AFTER UPDATE OF reason ON tasks
+  WHEN NEW.state IN ('failed', 'blocked') AND NEW.state IS OLD.state AND OLD.reason IS NULL
+BEGIN
+  UPDATE task_stops SET reason = NEW.reason
+    WHERE seq = (SELECT max(seq) FROM task_stops WHERE task = NEW.id) AND reason IS NULL;
+END;
+PRAGMA user_version = 167;
+";
+
+// The factory's `[patterns] least`, so the desk and `priory patterns` read it without the factory.
+const SCHEMA_168: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS pattern_least (
+  id    INTEGER PRIMARY KEY CHECK (id = 1),
+  least INTEGER NOT NULL
+);
+",
+    bumps!("pattern_least"),
+    "PRAGMA user_version = 168;
+"
+);
+
+// The checks gates that wait for their base branch, which fails the same checks, to turn green.
+// A side table, so the upgrade tests can migrate it again.
+const SCHEMA_169: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS parked_gates (
+  wait   INTEGER PRIMARY KEY,
+  repo   TEXT NOT NULL,
+  branch TEXT NOT NULL,
+  checks TEXT NOT NULL,
+  since  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+",
+    bumps!("parked_gates"),
+    "PRAGMA user_version = 169;
+"
+);
+
+/// Each lane's `weight` from `lanes.toml`, a row only when set, the index trigger turns read, and
+/// each hold row `priory hold --lane` wrote, which only `priory release --lane` releases.
+/// `lane_holds.hold` has no foreign key, so a release before 170 meets no new constraint on `holds`.
+const SCHEMA_170: &str = "
+CREATE TABLE IF NOT EXISTS lane_weights (
+  lane   TEXT PRIMARY KEY,
+  weight INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lane_holds (
+  hold INTEGER PRIMARY KEY,
+  lane TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tasks_by_trigger ON tasks (band, trigger);
+PRAGMA user_version = 170;
+";
+
+// An agent's reply under a comment on a plan, from its next result. Each comment or removal sent to
+// another runner's ask is kept with what that runner made of it. A new or removed comment raises its
+// ask's version in code, not in a trigger: a trigger on `ask_comments` would change an older
+// release's writes.
+const SCHEMA_171: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS ask_comment_replies (
+  comment INTEGER PRIMARY KEY,
+  run     INTEGER NOT NULL,
+  reply   TEXT NOT NULL,
+  at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE TABLE IF NOT EXISTS remote_comment_submissions (
+  submission TEXT PRIMARY KEY,
+  runner     TEXT NOT NULL,
+  ask        INTEGER NOT NULL,
+  revision   INTEGER,
+  verb       TEXT NOT NULL CHECK (verb IN ('comment', 'uncomment')),
+  comment    INTEGER,
+  file       TEXT,
+  first      INTEGER,
+  last       INTEGER,
+  body       TEXT,
+  sent       TEXT NOT NULL,
+  outcome    TEXT CHECK (outcome IN ('commented', 'uncommented', 'refused')),
+  why        TEXT,
+  applied    TEXT
+);
+CREATE INDEX IF NOT EXISTS remote_comment_submissions_by_ask
+  ON remote_comment_submissions (runner, ask);
+",
+    bumps!("ask_comment_replies", "remote_comment_submissions"),
+    "PRAGMA user_version = 171;
+"
+);
+
+// For each memory name, the last accept whose file the kit or the memories repository's history
+// held: candidates of the name up to it no longer override that repository's file.
+const SCHEMA_172: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS memory_takeovers (
+  name     TEXT PRIMARY KEY,
+  accepted INTEGER NOT NULL
+);
+",
+    bumps!("memory_takeovers"),
+    "PRAGMA user_version = 172;
+"
+);
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -2777,6 +3091,9 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
+    SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
+    SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
+    SCHEMA_170, SCHEMA_171, SCHEMA_172,
 ];
 
 /// What a migration does to the releases before it.
@@ -2845,6 +3162,50 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Rebuild,
     // 153 keys `intake_sources` by host, which a release before it cannot write.
     Kind::Rebuild,
+    // 154 only adds the pools' tables, which no release before it reads.
+    Kind::Additive,
+    // 155 only adds `pool_reads`, which no release before it reads.
+    Kind::Additive,
+    // 156 only adds an inbox index.
+    Kind::Additive,
+    // 157 only adds `pool_pick_zones`, which no release before it reads.
+    Kind::Additive,
+    // 158 only adds the skips, off pools and the picker's status, which no release before it reads.
+    Kind::Additive,
+    // 159 only adds `pool_claims` and its index, which no release before it reads.
+    Kind::Additive,
+    // 160 only adds an index on `pool_claims`.
+    Kind::Additive,
+    // 161 only replays the journal clock's value, which a release before it reads and moves alike,
+    // except that it sets a still unset clock with no bound, as before.
+    Kind::Additive,
+    // 162 only adds `pause_ends`: a release before it keeps the pause until `unpause`.
+    Kind::Additive,
+    // 163 only adds `redirects`: a release before it shows a redirect as a plain answer.
+    Kind::Additive,
+    // 164 only adds `result_confidence`, `audits` and `audit_blocks`: a release before it shows an
+    // audited ask's confidence.
+    Kind::Additive,
+    // 165 only adds `notices`: a release before it may send a budget notice again.
+    Kind::Additive,
+    // 166 only adds `kept_runs`: a release before it reads a kept run as ended, and its start
+    // kills the kept process as an ended run's.
+    Kind::Additive,
+    // 167 only adds `task_stops` and fills it: its triggers live in the file, so a release before
+    // it keeps the table current, and they write no table that release reads.
+    Kind::Additive,
+    // 168 only adds `pattern_least`: a release before it shows a pattern from 2 tasks, as before.
+    Kind::Additive,
+    // 169 only adds `parked_gates`: a release before it times a parked gate out and asks.
+    Kind::Additive,
+    // 170 only adds `lane_weights`, `lane_holds` and an index: a release before it orders lanes
+    // unweighted, and releases a lane's holds one task at a time.
+    Kind::Additive,
+    // 171 only adds `ask_comment_replies` and `remote_comment_submissions`.
+    Kind::Additive,
+    // 172 only adds `memory_takeovers`: a release before it lets accepted candidates override the
+    // kit, as before.
+    Kind::Additive,
 ];
 
 /// The oldest schema that opens a file once the migrations `from` to `VERSION` ran on it, when
@@ -2893,12 +3254,47 @@ macro_rules! helper {
     };
 }
 
+/// A task's lane's `weight`, 1 when unset.
+macro_rules! weight {
+    () => {
+        "coalesce((SELECT weight FROM lane_weights WHERE lane_weights.lane = tasks.lane), 1)"
+    };
+}
+
+/// Whether `[queue] fair` orders a task: a queued or ready one that no person ordered.
+macro_rules! fairly {
+    () => {
+        concat!(
+            "CASE WHEN (tasks.position IS NULL OR ",
+            moved_up!(),
+            ") AND tasks.state IN ('queued', 'ready') THEN CASE (SELECT key FROM fairness)"
+        )
+    };
+}
+
+/// A task's place among the queued tasks no person ordered in its band and `$column`.
+macro_rules! ahead {
+    ($column:literal) => {
+        concat!(
+            "(SELECT count(*) FROM tasks AS ahead WHERE ahead.band IS tasks.band
+    AND ahead.",
+            $column,
+            " IS tasks.",
+            $column,
+            " AND ahead.state IN ('queued', 'ready') AND ahead.position IS NULL
+    AND coalesce(ahead.slot, ahead.id) < coalesce(tasks.slot, tasks.id))"
+        )
+    };
+}
+
 /// The order the queue starts tasks in: band, then a waiting lead's or investigator's task, then
 /// a person's order, then age, where the waiting tasks of a Linear project trade places to follow
 /// its milestones. A band the factory no longer has comes after the last one. A task that `[queue] age` moved up starts in the higher
-/// band after the tasks a person ordered there. With `[queue] fair = "lane"`, the tasks a person has
-/// not ordered take turns between lanes before age: the oldest of each lane first, and among those
-/// the lane whose last run started longest ago, so a lane that never ran comes first.
+/// band after the tasks a person ordered there. With `[queue] fair`, the tasks a person has not
+/// ordered take turns between lanes or triggers before age: the oldest of each first, and among
+/// those the one whose last run started longest ago, so one that never ran comes first. A lane of
+/// `weight` W takes W turns: its W oldest tasks share a turn, and its run W runs back counts as
+/// its last.
 pub const START_ORDER: &str = concat!(
     "coalesce(",
     aged!(),
@@ -2911,20 +3307,24 @@ pub const START_ORDER: &str = concat!(
     " OR tasks.position IS NULL, iif(",
     moved_up!(),
     ", NULL, tasks.position),
-  CASE WHEN (tasks.position IS NULL OR ",
-    moved_up!(),
-    ") AND tasks.state IN ('queued', 'ready')
-    AND EXISTS (SELECT 1 FROM fairness WHERE fairness.key = 'lane')
-  THEN (SELECT count(*) FROM tasks AS ahead WHERE ahead.band IS tasks.band
-    AND ahead.lane IS tasks.lane AND ahead.state IN ('queued', 'ready')
-    AND ahead.position IS NULL
-    AND coalesce(ahead.slot, ahead.id) < coalesce(tasks.slot, tasks.id)) END,
-  CASE WHEN (tasks.position IS NULL OR ",
-    moved_up!(),
-    ") AND tasks.state IN ('queued', 'ready')
-    AND EXISTS (SELECT 1 FROM fairness WHERE fairness.key = 'lane')
-  THEN (SELECT max(runs.id) FROM tasks AS served JOIN runs ON runs.task = served.id
-    WHERE served.band IS tasks.band AND served.lane IS tasks.lane) END,
+  ",
+    fairly!(),
+    " WHEN 'lane' THEN ",
+    ahead!("lane"),
+    " / ",
+    weight!(),
+    " WHEN 'trigger' THEN ",
+    ahead!("trigger"),
+    " END END,
+  ",
+    fairly!(),
+    " WHEN 'lane' THEN (SELECT id FROM (SELECT runs.id, row_number() OVER (ORDER BY runs.id DESC) AS n
+      FROM tasks AS served JOIN runs ON runs.task = served.id
+      WHERE served.band IS tasks.band AND served.lane IS tasks.lane) WHERE n = ",
+    weight!(),
+    ")
+    WHEN 'trigger' THEN (SELECT max(runs.id) FROM tasks AS served JOIN runs ON runs.task = served.id
+      WHERE served.band IS tasks.band AND served.trigger IS tasks.trigger) END END,
   coalesce(tasks.slot, tasks.id), tasks.id"
 );
 
@@ -3206,8 +3606,9 @@ fn apply(db: &mut Connection, new: bool) -> Result<(), String> {
     if (1..132).contains(&found.version) {
         crate::journals::backfill(&tx).map_err(at)?;
     }
-    // A file older than the journal clock sets it as a runner reading the whole log would.
-    if (1..133).contains(&found.version) {
+    // A file older than the journal clock, or than its bounded first value, sets it as a runner
+    // reading the whole log would.
+    if (1..161).contains(&found.version) {
         crate::journals::replay_clock(&tx).map_err(at)?;
     }
     let broken: i64 = tx
@@ -3226,7 +3627,8 @@ fn apply(db: &mut Connection, new: bool) -> Result<(), String> {
     tx.commit().map_err(at)
 }
 
-fn path() -> Result<std::path::PathBuf, String> {
+/// The state file `PRIORY_DB` names.
+pub fn path() -> Result<std::path::PathBuf, String> {
     std::env::var_os("PRIORY_DB")
         // SQLite keeps nothing on disk for "", ":memory:" or a URI such as "file::memory:".
         .filter(|path| {
@@ -3284,7 +3686,10 @@ pub(crate) fn handle(
     counter: Option<&crate::embed::Counter>,
 ) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let kill = handle_in(&tx, message, trace, counter)?;
+    let kill = match skipped_late(&tx, message, trace)? {
+        true => Vec::new(),
+        false => handle_in(&tx, message, trace, counter)?,
+    };
     tx.commit()?;
     Ok(kill)
 }
@@ -3312,6 +3717,34 @@ pub(crate) fn handle_in(
         return Ok(Vec::new());
     }
     route_in(tx, message, trace, counter)
+}
+
+/// Records a schedule's request first read later than its trigger's `late` as `late`, on the task
+/// its key names if any, and returns whether it did. Only the live read judges it: a replay of the
+/// log, or a request routed again, keeps the route it had on time.
+fn skipped_late(tx: &Transaction, message: &Message, trace: &Trace) -> rusqlite::Result<bool> {
+    let now = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    if !route::late(message, trace.factory, now) {
+        return Ok(false);
+    }
+    let seen = tx
+        .query_row(
+            "SELECT 1 FROM inbox WHERE id = ?1",
+            [message.id.to_string()],
+            |_| Ok(()),
+        )
+        .optional()?;
+    if seen.is_some() {
+        return Ok(false);
+    }
+    let owner = keyed(tx, route::resources(message).first())?;
+    record(tx, message, owner.map(|task| task.id), "late", None)?;
+    eprintln!(
+        "schedule {}: skipped the {} firing, later than `late` at {now}",
+        message.data["trigger"].as_str().unwrap_or("?"),
+        message.data["scheduled"].as_str().unwrap_or("?"),
+    );
+    Ok(true)
 }
 
 /// Moves what names a Linear issue moved to another team onto its new identifier `to`: the keys
@@ -3404,6 +3837,12 @@ pub(crate) fn route_in(
     if crate::grant::called(tx, message)? || crate::post::heard(tx, message, factory)? {
         return Ok(Vec::new());
     }
+    // Before the runners' claims: a pool keeps its trigger's request on the runner it names.
+    if crate::keep_busy::fill(tx, factory, trace.runner.as_deref(), message)? {
+        return Ok(Vec::new());
+    }
+    crate::keep_busy::read_pick(tx, factory, trace.runner.as_deref(), message)?;
+    crate::keep_busy::updated(tx, factory, message)?;
     if let Some(me) = trace.runner.as_deref()
         && let Some(kill) = crate::runners::handle(tx, message, me, trace, counter)?
     {
@@ -3457,6 +3896,11 @@ pub(crate) fn route_in(
         (true, _) => (keyed(tx, resources.first())?, Vec::new()),
         (false, Some(review)) => (keyed(tx, Some(&review))?, owners(tx, &resources)?),
         (false, None) => (None, owners(tx, &resources)?),
+    };
+    let closed = crate::tools::closed_pull(&message.kind, &message.data).is_some();
+    let owners = match closed {
+        true => with_closed(tx, owners, &resources)?,
+        false => owners,
     };
     let owner = keyed.as_ref().or(owners.first());
     // A failed or dropped task keeps its pull request: `priory revive` brings it back.
@@ -3565,6 +4009,7 @@ pub(crate) fn route_in(
     if let Some(id) = task.filter(|_| ["created", "kept"].contains(&outcome)) {
         merged(tx, id, message)?;
     }
+    crate::keep_busy::routed(tx, message, task.filter(|_| outcome == "created"))?;
     let running = match task {
         Some(id) => tx
             .query_row(
@@ -3582,12 +4027,7 @@ pub(crate) fn route_in(
         _ => false,
     };
     let outbox = if let Some(task) = task.filter(|_| running && !debating && outcome == "kept") {
-        let text = line(
-            &message.kind,
-            message.subject.as_deref(),
-            &message.data.to_string(),
-        );
-        let mut text = placed(tx, task, &resources, &text)?;
+        let mut text = placed(tx, task, &resources, &heard_line(message))?;
         if crate::triage::item(&message.kind, &message.data).is_some() {
             text = format!("{text}\n{}", crate::triage::RULE);
         }
@@ -3607,6 +4047,7 @@ pub(crate) fn route_in(
             .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
     }
     crate::grades::label(tx, trace, message)?;
+    crate::memories::reviewed(tx, trace, message)?;
     if message.kind == "linear.view.changed" {
         crate::post::report(tx, "linear", &refiltered(&message.data))?;
     }
@@ -3616,6 +4057,7 @@ pub(crate) fn route_in(
         && let Some(resource) = resources.first()
     {
         crate::hold::left(tx, resource, &crate::hold::origin(&message.data))?;
+        crate::keep_busy::left(tx, resource)?;
     }
     if message.kind == "linear.issue.entered"
         && let Some(resource) = resources.first()
@@ -3628,6 +4070,9 @@ pub(crate) fn route_in(
     // The keyed task keeps the event; another task that shares the resource hears it through its
     // wait or its subscription. A merge that fires a gate may end a run a person's `say` started.
     let mut kill = settled;
+    if message.kind == priory_intake::intake::BRANCH_CHECKS {
+        kill.extend(crate::red_base::moved(tx, &message.data, factory)?);
+    }
     for other in owners.iter().filter(|other| Some(other.id) != task) {
         let (fired, ended) = crate::tools::event(tx, other.id, seq, factory)?;
         kill.extend(ended);
@@ -3637,7 +4082,7 @@ pub(crate) fn route_in(
         let heard = match delivered(tx, other.id, message, &resources, None, factory)? {
             Some(heard) => Some(heard),
             // A task that cannot hear it now keeps it for its next run, as the first owner does.
-            None if subscribes(tx, other.id, &resources, &message.kind)? => {
+            None if subscribes(tx, other.id, &resources, &message.kind, closed)? => {
                 told(tx, other.id, message)?;
                 Some(("kept", None))
             }
@@ -3856,7 +4301,8 @@ fn delivered(
     kept: Option<i64>,
     factory: &Factory,
 ) -> rusqlite::Result<Option<(&'static str, Option<i64>)>> {
-    if !subscribes(tx, task, resources, &message.kind)? {
+    let closed = crate::tools::closed_pull(&message.kind, &message.data).is_some();
+    if !subscribes(tx, task, resources, &message.kind, closed)? {
         return Ok(None);
     }
     let queued = |tx: &Transaction| -> rusqlite::Result<Option<i64>> {
@@ -3866,11 +4312,7 @@ fn delivered(
             |row| row.get(0),
         )
     };
-    let line = line(
-        &message.kind,
-        message.subject.as_deref(),
-        &message.data.to_string(),
-    );
+    let line = heard_line(message);
     // An event the task keeps that was written while it ran, such as the agent's own comment,
     // wakes nothing: its next wake carries it. To the second, as waits: the last second is after.
     // A comment the intake knows no agent wrote is a person's, whenever it was written.
@@ -3901,6 +4343,43 @@ fn delivered(
         return Ok(Some(("kept", Some(tx.last_insert_rowid()))));
     }
     Ok(None)
+}
+
+/// The line a task's prompt carries for `message`, and for feedback on a merged or closed pull
+/// request, the line that says so.
+fn heard_line(message: &Message) -> String {
+    let text = line(
+        &message.kind,
+        message.subject.as_deref(),
+        &message.data.to_string(),
+    );
+    match crate::tools::after_close(&message.kind, &message.data) {
+        Some(note) => format!("{text}\n{note}"),
+        None => text,
+    }
+}
+
+/// `owners`, then each other active task whose subscription to any of `resources` a close ended.
+fn with_closed(
+    tx: &Transaction,
+    mut owners: Vec<Task>,
+    resources: &[String],
+) -> rusqlite::Result<Vec<Task>> {
+    let resources = serde_json::to_string(resources).expect("resources serialize");
+    let closed: Vec<i64> = tx
+        .prepare(
+            "SELECT DISTINCT tasks.id FROM closed_subscriptions JOIN tasks ON tasks.id = task
+             WHERE resource IN (SELECT value FROM json_each(?1))
+             AND tasks.state NOT IN ('done', 'failed', 'dropped') ORDER BY tasks.id",
+        )?
+        .query_map([resources], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in closed {
+        if !owners.iter().any(|owner| owner.id == id) {
+            owners.push(Task { id });
+        }
+    }
+    Ok(owners)
 }
 
 /// Adds what a person said in `message` to the open step ask of `task`, since no agent runs while
@@ -3947,21 +4426,24 @@ fn placed(
 
 /// Whether `task` subscribes to any of `resources` with no open wait on them: a wait on the
 /// resource decides which of its events wake the task. Its own key's subscription takes only
-/// events of `OWN_KEY` kinds.
+/// events of `OWN_KEY` kinds. Feedback on a `closed` pull request takes the subscriptions its
+/// close ended too.
 fn subscribes(
     tx: &Transaction,
     task: i64,
     resources: &[String],
     kind: &str,
+    closed: bool,
 ) -> rusqlite::Result<bool> {
     let resources = serde_json::to_string(resources).expect("resources serialize");
     tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM subscriptions WHERE task = ?1
-           AND resource IN (SELECT value FROM json_each(?2))
+        "SELECT EXISTS (SELECT 1 FROM (SELECT task, resource, chosen FROM subscriptions
+             UNION ALL SELECT task, resource, chosen FROM closed_subscriptions WHERE ?4)
+           WHERE task = ?1 AND resource IN (SELECT value FROM json_each(?2))
            AND (?3 OR chosen OR resource IS NOT (SELECT key FROM tasks WHERE id = ?1)))
          AND NOT EXISTS (SELECT 1 FROM waits WHERE task = ?1 AND fired IS NULL AND withdrawn IS NULL
            AND resource IN (SELECT value FROM json_each(?2)))",
-        params![task, resources, OWN_KEY.contains(&kind)],
+        params![task, resources, OWN_KEY.contains(&kind), closed],
         |row| row.get(0),
     )
 }
@@ -4015,18 +4497,43 @@ pub(crate) fn bands(
     tx.commit()
 }
 
-/// Records `[queue] fair`, so listings show the order the daemon starts tasks in without the
-/// factory.
-pub(crate) fn fairness(db: &Connection, fair: Option<Fair>) -> rusqlite::Result<()> {
-    match fair {
-        Some(Fair::Lane) => db.execute(
-            "INSERT INTO fairness (id, key) VALUES (1, 'lane')
-             ON CONFLICT (id) DO UPDATE SET key = 'lane'",
-            [],
-        ),
-        None => db.execute("DELETE FROM fairness", []),
-    }
+/// Records `[patterns] least`, so the desk and `priory patterns` read it without the factory.
+pub(crate) fn pattern_least(db: &Connection, least: u32) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO pattern_least (id, least) VALUES (1, ?1)
+         ON CONFLICT (id) DO UPDATE SET least = ?1 WHERE least IS NOT ?1",
+        [least],
+    )
     .map(drop)
+}
+
+/// Records `[queue] fair` and each lane's `weight`, so listings show the order the daemon starts
+/// tasks in without the factory.
+pub(crate) fn fairness(
+    db: &mut Connection,
+    fair: Option<Fair>,
+    weights: &[(&str, u32)],
+) -> rusqlite::Result<()> {
+    let tx = db.transaction()?;
+    match fair {
+        Some(fair) => tx.execute(
+            "INSERT INTO fairness (id, key) VALUES (1, ?1)
+             ON CONFLICT (id) DO UPDATE SET key = ?1",
+            [match fair {
+                Fair::Lane => "lane",
+                Fair::Trigger => "trigger",
+            }],
+        ),
+        None => tx.execute("DELETE FROM fairness", []),
+    }?;
+    tx.execute("DELETE FROM lane_weights", [])?;
+    for (lane, weight) in weights {
+        tx.execute(
+            "INSERT INTO lane_weights (lane, weight) VALUES (?1, ?2)",
+            rusqlite::params![lane, weight],
+        )?;
+    }
+    tx.commit()
 }
 
 /// Records each workflow's human steps whose answer lets an irreversible step run, so listings
@@ -4069,7 +4576,8 @@ pub(crate) fn wake_bands(
 }
 
 /// Fires every time wait whose instant passed and task wait whose task ended, and asks about each
-/// done gate pending past the factory's `ci_timeout`. `head` reads the commit a branch points to in
+/// done gate pending past the factory's `ci_timeout` or waiting on its base past its
+/// `red_base_timeout`. `head` reads the commit a branch points to in
 /// a worktree.
 pub(crate) fn due(
     db: &mut Connection,
@@ -4084,6 +4592,12 @@ pub(crate) fn due(
         .and_then(|settings| settings.value.ci_timeout)
         .unwrap_or(crate::tools::CI_TIMEOUT);
     crate::tools::timed_out(&tx, factory, ci_timeout)?;
+    let red_base_timeout = factory
+        .settings
+        .as_ref()
+        .and_then(|settings| settings.value.red_base_timeout)
+        .unwrap_or(crate::red_base::RED_BASE_TIMEOUT);
+    crate::red_base::timed_out(&tx, factory, red_base_timeout)?;
     crate::hold::due(&tx)?;
     crate::hold::merged(&tx, factory, head)?;
     tx.commit()
@@ -4104,8 +4618,11 @@ pub fn ended(db: &Connection, key: &str) -> rusqlite::Result<u64> {
 /// been dropped, nor been done for 7 days, and the own key of the newest task on a key that failed or
 /// was dropped, then the branch of each
 /// active task, or of a task done in the last 10 minutes whose branch no event named yet, so the
-/// intake sees a pull request its worker opened itself. Each comes with its rank: 0 for an open wait
-/// or hold, 1 for an active task, 2 for one that ended.
+/// intake sees a pull request its worker opened itself, then each pull request whose close ended a
+/// subscription of a task still active or done for under 8 days, then each Linear issue a pool
+/// holds, from its entry on. Each comes with its rank: 0 for an open wait or hold, 1 for an active
+/// task, 2 for one that ended or a pool item, 3 for a closed pull request, whose feedback the intake
+/// reads.
 pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
     db.prepare(
         "SELECT resource, since, rank FROM (
@@ -4132,7 +4649,21 @@ pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
            WHERE NOT (tasks.state IN ('done', 'failed', 'dropped') AND subscriptions.resource = tasks.key
              AND tasks.key GLOB 'slack:*' AND julianday('now') - julianday(tasks.changed) >= 7)
            -- Feedback reopens a done task for a week; after that its subscriptions only grow the list.
-           AND NOT (tasks.state = 'done' AND julianday('now') - julianday(tasks.changed) >= 7)
+           AND NOT (tasks.state = 'done' AND julianday('now') - julianday(tasks.changed) >= ?1)
+           UNION ALL
+           SELECT 4, closed_subscriptions.rowid, closed_subscriptions.resource,
+             closed_subscriptions.created, 3
+           FROM closed_subscriptions JOIN tasks ON tasks.id = closed_subscriptions.task
+           WHERE tasks.state NOT IN ('failed', 'dropped')
+           -- A day past the reopen window, so a poll reads feedback written just inside it.
+           AND NOT (tasks.state = 'done' AND julianday('now') - julianday(tasks.changed) >= ?1 + 1)
+           AND EXISTS (SELECT 1 FROM inbox WHERE type = 'github.pull_request.closed'
+             AND 'github:' || json_extract(data, '$.repo') || '#' || json_extract(data, '$.pull_request')
+               = closed_subscriptions.resource)
+           UNION ALL
+           -- A Linear pool item, whose label edits change the zone the picker reads.
+           SELECT 5, pool_items.rowid, pool_items.key, pool_items.entered, 2 FROM pool_items
+           WHERE pool_items.key GLOB 'linear:*'
            UNION ALL
            SELECT 3, owns.rowid, owns.resource, tasks.changed,
              CASE WHEN tasks.state IN ('done', 'failed', 'dropped') THEN 2 ELSE 1 END FROM owns
@@ -4143,7 +4674,9 @@ pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
                  'github:' || json_extract(inbox.data, '$.repo') || '@' || json_extract(inbox.data, '$.head_branch'))))
          ) WHERE since IS NOT NULL ORDER BY source, id",
     )?
-    .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+    .query_map([CLOSED_FEEDBACK_DAYS], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+    })?
     .collect()
 }
 
@@ -4399,6 +4932,31 @@ pub fn live_run(db: &Connection, target: &Attach) -> Result<Attached, String> {
     }
 }
 
+/// The kept run `target` names: the run itself, or the task's kept run.
+pub fn kept_run(db: &Connection, target: &Attach) -> Result<Option<Attached>, String> {
+    let (column, id) = match *target {
+        Attach::Run(run) => ("runs.id", run),
+        Attach::Task(task) => ("kept_runs.task", task),
+    };
+    db.query_row(
+        &format!(
+            "SELECT runs.id, runs.tmux, runs.session, runs.task FROM kept_runs
+             JOIN runs ON runs.id = kept_runs.run WHERE {column} = ?1"
+        ),
+        [id],
+        |row| {
+            Ok(Attached {
+                id: row.get(0)?,
+                tmux: row.get(1)?,
+                session: row.get(2)?,
+                task: row.get(3)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(|error| error.to_string())
+}
+
 /// Whether `task` is asleep and not retired, so `priory attach` can wake it.
 pub fn wakeable(db: &Connection, task: i64) -> Result<bool, String> {
     db.query_row(
@@ -4407,6 +4965,58 @@ pub fn wakeable(db: &Connection, task: i64) -> Result<bool, String> {
         |row| row.get(0),
     )
     .map_err(|error| error.to_string())
+}
+
+/// The state of `task`, such as `asleep` or `done`.
+pub fn task_state(db: &Connection, task: i64) -> Result<String, String> {
+    db.query_row("SELECT state FROM tasks WHERE id = ?1", [task], |row| {
+        row.get(0)
+    })
+    .optional()
+    .map_err(|error| error.to_string())?
+    .ok_or_else(|| format!("no task {task}"))
+}
+
+/// What `task` sleeps on: each open ask, as `ask N (question's first line)`, then each open wait.
+pub fn sleeps_on(db: &Connection, task: i64) -> Result<Vec<String>, String> {
+    let at = |error: rusqlite::Error| error.to_string();
+    let mut asks = db
+        .prepare(
+            "SELECT id, question FROM asks
+             WHERE task = ?1 AND answer IS NULL AND withdrawn IS NULL ORDER BY id",
+        )
+        .map_err(at)?;
+    let asks = asks
+        .query_map([task], |row| {
+            let (id, question): (i64, String) = (row.get(0)?, row.get(1)?);
+            let line = question.lines().next().unwrap_or_default().to_owned();
+            Ok(format!("ask {id} ({line})"))
+        })
+        .map_err(at)?;
+    let mut waits = db
+        .prepare(
+            "SELECT kind, resource, until, target FROM waits
+             WHERE task = ?1 AND fired IS NULL AND withdrawn IS NULL ORDER BY id",
+        )
+        .map_err(at)?;
+    let waits = waits
+        .query_map([task], |row| {
+            let kind: String = row.get(0)?;
+            let resource: Option<String> = row.get(1)?;
+            let until: Option<String> = row.get(2)?;
+            let target: Option<i64> = row.get(3)?;
+            Ok(match (kind.as_str(), target) {
+                ("time", _) => format!("the time {}", until.unwrap_or_default()),
+                ("task", Some(target)) => format!("task {target}"),
+                (kind, _) => format!(
+                    "the {} of {}",
+                    kind.replace('_', " "),
+                    resource.unwrap_or_default()
+                ),
+            })
+        })
+        .map_err(at)?;
+    asks.chain(waits).collect::<Result<_, _>>().map_err(at)
 }
 
 /// Why the live run `run` shows no pane to the tmux server this process reaches.
@@ -4513,6 +5123,10 @@ pub(crate) struct Admission {
     pub staged: bool,
     /// Ready again after a lifted hold or a revive, with no run since.
     pub restarted: bool,
+    /// Its run starts in its kept process, which the room already counts.
+    pub kept: bool,
+    pub band: Option<String>,
+    pub batch: Option<i64>,
 }
 
 /// One pass over the queue.
@@ -4542,7 +5156,7 @@ pub(crate) fn admissible<'r>(
            EXISTS (SELECT 1 FROM staged_tasks WHERE staged_tasks.task = tasks.id),
            EXISTS (SELECT 1 FROM restarted WHERE restarted.task = tasks.id
              AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id
-               AND runs.id > restarted.after)) FROM tasks
+               AND runs.id > restarted.after)), band, batch FROM tasks
              WHERE state IN ('queued', 'ready')
              -- A task marked to be held while it ran is held on the next tick.
              AND NOT EXISTS (SELECT 1 FROM holds WHERE holds.task = tasks.id
@@ -4572,13 +5186,14 @@ pub(crate) fn admissible<'r>(
                 lane: row.get(7)?,
                 staged: row.get(8)?,
                 restarted: row.get(9)?,
+                band: row.get(10)?,
+                batch: row.get(11)?,
+                kept: false,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let promised = promised(db, factory)?;
-    let paused = paused(db)?;
-    let book = crate::spend::Book::new(factory);
-    let usage = crate::plan_usage::verdicts(factory);
+    let checks = crate::starts::Checks::new(db, factory, runner)?;
     // The first task that waits for room: no task behind it starts, so it is never starved.
     let mut head = None;
     let mut waiting = BTreeMap::new();
@@ -4593,6 +5208,37 @@ pub(crate) fn admissible<'r>(
         else {
             continue;
         };
+        let kept = crate::kept::of(db, admission.task)?
+            .is_some_and(|kept| crate::kept::carries(factory, &kept, step));
+        if kept {
+            let harness = step
+                .agent
+                .as_ref()
+                .and_then(|name| factory.agents.get(name))
+                .map(|agent| &agent.value.harness);
+            let waits = checks.wake(
+                db,
+                admission.task,
+                (&admission.trigger, admission.lane.as_deref()),
+                harness,
+                || checking(&admission),
+            )?;
+            let Some(reason) = waits else {
+                return Ok(Pass {
+                    admission: Some(Admission {
+                        kept: true,
+                        ..admission
+                    }),
+                    promised,
+                    waiting,
+                });
+            };
+            db.execute(
+                "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
+                params![admission.task, reason],
+            )?;
+            continue;
+        }
         let helper = [crate::tools::LEAD_TRIGGER, crate::consult::TRIGGER]
             .contains(&admission.trigger.as_str());
         let speaker = match &step.debate {
@@ -4618,31 +5264,25 @@ pub(crate) fn admissible<'r>(
         let new_work = admission.fresh && !helper;
         // A pause holds new and restarted tasks: a woken or resumed one is `ready` and goes on.
         let restarted = admission.restarted && !helper;
-        let busy = busy.or_else(|| paused.clone().filter(|_| new_work || restarted));
         let busy = match busy {
             Some(reason) => Some(reason),
-            None => filtered(db, factory, runner, admission.task)?,
-        };
-        let busy = match busy {
-            Some(reason) => Some(reason),
-            None => crate::spend::waits(db, &book, admission.task)?,
-        };
-        let busy = busy
-            .or_else(|| crate::plan_usage::waits(&usage, agent.map(|(_, agent)| &agent.harness)));
-        let busy = busy.or_else(|| checking(&admission));
-        // The review limit, as a pause, holds only a task's first run.
-        let busy = match busy {
-            Some(reason) => Some(reason),
-            None if new_work => {
-                let first_band = factory.bands().first().copied();
-                crate::review::waits(db, factory.review_limit(), first_band, admission.task)?
-            }
-            None => None,
-        };
-        let busy = match busy {
-            Some(reason) => Some(reason),
-            None if helper => None,
-            None => crowded(db, factory, &admission)?,
+            None => checks
+                .waits(
+                    db,
+                    &crate::starts::Start {
+                        who: crate::starts::Who::Queued(admission.task),
+                        trigger: &admission.trigger,
+                        lane: admission.lane.as_deref(),
+                        band: admission.band.as_deref(),
+                        batch: admission.batch,
+                        harness: agent.map(|(_, agent)| &agent.harness),
+                        new_work,
+                        restarted,
+                        helper,
+                    },
+                    || checking(&admission),
+                )?
+                .map(|wait| wait.reason),
         };
         let busy = match (busy, agent) {
             (None, Some((_, agent))) if crate::cloud::is_cloud(agent) => {
@@ -4779,27 +5419,41 @@ pub(crate) fn filtered(
     let labels = labels
         .and_then(|labels| serde_json::from_str(&labels).ok())
         .unwrap_or_default();
+    Ok(refused(factory, Some(runner), &labels))
+}
+
+/// Why this runner's filters refuse a task with `labels` that never ran a step, if they do.
+pub(crate) fn refused(
+    factory: &Factory,
+    runner: Option<&str>,
+    labels: &priory_factory::filters::Labels,
+) -> Option<String> {
+    let runner = runner.or_else(|| match factory.runners.keys().collect::<Vec<_>>()[..] {
+        [one] => Some(one.as_str()),
+        _ => None,
+    })?;
     let now = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
-    Ok(crate::runners::refusal(factory, runner, &labels, now))
+    crate::runners::refusal(factory, runner, labels, now)
 }
 
 /// Why a task waits for its lane's or trigger's `max_running`, as `waits for its lane: 2 of 2
 /// running`. A lane's cap is the one in force now. A run counts from its start to its end.
-fn crowded(
+pub(crate) fn crowded(
     db: &Connection,
     factory: &Factory,
-    admission: &Admission,
+    trigger: &str,
+    lane: Option<&str>,
 ) -> rusqlite::Result<Option<String>> {
     let now = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
-    let lane = admission.lane.as_deref().and_then(|lane| {
+    let lane = lane.and_then(|lane| {
         let max = factory.lanes().lane.get(lane)?.cap(now)?;
         Some(("lane", lane, max))
     });
     let trigger = factory
         .triggers
-        .get(&admission.trigger)
-        .and_then(|trigger| trigger.value.max_running)
-        .map(|max| ("trigger", admission.trigger.as_str(), max));
+        .get(trigger)
+        .and_then(|loaded| loaded.value.max_running)
+        .map(|max| ("trigger", trigger, max));
     for (kind, name, max) in lane.into_iter().chain(trigger) {
         let running = running_in(db, kind, name)?;
         if running >= i64::from(max) {
@@ -4828,25 +5482,99 @@ pub(crate) fn running_in(db: &Connection, kind: &str, name: &str) -> rusqlite::R
     )
 }
 
-/// Pauses admissions with `reason`: no queued task starts until `unpause`. A second pause keeps
-/// the first one's start and takes the new reason.
-pub fn pause(db: &Connection, reason: Option<&str>) -> rusqlite::Result<String> {
-    db.execute(
+/// Pauses admissions with `reason`: no queued task starts until `unpause`, or until `until`, an RFC
+/// 3339 UTC time to the second. A second pause keeps the first one's start and takes the new
+/// reason and end.
+pub fn pause(
+    db: &Connection,
+    reason: Option<&str>,
+    until: Option<&str>,
+) -> rusqlite::Result<String> {
+    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    lift_ended(&tx)?;
+    tx.execute(
         &format!(
             "INSERT INTO pause (id, reason, since) VALUES (1, ?1, {NOW})
              ON CONFLICT (id) DO UPDATE SET reason = ?1"
         ),
         [reason],
     )?;
-    Ok("priory is paused: no queued task starts until `priory unpause`".to_owned())
+    match until {
+        Some(until) => tx.execute(
+            "INSERT INTO pause_ends (id, since, until) SELECT 1, since, ?1 FROM pause WHERE true
+             ON CONFLICT (id) DO UPDATE SET since = excluded.since, until = ?1",
+            [until],
+        )?,
+        None => tx.execute("DELETE FROM pause_ends", [])?,
+    };
+    tx.commit()?;
+    Ok(match until {
+        Some(until) => {
+            format!(
+                "priory is paused until {until}: no queued task starts before then or `priory unpause`"
+            )
+        }
+        None => "priory is paused: no queued task starts until `priory unpause`".to_owned(),
+    })
 }
 
 /// Ends the pause, so queued tasks start again.
 pub fn unpause(db: &Connection) -> rusqlite::Result<String> {
-    Ok(match db.execute("DELETE FROM pause", [])? {
+    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    lift_ended(&tx)?;
+    tx.execute("DELETE FROM pause_ends", [])?;
+    let deleted = tx.execute("DELETE FROM pause", [])?;
+    tx.commit()?;
+    Ok(match deleted {
         0 => "priory was not paused".to_owned(),
         _ => "priory is unpaused".to_owned(),
     })
+}
+
+/// The time a pause's end is compared with: `PRIORY_NOW` when set, so a test can stand at any time.
+fn pause_clock() -> String {
+    priory_intake::intake::now()
+        .unwrap_or_else(|_| jiff::Timestamp::now())
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
+        .to_string()
+}
+
+/// The pause if it still holds at `?1`: one without an end, or one whose end is later.
+const HOLDING: &str =
+    "FROM pause LEFT JOIN pause_ends USING (id, since) WHERE until IS NULL OR until > ?1";
+
+/// Deletes a pause whose end has passed, and logs that it ended. Readers skip such a pause anyway,
+/// so this only tidies the row.
+pub(crate) fn lift_pause(db: &Connection) -> rusqlite::Result<()> {
+    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    lift_ended(&tx)?;
+    tx.commit()
+}
+
+/// Deletes a pause whose end has passed, inside a transaction that a `pause` or `unpause` shares.
+fn lift_ended(db: &Transaction) -> rusqlite::Result<()> {
+    let ended: Option<(String, String)> = db
+        .query_row(
+            "DELETE FROM pause_ends WHERE until <= ?1 RETURNING until, since",
+            [pause_clock()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    if let Some((until, since)) = ended
+        && db.execute("DELETE FROM pause WHERE since = ?1", [&since])? > 0
+    {
+        eprintln!("priory: the pause ended at {until}");
+    }
+    Ok(())
+}
+
+/// Whether a pause holds admissions now.
+pub(crate) fn is_paused(db: &Connection) -> rusqlite::Result<bool> {
+    db.query_row(
+        &format!("SELECT EXISTS (SELECT 1 {HOLDING})"),
+        [pause_clock()],
+        |row| row.get(0),
+    )
 }
 
 /// Marks `task` ready again after a lifted hold, a revive or a reopen, so a pause holds it until its
@@ -4862,11 +5590,15 @@ pub(crate) fn restart(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
     .map(drop)
 }
 
-/// Why a queued task waits while admissions are paused: `waits: priory is paused[: <reason>]`.
+/// Why a queued task waits while admissions are paused:
+/// `waits: priory is paused[ until <end>][: <reason>]`.
 pub(crate) fn paused(db: &Connection) -> rusqlite::Result<Option<String>> {
     db.query_row(
-        "SELECT 'waits: priory is paused' || coalesce(': ' || reason, '') FROM pause",
-        [],
+        &format!(
+            "SELECT 'waits: priory is paused' || coalesce(' until ' || until, '')
+               || coalesce(': ' || reason, '') {HOLDING}"
+        ),
+        [pause_clock()],
         |row| row.get(0),
     )
     .optional()
@@ -4913,12 +5645,16 @@ pub fn seen(db: &Connection, visit: &Visit) -> rusqlite::Result<String> {
     Ok(format!("{person} looked at task {task} at {at}"))
 }
 
-/// The desk's line while admissions are paused: `paused since <since>[: <reason>]`.
-pub fn pause_banner(db: &Connection) -> rusqlite::Result<Option<String>> {
+/// The desk's line while admissions are paused, `paused since <since>[ until <end>][: <reason>]`,
+/// and the pause's end.
+pub fn pause_banner(db: &Connection) -> rusqlite::Result<Option<(String, Option<String>)>> {
     db.query_row(
-        "SELECT 'paused since ' || since || coalesce(': ' || reason, '') FROM pause",
-        [],
-        |row| row.get(0),
+        &format!(
+            "SELECT 'paused since ' || since || coalesce(' until ' || until, '')
+               || coalesce(': ' || reason, ''), until {HOLDING}"
+        ),
+        [pause_clock()],
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )
     .optional()
 }
@@ -5006,10 +5742,10 @@ pub(crate) fn actionable(
     let mut statement = db.prepare(
         "SELECT id, workflow, step, trigger, branch, worktree, repo,
            EXISTS (SELECT 1 FROM staged_tasks WHERE staged_tasks.task = tasks.id) FROM tasks
-         WHERE state = 'ready' OR state = 'queued' AND NOT EXISTS (SELECT 1 FROM pause)
+         WHERE state = 'ready' OR state = 'queued' AND NOT ?1
          ORDER BY id",
     )?;
-    let tasks = statement.query_map([], |row| {
+    let tasks = statement.query_map([is_paused(db)?], |row| {
         Ok(Due {
             task: row.get(0)?,
             workflow: row.get(1)?,
@@ -5144,8 +5880,10 @@ pub(crate) struct NewRun<'a> {
     pub agent: &'a str,
     pub tmux: &'a str,
     pub session: &'a str,
-    pub repo: &'a str,
-    pub branch: &'a str,
+    /// None for an investigator's task of a person's consult, which names no repository.
+    pub repo: Option<&'a str>,
+    /// None for an investigator's task, which works in an empty folder.
+    pub branch: Option<&'a str>,
     pub worktree: &'a str,
     /// The step's prompt, for a fresh task. A ready task has its prompt queued.
     pub prompt: Option<&'a str>,
@@ -5255,6 +5993,8 @@ pub(crate) fn thread(db: &Connection, session: &str) -> rusqlite::Result<Option<
 /// every event it kept that no prompt carried yet. Returns the run id.
 pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // A new process replaces a kept one, in the same tmux session the start kills.
+    tx.execute("DELETE FROM kept_runs WHERE task = ?1", [run.task])?;
     tx.execute(
         "INSERT INTO runs (task, step, agent, tmux, session, kit_hash, kit_commit, memories_commit,
            debate, harness, resumes, sandbox)
@@ -5298,27 +6038,55 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
             key: &key,
             team: team.as_deref(),
             project: project.as_deref(),
-            branch: Some(run.branch),
+            branch: run.branch,
         });
         tx.execute(
             "UPDATE tasks SET lane = ?2, lane_derived = 0 WHERE id = ?1",
             params![run.task, lane],
         )?;
     }
-    tx.execute(
-        "INSERT OR IGNORE INTO owns (task, resource) VALUES (?1, ?2)",
-        params![run.task, route::branch(run.repo, run.branch)],
+    if let (Some(repo), Some(branch)) = (run.repo, run.branch) {
+        tx.execute(
+            "INSERT OR IGNORE INTO owns (task, resource) VALUES (?1, ?2)",
+            params![run.task, route::branch(repo, branch)],
+        )?;
+    }
+    first_prompt(
+        &tx,
+        run.task,
+        run.prompt,
+        run.review,
+        run.debate,
+        run.instructions,
     )?;
-    let mut text = run.prompt.unwrap_or_default().to_owned();
-    if let Some(review) = run.review {
+    if run.shared {
+        share(&tx, run)?;
+    }
+    tx.commit()?;
+    Ok(id)
+}
+
+/// Queues a new run's first prompt: `prompt`, if any, then `review`, the task's events no prompt
+/// carried yet and the says held for it. A run that resumes a conversation reads them with the
+/// prompt that woke it.
+pub(crate) fn first_prompt(
+    tx: &Transaction,
+    task: i64,
+    prompt: Option<&str>,
+    review: Option<&str>,
+    debate: Option<i64>,
+    instructions: Option<&str>,
+) -> rusqlite::Result<()> {
+    let mut text = prompt.unwrap_or_default().to_owned();
+    if let Some(review) = review {
         if !text.is_empty() {
             text.push('\n');
         }
         text.push_str(review);
     }
-    let unread = match run.debate {
+    let unread = match debate {
         Some(_) => Vec::new(),
-        None => unread(&tx, run.task, true, None)?,
+        None => unread(tx, task, true, None)?,
     };
     for (_, _, line) in &unread {
         if !text.is_empty() {
@@ -5327,14 +6095,14 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
         text.push_str(line);
     }
     let events: Vec<i64> = unread.iter().map(|(seq, _, _)| *seq).collect();
-    if crate::triage::any(&tx, &events)? {
+    if crate::triage::any(tx, &events)? {
         text = format!("{text}\n{}", crate::triage::RULE);
     }
-    let held = match run.debate {
+    let held = match debate {
         Some(_) => Vec::new(),
         None => {
-            crate::news::expire(&tx, run.task)?;
-            held(&tx, run.task)?
+            crate::news::expire(tx, task)?;
+            held(tx, task)?
         }
     };
     for (_, said) in &held {
@@ -5344,16 +6112,16 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
         text.push_str(said);
     }
     // A resumed run reads what waited for it with the prompt that woke it, in its first turn.
-    let entry: Option<i64> = match run.prompt {
+    let entry: Option<i64> = match prompt {
         None if !text.is_empty() => tx.query_row(
             "SELECT min(id) FROM outbox WHERE task = ?1 AND state = 'queued' AND compact = 0",
-            [run.task],
+            [task],
             |row| row.get(0),
         )?,
         _ => None,
     };
     // A new conversation that an answer, a wait or a lost run starts lacks the step's prompt.
-    let lead = match (run.prompt, run.instructions, entry) {
+    let lead = match (prompt, instructions, entry) {
         (None, Some(instructions), Some(entry)) => {
             let queued: String =
                 tx.query_row("SELECT text FROM outbox WHERE id = ?1", [entry], |row| {
@@ -5380,12 +6148,12 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
                 }
                 tx.execute(
                     "INSERT INTO outbox (task, text) VALUES (?1, ?2)",
-                    params![run.task, text],
+                    params![task, text],
                 )?;
                 tx.last_insert_rowid()
             }
         };
-        carry(&tx, run.task, prompt, &unread)?;
+        carry(tx, task, prompt, &unread)?;
         for (id, _) in &held {
             tx.execute(
                 "UPDATE inbox SET outbox = ?1 WHERE outbox = ?2",
@@ -5394,11 +6162,7 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
             tx.execute("DELETE FROM outbox WHERE id = ?1", [id])?;
         }
     }
-    if run.shared {
-        share(&tx, run)?;
-    }
-    tx.commit()?;
-    Ok(id)
+    Ok(())
 }
 
 /// The task's brief: its plan's fields, else its source event as its first prompt carried it.
@@ -6087,14 +6851,16 @@ pub(crate) fn claim(db: &mut Connection, run: i64) -> rusqlite::Result<Option<St
     .optional()
 }
 
-/// The tmux sessions and harness sessions of ended runs that no live run carries on in that tmux
-/// session. A shared harness session lives on in another task's tmux session.
+/// The tmux sessions and harness sessions of ended runs that no live or kept run carries on in
+/// that tmux session. A shared harness session lives on in another task's tmux session.
 pub(crate) fn ended_sessions(
     db: &Connection,
 ) -> rusqlite::Result<std::collections::BTreeSet<(String, String)>> {
     let mut statement = db.prepare(
         "SELECT DISTINCT tmux, session FROM runs WHERE ended IS NOT NULL
-         AND (tmux, session) NOT IN (SELECT tmux, session FROM runs WHERE ended IS NULL)",
+         AND (tmux, session) NOT IN (SELECT tmux, session FROM runs WHERE ended IS NULL)
+         AND (tmux, session) NOT IN (SELECT runs.tmux, runs.session FROM kept_runs
+           JOIN runs ON runs.id = kept_runs.run)",
     )?;
     statement
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -6170,7 +6936,7 @@ pub fn move_task(
     tx.commit().map_err(|error| error.to_string())
 }
 
-fn moved(
+pub(crate) fn moved(
     tx: &Transaction,
     task: i64,
     band: Option<&str>,
@@ -6258,951 +7024,25 @@ fn moved(
 }
 
 #[cfg(test)]
-mod move_line_tests {
-    use super::*;
-
-    #[test]
-    fn a_move_line_with_neither_band_nor_place_is_refused_and_changes_nothing() {
-        let mut db = memory();
-        let expected = revision(&db).unwrap();
-        let line: MoveLine = serde_json::from_str(&format!(
-            r#"{{"move": {{"task": 1, "expected": {expected}}}}}"#
-        ))
-        .unwrap();
-
-        let moved = move_line(&mut db, line.r#move);
-
-        assert_eq!(moved, Err("move takes a band, a place or both".to_owned()));
-        assert_eq!(revision(&db).unwrap(), expected);
-    }
-}
+mod move_line_tests;
 
 #[cfg(test)]
-mod push_kinds {
-    use super::*;
-
-    #[test]
-    fn an_upgrade_keeps_the_subscriptions_with_no_choice() {
-        let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch(&MIGRATIONS[..112].concat()).unwrap();
-        db.execute(
-            "INSERT INTO push_subscriptions (endpoint, p256dh, auth) VALUES ('e', 'p', 'a')",
-            [],
-        )
-        .unwrap();
-
-        apply(&mut db, false).unwrap();
-
-        let row: (String, Option<String>) = db
-            .query_row(
-                "SELECT endpoint, kinds FROM push_subscriptions",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(row, ("e".to_owned(), None));
-    }
-}
+mod push_kinds;
 
 #[cfg(test)]
-mod autopilot_times {
-    use super::*;
-
-    #[test]
-    fn an_upgrade_from_123_keeps_an_unread_setting_and_the_last_off_it_applied() {
-        let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch(&MIGRATIONS[..123].concat()).unwrap();
-        db.execute_batch(
-            "UPDATE autopilot_state SET unread = 'mine';
-             INSERT INTO inbox (id, type, time, data, links, outcome) VALUES
-               ('1', 'priory.autopilot.set', '2026-01-01T00:00:01.5Z', '{}', '[]', 'noted'),
-               ('2', 'priory.autopilot.set', '2026-01-01T00:00:01.52Z', '{}', '[]', 'noted'),
-               ('3', 'priory.autopilot.set', '2026-01-01T00:00:01Z', '{}', '[]', 'noted'),
-               ('4', 'priory.autopilot.set', '2026-01-02T00:00:00Z', '{}', '[]', 'refused'),
-               ('5', 'priory.autopilot.set', '2026-01-02T00:00:00Z', '{}', '[]', 'outsider'),
-               ('6', 'priory.autopilot.set', '2026-01-02T00:00:00Z', '{\"level\":\"high\"}', '[]', 'noted'),
-               ('7', 'priory.task.requested.cli', '2026-01-02T00:00:00Z', '{}', '[]', 'noted');",
-        )
-        .unwrap();
-
-        apply(&mut db, false).unwrap();
-
-        let row: (String, String, Option<String>) = db
-            .query_row(
-                "SELECT unread, off, unread_at FROM autopilot_state, autopilot_times",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_eq!(
-            row,
-            (
-                "mine".to_owned(),
-                "2026-01-01T00:00:01.52Z".to_owned(),
-                None
-            )
-        );
-    }
-
-    #[test]
-    fn an_upgrade_counts_an_off_dated_ahead_as_made_now() {
-        let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch(&MIGRATIONS[..123].concat()).unwrap();
-        db.execute(
-            "INSERT INTO inbox (id, type, time, data, links, outcome)
-             VALUES ('1', 'priory.autopilot.set', '2099-01-01T00:00:00Z', '{}', '[]', 'noted')",
-            [],
-        )
-        .unwrap();
-
-        apply(&mut db, false).unwrap();
-
-        let off: String = db
-            .query_row("SELECT off FROM autopilot_times", [], |row| row.get(0))
-            .unwrap();
-        let off: jiff::Timestamp = off.parse().unwrap();
-        assert!(off <= jiff::Timestamp::now(), "{off}");
-    }
-}
+mod autopilot_times;
 
 #[cfg(test)]
-mod listing_indexes {
-    use super::*;
-
-    #[test]
-    fn an_upgrade_from_121_adds_the_indexes_over_the_rows_it_keeps() {
-        let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch(&MIGRATIONS[..121].concat()).unwrap();
-        db.execute_batch(
-            r#"INSERT INTO tasks (key, workflow, step, state, trigger, source)
-               VALUES ('k', 'w', 's', 'done', 't', 'e');
-             INSERT INTO inbox (id, type, time, data, links, outcome)
-               VALUES ('e', 'github.pull_request.closed', 'x',
-                 '{"repo":"owner/repo","pull_request":1}', '[]', 'ignored');"#,
-        )
-        .unwrap();
-
-        apply(&mut db, false).unwrap();
-
-        let found: i64 = db
-            .query_row(
-                "SELECT count(*) FROM tasks INDEXED BY tasks_by_source
-                 JOIN inbox INDEXED BY inbox_closed_pulls ON inbox.id = tasks.source
-                 WHERE tasks.source = 'e' AND inbox.type = 'github.pull_request.closed'
-                   AND 'github:' || json_extract(data, '$.repo') || '#'
-                     || json_extract(data, '$.pull_request') = 'github:owner/repo#1'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(found, 1);
-    }
-}
+mod listing_indexes;
 
 #[cfg(test)]
-mod inbox_lookups {
-    use super::*;
-    use rusqlite::StatementStatus;
-    use rusqlite::trace::{TraceEvent, TraceEventCodes};
-    use serde_json::{Value, json};
-    use std::cell::Cell;
-
-    thread_local! {
-        static SCANNED: Cell<i64> = const { Cell::new(0) };
-    }
-
-    fn count(event: TraceEvent<'_>) {
-        if let TraceEvent::Profile(statement, _) = event {
-            let rows = statement.get_status(StatementStatus::FullscanStep);
-            SCANNED.set(SCANNED.get() + i64::from(rows));
-        }
-    }
-
-    /// 199 done tasks, one at its checks gate and one running, and `events` inbox entries about their pull requests and
-    /// issues.
-    fn synthetic(events: i64) -> Connection {
-        let mut db = memory();
-        let tx = db.transaction().unwrap();
-        tx.execute_batch(
-            "WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 201)
-             INSERT INTO tasks (id, key, workflow, step, state, trigger, source, changed)
-               SELECT i, 'linear:ENG-' || i, 'w', 's', CASE i WHEN 201 THEN 'running' WHEN 200 THEN 'asleep' ELSE 'done' END, 'cli', 'm' || i,
-                 '2026-01-01T00:00:00Z' FROM n;
-             INSERT INTO owns (task, resource) SELECT id, key FROM tasks;
-             INSERT INTO owns (task, resource)
-               SELECT id, 'github:owner/repo@priory/' || id FROM tasks;
-             INSERT INTO subscriptions (task, resource)
-               SELECT id, 'github:owner/repo#' || id FROM tasks;
-             INSERT INTO pull_requests (task, resource, branch, base, state)
-               SELECT id, 'github:owner/repo#' || id, 'priory/' || id, 'main',
-                 iif(id >= 200, 'open', 'closed') FROM tasks;
-             INSERT INTO runs (id, task, step, tmux, session, ended)
-               VALUES (1, 200, 's', 't', 's', '2026-01-01T00:00:00Z');
-             INSERT INTO results (run, task, step, outcome, summary, commit_sha)
-               VALUES (1, 200, 's', 'done', 'x', 'old');
-             INSERT INTO waits (task, run, kind, resource, head_sha, daemon)
-               VALUES (200, 1, 'checks', 'github:owner/repo#200', 'old', 1);",
-        )
-        .unwrap();
-        let pad = "x".repeat(1300);
-        let mut insert = tx
-            .prepare(
-                "INSERT INTO inbox (id, type, subject, time, data, links, task, outcome)
-                 VALUES (?1, ?2, 's', strftime('%Y-%m-%dT%H:%M:%SZ', '2025-12-01', '+' || ?3 || ' seconds'),
-                   ?4, '[]', ?5, 'kept')",
-            )
-            .unwrap();
-        for i in 0..events {
-            let (kind, extra) = match i % 20 {
-                0..=9 => (
-                    CHECKED,
-                    json!({"conclusion": "success", "pending": 0, "open": true}),
-                ),
-                10..=12 => (
-                    "github.pull_request.comment",
-                    json!({"body": "b", "open": true}),
-                ),
-                13 => (
-                    "github.pull_request_review.submitted",
-                    json!({"state": "commented", "actor": "a", "commit": "old", "open": true}),
-                ),
-                14 => (
-                    CLOSED,
-                    json!({"merged": false, "merge_commit": format!("c{i}")}),
-                ),
-                15..=17 => ("linear.issue.updated", json!({"state": "In Progress"})),
-                _ => ("priory.other", json!({})),
-            };
-            // The close is the newest event of a pull request, from the last lap over the tasks.
-            let number = 1 + i / 20 % 200;
-            let mut data = extra;
-            data["pad"] = json!(pad);
-            if kind.starts_with("github.") {
-                data["repo"] = json!("owner/repo");
-                data["pull_request"] = json!(number);
-                data["head_branch"] = json!(format!("priory/{number}"));
-                data["head_sha"] = json!("old");
-            } else if kind.starts_with("linear.") {
-                data["issue"] = json!(format!("ENG-{number}"));
-            }
-            // A task keeps as many entries whatever the size of the inbox.
-            let task = (i < 4000).then_some(number);
-            insert
-                .execute(params![format!("m{i}"), kind, i, data.to_string(), task])
-                .unwrap();
-        }
-        // What the review and the merge of the running task's pull request are judged on.
-        insert
-            .execute(params![
-                "reviewed",
-                "github.pull_request_review.submitted",
-                events,
-                json!({"repo": "owner/repo", "pull_request": 201, "actor": "a", "commit": "old"})
-                    .to_string(),
-                201
-            ])
-            .unwrap();
-        drop(insert);
-        tx.commit().unwrap();
-        db
-    }
-
-    fn messages() -> Vec<Message> {
-        let on = |kind: &str, number: i64, extra: Value| {
-            let mut data = json!({
-                "repo": "owner/repo", "pull_request": number, "base_branch": "main", "url": "u",
-                "head_branch": format!("priory/{number}"), "head_sha": "new", "open": true,
-            });
-            for (name, value) in extra.as_object().unwrap() {
-                data[name] = value.clone();
-            }
-            Message::new(kind, data).subject("s")
-        };
-        let review = json!({"state": "commented", "actor": "a", "own": false, "commit": "new"});
-        vec![
-            on(
-                CHECKED,
-                200,
-                json!({"conclusion": "success", "head_sha": "old"}),
-            ),
-            on(CHECKED, 201, json!({"conclusion": "success"})),
-            on(
-                CHECKED,
-                9999,
-                json!({"conclusion": "success", "head_branch": "priory/201"}),
-            ),
-            on(
-                CHECKED,
-                201,
-                json!({"conclusion": "failure", "head_sha": "c14"}),
-            ),
-            on("github.pull_request_review.submitted", 201, review.clone()),
-            on("github.pull_request_review.submitted", 100, review),
-            on(
-                "github.pull_request.comment",
-                100,
-                json!({"body": "b", "own": false, "open": null}),
-            ),
-            on(
-                CLOSED,
-                201,
-                json!({"merged": true, "open": false, "merge_commit": "z", "title": "t"}),
-            ),
-            Message::new(
-                "linear.issue.updated",
-                json!({"issue": "ENG-201", "changed": ["title"]}),
-            ),
-        ]
-    }
-
-    /// For each message, the rows its routing scans, and what it did.
-    fn routed(db: &mut Connection) -> Vec<(i64, String)> {
-        let factory = Factory::default();
-        let trace = Trace {
-            factory: &factory,
-            revision: None,
-            machine: None,
-            runner: None,
-            usage: |_, _| None,
-        };
-        db.trace_v2(TraceEventCodes::SQLITE_TRACE_PROFILE, Some(count));
-        messages()
-            .iter()
-            .map(|message| {
-                let tx = db.transaction().unwrap();
-                SCANNED.set(0);
-                handle_in(&tx, message, &trace, None).unwrap();
-                let scanned = SCANNED.get();
-                let did: String = tx
-                    .query_row(
-                        "SELECT (SELECT coalesce(task, '-') || ' ' || outcome FROM inbox WHERE id = ?1)
-                           || ' | ' || coalesce((SELECT group_concat(state, ',') FROM
-                             (SELECT state FROM tasks WHERE id IN (100, 200, 201) ORDER BY id)), '')
-                           || ' | ' || coalesce((SELECT group_concat(json_extract(event, '$.data.label')
-                             || ' ' || json_extract(event, '$.data.evidence'), ',') FROM trace
-                             WHERE type = 'factory.step.labeled'), '')
-                           || ' | ' || coalesce((SELECT group_concat(text, ',') FROM outbox), '')",
-                        [message.id.to_string()],
-                        |row| row.get(0),
-                    )
-                    .unwrap();
-                tx.rollback().unwrap();
-                (scanned, did)
-            })
-            .collect()
-    }
-
-    #[test]
-    fn routing_a_message_scans_no_more_of_a_larger_inbox() {
-        let small = routed(&mut synthetic(4_000));
-        let large = routed(&mut synthetic(28_000));
-
-        let scans = |routed: &[(i64, String)]| -> Vec<i64> {
-            routed.iter().map(|(scanned, _)| *scanned).collect()
-        };
-        assert_eq!(scans(&large), scans(&small));
-    }
-
-    #[test]
-    fn routing_does_the_same_without_the_indexes() {
-        let mut db = synthetic(4_000);
-        let indexed = routed(&mut db);
-
-        db.execute_batch(
-            "DROP INDEX inbox_by_pull; DROP INDEX inbox_by_issue; DROP INDEX inbox_by_task;
-             DROP INDEX inbox_merges;",
-        )
-        .unwrap();
-        let scanned = routed(&mut db);
-
-        let did = |routed: Vec<(i64, String)>| -> Vec<String> {
-            routed.into_iter().map(|(_, did)| did).collect()
-        };
-        assert!(
-            scanned.iter().zip(&indexed).any(|(a, b)| a.0 > b.0 + 4_000),
-            "the scans count nothing"
-        );
-        assert_eq!(did(scanned), did(indexed));
-    }
-
-    #[test]
-    fn a_wait_looks_up_the_ignored_events_by_day_and_a_task_its_events_by_task() {
-        let db = memory();
-        let plan = |sql: &str| -> String {
-            db.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
-                .unwrap()
-                .raw_query()
-                .mapped(|row| row.get::<_, String>(3))
-                .collect::<rusqlite::Result<Vec<_>>>()
-                .unwrap()
-                .join("; ")
-        };
-
-        let ignored = plan(crate::tools::KEEP_IGNORED);
-        let of_task = plan("SELECT data FROM inbox WHERE task = ?1 ORDER BY seq LIMIT 1");
-
-        assert!(ignored.contains("INDEX inbox_by_day "), "{ignored}");
-        assert!(of_task.contains("INDEX inbox_by_task "), "{of_task}");
-    }
-
-    #[test]
-    fn an_upgrade_from_128_keeps_old_runs_with_no_usage() {
-        let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch(&MIGRATIONS[..128].concat()).unwrap();
-        db.execute_batch(
-            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
-               VALUES (1, 'k', 'w', 's', 'done', 't', 'e');
-             INSERT INTO runs (id, task, step, tmux, session, ended)
-               VALUES (7, 1, 's', 'm', 'n', '2026-11-26T10:00:00Z');",
-        )
-        .unwrap();
-
-        apply(&mut db, false).unwrap();
-
-        let found: (i64, i64, i64) = db
-            .query_row(
-                "SELECT id, (SELECT count(*) FROM run_usage),
-                   (SELECT user_version FROM pragma_user_version) FROM runs",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_eq!(found, (7, 0, VERSION));
-    }
-
-    #[test]
-    fn an_upgrade_from_131_folds_the_journal_messages_an_older_daemon_recorded() {
-        let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch(&MIGRATIONS[..131].concat()).unwrap();
-        let row = |seq: i64, kind: &str, data: serde_json::Value| {
-            db.execute(
-                "INSERT INTO inbox (seq, id, type, time, data, links, outcome)
-                 VALUES (?1, ?2, ?3, '2026-11-26T10:00:00Z', ?4, '[]', 'ignored')",
-                params![seq, format!("m{seq}"), kind, data.to_string()],
-            )
-            .unwrap();
-        };
-        let key = "github:owner/repo#1";
-        let write = |field: &str, label: &str| serde_json::json!({ "trigger": "daily", field: label, "body": 1, "task": key, "runner": "a" });
-        row(
-            1,
-            "factory.task.requested",
-            serde_json::json!({ "key": key, "trigger": "daily" }),
-        );
-        row(2, "priory.journal.appended", write("kind", "run"));
-        row(3, "priory.journal.put", write("name", "history"));
-        let mut foreign = write("kind", "run");
-        foreign["trigger"] = serde_json::json!("weekly");
-        row(4, "priory.journal.appended", foreign);
-        let pruned = serde_json::json!({ "trigger": "weekly", "person": "a-person", "keep": 1 });
-        row(5, "priory.journal.pruned", pruned);
-
-        apply(&mut db, false).unwrap();
-
-        let outcomes: Vec<String> = db
-            .prepare("SELECT outcome FROM inbox WHERE seq > 1 ORDER BY seq")
-            .unwrap()
-            .query_map([], |row| row.get(0))
-            .unwrap()
-            .collect::<rusqlite::Result<_>>()
-            .unwrap();
-        assert_eq!(outcomes, ["noted", "noted", "refused", "noted"]);
-        let found: (String, i64, String) = db
-            .query_row(
-                "SELECT (SELECT id FROM journal_entries WHERE seq = 2),
-                   (SELECT count(*) FROM journal_entries), (SELECT id FROM journal_documents)",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_eq!(found, ("m2".to_owned(), 1, "m3".to_owned()));
-    }
-
-    #[test]
-    fn an_upgrade_from_132_sets_the_journal_clock_from_every_journal_message_that_applied() {
-        let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch(&MIGRATIONS[..132].concat()).unwrap();
-        for (seq, kind, time, outcome) in [
-            (
-                1,
-                "priory.journal.appended",
-                "2026-11-26T10:00:00Z",
-                "noted",
-            ),
-            (2, "priory.journal.put", "2026-11-26T12:00:00Z", "noted"),
-            (
-                3,
-                "priory.journal.appended",
-                "2026-11-26T13:00:00Z",
-                "refused",
-            ),
-        ] {
-            db.execute(
-                "INSERT INTO inbox (seq, id, type, time, data, links, outcome)
-                 VALUES (?1, ?2, ?3, ?4, '{}', '[]', ?5)",
-                params![seq, format!("m{seq}"), kind, time, outcome],
-            )
-            .unwrap();
-        }
-
-        apply(&mut db, false).unwrap();
-
-        let clock: i64 = db
-            .query_row("SELECT at FROM journal_clock", [], |row| row.get(0))
-            .unwrap();
-        let put: jiff::Timestamp = "2026-11-26T12:00:00Z".parse().unwrap();
-        assert_eq!(
-            clock,
-            put.as_millisecond(),
-            "a put moves it, a refused write does not"
-        );
-    }
-
-    #[test]
-    fn an_upgrade_from_127_adds_the_start_commit_over_the_runs_it_keeps() {
-        let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch(&MIGRATIONS[..127].concat()).unwrap();
-        db.execute_batch(
-            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
-               VALUES (1, 'k', 'w', 's', 'running', 't', 'e');
-             INSERT INTO runs (id, task, step, tmux, session) VALUES (7, 1, 's', 'm', 'n');",
-        )
-        .unwrap();
-
-        apply(&mut db, false).unwrap();
-
-        let found: (i64, Option<String>, i64) = db
-            .query_row(
-                "SELECT id, (SELECT head FROM cloud_heads WHERE run = runs.id),
-                   (SELECT user_version FROM pragma_user_version) FROM runs",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_eq!(found, (7, None, VERSION));
-        db.prepare("SELECT 1 FROM inbox INDEXED BY inbox_by_task WHERE task = 1")
-            .unwrap();
-    }
-
-    #[test]
-    fn an_upgrade_from_136_takes_each_reports_revision_as_its_last_write() {
-        let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch(&MIGRATIONS[..136].concat()).unwrap();
-        db.execute_batch(
-            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
-               VALUES (1, 'k', 'w', 's', 'running', 't', 'e');
-             INSERT INTO reports (task, revision, report, put) VALUES (1, 4, '{}', 'now');",
-        )
-        .unwrap();
-
-        apply(&mut db, false).unwrap();
-
-        let written: i64 = db
-            .query_row(
-                "SELECT revision FROM report_writes WHERE task = 1",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(written, 4);
-    }
-
-    #[test]
-    fn an_upgrade_from_152_keeps_each_intake_source_under_the_host_question_mark() {
-        let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch(&MIGRATIONS[..152].concat()).unwrap();
-        db.execute_batch(
-            "INSERT INTO intake_sources (source, polled, error, failing_since, report)
-               VALUES ('github', '2026-12-03T08:00:00Z', 'HTTP 502', '2026-12-03T07:00:00Z', 7);",
-        )
-        .unwrap();
-
-        apply(&mut db, false).unwrap();
-
-        let row: (String, String, String, i64) = db
-            .query_row(
-                "SELECT host, source, error, report FROM intake_sources",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-            )
-            .unwrap();
-        assert_eq!(row, ("?".into(), "github".into(), "HTTP 502".into(), 7));
-        let before: i64 = db
-            .query_row("SELECT value FROM revision", [], |row| row.get(0))
-            .unwrap();
-        db.execute(
-            "INSERT INTO intake_sources (host, source, polled) VALUES ('a', 'github', 'now')",
-            [],
-        )
-        .unwrap();
-        let after: i64 = db
-            .query_row("SELECT value FROM revision", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(after, before + 1, "the revision triggers follow the table");
-    }
-
-    #[test]
-    fn an_upgrade_from_122_adds_the_indexes_over_the_rows_it_keeps() {
-        let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch(&MIGRATIONS[..122].concat()).unwrap();
-        db.execute_batch(
-            r#"INSERT INTO inbox (id, type, time, data, links, outcome) VALUES
-                 ('e', 'github.pull_request.closed', 'x',
-                   '{"repo":"owner/repo","pull_request":1,"merge_commit":"c"}', '[]', 'ignored'),
-                 ('f', 'linear.issue.updated', 'x', '{"issue":"ENG-1"}', '[]', 'ignored'),
-                 ('g', 'priory.other', 'x', '{}', '[]', 'ignored');"#,
-        )
-        .unwrap();
-
-        apply(&mut db, false).unwrap();
-
-        let found: (i64, i64, i64) = db
-            .query_row(
-                "SELECT count(*),
-                   (SELECT count(*) FROM inbox INDEXED BY inbox_by_pull
-                    WHERE 'github:' || json_extract(data, '$.repo') || '#'
-                      || coalesce(json_extract(data, '$.pull_request'), json_extract(data, '$.issue'))
-                      = 'github:owner/repo#1'),
-                   (SELECT count(*) FROM inbox INDEXED BY inbox_by_issue
-                    WHERE 'linear:' || json_extract(data, '$.issue') = 'linear:ENG-1')
-                 FROM inbox",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_eq!(found, (3, 1, 1));
-    }
-}
+mod inbox_lookups;
 
 #[cfg(test)]
-mod promises {
-    use super::*;
-
-    const GB: u64 = 1 << 30;
-
-    /// A state with tasks 1 to 3, each with a live run of an agent that declares the default 4 GB.
-    fn three_runs() -> Connection {
-        let db = memory();
-        for task in 1..=3 {
-            db.execute(
-                "INSERT INTO tasks
-                   (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered)
-                 VALUES ('cli:' || ?1, 'build', 'implement', 'running', 'now', 'cli', 0, 'cli', 'a',
-                   strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
-                [task],
-            )
-            .unwrap();
-            db.execute(
-                "INSERT INTO runs (task, step, agent, tmux, session)
-                 VALUES (?1, 'implement', 'implementer', 'priory-' || ?1, 's' || ?1)",
-                [task],
-            )
-            .unwrap();
-        }
-        db
-    }
-
-    #[test]
-    fn runs_that_use_near_their_promise_reserve_only_what_they_do_not_use_yet() {
-        let db = three_runs();
-        let used = |run: i64, _: &str, _: &str| match run {
-            1 | 2 => Some(3 * GB + GB / 2),
-            3 => Some(6 * GB),
-            _ => None,
-        };
-
-        let promised = promised_with(&db, &Factory::default(), None, used).unwrap();
-
-        // 0.5 GB each for runs 1 and 2, and none for run 3, which uses more than it promised.
-        assert_eq!(promised.memory, GB);
-    }
-
-    #[test]
-    fn a_run_with_no_scope_keeps_its_full_promise_and_held_grants_count_in_full() {
-        let db = three_runs();
-        db.execute(
-            "INSERT INTO grants (bytes, pid, started, command, state)
-             VALUES (?1, 1, 1, 'build', 'held')",
-            [(10 * GB) as i64],
-        )
-        .unwrap();
-        let used = |run: i64, _: &str, session: &str| {
-            assert_eq!(session, format!("s{run}"));
-            (run == 1).then_some(4 * GB)
-        };
-
-        let promised = promised_with(&db, &Factory::default(), Some(3), used).unwrap();
-
-        // Run 1 uses all of its 4 GB, run 2 has no scope, run 3 is the grant's own, and the grant
-        // counts all of its 10 GB.
-        assert_eq!(promised.memory, 14 * GB);
-    }
-}
+mod promises;
 
 #[cfg(test)]
-mod ready_within {
-    use super::*;
-
-    #[test]
-    fn a_run_is_late_after_its_harnesss_window_or_600s_into_loading_its_envrc() {
-        for (waited, direnv, handed, trusted, within) in [
-            (59, false, None, false, None),
-            (60, false, None, false, Some(60)),
-            (179, false, None, true, None),
-            (180, false, None, true, Some(180)),
-            (120, true, None, false, None),
-            (599, true, None, true, None),
-            (600, true, None, true, Some(600)),
-            (590, true, Some(30), false, None),
-            (61, true, Some(60), false, Some(60)),
-            (181, true, Some(179), true, None),
-            (181, true, Some(180), true, Some(180)),
-            (630, true, Some(30), false, None),
-            (660, true, Some(0), false, Some(60)),
-            (779, true, Some(0), true, None),
-            (780, true, Some(0), true, Some(180)),
-        ] {
-            assert_eq!(
-                late(waited, direnv, handed, trusted),
-                within,
-                "{waited} {direnv} {handed:?} {trusted}"
-            );
-        }
-    }
-
-    fn task(db: &Connection, base: Option<&str>, base_task: Option<i64>, vouched: bool) -> i64 {
-        db.execute(
-            "INSERT INTO tasks (key, workflow, step, state, band, lane, lane_derived, trigger,
-               source, entered, base_task)
-             VALUES ('cli:' || (SELECT count(*) FROM tasks), 'build', 'implement', 'running', 'now',
-               'cli', 0, 'cli', 'a', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?1)",
-            params![base_task],
-        )
-        .unwrap();
-        let task = db.last_insert_rowid();
-        set_base(db, task, base, vouched).unwrap();
-        task
-    }
-
-    #[test]
-    fn a_stacks_base_is_the_commit_its_bottom_task_started_from() {
-        let db = memory();
-        let root = task(&db, Some("trunk"), None, true);
-        let middle = task(&db, Some("agents"), Some(root), true);
-        let top = task(&db, Some("agents2"), Some(middle), true);
-        let orphan = task(&db, Some("agents3"), Some(99), true);
-        let new = task(&db, None, None, true);
-
-        let bases = [root, top, orphan, new].map(|task| root_base(&db, task).unwrap());
-
-        assert_eq!(
-            bases.each_ref().map(Option::as_deref),
-            [Some("trunk"), Some("trunk"), None, None]
-        );
-    }
-
-    #[test]
-    fn a_base_read_while_trust_worktrees_is_off_never_vouches_for_an_envrc() {
-        let db = memory();
-        let off = task(&db, Some("clone"), None, false);
-        let above = task(&db, Some("agents"), Some(off), true);
-
-        set_base(&db, off, Some("later"), true).unwrap();
-
-        assert_eq!(root_base(&db, off).unwrap(), None);
-        assert_eq!(root_base(&db, above).unwrap(), None);
-        let base: String = db
-            .query_row("SELECT base_sha FROM tasks WHERE id = ?1", [off], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(base, "clone");
-    }
-}
+mod ready_within;
 
 #[cfg(test)]
-mod migrations {
-    use super::*;
-    use rusqlite::fallible_iterator::FallibleIterator as _;
-
-    /// Why `sql` is no additive change to the schema of `db`, which it is applied to.
-    fn not_additive(db: &Connection, sql: &str) -> Option<String> {
-        let names = |kind: &str| -> Vec<String> {
-            db.prepare("SELECT name FROM sqlite_schema WHERE type = ?1")
-                .unwrap()
-                .query_map([kind], |row| row.get(0))
-                .unwrap()
-                .collect::<Result<_, _>>()
-                .unwrap()
-        };
-        let old = names("table");
-        let mut batch = rusqlite::Batch::new(db, sql);
-        while let Some(mut statement) = batch.next().unwrap() {
-            let text = statement.expanded_sql().unwrap();
-            let words: Vec<_> = text.split_whitespace().map(str::to_uppercase).collect();
-            let words: Vec<_> = words.iter().map(String::as_str).collect();
-            let allowed = matches!(
-                words[..],
-                ["CREATE", "TABLE" | "INDEX" | "TRIGGER", ..]
-                    | ["ALTER", "TABLE", _, "ADD", "COLUMN", ..]
-                    | ["CREATE", "UNIQUE", "INDEX", ..]
-                    | ["PRAGMA", "USER_VERSION", ..]
-            );
-            if !allowed || text.to_uppercase().contains(" AS SELECT ") {
-                return Some(format!("it runs {text}"));
-            }
-            let before = writes(db, &old);
-            statement.raw_execute().unwrap();
-            let after = writes(db, &old);
-            if let Some(change) = after.iter().find(|fact| !before.contains(fact)) {
-                return Some(format!(
-                    "it runs {text}, which adds {change}: it changes writes to an old table"
-                ));
-            }
-        }
-        for table in names("table").iter().filter(|table| !old.contains(table)) {
-            let refers: Vec<String> = db
-                .prepare("SELECT \"table\" FROM pragma_foreign_key_list(?1)")
-                .unwrap()
-                .query_map([table], |row| row.get(0))
-                .unwrap()
-                .collect::<Result<_, _>>()
-                .unwrap();
-            if let Some(to) = refers.iter().find(|to| old.contains(to)) {
-                return Some(format!("its table {table} refers to {to}"));
-            }
-        }
-        None
-    }
-
-    /// What SQLite checks or runs on a write to one of the tables `old`: its unique indexes,
-    /// its triggers and the tables it refers to.
-    fn writes(db: &Connection, old: &[String]) -> Vec<String> {
-        let mut facts = Vec::new();
-        for table in old {
-            let mut statement = db
-                .prepare(
-                    "SELECT 'unique index ' || name FROM pragma_index_list(?1) WHERE \"unique\"
-                     UNION ALL SELECT 'trigger ' || name FROM sqlite_schema
-                       WHERE type = 'trigger' AND tbl_name = ?1
-                     UNION ALL SELECT 'a reference from ' || \"from\" || ' to ' || \"table\"
-                       FROM pragma_foreign_key_list(?1)",
-                )
-                .unwrap();
-            let rows = statement
-                .query_map([table], |row| row.get::<_, String>(0))
-                .unwrap();
-            facts.extend(rows.map(|fact| format!("{} on {table}", fact.unwrap())));
-        }
-        facts
-    }
-
-    fn at(version: usize) -> Connection {
-        let db = Connection::open_in_memory().unwrap();
-        db.execute_batch(&MIGRATIONS[..version].concat()).unwrap();
-        db
-    }
-
-    #[test]
-    fn each_declared_additive_migration_only_adds() {
-        for (index, kind) in KINDS.iter().enumerate() {
-            let version = UNDECLARED + index;
-            if *kind == Kind::Additive {
-                let refused = not_additive(&at(version), MIGRATIONS[version]);
-                assert_eq!(refused, None, "schema {}", version + 1);
-            }
-        }
-    }
-
-    #[test]
-    fn the_check_of_an_additive_migration_refuses_every_other_change() {
-        for (sql, additive) in [
-            ("CREATE TABLE x (id INTEGER PRIMARY KEY)", true),
-            ("CREATE INDEX x ON tasks (key)", true),
-            ("ALTER TABLE inbox ADD COLUMN x TEXT", true),
-            ("ALTER TABLE inbox ADD COLUMN x INTEGER NOT NULL DEFAULT 0", true),
-            (
-                "CREATE TABLE x (id INTEGER); CREATE UNIQUE INDEX y ON x (id);
-                 CREATE TRIGGER z AFTER INSERT ON x BEGIN UPDATE revision SET value = value + 1; END",
-                true,
-            ),
-            ("CREATE UNIQUE INDEX x ON tasks (key)", false),
-            ("CREATE UNIQUE INDEX x ON \"tasks\" (workflow)", false),
-            ("CREATE UNIQUE INDEX main.x ON [tasks](workflow)", false),
-            ("CREATE TRIGGER x AFTER INSERT ON tasks BEGIN SELECT 1; END", false),
-            ("CREATE TRIGGER x AFTER INSERT ON `tasks` BEGIN SELECT 1; END", false),
-            (
-                "ALTER TABLE inbox ADD COLUMN x INTEGER CONSTRAINT y REFERENCES \"tasks\"",
-                false,
-            ),
-            ("CREATE TABLE x (task INTEGER REFERENCES tasks (id))", false),
-            ("ALTER TABLE inbox ADD COLUMN x INTEGER REFERENCES tasks (id)", false),
-            ("ALTER TABLE inbox RENAME COLUMN read TO seen", false),
-            ("ALTER TABLE inbox DROP COLUMN read", false),
-            ("DROP TABLE lapses", false),
-            ("CREATE TABLE x AS SELECT * FROM tasks", false),
-            ("CREATE VIEW x AS SELECT 1", false),
-            ("UPDATE inbox SET read = 1", false),
-            ("DELETE FROM inbox", false),
-        ] {
-            let refused = not_additive(&at(UNDECLARED), sql);
-            assert_eq!(refused.is_none(), additive, "{sql}: {refused:?}");
-        }
-    }
-
-    #[test]
-    fn a_migration_leaves_the_oldest_schema_that_may_open_the_file() {
-        let db = memory();
-        let found = schema(&db).unwrap();
-        assert_eq!(found.floor, floor_after(0, 0));
-        assert!(found.floor >= UNDECLARED as i64);
-        assert_eq!(floor_after(VERSION, 0), VERSION);
-        assert_eq!(floor_after(VERSION, 123), 123);
-    }
-
-    /// The other writers wait up to 5 seconds, which an additive migration must leave them.
-    #[test]
-    fn an_additive_migration_holds_the_write_lock_briefly_on_a_large_inbox() {
-        let additive = KINDS.iter().enumerate();
-        let mut sql: Vec<String> = additive
-            .filter(|(_, kind)| **kind == Kind::Additive)
-            .map(|(index, _)| MIGRATIONS[UNDECLARED + index].to_owned())
-            .collect();
-        sql.push("CREATE TABLE sample_table (id INTEGER PRIMARY KEY, note TEXT)".to_owned());
-        sql.push("ALTER TABLE inbox ADD COLUMN sample TEXT DEFAULT 'x'".to_owned());
-        sql.push("CREATE INDEX sample_index ON inbox (json_extract(data, '$.repo'))".to_owned());
-        let path = std::env::temp_dir().join(format!("priory-lock-{}.db", std::process::id()));
-        let mut db = open_at(&path).unwrap();
-        let data = serde_json::json!({ "repo": "owner/repo", "body": "x".repeat(700) }).to_string();
-        db.execute(
-            "WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < 30000)
-             INSERT INTO inbox (seq, id, type, subject, time, data, links, outcome)
-             SELECT n, 'm' || n, 'github.check_run.completed', 'owner/repo',
-               '2026-11-25T00:00:00Z', ?1, '[]', 'ignored' FROM n",
-            [data],
-        )
-        .unwrap();
-        for sql in sql.iter().map(String::as_str) {
-            let tx = db
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .unwrap();
-            let began = std::time::Instant::now();
-            tx.execute_batch(sql).unwrap();
-            tx.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |_| {
-                Ok(())
-            })
-            .unwrap();
-            tx.commit().unwrap();
-            let held = began.elapsed();
-            println!(
-                "held the write lock {held:?}: {}",
-                sql.lines().next().unwrap_or_default()
-            );
-            assert!(held < Duration::from_secs(5), "{held:?}: {sql}");
-        }
-        drop(db);
-        for suffix in ["", "-wal", "-shm"] {
-            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
-        }
-    }
-}
+mod migrations;

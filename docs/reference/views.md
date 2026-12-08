@@ -13,7 +13,7 @@ Schema: [`config/view.json`](../schemas/config/view.json).
 | --- | ---- | -------- | ------- | ------- |
 | `layout` | node | yes | The tree's root | `{ tabs = [{ panel = "desk" }] }` |
 
-A node is a table with exactly one of these keys:
+`layout` and each node under it is a table with exactly one of these keys:
 
 | Key | Value | Meaning |
 | --- | ----- | ------- |
@@ -154,5 +154,5 @@ row = [
 
 `priory views [DIR] --json` prints the resolved views as `GET /api/views` serves them: the views
 Priory ships, each replaced by the factory's view of the same name, then the factory's other views.
-See [serve.md](serve.md#views). The [Herdr adapter](../installing-the-herdr-adapter.md#installing) builds one
+See [serve.md](serve.md#views). The [Herdr adapter](../installing-the-herdr-adapter.md#1-install-the-mods-and-layouts) builds one
 layout per view from this output.

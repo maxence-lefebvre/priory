@@ -16,8 +16,18 @@ names a pull request or branch in it (see [watches.md](watches.md)):
 - the branch of an active task, or of a task done in the last 10 minutes whose branch no event
   named yet, so the intake sees a pull request its worker opened with `gh pr create`.
 
-A closed or merged pull request ends its subscriptions, so its repository stops being polled once
-nothing else names it. An active task's branch still names it until the task is done.
+A closed or merged pull request ends its subscriptions. Its repository stays polled while a task
+whose subscription the close ended is active, or done for less than 8 days, so feedback after a
+merge still reaches that task (see [routing.md](../daemon/routing.md#feedback-on-a-merged-or-closed-pull-request)).
+Feedback reopens the task only when written less than 7 days after it was done. The extra day lets a
+poll that runs after day 7 still read feedback written just before it.
+After that, the repository stops being polled once nothing else names it, and only a webhook
+delivers that feedback. An active task's branch still names it until the task is done.
+
+A comment among the newest 100 that names a pull request no other query reads makes the poll read
+that pull request too. The poll skips a comment from an author who is not `OWNER`, `MEMBER` or
+`COLLABORATOR`, or one written 7 days or more before the poll, since neither reaches a task. Feedback
+on a pull request that closed before the poll, written 7 days or more before it, publishes nothing.
 
 A polled repository has four streams, each named after a type:
 
@@ -61,7 +71,7 @@ review's thread comments are [unread](pull-requests.md#events), so an old review
 
 | Message | Id name |
 | ------- | ------- |
-| `factory.intake.baseline` | `factory.intake.baseline:{repo}:{stream}` |
+| `factory.intake.baseline` | `factory.intake.baseline:{repo}:{stream}` at the baseline, `factory.intake.baseline:{repo}:{stream}:{position}` after a later move |
 
 The events' ids are on their own pages.
 
@@ -142,15 +152,23 @@ marked `own` and starts a feedback task on itself.
 ## Where polling stops
 
 The intake keeps no state file. On start, it reads `factory.intake` back, newest first, to each
-stream's `factory.intake.baseline` message. Where polling stopped is the higher of:
+stream's newest `factory.intake.baseline` message. Where polling stopped is the higher of:
 
 - that message's `position`;
 - the position of the stream's newest source event.
 
-If that newest event is not a baseline, the intake republishes its task requests for the triggers in
-its `triggers` that the factory still defines. So a crash between a source event and its task
-requests loses nothing, and herdr-bus drops the repeats. A trigger added since gets no such task,
-because it is not in the list. Each poll then publishes, oldest first, the events after that point.
+If the stream's newest source event is not a baseline, the intake republishes its task requests for
+the triggers in its `triggers` that the factory still defines. So a crash between a source event and
+its task requests loses nothing, and herdr-bus drops the repeats. A trigger added since gets no such
+task, because it is not in the list. Each poll then publishes, oldest first, the events after that
+point.
+
+A webhook delivery does not count as a source event here, since it can arrive out of order. So when
+a poll skips its copy of a change a [webhook](webhooks.md#duplicates) reported first, and no newer
+poll copy follows it, the stream publishes another `factory.intake.baseline` message with the new
+position. Without it, a start would read every event since the last poll copy again. A change older
+than the webhook duplicate check's reach (7 days or 5,000 messages) would then publish a second time
+and request its task again.
 
 The review and check streams have no such point. Each poll reads the current reviews, comments and
 checks and publishes those not on the output yet. The intake remembers the ids it published, and herdr-bus

@@ -8,20 +8,23 @@ use std::time::Duration;
 /// A test's `TMUX_TMPDIR`, under `/tmp` so the socket path stays within the 108 bytes of a Unix
 /// socket wherever the worktree lives. Dropping it kills every process that inherited it, its tmux
 /// server among them, and removes it. tmux falls back to `/tmp` when `TMUX_TMPDIR` is gone, so a
-/// process that escaped the kill would start its server on the shared default socket.
+/// process that escaped the kill would start its server on the shared default socket. A suite
+/// killed before its drops leaves its folders, so a new one sweeps every folder whose test is gone.
 pub struct TmuxDir(PathBuf);
+
+const PREFIX: &str = "/tmp/priory-test-";
 
 impl TmuxDir {
     /// The directory for the test whose files live in `data`, emptied of what a previous run left.
     pub fn new(data: &Path) -> Self {
         let mut hasher = DefaultHasher::new();
         data.hash(&mut hasher);
-        let dir = TmuxDir(PathBuf::from(format!(
-            "/tmp/priory-test-{:016x}",
-            hasher.finish()
-        )));
+        let dir = TmuxDir(PathBuf::from(format!("{PREFIX}{:016x}", hasher.finish())));
+        sweep(Path::new(PREFIX));
         dir.kill();
         let _ = fs::remove_dir_all(&dir.0);
+        // Before the folder: a sweep would take it under an earlier run's dead owner.
+        priory_runtime::owner::own(&dir.0).unwrap();
         fs::DirBuilder::new().mode(0o700).create(&dir.0).unwrap();
         dir
     }
@@ -69,8 +72,13 @@ impl TmuxDir {
 impl Drop for TmuxDir {
     fn drop(&mut self) {
         self.kill();
-        let _ = fs::remove_dir_all(&self.0);
+        priory_runtime::owner::remove(&self.0);
     }
+}
+
+/// Kills and removes each folder named `prefix<anything>` whose test process is gone.
+pub fn sweep(prefix: &Path) {
+    priory_runtime::owner::sweep(prefix, |path| drop(TmuxDir(path)));
 }
 
 /// The live processes that inherited `TMUX_TMPDIR` set to `dir`, or `None` without `/proc`. A

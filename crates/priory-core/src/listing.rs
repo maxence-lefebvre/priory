@@ -94,7 +94,7 @@ fn risk_estimates(db: &Connection, asks: &mut [Value]) {
 fn urgency() -> String {
     format!(
         "CASE WHEN desk.part = 1 OR desk.kind = 'batch' THEN NULL
-           WHEN desk.kind IN ('blocked', 'failed', 'prompt', 'command')
+           WHEN desk.kind IN ('blocked', 'failed', 'prompt', 'command', 'base')
              OR desk.kind = 'report' AND (desk.what LIKE 'intake: %'
                OR desk.what LIKE 'priory: landed wrong: %' OR desk.what LIKE 'stall: %')
              THEN 'alarm'
@@ -109,6 +109,18 @@ fn urgency() -> String {
     )
 }
 
+/// A desk item's priority in the desk alerts model (`docs/design/desk-alerts.md`), from its kind
+/// alone. It does not rank: `urgency` does.
+const PRIORITY: &str = "CASE
+       WHEN desk.kind IN ('blocked', 'failed', 'prompt', 'command', 'delivery', 'base')
+         OR desk.kind = 'report' AND (desk.what LIKE 'intake: %'
+           OR desk.what LIKE 'priory: landed wrong: %' OR desk.what LIKE 'stall: %')
+         THEN 'alarm'
+       WHEN desk.kind IN ('ask', 'pattern') OR desk.kind = 'memory' AND desk.what LIKE 'holds %'
+         THEN 'warning'
+       WHEN desk.kind IN ('held', 'retired', 'memory') THEN 'caution'
+       ELSE 'info' END AS priority";
+
 /// An item's title as a notification carries it: an ask's title, or its task and step when it
 /// has none, since a question can hold a result's summary; a task's key and kind; a report's
 /// source, never its line, which can quote an error.
@@ -122,6 +134,7 @@ const DESK_TITLE: &str = concat!(
              AND asks.answer IS NULL AND asks.withdrawn IS NULL)
          WHEN desk.kind = 'memories' THEN 'memory candidates wait for a person'
          WHEN desk.kind = 'pattern' THEN 'tasks stopped for one reason'
+         WHEN desk.kind = 'base' THEN 'a base branch is red'
          WHEN desk.task IS NOT NULL THEN 'task '
            || (SELECT key FROM tasks WHERE tasks.id = desk.task) || ' ' || desk.kind
          WHEN desk.kind = 'report' AND desk.what LIKE 'intake: %' THEN 'the intake fails to poll '
@@ -142,7 +155,7 @@ fn desk_items() -> String {
            (SELECT key FROM tasks WHERE tasks.id = desk.task) AS key,
            (SELECT step FROM tasks WHERE tasks.id = desk.task) AS step, desk.lane, desk.what,
            (SELECT generation FROM tasks WHERE tasks.id = desk.task) AS generation, {},
-           {}, {DESK_TITLE}
+           {}, {PRIORITY}, {DESK_TITLE}
          FROM ({DESK}) AS desk
          LEFT JOIN snoozes ON snoozes.item = CASE WHEN typeof(desk.id) = 'integer' THEN desk.id
              WHEN desk.kind = 'ask' THEN (SELECT id FROM asks WHERE asks.name = desk.id) END
@@ -183,7 +196,8 @@ const DESK: &str = concat!(
                UNION ALL
                SELECT 0, deliveries.ended, 'delivery', asks.name, NULL, NULL,
                  'the answer did not reach ' || asks.session || ' after ' || deliveries.tries
-                   || ' tries: ' || coalesce(deliveries.error, '')
+                   || CASE deliveries.tries WHEN 1 THEN ' try: ' ELSE ' tries: ' END
+                   || coalesce(deliveries.error, '')
                FROM deliveries JOIN asks ON asks.id = deliveries.ask
                WHERE deliveries.state = 'failed' AND deliveries.cleared IS NULL
                  AND deliveries.revision = asks.revision
@@ -299,7 +313,7 @@ const DESK: &str = concat!(
                    json_extract(event, '$.data.text') AS text,
                    count(DISTINCT json_extract(event, '$.data.task')) AS tasks
                  FROM trace WHERE type = 'factory.pattern.matched' GROUP BY 1) AS patterns
-               WHERE tasks >= 2 AND NOT EXISTS (SELECT 1 FROM trace AS closed
+               WHERE tasks >= coalesce((SELECT least FROM pattern_least), 2) AND NOT EXISTS (SELECT 1 FROM trace AS closed
                  WHERE closed.type = 'factory.pattern.closed'
                    AND json_extract(closed.event, '$.data.pattern') = patterns.pattern
                    AND (json_extract(closed.event, '$.data.dismissed')
@@ -313,6 +327,24 @@ const DESK: &str = concat!(
                            AND unixepoch(json_extract(later.event, '$.data.happened'))
                              >= unixepoch(closed.time))))
                UNION ALL
+               SELECT 0, min(parked_gates.since), 'base',
+                 parked_gates.repo || '@' || parked_gates.branch, NULL, NULL,
+                 parked_gates.branch || ' of ' || parked_gates.repo || ' is red: '
+                   || coalesce((SELECT group_concat(red.value || coalesce(' (' || (SELECT
+                       line.value FROM json_each(tip.data, '$.errors') AS line
+                       WHERE line.key = red.value) || ')', ''), ', ')
+                     FROM (SELECT data FROM inbox WHERE type = 'github.branch.check_runs'
+                       AND json_extract(data, '$.repo') = parked_gates.repo
+                       AND json_extract(data, '$.branch') = parked_gates.branch
+                     ORDER BY seq DESC LIMIT 1) AS tip, json_each(tip.data, '$.red') AS red), '-')
+                   || '; ' || count(*) || CASE count(*) WHEN 1 THEN ' task waits'
+                     ELSE ' tasks wait' END || ' on it: ' || group_concat(waits.task, ', ')
+               FROM parked_gates JOIN waits ON waits.id = parked_gates.wait
+               JOIN tasks ON tasks.id = waits.task
+               WHERE waits.fired IS NULL AND waits.withdrawn IS NULL
+                 AND tasks.state NOT IN ('done', 'failed', 'dropped')
+               GROUP BY parked_gates.repo, parked_gates.branch
+               UNION ALL
                SELECT 1, tasks.changed, 'queue', queue.place, tasks.id, tasks.lane,
                  coalesce(tasks.band, '-') || coalesce(': ' || tasks.reason, '')
                FROM tasks JOIN queue USING (id)"
@@ -320,6 +352,9 @@ const DESK: &str = concat!(
 
 // No ask is withdrawn as `sibling-fired` any more: its label names old rows.
 fn asks_query() -> String {
+    let confidence = crate::audit::hidden("confidence");
+    let rationale = crate::audit::hidden("rationale");
+    let audit = crate::audit::ANSWERED_SAMPLE;
     format!(
         "SELECT {ASK_ID} AS id, asks.task,
      coalesce(tasks.key, asks.key) AS key, asks.step, tasks.lane, tasks.band, tasks.repo, asks.run,
@@ -336,7 +371,8 @@ fn asks_query() -> String {
        ELSE asks.withdrawn_reason END AS withdrawn_why,
      asks.revision, asks.question, asks.options, asks.recommendation, asks.tradeoff, asks.answer,
      asks.answered AS answered_at, asks.answered_by, asks.routed AS routed_to, asks.created AS since, asks.title, asks.text,
-     asks.confidence, asks.rationale, {} AS autopilot_left,
+     {confidence} AS confidence, {rationale} AS rationale, {} AS autopilot_left,
+     {audit} AS audit,
      (SELECT noted.why FROM autopilot_asks AS noted WHERE noted.ask = asks.id
         AND noted.revision = asks.revision AND noted.verdict = 'answered'
         AND asks.answered_by = 'autopilot' ORDER BY noted.window DESC LIMIT 1) AS autopilot_why,
@@ -357,7 +393,8 @@ fn asks_query() -> String {
      {IRREVERSIBLE} AS irreversible, {LETS} AS lets, tasks.merge_risk, tasks.grade,
      asks.kind != 'step' AND NOT EXISTS (SELECT 1 FROM holds
        WHERE holds.ask = asks.id AND holds.released IS NULL) AS dismissable,
-     EXISTS (SELECT 1 FROM ask_plans WHERE ask_plans.ask = asks.id) AS approves_plan, {}
+     EXISTS (SELECT 1 FROM ask_plans WHERE ask_plans.ask = asks.id) AS approves_plan,
+     EXISTS (SELECT 1 FROM redirects WHERE redirects.ask = asks.id) AS redirected, {}
    FROM asks LEFT JOIN tasks ON tasks.id = asks.task
    LEFT JOIN snoozes ON snoozes.kind = 'ask' AND snoozes.item = asks.id
    WHERE (?1 IS NULL OR asks.task = ?1
@@ -751,17 +788,24 @@ fn checked(kind: &str, data: &Value) -> Option<String> {
 }
 
 /// Every task in start order but parked ones, or every task with `all`, or the tasks of one lane,
-/// of one grade, or both, as `tasks`, with the person's `last_visit`.
+/// of one grade, or both, that carry every label of `labels`, as `tasks`, with the person's
+/// `last_visit`.
 pub fn tasks(
     db: &Connection,
     lane: Option<&str>,
     grade: Option<&str>,
+    labels: &[(String, String)],
     all: bool,
 ) -> rusqlite::Result<Value> {
-    Ok(json!({
-        "tasks": tasks_since(db, lane, grade, None, all)?,
-        "last_visit": visit(db, ME)?,
-    }))
+    let mut tasks = tasks_since(db, lane, grade, None, all)?;
+    if let Some(list) = tasks.as_array_mut() {
+        list.retain(|task| {
+            labels
+                .iter()
+                .all(|(key, value)| task["labels"][key].as_str() == Some(value))
+        });
+    }
+    Ok(json!({ "tasks": tasks, "last_visit": visit(db, ME)? }))
 }
 
 /// The tasks still going and those that ended since `since`, or every task without it, in start
@@ -1170,6 +1214,10 @@ fn asks_of(
         object.insert("dismissable".to_owned(), dismissable.into());
         let approves_plan = object["approves_plan"].as_i64() == Some(1);
         object.insert("approves_plan".to_owned(), approves_plan.into());
+        let redirected = object["redirected"].as_i64() == Some(1);
+        object.insert("redirected".to_owned(), redirected.into());
+        let audit = object["audit"].as_i64() == Some(1);
+        object.insert("audit".to_owned(), audit.into());
     }
     if let Some(asks) = asks.as_array_mut() {
         risk_estimates(db, asks);
@@ -1732,10 +1780,11 @@ fn acts(db: &Connection, items: &mut [Value]) -> rusqlite::Result<()> {
 /// Gives each `ask` item the lead it is routed to, and the confidence and rationale its agent
 /// stated, and why autopilot left it, each or null.
 fn routed_to(db: &Connection, items: &mut [Value]) -> rusqlite::Result<()> {
-    let mut routed = db.prepare(concat!(
-        "SELECT routed, confidence, rationale, ",
+    let mut routed = db.prepare(&format!(
+        "SELECT routed, {}, {}, {} FROM asks WHERE id = ?1",
+        crate::audit::hidden("confidence"),
+        crate::audit::hidden("rationale"),
         autopilot_left!(),
-        " FROM asks WHERE id = ?1"
     ))?;
     for item in items.iter_mut().filter(|item| item["kind"] == "ask") {
         let [to, confidence, rationale, left] = match item["id"].as_i64() {
@@ -1807,10 +1856,12 @@ pub fn desk(
         item.remove("title");
     }
     list.retain(|item| all || item["snoozed_until"].is_null());
+    let pause = crate::suppress::pause(db, list)?;
+    let spend_caps = crate::suppress::caps(db, list)?;
     list.extend(crate::runners::unaccepted_desk_items(db)?);
     for (path, task, reason) in sweep::stays(db, home)? {
         list.push(json!({
-            "since": null, "kind": "worktree", "id": path, "task": task, "key": null,
+            "since": null, "priority": "info", "kind": "worktree", "id": path, "task": task, "key": null,
             "step": null, "lane": null, "what": reason, "generation": null,
             "snoozed_until": null, "snoozed_at": null, "back_early": null,
         }));
@@ -1837,6 +1888,7 @@ pub fn desk(
         crate::kit::banner(db)?,
         sweep::fetch_banner(home),
         sweep::slice_banner(home),
+        crate::unit::banner(home),
         sweep::moved_banner(home),
         crate::watchdog::banner(home),
     ]
@@ -1846,11 +1898,21 @@ pub fn desk(
     let outsider = outsider_events(db, 0, Some((day.0, &day.1)))?
         .as_array()
         .map_or(0, Vec::len);
+    let (paused, paused_until) = state::pause_banner(db)?.unzip();
+    let caps = [
+        crate::spend::desk_lines(db)?,
+        crate::starts::desk_lines(db)?,
+    ]
+    .concat();
     Ok(json!({
-        "paused": state::pause_banner(db)?,
+        "paused": paused,
+        "paused_until": paused_until.flatten(),
+        "pause": pause,
         "autopilot": crate::autopilot::status(db)?,
-        "caps": crate::spend::desk_lines(db)?,
+        "caps": caps,
+        "spend_caps": spend_caps,
         "reviews": crate::review::desk_lines(db)?,
+        "keep_busy": crate::keep_busy::desk(db)?,
         "banner": stall::banner(db)?,
         "intake": outside,
         "reclaim": sweep::reclaim_line(db, now)?,
@@ -2082,14 +2144,9 @@ fn plan_file(db: &Connection, task: i64) -> rusqlite::Result<Value> {
         params![task, crate::plan::NO_PLAN],
     )?;
     let mut plan = parsed_plan(found);
-    // The comments show on this runner's own view; the hub's view takes none yet.
     if let Some(ask) = plan["ask"].as_i64() {
-        plan["comments"] = rows(
-            db,
-            "SELECT id, revision, file, first, last, quote, body, at FROM ask_comments
-             WHERE ask = ?1 ORDER BY revision, file IS NULL, file, first, id",
-            [ask],
-        )?;
+        plan["comments"] = crate::plan::listed(db, ask)?;
+        plan["earlier_comments"] = crate::plan::earlier(db, task, ask)?;
     }
     Ok(plan)
 }
@@ -2102,7 +2159,11 @@ pub(crate) fn ask_plan(db: &Connection, ask: i64) -> rusqlite::Result<Value> {
          FROM ask_plans JOIN asks ON asks.id = ask_plans.ask WHERE asks.id = ?1",
         [ask],
     )?;
-    Ok(parsed_plan(found))
+    let mut plan = parsed_plan(found);
+    if !plan.is_null() {
+        plan["comments"] = crate::plan::listed(db, ask)?;
+    }
+    Ok(plan)
 }
 
 fn parsed_plan(mut found: Value) -> Value {

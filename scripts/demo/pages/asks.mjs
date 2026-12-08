@@ -89,13 +89,13 @@ export async function check({ hooked, evaluate, until, sleep, change, page, scre
     await sleep(1500);
     await evaluate('hook.fails = ["/api/desk", "/api/asks", "/api/views", "/api/tasks", "/api/tasks/1"]; reads.length = 0');
     change();
-    await until('document.querySelector(".conn").innerText === "reconnecting"', "the session to fail");
+    await until('document.querySelector(".conn")?.innerText === "reconnecting"', "the session to fail");
     await sleep(3000);
     await evaluate(`${OPTION(0)}.click(); ${OPTION(0)}.click()`);
     await sleep(500);
     const found = await evaluate(`({ note: document.getElementById("answer-locked")?.innerText, off: ${OPTION(0)}.getAttribute("aria-disabled"), posts: posts.length, task: reads.filter((path) => path === "/api/tasks/1").length, unread: document.querySelector(".drawer .scroll > .note")?.innerText ?? null })`);
     await evaluate("hook.fails = []");
-    await until('document.querySelector(".conn").innerText === "live"', "the session to reconnect");
+    await until('!document.querySelector(".conn")', "the session to reconnect");
     return found.note === "Reconnect to answer." && found.off === "true" && found.posts === 0 && found.task <= 1 && found.unread === null ? true : found;
   });
   await screen(390, 844);

@@ -32,11 +32,11 @@ export async function check({ hooked, evaluate, until, sleep, change, screen }) 
     await sleep(1500);
     await evaluate(`globalThis.held = ${HELD}; hook.fails = ["/api/desk", "/api/asks", "/api/views", "/api/tasks"]`);
     change();
-    await until('document.querySelector(".conn").innerText === "reconnecting"', "the session to fail");
+    await until('document.querySelector(".conn")?.innerText === "reconnecting"', "the session to fail");
     await sleep(1000);
     const found = await evaluate(`({ same: ${HELD}.row === held.row, stale: document.querySelector(".stale")?.innerText ?? "" })`);
     await evaluate("hook.fails = []");
-    await until('document.querySelector(".conn").innerText === "live"', "the session to heal");
+    await until('!document.querySelector(".conn")', "the session to heal");
     return found.same && found.stale.startsWith("Reconnecting") ? true : found;
   });
   await screen(390, 844);
@@ -47,7 +47,7 @@ export async function check({ hooked, evaluate, until, sleep, change, screen }) 
     await until('document.querySelector("#app > .stale")', "the strip");
     const found = await evaluate('({ top: document.querySelector("#app .top").getBoundingClientRect().bottom, strip: document.querySelector("#app > .stale").getBoundingClientRect().top })');
     await evaluate("hook.fails = []");
-    await until('document.querySelector(".conn").innerText === "live"', "the session to heal");
+    await until('!document.querySelector(".conn")', "the session to heal");
     return found.strip >= found.top ? true : found;
   });
   await screen(1440, 900);

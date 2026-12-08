@@ -54,6 +54,11 @@ pub struct Settings {
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub ci_timeout: Option<Duration>,
+    /// How long a done gate may wait for its red base branch to turn green before the daemon asks
+    /// a person.
+    #[serde(default, deserialize_with = "duration")]
+    #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
+    pub red_base_timeout: Option<Duration>,
     /// How long one git, gh or tmux command may run before Priory kills it.
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
@@ -83,7 +88,11 @@ pub struct Settings {
     #[serde(default)]
     pub autopilot: Autopilot,
     #[serde(default)]
+    pub auto_answer: AutoAnswer,
+    #[serde(default)]
     pub runs: Runs,
+    #[serde(default)]
+    pub keep: KeepRuns,
     pub request: Option<RequestDefaults>,
     pub batch: Option<BatchDefaults>,
     /// Irreversible commands and MCP tools on top of the built-in ones.
@@ -118,12 +127,57 @@ pub struct Settings {
     /// Each sandbox a workflow can turn on with `sandbox`, by its name.
     #[serde(default)]
     pub sandboxes: BTreeMap<String, Sandbox>,
+    /// Each secret an agent or a step can get, by its name. The factory names the variable that
+    /// holds it, never its value.
+    #[serde(default)]
+    pub secrets: BTreeMap<String, crate::secrets::Secret>,
     /// Priory records Claude Code's and Codex's folder trust for the worktrees and clones it
     /// creates for the repositories the factory names, so no run stops on a trust dialog.
     #[serde(default)]
     pub trust_worktrees: bool,
     /// The daemon installs newer releases by itself; nothing is looked up or installed when unset.
     pub upgrade: Option<Upgrade>,
+    #[serde(default)]
+    pub patterns: Patterns,
+    #[serde(default)]
+    pub attention: Attention,
+}
+
+/// `[patterns]`: when a failure pattern shows on the desk.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Patterns {
+    /// The fewest tasks an open pattern holds before the desk shows it; 2 when unset.
+    #[serde(default, deserialize_with = "least")]
+    #[schemars(range(min = 2))]
+    pub least: Option<u32>,
+}
+
+/// The fewest tasks a pattern needs on the desk when `[patterns] least` is unset.
+pub const PATTERN_LEAST: u32 = 2;
+
+/// A `least` of at least two: one task is already its own `failed` or `blocked` row.
+fn least<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u32>, D::Error> {
+    match u32::deserialize(deserializer)? {
+        count @ 0..=1 => Err(D::Error::custom(format!(
+            "`least` is {count}: give at least 2, since one task is already its own desk row"
+        ))),
+        count => Ok(Some(count)),
+    }
+}
+
+/// `[attention]`: when the daemon tells a person what a trigger's tasks cost them.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Attention {
+    /// The share of the week's person-minutes past which a trigger's tasks that should have been
+    /// no-ops post a report, once per trigger and week, such as `0.1`; no report when unset.
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub notice: Option<f64>,
+    /// The person-minutes the week must total before a notice posts, so a quiet start of the week
+    /// does not use it up; 60 when unset.
+    #[schemars(range(min = 0.0))]
+    pub notice_minutes: Option<f64>,
 }
 
 /// `[upgrade]`: which releases the daemon installs by itself, and when.
@@ -144,7 +198,8 @@ pub struct Upgrade {
     pub units: [String; 2],
 }
 
-fn units() -> [String; 2] {
+/// The units of the daemon and the intake that `contrib/systemd/` installs.
+pub fn units() -> [String; 2] {
     ["priory-daemon", "priory-intake"].map(|unit| format!("{unit}.service"))
 }
 
@@ -529,6 +584,9 @@ pub struct Kit {
     pub instructions: Option<String>,
     /// The memories folder inside the repository; `memories` when unset.
     pub memories: Option<String>,
+    /// The index file of the memories that the daily pull request writes for interactive sessions,
+    /// without `[memories]`; none when unset.
+    pub index: Option<String>,
     /// How often a runner fetches the ref again; every 5 minutes when unset.
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
@@ -550,6 +608,9 @@ pub struct MemoriesRepo {
     pub reference: Option<String>,
     /// The memories folder inside the repository; `memories` when unset.
     pub path: Option<String>,
+    /// The index file of the memories that the daily pull request writes for interactive sessions;
+    /// none when unset.
+    pub index: Option<String>,
     /// How often a runner fetches the ref again; every 5 minutes when unset.
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
@@ -745,6 +806,9 @@ pub struct BatchDefaults {
     pub workflow: String,
     /// The workflow of each entry's task; the `[request]` workflow when unset.
     pub entries: Option<String>,
+    /// How many pull requests a batch may open in a day before its new entries wait to start; no
+    /// window when unset.
+    pub rollout: Option<std::num::NonZeroU32>,
 }
 
 /// What happens to the answer of an ask: where an agent's ask can run a command, and how an
@@ -760,6 +824,22 @@ pub struct Asks {
     /// folder. It gets the ask's id, revision, session, `answered` or `dismissed`, and the answer
     /// as its arguments. Without it, the answer is only stored.
     pub deliver: Option<PathBuf>,
+}
+
+/// How the daemon checks the asks it answers under a task's `auto_answer` level.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AutoAnswer {
+    /// One eligible ask in this many goes to a person anyway, with its confidence hidden until
+    /// they answer, so the share they answer otherwise measures the level: 10 when unset.
+    pub audit: Option<std::num::NonZeroU32>,
+}
+
+impl AutoAnswer {
+    /// One eligible ask in this many goes to a person.
+    pub fn audit(&self) -> u32 {
+        self.audit.map_or(10, std::num::NonZeroU32::get)
+    }
 }
 
 /// What `priory autopilot` may answer while a person has it on.
@@ -785,6 +865,20 @@ pub struct Runs {
     /// The daemon runs it once per new run of a step with `attach = true`, with the task id and
     /// run id as its arguments.
     pub attach: Option<PathBuf>,
+}
+
+/// `[keep]`: how many kept runs a runner holds, and for how long. A kept run is a run of a step with
+/// `keep = true` that ended asleep while its agent process stays.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct KeepRuns {
+    /// The most kept runs at once; the longest idle stops first. 2 when unset.
+    pub max: Option<u32>,
+    /// How long a kept run may stay idle before its process stops, such as `8h`; 8 hours when
+    /// unset.
+    #[serde(default, deserialize_with = "duration")]
+    #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
+    pub idle: Option<Duration>,
 }
 
 /// The HTTP server over the factory's state, in the daemon and in `priory serve`.
@@ -1189,6 +1283,21 @@ pub struct IntakeSettings {
     /// unset, the intake runs on any machine.
     #[schemars(regex(pattern = r"^[A-Za-z0-9][A-Za-z0-9.-]*$"))]
     pub host: Option<String>,
+    /// When a Linear blocker stops blocking: `closed` once its issue is completed or canceled,
+    /// `released` once a completed issue is also in a release at a completed stage.
+    #[serde(default)]
+    pub linear_blocker_closes: BlockerCloses,
+}
+
+/// When a Linear blocker stops blocking the issues it blocks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum BlockerCloses {
+    /// Once its issue is completed or canceled.
+    #[default]
+    Closed,
+    /// Once its issue is canceled, or completed and in a release at a completed stage.
+    Released,
 }
 
 /// `[cloud]`: the bounds of cloud runs, which take no room and whose cost Priory cannot read.
@@ -1239,7 +1348,8 @@ pub struct Queue {
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub age: Option<Duration>,
-    /// `lane` makes the queue take turns between lanes inside a band; oldest first when unset.
+    /// `lane` or `trigger`: what the queue takes turns between inside a band; oldest first when
+    /// unset.
     pub fair: Option<Fair>,
 }
 
@@ -1248,6 +1358,7 @@ pub struct Queue {
 #[serde(rename_all = "lowercase")]
 pub enum Fair {
     Lane,
+    Trigger,
 }
 
 fn on() -> bool {
@@ -1457,6 +1568,9 @@ pub struct Agent {
     /// that signs in clears the stored token every later run needs.
     #[serde(default)]
     pub connector_sign_in: bool,
+    /// The secrets of `factory.toml` the run gets, by name. Set, even empty, the run also loses
+    /// every other declared secret's `as` variable. Unset, it keeps the daemon's.
+    pub secrets: Option<Vec<String>>,
     /// Makes the agent an investigator: a read-only agent that only answers other agents'
     /// consults, one question each, in a fresh run.
     #[serde(default)]
@@ -1696,9 +1810,10 @@ pub struct Scorer {
     /// For `judge`, the file beside the scorer that holds the judge's whole prompt.
     pub prompt: Option<PathBuf>,
     /// For `judge`, the file beside the scorer that holds its labeled cases, named `*.eval.toml`.
+    /// For `intent`, the same, which its verdicts need before they count in the attention report.
     pub evaluation: Option<PathBuf>,
-    /// For `judge`, the least share of labeled cases it must get right before its verdict counts;
-    /// 0.8 when unset.
+    /// For `judge` and `intent`, the least share of labeled cases it must get right before its
+    /// verdict counts; 0.8 when unset.
     #[schemars(range(min = 0.0, max = 1.0))]
     pub agreement: Option<f64>,
     /// For `held`, when the daemon grades the task: `merged + <n>` with a unit of `m`, `h` or
@@ -1910,6 +2025,9 @@ pub struct Trigger {
     pub labels: Option<BTreeMap<String, String>>,
     /// Whether the events of the first poll start tasks too.
     pub backfill: Option<bool>,
+    /// Whether feedback on a merged or closed pull request starts a task too; a feedback trigger
+    /// starts one only on an open pull request when unset.
+    pub closed: Option<bool>,
     /// The local time of day a schedule fires, `HH:MM`.
     #[serde(default, deserialize_with = "time_of_day")]
     #[schemars(with = "String", regex(pattern = r"^([01]?[0-9]|2[0-3]):[0-5][0-9]$"))]
@@ -1933,6 +2051,10 @@ pub struct Trigger {
         regex(pattern = r"^(([01]?[0-9]|2[0-3]):[0-5][0-9]|0*[1-9][0-9]*[smhd])$")
     )]
     pub until: Option<Until>,
+    /// The longest a schedule's firing may wait past its slot before it is skipped; never when unset.
+    #[serde(default, deserialize_with = "duration")]
+    #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
+    pub late: Option<Duration>,
     /// The IANA zone `at` is read in, such as `Europe/Paris`; the machine's own when unset.
     #[serde(default, deserialize_with = "time_zone")]
     #[schemars(with = "String")]
@@ -1972,6 +2094,8 @@ pub struct Trigger {
     pub noop: Vec<String>,
     /// How long its journal keeps entries, and which other triggers' journals its runs may read.
     pub journal: Option<TriggerJournal>,
+    /// The pool of `keep-busy.toml` its matching events fill, in place of requesting a task at once.
+    pub pool: Option<String>,
 }
 
 impl Trigger {
@@ -1981,6 +2105,13 @@ impl Trigger {
             .as_ref()
             .and_then(|journal| journal.keep)
             .unwrap_or(Keep::DEFAULT)
+    }
+
+    /// Whether a schedule's firing due at `scheduled` waited longer than `late` by `now`.
+    pub fn expired(&self, scheduled: jiff::Timestamp, now: jiff::Timestamp) -> bool {
+        self.late.is_some_and(|late| {
+            now.as_second().saturating_sub(scheduled.as_second()) > late.as_secs() as i64
+        })
     }
 
     /// The other triggers whose journals its runs may read.
@@ -2380,6 +2511,9 @@ pub struct Step {
     pub action: Option<String>,
     /// The command a `run` action runs with `sh -c`.
     pub run: Option<String>,
+    /// The secrets of `factory.toml` that the step's `run` command or `record` command gets, by
+    /// name. Unset, they get none.
+    pub secrets: Option<Vec<String>>,
     /// The irreversible steps a human step approves.
     #[serde(default)]
     pub approves: Vec<String>,
@@ -2407,6 +2541,14 @@ pub struct Step {
     /// The guarded calls an irreversible step may make while it is approved or autonomous.
     #[serde(default)]
     pub guard: GuardAllow,
+    /// Irreversible model steps with a `guard.allow` only: the most guarded calls the step's own
+    /// `guard.allow` grants one task, across every run and generation of the step. The guard denies
+    /// the call past it. No cap when unset.
+    pub max_per_run: Option<std::num::NonZeroUsize>,
+    /// Irreversible model steps with a `guard.allow` only: the most guarded calls the step's own
+    /// `guard.allow` grants the tasks of one trigger since local midnight. The guard denies the call
+    /// past it. No cap when unset.
+    pub max_per_day: Option<std::num::NonZeroUsize>,
     /// How long one turn of a model step, a `run` action's command, or the command a human step's
     /// answer runs, may run before Priory ends it.
     #[serde(default, deserialize_with = "duration")]
@@ -2423,6 +2565,10 @@ pub struct Step {
     /// command, which opens the run where a person can watch it.
     #[serde(default)]
     pub attach: bool,
+    /// Model steps only: whether a run of the step that ends asleep keeps its agent process, so
+    /// the task's next wake reaches the same process instead of resuming its session in a new one.
+    #[serde(default)]
+    pub keep: bool,
     /// Model steps only: where the step's agent runs. `detached` gives each run its own clone at the
     /// head of the task's branch, which nothing pushes from, removed when the run ends.
     #[serde(default)]
@@ -2855,6 +3001,8 @@ pub struct Factory {
     /// `prices.toml`: each model's price.
     pub prices: BTreeMap<String, Price>,
     pub lanes: Option<Loaded<Lanes>>,
+    /// `keep-busy.toml`: the pools the picker takes items from while the factory has headroom.
+    pub keep_busy: Option<Loaded<crate::keep_busy::KeepBusy>>,
     pub settings: Option<Loaded<Settings>>,
     /// The text of the file `writing` names, as it is on disk.
     pub writing: Option<String>,
@@ -3091,6 +3239,15 @@ impl Factory {
         settings.value.intake.github_login.as_deref()
     }
 
+    /// When a Linear blocker stops blocking, from `[intake] linear_blocker_closes`.
+    pub fn linear_blocker_closes(&self) -> BlockerCloses {
+        self.settings
+            .as_ref()
+            .map_or_else(BlockerCloses::default, |settings| {
+                settings.value.intake.linear_blocker_closes
+            })
+    }
+
     /// How long a gated command waits on the runner named `host` before it gives up; none never does.
     pub fn give_up_after(&self, host: Option<&str>) -> Option<Duration> {
         host.and_then(|host| self.runners.get(host))
@@ -3138,13 +3295,27 @@ impl Factory {
 
     /// Whether the factory names `repo`: a trigger's, the sweeper's, or a `[repos]` key.
     pub fn names_repo(&self, repo: &str) -> bool {
+        self.named_repos().any(|named| named == repo)
+    }
+
+    /// The repositories the factory names, each as written: the `[repos]` keys, the sweeper's
+    /// and the triggers'.
+    pub fn named_repos(&self) -> impl Iterator<Item = &str> {
         let settings = self.settings.as_ref().map(|settings| &settings.value);
-        settings.is_some_and(|settings| {
-            settings.repos.contains_key(repo) || settings.sweep.repo.as_deref() == Some(repo)
-        }) || self
-            .triggers
-            .values()
-            .any(|trigger| trigger.value.repo.as_deref() == Some(repo))
+        settings
+            .into_iter()
+            .flat_map(|settings| {
+                settings
+                    .repos
+                    .keys()
+                    .map(String::as_str)
+                    .chain(settings.sweep.repo.as_deref())
+            })
+            .chain(
+                self.triggers
+                    .values()
+                    .filter_map(|trigger| trigger.value.repo.as_deref()),
+            )
     }
 
     /// The defaults of `priory add`; none makes it need `--workflow`.
@@ -3209,6 +3380,22 @@ impl Factory {
         Some(self.program(deliver))
     }
 
+    /// The most kept runs a runner holds at once.
+    pub fn keep_max(&self) -> u32 {
+        self.settings
+            .as_ref()
+            .and_then(|settings| settings.value.keep.max)
+            .unwrap_or(2)
+    }
+
+    /// How long a kept run may stay idle before its process stops.
+    pub fn keep_idle(&self) -> Duration {
+        self.settings
+            .as_ref()
+            .and_then(|settings| settings.value.keep.idle)
+            .unwrap_or(Duration::from_secs(8 * 3600))
+    }
+
     /// The command that opens a new run of a step with `attach = true`, under the factory folder.
     pub fn attach(&self) -> Option<PathBuf> {
         let attach = self.settings.as_ref()?.value.runs.attach.as_ref()?;
@@ -3232,6 +3419,15 @@ impl Factory {
         self.settings
             .as_ref()
             .and_then(|settings| settings.value.critic.as_deref())
+    }
+
+    /// One eligible ask in this many goes to a person anyway, from `factory.toml`.
+    pub fn audit(&self) -> u32 {
+        self.settings
+            .as_ref()
+            .map_or(AutoAnswer::default().audit(), |settings| {
+                settings.value.auto_answer.audit()
+            })
     }
 
     /// The workflows whose green plans autopilot approves, from `factory.toml`.
@@ -3366,10 +3562,31 @@ impl Factory {
     }
 
     /// The environment variables that hold a secret the factory reads, defaults included, then the
-    /// ones `[serve] redact_env` lists.
+    /// declared secrets' `env`, then the ones a harness may read too, then the ones
+    /// `[serve] redact_env` lists.
     pub fn secret_envs(&self) -> Vec<String> {
+        let mut names = self.own_secret_envs();
+        names.extend(self.shared_secret_envs());
+        names.extend(
+            self.serve()
+                .iter()
+                .flat_map(|serve| serve.redact_env.iter().cloned()),
+        );
+        names
+    }
+
+    /// The environment variables that hold a secret the factory reads, defaults included, then the
+    /// declared secrets' `env`: every run starts without them.
+    pub fn own_secret_envs(&self) -> Vec<String> {
+        let mut names = self.daemon_secret_envs();
+        names.extend(self.secrets().values().map(|secret| secret.env.clone()));
+        names
+    }
+
+    /// The environment variables that hold a secret the daemon itself reads, defaults included.
+    pub fn daemon_secret_envs(&self) -> Vec<String> {
         let serve = self.serve();
-        let mut names = vec![
+        vec![
             serve.map_or_else(token_env, |serve| serve.token_env.clone()),
             self.github_webhook()
                 .map_or_else(secret_env, |hook| hook.secret_env.clone()),
@@ -3388,14 +3605,19 @@ impl Factory {
             self.slack_shortcut()
                 .map_or_else(app_token_env, |shortcut| shortcut.token_env.clone()),
             self.log().url_env().to_owned(),
-        ];
-        names.extend(self.otlp_headers_env().map(str::to_owned));
+        ]
+    }
+
+    /// The environment variables that hold a secret both the daemon and a harness may read, such
+    /// as a model's API key: runs keep them, as they keep `[serve] redact_env`'s, and screens hide
+    /// their values.
+    pub fn shared_secret_envs(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .otlp_headers_env()
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
         names.extend(self.triage().map(|decision| decision.key_env.clone()));
-        names.extend(
-            serve
-                .iter()
-                .flat_map(|serve| serve.redact_env.iter().cloned()),
-        );
         names
     }
 
@@ -3417,7 +3639,7 @@ impl Factory {
             .is_none_or(|settings| settings.value.queue.overlap)
     }
 
-    /// Whether the queue takes turns between lanes inside a band.
+    /// What the queue takes turns between inside a band.
     pub fn fair(&self) -> Option<Fair> {
         self.settings
             .as_ref()
@@ -3448,6 +3670,14 @@ impl Factory {
         self.settings
             .as_ref()
             .and_then(|settings| settings.value.queue.review_limit)
+    }
+
+    /// The fewest tasks an open failure pattern holds before the desk shows it.
+    pub fn pattern_least(&self) -> u32 {
+        self.settings
+            .as_ref()
+            .and_then(|settings| settings.value.patterns.least)
+            .unwrap_or(PATTERN_LEAST)
     }
 
     /// How many cloud runs a runner has at once.
@@ -3696,6 +3926,18 @@ pub fn load(dir: &Path) -> (Factory, Vec<Problem>) {
         }
     }
     factory.lanes = lanes.remove("lanes");
+
+    let mut keep_busy = BTreeMap::new();
+    for file in ["keep-busy.toml", "keep-busy.yaml", "keep-busy.yml"].map(|name| dir.join(name)) {
+        if let Some((value, lines)) = file
+            .is_file()
+            .then(|| found.parse::<crate::keep_busy::KeepBusy>(&file))
+            .flatten()
+        {
+            found.define(&mut keep_busy, "keep-busy".into(), &file, value, lines);
+        }
+    }
+    factory.keep_busy = keep_busy.remove("keep-busy");
 
     factory.settings = settings.remove("factory");
     if let Some(settings) = &factory.settings
@@ -4300,6 +4542,23 @@ mod tests {
     const HELD: &str = "description = \"Held.\"\non = \"merge\"\nkind = \"held\"\nafter = \"merged + 7d\"\nfails = [\"reverted\"]\n";
 
     #[test]
+    fn a_firing_expires_only_past_late_counted_from_its_slot() {
+        let trigger = |late: &str| -> Trigger {
+            toml::from_str(&format!(
+                "source = \"schedule\"\nat = \"09:00\"\nworkflow = \"w\"\n{late}"
+            ))
+            .unwrap()
+        };
+        let slot: jiff::Timestamp = "2026-11-19T08:00:00Z".parse().unwrap();
+        let at = |now: &str| now.parse::<jiff::Timestamp>().unwrap();
+        let late = trigger("late = \"1h\"\n");
+        assert!(!late.expired(slot, at("2026-11-19T08:30:00Z")));
+        assert!(!late.expired(slot, at("2026-11-19T09:00:00Z")));
+        assert!(late.expired(slot, at("2026-11-19T10:00:00Z")));
+        assert!(!trigger("").expired(slot, at("2026-11-26T08:00:00Z")));
+    }
+
+    #[test]
     fn a_claude_model_id_has_a_1m_window_from_the_4_6_models_on() {
         for (model, window) in [
             ("claude-opus-5-5", Some(1_000_000)),
@@ -4362,6 +4621,38 @@ mod tests {
 
     fn load_benchmark(text: &[u8], case: usize) {
         load_file("benchmarks", text, case);
+    }
+
+    #[test]
+    fn a_run_keeps_the_model_key_and_the_telemetry_headers_and_screens_hide_them() {
+        let dir = std::env::temp_dir().join(format!("priory-shared-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("factory.toml"),
+            "name = \"demo\"\n\n[telemetry]\notlp = \"http://127.0.0.1:4318\"\nheaders_env = \"FAKE_HEADERS\"\n\n\
+             [decisions.triage]\nrun = \"python3 jev.py\"\nevaluation = \"triage.eval.toml\"\nkey_env = \"FAKE_MODEL_KEY\"\n",
+        )
+        .unwrap();
+        let (factory, _) = load(&dir);
+        let _ = fs::remove_dir_all(&dir);
+
+        let unset = factory.scrub(None, None).unset;
+        let hidden = factory.secret_envs();
+
+        for name in ["FAKE_HEADERS", "FAKE_MODEL_KEY"] {
+            assert!(
+                !unset.iter().any(|unset| unset == name),
+                "{name}: {unset:?}"
+            );
+            assert!(
+                hidden.iter().any(|hidden| hidden == name),
+                "{name}: {hidden:?}"
+            );
+        }
+        assert!(
+            unset.iter().any(|unset| unset == "PRIORY_TOKEN"),
+            "{unset:?}"
+        );
     }
 
     /// Loads and checks a factory whose `folder` holds one file, `text`.

@@ -257,3 +257,46 @@ fn a_kit_commit_that_check_would_refuse_is_refused_whole_and_the_trace_names_the
         .collect();
     assert_eq!(traced, [json!(good), json!(good)]);
 }
+
+#[test]
+fn a_kit_checkout_holds_only_the_paths_kit_names() {
+    let mut setup = Setup::new("kit-paths");
+    setup.kit_repo();
+    let work = setup.dir.join("kit-work");
+    for (path, content) in [
+        ("notes/private.md", "Not for runs.\n"),
+        ("claude/settings.json", "{}\n"),
+        (
+            "skills-old/README.md",
+            "A folder whose name starts like skills.\n",
+        ),
+    ] {
+        fs::create_dir_all(work.join(path).parent().unwrap()).unwrap();
+        fs::write(work.join(path), content).unwrap();
+    }
+    let commit = setup.kit_commit("files runs do not read");
+    assert!(
+        git(&work)
+            .args(["push", "-q"])
+            .arg(setup.dir.join("kit.git"))
+            .arg("main")
+            .status()
+            .unwrap()
+            .success()
+    );
+    setup.start();
+    setup.until_kit(&commit);
+
+    let checkout = setup.dir.join(format!("home/kit/{commit}"));
+    let files: Vec<String> = tree(&checkout).into_iter().map(|(name, _)| name).collect();
+    assert_eq!(
+        files,
+        [
+            "claude/CLAUDE.md",
+            "memories/kit-fact.md",
+            "skills/kit-notes/SKILL.md",
+            "skills/release-notes/SKILL.md",
+        ]
+    );
+    assert_read_only(&checkout);
+}

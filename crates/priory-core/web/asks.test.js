@@ -242,7 +242,7 @@ test("each answered ask says who answered: auto, a session by its name, an agent
 test("an answered ask carries its answer, confidence as bars, rationale, trade-off, question, and the recommendation only when another option won", () => {
   const [auto, session, person] = answeredAsks(answered, 4);
   assert.deepEqual(auto, {
-    id: 41, title: "Keep the full response for clients without a cursor", question: answered[0].question, answer: "every order, as today",
+    id: 41, title: "Keep the full response for clients without a cursor", question: answered[0].question, answer: "every order, as today", redirected: false,
     at: "2026-11-20T11:22:00Z", answerer: "auto", by: "auto", confidence: "high", bars: 3,
     rationale: "The brief asks for it in so many words.", why: null, tradeoff: "Large merchants keep timing out.", recommended: null,
   });
@@ -259,9 +259,9 @@ test("an auto answer's confidence says it is the agent's own, and the level the 
   assert.equal(courseNote("autopilot", null), "To change course, cancel the task, then revive it at the plan's step.");
 });
 
-// An approval step's ask as Max's desk showed it on 2026-11-23: no title, and a 12-line question.
+// An approval step's ask as a person's desk showed it on 2026-11-23: no title, and a 12-line question.
 const LONG = [
-  "approve-implementation: Plan: /home/max/factory/plans/FND-2434-plan.md. Only apps/admin-api/src/mcp/routes.ts changes.",
+  "approve-implementation: Plan: /home/sam/factory/plans/ENG-2434-plan.md. Only apps/admin-api/src/mcp/routes.ts changes.",
   "The route table gains one entry for the export tool, behind the existing admin guard.",
   "No migration: the export reads the tables the list tools already read.",
   "Tests: apps/admin-api/test/mcp/routes.test.ts adds a case for the guard and one for the export.",
@@ -274,21 +274,21 @@ const LONG = [
   "Reject drops the task.",
   "Nothing else waits on this answer.",
 ].join("\n");
-const untitled = { id: 9, key: "linear:FND-2434", step: "approve-implementation", revision: 1, title: null, question: LONG };
+const untitled = { id: 9, key: "linear:ENG-2434", step: "approve-implementation", revision: 1, title: null, question: LONG };
 
 test("an untitled ask with a 12-line question takes a short heading, and its body keeps the whole question", () => {
   assert.equal(LONG.split("\n").length, 12);
-  assert.equal(askHeading(untitled), "FND-2434 asks at approve-implementation");
+  assert.equal(askHeading(untitled), "ENG-2434 asks at approve-implementation");
   assert.equal(askBody(untitled), LONG);
-  assert.equal(shrunkHead(untitled).question, "FND-2434 asks at approve-implementation");
+  assert.equal(shrunkHead(untitled).question, "ENG-2434 asks at approve-implementation");
   const answered = { ...untitled, task: 4, state: "answered", answer: "Approve", answered_at: "2026-11-23T09:00:00Z" };
-  assert.equal(answeredAsks([answered], 4)[0].title, "FND-2434 asks at approve-implementation");
+  assert.equal(answeredAsks([answered], 4)[0].title, "ENG-2434 asks at approve-implementation");
 });
 
 test("an ask without a task takes its question's first sentence, cut at a word to about 80 characters", () => {
-  const outside = { id: 10, key: null, step: null, title: null, question: LONG.replace(/^[^\n]*/, "The plan at /home/max/factory/plans/FND-2434-plan.md changes only apps/admin-api/src/mcp/routes.ts and its test.") };
+  const outside = { id: 10, key: null, step: null, title: null, question: LONG.replace(/^[^\n]*/, "The plan at /home/sam/factory/plans/ENG-2434-plan.md changes only apps/admin-api/src/mcp/routes.ts and its test.") };
   const heading = askHeading(outside);
-  assert.equal(heading, "The plan at /home/max/factory/plans/FND-2434-plan.md changes only…");
+  assert.equal(heading, "The plan at /home/sam/factory/plans/ENG-2434-plan.md changes only…");
   assert.ok(heading.length <= HEADING_MAX + 1);
   assert.equal(askHeading({ ...outside, step: "review" }).startsWith("review: The plan at "), true);
   assert.equal(cutAt("one two three", 9), "one two…");
@@ -296,8 +296,8 @@ test("an ask without a task takes its question's first sentence, cut at a word t
 });
 
 test("a title, or a question of one short line, is the heading itself, and the body adds no copy of it", () => {
-  assert.equal(askHeading({ ...untitled, title: "Approve the FND-2434 plan?" }), "Approve the FND-2434 plan?");
-  assert.equal(askBody({ ...untitled, title: "Approve the FND-2434 plan?" }), LONG);
+  assert.equal(askHeading({ ...untitled, title: "Approve the ENG-2434 plan?" }), "Approve the ENG-2434 plan?");
+  assert.equal(askBody({ ...untitled, title: "Approve the ENG-2434 plan?" }), LONG);
   const short = { ...untitled, question: "Merge #212 into main? Checks are green at a1f3c9e." };
   assert.equal(askHeading(short), short.question);
   assert.equal(askBody(short), null);
@@ -396,9 +396,9 @@ test("posting a comment sends the anchor on the ask's revision, and a 409 names 
   const ok = async (path, body) => (sent.push([path, body]), { status: 200, body: { ok: "comment 1" } });
   assert.equal(await writeComment(ok, ask, { anchor, body: "Why a table?" }, String), null);
   assert.equal(await writeComment(ok, ask, { remove: 1 }, String), null);
-  assert.deepEqual(sent, [
-    ["/api/asks/4/comments", { revision: 2, file: "/w/7/.priory/plan.md", first: 2, last: 3, quote: "- a table\n- a bump", body: "Why a table?" }],
-    ["/api/asks/4/comments/1/delete", { revision: 2 }],
+  assert.deepEqual(sent.map(([path, { call, ...body }]) => [path, body, typeof call]), [
+    ["/api/asks/4/comments", { revision: 2, file: "/w/7/.priory/plan.md", first: 2, last: 3, quote: "- a table\n- a bump", body: "Why a table?" }, "string"],
+    ["/api/asks/4/comments/1/delete", { revision: 2 }, "string"],
   ]);
   const moved = async () => ({ status: 409, body: { error: "ask 4 is at revision 3, not 2", ask: { ...ask, revision: 3 } } });
   assert.equal(await writeComment(moved, ask, { anchor, body: "x" }, String), "The plan changed. Read revision 3; your comment was not sent.");
@@ -458,9 +458,16 @@ test("comments on a part the plan no longer holds are lost to every part, and li
   assert.deepEqual(lostComments(plan, 2).map((each) => [each.id, each.why]), [[1, "lost"]]);
 });
 
-test("a comment whose write dropped says to wait for the plan to refresh, never to send it again", async () => {
+test("a comment whose write dropped is sent again with the same call id, and a new one with another", async () => {
   const ask = { id: "1", revision: 2 };
-  const note = "The connection dropped before Priory confirmed this comment. It may be stored: wait for the plan to refresh before you send it again.";
-  for (const status of [504, 0]) assert.equal(await writeComment(async () => ({ status, body: {} }), ask, { anchor: {}, body: "z" }, String), note);
-  assert.equal(await writeComment(async () => { throw new TypeError("Failed to fetch"); }, ask, { anchor: {}, body: "z" }, String), note);
+  const calls = [];
+  const dropped = async (_, body) => (calls.push(body.call), { status: 504, body: {} });
+  const note = "The connection dropped before Priory confirmed this comment. It may be stored: send it again, and it is stored once.";
+  assert.equal(await writeComment(dropped, ask, { anchor: { first: 1 }, body: "z" }, String), note);
+  assert.equal(await writeComment(async (path, body) => { calls.push(body.call); throw new TypeError("Failed to fetch"); }, ask, { anchor: { first: 1 }, body: "z" }, String), note);
+  assert.equal(await writeComment(async (_, body) => (calls.push(body.call), { status: 200, body: {} }), ask, { anchor: { first: 1 }, body: "z" }, String), null);
+  assert.equal(await writeComment(dropped, ask, { anchor: { first: 1 }, body: "z" }, String), note);
+  assert.equal(calls[0], calls[1]);
+  assert.equal(calls[1], calls[2]);
+  assert.notEqual(calls[2], calls[3]);
 });

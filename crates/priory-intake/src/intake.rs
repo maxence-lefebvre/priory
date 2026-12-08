@@ -2,14 +2,19 @@ use crate::log::{self, Log};
 use herdr_bus::{Bus, Message, Output, Timestamp, Uuid};
 use priory_factory::factory::{Backend, Factory, FilterValue, Trigger};
 use priory_runtime::http::Reply;
+mod branch_checks;
+mod check_errors;
 mod cloudwatch;
+mod curl;
 mod figma;
 mod gh;
 mod honeycomb;
 mod intercom;
 mod issues;
 mod linear;
+mod linear_blockers;
 mod linear_webhook;
+mod linear_zone;
 mod pulls;
 mod reviews;
 pub mod schedule;
@@ -26,6 +31,7 @@ pub use honeycomb::HoneycombWebhook;
 pub use intercom::IntercomWebhook;
 pub use linear::state as linear_state;
 pub use linear_webhook::LinearWebhook;
+pub use linear_zone::set_by_a_person as linear_zone_set_by_a_person;
 pub use sentry::SentryWebhook;
 pub use webhook::Github;
 
@@ -38,6 +44,8 @@ pub const OUTPUT: &str = "factory.intake";
 pub const TASK_CLAIMED: &str = "priory.task.claimed";
 /// A runner says what another runner may do with one of its tasks.
 pub const TASK_HELD: &str = "priory.task.held";
+/// A runner releases a pick of a shared pool whose picker lost its lease before claiming it.
+pub const POOL_RELEASED: &str = "priory.pool.released";
 /// A runner renews its lease.
 pub const RUNNER_ALIVE: &str = "priory.runner.alive";
 /// A runner lists the waits, holds, subscriptions and task branches its intake would watch.
@@ -50,8 +58,12 @@ pub const ASK_ANSWERED: &str = "priory.ask.answered";
 pub const ASK_DISMISSED: &str = "priory.ask.dismissed";
 /// A runner posts one of its asks, so every runner lists it.
 pub const ASK_POSTED: &str = "priory.ask.posted";
-/// A runner applied or refused an answer or dismiss another machine sent.
+/// A runner applied or refused an answer, dismiss or comment another machine sent.
 pub const ASK_APPLIED: &str = "priory.ask.applied";
+/// A person on one runner comments on lines of the plan an ask of another shows.
+pub const ASK_COMMENTED: &str = "priory.ask.commented";
+/// A person on one runner removes a comment on the plan an ask of another shows.
+pub const ASK_UNCOMMENTED: &str = "priory.ask.uncommented";
 /// A person on one runner resumes, revives, cancels, releases or says to a task of another.
 pub const TASK_ACTED: &str = "priory.task.acted";
 /// A runner applied or refused an action on one of its tasks that another machine sent.
@@ -84,6 +96,8 @@ pub const COMMENTED: &str = "github.pull_request.comment";
 pub const THREAD_COMMENTED: &str = "github.pull_request_review_comment";
 pub const CHECKED: &str = "github.check_run.completed";
 pub const CHECK_RUNS: &str = "github.pull_request.check_runs";
+/// The check runs at the tip of a base branch that an open pull request with a red check merges into.
+pub const BRANCH_CHECKS: &str = "github.branch.check_runs";
 /// The check run conclusions that count as green, lowercase as a check event carries them.
 pub const PASSING: [&str; 3] = ["success", "neutral", "skipped"];
 
@@ -251,6 +265,7 @@ pub fn output() -> Output {
             THREAD_COMMENTED,
             CHECKED,
             CHECK_RUNS,
+            BRANCH_CHECKS,
             reviews::REQUESTED,
             reviews::REMOVED,
             crate::request::REQUESTED,
@@ -276,6 +291,7 @@ pub fn output() -> Output {
             POLLED,
             TASK_CLAIMED,
             TASK_HELD,
+            POOL_RELEASED,
             RUNNER_ALIVE,
             WATCH_POSTED,
             DIOCESE_ALIVE,
@@ -283,6 +299,8 @@ pub fn output() -> Output {
             ASK_DISMISSED,
             ASK_POSTED,
             ASK_APPLIED,
+            ASK_COMMENTED,
+            ASK_UNCOMMENTED,
             TASK_ACTED,
             TASK_APPLIED,
             TASK_DROPPED,
@@ -304,7 +322,8 @@ pub struct Watch {
     pub resource: String,
     pub since: Timestamp,
     /// Which the intake reads first when a source limits its reads: 0 for an open wait or hold, 1
-    /// for an active task, 2 for a task that ended.
+    /// for an active task, 2 for a task that ended, 3 for a pull request a task owned that closed in
+    /// the last 7 days, whose reviews and comments the intake still reads.
     pub rank: u8,
 }
 
@@ -448,7 +467,13 @@ pub fn run(
         error
     };
     let mut linear = (!linear_triggers.is_empty())
-        .then(|| linear::Linear::start(bus, linear_triggers.clone()))
+        .then(|| {
+            linear::Linear::start(
+                bus,
+                linear_triggers.clone(),
+                factory.linear_blocker_closes(),
+            )
+        })
         .transpose()
         .map_err(|error| started("linear", error))?;
     let mut reviews = (!review_triggers.is_empty())
@@ -486,6 +511,8 @@ pub fn run(
     // Merge commits that have no check runs past the grace period, so they are not read again.
     let mut unchecked = HashSet::new();
     let mut known = pulls::Known::default();
+    // Each schedule's last slot published or skipped, so each slot is decided once.
+    let mut handled = HashMap::new();
     let mut first = true;
     loop {
         let tick = std::time::Instant::now();
@@ -506,7 +533,7 @@ pub fn run(
         // missing key fails that poll only.
         let mut failed: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
         if linear.is_none() && names("linear:") {
-            match linear::Linear::start(bus, Vec::new()) {
+            match linear::Linear::start(bus, Vec::new(), factory.linear_blocker_closes()) {
                 Ok(started) => linear = Some(started),
                 Err(error) => failed.entry("linear").or_default().push(error),
             }
@@ -517,7 +544,7 @@ pub fn run(
                 Err(error) => failed.entry("slack").or_default().push(error),
             }
         }
-        schedule::fire(bus, &schedules, now()?, first)?;
+        schedule::fire(bus, &schedules, now()?, first, &mut handled)?;
         first = false;
         let waited = watching.iter().filter_map(pull_request_repo);
         let polled: BTreeSet<&str> = repos.iter().copied().chain(waited).collect();
@@ -530,7 +557,7 @@ pub fn run(
                 (Vec::new(), false)
             }
         };
-        let (found, errors) = fetch(&polled, &cursors, &merges, &mut unchecked);
+        let (found, errors) = fetch(&polled, &cursors, &merges, &watching, &mut unchecked);
         // A publish error ends the intake: its restart recovers the source it left behind.
         let hooked = factory.github_webhook().is_some().then_some(&repos);
         let unread = publish_all(
@@ -676,6 +703,9 @@ fn pull_request_repo(watch: &Watch) -> Option<&str> {
     pull.split(['#', '@']).next()
 }
 
+/// The days after its task ended that feedback on a merged or closed pull request still reaches it.
+pub const CLOSED_FEEDBACK_DAYS: u32 = 7;
+
 /// The time, or `PRIORY_NOW` when set, so a test can stand at any time.
 pub fn now() -> Result<Timestamp, String> {
     match std::env::var("PRIORY_NOW") {
@@ -772,17 +802,32 @@ fn fetch(
     repos: &BTreeSet<&str>,
     cursors: &Cursors,
     merges: &[Merge],
+    watches: &[Watch],
     unchecked: &mut HashSet<String>,
 ) -> (Vec<Polled>, Vec<String>) {
     let mut polled = Vec::new();
     let mut failed = Vec::new();
     for repo in repos {
-        match issues::fetch_repo(repo, cursors, merges, unchecked) {
+        let closed = closed_pulls(watches, repo);
+        match issues::fetch_repo(repo, cursors, merges, &closed, unchecked) {
             Ok(found) => polled.extend(found),
             Err(error) => failed.push(error),
         }
     }
     (polled, failed)
+}
+
+/// The pull requests of `repo` whose task is active or done for under 8 days: the watches of
+/// rank 3, whose reviews and comments the poll still reads.
+fn closed_pulls(watches: &[Watch], repo: &str) -> BTreeSet<u64> {
+    watches
+        .iter()
+        .filter(|watch| watch.rank == 3)
+        .filter_map(|watch| {
+            let pull = watch.resource.strip_prefix("github:")?.strip_prefix(repo)?;
+            pull.strip_prefix('#')?.parse().ok()
+        })
+        .collect()
 }
 
 /// Publishes what a GitHub poll found. `hooked` holds the repositories a GitHub webhook reports, when
@@ -808,6 +853,10 @@ fn publish_all(
     } in polled
     {
         let unread = events.iter().any(|event| threads.unread(&id(&event.name)));
+        // The newest position a poll copy on the output records for this stream.
+        let mut stored = None;
+        // Whether the poll skipped a copy of a change a webhook reported first.
+        let mut skipped = false;
         for event in events {
             let source = match judge(&event, triggers, viewer, threads, published, unread)? {
                 Judged::Unread | Judged::Published => continue,
@@ -839,6 +888,7 @@ fn publish_all(
                 if let Some(other) = delivered.iter().find(|other| same_change(other, &source)) {
                     counted("github", "poll", "duplicate");
                     dispatch(bus, triggers, other)?;
+                    skipped = true;
                     continue;
                 }
             }
@@ -846,16 +896,20 @@ fn publish_all(
                 && HOOKED_GITHUB.contains(&source.kind.as_str())
                 && !event.baseline;
             publish_polled(bus, &source, "github", missed)?;
+            stored = Some(position(&source.data, stream.1));
             dispatch(bus, triggers, &source)?;
         }
         let cursor = cursors.get(&stream).copied();
         let top = top.max(cursor).unwrap_or_default();
-        if cursor.is_none() {
+        match cursor {
             // Its next poll is still a baseline, so the unread event starts no task then.
-            if unread {
-                continue;
+            None if unread => continue,
+            None => publish(bus, &baseline(&stream, top))?,
+            // A start resumes from the output, which holds no copy of a change a webhook reported.
+            Some(cursor) if skipped && top > cursor && stored != Some(top) && !unread => {
+                publish(bus, &moved(&stream, top))?;
             }
-            publish(bus, &baseline(&stream, top))?;
+            Some(_) => {}
         }
         cursors.insert(stream, top);
     }
@@ -1021,6 +1075,12 @@ fn baseline((repo, kind): &Stream, position: u64) -> Message {
         .subject(format!("{repo} {kind}"))
 }
 
+/// Marks where a stream stands after a poll skipped a webhook-reported change past its copies.
+fn moved(stream: &Stream, position: u64) -> Message {
+    let (repo, kind) = stream;
+    baseline(stream, position).id(id(&format!("{BASELINE}:{repo}:{kind}:{position}")))
+}
+
 /// Publishes a webhook's `message` and its task requests, and whether the output lacked the
 /// message: a redelivery or replay of the same body finds it there. Task request ids derive from
 /// the message id, so dispatching the stored message again publishes none twice, completes a
@@ -1153,7 +1213,7 @@ pub fn try_trigger(factory: &Factory, name: &str) -> Result<Tried, String> {
             *cursor = (*cursor).max(position(&source.data, stream.1));
         }
     }
-    let polled = issues::fetch_repo(repo, &cursors, &[], &mut HashSet::new())?;
+    let polled = issues::fetch_repo(repo, &cursors, &[], &BTreeSet::new(), &mut HashSet::new())?;
     let events = || polled.iter().flat_map(|polled| &polled.events);
     let viewer = viewer(events().map(|event| event.kind));
     // The intake rereads comments and reviews on every poll, however old, and the log's id
@@ -1289,14 +1349,23 @@ impl Observed {
         let mut data = self.data.clone();
         data["baseline"] = json!(self.baseline);
         let url = self.data["url"].as_str().unwrap_or_default().to_string();
-        let link = if self.kind.starts_with("github.issues.") {
-            "issue"
-        } else {
-            "pull_request"
+        let (link, subject) = match self.kind {
+            BRANCH_CHECKS => (
+                "commit",
+                format!(
+                    "{}@{}",
+                    self.repo,
+                    self.data["branch"].as_str().unwrap_or("?")
+                ),
+            ),
+            kind if kind.starts_with("github.issues.") => {
+                ("issue", format!("{}#{}", self.repo, self.number))
+            }
+            _ => ("pull_request", format!("{}#{}", self.repo, self.number)),
         };
         let mut message = Message::new(self.kind, data)
             .id(id(&self.name))
-            .subject(format!("{}#{}", self.repo, self.number))
+            .subject(subject)
             .time(time)
             .link(link, &url);
         mark_own(&mut message, viewer, thread);
@@ -1327,7 +1396,7 @@ impl Observed {
                 && commenter
                 && !outsider
                 && !agent
-                && self.data["open"] != false
+                && (self.data["open"] != false || trigger.closed == Some(true))
                 && (!self.baseline || trigger.backfill == Some(true))
         };
         triggers

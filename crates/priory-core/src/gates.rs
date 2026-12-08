@@ -5,8 +5,9 @@
 //! them.
 
 use crate::score::{self, Gauge, Judging, Run, Score, Verdict};
+use crate::tools::{Answer, redirect};
 use crate::trace::{self, Trace};
-use priory_factory::factory::{Decider, Factory, Intervention, ScoreKind, Step};
+use priory_factory::factory::{Confidence, Decider, Factory, Intervention, ScoreKind, Step};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
@@ -20,13 +21,15 @@ const JUDGE_CALLS: f64 = 5.0;
 /// The scorers that grade `outcome` at `step` of `task` before the daemon stores it: the step's
 /// `gate` for the outcome, then the factory's critic when the outcome grades a plan that leads to a
 /// model or code step and no person approves the plan, as `intervention = "plan"` makes one, unless
-/// autopilot may approve it.
+/// autopilot or its stated `confidence` may approve it.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn scorers(
     tx: &Transaction,
     task: i64,
     workflow: &str,
     step: &Step,
     outcome: &str,
+    confidence: Option<Confidence>,
     factory: &Factory,
 ) -> rusqlite::Result<Vec<String>> {
     let mut names = step.gate.get(outcome).cloned().unwrap_or_default();
@@ -47,7 +50,8 @@ pub(crate) fn scorers(
         |row| row.get(0),
     )?;
     let unread = intervention.as_deref() != Some(Intervention::Plan.as_str())
-        || crate::autopilot::approves_plans(tx, factory, task, workflow)?;
+        || crate::autopilot::approves_plans(tx, factory, task, workflow)?
+        || crate::tools::auto_approves(tx, factory, task, workflow, &step.id, outcome, confidence)?;
     if unread && !names.iter().any(|name| name == critic) {
         names.push(critic.to_owned());
     }
@@ -215,7 +219,7 @@ pub(crate) fn tick(
                     continue;
                 }
                 let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                kills.extend(park(&tx, id)?);
+                kills.extend(park(&tx, id, trace.factory)?);
                 tx.commit()?;
                 continue;
             }
@@ -304,7 +308,7 @@ fn drop_ended(db: &mut Connection) -> rusqlite::Result<()> {
 
 /// Ends the live run of gate `id` as asleep once its turn ended, since the result waits on a
 /// person's ask and a waiting agent holds no process. Returns the tmux session to kill.
-fn park(tx: &Transaction, id: i64) -> rusqlite::Result<Option<String>> {
+fn park(tx: &Transaction, id: i64, factory: &Factory) -> rusqlite::Result<Option<String>> {
     let (run, stopped): (i64, bool) = tx.query_row(
         "SELECT run, stopped FROM gates WHERE id = ?1",
         [id],
@@ -313,7 +317,7 @@ fn park(tx: &Transaction, id: i64) -> rusqlite::Result<Option<String>> {
     if !stopped {
         return Ok(None);
     }
-    crate::tools::sleep(tx, run)
+    crate::tools::sleep(tx, run, factory)
 }
 
 /// The scores of a finished grading thread. A thread that panicked graded nothing, so one error
@@ -346,6 +350,8 @@ struct Job {
     /// The lessons the pre-review reads, and its name: only it reads them.
     lessons: Vec<String>,
     pre_review: Option<String>,
+    /// The environment a judge starts with.
+    env: priory_runtime::script::Env,
 }
 
 fn prepare(
@@ -361,8 +367,8 @@ fn prepare(
         .into_iter()
         .partition(|name| factory.scorers.contains_key(name));
     let known: Vec<&str> = known.iter().map(String::as_str).collect();
-    let calibrations = Judging::new(db, factory, None).calibrations;
-    let gauges = score::gauges(factory, &known, &calibrations).unwrap_or_default();
+    let judging = Judging::new(db, factory, None);
+    let gauges = score::gauges(factory, &known, &judging).unwrap_or_default();
     let task = score::task_of(db, task)?.unwrap_or(score::Task {
         repo: None,
         base: None,
@@ -387,6 +393,7 @@ fn prepare(
         lost,
         lessons: Vec::new(),
         pre_review: None,
+        env: crate::secrets::daemon_env(factory),
     })
 }
 
@@ -414,8 +421,10 @@ fn grade(home: &Path, job: Job) -> Graded {
             };
             let mut judging = Judging {
                 calibrations: BTreeMap::new(),
+                intents: BTreeMap::new(),
                 budget,
                 spent: 0.0,
+                env: job.env.clone(),
             };
             let run = match job.pre_review.as_deref() == Some(gauge.name.as_str()) {
                 true => &reviewed,
@@ -519,7 +528,7 @@ fn apply(
         judges.sort_unstable();
         judges.dedup();
         ask(&tx, id, task, &judges, &uncalibrated)?;
-        let kill = park(&tx, id)?;
+        let kill = park(&tx, id, trace.factory)?;
         tx.commit()?;
         return Ok(kill);
     }
@@ -560,6 +569,18 @@ fn apply(
             .map(|lesson| format!("\n- {lesson}"))
             .collect();
         end(&tx, id, "refused", Some(&reason))?;
+        let (worktree, branch): (Option<String>, Option<String>) = tx.query_row(
+            "SELECT worktree, branch FROM tasks WHERE id = ?1",
+            [task],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let commit = worktree
+            .zip(branch)
+            .and_then(|(worktree, branch)| head(Path::new(&worktree), &branch));
+        let commit = commit.as_deref();
+        trace::sent_back(
+            &tx, trace, task, run, &step, &outcome, &target, commit, &reason,
+        )?;
         wake(
             &tx,
             task,
@@ -724,18 +745,19 @@ fn wake(tx: &Transaction, task: i64, text: &str) -> rusqlite::Result<()> {
     crate::tools::set_ready(tx, task)
 }
 
-/// Records a person's answer to `ask`, when it is a gate's: the gate acts on it at its next tick.
-/// None for another ask.
+/// Records a person's answer to a gate's ask, so the gate acts on it at its next tick. Other text
+/// from a person sends each task whose result waits on the ask back to its gated step with the
+/// text first. None for another ask.
 pub(crate) fn answered(
     tx: &Transaction,
-    ask: i64,
-    answer: &str,
-    by: &str,
+    trace: &Trace,
+    answer: &Answer,
+    options: &[String],
 ) -> rusqlite::Result<Option<Result<String, String>>> {
     let name: Option<String> = tx
         .query_row(
             "SELECT name FROM asks WHERE id = ?1 AND name LIKE 'gate-%' AND kind = 'agent'",
-            [ask],
+            [answer.ask],
             |row| row.get(0),
         )
         .optional()?
@@ -743,17 +765,90 @@ pub(crate) fn answered(
     let Some(name) = name else {
         return Ok(None);
     };
-    if answer != GRADE_AGAIN && answer != LET_THROUGH {
+    let record = || {
+        tx.execute(
+            "UPDATE asks SET answer = ?2, answered = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+               answered_by = ?3 WHERE id = ?1",
+            params![answer.ask, answer.text, answer.by],
+        )
+    };
+    if answer.text == GRADE_AGAIN || answer.text == LET_THROUGH {
+        record()?;
+        return Ok(Some(Ok(format!("ask {name} answered"))));
+    }
+    if !redirect::may_redirect(&answer.by) {
         return Ok(Some(Err(format!(
             "ask {name} takes one of: {GRADE_AGAIN}, {LET_THROUGH}"
         ))));
     }
+    if let Some(meant) = crate::tools::meant(&answer.text, options) {
+        return Ok(Some(Err(format!(
+            "ask {name} takes one of: {GRADE_AGAIN}, {LET_THROUGH}; did you mean {meant}?"
+        ))));
+    }
+    let held: Vec<(i64, i64, String, String, bool, bool)> = {
+        let mut statement = tx.prepare(&format!(
+            "SELECT gates.id, gates.task, tasks.workflow, gates.step, runs.ended IS NULL, {PARKED}
+             FROM gates JOIN tasks ON tasks.id = gates.task JOIN runs ON runs.id = gates.run
+             WHERE gates.ask = ?1 AND gates.state = 'grading' ORDER BY gates.id"
+        ))?;
+        statement
+            .query_map([answer.ask], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    // A run whose turn has not ended yet still holds its agent, so its step cannot start again.
+    if let Some((_, task, ..)) = held.iter().find(|(.., live, _)| *live) {
+        return Ok(Some(Err(format!(
+            "ask {name} waits for the turn of task {task} to end: answer it again in a moment"
+        ))));
+    }
+    record()?;
     tx.execute(
-        "UPDATE asks SET answer = ?2, answered = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
-           answered_by = ?3 WHERE id = ?1",
-        params![ask, answer, by],
+        "INSERT OR IGNORE INTO redirects (ask) VALUES (?1)",
+        [answer.ask],
     )?;
-    Ok(Some(Ok(format!("ask {name} answered"))))
+    let instruction = format!(
+        "A person answered the gate that holds your result with an instruction instead of \
+         grading it again: {}. Follow it, then end the step again.",
+        answer.text.trim_end().trim_end_matches('.')
+    );
+    let mut steps = Vec::new();
+    for (id, task, workflow, step, _, parked) in held {
+        // A task cancelled or moved on since its gate parked keeps its state, as `drop_ended` would.
+        if !parked {
+            end(
+                tx,
+                id,
+                "dropped",
+                Some("its run ended before the gate graded it"),
+            )?;
+            continue;
+        }
+        end(
+            tx,
+            id,
+            "dropped",
+            Some("a person answered its ask with an instruction"),
+        )?;
+        redirect::rerun(tx, trace, task, &workflow, &step, &instruction)?;
+        steps.push(format!("task {task} back to step {step}"));
+    }
+    if steps.is_empty() {
+        return Ok(Some(Ok(format!("ask {name} answered"))));
+    }
+    Ok(Some(Ok(format!(
+        "ask {name} answered: {}",
+        steps.join(", ")
+    ))))
 }
 
 fn end(tx: &Transaction, id: i64, state: &str, reason: Option<&str>) -> rusqlite::Result<()> {
@@ -768,6 +863,117 @@ fn end(tx: &Transaction, id: i64, state: &str, reason: Option<&str>) -> rusqlite
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_person_or_their_session_writes_on_a_gates_ask() {
+        let groom = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/groom");
+        let factory = priory_factory::factory::load(&groom).0;
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: priory_runtime::transcript::usage,
+        };
+        let mut db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (key, workflow, step, state, band, lane, lane_derived, trigger,
+               source, entered)
+             VALUES ('cli:7', 'groom', 'groom', 'asleep', 'now', 'cli', 0, 'cli', '7',
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+             INSERT INTO asks (task, step, kind, name, question, options)
+             VALUES (1, 'groom', 'agent', 'gate-1-1', 'Gates hold results.',
+               '[\"grade again\",\"let it through\"]');",
+        )
+        .unwrap();
+        let tx = db.transaction().unwrap();
+
+        for by in ["agent:lead", crate::tools::AUTO, crate::tools::AUTOPILOT] {
+            let answer = Answer {
+                ask: 1,
+                text: "add a test first".to_owned(),
+                revision: 1,
+                run: false,
+                by: by.to_owned(),
+                comments: Vec::new(),
+            };
+            assert_eq!(
+                crate::tools::answer_in(&tx, &answer, &trace, &|_, _| None).unwrap(),
+                Err("ask gate-1-1 takes one of: grade again, let it through".to_owned()),
+                "{by}"
+            );
+        }
+        let open: bool = tx
+            .query_row(
+                "SELECT answer IS NULL AND NOT EXISTS (SELECT 1 FROM redirects) FROM asks",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(open, "the ask stays open");
+    }
+
+    #[test]
+    fn an_instruction_on_a_shared_gate_ask_reruns_only_a_task_still_parked_at_the_gate() {
+        let groom = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/groom");
+        let factory = priory_factory::factory::load(&groom).0;
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: priory_runtime::transcript::usage,
+        };
+        let mut db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (key, workflow, step, state, band, lane, lane_derived, trigger,
+               source, entered)
+             VALUES ('cli:7', 'groom', 'groom', 'asleep', 'now', 'cli', 0, 'cli', '7',
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+               ('cli:8', 'groom', 'groom', 'dropped', 'now', 'cli', 0, 'cli', '8',
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+             INSERT INTO runs (task, step, tmux, session, ended, ended_as)
+             VALUES (1, 'groom', 't', 's1', '2026-12-07T10:00:00Z', 'asleep'),
+               (2, 'groom', 't', 's2', '2026-12-07T10:00:00Z', 'asleep');
+             INSERT INTO asks (task, step, kind, name, question, options)
+             VALUES (1, 'groom', 'agent', 'gate-1-1', 'Gates hold results.',
+               '[\"grade again\",\"let it through\"]');
+             INSERT INTO gates (run, task, step, outcome, arguments, result, scorers, ask)
+             VALUES (1, 1, 'groom', 'done', '{}', '', '[]', 1),
+               (2, 2, 'groom', 'done', '{}', '', '[]', 1);",
+        )
+        .unwrap();
+        let tx = db.transaction().unwrap();
+        let answer = Answer {
+            ask: 1,
+            text: "add a test first".to_owned(),
+            revision: 1,
+            run: false,
+            by: "ana".to_owned(),
+            comments: Vec::new(),
+        };
+
+        let answered = crate::tools::answer_in(&tx, &answer, &trace, &|_, _| None).unwrap();
+
+        assert_eq!(
+            answered,
+            Ok("ask gate-1-1 answered: task 1 back to step groom".to_owned())
+        );
+        let states: Vec<(String, String)> = tx
+            .prepare("SELECT tasks.state, gates.state FROM tasks JOIN gates ON gates.task = tasks.id ORDER BY tasks.id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            states,
+            [
+                ("ready".to_owned(), "dropped".to_owned()),
+                ("dropped".to_owned(), "dropped".to_owned())
+            ]
+        );
+    }
 
     #[test]
     fn a_grading_thread_that_panicked_refuses_the_result() {

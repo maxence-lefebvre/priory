@@ -10,6 +10,7 @@ config page gives a field table, a complete example and the errors `priory check
 | [workflows.md](workflows.md) | `workflows/<name>.toml`: steps, deciders, effects, outcomes and `priory check --explain` |
 | [agents.md](agents.md) | `agents/<name>/agent.md`: harness, model, session and permissions |
 | [triggers.md](triggers.md) | `triggers/<name>.toml`: one section per source, and `hold` |
+| [keep-busy.md](keep-busy.md) | `keep-busy.toml`: the pools the picker takes items from while the queue is idle |
 | [lanes.md](lanes.md) | `lanes.toml`: the rules that derive a task's lane, and each lane's `max_running` and the hours it holds in |
 | [runners.md](runners.md) | `runners/<hostname>.toml`: platform and share of the machine |
 | [views.md](views.md) | `views/<name>.toml`: the web view's layouts |
@@ -67,6 +68,7 @@ or the Red Hat YAML extension:
 | `triggers/*.toml` | `config/trigger.json` |
 | `runners/*.toml` | `config/runner.json` |
 | `lanes.toml` | `config/lanes.json` |
+| `keep-busy.toml` | `config/keep-busy.json` |
 | `views/*.toml` | `config/view.json` |
 | `scorers/*.toml` | `config/scorer.json` |
 | `agents/*/agent.md` | `config/agent.json`, for tools that read frontmatter; editors do not |

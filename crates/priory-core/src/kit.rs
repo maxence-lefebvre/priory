@@ -32,6 +32,25 @@ fn digest<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> String {
 pub(crate) struct Fetched {
     pub(crate) commit: String,
     files: KitFiles,
+    /// Each memory file its memories folder held in the commit's history, by name, once per text,
+    /// with the Unix time of the newest commit that wrote it.
+    history: BTreeMap<String, Vec<(Vec<u8>, i64)>>,
+}
+
+impl Fetched {
+    /// Whether the memories folder holds `bytes` as the file of memory `name` now, or a commit at
+    /// or after the Unix time `since` wrote it there.
+    pub(crate) fn held(&self, name: &str, bytes: &[u8], since: i64) -> bool {
+        self.files
+            .memories
+            .get(name)
+            .is_some_and(|memory| memory.value.bytes == bytes)
+            || self.history.get(name).is_some_and(|versions| {
+                versions
+                    .iter()
+                    .any(|(version, time)| version == bytes && *time >= since)
+            })
+    }
 }
 
 /// The commits runs get now: the kit's and the memories repository's, each when the runner has one.
@@ -338,12 +357,30 @@ impl Settings {
         }
     }
 
+    /// The paths of the repository that runs read: the kit's skills folder, instructions file and
+    /// memories folder, or the memories repository's memories folder.
+    fn paths(&self) -> Vec<&str> {
+        match self {
+            Settings::Kit(kit) => kit.paths().iter().map(|(_, path)| *path).collect(),
+            Settings::Memories(memories) => vec![memories.path()],
+        }
+    }
+
     /// The files of the commit checked out in `dir`.
     fn load(&self, dir: &Path) -> (KitFiles, Vec<factory::Problem>) {
         match self {
             Settings::Kit(kit) => factory::load_kit(dir, kit),
             Settings::Memories(memories) => factory::load_memories_repo(dir, memories),
         }
+    }
+
+    /// The memories folder inside the repository, without `./` or a trailing `/`.
+    fn memories_folder(&self) -> &str {
+        let folder = match self {
+            Settings::Kit(kit) => kit.paths()[2].1,
+            Settings::Memories(memories) => memories.path(),
+        };
+        folder.trim_start_matches("./").trim_end_matches('/')
     }
 
     fn place(&self, factory: &Factory, home: &Path) -> std::io::Result<(String, PathBuf)> {
@@ -543,8 +580,45 @@ impl Fetcher {
             ),
             params![commit, error],
         )?;
+        if let Some(current) = self.current() {
+            crate::memories::take_over(db, current)?;
+        }
         Ok(())
     }
+}
+
+/// The description of each memory in the memories folder of commit `base` of the mirror `mirror`:
+/// the memories repository's when `memories`, else the kit's.
+pub(crate) fn base_memories(
+    factory: &Factory,
+    home: &Path,
+    mirror: &Path,
+    base: &str,
+    memories: bool,
+) -> Result<BTreeMap<String, String>, String> {
+    let settings = factory.settings.as_ref().map(|s| &s.value);
+    let settings = if memories {
+        settings
+            .and_then(|s| s.memories.clone())
+            .map(Settings::Memories)
+    } else {
+        settings.and_then(|s| s.kit.clone()).map(Settings::Kit)
+    }
+    .ok_or("the factory names no repository for the memories")?;
+    let fetched = load(&settings, mirror, home, base.to_owned())?;
+    Ok(fetched
+        .files
+        .memories
+        .iter()
+        .map(|(name, memory)| (name.clone(), memory.value.description.clone()))
+        .collect())
+}
+
+/// The folder under Priory home that holds the checkout of `commit`: `kit/<commit>` for the kit, and
+/// `kit/<commit>-memories` for the memories repository, whose checkout holds other paths.
+pub(crate) fn checkout(home: &Path, commit: &str, memories: bool) -> PathBuf {
+    let suffix = if memories { "-memories" } else { "" };
+    home.join("kit").join(format!("{commit}{suffix}"))
 }
 
 /// A repository as `git fetch` takes it, a relative path made absolute, and its bare mirror under
@@ -588,7 +662,8 @@ fn load(
     home: &Path,
     commit: String,
 ) -> Result<Fetched, String> {
-    let dir = runtime::kit_checkout(mirror, &home.join("kit"), &commit)?;
+    let target = checkout(home, &commit, matches!(settings, Settings::Memories(_)));
+    let dir = runtime::kit_checkout(mirror, &target, &commit, &settings.paths())?;
     let (files, problems) = settings.load(&dir);
     if let Some(first) = problems.first() {
         let at = first
@@ -604,7 +679,29 @@ fn load(
             first.message
         ));
     }
-    Ok(Fetched { commit, files })
+    let folder = settings.memories_folder();
+    let mut history: BTreeMap<String, Vec<(Vec<u8>, i64)>> = BTreeMap::new();
+    for (path, bytes, time) in runtime::kit_history(mirror, &commit, folder)? {
+        let name = match folder {
+            "" | "." => Some(path.as_str()),
+            folder => path
+                .strip_prefix(folder)
+                .and_then(|rest| rest.strip_prefix('/')),
+        }
+        .and_then(|rest| rest.strip_suffix(".md"))
+        .filter(|name| !name.contains('/'));
+        if let Some(name) = name {
+            history
+                .entry(name.to_owned())
+                .or_default()
+                .push((bytes, time));
+        }
+    }
+    Ok(Fetched {
+        commit,
+        files,
+        history,
+    })
 }
 
 /// `the kit fails to fetch since <time>: <error>; runs ...` while the kit's last fetch failed, and
@@ -634,4 +731,61 @@ pub fn banner(db: &Connection) -> rusqlite::Result<Option<String>> {
         lines.extend(line);
     }
     Ok((!lines.is_empty()).then(|| lines.join("; ")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ACCEPT: i64 = 1_000;
+
+    /// A fetched commit whose memories folder holds `head` as `fact.md`, with `history` its
+    /// earlier texts, each with the time of the newest commit that wrote it.
+    fn fetched(head: &[u8], history: &[(&[u8], i64)]) -> Fetched {
+        let mut files = KitFiles::default();
+        files.memories.insert(
+            "fact".to_owned(),
+            factory::Loaded {
+                file: PathBuf::from("memories/fact.md"),
+                value: Memory {
+                    description: "What fact says.".to_owned(),
+                    paths: Vec::new(),
+                    step: None,
+                    bytes: head.to_vec(),
+                },
+                lines: Default::default(),
+            },
+        );
+        let versions = history
+            .iter()
+            .map(|(bytes, time)| (bytes.to_vec(), *time))
+            .collect();
+        Fetched {
+            commit: "c0ffee".to_owned(),
+            files,
+            history: BTreeMap::from([("fact".to_owned(), versions)]),
+        }
+    }
+
+    #[test]
+    fn held_when_only_the_head_holds_the_accepted_file() {
+        let commit = fetched(b"accepted", &[(b"accepted", ACCEPT - 1)]);
+        assert!(commit.held("fact", b"accepted", ACCEPT));
+    }
+
+    #[test]
+    fn held_when_only_a_commit_at_or_after_the_accept_wrote_the_file() {
+        let commit = fetched(b"edited", &[(b"accepted", ACCEPT), (b"edited", ACCEPT + 1)]);
+        assert!(commit.held("fact", b"accepted", ACCEPT));
+    }
+
+    #[test]
+    fn held_not_when_the_head_differs_and_only_an_older_commit_wrote_the_file() {
+        let commit = fetched(
+            b"edited",
+            &[(b"accepted", ACCEPT - 1), (b"edited", ACCEPT + 1)],
+        );
+        assert!(!commit.held("fact", b"accepted", ACCEPT));
+        assert!(!commit.held("other", b"accepted", ACCEPT));
+    }
 }

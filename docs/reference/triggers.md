@@ -46,9 +46,10 @@ cannot tell which keys a source refuses; `priory check` does.
 | `max_running` | integer | no | no cap | The most of its tasks that may have a live run at once, 1 or more. New starts past it wait, in every band. See [runs.md](../daemon/runs.md#at-most-so-many-running) | `3` |
 | `caps` | table | no | no cap | Spend caps in dollars for its tasks: `task`, `day` and `week`, each above zero. See [spend.md](../daemon/spend.md) | `{ task = 2.0, day = 10.0 }` |
 | `pre` | table | no | | A script that runs on each matching event before its task request, and can drop or change it. See [`pre`](#pre) | `{ argv = ["scripts/sentry-pre"] }` |
-| `staged` | boolean | no | `false` | Whether its tasks are a trial: model steps run, and each task blocks before its first irreversible step with what that step would have done. See [Staged tasks](../daemon/tools.md#staged-tasks) | `true` |
+| `staged` | boolean | no | `false` | Whether its tasks are a trial: model steps run, and each task blocks at its first irreversible step with what that step would have done. An irreversible model step runs, and the guard records its writes instead of making them. See [Staged tasks](../daemon/tools.md#staged-tasks) | `true` |
 | `intent` | string | no | | One sentence, on one line, on the outcome the trigger exists for. See [`intent` and `noop`](#intent-and-noop) | `"Fix each labeled bug with a reviewed pull request."` |
 | `noop` | list of strings | no | `[]` | The cases that must create no ask and no write. See [`intent` and `noop`](#intent-and-noop) | `["The issue is a question, not a bug."]` |
+| `pool` | string | no | | The pool of [`keep-busy.toml`](keep-busy.md) its matching events fill. Each event's item waits there until the picker requests its task. Needs `key` | `"backlog"` |
 | `journal` | table | no | `keep = "90d"`, no `reads` | How long its journal keeps entries, and which other triggers' journals its runs may read. See [`journal`](#journal) | `{ keep = 500, reads = ["daily-report"] }` |
 
 Without a `repo`, a Linear, Sentry, Honeycomb, Intercom or Slack trigger's tasks block before their first run.
@@ -85,9 +86,10 @@ backfill = false               # true: the first poll's events start tasks too
 
 A `github` trigger with `on = "pull_request.comment"`, `"pull_request_review_comment"` or
 `"pull_request_review.submitted"` starts a task when someone comments on or reviews an open pull
-request of `repo` that `author` opened. Its task is keyed to the pull request and subscribes to it,
-so later comments reach that task. A pull request that an active task already owns gets no new
-task: its comments go to that task (see
+request of `repo` that `author` opened. With `closed = true`, a merged or closed pull request
+counts too, once an owner, member or collaborator of `repo` commented on it in the last 7 days.
+Its task is keyed to the pull request and subscribes to it, so later comments reach that task.
+A pull request that an active task already owns gets no new task: its comments go to that task (see
 [routing.md](../daemon/routing.md#comments-on-a-pull-request-no-task-owns)). A bot's review starts
 a task only when `commenter` names the bot. A comment from someone without write access starts no
 task. Neither does an agent's comment, one by the login `gh` runs as whose body holds
@@ -103,6 +105,7 @@ several runners, a comment reaches the task that owns its pull request on whiche
 | `on` | string | yes | | `pull_request.comment` for a comment on the conversation, `pull_request_review_comment` for a comment in a review thread, `pull_request_review.submitted` for a review | `"pull_request.comment"` |
 | `filter` | table | yes | | `author`: the GitHub login that opened the pull request. `commenter`, optional: the login that wrote the comment or review | `{ author = "octocat" }` |
 | `key` | string | no | the number | `pull_request.number`. The task key is `github:owner/name#42` | `"pull_request.number"` |
+| `closed` | boolean | no | `false` | Whether feedback on a merged or closed pull request starts a task too. Feedback on a pull request a task owned reaches that task without it, for 7 days after the task is done | `true` |
 
 One trigger takes one `on`, so comments, thread comments and reviews take a file each. This one
 starts a task for each conversation comment on a pull request that `octocat` opened. Save it as
@@ -392,6 +395,7 @@ Starts or wakes a task at a time of day. See [schedule.md](../intake/schedule.md
 | `days` | array of `mon` to `sun` | no | every day | The weekdays it fires on | `["mon", "fri"]` |
 | `every` | duration | no | once a day | How often it fires again after `at`, the same day. At least `1m` | `"1h"` |
 | `until` | `HH:MM` or duration | no | the end of the day | When its day of firings ends: a time of day, or a duration after `at` | `"18:00"`, `"9h"` |
+| `late` | duration | no | never | The longest a firing may wait past its slot before it is skipped. At least `5m` | `"3h"` |
 | `timezone` | string | no | the machine's zone | The IANA zone `at` is read in | `"Europe/Paris"` |
 | `key` | string | no | one task per firing | A fixed key: every firing names the same task, `schedule:<key>` | `"support-day"` |
 | `prompt` | string | no | | What a firing tells the asleep task it wakes | `"Sweep the support queue."` |
@@ -427,7 +431,7 @@ workflow = "implement"
 | `intent` and `noop` | Always |
 | `max_running` | Always: it caps the live runs of every `cli` task |
 | `caps` | Always: they count toward every `cli` task |
-| `staged` | Always: every `cli` task blocks before its first irreversible step |
+| `staged` | Always: every `cli` task blocks at its first irreversible step, which writes nothing |
 
 A request ignores `source`, `workflow`, `key`, `lane`, `labels`, `hold` and `pre`: its labels are its `--label` flags. Like every trigger's
 `repo`, that repository is polled for GitHub events.
@@ -454,7 +458,7 @@ request. See Holds in
 | `after` | integer, string, or a list of them | no | | Other tasks' ids, until each ends, or Linear issues, until each is Done or Canceled | `[12, "ENG-7"]` |
 | `merge` | string, or a list of them | no | | Pull requests, `owner/name#42` or `42` in the task's repository: until each merges | `"owner/name#42"` |
 | `if_closed` | `release`, `drop` or `ask` | no | `ask` | What a pull request closed without a merge does. With `merge` only | `"drop"` |
-| `blockers` | boolean | no | `false` | Until the task's Linear issue has no open blocker | `true` |
+| `blockers` | boolean | no | `false` | Until the task's Linear issue has no open blocker, as [`[intake] linear_blocker_closes`](factory.md#intake) counts it | `true` |
 | `parked` | boolean | no | `false` | Until a comment or review trigger's request for the pull request that keys the task. Takes no other condition. The pull request's merge marks the task done, and its close drops it. `priory adopt` sets it | `true` |
 
 The task is released once every condition is met. With none, a person releases it.
@@ -622,13 +626,18 @@ reads = ["daily-report"]
 | `` a `pull_request.review_requested` trigger needs `reviewer = "<GitHub login>"` `` | No `reviewer`, or one that is not letters, digits and dashes |
 | `` a `pull_request.review_requested` trigger takes no `<key>`: ... `` | `repo`, `filter` or `key` on a review request trigger |
 | `` team `<team>` is not `org/team`, a GitHub organization and team slug `` | An entry of `teams` that is not an organization, a `/` and a team slug |
-| `` only a GitHub `pull_request.review_requested` trigger names a `reviewer` `` | `reviewer` on another trigger |
+| `` only a GitHub `pull_request.review_requested` trigger names a `reviewer` `` | `reviewer` on another trigger. `teams` gets the same with `` names `teams` `` |
 | `` `filter` works only with `on = "*.labeled"`, on `label` `` | A GitHub `filter` on another event or key, except a comment or review trigger's |
 | `` a GitHub trigger's `key` is `issue.number` `` | Another `key`. `pull_request.number` for a pull request event |
 | `` a `linear.view` trigger, and only it, names a `view` `` | `view` missing on `linear.view`, or set on `linear` |
-| `` a `linear` trigger handles `issue.created`, `issue.state_changed`, `comment.created`, not `<on>` `` | A bad `on`. `linear.view` lists `issue.entered`, `issue.left` |
+| `` a `linear` trigger handles `issue.created`, `issue.state_changed`, `comment.created`, not `<on>` `` | A bad `on`. `linear.view` and `linear.project` list `issue.entered`, `issue.left` |
 | `` a `linear` trigger filters on `team`, `project`, `label` or `state` `` | Another `filter` key |
 | `` a `linear.view` trigger takes no `filter`: its view filters `` | A `filter` on a view trigger |
+| `` a `linear.project` trigger filters on `assignee` or `state` `` | Another `filter` key |
+| `` a `linear.project` trigger names a `project`: its UUID or its slug id `` | No `project`, or one that is not letters, digits, `-` and `_` |
+| `` only a `linear.project` trigger names a `project` `` | `project` on another source |
+| `` filter `assignee` is a Linear user's id or email `` | A `linear.project` `assignee` that is neither a UUID nor an email |
+| `` filter `state` lists state types: ... `` | A `linear.project` `state` that is empty or names something other than a state type |
 | `` a Linear trigger's `repo` is `owner/name` `` | A malformed `repo`. Slack gets the same with `a Slack trigger's` |
 | `` a Linear trigger's `key` is `issue.identifier` `` | Another `key` |
 | `` a Slack trigger handles `message.posted`, not `<on>` `` | A bad `on` |
@@ -646,16 +655,24 @@ reads = ["daily-report"]
 | `` a `figma` trigger filters on `file` `` | Another `filter` key |
 | `` a Figma trigger's `repo` is `owner/name` `` | A malformed `repo` |
 | `` a Figma trigger's `key` is `file.key` `` | Another `key` |
+| `` a `sentry` trigger needs `[webhooks.sentry]` in factory.toml: Sentry events arrive only by webhook `` | A `sentry` trigger in a factory without `[webhooks.sentry]`. `honeycomb` and `intercom` get the same with their own table, and `alerts` or `conversations` |
+| `` a `sentry` trigger handles `issue.created`, not `<on>` `` | A bad `on`. `honeycomb` takes `trigger.fired`, and `intercom` takes `conversation.created` |
+| `` a `sentry` trigger filters on `project` or `level` `` | Another `filter` key. `honeycomb` takes `environment` or `trigger` |
+| `` an `intercom` trigger takes no `filter` `` | A `filter` on an `intercom` trigger |
+| `` a Sentry trigger's `repo` is `owner/name` `` | A malformed `repo`. Honeycomb and Intercom get the same with their own name |
+| `` a Sentry trigger's `key` is `issue.id` `` | Another `key`. `trigger.id` for Honeycomb, `conversation.id` for Intercom |
+| `` a trigger's `repo` is `owner/name` `` | A malformed `repo` on a source with no check of its own, such as `cli` |
 | `` only a GitHub, Linear or Slack trigger has `backfill` `` | `backfill` on a schedule, `cli`, `sentry`, `honeycomb`, `intercom`, `cloudwatch` or `figma` trigger |
 | `` only a Slack trigger names a `channel` `` | `channel` on another source |
-| `` only a schedule trigger has `<key>` `` | `at`, `days`, `every`, `until`, `timezone` or `prompt` on another source |
+| `` only a schedule trigger has `<key>` `` | `at`, `days`, `every`, `until`, `late`, `timezone` or `prompt` on another source |
 | `` a schedule trigger needs `at = "HH:MM"` `` | A schedule without `at` |
 | `` `every` is shorter than the intake's 1-minute poll `` | `every` under `1m` |
+| `` `late` is under 5 minutes, so a firing the intake sees a poll late is skipped `` | `late` under `5m` |
 | `` `until` is before `at`, so it never fires `` | A time-of-day `until` earlier than `at` |
 | `"<text>" is not a time of day such as "09:00"` | A bad `at` |
 | `"<text>" is not a day: use mon, tue, wed, thu, fri, sat or sun` | A bad entry in `days` |
 | `` `days` is empty, so it never fires `` | `days = []` |
-| `"<text>" is not a duration such as 90s, 15m or 2h` | A bad `every` |
+| `"<text>" is not a duration such as 90s, 15m or 2h` | A bad `every` or `late` |
 | `"<text>" is not a time of day such as "18:00" or a duration such as 8h` | A bad `until` |
 | `"<text>" is not a time zone such as "Europe/Paris"` | A `timezone` that is not an IANA name |
 | `` `intervention = "hands-off"` needs a `lead`: the agent that answers asks in the person's place `` | `hands-off` without `lead` |

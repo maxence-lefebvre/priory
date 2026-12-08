@@ -5,6 +5,11 @@ could ask a named investigator agent one question, and get the report in its nex
 builds nothing. It holds the model, the first code slice with its tests, the slices after it, and
 the open questions with a recommendation for each.
 
+Status: partly built. The first slice, a consult with no worktree (later slice 2) and the consult
+from a person (later slice 4) are on main
+([tools.md](../daemon/tools.md#consulting-an-investigator)). Real-run tests prove two of the three
+harness facts (later slice 8). The other later slices are not built.
+
 The daemon starts the investigator as a short, read-only run with its own MCP servers and a cost
 cap. The asking run never gets those servers. Claude Code's own subagents cannot do this, by the
 brief for this note: a subagent inherits its parent's MCP servers, so it reaches nothing the
@@ -295,7 +300,8 @@ and consults per step in `priory report`. They are later slices 8 and 9.
    the servers its agent lists, with `--strict-mcp-config`, so a run gets those and no others.
    Without this, a worker may already hold the server and an investigator may hold the worker's.
    Built: a run gets the servers its agent lists and no others, for Claude Code and Codex
-   ([agents.md](../reference/agents.md#mcpservers)). Not built: the proof with a real harness.
+   ([agents.md](../reference/agents.md#mcpservers)). Partly built: the proof with a real harness,
+   as later slice 8 says.
 2. `investigator` on an agent, `[consult]` and `[mcp.<name>]` in `factory.toml`, in the schema
    and the JSON Schemas, with the check rules above.
 3. The `consult` tool, served only to runs of an agent in `[consult.allow]`.
@@ -348,27 +354,36 @@ Tests, through the CLI with the fake harness the daemon tests use:
 
 ## Later slices
 
-1. The question and the report on the task page, from a reviewed design.
-2. No worktree for a consult. The first slice gives the investigator a worktree as a lead task
-   has one. An investigator that reads only outside systems needs none.
-3. Several consults in one turn: the worker asks two investigators and wakes when both reported.
-4. A consult from a person: `priory consult AGENT QUESTION` prints the report, for the desk and
-   for a person's own session through [priory-plugin.md](priory-plugin.md).
-   Built: the command waits and prints the report or the no-report line
-   ([tools.md](../daemon/tools.md#a-consult-from-a-person)). Where it differs: it is a command
-   only, with no `consult` tool on the outside server, since a call that waits up to `deadline`
-   meets an MCP client's timeout, and a person's session runs the command. A person may consult
-   every investigator. The investigator's task needs a repository, from `--repo` or
-   `triggers/cli.toml`, until slice 2 drops its worktree.
-5. A report kept for reuse: the same question about the same issue within an hour returns the
-   stored report, marked with its age.
-6. Codex investigators, once a Codex run can be limited to named MCP tools.
-7. `priory report consults`: per investigator, the count, the share `unknown`, the time and the
-   cost, with counts beside every rate.
-8. The proof of the three harness facts with a real run of Claude Code, which the first slice
-   checked in its help and docs only. The settings an investigator loads have that proof.
-9. The consult as a span under the step that asked in a task's exported trace, and consults per
-   step in `priory report`.
+1. Not built. The question and the report on the task page, from a reviewed design.
+2. Built. No worktree for a consult. The first slice gave the investigator a worktree as a lead
+   task has one. An investigator that reads only outside systems needs none. Where it differs:
+   every investigator runs in an empty folder, `PRIORY_HOME/consults/<task>`, with no agent key to
+   keep a worktree, so a `Read` or `Grep` rule reads nothing of the repository. A person's consult
+   needs no repository: `--repo` only picks the repository whose secrets the investigator gets.
+3. Not built. Several consults in one turn: the worker asks two investigators and wakes when both
+   reported. It needs a migration: the unique index `one_open_consult_per_task` on `consults` allows
+   one open consult per task, and dropping it is not an additive migration.
+4. Built. A consult from a person: `priory consult AGENT QUESTION` prints the report, for the desk
+   and for a person's own session through [priory-plugin.md](priory-plugin.md). The command waits
+   and prints the report or the no-report line
+   ([tools.md](../daemon/tools.md#a-consult-from-a-person)). Where it differs: it is a command only,
+   with no `consult` tool on the outside server, since a call that waits up to `deadline` meets an
+   MCP client's timeout, and a person's session runs the command. A person may consult every
+   investigator. Slice 2 dropped the investigator's worktree, so it needs no repository.
+5. Not built. A report kept for reuse: the same question about the same issue within an hour returns
+   the stored report, marked with its age.
+6. Not built. Codex investigators, once a Codex run can be limited to named MCP tools.
+7. Not built. `priory report consults`: per investigator, the count, the share `unknown`, the time
+   and the cost, with counts beside every rate.
+8. Partly built. No real run proves yet that a subagent inherits its parent's MCP servers. The
+   proof of the three harness facts with a real run of Claude Code, which the first slice checked
+   in its help and docs only. The settings an investigator loads have that proof. Two ignored tests
+   run the real `claude`: one shows that `--strict-mcp-config` loads no connector
+   (`crates/priory/tests/runtime/mcp_servers.rs`), and one that `dontAsk` denies an investigator a
+   `Bash` rule of the person's or the repository's settings
+   (`crates/priory/tests/runtime/consult/mod.rs`).
+9. Not built. The consult as a span under the step that asked in a task's exported trace, and
+   consults per step in `priory report`.
 
 ## Open questions
 

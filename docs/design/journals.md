@@ -2,9 +2,14 @@
 
 This note designs journals: the state a scheduled automation keeps from one run to the next, kept
 on the log every runner shares. With it, any runner can run any automation and start from where the
-last run stopped. The note builds nothing. It holds what exists, the model, storage, security, how
-an automation moves over, failure modes, five slices that each ship alone, and the open questions
-with a recommendation each.
+last run stopped. It holds what exists, the model, storage, security, how an automation moves
+over, failure modes, five slices that each ship alone, and the open questions with a recommendation
+each.
+
+Status: built. All five slices are on main: the journal tools and commands, import, retention and
+reads across triggers ([triggers.md](../reference/triggers.md#journal)), log compaction, and the web
+view with export. [How to move an automation's files onto its journal](../journals.md) shows how
+to use them.
 
 ## What exists today
 
@@ -305,9 +310,17 @@ through a `run` action's `PRIORY_TASK`.
   - The bound limits each message, not a writer. N messages from a writer whose clock runs ahead
     move the clock N days.
   - The clock is one row that every trigger shares. Its first value is the time of the first
-    journal message that applied, with no bound. A writer far ahead at that moment starts the
-    clock there, and every journal kept by age loses each correctly stamped entry as it applies.
-    A test pins this, so a fix changes it on purpose.
+    journal message that applied, at most one day after the latest `factory.task.requested`
+    before it in the log. A request carries its source event's time, not the journal writer's,
+    every runner records it at the same place in the log, and compaction never deletes it. So a
+    writer far ahead at that moment cannot start the clock in the future. An upgrade to schema
+    161 replays the clock under this rule, so a runner whose clock the old rule set ahead moves
+    it back and agrees with a runner that reads the log anew. Before any request, as for a
+    person's import into a new factory, the clock stays unset and pruning by age deletes
+    nothing. A request days older than the first write starts the clock behind, and it catches
+    up one day per message. The bound does not help when the request's time runs ahead with the
+    writer's. Postgres stamps each message with its server's time, but herdr-bus does not and the
+    inbox does not keep it, so a replay could not use it.
   - Every runner must run the same version. A runner on 1.3.17 prunes nothing, so its 8 MB check
     counts entries the others deleted, and it refuses writes they apply.
   - Each runner prunes a trigger before and after it applies that trigger's write, and every

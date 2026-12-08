@@ -248,7 +248,7 @@ fn on_pull(kind: &str, number: u64, task: u64, days: i64, data: Value) -> Messag
         "head_sha": format!("h{number}"), "base_branch": "main",
         "open": kind != "github.pull_request.closed",
         "url": format!("https://github.com/owner/repo/pull/{number}"),
-        "baseline": false, "triggers": [], "actor": "max", "title": format!("Fix {task}"),
+        "baseline": false, "triggers": [], "actor": "sam", "title": format!("Fix {task}"),
         "body": "", "github_id": number,
     });
     for (field, value) in data.as_object().unwrap() {

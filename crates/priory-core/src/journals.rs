@@ -501,7 +501,7 @@ fn fold(
                 params![trigger, cutoff.as_millisecond()],
             )?;
         }
-        settle(tx, trigger, keep.flatten(), time)?;
+        settle(tx, trigger, keep.flatten(), time, before)?;
         return record("noted").map(drop);
     }
     let write = Write::of(id, kind, time, data);
@@ -513,16 +513,18 @@ fn fold(
     }
     let seq = record("noted")?;
     write.apply(tx, seq)?;
-    settle(tx, write.trigger, keep.flatten(), time)
+    settle(tx, write.trigger, keep.flatten(), time, before)
 }
 
-/// After a message of trigger `trigger` applied: keeps the `keep` it carried as the trigger's,
-/// moves the journal clock to its `time`, and prunes the trigger's entries.
+/// After a message of trigger `trigger` applied, before inbox position `before` when given: keeps
+/// the `keep` it carried as the trigger's, moves the journal clock to its `time`, and prunes the
+/// trigger's entries.
 fn settle(
     tx: &Connection,
     trigger: &str,
     keep: Option<Keep>,
     time: jiff::Timestamp,
+    before: Option<i64>,
 ) -> rusqlite::Result<()> {
     if let Some(keep) = keep {
         tx.execute(
@@ -531,7 +533,7 @@ fn settle(
             params![trigger, keep.to_value().to_string()],
         )?;
     }
-    advance(tx, time)?;
+    advance(tx, time, before)?;
     prune_one(tx, trigger).map(drop)
 }
 
@@ -541,11 +543,33 @@ const CLOCK_STEP: jiff::SignedDuration = jiff::SignedDuration::from_hours(24);
 /// Moves the journal clock to `time` when that is later, by at most `CLOCK_STEP`, so one writer
 /// whose clock runs ahead cannot age every journal at once. Only applied journal messages move it,
 /// in log order, so every runner's clock is the same at the same place in the log.
-fn advance(tx: &Connection, time: jiff::Timestamp) -> rusqlite::Result<()> {
+///
+/// The first value is at most `CLOCK_STEP` after the latest task request before inbox position
+/// `before`, or the inbox's end, since a request is the one time on the log that its writer did not
+/// stamp. With no request yet, the clock stays unset and pruning by age deletes nothing.
+fn advance(tx: &Connection, time: jiff::Timestamp, before: Option<i64>) -> rusqlite::Result<()> {
+    let step = CLOCK_STEP.as_millis() as i64;
+    let moved = tx.execute(
+        "UPDATE journal_clock SET at = max(at, min(?1, at + ?2))",
+        params![time.as_millisecond(), step],
+    )?;
+    if moved > 0 {
+        return Ok(());
+    }
+    let requested: Option<String> = tx
+        .query_row(
+            "SELECT time FROM inbox WHERE type = 'factory.task.requested'
+               AND (?1 IS NULL OR seq < ?1) ORDER BY seq DESC LIMIT 1",
+            [before],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(requested) = requested.and_then(|time| time.parse::<jiff::Timestamp>().ok()) else {
+        return Ok(());
+    };
     tx.execute(
-        "INSERT INTO journal_clock (one, at) VALUES (1, ?1)
-         ON CONFLICT (one) DO UPDATE SET at = max(at, min(excluded.at, at + ?2))",
-        params![time.as_millisecond(), CLOCK_STEP.as_millis() as i64],
+        "INSERT INTO journal_clock (one, at) VALUES (1, min(?1, ?2 + ?3))",
+        params![time.as_millisecond(), requested.as_millisecond(), step],
     )
     .map(drop)
 }
@@ -648,9 +672,9 @@ pub(crate) fn backfill(tx: &Transaction) -> rusqlite::Result<()> {
 /// messages that applied, in log order.
 pub(crate) fn replay_clock(tx: &Transaction) -> rusqlite::Result<()> {
     tx.execute("DELETE FROM journal_clock", [])?;
-    for (_, _, _, time, _) in journal_rows(tx, true)? {
+    for (seq, _, _, time, _) in journal_rows(tx, true)? {
         if let Ok(time) = time.parse() {
-            advance(tx, time)?;
+            advance(tx, time, Some(seq))?;
         }
     }
     Ok(())
@@ -863,24 +887,31 @@ pub fn summary(body: &Value) -> String {
 /// import, or a task another runner holds.
 const TASK_ID: &str = "(SELECT max(id) FROM tasks WHERE key = task AND task != '')";
 
-/// A page of trigger `trigger`'s entries, newest first: those of kind `kind` when given, before
-/// log position `before` when given. `next` is the `before` of the page after, null at the end.
+/// A page of trigger `trigger`'s entries, newest first, this runner's own on their way before the
+/// applied ones: those of kind `kind` when given, after cursor `before` when given. A cursor of 0 or
+/// more is a log position, before which applied entries follow. A negative cursor is minus the row
+/// of an own entry, after which the older own entries and then every applied one follow. `next` is
+/// the `before` of the page after, null at the end.
 pub fn page(
     db: &Connection,
     trigger: &str,
     before: Option<i64>,
     kind: Option<&str>,
 ) -> rusqlite::Result<Value> {
-    let rows: Vec<(Value, Option<i64>)> = db
+    let rows: Vec<(Value, i64)> = db
         .prepare(&format!(
-            "SELECT id, kind, body, task, runner, written, seq, {TASK_ID}
+            "SELECT id, kind, body, task, runner, written, seq, {TASK_ID}, rowid
              FROM journal_entries
-             WHERE trigger = ?1 AND (?2 IS NULL OR kind = ?2) AND (?3 IS NULL OR seq < ?3)
+             WHERE trigger = ?1 AND (?2 IS NULL OR kind = ?2)
+               AND (?3 IS NULL OR (?3 >= 0 AND seq < ?3)
+                    OR (?3 < 0 AND (seq IS NOT NULL OR rowid < -?3)))
              ORDER BY seq IS NULL DESC, seq DESC, rowid DESC LIMIT ?4"
         ))?
         .query_map(params![trigger, kind, before, PAGE + 1], |row| {
             let body: String = row.get(2)?;
-            let seq: Option<i64> = row.get(6)?;
+            let seq = row
+                .get::<_, Option<i64>>(6)?
+                .unwrap_or(-row.get::<_, i64>(8)?);
             Ok((
                 json!({
                     "id": row.get::<_, String>(0)?,
@@ -897,7 +928,7 @@ pub fn page(
         .collect::<rusqlite::Result<_>>()?;
     let more = rows.len() > PAGE as usize;
     let rows = &rows[..rows.len().min(PAGE as usize)];
-    let next = rows.last().and_then(|(_, seq)| *seq).filter(|_| more);
+    let next = rows.last().map(|(_, cursor)| *cursor).filter(|_| more);
     let kinds: Vec<String> = db
         .prepare("SELECT DISTINCT kind FROM journal_entries WHERE trigger = ?1 ORDER BY kind")?
         .query_map([trigger], |row| row.get(0))?
@@ -1459,24 +1490,51 @@ mod tests {
         assert_eq!(bodies(&a, "daily").len(), 4);
     }
 
-    /// Pins a known gap: the first applied journal message sets the clock with no bound. A fix
-    /// changes this test on purpose.
     #[test]
-    fn a_first_message_stamped_a_year_ahead_starts_the_clock_there_and_ages_every_later_entry() {
+    fn a_first_message_stamped_30_days_ahead_starts_the_clock_a_day_after_the_request() {
         let entry = |body: i64, time: &str| {
-            keeping(written(JOURNAL_APPENDED, "run", json!(body)), json!("30d")).time(at(time))
+            keeping(written(JOURNAL_APPENDED, "run", json!(body)), json!("7d")).time(at(time))
         };
         let mut a = crate::state::memory();
         fold(
             &mut a,
             &[
-                request("daily"),
-                entry(1, "2027-11-21T07:00:00Z"),
+                request("daily").time(at("2026-11-21T06:00:00Z")),
+                entry(1, "2026-12-21T07:00:00Z"),
                 entry(2, "2026-11-21T07:00:00Z"),
-                entry(3, "2026-11-22T07:00:00Z"),
             ],
         );
-        assert_eq!(bodies(&a, "daily"), [json!(1)]);
+        prune(&a).unwrap();
+        assert_eq!(bodies(&a, "daily"), [json!(1), json!(2)]);
+        let clock: i64 = a
+            .query_row("SELECT at FROM journal_clock", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(clock, at("2026-11-22T06:00:00Z").as_millisecond());
+    }
+
+    #[test]
+    fn an_import_with_no_request_before_it_leaves_the_clock_unset() {
+        let import = |body: i64, time: &str| {
+            let mut message =
+                keeping(written(JOURNAL_APPENDED, "run", json!(body)), json!("7d")).time(at(time));
+            message.data["task"] = json!("");
+            message.data["person"] = json!("a-person");
+            message
+        };
+        let mut a = crate::state::memory();
+        fold(
+            &mut a,
+            &[
+                import(1, "2027-11-21T07:00:00Z"),
+                import(2, "2026-11-21T07:00:00Z"),
+            ],
+        );
+        prune(&a).unwrap();
+        assert_eq!(bodies(&a, "daily"), [json!(1), json!(2)]);
+        let clocks: i64 = a
+            .query_row("SELECT count(*) FROM journal_clock", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(clocks, 0);
     }
 
     #[test]
@@ -1665,6 +1723,43 @@ mod tests {
             PAGE as usize,
             "no row repeats"
         );
+    }
+
+    #[test]
+    fn pages_list_every_own_entry_on_its_way_then_the_applied_ones() {
+        let factory = factory();
+        let mut db = runner("daily");
+        let applied: Vec<Message> = (0..3)
+            .map(|n| written(JOURNAL_APPENDED, "run", json!({ "n": n })))
+            .collect();
+        fold(&mut db, &applied);
+        for n in 0..=PAGE {
+            own(
+                &mut db,
+                &factory,
+                "journal_append",
+                json!({ "kind": "run", "body": { "own": n } }),
+            );
+        }
+        let mut seen = Vec::new();
+        let mut before = None;
+        loop {
+            let read = page(&db, "daily", before, None).unwrap();
+            seen.extend(
+                read["entries"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|entry| entry["body"].clone()),
+            );
+            match read["next"].as_i64() {
+                Some(next) => before = Some(next),
+                None => break,
+            }
+        }
+        let mut expected: Vec<Value> = (0..=PAGE).rev().map(|n| json!({ "own": n })).collect();
+        expected.extend((0..3).rev().map(|n| json!({ "n": n })));
+        assert_eq!(seen, expected);
     }
 
     #[test]

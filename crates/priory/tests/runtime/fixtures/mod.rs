@@ -323,7 +323,14 @@ impl Setup {
             .skip(1)
             // The desk's Since you looked list follows its rows after a blank line.
             .take_while(|line| args[0] != "desk" || !line.is_empty())
-            .map(|line| line.split('\t').map(str::to_owned).collect())
+            .map(|line| {
+                let mut row: Vec<String> = line.split('\t').map(str::to_owned).collect();
+                // `tests/priority.rs` pins the desk's priority column; these tests read the rest.
+                if args[0] == "desk" && row.len() > 1 {
+                    row.remove(1);
+                }
+                row
+            })
             .collect()
     }
 
@@ -357,6 +364,7 @@ impl Setup {
     }
 
     /// Polls `priory <verb>` until `done` holds for its rows, and returns them.
+    #[track_caller]
     pub(crate) fn until(
         &self,
         verb: &str,
@@ -374,6 +382,7 @@ impl Setup {
     }
 
     /// Waits until `done` holds for this runner's rows of `priory tasks`.
+    #[track_caller]
     pub(crate) fn until_own_tasks(
         &self,
         done: impl Fn(&[Vec<String>]) -> bool,
@@ -382,6 +391,7 @@ impl Setup {
     }
 
     /// Waits up to `seconds` until `done` holds for this runner's rows of `priory tasks`.
+    #[track_caller]
     pub(crate) fn within_own_tasks(
         &self,
         seconds: u64,
@@ -393,6 +403,7 @@ impl Setup {
         own(&self.within(seconds, "tasks", |rows| done(&own(rows))))
     }
 
+    #[track_caller]
     pub(crate) fn within(
         &self,
         seconds: u64,
@@ -407,7 +418,7 @@ impl Setup {
             }
             assert!(
                 Instant::now() < deadline,
-                "timed out on `priory {verb}`: {rows:?}\ndaemon: {}\noutbox: {:?}\nfake: {:?}",
+                "timed out after {seconds} s on `priory {verb}`, whose last rows were: {rows:?}\ndaemon: {}\noutbox: {:?}\nfake: {:?}",
                 fs::read_to_string(self.dir.join("daemon.log")).unwrap_or_default(),
                 self.priory(&["outbox"]).stdout.escape_ascii().to_string(),
                 fs::read_dir(self.dir.join("fake"))
@@ -490,6 +501,7 @@ impl Setup {
     }
 
     /// Waits until the tmux session `name` is gone.
+    #[track_caller]
     pub(crate) fn gone(&self, name: &str) {
         let deadline = Instant::now() + Duration::from_secs(60);
         while self
@@ -497,7 +509,16 @@ impl Setup {
             .status
             .success()
         {
-            assert!(Instant::now() < deadline, "{name} still runs");
+            if Instant::now() >= deadline {
+                let listed = self.tmux(&["list-sessions", "-F", "#{session_name}"]);
+                panic!(
+                    "waited 60 s for tmux session {name} to end, and it still runs; the sessions \
+                     last listed: {:?}",
+                    String::from_utf8_lossy(&listed.stdout)
+                        .lines()
+                        .collect::<Vec<_>>()
+                );
+            }
             std::thread::sleep(Duration::from_millis(50));
         }
     }

@@ -86,7 +86,7 @@ fn a_lane_day_cap_holds_new_starts_without_an_ask_and_the_desk_shows_it() {
     let desk = String::from_utf8(desk.stdout).unwrap();
     assert!(
         desk.lines().next().is_some_and(|line| line
-            == "spend cap reached: lane none/misc spent $101.00 of its day cap of $50.00; its new runs wait for the next day"),
+            == "spend cap reached: lane none/misc spent $101.00 of its day cap of $50.00; its new runs wait for the next day; 1 queued task waits for it; see it with `priory queue`"),
         "{desk}"
     );
 }
@@ -340,4 +340,108 @@ fn a_turn_that_passes_its_steps_budget_ends_before_its_turn_does() {
     under.written("fake/submitted");
     under.release("hold-call");
     under.until_task("done");
+}
+
+/// Each turn n of the fake `claude` costs (111 + 2n) * $0.01 at this price.
+const DEARER: &str =
+    "[claude-fake-5]\ninput = 10000.0\noutput = 10000.0\ncache_read = 0.0\ncache_write = 0.0\n";
+
+#[test]
+fn a_run_past_most_of_its_steps_budget_hears_it_once_during_its_turn() {
+    let turn = json!([bash("ls"), bash("ls"), result("passed")]);
+    let setup = Setup::spend_held("budget-notice", "1.25", DEARER, &[turn], &["hold-call"]);
+    setup.written("fake/submitted");
+    let session = setup.rows("runs")[0][4].clone();
+    setup.written(&format!("home/news/{session}/budget"));
+
+    setup.release("hold-call");
+
+    let replies = setup.replied(3);
+    let context = |reply: &serde_json::Value| {
+        reply["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .map(str::to_owned)
+    };
+    assert_eq!(
+        context(&replies[0]).as_deref(),
+        Some(
+            "Priory: this step spent $1.12 of its $1.25 budget. Wrap up: commit what works, then send your result before the budget ends the run."
+        ),
+        "{}",
+        replies[0]
+    );
+    assert_eq!(context(&replies[1]), None, "{}", replies[1]);
+    setup.until_task("done");
+}
+
+/// Reaches lane `b/y`'s day cap with task 1, then queues task 4 on that cap while task 3 waits on
+/// lane `a/x`'s `max_running` behind task 2, which the fake holds at its stop.
+pub(super) fn capped_and_crowded(name: &str) -> Setup {
+    let mut setup = Setup::new(name);
+    setup.caps("[caps.lanes.\"b/y\"]\nday = 50.0\n");
+    fs::write(
+        setup.dir.join("factory/lanes.toml"),
+        "[lane.\"a/x\"]\nmax_running = 1\n",
+    )
+    .unwrap();
+    setup.calls(&vec![result("passed"); 3]);
+    setup.publish(&requested_lane(42, "b/y"));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
+    setup.hold("hold-stop");
+    setup.publish(&requested_lane(43, "a/x"));
+    setup.publish(&requested_lane(44, "a/x"));
+    setup.publish(&requested_lane(45, "b/y"));
+    setup.until("tasks", |rows| {
+        rows.len() == 4
+            && rows[2][7] == "waits for its lane: 1 of 1 running"
+            && rows[3][7] == CAPPED
+    });
+    setup
+}
+
+/// Task 4's reason while lane `b/y`'s day cap holds it.
+pub(super) const CAPPED: &str = "waits: spend cap: lane b/y spent $101.00 of its day cap of $50.00";
+
+/// The tasks of the desk's `queue` items, and its `spend_caps` as each cap's id and folded tasks.
+pub(super) fn desk_folds(setup: &Setup) -> (Vec<serde_json::Value>, Vec<serde_json::Value>) {
+    let desk = setup.priory(&["desk", "--json"]);
+    assert!(desk.status.success(), "{desk:?}");
+    let desk: serde_json::Value = serde_json::from_slice(&desk.stdout).unwrap();
+    let tasks = |items: &serde_json::Value| -> Vec<serde_json::Value> {
+        let items = items.as_array().unwrap().iter();
+        let queue = items.filter(|item| item["kind"] == "queue");
+        queue.map(|item| item["task"].clone()).collect()
+    };
+    let caps = desk["spend_caps"].as_array().unwrap().iter();
+    let caps = caps.map(|cap| json!([cap["cap"], tasks(&cap["folded"])]));
+    (tasks(&desk["items"]), caps.collect())
+}
+
+#[test]
+fn a_reached_cap_folds_only_the_tasks_that_wait_on_it_until_it_clears() {
+    let mut setup = capped_and_crowded("cap-folds");
+
+    let (queue, caps) = desk_folds(&setup);
+    assert_eq!(queue, [3]);
+    assert_eq!(caps, [json!(["lane:b/y.day", [4]])]);
+    let desk = setup.priory(&["desk"]);
+    let line = "spend cap reached: lane b/y spent $101.00 of its day cap of $50.00; its new runs \
+                wait for the next day; 1 queued task waits for it; see it with `priory queue`";
+    assert!(
+        String::from_utf8_lossy(&desk.stdout)
+            .lines()
+            .any(|text| text == line),
+        "{desk:?}"
+    );
+
+    // The day ends: the tick forgets the cap, and the daemon is down, so task 4 stays queued.
+    setup.crash();
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute("DELETE FROM spend_reached", []).unwrap();
+    let (queue, caps) = desk_folds(&setup);
+    assert_eq!(queue, [3, 4]);
+    assert_eq!(caps, Vec::<serde_json::Value>::new());
 }

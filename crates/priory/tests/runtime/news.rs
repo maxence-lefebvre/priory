@@ -157,7 +157,7 @@ fn a_subagents_calls_leave_the_news_to_the_main_agent() {
     assert_eq!(setup.hook_call(&session, "ls", Some("a1")), "");
     let held = setup.hook_call(&session, push, Some("a1"));
     let again = setup.hook_call(&session, push, Some("a1"));
-    let shown = setup.hook_call(&session, "ls", None);
+    let shown = setup.news_call(&session, "ls", "Ana moved ENG-7 to Canceled");
     let main = setup.hook_call(&session, push, None);
 
     assert!(held.contains("waits for the main agent"), "{held}");

@@ -6,9 +6,9 @@ import { askDetail, asksList, press, refusal, tomorrowAt } from "../mods/priory-
 process.env.TZ = "UTC";
 
 // Captured from `priory asks --all --json` on a scratch factory, its asks seeded by SQL as
-// crates/priory/tests/serve.rs seeds them. asks-revised.json is the same state after ask 1 moved
-// to revision 3 and ask 2, snoozed, to revision 2. Each ask's `risk` is the one the CLI lists with
-// task 2 graded red and task 3 green.
+// crates/priory/tests/serve/main.rs seeds them. asks-revised.json is the same state after ask 1
+// moved to revision 3 and ask 2, snoozed, to revision 2. Each ask's `risk` is the one the CLI lists
+// with task 2 graded red and task 3 green.
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
 const { asks } = fixture("asks.json");
 const now = Date.parse("2026-11-20T20:50:00Z");
@@ -597,9 +597,9 @@ test("Copy puts an ask's command on the clipboard as one shell line, and its not
   assert.equal(find(draw(panel, cx), "copy-command-section")?.kids.join(""), "Copied");
 });
 
-// An approval step's ask as Max's desk showed it on 2026-11-23: no title, and a 12-line question.
+// An approval step's ask as a person's desk showed it on 2026-11-23: no title, and a 12-line question.
 const LONG = [
-  "approve-implementation: Plan: /home/max/factory/plans/ENG-2434-plan.md. Only apps/admin-api/src/mcp/routes.ts changes.",
+  "approve-implementation: Plan: /home/sam/factory/plans/ENG-2434-plan.md. Only apps/admin-api/src/mcp/routes.ts changes.",
   "The route table gains one entry for the export tool, behind the existing admin guard.",
   "No migration: the export reads the tables the list tools already read.",
   "Tests: apps/admin-api/test/mcp/routes.test.ts adds a case for the guard and one for the export.",

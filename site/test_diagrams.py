@@ -8,11 +8,11 @@ FOLDER = build.ROOT / "docs" / "images" / "diagrams"
 SVG = "{http://www.w3.org/2000/svg}"
 # Each diagram and the pages that show it.
 PLACES = {
-    "task-flow": ["site/home.md", "docs/concepts.md"],
+    "task-flow": ["README.md", "docs/concepts.md"],
     "pieces": ["docs/daemon/README.md"],
-    "workflow": ["GETTING_STARTED.md"],
+    "workflow": ["README.md", "GETTING_STARTED.md"],
     "ask": ["docs/daemon/waits.md"],
-    "runners": ["docs/daemon/runners.md"],
+    "runners": ["README.md", "docs/daemon/runners.md"],
 }
 
 

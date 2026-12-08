@@ -235,8 +235,8 @@ and the rubric red `--count`.
 ### Frame on a phone
 
 - **Top bar**, `--top-bar` (52 px), with a hairline under it: the factory name in the display
-  role and the connection state as a dot and a word ("live", "reconnecting"). A list panel shows
-  its title in the display role instead of the factory name.
+  role. A lost connection adds a dot and the word "reconnecting"; a live one shows nothing. A list
+  panel shows its title in the display role instead of the factory name.
   Add lives beside the Answer capsule instead, in the thumb's reach (see [Add](#add)).
   It stays sticky below the safe-area inset.
 - **Tab bar**, `--tab-bar` (60 px plus the bottom safe area), on `--bar`: Desk, Asks, Tasks,
@@ -248,7 +248,8 @@ and the rubric red `--count`.
 
 ### Frame on a wide screen
 
-- **Top bar**: the factory name and connection state, and the [Add](#add) button on the right.
+- **Top bar**: the factory name, the connection state while it is lost, and the [Add](#add)
+  button on the right.
 - **Rail**, `--rail` (72 px) on `--bar`: the default view's panels (Desk, Asks, Tasks, Runs,
   Inbox, Queue, Reports, Flows and Costs), each an icon over a label, then Journals and Settings
   at the bottom. The active item sits on `--raised` in `--text`. The Desk item carries the open-ask
@@ -418,9 +419,11 @@ The desk is the "Needs me" view. It lists, top to bottom:
    the waiting task. The intake banner looks the same with the `unplug` icon: which source fails
    to poll, since when and why, or since when the intake has not polled. So do the pause banner,
    with the `pause` icon and the desk's `paused` line, and one banner per day or week spend cap
-   reached, with the `hourglass` icon and its line of `caps`. The order is autopilot, pause, room,
-   intake, then the caps. The autopilot banner, with the `bot` icon in `--text`, says "Autopilot is
-   on until 08:00 (high, every lane). It answered 3 and left 1." over Turn off in `.btn secondary`.
+   reached, with the `hourglass` icon and its line of `caps`. While `keep_busy.green` is `any`, one
+   banner with the `shield` icon says "Green labels are trusted from any setter." The order is
+   autopilot, pause, room, intake, the caps, then the green trust. The autopilot banner, with the
+   `bot` icon in `--text`, says "Autopilot is on until 08:00 (high, every lane). It answered 3 and
+   left 1." over Turn off in `.btn secondary`.
    A tap reads "Turning off" until the reply, and the banner goes once off. When no other runner was
    told, its sentence turns `--danger-text`, "Autopilot is off here, and no other runner was told:
    <why>.", over Tell them again. A refused off keeps the banner, with why in its note. Offline it
@@ -1177,7 +1180,7 @@ from, as the task page's; on wide
 screens it fills the list, as the task page does.
 
 - Context line: the batch tile, the planning task's key in mono, which opens the task, the batch's
-  state, lane, "went 5 h ago by max" and "plan rev 2".
+  state, lane, "went 5 h ago by sam" and "plan rev 2".
 - Title in `--type-question`, then the **stage bar**: one 8 px bar with `--radius-sm`, a part
   per stage with entries, as wide as its count: merged `--tile-ok`, started `--tile-live`, blocked
   `--tile-warn`, failed `--tile-danger`, waiting, queued and dropped `--tile-muted`, and planned a
@@ -1510,7 +1513,7 @@ like the task page.
   the daemon refused the connection. Check that the daemon runs on its runner, then retry." Keep
   any stale data visible under the error. A task that cannot be read again keeps its last read under
   a `.note`: "Could not read task 7 again: why. This is its last read." A listing that no answer depends
-  on says the same in the `.stale` strip, with Retry, and the connection stays "live". A page that fails to draw
+  on says the same in the `.stale` strip, with Retry, and the top bar shows no connection state. A page that fails to draw
   keeps the frame, says "Could not draw this page" and why, and has "Retry" and "Open the Desk".
 - **Not found**: the title "Page not found", the sentence "No page lives at this address." and an
   "Open the Desk" button in `.btn secondary`.
@@ -1905,7 +1908,7 @@ The web's [Runs panel](#runs-panel), as a tab in the center stack.
 ### Open questions
 
 - **The same ask three times.** In the full layout the oldest ask shows as the Desk's next thing,
-  as the Desk's first row and in the Asks panel. Max will tweak this next week.
+  as the Desk's first row and in the Asks panel. The maintainer will revisit it.
 - **Not built in the web view.** These were drawn and are not on `main`: the wide top bar's
   command bar (`Ctrl K`) and runner name, the phone top bar's filter and search buttons, the query
   bar, and the `w` and `[` `]` keys. Build each with its rule here, or leave it out.

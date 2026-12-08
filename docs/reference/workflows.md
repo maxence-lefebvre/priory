@@ -38,6 +38,7 @@ Schema: [`config/workflow.json`](../schemas/config/workflow.json).
 | `prompt` | string | model steps | | What the step tells its agent | `"Implement the plan."` |
 | `timeout` | duration | no | none, or `command_timeout` for a command, or `"2h"` for a cloud step | How long one turn of a model step, a `run` action's command, or the command a human step's answer runs, may run before Priory ends it. A cloud step that pushed no branch by then ends `failed` | `"30m"` |
 | `budget` | string | no | none | Model steps only. The dollars the task may spend at this step, as an amount above zero. At each turn end, Priory prices the step's tokens with `prices.toml`, by the model the transcript names. A turn over it that sent a result moves the task and its `factory.step.ended` record carries `overrun`. Any other turn over it, or a turn whose cost is unknown, ends the run and fails the task. Inside a turn, the daemon reads the transcript at most once a minute and ends a run that passed the budget, unless it sent its result. See [health.md](../daemon/health.md#budget) | `"1.00"` |
+| `keep` | boolean | no | `false` | Model steps only, no debate step and no agent with `session = "shared"`. A run of the step that ends asleep keeps its agent process, so the task's next wake types into the same process instead of resuming its session in a new one. See [kept-runs.md](../daemon/kept-runs.md) | `true` |
 | `attach` | boolean | no | `false` | Model steps only, debate steps included. Each new run of the step runs the factory's `[runs] attach` command, which opens the run where a person can watch it. See [sessions.md](../daemon/sessions.md#opening-a-run-when-it-starts) | `true` |
 | `checkout` | `task` or `detached` | no | `task` | Model steps only, not debates or cloud agents. Where the step's agent runs. `detached`: each run gets its own clone of the head of the task's branch, detached, with no remote, under `PRIORY_HOME/checkouts/<session>`. Each run starts a new conversation and no run carries into or out of the step. Its first prompt carries the step's prompt, the task's brief and the diff against the task's base, and its tool guard denies the pushes and publishing calls it reads. Nothing it commits there reaches the task's branch. The checkout is no jail: without a workflow `sandbox`, its scripts can write elsewhere on the machine. See [How to check a change in a detached checkout](../checking-a-change-in-a-detached-checkout.md) | `"detached"` |
 | `record` | string | no | none | Model steps only. The factory's command that records evidence after the step's result, relative to the factory folder. It must be an executable file inside the folder. The daemon runs it in a checkout of the result's commit, and admits the files it writes as the result's items. See [evidence.md](../daemon/evidence.md) | `"scripts/record-login"` |
@@ -47,13 +48,16 @@ Schema: [`config/workflow.json`](../schemas/config/workflow.json).
 | `command` | table | no | none | Human steps only: a command an answer runs once. `argv`, the program and its arguments; `target`, `worktree` or a name in [`[asks.targets]`](factory.md#asks), default `worktree`; `runs`, the options that run it. See [Runbooks](#runbooks) | `{ argv = ["cargo", "test"], target = "repo", runs = ["run"] }` |
 | `action` | string | code steps | | The built-in action: `open-pr`, `open-issue`, `open-memories-pr`, `run` or `start-batch` | `"open-pr"` |
 | `run` | string | `run` actions | | The command a `run` action runs with `sh -c` | `"scripts/poll.sh"` |
+| `secrets` | array of strings | no | none | `run` actions and steps with `record` only. The secrets of [`factory.toml`](factory.md#secretsname) that the `run` command or the `record` command gets, by name, each under its `as` variable. See [secrets.md](../daemon/secrets.md) | `["deploy-token"]` |
 | `next` | table of strings | yes | | Each outcome and where it leads: a step id, `done` or `stop` | `{ passed = "done", failed = "stop" }` |
 | `by` | table of `code`, `model`, `human` or `asleep` | no | the step's `decides` | Who decides an outcome's edge, where it differs from the step's decider | `{ passed = "asleep" }` |
 | `proof` | table of `gate-passed` | no | none: every outcome is the agent's word | Model steps only. The proof the daemon checks before it accepts an outcome, by outcome. `gate-passed`: the factory's [`gate`](factory.md#top-level-keys) passed at the head of the task's branch. See Proofs in [tools.md](../daemon/tools.md#proofs) | `{ passed = "gate-passed" }` |
 | `gate` | table of scorer lists | no | none: no scorer grades an outcome before it is stored | Model steps only. The [scorers](scorers.md) that grade an outcome before the daemon stores it, by outcome. A scorer on `result` or `diff`, whose `fail` or `error` refuses the outcome. A gate never approves anything. See Gates in [score.md](../daemon/score.md#gates) | `{ passed = ["tests", "does-what-was-asked"] }` |
-| `plan_requires` | array of `goal`, `testing`, `verification` | no | `[]` | Model steps only. The plan result fields this step's `prompt` or its agent's instructions must ask for. `priory check` refuses the step when neither mentions a named field. See `result` in [tools.md](tools.md#resultoutcome-summary-evidence-commit-reason-branches-risk-goal-testing-brief-verification-feedback-batch) | `["goal", "testing", "verification"]` |
+| `plan_requires` | array of `goal`, `testing`, `verification` | no | `[]` | Model steps only. The plan result fields this step's `prompt` or its agent's instructions must ask for. `priory check` refuses the step when neither mentions a named field. See `result` in [tools.md](tools.md#resultoutcome-summary-evidence-commit-reason-confidence-rationale-branches-risk-goal-testing-brief-verification-feedback-replies-batch) | `["goal", "testing", "verification"]` |
 | `after` | `merged` | no | none | What the task waits for before it enters the step. `merged`: every pull request of the task's stack merged. Until then the task sleeps on the checks of [Done and checks](../daemon/waits.md#done-and-checks), and green checks alone do not move it on. See [Steps after the merge](#steps-after-the-merge) | `"merged"` |
 | `autonomous` | string | no | | Why an irreversible step may run without a person's approval | `"it only labels issues"` |
+| `max_per_run` | integer, at least 1 | no | no cap | Irreversible model steps with a `guard.allow` only. The most guarded calls of the guards the step's own `guard.allow` names, also those the workflow's `guard.allow` lets through, in one task, across every run and generation of the step. The guard denies the call past it (see [guard.md](../daemon/guard.md#write-caps)) | `3` |
+| `max_per_day` | integer, at least 1 | no | no cap | Irreversible model steps with a `guard.allow` only. The most guarded calls of the guards the step's own `guard.allow` names, also those the workflow's `guard.allow` lets through, since local midnight, across the tasks of the step's workflow that the same trigger requested. The guard denies the call past it | `10` |
 | `guard` | table | no | none allowed | Irreversible model steps only. `allow`: the guards whose calls the step's agent may make while the step is approved at the task's commit or `autonomous`. An `autonomous` step cannot name `gh-pr-merge` or `gh-pr-approve`, and no step can name `priory-person`, `priory-outside`, `connector-sign-in` or `unreadable`. See [guard.md](../daemon/guard.md) | `{ allow = ["gh-pr-comment"] }` |
 
 The outcomes of a step come from:
@@ -353,8 +357,11 @@ Errors about one step start with `` step `<id>`: `` and point at the step's line
 | `` unknown field `<key>`, expected one of ... `` | A key the tables above do not list |
 | `` unknown variant `<value>`, expected one of ... `` | A `decides` or `effect` value not listed above |
 | `` step id `<id>` is reserved for the end of a workflow `` | A step is named `done` or `stop` |
+| `` step `<id>` of workflow `<name>` names secret `<secret>`, which `factory.toml` does not declare `` | A step's `secrets` names no `[secrets.<name>]` |
+| `` step `<id>` of workflow `<name>` gets `<VAR>` from both secret `<a>` and secret `<b>` `` | Two secrets of one step share an `as`, and a repository could give both |
+| `` step `<id>` of workflow `<name>` names `secrets`, which only a `run` action or a `record` command gets `` | `secrets` on a step that has neither |
 | `` step `<id>` is defined twice `` | Two steps share an id |
-| `` agent `<agent>` runs in the cloud, so the step cannot have <key>: Priory never sees the session's work `` | A step whose agent has `harness = "claude-cloud"` has a `proof`, a `guard`, `plan_requires`, a `gate`, a `budget` or `attach`. See [cloud.md](../daemon/cloud.md) |
+| `` agent `<agent>` runs in the cloud, so the step cannot have <key>: Priory never sees the session's work `` | A step whose agent has `harness = "claude-cloud"` has a `proof`, a `guard`, `plan_requires`, a `gate`, a `budget`, `attach`, `keep` or `checkout = "detached"`. See [cloud.md](../daemon/cloud.md) |
 | `` agent `<agent>` runs in the cloud, so the step's `effect` cannot be `<effect>`: Priory pushes the task's branch before the session starts `` | A cloud step's `effect` is `none` or `read` |
 | `` agent `<agent>` runs in the cloud, so the workflow cannot have `sandbox`: Priory cannot jail a cloud session `` | A workflow with `sandbox` has a cloud step |
 | `` agent `<agent>` runs in the cloud, so `next` cannot name outcome `<outcome>`: a cloud step ends `pushed` or `failed` `` | A cloud step's `next` names another outcome, and `[cloud] gateway` is off |
@@ -365,6 +372,7 @@ Errors about one step start with `` step `<id>`: `` and point at the step's line
 | `` a model step needs an `agent` `` | A model step without `agent` |
 | `` a model step needs a `prompt` `` | A model step without `prompt` |
 | `` only a model step has a `debate` `` | `debate` on a human or code step |
+| `` a debate step cannot have `checkout = "detached"`: its turns share the task's worktree `` | A debate step with `checkout = "detached"` |
 | `` a debate step has no `agent`: its `debate` names both `` | A step with both `agent` and `debate` |
 | `a debate needs exactly two agents, in speaking order, not <n>` | `debate.agents` names one agent, or three |
 | `` a debate's two agents must differ: `<name>` is named twice `` | The same agent twice |
@@ -420,10 +428,14 @@ Errors about one step start with `` step `<id>`: `` and point at the step's line
 | `` step `<id>`: only a model step has a `record` command `` | A `record` on a human or code step |
 | `` step `<id>`: only a model step has `attach = true` `` | `attach = true` on a human or code step |
 | `` step `<id>`: `attach = true` needs `[runs] attach` in the factory's settings `` | `attach = true` in a factory without a `[runs] attach` command |
+| `` step `<id>`: only a model step has `keep = true` `` | `keep = true` on a human or code step |
+| `` step `<id>`: a debate step cannot have `keep = true`: each debate turn is a run of its own `` | `keep = true` on a debate step |
+| `` step `<id>`: a step whose agent shares its session cannot have `keep = true`: another task resumes that session in its own process `` | `keep = true` on a step whose agent has `session = "shared"` |
 | `` step `<id>`: `record`: <path> leads outside the factory folder `` | A `record` path through `..` or a symbolic link that leaves the factory folder |
 | `` step `<id>`: `record`: <path> is not a file in the factory folder `` | A `record` path that does not exist or is a folder |
 | `` step `<id>`: `record`: <path> is not executable: chmod +x it `` | A `record` file without an execute bit |
-| ``invalid value: integer `0`, expected a nonzero usize`` | `max_prs` is 0 |
+| ``invalid value: integer `0`, expected a nonzero usize`` | `max_prs`, `max_per_run` or `max_per_day` is 0 |
+| `` step `<id>`: `max_per_run` caps the calls an irreversible model step's `guard.allow` grants, and this step grants none `` | `max_per_run` or `max_per_day` on a step whose calls the guard never caps: a code or human step, a step that is not irreversible, or one with no `guard.allow` |
 | `` `sandbox` names `<name>`, which `[sandboxes]` in factory.toml does not declare `` | `sandbox` names a sandbox `factory.toml` lacks |
 | `` `sandbox` turns on sandbox `<name>`, and `bwrap` is not on PATH: install bubblewrap, or remove `sandbox` `` | `priory check` ran on a machine without bubblewrap. The daemon does not refuse to start: it blocks each jailed task instead |
 | `` `guard.allow` names `<name>`, which is no built-in guard nor one of `[guard]` in factory.toml `` | A workflow's or a step's `guard.allow` names a guard that does not exist |
@@ -436,4 +448,5 @@ Errors about one step start with `` step `<id>`: `` and point at the step's line
 
 `priory check` also warns, and passes, for a cloud step that a committing local step leads to with no
 human step between, and for a workflow with a cloud step when no repository sets `cloud = true` in
-[`[repos]`](factory.md#repos).
+[`[repos]`](factory.md#repos). It warns, too, for a step with both `keep = true` and `attach = true`
+in a factory whose `[serve] terminal` is not `"type"`: people can then only watch its kept run.

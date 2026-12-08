@@ -6,6 +6,12 @@ An agent is who runs a model step: a harness, a model and its permissions. Each 
 `agent.md` starts with frontmatter, fenced by `+++` for TOML or `---` for YAML. The Markdown after
 the closing fence is the agent's instructions.
 
+The agent runs in the task's worktree. Its environment holds `PRIORY_FACTORY`, the factory folder as
+an absolute path, so its instructions and the step's `prompt` can call a factory script as
+`"$PRIORY_FACTORY/bin/<name>"`. A sandboxed step sees the factory folder only when its sandbox's
+[`read`](factory.md#sandboxesname) list names it. A Claude cloud session gets no environment
+variable.
+
 Schema: [`config/agent.json`](../schemas/config/agent.json). Editors do not validate frontmatter
 against it, but `priory check` applies the same rules.
 
@@ -30,6 +36,7 @@ against it, but `priory check` applies the same rules.
 | `connectors` | array of strings | no | `[]` | The claude.ai connectors the run gets, by the name claude.ai shows, and no other connector or server of the person's. Claude Code only. See [connectors](#connectors) | `["Linear", "Slack"]` |
 | `skills` | array of strings | no | every skill | The skills the run gets, by name, from the factory's `skills/` or the kit's. `[]` gives none. See [skills.md](../daemon/skills.md#skills-per-agent) | `["review-comments"]` |
 | `connectorSignIn` | boolean | no | `false` | Lets the run call an MCP server's `authenticate` and `complete_authentication` tools. Off by default: an unattended run that signs in clears the stored token every later run needs. See [guard.md](../daemon/guard.md#connector-sign-in) | `true` |
+| `secrets` | array of strings | no | unset: the person's own credentials | The secrets of [`factory.toml`](factory.md#secretsname) the run gets, by name, each under its `as` variable. Set, even to `[]`, the run also loses every other declared secret's `as` variable. Not on a cloud agent. See [secrets.md](../daemon/secrets.md) | `["github-review"]` |
 | `investigator` | boolean | no | `false` | Makes the agent an investigator: a read-only agent that answers other agents' consults, one question each, in a fresh run. See [Investigators](#investigators) | `true` |
 | `permissions` | table | no | | Claude Code's own `permissions` settings, so rules copy across. See below | |
 
@@ -208,6 +215,8 @@ Answer in one short paragraph.
 | `frontmatter is not closed by +++` | No closing fence. The same with `---` |
 | `` unknown field `<key>`, expected one of ... `` | A key the tables above do not list. Keys are camelCase |
 | `` missing field `<key>` `` | No `description` or `harness` |
+| `` agent `<agent>` names secret `<secret>`, which `factory.toml` does not declare `` | `secrets` names no `[secrets.<name>]` |
+| `` agent `<agent>` gets `<VAR>` from both secret `<a>` and secret `<b>` `` | Two secrets of the agent share an `as`, and a repository could give both |
 | `"<text>" is not a size such as 512MB or 6GB` | A bad `memory` or `disk` |
 | `` `bypassPermissions` is not allowed: Priory never skips permission checks `` | `defaultMode = "bypassPermissions"` |
 | `` a codex agent cannot take `permissions.defaultMode = "plan"`: use manual, acceptEdits, auto or dontAsk `` | A Codex agent in plan mode |
@@ -239,7 +248,7 @@ Answer in one short paragraph.
 | `` a codex agent cannot take `connectors`: claude.ai connectors reach Claude Code alone `` | A Codex agent with `connectors` |
 | `` harness = "claude-cloud" cannot take `<key>`: <why> `` | A cloud agent with `model`, `effort`, `session = "shared"`, `mcpServers`, `connectors`, `permissions`, `memory`, `disk`, `compactAt`, `contextGauge` or `contextWindow`. See [cloud.md](../daemon/cloud.md) |
 | `` investigator `<name>` needs a `model` with a price in prices.toml, so its cap can be enforced `` | No `model`. With a model `prices.toml` lacks: `` runs model `<model>`, which prices.toml does not price, so its cap cannot be enforced `` |
-| `invalid value: integer `0`, expected a nonzero u64` | `compactAt = 0` or `idleCompactAt = 0`. A negative or non-integer value gets serde's matching message |
+| `invalid value: integer `0`, expected a nonzero u64` | `compactAt = 0`, `idleCompactAt = 0` or `contextWindow = 0`. A negative or non-integer value gets serde's matching message |
 
 Other files name agents too: a workflow's model steps, a trigger's `lead`, and `handler`,
 `[search] tldr`, `[sweep] agent` and `[consult.allow]` in `factory.toml`. Their pages list those

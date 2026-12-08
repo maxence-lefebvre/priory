@@ -32,7 +32,7 @@
           ]
         },
         "seen": {
-          "description": "The ids of the events at the position's instant. Linear issue and comment streams only.",
+          "description": "The ids of the events at or after the position's instant, which the next poll skips. Linear issue and comment streams only.",
           "items": {
             "type": "string"
           },

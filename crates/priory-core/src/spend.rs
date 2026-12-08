@@ -669,8 +669,14 @@ pub(crate) fn answered(tx: &Transaction, id: i64, answer: &str) -> rusqlite::Res
     Ok(true)
 }
 
-/// Why a day or week cap holds the queued or ready `task` from starting, if one does.
-pub(crate) fn waits(db: &Connection, book: &Book, task: i64) -> rusqlite::Result<Option<String>> {
+/// Why a day or week cap holds a task of `trigger` and `lane` from starting, if one does, and that
+/// cap's scope. A queued `task` may have its limit raised; a task not requested yet has none.
+pub(crate) fn waits(
+    db: &Connection,
+    book: &Book,
+    task: Option<i64>,
+    (trigger, lane): (&str, Option<&str>),
+) -> rusqlite::Result<Option<(String, Scope)>> {
     let reached: Vec<String> = db
         .prepare("SELECT cap FROM spend_reached")?
         .query_map([], |row| row.get(0))?
@@ -678,24 +684,49 @@ pub(crate) fn waits(db: &Connection, book: &Book, task: i64) -> rusqlite::Result
     if reached.is_empty() {
         return Ok(None);
     }
-    let (trigger, lane): (String, Option<String>) = db.query_row(
-        "SELECT trigger, lane FROM tasks WHERE id = ?1",
-        [task],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
     let now = db.query_row(&format!("SELECT {NOW}"), [], |row| row.get::<_, String>(0))?;
     for cap in book
         .caps
         .iter()
-        .filter(|cap| cap.period != Period::Task && cap.covers(&trigger, lane.as_deref()))
+        .filter(|cap| cap.period != Period::Task && cap.covers(trigger, lane))
         .filter(|cap| reached.contains(&cap.id()))
     {
         let spent = spent_in(db, book, cap, &now)?;
-        if spent >= limit(db, task, cap)? {
-            return Ok(Some(format!("waits: {}", reached_line(cap, spent))));
+        let limit = match task {
+            Some(task) => limit(db, task, cap)?,
+            None => cap.usd,
+        };
+        if spent >= limit {
+            let reason = format!("waits: {}", reached_line(cap, spent));
+            return Ok(Some((reason, cap.scope.clone())));
         }
     }
     Ok(None)
+}
+
+/// Each day or week cap reached: its id, its desk line, and the start and the period part of the
+/// reason that `waits` stores for a task it holds. The reason's spend grows, so it is left out.
+pub(crate) fn reached_waits(db: &Connection) -> rusqlite::Result<Vec<[String; 4]>> {
+    let reached: Vec<(String, String)> = db
+        .prepare("SELECT cap, line FROM spend_reached ORDER BY cap")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(reached
+        .into_iter()
+        .filter_map(|(cap, line)| {
+            let (scope, period) = cap.rsplit_once('.')?;
+            let scope = match scope {
+                "factory" => "factory".to_owned(),
+                _ => match scope.split_once(':')? {
+                    (kind @ ("trigger" | "lane"), name) => format!("{kind} {name}"),
+                    _ => return None,
+                },
+            };
+            let start = format!("waits: spend cap: {scope} spent ");
+            let part = format!(" of its {period} cap of ");
+            Some([cap, line, start, part])
+        })
+        .collect())
 }
 
 /// The desk's lines for the day and week caps reached and the usage caps that hold now.

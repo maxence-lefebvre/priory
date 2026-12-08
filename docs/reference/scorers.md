@@ -24,8 +24,8 @@ Schema: [`config/scorer.json`](../schemas/config/scorer.json).
 | `key_env` | string | no | | For `intent`: the environment variable that holds the decision model's key, never the key itself. `run` sees it, `PATH` and `HOME`, and no other variable | `"TYPESAFE_API_KEY"` |
 | `model` | string | for `judge` | | The model that grades, as `claude --model` takes it | `"opus"` |
 | `prompt` | path | for `judge` | | A file beside the scorer that holds the judge's question | `"does-what-was-asked.md"` |
-| `evaluation` | path | for `judge` | | A file beside the scorer that holds its labeled cases, named `*.eval.toml` | `"does-what-was-asked.eval.toml"` |
-| `agreement` | number above 0, at most 1 | no | `0.8` | For `judge`: the least share of labeled cases its calibration must get right before its verdict counts | `0.8` |
+| `evaluation` | path | for `judge` | | A file beside the scorer that holds its labeled cases, named `*.eval.toml`. An `intent` scorer may name one too: its verdicts count in the attention report only once calibrated | `"does-what-was-asked.eval.toml"` |
+| `agreement` | number above 0, at most 1 | no | `0.8` | For `judge` and `intent`: the least share of labeled cases its calibration must get right before its verdict counts | `0.8` |
 | `after` | `merged + <n><unit>`, with unit `m`, `h` or `d` | for `held` | | When the daemon grades the task: this long after its last pull request merged | `"merged + 7d"` |
 | `fails` | list of `changes-requested`, `red-after-merge`, `reverted`, `marked-wrong`, `fixed` | for `held` | | The signals that fail the task when they happened by the moment `after` names | `["reverted", "fixed"]` |
 
@@ -64,8 +64,9 @@ labeled cases, not a scorer.
 
 ## Labeled cases
 
-A judge's `evaluation` file, `scorers/<name>.eval.toml`, holds the cases a person labeled. It needs
-at least 10 cases, of which at least 3 `pass` and 3 `fail`.
+A judge's or an intent scorer's `evaluation` file, `scorers/<name>.eval.toml`, holds the cases a
+person labeled. It needs at least 10 cases, of which at least 3 `pass` and 3 `fail`. Each case of an
+intent scorer names an `intent`, a `noop` case or both.
 
 Schema: [`config/judge-cases.json`](../schemas/config/judge-cases.json).
 
@@ -76,6 +77,10 @@ Schema: [`config/judge-cases.json`](../schemas/config/judge-cases.json).
 | `result` | table | no | The run's result, such as `outcome` and `summary` |
 | `diff` | string | no | The change, as `git diff` prints it |
 | `lessons` | list of strings | no | The lessons kept for the step the result goes to, as a [pre-review](../daemon/score.md#pre-review) reads them, such as `"lesson-tests: Every pull request needs a test."` |
+| `intent` | string | no | For an intent scorer: the [`intent`](triggers.md#intent-and-noop) of the trigger that started the task |
+| `noop` | list of strings | no | For an intent scorer: the trigger's no-op cases |
+| `asked` | boolean | no | For an intent scorer: whether the task raised an ask. `false` when unset |
+| `wrote` | boolean | no | For an intent scorer: whether the task wrote, with a commit or a pull request. `false` when unset |
 | `verdict` | `pass` or `fail` | yes | The right verdict, which a person gives |
 | `why` | string | no | Why the person gave it, for a reader |
 
@@ -292,7 +297,9 @@ verdict = "fail"
 | `` an `intent` scorer takes no `expect`: its questions come from the trigger `` | An `intent` scorer with `expect` |
 | `` `key_env` is for kind `intent`, not `<kind>` `` | `key_env` on another kind |
 | `` `key_env` names the environment variable that holds the model's key, such as TYPESAFE_API_KEY, never the key itself `` | `key_env` is not a variable name, such as a pasted key |
-| `` `<key>` is for kind `judge`, not `<kind>` `` | `model`, `prompt`, `evaluation` or `agreement` on another kind |
+| `` `<key>` is for kind `judge`, not `<kind>` `` | `model` or `prompt` on another kind |
+| `` `<key>` is for kind `judge` or `intent`, not `<kind>` `` | `evaluation` or `agreement` on another kind |
+| `` `evaluation` <path>: case <name> names no `intent` and no `noop`: an intent scorer grades nothing without them `` | A labeled case of an `intent` scorer with neither |
 | `` a `judge` scorer takes no `expect`: its answer is pass or fail `` | A `judge` scorer with `expect` |
 | `` a `judge` scorer needs `model`: the model that grades `` | A `judge` scorer with no `model` |
 | `` a `judge` scorer needs `prompt`: a file beside it with the judge's whole prompt `` | A `judge` scorer with no `prompt` |
@@ -302,8 +309,13 @@ verdict = "fail"
 | `` `evaluation` <path>: a judge needs at least 10 labeled cases, 3 of them pass and 3 fail: this file has <n> (<p> pass, <f> fail) `` | Too few labeled cases, or too few of one verdict |
 | `` `evaluation` <path>: two cases named <name> `` | Two labeled cases share a name |
 | `` `agreement` is <x>: give a share above 0 and at most 1, such as 0.8 `` | An `agreement` out of range |
+| `` `<key>` is for kind `held`, not `<kind>` `` | `after` or `fails` on another kind |
+| `` a `held` scorer needs `after`: when to grade, such as "merged + 7d" `` | A `held` scorer with no `after` |
+| `` a `held` scorer needs `fails`: some of changes-requested, red-after-merge, reverted, marked-wrong, fixed `` | A `held` scorer with no `fails` |
+| `` `<signal>` is no signal a `held` scorer reads: use changes-requested, red-after-merge, reverted, marked-wrong, fixed `` | A `fails` entry that names something else |
+| `` a `held` scorer takes no `expect`: name what fails it in `fails` `` | A `held` scorer with `expect` |
+| `` unknown field `<key>`, expected one of ... `` | A key the table above does not list |
 
 `priory check` also warns, and passes, when a judge's `model` is the model of an agent of the
 factory, since a model tends to prefer its own work:
 `` warning: scorers/<name>.toml:<line>: the judge's model `<model>` is also the model of agent `<agent>`: a model tends to prefer its own work ``.
-| `` unknown field `<key>`, expected one of ... `` | A key the table above does not list |

@@ -6,6 +6,10 @@ tasks, and merges it. It starts with the factory that builds Priory itself. It b
 holds what exists, the model, the rails for an automatic merge, the failure modes, the open
 questions with a recommendation for each, and the slices.
 
+Status: designed, not built. No improver slice and no graph engineering slice is on main. The
+failure patterns, benchmarks and scorers it builds on are, as [patterns.md](../daemon/patterns.md)
+and [bench.md](../daemon/bench.md) describe.
+
 Two ideas shape it.
 
 - **Warp's improver.** Warp's public page "How Warp builds self-improving agents on Claude"
@@ -501,27 +505,28 @@ These slices are a separate proposal. No improver slice depends on them, and eac
 
 Smallest first. Each is useful alone.
 
-1. **Comment verdicts.** Code: the `commented-wrong` label, its attribution, `find` reading it, and
-   `priory label --clear` for it. Tests: each row of the class table, attribution by `commit`, the
-   author filter, a withdrawn verdict. Rollback: revert the commit; the records stay and nothing
-   reads them.
-2. **Edge rates on `priory draw`.** Code only. Tests: counts and wrong shares on a fixture trace.
-   Rollback: revert.
-3. **The evidence step.** Code: `improver-evidence`. Factory files: the trigger, a workflow that
-   stops after `evidence` and posts it as a report. Tests: pattern choice, one improver per step,
-   no R10.6 number in the file. Rollback: delete the trigger.
-4. **The proposal, merged by a person.** Factory files: the `improver` agent and its `propose` and
-   `open` steps, with a human step that approves `open`. Code: the `one-change` and
+1. **Comment verdicts.** Not built. Code: the `commented-wrong` label, its attribution, `find`
+   reading it, and `priory label --clear` for it. Tests: each row of the class table, attribution by
+   `commit`, the author filter, a withdrawn verdict. Rollback: revert the commit; the records stay
+   and nothing reads them.
+2. **Edge rates on `priory draw`.** Not built. Code only. Tests: counts and wrong shares on a
+   fixture trace. Rollback: revert.
+3. **The evidence step.** Not built. Code: `improver-evidence`. Factory files: the trigger, a
+   workflow that stops after `evidence` and posts it as a report. Tests: pattern choice, one
+   improver per step, no R10.6 number in the file. Rollback: delete the trigger.
+4. **The proposal, merged by a person.** Not built. Factory files: the `improver` agent and its
+   `propose` and `open` steps, with a human step that approves `open`. Code: the `one-change` and
    `protected-paths` gate scorers. Tests: each protected path refused, two changes refused, a split
    that keeps its id passes. Rollback: delete the workflow.
-5. **The comparison by the daemon.** Code: `capture-pattern`, `bench-pattern`, `[improver]`, the
-   stricter verdict and `priory/improver`. Tests: each verdict rule, the binding to the head, the
-   guard still refusing an agent's call. Rollback: remove `[improver]`; `priory check` then refuses
-   the actions.
-6. **The automatic merge.** Code: `merge-pr`, the cap, the audit records. Factory files: `merge` with
-   `autonomous`. Tests: a refused merge for each failed check, a push after the comparison, the cap.
-   Rollback: set `merges_per_day = 0`, or replace `autonomous` with a human step.
-7. **Revert and measure.** Code: the watch window, the revert, `close-pattern`,
+5. **The comparison by the daemon.** Not built. Code: `capture-pattern`, `bench-pattern`,
+   `[improver]`, the stricter verdict and `priory/improver`. Tests: each verdict rule, the binding
+   to the head, the guard still refusing an agent's call. Rollback: remove `[improver]`;
+   `priory check` then refuses the actions.
+6. **The automatic merge.** Not built. Code: `merge-pr`, the cap, the audit records. Factory files:
+   `merge` with `autonomous`. Tests: a refused merge for each failed check, a push after the
+   comparison, the cap. Rollback: set `merges_per_day = 0`, or replace `autonomous` with a human
+   step.
+7. **Revert and measure.** Not built. Code: the watch window, the revert, `close-pattern`,
    `factory.improver.judged`. Tests: a reopened pattern reverts, a worse rate reverts, a revert
    whose diff is not the exact inverse is refused, a clean window closes. Rollback: revert; open
    pull requests stay for a person.

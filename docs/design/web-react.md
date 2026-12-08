@@ -5,6 +5,11 @@ slice, without a visible change. It holds the plan the lead approved on 2026-11-
 SPA" decisions applied. [ADR 0004](../adr/0004-the-web-view-is-a-react-app-whose-built-bundle-is-committed.md)
 records the build decision.
 
+Status: built. Every page is ported to React, the legacy drawing is deleted, and esbuild bundles
+the app into a committed `dist/app.js`. The GitHub extension is the pnpm workspace's second
+package, built with esbuild as section 8 recommends.
+[CONTRIBUTING.md](../../CONTRIBUTING.md#ui) says how to rebuild the bundle.
+
 ## Why
 
 `render()` in `app.js` rebuilds `#app` with `innerHTML` on every change. It then restores focus,
@@ -59,7 +64,7 @@ crates/priory-core/web/
   still compare its copies of `tasks.js` and the others with these files.
 - The test runner stays Node's built-in `node:test`.
 - The Herdr and Claude plugin adapters stay out of the workspace: they run unbundled inside their
-  hosts. The GitHub extension joins later, see section 8.
+  hosts. The GitHub extension joined later as a second package, see section 8.
 
 ## 2. Build and embedding
 
@@ -133,7 +138,7 @@ Rejected:
 
 ## 4. Migration order
 
-1. **Slice 1, the bundle.** The pnpm workspace, esbuild, `dist/app.js` built from today's `app.js`,
+1. **Slice 1, the bundle.** Built. The pnpm workspace, esbuild, `dist/app.js` built from today's `app.js`,
    the CI step, `serve.rs` and `sw.js`, the serve test, the docs and this note. No change in drawing
    or behaviour.
 2. **Slice 2a, the shell and the query layer.** Built, then replaced by the foundation.
@@ -150,9 +155,9 @@ Rejected:
    - `PageGrid` draws one slot per panel and one for the drawer. A slot holds the part the page's
      entry names, and an address with no part draws Page not found.
    - The frame, the sign-in and the task page are React.
-4. Then one pull request per page: Asks with the answer sheet, Desk, Tasks, Runs, Queue, Inbox,
+4. **The page ports.** Built. One pull request per page: Asks with the answer sheet, Desk, Tasks, Runs, Queue, Inbox,
    Costs, Reports, Flows, Batch, Terminal, Settings. Each port deleted that page's legacy drawing.
-5. **Last, done:** the Add sheet, the task page's terminal pane with its keyboard sheet, and a list
+5. **The last port.** Built. The Add sheet, the task page's terminal pane with its keyboard sheet, and a list
    that only has a page are in React. The legacy slot, `html`, `raw`, `render()` and its restore code,
    and the document event delegation are deleted, and the bundle budget is lower.
 
@@ -278,9 +283,8 @@ Tests:
 ## 8. The GitHub extension
 
 `adapters/github/` is a Manifest V3 extension of about 1,500 lines with a hand-written
-`manifest.json`, a content script and a side panel. It joins the workspace as
-`@priory/github-extension` after slice 2a, so it can share React components, such as the ask card,
-with the web view.
+`manifest.json`, a content script and a side panel. It joined the workspace as `@priory/github`
+after slice 2a, so it can share React components, such as the ask card, with the web view.
 
 | Option | Licence | Latest | Weighed |
 |---|---|---|---|
@@ -310,6 +314,7 @@ The person approved it on 2026-11-24: https://claude.ai/artifact/DJzXheB2nzY27bS
 
 ## Later slices
 
-1. The page ports of section 4, one pull request each, and the last slice, which deleted the legacy
-   slot and the legacy drawing. All are on `main`.
-2. The GitHub extension in the workspace.
+1. Built. The page ports of section 4, one pull request each, and the last slice, which deleted the
+   legacy slot and the legacy drawing. All are on `main`.
+2. Built. The GitHub extension in the workspace, bundled with esbuild into its committed
+   `dist/frame.js`. See the layout in [AGENTS.md](../../AGENTS.md#layout).

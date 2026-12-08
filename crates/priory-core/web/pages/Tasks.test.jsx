@@ -57,7 +57,7 @@ test("Tasks draws its views, facets and table rows as before React", (t) => {
 
 test("Tasks on a phone draws rows, a picked facet and its older rows", (t) => {
   const html = draw(t, TasksPage, { href: "/tasks?view=ended&state=done", size: "compact", data: { [K("tasks")]: TASKS } });
-  assert.match(html, /^<div class="top"><h1>Tasks<\/h1><span class="sp"><\/span><span class="conn ">live<\/span><\/div><div class="panel" role="region" aria-label="Tasks"><div class="scroll"><nav class="views"/);
+  assert.match(html, /^<div class="top"><h1>Tasks<\/h1><span class="sp"><\/span><\/div><div class="panel" role="region" aria-label="Tasks"><div class="scroll"><nav class="views"/);
   assert.match(html, /<a href="\/tasks\?view=ended&amp;state=done" aria-current="true">Ended<span class="num">1<\/span><\/a>/);
   assert.match(html, /<a class="facet" aria-current="true" href="\/tasks\?view=ended" aria-label="State: done. Clear">done<svg/);
   assert.match(html, /<div class="row" data-href="\/tasks\/3"><span class="tile [a-z]+ " role="img" aria-label="done">.*<span class="l1"><a class="mono" href="\/tasks\/3" title="task 3">ENG-3<\/a><span>build, implement<\/span><span>done<\/span><span class="age"><time/);
@@ -147,9 +147,9 @@ test("the search rides in the address with the facets, and every view and facet 
 const remote = (key, runner, more = {}) => ({ key, runner, hold: "kept", workflow: "build", lane: "web", since: SINCE, last_seen: new Date().toISOString(), generation: 1, title: null, submissions: [], ...more });
 
 test("another runner's task with no title says so, never its key twice", (t) => {
-  const html = draw(t, TasksList, { data: { [K("tasks")]: { ...TASKS, tasks: [remote("cli:FND-2110", "desktop")] } } });
-  assert.match(html, /<td class="mono">FND-2110<\/td><td class="q full"><span class="line"><span class="t3">No title yet<\/span><\/span>/);
-  assert.ok(!html.includes(">FND-2110</span>"), html);
+  const html = draw(t, TasksList, { data: { [K("tasks")]: { ...TASKS, tasks: [remote("cli:ENG-2110", "desktop")] } } });
+  assert.match(html, /<td class="mono">ENG-2110<\/td><td class="q full"><span class="line"><span class="t3">No title yet<\/span><\/span>/);
+  assert.ok(!html.includes(">ENG-2110</span>"), html);
 });
 
 test("the rows' one runner, seen just now, is said once above them, on a phone too", (t) => {

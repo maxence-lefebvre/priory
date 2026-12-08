@@ -43,12 +43,17 @@ struct Setup {
 impl Setup {
     /// A factory with `tasks` tasks of workflow `implement`, numbered from 1.
     fn new(name: &str, tasks: u64) -> Self {
+        Self::with(name, tasks, "name = \"demo\"")
+    }
+
+    /// A factory whose `factory.toml` is `settings`, with `tasks` tasks of workflow `implement`.
+    fn with(name: &str, tasks: u64, settings: &str) -> Self {
         let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
             .join("patterns")
             .join(name);
         priory_runtime::runtime::remove_sealed(&dir);
         for (path, content) in [
-            ("factory/factory.toml", "name = \"demo\""),
+            ("factory/factory.toml", settings),
             ("factory/workflows/implement.toml", WORKFLOW),
         ] {
             let file = dir.join(path);
@@ -112,6 +117,29 @@ impl Setup {
         self.sql(
             "UPDATE tasks SET changed = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?2) WHERE id = ?1",
             &[&task, &format!("-{minutes} minutes")],
+        );
+        self.sql(
+            "UPDATE task_stops SET stopped = (SELECT changed FROM tasks WHERE id = ?1)
+             WHERE seq = (SELECT max(seq) FROM task_stops WHERE task = ?1)",
+            &[&task],
+        );
+    }
+
+    /// Stops `task` as `state` at `implement` with `reason`, `minutes` minutes ago, in a file
+    /// without `task_stops`.
+    fn stop_untracked(&self, task: i64, state: &str, reason: &str, minutes: i64) {
+        self.sql(
+            "UPDATE tasks SET state = ?2, step = 'implement', reason = ?3,
+             changed = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?4) WHERE id = ?1",
+            &[&task, &state, &reason, &format!("-{minutes} minutes")],
+        );
+    }
+
+    /// Resumes `task`, as an answer to its block does.
+    fn resume(&self, task: i64) {
+        self.sql(
+            "UPDATE tasks SET state = 'ready', reason = NULL WHERE id = ?1",
+            &[&task],
         );
     }
 
@@ -453,4 +481,156 @@ fn a_dismissed_pattern_never_comes_back() {
         String::from_utf8_lossy(&unknown.stderr),
         "priory patterns show: no pattern ffffffff: list them with `priory patterns --all`\n"
     );
+}
+
+#[test]
+fn find_sees_a_task_that_blocked_and_was_resumed_before_it_ran() {
+    let setup = Setup::new("resumed", 1);
+    setup.stop(
+        1,
+        "blocked",
+        "implement",
+        "a permission prompt asked for Bash(rm)",
+        5,
+    );
+    setup.resume(1);
+
+    let found = setup.find(&[]);
+
+    assert!(found.starts_with("1 new match from "), "{found}");
+    let pattern = setup.pattern("implement");
+    assert_eq!(pattern["tasks"], json!([1]));
+    assert_eq!(pattern["text"], "a permission prompt asked for Bash(rm)");
+}
+
+#[test]
+fn a_task_that_blocks_again_counts_once_per_reason() {
+    let setup = Setup::new("blocks-again", 1);
+    setup.stop(1, "blocked", "implement", TESTS_FAILED, 5);
+    setup.resume(1);
+    setup.stop(1, "blocked", "implement", TESTS_FAILED_AGAIN, 4);
+    setup.resume(1);
+    setup.stop(1, "blocked", "implement", "disk full", 3);
+
+    let found = setup.find(&[]);
+
+    assert!(found.starts_with("2 new matches from "), "{found}");
+    assert_eq!(setup.listed(true).len(), 2);
+}
+
+#[test]
+fn a_note_appended_to_a_stopped_tasks_reason_counts_no_second_stop() {
+    let setup = Setup::new("appended", 1);
+    setup.stop(1, "failed", "implement", TESTS_FAILED, 5);
+    setup.sql(
+        "UPDATE tasks SET reason = coalesce(reason || '; ', '') || ?2 WHERE id = ?1",
+        &[
+            &1,
+            &"its cloud session still runs: https://claude.ai/code/session_1",
+        ],
+    );
+
+    let found = setup.find(&[]);
+
+    assert!(found.starts_with("1 new match from "), "{found}");
+    assert_eq!(setup.listed(true).len(), 1);
+    let pattern = setup.pattern("implement");
+    assert_eq!(pattern["tasks"], json!([1]));
+    assert_eq!(pattern["text"], TESTS_FAILED);
+}
+
+#[test]
+fn a_reason_written_after_the_stop_is_the_stops_reason() {
+    let setup = Setup::new("reason-after", 1);
+    setup.sql(
+        "UPDATE tasks SET state = 'blocked', step = 'implement', reason = NULL WHERE id = 1",
+        &[],
+    );
+    setup.sql(
+        "UPDATE tasks SET reason = ?2 WHERE id = ?1",
+        &[&1, &"a permission prompt asked for Bash(rm)"],
+    );
+
+    let found = setup.find(&[]);
+
+    assert!(found.starts_with("1 new match from "), "{found}");
+    assert_eq!(
+        setup.pattern("implement")["text"],
+        "a permission prompt asked for Bash(rm)"
+    );
+}
+
+#[test]
+fn a_task_stopped_before_the_upgrade_counts_once() {
+    let setup = Setup::new("upgraded", 1);
+    // The file as the release before `task_stops` left it, with task 1 failed there.
+    setup.sql("DROP TRIGGER task_stopped", &[]);
+    setup.sql("DROP TRIGGER task_stop_reason", &[]);
+    setup.sql("DROP TABLE task_stops", &[]);
+    setup.sql("DROP TABLE pattern_least", &[]);
+    setup.stop_untracked(1, "failed", TESTS_FAILED, 5);
+    rusqlite::Connection::open(setup.dir.join("priory.db"))
+        .unwrap()
+        .pragma_update(None, "user_version", 163)
+        .unwrap();
+
+    succeeded(&setup.priory(&["daemon", &setup.factory(), "--once"]));
+    let found = setup.find(&[]);
+    let again = setup.find(&[]);
+
+    let stops: i64 = rusqlite::Connection::open(setup.dir.join("priory.db"))
+        .unwrap()
+        .query_row(
+            "SELECT count(*) FROM task_stops WHERE task = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(stops, 1);
+    assert!(found.starts_with("1 new match from "), "{found}");
+    assert!(again.starts_with("0 new matches from "), "{again}");
+    assert_eq!(setup.pattern("implement")["tasks"], json!([1]));
+}
+
+#[test]
+fn a_factory_sets_the_fewest_tasks_a_pattern_needs_on_the_desk() {
+    let setup = Setup::with("least", 3, "name = \"demo\"\n\n[patterns]\nleast = 3\n");
+    setup.stop(1, "failed", "implement", TESTS_FAILED, 2);
+    setup.stop(2, "failed", "implement", TESTS_FAILED_AGAIN, 1);
+    setup.find(&[]);
+    let two = (setup.desk(), setup.listed(false));
+    setup.stop(3, "failed", "implement", TESTS_FAILED, 0);
+    setup.find(&[]);
+
+    assert_eq!(two, (vec![], vec![]));
+    let desk = setup.desk();
+    assert_eq!(desk.len(), 1, "{desk:?}");
+    assert!(
+        desk[0]["what"]
+            .as_str()
+            .unwrap()
+            .starts_with("implement/implement: 3 tasks stopped for one reason"),
+        "{desk:?}"
+    );
+    assert_eq!(setup.listed(false).len(), 1);
+}
+
+#[test]
+fn check_refuses_a_pattern_least_below_two() {
+    let setup = Setup::new("least-one", 0);
+    fs::write(
+        setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[patterns]\nleast = 1\n",
+    )
+    .unwrap();
+
+    let output = setup.priory(&["check", &setup.factory()]);
+
+    assert!(!output.status.success());
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(said.contains("`least` is 1: give at least 2"), "{said}");
 }
