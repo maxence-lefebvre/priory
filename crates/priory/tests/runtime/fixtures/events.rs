@@ -514,6 +514,9 @@ impl Setup {
             ("workflows/implement.toml", WORKFLOW),
         ] {
             let file = factory.join(path);
+            if file.exists() {
+                continue;
+            }
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(file, content).unwrap();
         }
