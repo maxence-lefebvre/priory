@@ -11,7 +11,7 @@ import { store } from "../store.js";
 import { taskLabel } from "../tasks.js";
 import { age, ago } from "../times.js";
 import { Icon, Tile } from "../components/Icon.jsx";
-import { NotReady } from "../components/NotReady.jsx";
+import { PageState } from "../components/PageState.jsx";
 import { Linked, Time } from "../components/Text.jsx";
 import { useBatch } from "../hooks/useBatch.js";
 import { useStore, useTasks } from "../hooks/useData.js";
@@ -203,7 +203,7 @@ export const BatchPage = memo(function BatchPage({ id }) {
   const scroll = useKeptScroll(`batch ${href}`, Boolean(batch));
   const top = <div className="top"><a className="back" href={back}><Icon name="chevron-left" size="s22" />{label}</a></div>;
   // The lane graph names each entry's task: the page draws once the tasks are read.
-  if (!tasks.data) return size === "compact" ? <div className="flat"><NotReady results={[tasks]} /></div> : <NotReady results={[tasks]} />;
+  if (!tasks.data) return <div className={listClass(size, "list page")}>{top}<h1 className="sr">{`Batch ${id}`}</h1><PageState what={`batch ${id}`} error={tasks.error} shape="detail" /></div>;
   if (!batch) {
     return (
       <div className={listClass(size, "list page")}>{top}<h1 className="sr">{`Batch ${id}`}</h1>

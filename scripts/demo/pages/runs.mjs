@@ -24,11 +24,11 @@ export async function check({ hooked, evaluate, until, sleep, change, screen }) 
     await until('location.pathname.startsWith("/tasks/")', "the task");
     return (await evaluate("location.pathname")) === href || href;
   });
-  await hooked("Runs whose first read fails says why in the list's place, and draws its rows once it reads", "/runs", 'document.getElementById("app")?.innerText.includes("Could not load this page")', { cold: true, fails: ["/api/runs"] }, async () => {
-    const said = await evaluate('document.getElementById("app").innerText.match(/Could not load this page: [^\\n]*/)?.[0] ?? ""');
+  await hooked("Runs whose first read fails says why in the list's place, and draws its rows once it reads", "/runs", 'document.querySelector("#app .pagestate")', { cold: true, fails: ["/api/runs"] }, async () => {
+    const said = await evaluate('document.querySelector("#app .pagestate")?.innerText ?? ""');
     await evaluate("hook.fails = []");
     await until(`${LIST}?.querySelector("tr[data-href]")`, "the rows");
-    return said.startsWith("Could not load this page: /api/runs answered 500.") ? true : said;
+    return said.startsWith("Could not load runs") && said.includes("Details: GET /api/runs, 500.") ? true : said;
   });
   await hooked("offline, Runs keeps its rows and says it reconnects", "/runs", `${LIST}?.querySelector("tr[data-href]")`, {}, async () => {
     await sleep(1500);

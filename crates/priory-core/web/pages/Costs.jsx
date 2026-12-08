@@ -1,6 +1,6 @@
 // Costs (DESIGN.md, Costs panel): what the factory spent this week against last week, and what it
 // cost the person, from /api/costs and /api/attention.
-import { Fragment, memo, useEffect, useState } from "react";
+import { Fragment, memo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { SPLITS, attentionView, costTiles, dayBars, money, scoreTable, splitTable } from "../costs.js";
 import { searchOf } from "../frame.js";
@@ -8,6 +8,7 @@ import { costs as costsRead } from "../reads/costs.js";
 import { taskLabel } from "../tasks.js";
 import { date } from "../times.js";
 import { Icon } from "../components/Icon.jsx";
+import { PageState } from "../components/PageState.jsx";
 import { PageTop, Panel } from "../components/PhonePage.jsx";
 import { SavedViews } from "../components/SavedViews.jsx";
 import { Time } from "../components/Text.jsx";
@@ -126,17 +127,6 @@ const Attention = memo(function Attention({ report }) {
   );
 });
 
-// True once `on` has held for 300 ms. Only a first read waits for it, so it never turns back.
-function useSlow(on) {
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    if (!on) return undefined;
-    const timer = setTimeout(() => setLate(true), 300);
-    return () => clearTimeout(timer);
-  }, [on]);
-  return on && late;
-}
-
 export const Costs = memo(function Costs() {
   const { size, href } = usePlace();
   const [by, setBy] = useState(picked);
@@ -152,25 +142,24 @@ export const Costs = memo(function Costs() {
   // A split still read draws the last one, as old as that one is.
   const costsAt = costs.data && cache.getQueryState(costsRead(costs.data.by).queryKey)?.dataUpdatedAt;
   const spend = costs.data && attention.data ? { costs: costs.data, attention: attention.data, updated: Math.min(costsAt, attention.dataUpdatedAt) } : null;
-  const slow = useSlow(!spend && (costs.isFetching || attention.isFetching));
   const retry = () => {
     costs.refetch();
     attention.refetch();
   };
   const head = size === "compact" ? <PageTop title="Costs" /> : <div className="lhead"><h1>Costs</h1></div>;
   const read = spend && new Date(spend.updated).toISOString();
-  let body = null;
+  let body = <PageState what="costs" error={error} shape="costs" onRetry={retry} />;
   if (spend) {
     const costsPart = <Spend costs={spend.costs} by={by} onPick={pickBy} />;
     const attentionPart = <Attention report={spend.attention} />;
     body = wide ? <div className="spend"><div>{costsPart}</div><div>{attentionPart}</div></div> : shown === "costs" ? costsPart : attentionPart;
-  } else if (slow) body = <div className="sk" aria-hidden="true"><span /><span /><span /></div>;
+  }
   return (
     <div className={listClass(size, "list")}>{head}
       <Panel label="Costs" data-costs="">
         {wide ? null : <SavedViews views={[{ key: "costs", label: "Costs", count: null, on: shown === "costs" }, { key: "attention", label: "Attention", count: null, on: shown === "attention" }]} base="/costs" />}
         <div className="scroll">
-          {error ? <p className="note warn" role="alert"><Icon name="circle-x" size="s15" /><span>{`Could not load costs: ${failureWords(error)}. Check that the daemon runs on its runner, then retry.`}</span><button type="button" className="ghost" onClick={retry}>Retry</button></p> : null}
+          {spend && error ? <p className="note warn" role="alert"><Icon name="circle-x" size="s15" /><span>{`Could not load costs: ${failureWords(error)}. Check that the daemon runs on its runner, then retry.`}</span><button type="button" className="ghost" onClick={retry}>Retry</button></p> : null}
           {spend && (failed || error || now - spend.updated > 60000) ? <p className="note asof"><span>Costs as read <Time iso={read} text={date(read)} />.</span></p> : null}
           {body}
         </div>

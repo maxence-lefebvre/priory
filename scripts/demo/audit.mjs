@@ -1,7 +1,7 @@
 // Prints the numbers docs/design/ui-polish.md tracks, so each of its slices can show them before and after.
 // Usage: PLAYWRIGHT=/path/to/playwright-core/index.mjs node scripts/demo/audit.mjs [CHROMIUM]
 // It reads crates/priory-core/web/app.css, then opens each page of the demo `serve.sh` serves, at 1440 and
-// 390 px. With $WEB set to crates/priory-core/web, the page loads that folder's bundle and app.css, as
+// 390 px, then a few pages again with every /api/ request held, then answered 503. With $WEB set to crates/priory-core/web, the page loads that folder's bundle and app.css, as
 // shoot.mjs does. CHROMIUM defaults to the browser Playwright installed.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -26,19 +26,24 @@ console.log(`  skeleton rules: ${(css.match(/skeleton/g) ?? []).length}`);
 const { chromium } = await import(process.env.PLAYWRIGHT ?? "playwright");
 const PAGES = ["/", "/asks", "/tasks", "/tasks/1", "/runs", "/inbox", "/queue", "/reports", "/workflow", "/costs", "/journals", "/memories", "/more", "/settings/appearance", "/terminal", "/batches/1", "/nowhere"];
 const browser = await chromium.launch({ executablePath: process.argv[2] });
+// A signed-in context at a size; with $WEB, the page loads that folder's bundle and app.css.
+async function open(width, height) {
+  const context = await browser.newContext({ viewport: { width, height }, isMobile: width < 600, hasTouch: width < 600, serviceWorkers: "block" });
+  await context.addInitScript(() => localStorage.setItem("priory.token", "demo-token"));
+  if (web) {
+    await context.route(/\/app\.(js|css)$/, (route) => {
+      const isCss = route.request().url().endsWith(".css");
+      route.fulfill({ contentType: isCss ? "text/css" : "text/javascript", body: readFileSync(join(web, isCss ? "app.css" : "dist/app.js")) });
+    });
+  }
+  return context;
+}
 for (const [width, height] of [[1440, 900], [390, 844]]) {
   console.log(`\npages at ${width} px: title size, title left, content width, text sizes, control heights`);
   const titles = new Set();
   const heights = new Set();
   for (const path of PAGES) {
-    const context = await browser.newContext({ viewport: { width, height }, isMobile: width < 600, hasTouch: width < 600 });
-    await context.addInitScript(() => localStorage.setItem("priory.token", "demo-token"));
-    if (web) {
-      await context.route(/\/app\.(js|css)$/, (route) => {
-        const isCss = route.request().url().endsWith(".css");
-        route.fulfill({ contentType: isCss ? "text/css" : "text/javascript", body: readFileSync(join(web, isCss ? "app.css" : "dist/app.js")) });
-      });
-    }
+    const context = await open(width, height);
     const page = await context.newPage();
     await page.goto(`http://127.0.0.1:7391${path}`, { waitUntil: "load" });
     await page.waitForTimeout(2500);
@@ -68,5 +73,30 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
   }
   console.log(`  distinct title sizes: ${titles.size} (${[...titles].join(", ")})`);
   console.log(`  distinct control heights: ${heights.size} (${[...heights].sort((a, b) => a - b).join(", ")})`);
+}
+
+// A first load that waits or fails: does the frame stay, and does the page name itself rather than the Desk?
+const FIRST = [["/", "desk"], ["/asks", "asks"], ["/tasks", "tasks"], ["/runs", "runs"], ["/queue", "queue"], ["/costs", "costs"], ["/inbox", "inbox"]];
+for (const state of ["held", "503"]) {
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    let kept = 0;
+    let named = 0;
+    for (const [path, name] of FIRST) {
+      const context = await open(width, height);
+      await context.route(/\/api\//, (route) => (state === "503" ? route.fulfill({ status: 503, body: "" }) : undefined));
+      const page = await context.newPage();
+      await page.goto(`http://127.0.0.1:7391${path}`, { waitUntil: "load" });
+      await page.waitForTimeout(2500);
+      const row = await page.evaluate((name) => {
+        const words = document.getElementById("root")?.textContent.toLowerCase() ?? "";
+        const said = [...document.querySelectorAll("h1, h2, .skeleton > p")].map((el) => el.textContent.toLowerCase());
+        return { nav: Boolean(document.querySelector("nav.tabbar, nav.rail")), named: said.some((text) => text.includes(name)) && !words.includes("the desk:") };
+      }, name);
+      kept += row.nav;
+      named += row.named;
+      await context.close();
+    }
+    console.log(`\nfirst load ${state} at ${width} px: frame kept on ${kept} of ${FIRST.length}, page named on ${named} of ${FIRST.length}`);
+  }
 }
 await browser.close();

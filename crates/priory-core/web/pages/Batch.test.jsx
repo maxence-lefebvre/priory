@@ -50,6 +50,6 @@ test("a batch page draws its head, stages, one lane row per entry and the issues
 });
 
 test("a batch waits for the tasks, then says why it could not be read", (t) => {
-  assert.equal(draw(t, { batch: null, tasks: null }), '<p class="empty" role="status">Loading…</p>');
+  assert.match(draw(t, { batch: null, tasks: null }), /^<div class="list page"><div class="top"><a class="back" href="\/tasks">.*<\/a><\/div><h1 class="sr">Batch 1<\/h1><\/div>$/, "the head draws while the tasks load");
   assert.match(draw(t, { batch: null, size: "compact" }), /^<div class="flat"><div class="top">.*<h1 class="sr">Batch 1<\/h1><p class="empty">Loading batch 1…<\/p><\/div>$/);
 });

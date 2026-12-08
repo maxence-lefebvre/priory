@@ -78,6 +78,9 @@ export function partsOf({ here, ask, task, batch }, { grid, panels }, { size, la
 export const partsIn = (main, list) => (main.kind ? [main] : shownPanels(main, list).map((name) => ({ kind: "list", name })));
 
 /** The list a person came from, as it stood before they opened anything. */
+/** The layout of the view Priory ships, crates/priory-factory/views/default.toml: the frame's until the views are read. */
+export const SHIPPED_LAYOUT = { tabs: ["desk", "asks", "tasks", "runs", "inbox", "queue", "reports", "workflow", "costs"].map((panel) => ({ panel })) };
+
 export const START = { list: "desk", listUrl: "/", from: null };
 
 /**

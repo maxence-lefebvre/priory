@@ -18,7 +18,7 @@ import { age, ago, clock, date, today } from "../times.js";
 import { AskOption, Busy } from "../components/AskOption.jsx";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
 import { openKeys } from "../components/KeysSheet.jsx";
-import { NotReady } from "../components/NotReady.jsx";
+import { PageState, readError } from "../components/PageState.jsx";
 import { PageTop, Panel } from "../components/PhonePage.jsx";
 import { SavedViews } from "../components/SavedViews.jsx";
 import { Drain } from "../components/TaskActs.jsx";
@@ -215,7 +215,8 @@ const AsksRows = memo(function AsksRows({ list, wide, phone }) {
 /** The asks beside other panels. */
 export const AsksList = memo(function AsksList() {
   const result = useAsksList();
-  return result.data ? <AsksListBody list={result.data} /> : <NotReady results={[result]} />;
+  if (!result.data) return <div className="list" role="region" aria-label="Asks"><div className="lhead"><h1>Asks</h1></div><PageState what="asks" error={result.error} /></div>;
+  return <AsksListBody list={result.data} />;
 });
 
 const AsksListBody = memo(function AsksListBody({ list }) {
@@ -231,7 +232,7 @@ const AsksListBody = memo(function AsksListBody({ list }) {
 /** The asks alone on a phone. */
 export const AsksPage = memo(function AsksPage() {
   const result = useAsksList();
-  if (!result.data) return <div className="flat"><NotReady results={[result]} /></div>;
+  if (!result.data) return <div className="flat"><PageTop title="Asks" /><Panel label="Asks"><PageState what="asks" error={result.error} /></Panel></div>;
   return <div className="flat"><PageTop title="Asks" /><Panel label="Asks"><AsksRows list={result.data} wide={false} phone /></Panel></div>;
 });
 
@@ -795,7 +796,7 @@ function useAskReady() {
 export const AskPage = memo(function AskPage({ id }) {
   const part = useRef(null);
   const { ready, results } = useAskReady();
-  return <div className="flat" ref={part}>{ready ? <AskDetail id={id} wide={false} compact part={part} /> : <NotReady results={results} />}</div>;
+  return <div className="flat" ref={part}>{ready ? <AskDetail id={id} wide={false} compact part={part} /> : <><h1 className="sr">{`Ask #${id}`}</h1><PageState what={`ask ${id}`} error={readError(results)} shape="detail" /></>}</div>;
 });
 
 /** The drawer beside a list: the ask the address names, or what to select. */
@@ -809,6 +810,6 @@ const AskInDrawer = memo(function AskInDrawer({ id }) {
   const { size, trail } = usePlace();
   const { ready, results, listsAsks } = useAskReady();
   // The list beside it speaks first: the Desk needs the tasks too, the Asks list only the asks.
-  if (!ready) return <NotReady results={results} speaks={listsAsks && trail.list !== "desk"} />;
+  if (!ready) return listsAsks && trail.list !== "desk" ? <aside className="drawer" aria-label="Ask"><PageState what={`ask ${id}`} error={readError(results)} shape="detail" /></aside> : null;
   return <aside className="drawer" aria-label="Ask" ref={part}><AskDetail id={id} wide={size === "wide"} compact={false} part={part} /></aside>;
 });
