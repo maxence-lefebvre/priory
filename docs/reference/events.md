@@ -435,6 +435,38 @@ and:
 }
 ```
 
+### `github.branch.check_runs`
+
+The newest run of each check at the tip of a base branch that an open pull request with a red check
+merges into. A poll publishes it once per tip and set of red and pending checks. Subject:
+`owner/name@<branch>`. It carries no pull request fields. See
+[pull-requests.md](../intake/pull-requests.md#check-runs-on-the-base-branch).
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `repo` | string | `owner/name` |
+| `branch` | string | The base branch, such as `main` |
+| `head_sha` | string | The tip commit the runs ran on |
+| `url` | string | The tip commit's page |
+| `red` | array of strings | The checks whose newest run there failed or was cancelled, by name, sorted |
+| `pending` | array of strings | The checks whose newest run there has not concluded |
+| `passed` | array of strings | The checks whose newest run there succeeded, was neutral or skipped |
+| `errors` | object | The first error line of each red check that has one, by name |
+
+```json
+{
+  "repo": "acme/widgets",
+  "branch": "main",
+  "head_sha": "e97900240ba9f77d54d59ab97ced618f024fb9aa",
+  "url": "https://github.com/acme/widgets/commit/e97900240ba9f77d54d59ab97ced618f024fb9aa",
+  "red": ["lint", "test"],
+  "pending": [],
+  "passed": ["build"],
+  "errors": { "test": "test checks::red_base panicked at src/lib.rs:12:5" },
+  "time": "2026-11-17T16:06:01.482913Z"
+}
+```
+
 ### `github.pull_request.review_requested`
 
 One message per open pull request, in any repository, that asks a reviewer for a review and did not

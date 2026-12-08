@@ -94,7 +94,7 @@ fn risk_estimates(db: &Connection, asks: &mut [Value]) {
 fn urgency() -> String {
     format!(
         "CASE WHEN desk.part = 1 OR desk.kind = 'batch' THEN NULL
-           WHEN desk.kind IN ('blocked', 'failed', 'prompt', 'command')
+           WHEN desk.kind IN ('blocked', 'failed', 'prompt', 'command', 'base')
              OR desk.kind = 'report' AND (desk.what LIKE 'intake: %'
                OR desk.what LIKE 'priory: landed wrong: %' OR desk.what LIKE 'stall: %')
              THEN 'alarm'
@@ -122,6 +122,7 @@ const DESK_TITLE: &str = concat!(
              AND asks.answer IS NULL AND asks.withdrawn IS NULL)
          WHEN desk.kind = 'memories' THEN 'memory candidates wait for a person'
          WHEN desk.kind = 'pattern' THEN 'tasks stopped for one reason'
+         WHEN desk.kind = 'base' THEN 'a base branch is red'
          WHEN desk.task IS NOT NULL THEN 'task '
            || (SELECT key FROM tasks WHERE tasks.id = desk.task) || ' ' || desk.kind
          WHEN desk.kind = 'report' AND desk.what LIKE 'intake: %' THEN 'the intake fails to poll '
@@ -313,6 +314,22 @@ const DESK: &str = concat!(
                            AND later.seq > closed.seq
                            AND unixepoch(json_extract(later.event, '$.data.happened'))
                              >= unixepoch(closed.time))))
+               UNION ALL
+               SELECT 0, min(parked_gates.since), 'base',
+                 parked_gates.repo || '@' || parked_gates.branch, NULL, NULL,
+                 parked_gates.branch || ' of ' || parked_gates.repo || ' is red: '
+                   || coalesce((SELECT group_concat(value, ', ') FROM json_each((SELECT
+                     json_extract(data, '$.red') FROM inbox WHERE type = 'github.branch.check_runs'
+                       AND json_extract(data, '$.repo') = parked_gates.repo
+                       AND json_extract(data, '$.branch') = parked_gates.branch
+                     ORDER BY seq DESC LIMIT 1))), '-')
+                   || '; ' || count(*) || CASE count(*) WHEN 1 THEN ' task waits'
+                     ELSE ' tasks wait' END || ' on it: ' || group_concat(waits.task, ', ')
+               FROM parked_gates JOIN waits ON waits.id = parked_gates.wait
+               JOIN tasks ON tasks.id = waits.task
+               WHERE waits.fired IS NULL AND waits.withdrawn IS NULL
+                 AND tasks.state NOT IN ('done', 'failed', 'dropped')
+               GROUP BY parked_gates.repo, parked_gates.branch
                UNION ALL
                SELECT 1, tasks.changed, 'queue', queue.place, tasks.id, tasks.lane,
                  coalesce(tasks.band, '-') || coalesce(': ' || tasks.reason, '')

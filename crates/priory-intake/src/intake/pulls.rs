@@ -199,13 +199,13 @@ fn origin(workflow: Option<String>, suite: Option<u64>, id: u64) -> String {
 }
 
 /// The app, origin and name of a check.
-type Check<'a> = (Option<&'a str>, String, &'a str);
+pub(super) type Check<'a> = (Option<&'a str>, String, &'a str);
 
 /// Orders the runs of one check: whether it `ran`, then its id.
-type Rank = (bool, u64);
+pub(super) type Rank = (bool, u64);
 
 /// The run of each check that stands for it: the one of the highest rank.
-fn newest<'a, T>(
+pub(super) fn newest<'a, T>(
     runs: impl Iterator<Item = &'a T>,
     check: impl Fn(&'a T) -> Check<'a>,
     rank: impl Fn(&T) -> Rank,
@@ -396,19 +396,19 @@ pub(super) fn reviews_and_checks<'a>(
 }
 
 #[derive(Deserialize)]
-struct CommitRuns {
-    total_count: usize,
-    check_runs: Vec<Run>,
+pub(super) struct CommitRuns {
+    pub(super) total_count: usize,
+    pub(super) check_runs: Vec<Run>,
 }
 
 #[derive(Deserialize)]
-struct Run {
-    id: u64,
-    name: String,
+pub(super) struct Run {
+    pub(super) id: u64,
+    pub(super) name: String,
     #[serde(default)]
-    head_sha: String,
-    status: String,
-    conclusion: Option<String>,
+    pub(super) head_sha: String,
+    pub(super) status: String,
+    pub(super) conclusion: Option<String>,
     completed_at: Option<String>,
     html_url: String,
     app: Option<App>,
@@ -448,8 +448,13 @@ impl Run {
         (self.app(), self.origin(workflows), &self.name)
     }
 
-    fn rank(&self) -> Rank {
+    pub(super) fn rank(&self) -> Rank {
         (super::ran(self.conclusion.as_deref()), self.id)
+    }
+
+    /// The title of the run's output, which holds its error line when no annotation does.
+    pub(super) fn title(&self) -> Option<&str> {
+        self.output.as_ref()?.title.as_deref()
     }
 
     fn actions_suite(&self) -> Option<u64> {
@@ -616,11 +621,7 @@ pub(super) fn merge_checks(
             data["origin"] = json!(run.origin(&workflows));
             let red = !super::PASSING.contains(&conclusion(run).as_str())
                 && !matches!(later, Later::Succeeded(_));
-            let title = run
-                .output
-                .as_ref()
-                .and_then(|output| output.title.as_deref());
-            if red && let Some(error) = super::check_errors::error(repo, run.id, title) {
+            if red && let Some(error) = super::check_errors::error(repo, run.id, run.title()) {
                 data["error"] = json!(error);
             }
             if let Later::Succeeded(sha) = later {
@@ -832,7 +833,7 @@ fn contains(red: &Red, sha: &str, known: &mut Known) -> Result<bool, String> {
 }
 
 /// `text` percent-encoded as one URL path segment, so a branch such as `release/x` stays one.
-fn encoded(text: &str) -> String {
+pub(super) fn encoded(text: &str) -> String {
     text.bytes()
         .map(|byte| match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
