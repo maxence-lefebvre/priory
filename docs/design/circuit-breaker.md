@@ -6,7 +6,8 @@ that is built, the slices after it, and the open questions with a recommendation
 
 Status: built. The first slice, the `ci-fix-exhausted` reason for the done gate's red checks, is
 described in [A fix that fails the same way](../daemon/waits.md#a-fix-that-fails-the-same-way).
-Every later slice is built, and each links to the page that describes it.
+Every later slice is built, and each links to the page that describes it. Slice 6, a red base
+branch, came after the others.
 
 ## Why
 
@@ -63,6 +64,10 @@ The options are `try again` and `stop`. An answer ends the streak, so each answe
    count loops by workflow. See [the trace schema](../trace-schema.md#factoryloopstopped).
 5. Built. Budget notices: tell the agent how much of its step's budget is left, so it wraps up
    instead of being cut off. See [The budget notice](../daemon/health.md#the-budget-notice).
+6. Built. A red base branch: when the base branch fails every check that the pull request fails,
+   the gate neither wakes the agent nor asks. It waits for the base to turn green, then wakes the
+   agent to merge it. One desk row says how many tasks wait. A red main once cost one fix run and
+   one `ci-fix-exhausted` ask per task. See [waits.md](../daemon/waits.md#a-red-base-branch).
 
 ## Choices made while building
 

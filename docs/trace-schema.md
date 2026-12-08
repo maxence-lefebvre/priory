@@ -325,6 +325,23 @@ made the call.
 { "tool": "Bash", "guard": "linear-write", "call": "linear issue create --team ENG --title TypeError in checkout total" }
 ```
 
+## `factory.tool.staged`
+
+The tool guard held back a call that the irreversible model step of a
+[staged task](daemon/tools.md#staged-tasks) would have made: it would have let the call through, or
+the call publishes, such as `gh pr create`. The call did not run. Carries the task fields and `run`,
+the run that made the call.
+
+| Field   | Required | Meaning |
+| ------- | -------- | ------- |
+| `tool`  | yes      | The tool, such as `Bash` or an `mcp__<server>__<tool>` name |
+| `guard` | yes      | The guard the call matched, or `staged-publish` for a call that may write outside the machine and that no guard matches |
+| `call`  | yes      | The command that matched, its wrappers removed, or the MCP tool. For `staged-publish`, the one command that may write, its wrappers removed, or the MCP tool and its input |
+
+```json
+{ "tool": "Bash", "guard": "staged-publish", "call": "gh pr create --title \"Fix the total\" --body \"...\"" }
+```
+
 ## `factory.task.snoozed` and `factory.task.unsnoozed`
 
 A person snoozed a desk item of a task, or cleared its snooze. Both carry the task fields.
@@ -469,11 +486,11 @@ holds the ask.
 
 | Field       | Required | Meaning |
 | ----------- | -------- | ------- |
-| `reason`    | yes      | `stuck`: a failing `priory gate` repeated itself ([tools.md](daemon/tools.md#a-gate-that-fails-the-same-way)). `ci-fix-exhausted`: a fix failed the same checks as the commit before it ([waits.md](daemon/waits.md#a-fix-that-fails-the-same-way)). `ci-timeout`: a gate's checks stayed pending ([waits.md](daemon/waits.md#checks-that-stay-pending)) |
+| `reason`    | yes      | `stuck`: a failing `priory gate` repeated itself ([tools.md](daemon/tools.md#a-gate-that-fails-the-same-way)). `ci-fix-exhausted`: a fix failed the same checks as the commit before it ([waits.md](daemon/waits.md#a-fix-that-fails-the-same-way)). `ci-timeout`: a gate's checks stayed pending ([waits.md](daemon/waits.md#checks-that-stay-pending)). `red-base-timeout`: a gate waited too long for its red base branch ([waits.md](daemon/waits.md#a-red-base-branch)) |
 | `ask`       | yes      | The name of the ask the daemon put on the desk |
 | `signature` | for `stuck` and `ci-fix-exhausted` | The signature both attempts failed with: `exit <code>: <error line>` for `stuck`, each red check as `name (conclusion)`, with `: <error line>` when the intake read one, for `ci-fix-exhausted` |
 | `attempts`  | for `stuck` and `ci-fix-exhausted` | The commits of the two attempts, older first |
-| `waited_s`  | for `ci-timeout` | The factory's `ci_timeout`, in seconds |
+| `waited_s`  | for `ci-timeout` and `red-base-timeout` | The factory's `ci_timeout` or `red_base_timeout`, in seconds |
 
 A loop stops only when both attempts match, so the record keeps one signature and the two commits.
 

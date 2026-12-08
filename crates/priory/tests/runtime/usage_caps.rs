@@ -240,23 +240,19 @@ fn usage_cap_reads_the_reading_a_run_s_status_line_sends() {
     );
 }
 
-#[test]
-fn usage_cap_takes_a_newer_status_line_reading_over_the_snapshot_file() {
-    let setup = capped(
-        "usage-status-newer",
-        "ceiling = 40\n",
-        &plan(50.0, 60, 3600),
-    );
-    assert_eq!(
-        waits(&setup),
-        "waits: usage cap: seven_day at 50% of its ceiling of 40%"
-    );
+/// Starts `priory hook StatusLine` with a status line input at `used` percent of the seven-day
+/// window, from the run of `session`, or from no run when it is none.
+fn status_line_hook(setup: &Setup, session: Option<&str>, used: f64) -> std::process::Child {
     let input = format!(
         r#"{{"session_id": "s", "rate_limits": {}}}"#,
-        rate_limits(12.0)
+        rate_limits(used)
     );
-    let mut hook = setup
-        .command(env!("CARGO_BIN_EXE_priory"))
+    let mut hook = setup.command(env!("CARGO_BIN_EXE_priory"));
+    match session {
+        Some(session) => hook.env("PRIORY_SESSION", session),
+        None => hook.env_remove("PRIORY_SESSION"),
+    };
+    let mut hook = hook
         .args(["hook", "StatusLine"])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -267,10 +263,87 @@ fn usage_cap_takes_a_newer_status_line_reading_over_the_snapshot_file() {
         .unwrap()
         .write_all(input.as_bytes())
         .unwrap();
-    let hook = hook.wait_with_output().unwrap();
+    hook
+}
+
+/// Runs the hook to its end: it succeeds and prints nothing, so the status line stays empty.
+fn send_status_line(setup: &Setup, session: Option<&str>, used: f64) {
+    let hook = status_line_hook(setup, session, used)
+        .wait_with_output()
+        .unwrap();
     assert!(hook.status.success());
     assert!(hook.stdout.is_empty(), "{:?}", hook.stdout);
-    done(&setup);
+}
+
+#[test]
+fn usage_cap_ignores_a_status_line_reading_from_no_live_run() {
+    let setup = capped(
+        "usage-status-no-run",
+        "ceiling = 40\n",
+        &plan(50.0, 5, 3600),
+    );
+    let held = "waits: usage cap: seven_day at 50% of its ceiling of 40%";
+    assert_eq!(waits(&setup), held);
+    send_status_line(&setup, None, 12.0);
+    send_status_line(&setup, Some("not-a-run"), 12.0);
+    setup.publish(&requested(43));
+    assert_eq!(task_waits(&setup, 43), held);
+}
+
+#[test]
+fn usage_cap_takes_a_live_run_s_status_line_reading_over_the_snapshot_file() {
+    let setup = capped_with(
+        "usage-status-live-run",
+        "ceiling = 40\n",
+        &plan(30.0, 5, 3600),
+        &[("hold-stop", String::new())],
+    );
+    let runs = setup.until("runs", |rows| rows.len() == 1);
+    let snapshot = setup.dir.join("home/.cache/over9k/usage/claude.json");
+    fs::write(&snapshot, plan(50.0, 5, 3600)).unwrap();
+    setup.publish(&requested(43));
+    assert_eq!(
+        task_waits(&setup, 43),
+        "waits: usage cap: seven_day at 50% of its ceiling of 40%"
+    );
+    send_status_line(&setup, Some(&runs[0][4]), 12.0);
+    setup.until("runs", |rows| rows.len() == 2);
+}
+
+#[test]
+fn a_status_line_hook_never_reads_the_claude_config() {
+    let setup = Setup::new("usage-status-config");
+    let config = setup.dir.join("fifo-config");
+    fs::create_dir_all(&config).unwrap();
+    // A pipe with no writer blocks whoever opens it to read.
+    let made = setup
+        .command("mkfifo")
+        .arg(config.join(".claude.json"))
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let mut hook = setup.command(env!("CARGO_BIN_EXE_priory"));
+    hook.env("CLAUDE_CONFIG_DIR", &config)
+        .env("PRIORY_SESSION", "a-run")
+        .args(["hook", "StatusLine"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped());
+    let mut hook = hook.spawn().unwrap();
+    let input = format!(r#"{{"rate_limits": {}}}"#, rate_limits(12.0));
+    hook.stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while hook.try_wait().unwrap().is_none() {
+        if Instant::now() > deadline {
+            hook.kill().unwrap();
+            panic!("the hook read the Claude config and blocked on it");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(hook.wait().unwrap().success());
 }
 
 #[test]

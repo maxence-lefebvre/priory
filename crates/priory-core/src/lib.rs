@@ -67,6 +67,7 @@ mod provenance;
 mod push;
 pub mod recap;
 mod recipe;
+mod red_base;
 pub mod relate;
 pub mod reload;
 pub mod replay;

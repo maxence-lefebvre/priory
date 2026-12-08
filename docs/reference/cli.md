@@ -345,7 +345,8 @@ See [Columns](#columns).
   prints `{"evidence": [...]}`, each item as [the API](serve.md#evidence) gives it. See
   [evidence.md](../daemon/evidence.md).
 - `priory actions`: prints each code step's and each answer's action, with its status, error and
-  output. Read it when a code step failed, or to read what a `staged` action would have done. See
+  output, one action per line. It writes a line break in a field as `\n` and a backslash as `\\`.
+  Read it when a code step failed, or to read what a `staged` action would have done. See
   [tools.md](../daemon/tools.md#code-steps).
 - `priory trace`: prints every trace record, one JSON object per line. See
   [trace.md](../daemon/trace.md).
@@ -422,7 +423,8 @@ An agent's settings and its shell call these. A person rarely does.
 - `priory hook EVENT`: sends one of the harness's hook signals to the daemon. See
   [signals.md](../daemon/signals.md).
 - `priory hook StatusLine`: the status line command of a Claude run. It sends the `rate_limits` of
-  its input to the daemon as a usage cap's reading, prints nothing and always exits 0. See
+  its input to the daemon as a usage cap's reading of the run in `PRIORY_SESSION`, and sends
+  nothing without one. It prints nothing and always exits 0. See
   [spend.md](../daemon/spend.md#where-the-reading-comes-from).
 - `priory mcp --outside`: the MCP server of a person's own session, which Priory did not start, on
   stdio. It serves `desk`, `asks`, `task`, `ask`, `add`, `answer` and `dismiss`. `answer` and

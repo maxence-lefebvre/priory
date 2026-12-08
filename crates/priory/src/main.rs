@@ -197,8 +197,9 @@ fn main() -> ExitCode {
         Some("actions") => list(
             "id\ttask\tstep\taction\tstatus\tpull_request\tcommit\terror\tstdout\tstderr",
             "SELECT id, task, step, action, status, pull_request, commit_sha,
-             replace(error, char(10), '\\n'), replace(stdout, char(10), '\\n'),
-             replace(stderr, char(10), '\\n') FROM actions ORDER BY id",
+             replace(replace(error, '\\', '\\\\'), char(10), '\\n'),
+             replace(replace(stdout, '\\', '\\\\'), char(10), '\\n'),
+             replace(replace(stderr, '\\', '\\\\'), char(10), '\\n') FROM actions ORDER BY id",
         ),
         Some("task") => match (args.next(), args.next(), args.next()) {
             (Some(task), Some(flag), None) if flag == "--json" => task_json(&task.to_string_lossy()),
@@ -6159,11 +6160,58 @@ fn guard(input: &Value) -> (Option<String>, bool) {
             }
         }
     }
+    if let Some(reason) = staged_publish(input, tool, command.as_deref(), &session, &git) {
+        return deny(&reason);
+    }
     if let Some(reason) = private_terms(input, tool, command.as_deref(), &session) {
         return deny(&reason);
     }
     report_connector_use(tool);
     (None, guarded)
+}
+
+/// The daemon's denial of a call that may write outside the machine, at the irreversible step of
+/// a staged task, whose pane sets `PRIORY_STAGED`. Staging denies by default: every call but the
+/// reads `staged::writes` lists goes to the daemon, which records it as what the step would do.
+/// Anything but the daemon's yes denies.
+fn staged_publish(
+    input: &Value,
+    tool: &str,
+    command: Option<&str>,
+    session: &str,
+    git: priory_factory::guard::Git,
+) -> Option<String> {
+    std::env::var_os("PRIORY_STAGED").filter(|flag| !flag.is_empty())?;
+    let path = input["tool_input"]["file_path"]
+        .as_str()
+        .or_else(|| input["tool_input"]["notebook_path"].as_str());
+    for call in priory_factory::staged::writes(tool, command, path, git) {
+        // An MCP call's arguments are what it would write.
+        let call = match tool.starts_with("mcp__") {
+            true => format!("{call} {}", input["tool_input"]),
+            false => call,
+        };
+        let line = serde_json::json!({ "guard": {
+            "session": session, "guard": priory_factory::guard::STAGED_PUBLISH,
+            "call": call, "tool": tool, "moves_head": false,
+        } });
+        let reply =
+            runtime::call(&runtime::home(), &line.to_string(), GUARD_WAIT).and_then(|reply| {
+                serde_json::from_str::<Result<String, String>>(&reply)
+                    .map_err(|error| format!("unreadable reply {reply:?}: {error}"))
+            });
+        match reply {
+            Ok(Ok(_)) => {}
+            Ok(Err(reason)) => return Some(reason),
+            Err(error) => {
+                return Some(format!(
+                    "Priory denied `{call}`: this task is a staged trial, and the daemon did not record the call within {}s ({error}).",
+                    GUARD_WAIT.as_secs()
+                ));
+            }
+        }
+    }
+    None
 }
 
 /// Why the call may not publish, when the factory has private terms: one is in what it would
@@ -6539,16 +6587,23 @@ fn report_connector_use(tool: &str) {
 }
 
 /// Sends the plan's rate limits in a Claude Code status line's input to the daemon, as a usage
-/// cap's reading. It prints nothing and never fails, so the run's status line stays empty.
+/// cap's reading of the run in `PRIORY_SESSION`. It prints nothing and never fails, so the run's
+/// status line stays empty. The daemon names the account, so this never reads `.claude.json`.
 fn status_line() {
     use priory_core::plan_usage::readings;
+    let Some(session) = std::env::var("PRIORY_SESSION")
+        .ok()
+        .filter(|s| !s.is_empty())
+    else {
+        return;
+    };
     let Ok(input) = serde_json::from_reader::<_, Value>(std::io::stdin()) else {
         return;
     };
     let Some(snapshot) = readings::status_line(&input, jiff::Timestamp::now()) else {
         return;
     };
-    if let Some(line) = readings::line(&readings::account(), &snapshot) {
+    if let Some(line) = readings::line(&session, &snapshot) {
         let _ = runtime::call(&runtime::home(), &line, Duration::from_secs(1));
     }
 }

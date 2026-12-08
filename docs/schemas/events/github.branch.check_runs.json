@@ -1,0 +1,155 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/github.branch.check_runs.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "BranchCheckRuns": {
+      "additionalProperties": false,
+      "description": "The check runs at the tip of a base branch that an open pull request with a red check merges\ninto, once per tip and set of red and pending checks.",
+      "properties": {
+        "baseline": {
+          "description": "True when the event came from the first poll of its stream.",
+          "type": "boolean"
+        },
+        "branch": {
+          "description": "The base branch, such as `main`.",
+          "type": "string"
+        },
+        "errors": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "The first error line of each red check that has one, by name. The daemon compares it with\nthe pull request's line for the same check.",
+          "type": "object"
+        },
+        "head_sha": {
+          "description": "The tip commit the check runs ran on.",
+          "type": "string"
+        },
+        "passed": {
+          "description": "The names of the checks whose newest run at the tip succeeded, was neutral or skipped.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "pending": {
+          "description": "The names of the checks whose newest run at the tip has not concluded.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "red": {
+          "description": "The names of the checks whose newest run at the tip failed or was cancelled, sorted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "repo": {
+          "description": "`owner/name`.",
+          "type": "string"
+        },
+        "time": {
+          "description": "When the event happened, RFC 3339.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "trial": {
+          "description": "True on the copy `priory trigger try` publishes. The intake keeps no position from it,\nand the daemon routes it to no task. Absent otherwise.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "triggers": {
+          "description": "The triggers the event matched, so the triggers it requests tasks for; may be empty.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "url": {
+          "description": "The tip commit's page.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo",
+        "branch",
+        "head_sha",
+        "url",
+        "red",
+        "pending",
+        "passed",
+        "errors",
+        "time",
+        "baseline",
+        "triggers"
+      ],
+      "type": "object"
+    },
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "The check runs at the tip of a base branch that an open pull request with a red check merges\ninto, once per tip and set of red and pending checks.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/BranchCheckRuns"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "github.branch.check_runs",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "github.branch.check_runs",
+  "type": "object"
+}
