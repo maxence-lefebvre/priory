@@ -95,6 +95,36 @@ A Codex run gets the same environment, since the handoff happens before the harn
 Whether Codex then passes a variable to the commands it runs depends on its own
 `shell_environment_policy`.
 
+## A staged run
+
+With a [`[staged]`](../reference/factory.md#staged) table, the irreversible run of a
+[staged task](tools.md#staged-tasks) gets the secrets `[staged]` names in place of its agent's own,
+through the same file. Its other runs, and every run of a task that is not staged, get their
+agent's secrets as before. A missing value blocks the task, and the daemon never falls back to the
+agent's secrets or its own `GH_TOKEN`:
+
+```text
+staged: secret github-read: PRIORY_GH_READ is not set
+```
+
+That run also starts from a short list, not the daemon's environment. It keeps `PATH`, `LANG`,
+`TERM`, `HOME`, `XDG_RUNTIME_DIR`, `USER`, `LOGNAME`, `SHELL`, `DBUS_SESSION_BUS_ADDRESS`, the
+harness's config folder (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`), its sign-in variables
+(`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `CODEX_API_KEY`), and the
+variables Priory gives the run. So `SSH_AUTH_SOCK` and any token the factory does not declare are
+gone. It also gets:
+
+| Variable | Why |
+| -------- | --- |
+| `GH_CONFIG_DIR` | an empty folder in the run's spool, so `gh` finds no stored login and uses `GH_TOKEN` |
+| `GIT_TERMINAL_PROMPT=0` | a refused push fails instead of asking |
+| `GIT_CONFIG_COUNT` and its pairs | git sends `git@github.com:` and `ssh://git@github.com/` remotes over HTTPS, drops the person's credential helpers, and asks `gh auth git-credential`, which answers with `GH_TOKEN` |
+
+With a read-only token under `GH_TOKEN`, a write the hook misses fails at GitHub. A factory
+without `[staged]` keeps today's behaviour. [How to give an agent its own
+token](../giving-an-agent-its-own-token.md#give-staged-runs-a-read-only-token) shows how to make
+the token.
+
 ## What this does not do
 
 The run is still the person's Unix user. It can read `~/.ssh`, `~/.config/gh` and the rest of their

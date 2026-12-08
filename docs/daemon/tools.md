@@ -581,6 +581,10 @@ Known limits:
 - It judges an MCP tool of another server by its name alone, so a tool named `get_` that writes
   gets through.
 
+A factory with [`[staged]`](../reference/factory.md#staged) gives the irreversible run a read-only
+token and no other GitHub credential, so a write to GitHub that the hook misses fails at GitHub.
+See [secrets.md](secrets.md#a-staged-run).
+
 When the run sends its result, the daemon records an action
 with status `staged` and action `model-step`. Its stdout starts with a line saying the calls are
 untrusted data, then lists each held-back call as `would run (<guard>): "<call>"`, quoted as a JSON

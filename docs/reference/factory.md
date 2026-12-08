@@ -50,6 +50,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `private` | table | no | no term is private | Terms no run may publish to the repositories it lists. See [`[private]`](#private) | |
 | `sandboxes` | table of tables | no | no sandbox | The jails a workflow can start its agents in, by name. See [`[sandboxes.<name>]`](#sandboxesname) | |
 | `secrets` | table of tables | no | no secret | The secrets an agent or a step can get, by name. See [`[secrets.<name>]`](#secretsname) | |
+| `staged` | table | no | staged runs hold their agent's credentials | The secrets a staged task's irreversible run gets in place of its agent's own. See [`[staged]`](#staged) | |
 | `trust_worktrees` | bool | no | `false`: a person trusts each folder by hand | The daemon records Claude Code's, Codex's and direnv's folder trust for each run's worktree and clone, for the repositories the factory names. When the worktree has an `.envrc` that passes the check against the commit the task started from or the default branch, and `direnv` is installed, the run starts in its environment. See [sessions.md](../daemon/sessions.md#trusting-the-worktrees-and-the-clone) | `true` |
 | `patterns` | table | no | a pattern shows on the desk from 2 tasks | When a failure pattern shows on the desk. See [`[patterns]`](#patterns) | |
 | `upgrade` | table | no | nothing is looked up or installed | Which releases the daemon installs by itself. See [`[upgrade]`](#upgrade) | |
@@ -730,6 +731,25 @@ in [`secrets`](workflows.md#step-keys). See [secrets.md](../daemon/secrets.md).
 env = "PRIORY_GH_REVIEW"
 as = "GH_TOKEN"
 repos = ["owner/name"]
+```
+
+## `[staged]`
+
+What the irreversible run of a [staged task](../daemon/tools.md#staged-tasks) holds. With the
+table, that run gets these secrets in place of its agent's own, and starts from a short list of
+variables with no `gh` login and no SSH agent. See [secrets.md](../daemon/secrets.md#a-staged-run).
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `secrets` | array of strings | yes | | The declared [secrets](#secretsname) every staged irreversible run gets, and only these. `priory check` refuses a name the factory does not declare, and two names under one `as` | `["github-read"]` |
+
+```toml
+[secrets.github-read]
+env = "PRIORY_GH_READ"
+as = "GH_TOKEN"
+
+[staged]
+secrets = ["github-read"]
 ```
 
 ## `[decisions.triage]`

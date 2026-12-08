@@ -72,3 +72,34 @@ with `agent reviewer: secret github-review: PRIORY_GH_REVIEW is not set`.
 
 The run is still your Unix user, so it can read your `~/.config/gh` and `~/.ssh` unless a
 [sandbox](jailing-a-workflow.md) hides them. Priory does not yet check that a token cannot push.
+
+## Give staged runs a read-only token
+
+A [staged task](daemon/tools.md#staged-tasks) runs its irreversible step as a trial. With a token
+that only reads, a write that the hook misses fails at GitHub.
+
+1. On GitHub, open Settings, Developer settings, Personal access tokens, Fine-grained tokens, and
+   generate a token. Choose the resource owner of the factory's repositories and select those
+   repositories. Under Repository permissions, set Contents, Issues, Pull requests and Actions to
+   Read-only. Metadata is read-only by itself. Leave every other permission at No access. A
+   classic token cannot do this: its `repo` scope writes.
+2. Add it to the daemon's environment, such as `PRIORY_GH_READ=<the token>`, and restart the
+   daemon.
+3. Declare it and name it under `[staged]` in `factory.toml`:
+
+   ```toml
+   [secrets.github-read]
+   env = "PRIORY_GH_READ"
+   as = "GH_TOKEN"
+
+   [staged]
+   secrets = ["github-read"]
+   ```
+
+4. Run `priory check`. It refuses a `[staged]` name the factory does not declare.
+
+The next staged irreversible run gets the token as `GH_TOKEN`, and none of the agent's own
+secrets, `gh` login or SSH agent ([secrets.md](daemon/secrets.md#a-staged-run)). A token covers
+one owner's repositories: a factory of two owners declares two secrets with `repos`. An
+organization may hold the token as pending until it approves it, and a pending token reads public
+resources only. Priory does not check that the token cannot write.

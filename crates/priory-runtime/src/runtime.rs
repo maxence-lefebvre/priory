@@ -1575,6 +1575,87 @@ pub struct Launch<'a> {
     pub trust: bool,
     /// The direnv config folder that trusts the worktree, so the harness starts in its `.envrc`.
     pub direnv: Option<&'a Path>,
+    /// The run starts from the short list rather than the daemon's environment, as a staged run
+    /// does. Its `env` holds [`confined_env`].
+    pub confined: bool,
+}
+
+/// The variables a run that starts from the short list keeps, beside the ones Priory gives it.
+pub(crate) const KEPT: [&str; 7] = [
+    "PATH",
+    "LANG",
+    "TERM",
+    "HOME",
+    "XDG_RUNTIME_DIR",
+    "PRIORY_HOME",
+    "PRIORY_SESSION",
+];
+
+/// What a confined run keeps beside [`KEPT`]: what its harness signs in with, and what its scope
+/// and its shell read. None of them holds a GitHub credential.
+const CONFINED: [&str; 8] = [
+    "ANTHROPIC_API_KEY",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "OPENAI_API_KEY",
+    "CODEX_API_KEY",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+];
+
+/// The `sh -c` script that runs the rest with only the short list of `launch`'s variables: [`KEPT`],
+/// the harness's home, the run's own, [`CONFINED`] for a confined run, and `extra`.
+pub(crate) fn short_list(harness: &dyn Harness, launch: &Launch, extra: &[String]) -> String {
+    let mut kept: Vec<&str> = KEPT.to_vec();
+    kept.extend(harness.home_env());
+    if launch.direnv.is_some() {
+        kept.push("DIRENV_CONFIG");
+    }
+    if launch.confined {
+        kept.extend(CONFINED);
+    }
+    kept.extend(
+        launch
+            .env
+            .iter()
+            .filter_map(|variable| variable.split_once('=').map(|(name, _)| name)),
+    );
+    kept.extend(extra.iter().map(String::as_str));
+    let script: String = kept
+        .iter()
+        .map(|name| format!(" ${{{name}+\"{name}=${name}\"}}"))
+        .collect();
+    format!("exec env -i{script} \"$@\"")
+}
+
+/// The empty folder a confined run's `gh` reads its config from, so it finds no stored login. It
+/// is in the run's spool, which a jail binds writable.
+pub fn gh_config_dir(home: &Path, session: &str) -> PathBuf {
+    let home = fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+    crate::jail::spool_dir(&home, session).join("gh")
+}
+
+/// The variables a confined run gets: no stored `gh` login, git that sends a GitHub remote over
+/// HTTPS with `gh` and the run's `GH_TOKEN` as its only credential helper, and no prompt.
+pub fn confined_env(home: &Path, session: &str) -> Vec<String> {
+    let pairs = [
+        ("url.https://github.com/.insteadOf", "git@github.com:"),
+        ("url.https://github.com/.insteadOf", "ssh://git@github.com/"),
+        // An empty helper drops the person's own helpers, which git read from their files first.
+        ("credential.helper", ""),
+        ("credential.helper", "!gh auth git-credential"),
+    ];
+    let mut env = vec![
+        format!("GH_CONFIG_DIR={}", gh_config_dir(home, session).display()),
+        "GIT_TERMINAL_PROMPT=0".to_owned(),
+        format!("GIT_CONFIG_COUNT={}", pairs.len()),
+    ];
+    for (index, (key, value)) in pairs.iter().enumerate() {
+        env.push(format!("GIT_CONFIG_KEY_{index}={key}"));
+        env.push(format!("GIT_CONFIG_VALUE_{index}={value}"));
+    }
+    env
 }
 
 /// A coding agent CLI that Priory runs in tmux, with hooks and tools that report to the daemon.
@@ -2216,6 +2297,17 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
             .arg(format!("DIRENV_CONFIG={}", folder.display()));
     }
     command.arg("--");
+    if launch.confined {
+        let gh = gh_config_dir(launch.home, launch.session);
+        let _ = fs::remove_dir_all(&gh);
+        fs::create_dir_all(&gh).map_err(|error| format!("{}: {error}", gh.display()))?;
+        // A jail clears the variables itself; here the shell does before the secrets file is read.
+        if launch.jail.is_none() {
+            command
+                .args(["sh", "-c", &short_list(harness, launch, &[])])
+                .arg("sh");
+        }
+    }
     let secrets = (!launch.secrets.is_empty()).then(|| match launch.jail {
         Some(_) => crate::jail::secrets_file(launch.home, launch.session),
         None => crate::secrets::file(launch.home, launch.session),

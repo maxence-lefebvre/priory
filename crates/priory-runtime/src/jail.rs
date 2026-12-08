@@ -18,18 +18,6 @@ pub struct Jail {
     pub env: Vec<String>,
 }
 
-/// The variables every jailed run keeps, beside the ones its sandbox names and the ones Priory
-/// gives the run.
-const KEPT: [&str; 7] = [
-    "PATH",
-    "LANG",
-    "TERM",
-    "HOME",
-    "XDG_RUNTIME_DIR",
-    "PRIORY_HOME",
-    "PRIORY_SESSION",
-];
-
 /// Folders the jail replaces with empty ones: the person's homes and the shared temporary folders.
 const HIDDEN: [&str; 4] = ["/home", "/root", "/tmp", "/run/user"];
 
@@ -280,27 +268,12 @@ impl Jail {
         args.extend(link);
         args.extend(["--chdir".to_owned(), launch.dir.display().to_string()]);
         // The shell runs in the jail, so the variables it keeps are the pane's own.
-        let mut kept: Vec<&str> = KEPT.to_vec();
-        kept.extend(harness.home_env());
-        if launch.direnv.is_some() {
-            kept.push("DIRENV_CONFIG");
-        }
-        kept.extend(
-            launch
-                .env
-                .iter()
-                .filter_map(|variable| variable.split_once('=').map(|(name, _)| name)),
-        );
-        kept.extend(self.env.iter().map(String::as_str));
-        let script: String = kept
-            .iter()
-            .map(|name| format!(" ${{{name}+\"{name}=${name}\"}}"))
-            .collect();
+        let script = crate::runtime::short_list(harness, launch, &self.env);
         args.extend([
             "--".to_owned(),
             "sh".to_owned(),
             "-c".to_owned(),
-            format!("exec env -i{script} \"$@\""),
+            script,
             "sh".to_owned(),
             format!("PRIORY_HOME={}", home.display()),
             format!("PRIORY_SPOOL={}", spool.join("signals.spool").display()),
