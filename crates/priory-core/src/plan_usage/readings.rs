@@ -3,8 +3,9 @@
 //! snapshot's format. See `docs/daemon/spend.md#where-a-reading-comes-from`.
 
 use super::{Reading, Snapshot, parse};
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use priory_factory::usage::PlanWindow;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -17,7 +18,10 @@ const FOLDER: &str = "usage";
 /// The account of a config that names none.
 const DEFAULT: &str = "default";
 
-/// A run's status line reading: `{"usage": {"account": "...", "reading": {"at": ..., ...}}}`.
+/// How far past now a reading's `at` may be, for clocks that differ a little.
+const SKEW: SignedDuration = SignedDuration::from_secs(120);
+
+/// A run's status line reading: `{"usage": {"session": "...", "reading": {"at": ..., ...}}}`.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Line {
@@ -27,14 +31,14 @@ pub(crate) struct Line {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Sent {
-    account: String,
+    session: String,
     reading: Value,
 }
 
-/// The socket line that carries `snapshot`, a reading of `account`.
-pub fn line(account: &str, snapshot: &Snapshot) -> Option<String> {
+/// The socket line that carries `snapshot`, a reading the run of `session` took.
+pub fn line(session: &str, snapshot: &Snapshot) -> Option<String> {
     let reading = to_json(snapshot)?;
-    Some(json!({ "usage": { "account": account, "reading": reading } }).to_string())
+    Some(json!({ "usage": { "session": session, "reading": reading } }).to_string())
 }
 
 /// The snapshot file's JSON of a plan reading; none for an account billed by use.
@@ -147,15 +151,29 @@ pub(crate) fn stored(home: &Path, account: &str) -> Option<Snapshot> {
     parse(&text).ok()
 }
 
-/// Keeps `snapshot` as the latest reading of `account`, unless a newer one is kept already.
-pub(crate) fn keep(home: &Path, account: &str, snapshot: &Snapshot) -> Result<(), String> {
+/// Keeps `snapshot` as the latest reading of `account`, unless a newer one is kept already. It
+/// refuses a reading dated past `now`, which would hide every later one until the clock caught up.
+pub(crate) fn keep(
+    home: &Path,
+    account: &str,
+    snapshot: &Snapshot,
+    now: Timestamp,
+) -> Result<(), String> {
     let (Snapshot::Plan { at, .. }, Some(value)) = (snapshot, to_json(snapshot)) else {
         return Err("it has no plan window".to_owned());
     };
-    if let Some(Snapshot::Plan { at: kept, .. }) = stored(home, account)
-        && kept > *at
+    if *at > now + SKEW {
+        return Err(format!("it is dated {at}, past now ({now})"));
+    }
+    if let Some(Snapshot::Plan {
+        at: kept,
+        windows: kept_windows,
+    }) = stored(home, account)
     {
-        return Ok(());
+        if kept > *at {
+            return Ok(());
+        }
+        lower(snapshot, &kept_windows)?;
     }
     let file = path(home, account);
     let folder = file.parent().expect("the file is in a folder");
@@ -167,26 +185,66 @@ pub(crate) fn keep(home: &Path, account: &str, snapshot: &Snapshot) -> Result<()
     written.map_err(|error| format!("{}: {error}", file.display()))
 }
 
-/// Keeps the reading a run's status line sent.
-pub(crate) fn sent(home: &Path, line: &Line) -> Result<(), String> {
-    let account = named(&Value::from(line.usage.account.as_str()))
-        .ok_or("its account is not an account id")?;
-    let snapshot = parse(&line.usage.reading.to_string())?;
-    keep(home, &account, &snapshot)
+/// Refuses `snapshot` when it puts a window lower than `kept` does for the same window, the one
+/// with the same `resets_at`, so a run cannot lower its own cap's reading. A window with a
+/// different or missing `resets_at` may be a new one, so it passes.
+fn lower(snapshot: &Snapshot, kept: &BTreeMap<PlanWindow, Reading>) -> Result<(), String> {
+    let Snapshot::Plan { windows, .. } = snapshot else {
+        return Ok(());
+    };
+    for (window, reading) in windows {
+        if let Some(old) = kept.get(window)
+            && reading.resets_at.is_some()
+            && reading.resets_at == old.resets_at
+            && reading.used < old.used
+        {
+            return Err(format!(
+                "its {window} reading of {}% is below the kept {}% of the same window",
+                reading.used, old.used
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Keeps the reading a run's status line sent, as a reading of this machine's account, the one
+/// the run uses. It refuses a line whose session is no live run that Priory started.
+pub(crate) fn sent(
+    db: &Connection,
+    home: &Path,
+    line: &Line,
+    now: Timestamp,
+) -> rusqlite::Result<Result<(), String>> {
+    let live = db
+        .query_row(
+            "SELECT 1 FROM runs WHERE session = ?1 AND ended IS NULL",
+            [&line.usage.session],
+            |_| Ok(()),
+        )
+        .optional()?;
+    if live.is_none() {
+        return Ok(Err("its session is no live run".to_owned()));
+    }
+    Ok(parse(&line.usage.reading.to_string())
+        .and_then(|snapshot| keep(home, &account(), &snapshot, now)))
 }
 
 /// The source a cap on `window` reads: the newer of the kept reading and the snapshot file that
-/// has one for `window`; else the kept reading, which says the window has none; else the file.
+/// has one for `window`, leaving out one dated past `now`, which would win until the clock caught
+/// up; else the kept reading, which says the window has none; else the file.
 pub(crate) fn newest<'s>(
     window: PlanWindow,
     stored: Option<&'s Result<Snapshot, String>>,
     snapshot: &'s Result<Snapshot, String>,
+    now: Timestamp,
 ) -> &'s Result<Snapshot, String> {
     let with_window = stored
         .into_iter()
         .chain([snapshot])
         .filter_map(|source| match source {
-            Ok(Snapshot::Plan { at, windows }) if windows.contains_key(&window) => {
+            Ok(Snapshot::Plan { at, windows })
+                if windows.contains_key(&window) && *at <= now + SKEW =>
+            {
                 Some((*at, source))
             }
             _ => None,
@@ -273,17 +331,85 @@ mod tests {
             let input = json!({ "rate_limits": { "seven_day": { "used_percentage": used } } });
             status_line(&input, at(second)).unwrap()
         };
-        keep(home, "a-1", &reading(200, 41.0)).unwrap();
-        keep(home, "a-1", &reading(100, 12.0)).unwrap();
-        keep(home, "b-2", &reading(300, 90.0)).unwrap();
+        keep(home, "a-1", &reading(200, 41.0), at(1000)).unwrap();
+        keep(home, "a-1", &reading(100, 12.0), at(1000)).unwrap();
+        keep(home, "b-2", &reading(300, 90.0), at(1000)).unwrap();
         assert_eq!(
             seven_day(&Ok(stored(home, "a-1").unwrap())),
             Some((200, 41.0))
         );
         assert!(stored(home, "c-3").is_none());
-        let line: Line = serde_json::from_str(&line("../x", &reading(400, 1.0)).unwrap()).unwrap();
-        assert!(sent(home, &line).is_err());
         let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn plan_usage_refuses_a_reading_dated_past_now_so_later_readings_still_land() {
+        let home = std::env::temp_dir().join(format!("priory-usage-{}", uuid::Uuid::new_v4()));
+        let home = home.as_path();
+        let reading = |second, used| {
+            let input = json!({ "rate_limits": { "seven_day": { "used_percentage": used } } });
+            status_line(&input, at(second)).unwrap()
+        };
+        let now = at(1_000_000);
+        let ahead = keep(home, "a-1", &reading(1_003_600, 0.0), now);
+        assert!(ahead.unwrap_err().contains("past now"));
+        keep(home, "a-1", &reading(1_000_000, 41.0), now).unwrap();
+        assert_eq!(
+            seven_day(&Ok(stored(home, "a-1").unwrap())),
+            Some((1_000_000, 41.0))
+        );
+        keep(home, "a-1", &reading(1_000_060, 42.0), now).unwrap();
+        assert_eq!(
+            seven_day(&Ok(stored(home, "a-1").unwrap())),
+            Some((1_000_060, 42.0))
+        );
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn plan_usage_refuses_a_lower_reading_for_the_same_window_and_takes_a_new_window() {
+        let home = std::env::temp_dir().join(format!("priory-usage-{}", uuid::Uuid::new_v4()));
+        let home = home.as_path();
+        let reading = |second, used, resets: i64| {
+            let input = json!({ "rate_limits": { "seven_day": {
+                "used_percentage": used, "resets_at": resets } } });
+            status_line(&input, at(second)).unwrap()
+        };
+        let now = at(1_000_000);
+        let reset = 1_500_000;
+        keep(home, "a-1", &reading(999_000, 41.0, reset), now).unwrap();
+        let lowered = keep(home, "a-1", &reading(999_060, 0.0, reset), now);
+        assert!(lowered.unwrap_err().contains("below"));
+        assert_eq!(
+            seven_day(&Ok(stored(home, "a-1").unwrap())),
+            Some((999_000, 41.0))
+        );
+        keep(home, "a-1", &reading(999_120, 42.0, reset), now).unwrap();
+        keep(home, "a-1", &reading(999_180, 3.0, reset + 604_800), now).unwrap();
+        assert_eq!(
+            seven_day(&Ok(stored(home, "a-1").unwrap())),
+            Some((999_180, 3.0))
+        );
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn plan_usage_reads_past_a_snapshot_file_dated_ahead_of_now() {
+        let plan = |second, used| -> Result<Snapshot, String> {
+            let input = json!({ "rate_limits": { "seven_day": { "used_percentage": used } } });
+            Ok(status_line(&input, at(second)).unwrap())
+        };
+        let window = PlanWindow::SevenDay;
+        let now = 1_000_000;
+        let kept = plan(now, 41.0);
+        assert_eq!(
+            seven_day(newest(window, Some(&kept), &plan(now + 3600, 0.0), at(now))),
+            Some((now, 41.0))
+        );
+        assert_eq!(
+            seven_day(newest(window, Some(&kept), &plan(now + 60, 42.0), at(now))),
+            Some((now + 60, 42.0))
+        );
     }
 
     #[test]
@@ -295,22 +421,22 @@ mod tests {
         let window = PlanWindow::SevenDay;
         let (old, new) = (plan(100, 50.0), plan(200, 12.0));
         assert_eq!(
-            seven_day(newest(window, Some(&new), &old)),
+            seven_day(newest(window, Some(&new), &old, at(1000))),
             Some((200, 12.0))
         );
         assert_eq!(
-            seven_day(newest(window, Some(&old), &new)),
+            seven_day(newest(window, Some(&old), &new, at(1000))),
             Some((200, 12.0))
         );
         let missing = Err("missing".to_owned());
         assert_eq!(
-            seven_day(newest(window, Some(&old), &missing)),
+            seven_day(newest(window, Some(&old), &missing, at(1000))),
             Some((100, 50.0))
         );
-        assert_eq!(newest(window, None, &missing), &missing);
+        assert_eq!(newest(window, None, &missing, at(1000)), &missing);
         let api = Ok(Snapshot::Api);
         assert_eq!(
-            seven_day(newest(window, Some(&old), &api)),
+            seven_day(newest(window, Some(&old), &api, at(1000))),
             Some((100, 50.0))
         );
         let five_hour_only = Ok(Snapshot::Plan {
@@ -318,7 +444,7 @@ mod tests {
             windows: BTreeMap::new(),
         });
         assert_eq!(
-            newest(window, Some(&five_hour_only), &missing),
+            newest(window, Some(&five_hour_only), &missing, at(1000)),
             &five_hour_only
         );
     }
