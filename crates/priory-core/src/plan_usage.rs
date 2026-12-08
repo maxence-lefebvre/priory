@@ -189,7 +189,7 @@ pub fn verdicts(factory: &Factory) -> Vec<(PlanWindow, Verdict)> {
     let zone = TimeZone::system();
     caps.iter()
         .map(|(window, cap)| {
-            let source = readings::newest(*window, stored.as_ref(), &snapshot);
+            let source = readings::newest(*window, stored.as_ref(), &snapshot, now);
             (*window, verdict(*window, cap, source, now, &zone))
         })
         .collect()

@@ -1863,7 +1863,8 @@ fn take_line(
             Ok((replied(Ok(String::new())), None))
         }
         Ok(Input::Usage(line)) => {
-            let kept = crate::plan_usage::readings::sent(&runtime::home(), &line);
+            let home = runtime::home();
+            let kept = crate::plan_usage::readings::sent(db, &home, &line, jiff::Timestamp::now())?;
             Ok((replied(kept.map(|()| String::new())), None))
         }
         Ok(Input::Scoped(line)) => Ok((replied(crate::scoped::sent(db, &line.scoped)?), None)),
