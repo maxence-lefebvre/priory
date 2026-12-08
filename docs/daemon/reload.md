@@ -29,7 +29,7 @@ marks it read. `priory daemon --view-only` and
 
 A reload changes everything the daemon reads on each tick: workflows, agents, lanes, prices, bands,
 `[queue]`, `[caps]`, `[links]`, `[request]`, views, memories and the rest. The daemon then records
-the new bands, fairness and irreversible approvals, as it does when it starts. A reload that gives a
+the new bands, fairness, irreversible approvals and `[patterns] least`, as it does when it starts. A reload that gives a
 workflow its first `sandbox` checks that this runner can start bubblewrap (see
 [sandboxes.md](sandboxes.md)).
 

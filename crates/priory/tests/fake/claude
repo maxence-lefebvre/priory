@@ -161,8 +161,10 @@ fi
 # A -p call with stream-json is the usage probe: it appends its args, ended by ---, to
 # usage-probe.log, exits 1 with FAKE_DIR/usage-probe-fail, and otherwise prints an init line, a
 # rate_limit_event whose rate_limit_info is FAKE_DIR/rate-limit-info when that file exists, and a result.
+# FAKE_DIR/handler-probe, a shell script, runs first.
 if [[ " $* " == *" -p "* && " $* " == *" stream-json "* ]]; then
   { printf '%s\n' "$@"; echo '---'; } >> "$FAKE_DIR/usage-probe.log"
+  [ -e "$FAKE_DIR/handler-probe" ] && sh "$FAKE_DIR/handler-probe"
   if [ -e "$FAKE_DIR/usage-probe-fail" ]; then
     echo 'Error: not logged in' >&2
     exit 1

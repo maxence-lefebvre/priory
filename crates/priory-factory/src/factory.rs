@@ -86,6 +86,8 @@ pub struct Settings {
     pub auto_answer: AutoAnswer,
     #[serde(default)]
     pub runs: Runs,
+    #[serde(default)]
+    pub keep: KeepRuns,
     pub request: Option<RequestDefaults>,
     pub batch: Option<BatchDefaults>,
     /// Irreversible commands and MCP tools on top of the built-in ones.
@@ -131,7 +133,32 @@ pub struct Settings {
     /// The daemon installs newer releases by itself; nothing is looked up or installed when unset.
     pub upgrade: Option<Upgrade>,
     #[serde(default)]
+    pub patterns: Patterns,
+    #[serde(default)]
     pub attention: Attention,
+}
+
+/// `[patterns]`: when a failure pattern shows on the desk.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Patterns {
+    /// The fewest tasks an open pattern holds before the desk shows it; 2 when unset.
+    #[serde(default, deserialize_with = "least")]
+    #[schemars(range(min = 2))]
+    pub least: Option<u32>,
+}
+
+/// The fewest tasks a pattern needs on the desk when `[patterns] least` is unset.
+pub const PATTERN_LEAST: u32 = 2;
+
+/// A `least` of at least two: one task is already its own `failed` or `blocked` row.
+fn least<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u32>, D::Error> {
+    match u32::deserialize(deserializer)? {
+        count @ 0..=1 => Err(D::Error::custom(format!(
+            "`least` is {count}: give at least 2, since one task is already its own desk row"
+        ))),
+        count => Ok(Some(count)),
+    }
 }
 
 /// `[attention]`: when the daemon tells a person what a trigger's tasks cost them.
@@ -166,7 +193,8 @@ pub struct Upgrade {
     pub units: [String; 2],
 }
 
-fn units() -> [String; 2] {
+/// The units of the daemon and the intake that `contrib/systemd/` installs.
+pub fn units() -> [String; 2] {
     ["priory-daemon", "priory-intake"].map(|unit| format!("{unit}.service"))
 }
 
@@ -767,6 +795,9 @@ pub struct BatchDefaults {
     pub workflow: String,
     /// The workflow of each entry's task; the `[request]` workflow when unset.
     pub entries: Option<String>,
+    /// How many pull requests a batch may open in a day before its new entries wait to start; no
+    /// window when unset.
+    pub rollout: Option<std::num::NonZeroU32>,
 }
 
 /// What happens to the answer of an ask: where an agent's ask can run a command, and how an
@@ -823,6 +854,20 @@ pub struct Runs {
     /// The daemon runs it once per new run of a step with `attach = true`, with the task id and
     /// run id as its arguments.
     pub attach: Option<PathBuf>,
+}
+
+/// `[keep]`: how many kept runs a runner holds, and for how long. A kept run is a run of a step with
+/// `keep = true` that ended asleep while its agent process stays.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct KeepRuns {
+    /// The most kept runs at once; the longest idle stops first. 2 when unset.
+    pub max: Option<u32>,
+    /// How long a kept run may stay idle before its process stops, such as `8h`; 8 hours when
+    /// unset.
+    #[serde(default, deserialize_with = "duration")]
+    #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
+    pub idle: Option<Duration>,
 }
 
 /// The HTTP server over the factory's state, in the daemon and in `priory serve`.
@@ -2492,6 +2537,10 @@ pub struct Step {
     /// command, which opens the run where a person can watch it.
     #[serde(default)]
     pub attach: bool,
+    /// Model steps only: whether a run of the step that ends asleep keeps its agent process, so
+    /// the task's next wake reaches the same process instead of resuming its session in a new one.
+    #[serde(default)]
+    pub keep: bool,
     /// Model steps only: where the step's agent runs. `detached` gives each run its own clone at the
     /// head of the task's branch, which nothing pushes from, removed when the run ends.
     #[serde(default)]
@@ -3294,6 +3343,22 @@ impl Factory {
         Some(self.program(deliver))
     }
 
+    /// The most kept runs a runner holds at once.
+    pub fn keep_max(&self) -> u32 {
+        self.settings
+            .as_ref()
+            .and_then(|settings| settings.value.keep.max)
+            .unwrap_or(2)
+    }
+
+    /// How long a kept run may stay idle before its process stops.
+    pub fn keep_idle(&self) -> Duration {
+        self.settings
+            .as_ref()
+            .and_then(|settings| settings.value.keep.idle)
+            .unwrap_or(Duration::from_secs(8 * 3600))
+    }
+
     /// The command that opens a new run of a step with `attach = true`, under the factory folder.
     pub fn attach(&self) -> Option<PathBuf> {
         let attach = self.settings.as_ref()?.value.runs.attach.as_ref()?;
@@ -3568,6 +3633,14 @@ impl Factory {
         self.settings
             .as_ref()
             .and_then(|settings| settings.value.queue.review_limit)
+    }
+
+    /// The fewest tasks an open failure pattern holds before the desk shows it.
+    pub fn pattern_least(&self) -> u32 {
+        self.settings
+            .as_ref()
+            .and_then(|settings| settings.value.patterns.least)
+            .unwrap_or(PATTERN_LEAST)
     }
 
     /// How many cloud runs a runner has at once.

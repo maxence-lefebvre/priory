@@ -266,6 +266,7 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
     tools::backfill_endings(&mut db, &factory.workflows)?;
     state::bands(&mut db, &factory.bands(), factory.age())?;
     state::fairness(&db, factory.fair())?;
+    state::pattern_least(&db, factory.pattern_least())?;
     state::irreversible_asks(&mut db, &factory.workflows)?;
     state::wake_bands(&mut db, &factory.workflows)?;
     let embedder = factory.search().embedder().map(|spec| embed::name(&spec));
@@ -423,6 +424,16 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
             tools::lost(&mut db, &trace, &run.session, &run.tmux)?;
         }
     }
+    // A kept process outlives a restart, unless its pane is gone or it started with another kit.
+    for held in crate::kept::all(&db)? {
+        let pane = runtime::pane(&held.tmux, &held.session).is_some();
+        if pane && kept_kit(&db, factory, kit.current(), &held)? {
+            continue;
+        }
+        if let Some(tmux) = crate::kept::stop(&db, held.task)? {
+            runtime::kill(&tmux);
+        }
+    }
     // No one bounds a script a stopped daemon started; one whose pid another process reused is gone.
     for (id, group) in stall::orphans(&db)? {
         if let Some((pid, _)) =
@@ -557,6 +568,7 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
             let factory = live.factory();
             state::bands(&mut db, &factory.bands(), factory.age())?;
             state::fairness(&db, factory.fair())?;
+            state::pattern_least(&db, factory.pattern_least())?;
             state::irreversible_asks(&mut db, &factory.workflows)?;
             state::wake_bands(&mut db, &factory.workflows)?;
             // A reload that jails a workflow probes as a start would.
@@ -1486,6 +1498,7 @@ enum Input {
     Scoped(crate::scoped::Line),
     News(crate::news::Line),
     Gauge(crate::gauge::Line),
+    Budget(crate::notice::Line),
     Todo(crate::todo::Line),
     Subscribe(subscribe::Line),
     Unsubscribe(subscribe::EndLine),
@@ -1859,6 +1872,7 @@ fn take_line(
         Ok(Input::Gauge(line)) => {
             Ok((replied(crate::gauge::warned(db, &line.gauge, trace)?), None))
         }
+        Ok(Input::Budget(line)) => Ok((replied(crate::notice::taken(db, &line.budget)?), None)),
         Ok(Input::Todo(line)) => Ok((
             replied(crate::todo::change(db, &line, trace.factory)?),
             None,
@@ -2073,6 +2087,9 @@ fn tend(
             live.iter().any(|run| run.session == session)
         });
     }
+    priory_runtime::trust::forget(&runtime::consults(home), &|task| {
+        live.iter().any(|run| run.task.to_string() == task)
+    });
     priory_runtime::secrets::forget(home, &|session| {
         live.iter().any(|run| run.session == session)
     });
@@ -2257,6 +2274,9 @@ fn tend(
                 return Some(crate::connectors::CHECKING.to_owned());
             }
             // A mount in the folder its worktree would replace: asked again each tick.
+            if admission.trigger == crate::consult::TRIGGER {
+                return None;
+            }
             let repo = repo_of(trace.factory, &admission.trigger, admission.repo.as_deref())?;
             let name = worktree_name(db, trace.runner.as_deref(), admission.task).ok()?;
             runtime::mounted_orphan(home, repo, &name)
@@ -2288,6 +2308,15 @@ fn tend(
                 None => break (pass.promised, None),
             }
         }
+        if admission.kept {
+            let kept = crate::kept::of(db, admission.task)?;
+            if kept.is_some_and(|kept| runtime::pane(&kept.tmux, &kept.session).is_some()) {
+                crate::kept::wake(db, admission.task, &admission.step)?;
+                continue;
+            }
+            // Its pane died while it slept: the task resumes its session in a new process.
+            crate::kept::stop(db, admission.task)?;
+        }
         if let Err(reason) = start(
             db,
             trace,
@@ -2304,6 +2333,17 @@ fn tend(
             state::block(db, trace, admission.task, "failed", &reason)?;
         }
     };
+    for tmux in crate::kept::due(db, factory)? {
+        runtime::kill(&tmux);
+    }
+    // An idle kept process gives its memory to a queued task before any live run stops.
+    if waiting
+        .as_ref()
+        .is_some_and(|waiting| waiting.get("memory").is_some_and(|count| *count > 0))
+        && let Some(tmux) = crate::kept::yield_one(db)?
+    {
+        runtime::kill(&tmux);
+    }
     // Only an idle queue gets a picked task: a pass that started nothing and stopped short of no task.
     if let Some(waiting) = waiting.as_ref().filter(|_| !runtime::stopping()) {
         let short = |agent: Option<&factory::Agent>| {
@@ -2332,7 +2372,7 @@ fn tend(
             runtime::kill(&tmux);
         }
     }
-    for tmux in tools::unwatched(db, &watched)? {
+    for tmux in tools::unwatched(db, factory, &watched)? {
         runtime::kill(&tmux);
     }
     for session in crate::preempt::idle(db)? {
@@ -3375,6 +3415,22 @@ fn jailing_workflow(db: &Connection, helper: i64) -> rusqlite::Result<Result<Str
     )))
 }
 
+/// Whether the kept run `held` started with the kit a new run of its agent would get now.
+fn kept_kit(
+    db: &Connection,
+    factory: &Factory,
+    kit: crate::kit::Current<'_>,
+    held: &crate::kept::Held,
+) -> rusqlite::Result<bool> {
+    let agent = held
+        .agent
+        .as_ref()
+        .and_then(|name| factory.agents.get(name));
+    let candidates = crate::memories::layer(db, Some(held.task))?;
+    let sources = crate::kit::sources(factory, kit, &candidates, agent.map(|agent| &agent.value));
+    Ok(sources.hash() == held.kit_hash)
+}
+
 /// Starts a run for `admission`. The outer error stops the daemon; the inner one blocks the task.
 #[allow(clippy::too_many_arguments)]
 fn start(
@@ -3440,51 +3496,26 @@ fn start(
         };
         eprintln!("priory daemon: agent {name} names skill {skill}, {held}");
     }
-    let Some(repo) = repo_of(factory, &admission.trigger, admission.repo.as_deref()) else {
-        return Ok(Err(format!("task {} names no repo", admission.task)));
-    };
-    let folder = worktree_name(db, runner, admission.task)?;
-    let base = base_branch(db, admission.task)?;
-    if base.is_some() && parent_moved(db, home, admission.task)? {
-        return Ok(Ok(()));
-    }
-    let (worktree, branch, added) = match runtime::worktree(
-        home,
-        repo,
-        &folder,
-        base.as_deref(),
-        factory.trust_worktrees(),
-        factory.cloud_repo(repo),
-    ) {
-        Ok((worktree, branch, added)) => {
-            if let runtime::Added::Kept(Some(recovery)) = &added {
-                let tx = db.transaction()?;
-                crate::trace::worktree_recovered(&tx, trace, admission.task, &worktree, recovery)?;
-                tx.commit()?;
-            }
-            let start = added.base();
-            state::set_base(db, admission.task, start, factory.trust_worktrees())?;
-            if base.is_some() && start.is_some() {
-                db.execute(
-                    "UPDATE tasks SET parent_head = ?2 WHERE id = ?1",
-                    rusqlite::params![admission.task, start],
-                )?;
-            }
-            (worktree, branch, added)
+    let repo = repo_of(factory, &admission.trigger, admission.repo.as_deref());
+    let consulted = admission.trigger == crate::consult::TRIGGER;
+    let (worktree, branch, head, base) = if consulted {
+        match runtime::consult_folder(home, admission.task) {
+            Ok(folder) => (folder, None, None, None),
+            Err(reason) => return Ok(Err(reason)),
         }
-        Err(reason) if runtime::waits(&reason) => {
-            set_reason(db, admission.task, &reason)?;
-            return Ok(Ok(()));
+    } else {
+        let Some(repo) = repo else {
+            return Ok(Err(format!("task {} names no repo", admission.task)));
+        };
+        match worktree_of(db, trace, runner, home, admission, recipes, repo)? {
+            Ok(Some(Worktree { path, branch, base })) => {
+                let head = runtime::head(&path, &branch);
+                (path, Some(branch), head, base)
+            }
+            Ok(None) => return Ok(Ok(())),
+            Err(reason) => return Ok(Err(reason)),
         }
-        Err(reason) => return Ok(Err(reason)),
     };
-    let task = admission.task;
-    match crate::recipe::before_run(db, factory, home, task, repo, &worktree, &added, recipes)? {
-        crate::recipe::Before::Go => {}
-        crate::recipe::Before::Waits => return Ok(Ok(())),
-        crate::recipe::Before::Blocked(reason) => return Ok(Err(reason)),
-    }
-    let head = runtime::head(&worktree, &branch);
     if !tools::approved(db, admission.task, step, head.as_deref())? {
         return Ok(Ok(()));
     }
@@ -3496,6 +3527,12 @@ fn start(
         )));
     }
     if crate::cloud::is_cloud(&agent.value) {
+        let (Some(repo), Some(branch)) = (repo, branch) else {
+            return Ok(Err(format!(
+                "step {} runs in no worktree, and a cloud run needs one",
+                step.id
+            )));
+        };
         if state::replaying(db)? {
             return Ok(Err(format!(
                 "a replay starts no cloud session, and step {} needs one",
@@ -3560,8 +3597,8 @@ fn start(
                 agent: name,
                 tmux: &crate::cloud::tmux(admission.task),
                 session: &session,
-                repo,
-                branch: &branch,
+                repo: Some(repo),
+                branch: Some(&branch),
                 worktree: &worktree.to_string_lossy(),
                 prompt: None,
                 ending: &tools::ending(step),
@@ -3643,7 +3680,7 @@ fn start(
         factory,
         &format!("agent {name}"),
         agent.value.secrets.as_deref(),
-        Some(repo),
+        repo,
     ) {
         Ok(secrets) => secrets,
         Err(reason) => return Ok(Err(reason)),
@@ -3701,8 +3738,9 @@ fn start(
         (false, _) => None,
         (true, None) => {
             return Ok(Err(format!(
-                "step {} checks out the head of {branch}, which Priory cannot read",
-                step.id
+                "step {} checks out the head of {}, which Priory cannot read",
+                step.id,
+                branch.as_deref().unwrap_or("no branch")
             )));
         }
         (true, Some(head)) => Some(review(db, admission.task, &worktree, head)?),
@@ -3718,8 +3756,8 @@ fn start(
         }
         false => None,
     };
-    let checkout = match head.as_deref().filter(|_| detached) {
-        Some(head) => match runtime::checkout(home, repo, &session, head) {
+    let checkout = match (head.as_deref().filter(|_| detached), repo) {
+        (Some(head), Some(repo)) => match runtime::checkout(home, repo, &session, head) {
             Ok(path) => Some(path),
             Err(reason) => {
                 return Ok(Err(format!(
@@ -3728,7 +3766,7 @@ fn start(
                 )));
             }
         },
-        None => None,
+        _ => None,
     };
     let run = state::start(
         db,
@@ -3739,7 +3777,7 @@ fn start(
             tmux: &tmux,
             session: &session,
             repo,
-            branch: &branch,
+            branch: branch.as_deref(),
             worktree: &worktree.to_string_lossy(),
             prompt: (admission.fresh || turn.is_some()).then_some(prompt.as_str()),
             ending: &tools::ending(step),
@@ -3795,15 +3833,17 @@ fn start(
     let mut trust = false;
     let mut direnv = None;
     if factory.trust_worktrees() {
-        let grants = if factory.names_repo(repo) {
-            priory_runtime::trust::grant(harness(&agent.value.harness), home, repo, dir)
-        } else {
-            vec![priory_runtime::trust::Grant {
+        let grants = match repo.filter(|_| !consulted) {
+            None => priory_runtime::trust::grant_consult(harness(&agent.value.harness), home, dir),
+            Some(repo) if factory.names_repo(repo) => {
+                priory_runtime::trust::grant(harness(&agent.value.harness), home, repo, dir)
+            }
+            Some(repo) => vec![priory_runtime::trust::Grant {
                 path: worktree.clone(),
                 file: std::path::PathBuf::new(),
                 outcome: priory_runtime::trust::Outcome::Refused,
                 why: Some(format!("the factory does not name {repo}")),
-            }]
+            }],
         };
         let tx = db.transaction()?;
         for grant in &grants {
@@ -3815,7 +3855,9 @@ fn start(
             matches!(grant.outcome, Outcome::Granted | Outcome::Present)
         });
         // direnv's grant names the task's worktree, so a detached checkout loads no `.envrc`.
-        if factory.names_repo(repo) && checkout.is_none() {
+        if let Some(repo) = repo.filter(|repo| !consulted && factory.names_repo(repo))
+            && checkout.is_none()
+        {
             let folder = priory_runtime::trust::direnv_folder(home, &session);
             let base = state::root_base(db, admission.task)?;
             let grants =
@@ -3857,6 +3899,73 @@ fn start(
         crate::attach::start(db, trace, home, admission.task, run, &tmux, attaching)?;
     }
     Ok(launched)
+}
+
+/// A task's worktree, made or kept, its branch and the branch it stacks on.
+struct Worktree {
+    path: std::path::PathBuf,
+    branch: String,
+    base: Option<String>,
+}
+
+/// The task's worktree, with the recipe's setup done. None while it waits. The outer error stops
+/// the daemon; the inner one blocks the task.
+fn worktree_of(
+    db: &mut Connection,
+    trace: &crate::trace::Trace,
+    runner: Option<&str>,
+    home: &Path,
+    admission: &Admission,
+    recipes: &mut crate::recipe::Running,
+    repo: &str,
+) -> Result<Result<Option<Worktree>, String>, Error> {
+    let factory = trace.factory;
+    let folder = worktree_name(db, runner, admission.task)?;
+    let base = base_branch(db, admission.task)?;
+    if base.is_some() && parent_moved(db, home, admission.task)? {
+        return Ok(Ok(None));
+    }
+    let (worktree, branch, added) = match runtime::worktree(
+        home,
+        repo,
+        &folder,
+        base.as_deref(),
+        factory.trust_worktrees(),
+        factory.cloud_repo(repo),
+    ) {
+        Ok((worktree, branch, added)) => {
+            if let runtime::Added::Kept(Some(recovery)) = &added {
+                let tx = db.transaction()?;
+                crate::trace::worktree_recovered(&tx, trace, admission.task, &worktree, recovery)?;
+                tx.commit()?;
+            }
+            let start = added.base();
+            state::set_base(db, admission.task, start, factory.trust_worktrees())?;
+            if base.is_some() && start.is_some() {
+                db.execute(
+                    "UPDATE tasks SET parent_head = ?2 WHERE id = ?1",
+                    rusqlite::params![admission.task, start],
+                )?;
+            }
+            (worktree, branch, added)
+        }
+        Err(reason) if runtime::waits(&reason) => {
+            set_reason(db, admission.task, &reason)?;
+            return Ok(Ok(None));
+        }
+        Err(reason) => return Ok(Err(reason)),
+    };
+    let task = admission.task;
+    match crate::recipe::before_run(db, factory, home, task, repo, &worktree, &added, recipes)? {
+        crate::recipe::Before::Go => {}
+        crate::recipe::Before::Waits => return Ok(Ok(None)),
+        crate::recipe::Before::Blocked(reason) => return Ok(Err(reason)),
+    }
+    Ok(Ok(Some(Worktree {
+        path: worktree,
+        branch,
+        base,
+    })))
 }
 
 /// The most of the diff a detached run's first prompt carries.
