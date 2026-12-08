@@ -162,13 +162,17 @@ fn a_comment_on_a_merged_pull_request_leaves_its_dropped_owner_dropped() {
     setup.publish(&requested(42));
     setup.start();
     setup.until("tasks", |rows| state_of(rows, 0) == "dropped");
+    // The drop's report joins the inbox at no fixed point, so count rows of a kind, not rows.
+    let read = |setup: &Setup, kind: &str| {
+        setup.until("inbox", |rows| rows.iter().any(|row| row[1] == kind));
+    };
     setup.publish(&close(true));
-    setup.until("inbox", |rows| rows.len() == 2);
+    read(&setup, "github.pull_request.closed");
     std::thread::sleep(Duration::from_millis(1100));
 
     setup.publish(&after("merged", commented()));
 
-    setup.until("inbox", |rows| rows.len() == 3);
+    read(&setup, "github.pull_request.comment");
     std::thread::sleep(Duration::from_millis(1500));
     assert_eq!(setup.rows("tasks")[0][4], "dropped");
     assert_eq!(setup.rows("runs").len(), 1);
