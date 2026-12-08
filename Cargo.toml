@@ -36,3 +36,8 @@ priory-factory = { path = "crates/priory-factory" }
 priory-intake = { path = "crates/priory-intake" }
 priory-runtime = { path = "crates/priory-runtime" }
 priory-core = { path = "crates/priory-core" }
+
+# The upgrade tests hash the debug `priory`, over 300 MB: unoptimized, that takes most of the
+# helper's 30 seconds on a busy machine.
+[profile.dev.package.sha2]
+opt-level = 3
