@@ -127,3 +127,31 @@ fn without_notify_desktop_the_daemon_runs_no_notify_send() {
 
     assert_eq!(setup.notices(), Vec::<Value>::new());
 }
+
+#[test]
+fn a_failed_delivery_ranks_before_an_ask_and_notifies_as_an_alarm() {
+    let mut setup = Setup::new(
+        "notify-delivery",
+        &format!("{SERVE}\n[notify]\ndesktop = true\n"),
+    );
+    setup.seed();
+    succeeded(&setup.priory(&["pause"]));
+    setup.start(&["daemon", &setup.factory()]);
+    setup.until_notices(1);
+
+    setup
+        .db()
+        .execute_batch(
+            "INSERT INTO asks (id, kind, question, options, name, session, answer, answered)
+               VALUES (900, 'outside', 'Go on?', '[\"yes\"]', 'outside-900', 'sess', 'yes',
+                 '2026-11-17T10:03:00Z');
+             INSERT INTO deliveries (ask, revision, session, answer, state, tries, ended)
+               VALUES (900, 1, 'sess', 'yes', 'failed', 2, '2026-11-17T10:03:00Z');",
+        )
+        .unwrap();
+
+    assert_eq!(
+        setup.until_notices(2)[1],
+        json!(["--", "an answer did not reach its session"])
+    );
+}

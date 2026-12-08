@@ -2270,7 +2270,7 @@ pub(crate) fn remote_desk_items(db: &Connection) -> rusqlite::Result<Vec<Value>>
         }
         let risk = ask["risk"].as_array().cloned().unwrap_or_default();
         let key = ask["key"].as_str();
-        let urgency = if risk.contains(&json!("irreversible")) {
+        let order = if risk.contains(&json!("irreversible")) {
             "irreversible"
         } else if key.is_some_and(|key| key.contains(":review:")) {
             "review"
@@ -2303,7 +2303,7 @@ pub(crate) fn remote_desk_items(db: &Connection) -> rusqlite::Result<Vec<Value>>
             "step": ask["step"], "lane": ask["lane"], "what": what, "routed_to": ask["routed_to"],
             "autopilot_left": ask["autopilot_left"], "generation": null,
             "snoozed_until": null, "snoozed_at": null, "back_early": null, "title": title,
-            "urgency": urgency, "runner": ask["runner"], "last_seen": ask["last_seen"],
+            "ask_order": order, "runner": ask["runner"], "last_seen": ask["last_seen"],
         }));
     }
     Ok(items)

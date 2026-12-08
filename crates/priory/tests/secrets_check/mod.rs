@@ -170,3 +170,40 @@ fn a_repos_entry_matches_its_repository_in_any_case_and_one_no_repository_names_
         both.stderr
     );
 }
+
+#[test]
+fn staged_secrets_that_are_declared_pass() {
+    let factory = format!("{SECRETS}\n[staged]\nsecrets = [\"review\"]\n");
+
+    let outcome = checked("staged-valid", &factory, &agent("\"write\""));
+
+    assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
+}
+
+#[test]
+fn staged_secrets_that_are_undeclared_or_two_under_one_as_name_the_staged_line() {
+    let factory = format!("{SECRETS}\n[staged]\nsecrets = [\"review\", \"write\", \"missing\"]\n");
+
+    let outcome = checked("staged-named", &factory, &agent("\"review\""));
+
+    assert_eq!(outcome.code, 1);
+    assert_eq!(
+        outcome.stderr,
+        "factory.toml:11: `[staged]` gets `GH_TOKEN` from both secret `review` and secret `write`\n\
+         factory.toml:11: `[staged]` names secret `missing`, which `factory.toml` does not declare\n"
+    );
+}
+
+#[test]
+fn a_staged_table_without_secrets_fails() {
+    let factory = format!("{SECRETS}\n[staged]\n");
+
+    let outcome = checked("staged-missing", &factory, &agent("\"review\""));
+
+    assert_eq!(outcome.code, 1);
+    assert!(
+        outcome.stderr.contains("missing field `secrets`"),
+        "{}",
+        outcome.stderr
+    );
+}

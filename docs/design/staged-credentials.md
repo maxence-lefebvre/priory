@@ -1,11 +1,14 @@
 # Credentials of a staged run
 
 This page explains why a staged run should hold no GitHub credential that can write, how each
-credential its pane holds today could become a read-only one, and what that breaks. It builds
-nothing. It holds the model, the first code slice with its tests, the slices after it, and the open
-questions with a recommendation for each.
+credential its pane holds today could become a read-only one, and what that breaks. It holds the
+model, the first code slice with its tests, the slices after it, and the open questions with a
+recommendation for each.
 
-Status: designed.
+Status: partly built. The first slice's `[staged] secrets`, the short list and its settings, the
+blocked task and the check of the names are on main ([secrets.md](../daemon/secrets.md#a-staged-run)).
+The `--explain` line, the check of MCP servers and the git push and `curl` tests against a local
+server are not built.
 
 A [staged task](../daemon/tools.md#staged-tasks) runs its irreversible model step as a trial. The
 run's hook reads each command and denies, then records, every call that may write outside the
@@ -176,6 +179,8 @@ So the reading the four review rounds kept extending, the `gh`, `gh api`, git pu
 HTTP rules, stops being the only thing between a trial and a write to GitHub.
 
 ## The first slice: staged runs start from the short list with a read token
+
+Partly built: items 1, 2, 3 and 5, and the check of undeclared names in item 4.
 
 1. `[staged] secrets` in `factory.toml`, in the schema and the JSON Schema. Each name must be a
    declared secret.
