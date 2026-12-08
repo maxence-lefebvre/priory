@@ -321,3 +321,44 @@ fn a_check_with_no_run_at_the_new_tip_keeps_the_gate_waiting() {
             .any(|row| row[4].contains("is green again at m3"))
     });
 }
+
+#[test]
+fn the_desk_row_of_a_red_base_carries_its_newest_error_line() {
+    let setup = gated("red-base-new-line");
+    setup.calls(&[passed_at(DEF)]);
+    setup.publish(&base_lines(
+        "m1",
+        &["lint", "test"],
+        &[],
+        json!({ "test": "test a::b panicked" }),
+    ));
+    setup.publish(&red_on(7, 1, "test", ABC));
+    until_parked(&setup, 1);
+    assert_eq!(
+        base_rows(&setup)[0][5],
+        "main of owner/repo is red: lint, test (test a::b panicked); 1 task waits on it: 1"
+    );
+
+    // Main moves to a new tip that fails the same checks for another reason.
+    setup.publish(&base_lines(
+        "m2",
+        &["lint", "test"],
+        &[],
+        json!({ "lint": "src/c.rs:3: unused import", "test": "test d::e panicked" }),
+    ));
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let row = loop {
+        let row = base_rows(&setup)[0][5].clone();
+        if row.contains("d::e") || Instant::now() > deadline {
+            break row;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(
+        row,
+        "main of owner/repo is red: lint (src/c.rs:3: unused import), test (test d::e panicked); \
+         1 task waits on it: 1"
+    );
+    assert_eq!(gate_state(&setup, 2), (false, false), "the gate stays open");
+}

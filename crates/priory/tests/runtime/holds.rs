@@ -494,7 +494,32 @@ fn a_blockers_hold_releases_the_task_when_its_issue_has_no_open_blocker_left() {
 
 #[test]
 fn under_released_a_blockers_hold_waits_for_the_blockers_release_to_complete() {
-    let mut setup = Setup::new("hold-blockers-released");
+    let setup = held_on_an_unreleased_blocker("hold-blockers-released");
+    the_blockers_release_completes(&setup);
+    setup.until("tasks", |rows| rows[0][4] == "running");
+}
+
+#[test]
+fn under_released_a_blockers_hold_survives_a_daemon_restart_until_the_release_completes() {
+    let mut setup = held_on_an_unreleased_blocker("hold-blockers-restart");
+    setup.crash();
+    setup.start();
+    // Give the restarted daemon time to judge its holds before checking that this one stays.
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(held_as(&setup, "1"), UNRELEASED);
+    the_blockers_release_completes(&setup);
+    setup.until("tasks", |rows| rows[0][4] == "running");
+}
+
+const UNRELEASED: [&str; 2] = [
+    "held",
+    "held: blocked, until linear:ENG-7 has no open blocker (ENG-3 is done, waits for a release)",
+];
+
+/// Task 1 on ENG-7, held on its blockers under `released`, once ENG-3 moved to Done before its
+/// release shipped.
+fn held_on_an_unreleased_blocker(name: &str) -> Setup {
+    let mut setup = Setup::new(name);
     setup.memory(0);
     let mut source = linear_7("linear.issue.entered", &[]);
     source.data.as_object_mut().unwrap().remove("blockers");
@@ -517,8 +542,7 @@ fn under_released_a_blockers_hold_waits_for_the_blockers_release_to_complete() {
     setup.memory(60);
 
     // ENG-3 moves to Done when its pull request merges; its release has not shipped.
-    let done = "2026-11-17T11:00:00.000Z";
-    let mut blocker = blocker_3(done);
+    let mut blocker = blocker_3(DONE);
     blocker["state"] = json!({ "name": "Done" });
     setup.answer_curl(&[
         ("query Issues", linear_page("issues", json!([blocker]))),
@@ -535,16 +559,15 @@ fn under_released_a_blockers_hold_waits_for_the_blockers_release_to_complete() {
     while !held_as(&setup, "1")[1].contains("for a release") && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(100));
     }
-    assert_eq!(
-        held_as(&setup, "1"),
-        [
-            "held",
-            "held: blocked, until linear:ENG-7 has no open blocker (ENG-3 is done, waits for a release)"
-        ]
-    );
+    assert_eq!(held_as(&setup, "1"), UNRELEASED);
+    setup
+}
 
-    // Its release reaches a completed stage, which changes no issue.
-    let mut released = blocker_3(done);
+const DONE: &str = "2026-11-17T11:00:00.000Z";
+
+/// ENG-3's release reaches a completed stage, which changes no issue.
+fn the_blockers_release_completes(setup: &Setup) {
+    let mut released = blocker_3(DONE);
     released["releases"] = json!({ "nodes": [
         { "id": "release-1", "completedAt": "2026-11-17T12:00:00.000Z" }
     ] });
@@ -558,8 +581,6 @@ fn under_released_a_blockers_hold_waits_for_the_blockers_release_to_complete() {
         ),
     ]);
     setup.intake();
-
-    setup.until("tasks", |rows| rows[0][4] == "running");
 }
 
 /// ENG-3, last updated at `time`, which blocks ENG-7.

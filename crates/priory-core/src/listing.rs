@@ -109,6 +109,18 @@ fn urgency() -> String {
     )
 }
 
+/// A desk item's priority in the desk alerts model (`docs/design/desk-alerts.md`), from its kind
+/// alone. It does not rank: `urgency` does.
+const PRIORITY: &str = "CASE
+       WHEN desk.kind IN ('blocked', 'failed', 'prompt', 'command', 'delivery', 'base')
+         OR desk.kind = 'report' AND (desk.what LIKE 'intake: %'
+           OR desk.what LIKE 'priory: landed wrong: %' OR desk.what LIKE 'stall: %')
+         THEN 'alarm'
+       WHEN desk.kind IN ('ask', 'pattern') OR desk.kind = 'memory' AND desk.what LIKE 'holds %'
+         THEN 'warning'
+       WHEN desk.kind IN ('held', 'retired', 'memory') THEN 'caution'
+       ELSE 'info' END AS priority";
+
 /// An item's title as a notification carries it: an ask's title, or its task and step when it
 /// has none, since a question can hold a result's summary; a task's key and kind; a report's
 /// source, never its line, which can quote an error.
@@ -143,7 +155,7 @@ fn desk_items() -> String {
            (SELECT key FROM tasks WHERE tasks.id = desk.task) AS key,
            (SELECT step FROM tasks WHERE tasks.id = desk.task) AS step, desk.lane, desk.what,
            (SELECT generation FROM tasks WHERE tasks.id = desk.task) AS generation, {},
-           {}, {DESK_TITLE}
+           {}, {PRIORITY}, {DESK_TITLE}
          FROM ({DESK}) AS desk
          LEFT JOIN snoozes ON snoozes.item = CASE WHEN typeof(desk.id) = 'integer' THEN desk.id
              WHEN desk.kind = 'ask' THEN (SELECT id FROM asks WHERE asks.name = desk.id) END
@@ -318,11 +330,13 @@ const DESK: &str = concat!(
                SELECT 0, min(parked_gates.since), 'base',
                  parked_gates.repo || '@' || parked_gates.branch, NULL, NULL,
                  parked_gates.branch || ' of ' || parked_gates.repo || ' is red: '
-                   || coalesce((SELECT group_concat(value, ', ') FROM json_each((SELECT
-                     json_extract(data, '$.red') FROM inbox WHERE type = 'github.branch.check_runs'
+                   || coalesce((SELECT group_concat(red.value || coalesce(' (' || (SELECT
+                       line.value FROM json_each(tip.data, '$.errors') AS line
+                       WHERE line.key = red.value) || ')', ''), ', ')
+                     FROM (SELECT data FROM inbox WHERE type = 'github.branch.check_runs'
                        AND json_extract(data, '$.repo') = parked_gates.repo
                        AND json_extract(data, '$.branch') = parked_gates.branch
-                     ORDER BY seq DESC LIMIT 1))), '-')
+                     ORDER BY seq DESC LIMIT 1) AS tip, json_each(tip.data, '$.red') AS red), '-')
                    || '; ' || count(*) || CASE count(*) WHEN 1 THEN ' task waits'
                      ELSE ' tasks wait' END || ' on it: ' || group_concat(waits.task, ', ')
                FROM parked_gates JOIN waits ON waits.id = parked_gates.wait
@@ -1843,10 +1857,11 @@ pub fn desk(
     }
     list.retain(|item| all || item["snoozed_until"].is_null());
     let pause = crate::suppress::pause(db, list)?;
+    let spend_caps = crate::suppress::caps(db, list)?;
     list.extend(crate::runners::unaccepted_desk_items(db)?);
     for (path, task, reason) in sweep::stays(db, home)? {
         list.push(json!({
-            "since": null, "kind": "worktree", "id": path, "task": task, "key": null,
+            "since": null, "priority": "info", "kind": "worktree", "id": path, "task": task, "key": null,
             "step": null, "lane": null, "what": reason, "generation": null,
             "snoozed_until": null, "snoozed_at": null, "back_early": null,
         }));
@@ -1895,6 +1910,7 @@ pub fn desk(
         "pause": pause,
         "autopilot": crate::autopilot::status(db)?,
         "caps": caps,
+        "spend_caps": spend_caps,
         "reviews": crate::review::desk_lines(db)?,
         "keep_busy": crate::keep_busy::desk(db)?,
         "banner": stall::banner(db)?,

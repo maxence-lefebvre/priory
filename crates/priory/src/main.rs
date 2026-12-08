@@ -2425,6 +2425,15 @@ fn pools(mut args: Vec<String>) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// A desk line before the rows, with the count of the queued tasks its `cause` folds.
+fn with_folded(line: &str, cause: &serde_json::Value) -> String {
+    match cause["folded"].as_array().map_or(0, Vec::len) {
+        0 => line.to_owned(),
+        1 => format!("{line}; 1 queued task waits for it; see it with `priory queue`"),
+        n => format!("{line}; {n} queued tasks wait for it; see them with `priory queue`"),
+    }
+}
+
 /// Prints `priory inbox|tasks|asks|desk|queue`, as a table or, with `--json`, as the JSON that
 /// `serve` returns. `priory inbox read SEQ` marks a report read instead.
 fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
@@ -2628,17 +2637,18 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
             }
             "desk" => {
                 if let Some(paused) = value["paused"].as_str() {
-                    state::emit(&match value["pause"]["folded"].as_array().map_or(0, Vec::len) {
-                        0 => paused.to_owned(),
-                        1 => format!("{paused}; 1 queued task waits for it; see it with `priory queue`"),
-                        n => format!("{paused}; {n} queued tasks wait for it; see them with `priory queue`"),
-                    });
+                    state::emit(&with_folded(paused, &value["pause"]));
                 }
                 if let Some(line) = autopilot::line(&value["autopilot"]) {
                     state::emit(&line);
                 }
+                let spend_caps = value["spend_caps"].as_array().cloned().unwrap_or_default();
                 for cap in value["caps"].as_array().into_iter().flatten() {
-                    state::emit(cap.as_str().unwrap_or_default());
+                    let line = cap.as_str().unwrap_or_default();
+                    match spend_caps.iter().find(|spend| spend["line"] == *cap) {
+                        Some(spend) => state::emit(&with_folded(line, spend)),
+                        None => state::emit(line),
+                    }
                 }
                 for review in value["reviews"].as_array().into_iter().flatten() {
                     state::emit(review.as_str().unwrap_or_default());
@@ -2694,6 +2704,7 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
                 listing::print(
                     &[
                         "since",
+                        "priority",
                         "kind",
                         "id",
                         "task",
