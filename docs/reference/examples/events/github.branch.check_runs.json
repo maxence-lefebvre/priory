@@ -1,0 +1,19 @@
+{
+  "id": "2b7c6f0e-4f7d-5d0a-9a51-0b3c2a6e1f44",
+  "type": "github.branch.check_runs",
+  "subject": "acme/widgets@main",
+  "time": "2026-11-17T16:06:01.482913Z",
+  "data": {
+    "repo": "acme/widgets",
+    "branch": "main",
+    "head_sha": "e97900240ba9f77d54d59ab97ced618f024fb9aa",
+    "url": "https://github.com/acme/widgets/commit/e97900240ba9f77d54d59ab97ced618f024fb9aa",
+    "red": ["lint", "test"],
+    "pending": [],
+    "passed": ["build"],
+    "time": "2026-11-17T16:06:01.482913Z",
+    "baseline": false,
+    "triggers": []
+  },
+  "links": [{ "label": "commit", "url": "https://github.com/acme/widgets/commit/e97900240ba9f77d54d59ab97ced618f024fb9aa" }]
+}

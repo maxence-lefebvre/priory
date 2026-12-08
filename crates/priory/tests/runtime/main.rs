@@ -92,6 +92,7 @@ mod picks;
 mod private_terms;
 mod prompts;
 mod queue;
+mod red_base;
 mod remote_tasks;
 mod reports;
 mod resume;

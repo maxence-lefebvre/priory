@@ -197,13 +197,13 @@ fn origin(workflow: Option<String>, suite: Option<u64>, id: u64) -> String {
 }
 
 /// The app, origin and name of a check.
-type Check<'a> = (Option<&'a str>, String, &'a str);
+pub(super) type Check<'a> = (Option<&'a str>, String, &'a str);
 
 /// Orders the runs of one check: whether it `ran`, then its id.
-type Rank = (bool, u64);
+pub(super) type Rank = (bool, u64);
 
 /// The run of each check that stands for it: the one of the highest rank.
-fn newest<'a, T>(
+pub(super) fn newest<'a, T>(
     runs: impl Iterator<Item = &'a T>,
     check: impl Fn(&'a T) -> Check<'a>,
     rank: impl Fn(&T) -> Rank,
@@ -388,19 +388,19 @@ pub(super) fn reviews_and_checks<'a>(
 }
 
 #[derive(Deserialize)]
-struct CommitRuns {
+pub(super) struct CommitRuns {
     total_count: usize,
-    check_runs: Vec<Run>,
+    pub(super) check_runs: Vec<Run>,
 }
 
 #[derive(Deserialize)]
-struct Run {
+pub(super) struct Run {
     id: u64,
-    name: String,
+    pub(super) name: String,
     #[serde(default)]
-    head_sha: String,
-    status: String,
-    conclusion: Option<String>,
+    pub(super) head_sha: String,
+    pub(super) status: String,
+    pub(super) conclusion: Option<String>,
     completed_at: Option<String>,
     html_url: String,
     app: Option<App>,
@@ -433,7 +433,7 @@ impl Run {
         (self.app(), self.origin(workflows), &self.name)
     }
 
-    fn rank(&self) -> Rank {
+    pub(super) fn rank(&self) -> Rank {
         (super::ran(self.conclusion.as_deref()), self.id)
     }
 
@@ -696,7 +696,7 @@ fn passes(red: &Red, check: &RedCheck, known: &mut Known) -> Result<bool, String
 }
 
 /// GitHub's answer, or none when it has no such branch, commit or run.
-fn found<T>(answer: Result<T, String>) -> Result<Option<T>, String> {
+pub(super) fn found<T>(answer: Result<T, String>) -> Result<Option<T>, String> {
     match answer {
         Err(error) if error.contains("(HTTP 404)") || error.contains("(HTTP 422)") => Ok(None),
         answer => answer.map(Some),
@@ -808,7 +808,7 @@ fn contains(red: &Red, sha: &str, known: &mut Known) -> Result<bool, String> {
 }
 
 /// `text` percent-encoded as one URL path segment, so a branch such as `release/x` stays one.
-fn encoded(text: &str) -> String {
+pub(super) fn encoded(text: &str) -> String {
     text.bytes()
         .map(|byte| match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {

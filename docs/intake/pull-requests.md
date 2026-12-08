@@ -208,6 +208,22 @@ grace period counts from the last push or later.
 - When an event names a pull request that is also open, the poll takes the snapshot from the open
   list, the later of its two reads.
 
+### Check runs on the base branch
+
+When the base branch is red, every pull request into it fails the same checks. The daemon tells
+that failure from the pull request's own by the checks at the base branch's tip (see
+[A red base branch](../daemon/waits.md#a-red-base-branch)). So the intake publishes
+`github.branch.check_runs`, the newest run of each check name there.
+
+- It reads the base branch of each open pull request whose head has a failing check, once per
+  branch and poll: `repos/{repo}/commits/heads/{base}/check-runs?per_page=100`, with `{base}`
+  percent-encoded. It stops once no open pull request into that branch is red.
+- It publishes the event before the poll's pull request checks, so the daemon reads the base first.
+- It publishes once per tip and set of red and pending checks, so an unchanged tip publishes nothing.
+- A check counts by its name. A cancelled run counts as pending, since the push that cancelled it
+  starts its own run.
+- A branch GitHub does not know, or one with no check run, publishes nothing.
+
 ## Keys and ids
 
 | What | Value |
