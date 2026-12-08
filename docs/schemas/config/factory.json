@@ -104,6 +104,15 @@
             "null"
           ]
         },
+        "rollout": {
+          "description": "How many pull requests a batch may open in a day before its new entries wait to start; no\nwindow when unset.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "workflow": {
           "description": "The workflow of a batch's planning task. It needs a human step after a model step: the go.",
           "type": "string"
@@ -522,6 +531,28 @@
       "required": [
         "workspace"
       ],
+      "type": "object"
+    },
+    "KeepRuns": {
+      "additionalProperties": false,
+      "description": "`[keep]`: how many kept runs a runner holds, and for how long. A kept run is a run of a step with\n`keep = true` that ended asleep while its agent process stays.",
+      "properties": {
+        "idle": {
+          "default": null,
+          "description": "How long a kept run may stay idle before its process stops, such as `8h`; 8 hours when\nunset.",
+          "pattern": "^0*[1-9][0-9]*[smhd]$",
+          "type": "string"
+        },
+        "max": {
+          "description": "The most kept runs at once; the longest idle stops first. 2 when unset.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "Kit": {
@@ -1668,6 +1699,9 @@
     },
     "intake": {
       "$ref": "#/definitions/IntakeSettings"
+    },
+    "keep": {
+      "$ref": "#/definitions/KeepRuns"
     },
     "kit": {
       "anyOf": [

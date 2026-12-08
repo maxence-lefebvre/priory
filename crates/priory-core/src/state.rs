@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 167;
+pub(crate) const VERSION: i64 = 168;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2926,12 +2926,26 @@ CREATE TABLE IF NOT EXISTS notices (
 PRAGMA user_version = 165;
 ";
 
+// The kept runs: a run of a step with `keep` that ended asleep while its agent process stays, at
+// most one per task. A side table, so the upgrade tests can migrate it again.
+const SCHEMA_166: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS kept_runs (
+  run  INTEGER PRIMARY KEY,
+  task INTEGER NOT NULL UNIQUE,
+  kept TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+",
+    bumps!("kept_runs"),
+    "PRAGMA user_version = 166;
+"
+);
+
 // Each time a task stops as `failed` or `blocked`, so `priory patterns find` sees a stop that a
 // resume ended before it ran. A reason written after the stop fills an empty one, and a reason
 // changed later, such as an appended note, keeps the stop's first reason, so a task counts once per
 // stop. It fills itself once from the tasks stopped now, at their `changed`, so the first `find`
 // after it sees what it saw before.
-const SCHEMA_166: &str = "CREATE TABLE IF NOT EXISTS task_stops (
+const SCHEMA_167: &str = "CREATE TABLE IF NOT EXISTS task_stops (
   seq        INTEGER PRIMARY KEY AUTOINCREMENT,
   task       INTEGER NOT NULL,
   generation INTEGER NOT NULL,
@@ -2961,18 +2975,18 @@ BEGIN
   UPDATE task_stops SET reason = NEW.reason
     WHERE seq = (SELECT max(seq) FROM task_stops WHERE task = NEW.id) AND reason IS NULL;
 END;
-PRAGMA user_version = 166;
+PRAGMA user_version = 167;
 ";
 
 // The factory's `[patterns] least`, so the desk and `priory patterns` read it without the factory.
-const SCHEMA_167: &str = concat!(
+const SCHEMA_168: &str = concat!(
     "CREATE TABLE IF NOT EXISTS pattern_least (
   id    INTEGER PRIMARY KEY CHECK (id = 1),
   least INTEGER NOT NULL
 );
 ",
     bumps!("pattern_least"),
-    "PRAGMA user_version = 167;
+    "PRAGMA user_version = 168;
 "
 );
 
@@ -2998,7 +3012,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
-    SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167,
+    SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168,
 ];
 
 /// What a migration does to the releases before it.
@@ -3093,10 +3107,13 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 165 only adds `notices`: a release before it may send a budget notice again.
     Kind::Additive,
-    // 166 only adds `task_stops` and fills it: its triggers live in the file, so a release before
+    // 166 only adds `kept_runs`: a release before it reads a kept run as ended, and its start
+    // kills the kept process as an ended run's.
+    Kind::Additive,
+    // 167 only adds `task_stops` and fills it: its triggers live in the file, so a release before
     // it keeps the table current, and they write no table that release reads.
     Kind::Additive,
-    // 167 only adds `pattern_least`: a release before it shows a pattern from 2 tasks, as before.
+    // 168 only adds `pattern_least`: a release before it shows a pattern from 2 tasks, as before.
     Kind::Additive,
 ];
 
@@ -3695,6 +3712,7 @@ pub(crate) fn route_in(
         return Ok(Vec::new());
     }
     crate::keep_busy::read_pick(tx, factory, trace.runner.as_deref(), message)?;
+    crate::keep_busy::updated(tx, factory, message)?;
     if let Some(me) = trace.runner.as_deref()
         && let Some(kill) = crate::runners::handle(tx, message, me, trace, counter)?
     {
@@ -4446,9 +4464,10 @@ pub fn ended(db: &Connection, key: &str) -> rusqlite::Result<u64> {
 /// was dropped, then the branch of each
 /// active task, or of a task done in the last 10 minutes whose branch no event named yet, so the
 /// intake sees a pull request its worker opened itself, then each pull request whose close ended a
-/// subscription of a task still active or done for under 8 days. Each comes with its rank: 0 for an
-/// open wait or hold, 1 for an active task, 2 for one that ended, 3 for a closed pull request, whose
-/// feedback the intake reads.
+/// subscription of a task still active or done for under 8 days, then each Linear issue a pool
+/// holds, from its entry on. Each comes with its rank: 0 for an open wait or hold, 1 for an active
+/// task, 2 for one that ended or a pool item, 3 for a closed pull request, whose feedback the intake
+/// reads.
 pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
     db.prepare(
         "SELECT resource, since, rank FROM (
@@ -4486,6 +4505,10 @@ pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
            AND EXISTS (SELECT 1 FROM inbox WHERE type = 'github.pull_request.closed'
              AND 'github:' || json_extract(data, '$.repo') || '#' || json_extract(data, '$.pull_request')
                = closed_subscriptions.resource)
+           UNION ALL
+           -- A Linear pool item, whose label edits change the zone the picker reads.
+           SELECT 5, pool_items.rowid, pool_items.key, pool_items.entered, 2 FROM pool_items
+           WHERE pool_items.key GLOB 'linear:*'
            UNION ALL
            SELECT 3, owns.rowid, owns.resource, tasks.changed,
              CASE WHEN tasks.state IN ('done', 'failed', 'dropped') THEN 2 ELSE 1 END FROM owns
@@ -4754,6 +4777,31 @@ pub fn live_run(db: &Connection, target: &Attach) -> Result<Attached, String> {
     }
 }
 
+/// The kept run `target` names: the run itself, or the task's kept run.
+pub fn kept_run(db: &Connection, target: &Attach) -> Result<Option<Attached>, String> {
+    let (column, id) = match *target {
+        Attach::Run(run) => ("runs.id", run),
+        Attach::Task(task) => ("kept_runs.task", task),
+    };
+    db.query_row(
+        &format!(
+            "SELECT runs.id, runs.tmux, runs.session, runs.task FROM kept_runs
+             JOIN runs ON runs.id = kept_runs.run WHERE {column} = ?1"
+        ),
+        [id],
+        |row| {
+            Ok(Attached {
+                id: row.get(0)?,
+                tmux: row.get(1)?,
+                session: row.get(2)?,
+                task: row.get(3)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(|error| error.to_string())
+}
+
 /// Whether `task` is asleep and not retired, so `priory attach` can wake it.
 pub fn wakeable(db: &Connection, task: i64) -> Result<bool, String> {
     db.query_row(
@@ -4920,6 +4968,8 @@ pub(crate) struct Admission {
     pub staged: bool,
     /// Ready again after a lifted hold or a revive, with no run since.
     pub restarted: bool,
+    /// Its run starts in its kept process, which the room already counts.
+    pub kept: bool,
     pub band: Option<String>,
     pub batch: Option<i64>,
 }
@@ -4983,6 +5033,7 @@ pub(crate) fn admissible<'r>(
                 restarted: row.get(9)?,
                 band: row.get(10)?,
                 batch: row.get(11)?,
+                kept: false,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -5002,6 +5053,37 @@ pub(crate) fn admissible<'r>(
         else {
             continue;
         };
+        let kept = crate::kept::of(db, admission.task)?
+            .is_some_and(|kept| crate::kept::carries(factory, &kept, step));
+        if kept {
+            let harness = step
+                .agent
+                .as_ref()
+                .and_then(|name| factory.agents.get(name))
+                .map(|agent| &agent.value.harness);
+            let waits = checks.wake(
+                db,
+                admission.task,
+                (&admission.trigger, admission.lane.as_deref()),
+                harness,
+                || checking(&admission),
+            )?;
+            let Some(reason) = waits else {
+                return Ok(Pass {
+                    admission: Some(Admission {
+                        kept: true,
+                        ..admission
+                    }),
+                    promised,
+                    waiting,
+                });
+            };
+            db.execute(
+                "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
+                params![admission.task, reason],
+            )?;
+            continue;
+        }
         let helper = [crate::tools::LEAD_TRIGGER, crate::consult::TRIGGER]
             .contains(&admission.trigger.as_str());
         let speaker = match &step.debate {
@@ -5643,8 +5725,10 @@ pub(crate) struct NewRun<'a> {
     pub agent: &'a str,
     pub tmux: &'a str,
     pub session: &'a str,
-    pub repo: &'a str,
-    pub branch: &'a str,
+    /// None for an investigator's task of a person's consult, which names no repository.
+    pub repo: Option<&'a str>,
+    /// None for an investigator's task, which works in an empty folder.
+    pub branch: Option<&'a str>,
     pub worktree: &'a str,
     /// The step's prompt, for a fresh task. A ready task has its prompt queued.
     pub prompt: Option<&'a str>,
@@ -5754,6 +5838,8 @@ pub(crate) fn thread(db: &Connection, session: &str) -> rusqlite::Result<Option<
 /// every event it kept that no prompt carried yet. Returns the run id.
 pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // A new process replaces a kept one, in the same tmux session the start kills.
+    tx.execute("DELETE FROM kept_runs WHERE task = ?1", [run.task])?;
     tx.execute(
         "INSERT INTO runs (task, step, agent, tmux, session, kit_hash, kit_commit, memories_commit,
            debate, harness, resumes, sandbox)
@@ -5797,27 +5883,55 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
             key: &key,
             team: team.as_deref(),
             project: project.as_deref(),
-            branch: Some(run.branch),
+            branch: run.branch,
         });
         tx.execute(
             "UPDATE tasks SET lane = ?2, lane_derived = 0 WHERE id = ?1",
             params![run.task, lane],
         )?;
     }
-    tx.execute(
-        "INSERT OR IGNORE INTO owns (task, resource) VALUES (?1, ?2)",
-        params![run.task, route::branch(run.repo, run.branch)],
+    if let (Some(repo), Some(branch)) = (run.repo, run.branch) {
+        tx.execute(
+            "INSERT OR IGNORE INTO owns (task, resource) VALUES (?1, ?2)",
+            params![run.task, route::branch(repo, branch)],
+        )?;
+    }
+    first_prompt(
+        &tx,
+        run.task,
+        run.prompt,
+        run.review,
+        run.debate,
+        run.instructions,
     )?;
-    let mut text = run.prompt.unwrap_or_default().to_owned();
-    if let Some(review) = run.review {
+    if run.shared {
+        share(&tx, run)?;
+    }
+    tx.commit()?;
+    Ok(id)
+}
+
+/// Queues a new run's first prompt: `prompt`, if any, then `review`, the task's events no prompt
+/// carried yet and the says held for it. A run that resumes a conversation reads them with the
+/// prompt that woke it.
+pub(crate) fn first_prompt(
+    tx: &Transaction,
+    task: i64,
+    prompt: Option<&str>,
+    review: Option<&str>,
+    debate: Option<i64>,
+    instructions: Option<&str>,
+) -> rusqlite::Result<()> {
+    let mut text = prompt.unwrap_or_default().to_owned();
+    if let Some(review) = review {
         if !text.is_empty() {
             text.push('\n');
         }
         text.push_str(review);
     }
-    let unread = match run.debate {
+    let unread = match debate {
         Some(_) => Vec::new(),
-        None => unread(&tx, run.task, true, None)?,
+        None => unread(tx, task, true, None)?,
     };
     for (_, _, line) in &unread {
         if !text.is_empty() {
@@ -5826,14 +5940,14 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
         text.push_str(line);
     }
     let events: Vec<i64> = unread.iter().map(|(seq, _, _)| *seq).collect();
-    if crate::triage::any(&tx, &events)? {
+    if crate::triage::any(tx, &events)? {
         text = format!("{text}\n{}", crate::triage::RULE);
     }
-    let held = match run.debate {
+    let held = match debate {
         Some(_) => Vec::new(),
         None => {
-            crate::news::expire(&tx, run.task)?;
-            held(&tx, run.task)?
+            crate::news::expire(tx, task)?;
+            held(tx, task)?
         }
     };
     for (_, said) in &held {
@@ -5843,16 +5957,16 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
         text.push_str(said);
     }
     // A resumed run reads what waited for it with the prompt that woke it, in its first turn.
-    let entry: Option<i64> = match run.prompt {
+    let entry: Option<i64> = match prompt {
         None if !text.is_empty() => tx.query_row(
             "SELECT min(id) FROM outbox WHERE task = ?1 AND state = 'queued' AND compact = 0",
-            [run.task],
+            [task],
             |row| row.get(0),
         )?,
         _ => None,
     };
     // A new conversation that an answer, a wait or a lost run starts lacks the step's prompt.
-    let lead = match (run.prompt, run.instructions, entry) {
+    let lead = match (prompt, instructions, entry) {
         (None, Some(instructions), Some(entry)) => {
             let queued: String =
                 tx.query_row("SELECT text FROM outbox WHERE id = ?1", [entry], |row| {
@@ -5879,12 +5993,12 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
                 }
                 tx.execute(
                     "INSERT INTO outbox (task, text) VALUES (?1, ?2)",
-                    params![run.task, text],
+                    params![task, text],
                 )?;
                 tx.last_insert_rowid()
             }
         };
-        carry(&tx, run.task, prompt, &unread)?;
+        carry(tx, task, prompt, &unread)?;
         for (id, _) in &held {
             tx.execute(
                 "UPDATE inbox SET outbox = ?1 WHERE outbox = ?2",
@@ -5893,11 +6007,7 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
             tx.execute("DELETE FROM outbox WHERE id = ?1", [id])?;
         }
     }
-    if run.shared {
-        share(&tx, run)?;
-    }
-    tx.commit()?;
-    Ok(id)
+    Ok(())
 }
 
 /// The task's brief: its plan's fields, else its source event as its first prompt carried it.
@@ -6586,14 +6696,16 @@ pub(crate) fn claim(db: &mut Connection, run: i64) -> rusqlite::Result<Option<St
     .optional()
 }
 
-/// The tmux sessions and harness sessions of ended runs that no live run carries on in that tmux
-/// session. A shared harness session lives on in another task's tmux session.
+/// The tmux sessions and harness sessions of ended runs that no live or kept run carries on in
+/// that tmux session. A shared harness session lives on in another task's tmux session.
 pub(crate) fn ended_sessions(
     db: &Connection,
 ) -> rusqlite::Result<std::collections::BTreeSet<(String, String)>> {
     let mut statement = db.prepare(
         "SELECT DISTINCT tmux, session FROM runs WHERE ended IS NOT NULL
-         AND (tmux, session) NOT IN (SELECT tmux, session FROM runs WHERE ended IS NULL)",
+         AND (tmux, session) NOT IN (SELECT tmux, session FROM runs WHERE ended IS NULL)
+         AND (tmux, session) NOT IN (SELECT runs.tmux, runs.session FROM kept_runs
+           JOIN runs ON runs.id = kept_runs.run)",
     )?;
     statement
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?

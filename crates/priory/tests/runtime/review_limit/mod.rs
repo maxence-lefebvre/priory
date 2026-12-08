@@ -13,8 +13,15 @@ impl Setup {
     /// A factory with `LIMIT_ONE` whose task 1 is done with pull request 7 open, and whose fake
     /// `claude` then makes the calls `next`.
     fn reviewing(name: &str, next: &[serde_json::Value]) -> Setup {
+        Setup::reviewing_with(name, &[("factory.toml", LIMIT_ONE)], next)
+    }
+
+    /// `reviewing` with `files`, each a path in the factory and its text, in place of `LIMIT_ONE`.
+    fn reviewing_with(name: &str, files: &[(&str, &str)], next: &[serde_json::Value]) -> Setup {
         let mut setup = Setup::new(name);
-        fs::write(setup.dir.join("factory/factory.toml"), LIMIT_ONE).unwrap();
+        for (path, text) in files {
+            fs::write(setup.dir.join("factory").join(path), text).unwrap();
+        }
         let calls: Vec<_> = std::iter::once(result("passed"))
             .chain(next.iter().cloned())
             .collect();
@@ -143,4 +150,79 @@ fn a_task_of_the_first_band_starts_while_its_lane_is_at_its_review_limit() {
     assert_eq!(runs[1][1], "2", "{runs:?}");
     let tasks = setup.rows("tasks");
     assert!(!tasks[1][7].contains("review limit"), "{tasks:?}");
+}
+
+/// `lanes.toml` with lane none/misc's own `review_limit`.
+fn lane_limit(limit: u32) -> String {
+    format!("[lane.\"none/misc\"]\nreview_limit = {limit}\n")
+}
+
+#[test]
+fn a_lanes_own_review_limit_overrides_the_queues() {
+    let lanes = lane_limit(2);
+    let files = [("factory.toml", LIMIT_ONE), ("lanes.toml", lanes.as_str())];
+    let setup = Setup::reviewing_with("review-lane-own", &files, &[result("passed")]);
+
+    setup.publish(&requested(43));
+
+    let runs = setup.until("runs", |rows| rows.len() == 2);
+    assert_eq!(runs[1][1], "2", "{runs:?}");
+}
+
+#[test]
+fn a_lanes_own_review_limit_holds_without_a_queue_limit() {
+    let lanes = lane_limit(1);
+    let files = [("lanes.toml", lanes.as_str())];
+    let setup = Setup::reviewing_with("review-lane-alone", &files, &[]);
+
+    setup.publish(&requested(43));
+
+    let tasks = setup.until("tasks", |rows| {
+        rows.get(1).is_some_and(|row| row[7] == LANE_WAITS)
+    });
+    assert_eq!(tasks[1][4], "queued", "{tasks:?}");
+    assert_eq!(setup.rows("runs").len(), 1);
+}
+
+#[test]
+fn a_batch_at_its_rollout_window_holds_its_new_entries_for_a_day() {
+    let files = [
+        (
+            "factory.toml",
+            "name = \"demo\"\n\n[batch]\nworkflow = \"plan-batch\"\nrollout = 1\n",
+        ),
+        ("workflows/plan-batch.toml", PLAN_BATCH),
+    ];
+    let setup = Setup::reviewing_with("review-rollout", &files, &[result("passed")]);
+    // Pull request 7 merged: the window counts what the batch opened, not what waits.
+    setup.write_state(
+        "UPDATE tasks SET batch = 9 WHERE id = 1;
+         UPDATE pull_requests SET state = 'merged' WHERE task = 1",
+    );
+    assert!(setup.priory(&["pause"]).status.success());
+    setup.publish(&requested(43));
+    setup.until("tasks", |rows| {
+        rows.get(1)
+            .is_some_and(|row| row[7] == "waits: priory is paused")
+    });
+    setup.write_state("UPDATE tasks SET batch = 9 WHERE id = 2");
+
+    assert!(setup.priory(&["unpause"]).status.success());
+
+    let waits =
+        "waits: rollout window: batch 9 opened 1 pull request in the last day, at the window of 1";
+    let tasks = setup.until("tasks", |rows| rows[1][7] == waits);
+    assert_eq!(tasks[1][4], "queued", "{tasks:?}");
+    let json = setup.priory(&["desk", "--json"]);
+    let json: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(
+        json["reviews"],
+        json!([
+            "rollout window reached: batch 9 opened 1 pull request in the last day, at the window of 1; its new runs wait"
+        ])
+    );
+
+    setup.write_state("UPDATE pull_requests SET created = '2000-01-01T00:00:00Z' WHERE task = 1");
+
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][1] == "2");
 }

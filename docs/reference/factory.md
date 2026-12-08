@@ -34,6 +34,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `slack` | table | no | no Slack shortcut | The Slack message shortcut. See [`[slack.shortcut]`](#slackshortcut) | |
 | `asks` | table | no | answers are only stored | What happens to the answer of an ask from outside Priory. See [`[asks]`](#asks) | |
 | `runs` | table | no | no command at a run's start | What the daemon runs when a run starts. See [`[runs]`](#runs) | |
+| `keep` | table | no | 2 kept runs, each for 8 hours | How many kept runs a runner holds, and for how long. See [`[keep]`](#keep) | |
 | `auto_answer` | table | no | one eligible ask in 10 goes to a person | How the daemon checks the asks it answers by a task's `auto_answer` level. See [`[auto_answer]`](#auto_answer) | |
 | `autopilot` | table | no | no plan approved, the machine's zone | What `priory autopilot` may approve, and the zone of its end. See [`[autopilot]`](#autopilot) | |
 | `links` | table of strings | no | the built-in `#n` link | Autolinks, each a regex and a URL template. See [`[links]`](#links) | |
@@ -71,7 +72,7 @@ picker fills an idle queue from, and the zones that set how each picked task run
 | `overlap` | boolean | no | `true` | Whether a task waits for an earlier active task whose branch changes the same files. A workflow's own [`overlap`](workflows.md) key turns the check off for that workflow's tasks only | `false` |
 | `preempt` | list of bands | no | `[]` | The bands whose task at the head of the queue, waiting for memory or disk, may stop runs of a lower band at the end of their turn | `["blocker"]` |
 | `age` | duration | no | none: no task moves | How long a task waits in the queue for each band it moves up in start order, up to the highest band not in `preempt` | `"24h"` |
-| `review_limit` | integer, at least 1 | no | no limit | How many pull requests of a lane, or of a batch, may wait for a person before its new tasks wait to start. A task of the first band never waits | `5` |
+| `review_limit` | integer, at least 1 | no | no limit | How many pull requests of a lane, or of a batch, may wait for a person before its new tasks wait to start. A lane's own [`review_limit`](lanes.md#lane-keys) replaces it for that lane. A task of the first band never waits | `5` |
 | `fair` | `lane` | no | oldest first | What the queue takes turns between inside a band, among the tasks no person ordered | `"lane"` |
 
 ## `[patterns]`
@@ -464,6 +465,16 @@ See [sessions.md](../daemon/sessions.md#opening-a-run-when-it-starts) for when t
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `attach` | string | no | none: no run opens by itself | The command that opens a new run of a step with `attach = true`, relative to the factory folder. It gets the task id and the run id as its arguments. `priory check` refuses one that is not an executable file | `"adapters/herdr/attach"` |
 
+## `[keep]`
+
+A kept run is a run of a step with `keep = true` that ended asleep while its agent process stays.
+See [kept-runs.md](../daemon/kept-runs.md).
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `max` | integer | no | `2` | The most kept runs a runner holds at once. Past it, the longest idle process stops | `3` |
+| `idle` | string | no | `"8h"` | How long a kept run may stay idle before its process stops | `"4h"` |
+
 ## `[links]`
 
 Autolinks turn keys in text into links when the web view shows it. Each key is a regex, in the
@@ -513,6 +524,7 @@ What `priory batch add` starts: the planning workflow, and the workflow of each 
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `workflow` | string | yes | | The planning task's workflow, by file name. It needs a human step right after a model step: the go | `"plan-batch"` |
 | `entries` | string | no | `[request] workflow` | The workflow each entry's task runs | `"implement"` |
+| `rollout` | integer, at least 1 | no | no window | How many pull requests a batch may open in a day before its new entries wait to start. See [runs.md](../daemon/runs.md#rollout-window) | `4` |
 
 `priory check` reports:
 

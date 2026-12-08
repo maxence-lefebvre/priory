@@ -56,5 +56,7 @@ the terms, and the [PRD](../prd.md#milestones) holds the milestones.
 
 ## Designed
 
+- [Desk alerts](desk-alerts.md)
 - [Kept runs](kept-sessions.md)
+- [One factory record, pulled by every machine](factory-sync.md)
 - [Self-improving workflows](self-improving-workflows.md)

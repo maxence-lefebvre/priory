@@ -288,30 +288,15 @@ fn ready(journal: &Journal, verify: Verify) -> Result<(), Fault> {
     fs::copy(&journal.staged, &next)
         .and_then(|_| fs::File::open(&next)?.sync_all())
         .map_err(at)?;
-    let read = |path: &Path| fs::read(path).map_err(|error| format!("{}: {error}", path.display()));
     if digest(&next)? != journal.sha256 {
         drop_staged(journal);
         return Err(Fault::Machine(
             "the downloaded binary changed after its check".to_owned(),
         ));
     }
-    let (to, asset, sha256) = (&journal.to, &journal.asset, &journal.sha256);
-    if let Err(error) = verify(&read(&journal.attestations)?, to, asset, sha256) {
-        drop_staged(journal);
-        return Err(Fault::Machine(format!(
-            "its attestation does not verify: {error}"
-        )));
-    }
-    let own = digest(&journal.exe)?;
-    if let Err(error) = verify(&read(&journal.own)?, &journal.from, asset, &own) {
-        // The next look fetches the attestation of the binary that is there now.
-        drop_staged(journal);
-        return Err(Fault::Machine(format!(
-            "the installed binary is not a release: {error}"
-        )));
-    }
+    attested(journal, verify).inspect_err(|_| drop_staged(journal))?;
     check(&journal.exe, &next, &journal.factory)?;
-    version_is(&next, to)?;
+    version_is(&next, &journal.to)?;
     startable(journal)?;
     link(&journal.exe, &journal.kept)?;
     link(&journal.kept, &journal::beside(&journal.exe, "back"))?;
@@ -319,6 +304,28 @@ fn ready(journal: &Journal, verify: Verify) -> Result<(), Fault> {
 }
 
 /// That the old binary would start as its unit starts it now: its environment may have changed since.
+/// Checks the attestations of the release and of the binary it replaces, unless a person installs
+/// their own build. A failure drops the staged release, since the next look fetches them again.
+fn attested(journal: &Journal, verify: Verify) -> Result<(), Fault> {
+    if journal.unverified {
+        return Ok(());
+    }
+    let read = |path: &Path| fs::read(path).map_err(|error| format!("{}: {error}", path.display()));
+    let (to, asset, sha256) = (&journal.to, &journal.asset, &journal.sha256);
+    if let Err(error) = verify(&read(&journal.attestations)?, to, asset, sha256) {
+        return Err(Fault::Machine(format!(
+            "its attestation does not verify: {error}"
+        )));
+    }
+    let own = digest(&journal.exe)?;
+    if let Err(error) = verify(&read(&journal.own)?, &journal.from, asset, &own) {
+        return Err(Fault::Machine(format!(
+            "the installed binary is not a release: {error}"
+        )));
+    }
+    Ok(())
+}
+
 fn startable(journal: &Journal) -> Result<(), Fault> {
     let daemon = &journal.units[0];
     let mut command = Command::new("systemd-run");
@@ -780,19 +787,26 @@ fn finish(
         reason,
         backups: left.clone(),
         kept: ended.then(|| journal.kept.clone()),
+        unverified: journal.unverified,
     };
     let mut written = spare(home, || outcome.write(home));
     if ended {
         let stored = spare(home, || {
             Store::update(home, |store| {
                 store.put_off.remove(&journal.to);
-                if !store.kept.iter().any(|kept| kept.op == journal.op) {
-                    let mut files = vec![journal.kept.clone()];
-                    files.extend(left.iter().cloned());
-                    store.kept.push(Kept {
-                        op: journal.op.clone(),
-                        files,
-                    });
+                let installed = kind == upgrade::INSTALLED;
+                match store.kept.iter_mut().find(|kept| kept.op == journal.op) {
+                    // A rollback by hand replays the journal of the upgrade it undoes once.
+                    Some(kept) => kept.installed = None,
+                    None => {
+                        let mut files = vec![journal.kept.clone()];
+                        files.extend(left.iter().cloned());
+                        store.kept.push(Kept {
+                            op: journal.op.clone(),
+                            files,
+                            installed: installed.then(|| journal.clone()),
+                        });
+                    }
                 }
                 // A rollback may still be wanted by hand, so only older upgrades lose their files.
                 while store.kept.len() > KEPT {
@@ -836,6 +850,38 @@ mod tests {
         let found = inline_values("TOKEN=old \"NAME=x y\" GONE=1", environ);
         let pair = |name: &str, value: &str| (name.to_owned(), OsString::from(value));
         assert_eq!(found, [pair("TOKEN", "a=b"), pair("NAME", "x y")]);
+    }
+
+    fn journal(attestations: &Path, unverified: bool) -> Journal {
+        let path = attestations.to_str().unwrap();
+        serde_json::from_value(serde_json::json!({
+            "op": "op", "phase": "stopping", "from": "1.0.0", "to": "1.0.1",
+            "schema_from": 1, "schema_to": 1, "exe": path, "staged": path,
+            "sha256": "0", "asset": "priory", "attestations": path, "own": path, "kept": path,
+            "factory": path, "state": path, "bus": path, "state_backup": path,
+            "bus_backup": path, "units": ["a", "b"], "answers_within": 1, "watch": 1,
+            "unverified": unverified,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn only_a_person_s_build_skips_the_attestations() {
+        let attestations = std::env::temp_dir().join(format!("attested-{}", std::process::id()));
+        fs::write(&attestations, "{}").unwrap();
+        let forged: Verify = &|_, _, _, _| Err("forged".to_owned());
+
+        let build = attested(&journal(&attestations, true), forged);
+        let release = attested(&journal(&attestations, false), forged);
+
+        fs::remove_file(&attestations).unwrap();
+        assert_eq!(build, Ok(()));
+        assert_eq!(
+            release,
+            Err(Fault::Machine(
+                "its attestation does not verify: forged".to_owned()
+            ))
+        );
     }
 
     #[test]
