@@ -416,7 +416,7 @@ conversation that lacks its `id` or `created_at`, gets `400`.
 | `counts.dropped` | integer | Requests a trigger's `pre` script dropped in the 24 hours before now (`PRIORY_NOW` when set), as [`dropped`](#unrouted) lists them. See [desk.md](../daemon/desk.md#unrouted-events) |
 | `counts.outsider` | integer | The comments and reviews from outside the repository in the 24 hours before now (`PRIORY_NOW` when set). See [desk.md](../daemon/desk.md#unrouted-events) |
 | `items` | array | What waits on a person, then the queue, then worktrees that stay. `priory desk --all --json` keeps the snoozed items |
-| `next` | object or null | The item that ranks first, as in `ranked`; null when nothing waits on a person |
+| `next` | object or null | The first item of `ranked` that is an alarm, a warning or a to-do; null when there is none |
 | `ranked` | array | What waits on a person, best first, without the snoozed items: each a desk item with `why`, why it ranks there, and `title`, the line a notification carries. See [desk.md](../daemon/desk.md#the-next-thing) |
 | `last_visit` | string or null | The person's last visit, which `priory seen` and `POST /api/seen` record |
 | `since_you_looked` | array | The events from the second of `last_visit` on, newest first, at most 50: each with `time`, `task`, `key` and `what`. See [desk.md](../daemon/desk.md#since-you-looked) |
@@ -428,7 +428,7 @@ Each item:
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
-| `priority` | string | `alarm`, `warning`, `caution` or `info`, from the item's kind. See [desk.md](../daemon/desk.md#priority) |
+| `priority` | string | `alarm`, `warning`, `caution` or `info`, from the item's kind. See [desk.md](../daemon/desk.md#the-next-thing) |
 | `kind` | string | `ask`, `delivery`, `blocked`, `failed`, `prompt`, `command`, `held`, `batch`, `sweep`, `memory`, `memories`, `pattern`, `report`, `retired`, `todo`, `base`, `queue` or `worktree`. See [desk.md](../daemon/desk.md) |
 | `id` | integer or string | The ask, task, prompt, answer's action, hold, batch, sweep, grant, report's inbox sequence number, to-do or queue place; `memories`; a failure pattern's id; a worktree's path; the key of a `queue` item that no runner accepts |
 | `task` | integer or null | The task; for a `batch`, its planning task |
@@ -1045,7 +1045,7 @@ gets it:
 | Kind | Default | Notifies for |
 | ---- | ------- | ------------ |
 | `ask` | on | a new ask, and an ask asked again |
-| `stopped` | on | a task that turns `blocked` or `failed` |
+| `stopped` | on | a task that turns `blocked` or `failed`, and an answer whose delivery failed |
 | `intake` | on | a report the intake posts when a poll fails |
 | `uncertain` | on | a prompt or an answer's command that turns `uncertain` |
 | `cap` | on | a `day` or `week` spend cap reached |
@@ -1059,8 +1059,8 @@ JSON with three fields and nothing else:
 | Field | For a new ask | For an alarm |
 | ----- | ------------- | ------------ |
 | `id` | `<queued>/<row>`: when the daemon queued the notification and its row, so a service worker drops a copy | as for an ask |
-| `title` | the ask's title, cut to 120 characters; without one, `task <key> asks at <step>`, or `ask <name>` for an outside ask | `task <key> <state>`, such as `task gh:o/r#42 blocked`; for a spend cap reached, the desk's line for it, cut to 120 characters; for a stall, `the queue is stalled: short of <resource>` |
-| `url` | `/asks/<id>`, with the ask's `id` as `/api/asks` lists it: an outside ask's or the daemon's ask's name, else its number | `/tasks/<id>`, with the task's `id` as `/api/tasks` lists it, `/` for a spend cap or a report, or `/queue` for a stall |
+| `title` | the ask's title, cut to 120 characters; without one, `task <key> asks at <step>`, or `ask <name>` for an outside ask | `task <key> <state>`, such as `task gh:o/r#42 blocked`; for a spend cap reached, the desk's line for it, cut to 120 characters; for a stall, `the queue is stalled: short of <resource>`; for a failed delivery, `an answer did not reach its session` |
+| `url` | `/asks/<id>`, with the ask's `id` as `/api/asks` lists it: an outside ask's or the daemon's ask's name, else its number | `/tasks/<id>`, with the task's `id` as `/api/tasks` lists it, `/` for a spend cap or a report, `/queue` for a stall, or `/asks/<name>` for a failed delivery |
 
 ## Report
 

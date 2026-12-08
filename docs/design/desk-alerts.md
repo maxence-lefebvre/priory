@@ -6,8 +6,8 @@ desk: many systems raise conditions, and one tired person must see the urgent on
 trust that nothing else was lost. The page builds nothing. It holds the model, the slices that would
 build it, and the open questions with a recommendation for each.
 
-Status: slice 1 is built: each desk item carries its `priority`, and nothing ranks by it yet. No
-command acknowledges an item.
+Status: slices 1 to 3 are built: each desk item carries its `priority`, the desk ranks by it, and
+only alarms, warnings and to-dos can be `next`. No command acknowledges an item.
 
 An **alert** in this page is a desk item, a banner or a desk line, seen as a condition that needs a
 person. The page keeps Priory's own words for each item, and uses "alert" only for the model.
@@ -344,11 +344,11 @@ Claude Design artifact that a person reviewed, before any code.
    `/api/desk`, with the priority the model gives its kind. `priory desk` prints the priority
    before the kind. The reference pages list it. Ranking, `next` and notifications stay as today,
    so `delivery`, `pattern` and a long `memory` grant still rank with the rest for now.
-2. Not built. Rank by priority: alarms, then warnings, cautions and info. This changes `next`:
+2. Built. Rank by priority: alarms, then warnings, cautions and info. This changes `next`:
    `delivery` ranks as an alarm and can come before an ask, and like every alarm it now sends a
    Web Push and, as `next`, a desktop notification. `pattern` and a long `memory` grant rank as
    warnings, after the asks.
-3. Not built. Only alarms, warnings and to-dos can be `next`. Today any ranked item can be `next`
+3. Built. Only alarms, warnings and to-dos can be `next`. Today any ranked item can be `next`
    when nothing ranks above it, including `held`, `retired`, `memories` and `sweep`. After this
    slice they stay on the desk but are never `next`, so they never notify.
 4. Not built. Acknowledge: `priory ack KIND ID` and `POST /api/ack`, one item at a time, storing
