@@ -135,8 +135,10 @@ leave its work half done. The sweep's git runs on threads (see [sweep.md](sweep.
 
 Before a new worktree, the daemon fetches only the default branch that `origin/HEAD` names, or the
 one GitHub named when the start reads the trunk's head there. It asks origin for its default branch
-only when that fetch fails, as after a rename. The sweep fetches every branch and refreshes
-`origin/HEAD` (see [sweep.md](sweep.md)).
+only when `origin/HEAD` names no branch, or when that fetch fails, as after a rename. When asking
+fails too, the task's reason names both errors. A start that does not read GitHub trusts the
+clone's `origin/HEAD` until the next sweep runs `git remote set-head origin --auto`. The sweep
+fetches every branch and refreshes `origin/HEAD` (see [sweep.md](sweep.md)).
 
 A task whose fetch times out waits with `waits to fetch <owner>/<name>: timed out after 30s`. The
 daemon fetches again after 1 minute, doubling the wait after each timeout up to 10 minutes.

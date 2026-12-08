@@ -993,16 +993,26 @@ pub fn fetch_waits(home: &Path, repo: &str, name: &str) -> Option<String> {
 /// Fetches only the default branch of `clone`'s origin: `named` when GitHub just named it, else the
 /// one `origin/HEAD` names. Asks origin which branch that is only when neither names one or the
 /// fetch fails, as after the branch was renamed or deleted; the sweep's full fetch asks every time.
+/// When asking fails too, the error names both failures.
 fn fetch_default(clone: &Path, named: Option<&str>) -> Result<(), String> {
     let known = origin_head(clone);
+    let mut failed = None;
     if let Some(branch) = named.map(str::to_owned).or_else(|| known.clone()) {
         match phased("fetch.refs", || fetch_branch(clone, &branch)) {
             Ok(()) if known.as_deref() == Some(branch.as_str()) => return Ok(()),
             Ok(()) => return name_head(clone, &branch),
             Err(error) if timed_out(&error) => return Err(error),
-            Err(_) => {}
+            Err(error) => failed = Some(format!("fetch {branch}: {error}")),
         }
     }
+    ask_default(clone).map_err(|error| match failed {
+        Some(fetch) => format!("{fetch}; ask origin: {error}"),
+        None => error,
+    })
+}
+
+/// Asks origin for its default branch, fetches it and points `origin/HEAD` at it.
+fn ask_default(clone: &Path) -> Result<(), String> {
     let refs = phased("fetch.head", || {
         soon(git(clone).args(["ls-remote", "--symref", "origin", "HEAD"]))
     })?;

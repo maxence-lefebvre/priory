@@ -139,3 +139,17 @@ fn a_vouched_task_follows_a_new_default_branch_while_the_old_one_stays() {
     assert_eq!(named, "refs/remotes/origin/trunk");
     assert_eq!(github.start("3", None, false), Added::New(head));
 }
+
+#[test]
+fn a_failed_start_names_the_fetch_error_and_the_ask_error() {
+    let github = Github::new("gone");
+    let origin = github.origin();
+    fs::rename(&origin, origin.with_extension("moved")).unwrap();
+
+    let home = github.dir.join("home");
+    let reason = worktree(&home, "o/n", "2", None, false, false).unwrap_err();
+    let (fetch, ask) = reason.split_once("; ask origin: ").expect(&reason);
+    assert!(fetch.starts_with("fetch main: "), "{reason}");
+    assert!(fetch.contains("refs/heads/main"), "{reason}");
+    assert!(ask.contains("ls-remote"), "{reason}");
+}
