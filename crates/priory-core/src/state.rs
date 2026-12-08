@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 170;
+pub(crate) const VERSION: i64 = 171;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3022,6 +3022,41 @@ CREATE INDEX IF NOT EXISTS tasks_by_trigger ON tasks (band, trigger);
 PRAGMA user_version = 170;
 ";
 
+// An agent's reply under a comment on a plan, from its next result. Each comment or removal sent to
+// another runner's ask is kept with what that runner made of it. A new or removed comment raises its
+// ask's version in code, not in a trigger: a trigger on `ask_comments` would change an older
+// release's writes.
+const SCHEMA_171: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS ask_comment_replies (
+  comment INTEGER PRIMARY KEY,
+  run     INTEGER NOT NULL,
+  reply   TEXT NOT NULL,
+  at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE TABLE IF NOT EXISTS remote_comment_submissions (
+  submission TEXT PRIMARY KEY,
+  runner     TEXT NOT NULL,
+  ask        INTEGER NOT NULL,
+  revision   INTEGER,
+  verb       TEXT NOT NULL CHECK (verb IN ('comment', 'uncomment')),
+  comment    INTEGER,
+  file       TEXT,
+  first      INTEGER,
+  last       INTEGER,
+  body       TEXT,
+  sent       TEXT NOT NULL,
+  outcome    TEXT CHECK (outcome IN ('commented', 'uncommented', 'refused')),
+  why        TEXT,
+  applied    TEXT
+);
+CREATE INDEX IF NOT EXISTS remote_comment_submissions_by_ask
+  ON remote_comment_submissions (runner, ask);
+",
+    bumps!("ask_comment_replies", "remote_comment_submissions"),
+    "PRAGMA user_version = 171;
+"
+);
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -3045,7 +3080,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
-    SCHEMA_170,
+    SCHEMA_170, SCHEMA_171,
 ];
 
 /// What a migration does to the releases before it.
@@ -3152,6 +3187,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 170 only adds `lane_weights`, `lane_holds` and an index: a release before it orders lanes
     // unweighted, and releases a lane's holds one task at a time.
+    Kind::Additive,
+    // 171 only adds `ask_comment_replies` and `remote_comment_submissions`.
     Kind::Additive,
 ];
 

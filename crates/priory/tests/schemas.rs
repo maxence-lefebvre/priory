@@ -113,6 +113,8 @@ fn generated() -> Vec<(String, Value)> {
         event::<DioceseAlive>("priory.diocese.alive"),
         event::<AskAnswered>("priory.ask.answered"),
         event::<AskDismissed>("priory.ask.dismissed"),
+        event::<AskCommented>("priory.ask.commented"),
+        event::<AskUncommented>("priory.ask.uncommented"),
         event::<AskPosted>("priory.ask.posted"),
         event::<AskApplied>("priory.ask.applied"),
         event::<TaskActed>("priory.task.acted"),

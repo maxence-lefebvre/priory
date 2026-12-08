@@ -3995,6 +3995,23 @@ fn answer(mut args: Vec<String>) -> ExitCode {
     if let Some(at) = run {
         args.remove(at);
     }
+    let mut comments = Vec::new();
+    let mut commented = String::new();
+    while let Some(at) = args
+        .iter()
+        .take_while(|arg| *arg != "--")
+        .position(|arg| arg == "--comment")
+    {
+        let [_, anchor, body] = &args[at..(at + 3).min(args.len())] else {
+            return usage();
+        };
+        match tools::LineComment::parse(anchor, body) {
+            Ok(comment) => comments.push(comment),
+            Err(refused) => return exit("answer", Err(refused)),
+        }
+        commented.push_str(&format!("--comment {} {} ", quoted(anchor), quoted(body)));
+        args.drain(at..at + 3);
+    }
     let Some((revision, rest)) = revised(args) else {
         return usage();
     };
@@ -4007,7 +4024,10 @@ fn answer(mut args: Vec<String>) -> ExitCode {
         let run = if run.is_some() { "--run " } else { "" };
         let rest = [dir, Some(ask.as_str()), Some(text.as_str())];
         return unrevised("answer", ask, |revision| {
-            format!("priory answer --revision {revision} {run}{}", words(&rest))
+            format!(
+                "priory answer --revision {revision} {run}{commented}{}",
+                words(&rest)
+            )
         });
     };
     // This machine's ask by its number or name, else another runner's, which goes through the log
@@ -4028,6 +4048,7 @@ fn answer(mut args: Vec<String>) -> ExitCode {
         text: text.clone(),
         run: run.is_some(),
         by: "cli".to_owned(),
+        comments,
     };
     if let Some((runner, _)) = remote {
         let Some(factory) = load(&factory::folder(dir)) else {
@@ -4038,6 +4059,18 @@ fn answer(mut args: Vec<String>) -> ExitCode {
             Ok(mirrored) => mirrored,
             Err(refused) => return exit("answer", Err(refused)),
         };
+        // A runner older than comments on answers would apply the answer and drop its comments.
+        let takes_comments = mirrored
+            .as_ref()
+            .is_some_and(|ask| ask["plan_file"]["comments"].is_array());
+        if !answer.comments.is_empty() && !takes_comments {
+            return exit(
+                "answer",
+                Err(format!(
+                    "ask {label} shows no plan with comments here, so {runner} may drop them: answer without --comment, or wait for its plan to show"
+                )),
+            );
+        }
         // The command runs on the ask's own runner, so the person confirms it knowing where.
         let runs = mirrored.as_ref().is_some_and(|ask| {
             ask["command"]["runs"]
@@ -4675,16 +4708,7 @@ fn current_revision(ask: &str) -> Option<i64> {
 /// it, after `--` when one starts with `-`.
 fn words(words: &[Option<&str>]) -> String {
     let words: Vec<&str> = words.iter().flatten().copied().collect();
-    let quoted = words.iter().map(|word| {
-        let plain = !word.is_empty()
-            && word
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "-_./:@%+=,".contains(c));
-        match plain {
-            true => (*word).to_owned(),
-            false => format!("'{}'", word.replace('\'', "'\\''")),
-        }
-    });
+    let quoted = words.iter().map(|word| quoted(word));
     let dashes = words.iter().any(|word| word.starts_with('-'));
     dashes
         .then(|| "--".to_owned())
@@ -4692,6 +4716,18 @@ fn words(words: &[Option<&str>]) -> String {
         .chain(quoted)
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// `word` as one shell word.
+fn quoted(word: &str) -> String {
+    let plain = !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./:@%+=,".contains(c));
+    match plain {
+        true => word.to_owned(),
+        false => format!("'{}'", word.replace('\'', "'\\''")),
+    }
 }
 
 /// Splits `[--revision N | --expected N] [--] ARGS` into the revision and the other arguments.

@@ -2126,14 +2126,9 @@ fn plan_file(db: &Connection, task: i64) -> rusqlite::Result<Value> {
         params![task, crate::plan::NO_PLAN],
     )?;
     let mut plan = parsed_plan(found);
-    // The comments show on this runner's own view; the hub's view takes none yet.
     if let Some(ask) = plan["ask"].as_i64() {
-        plan["comments"] = rows(
-            db,
-            "SELECT id, revision, file, first, last, quote, body, at FROM ask_comments
-             WHERE ask = ?1 ORDER BY revision, file IS NULL, file, first, id",
-            [ask],
-        )?;
+        plan["comments"] = crate::plan::listed(db, ask)?;
+        plan["earlier_comments"] = crate::plan::earlier(db, task, ask)?;
     }
     Ok(plan)
 }
@@ -2146,7 +2141,11 @@ pub(crate) fn ask_plan(db: &Connection, ask: i64) -> rusqlite::Result<Value> {
          FROM ask_plans JOIN asks ON asks.id = ask_plans.ask WHERE asks.id = ?1",
         [ask],
     )?;
-    Ok(parsed_plan(found))
+    let mut plan = parsed_plan(found);
+    if !plan.is_null() {
+        plan["comments"] = crate::plan::listed(db, ask)?;
+    }
+    Ok(plan)
 }
 
 fn parsed_plan(mut found: Value) -> Value {

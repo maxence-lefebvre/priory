@@ -757,6 +757,7 @@ pub(crate) fn judge(
         revision: ask.revision,
         run: false,
         by: AUTOPILOT.to_owned(),
+        comments: Vec::new(),
     };
     // A batch's go and any other refusal leaves the ask to the person, with no refusal noted on it.
     if let Err(why) = tools::answer_in(tx, &answer, trace, head)? {

@@ -1301,6 +1301,7 @@ answer, and says what became of it in `priory.ask.applied`. Subject: `<runner>:<
 | `text` | string | The answer |
 | `run` | boolean | `--run` or `run: true`: the person confirmed that the answer runs the ask's command, on that runner |
 | `by` | string | `cli` or `serve` |
+| `comments` | array, optional | The comments of `priory answer --comment`, stored with the answer: each with `file`, a part's path or its end such as `.priory/plan.md`, or null for the result's summary, `first` and `last`, its line range, and `body`. See [Comments on a plan](../daemon/asks.md#comments-on-a-plan) |
 | `submission` | UUID string, optional | The message's own `id`, which `priory.ask.applied` names. A message without it is known by its `id` |
 
 ```json
@@ -1334,6 +1335,61 @@ dismiss. Subject: `<runner>:<ask>`.
   "ask": 8,
   "revision": 2,
   "submission": "0196f1c4-2c3d-7e5f-9a0b-1c2d3e4f5a6b"
+}
+```
+
+### `priory.ask.commented`
+
+One message per comment on the plan of another runner's ask, from `POST
+/api/asks/RUNNER:ASK/comments`. Only that runner applies it, with the checks of a local comment,
+and says what became of it in `priory.ask.applied`. Subject: `<runner>:<ask>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner whose ask it comments on |
+| `ask` | integer | The ask's id on that runner |
+| `revision` | integer | The question revision the person read |
+| `file` | string or null | The part's path as the posted plan lists it; null for the result's summary |
+| `first`, `last` | integer | The 1-based line range |
+| `quote` | string | The text of those lines, joined by newlines |
+| `body` | string | What the person wrote, at most 4 KB |
+| `submission` | UUID string | The message's own `id`, which `priory.ask.applied` names |
+
+```json
+{
+  "runner": "desktop",
+  "ask": 7,
+  "revision": 1,
+  "file": "/w/7/.priory/plan.md",
+  "first": 14,
+  "last": 15,
+  "quote": "- Add an ask_comments table.\n- One schema bump.",
+  "body": "Why a new table?",
+  "submission": "0196f1c5-3d4e-7f60-8a1b-2c3d4e5f6a7b"
+}
+```
+
+### `priory.ask.uncommented`
+
+One message per removal of a comment on the plan of another runner's ask, from `POST
+/api/asks/RUNNER:ASK/comments/COMMENT/delete`. Only that runner applies it. Subject:
+`<runner>:<ask>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner whose ask the comment is on |
+| `ask` | integer | The ask's id on that runner |
+| `revision` | integer | The question revision the person read |
+| `comment` | integer | The comment's id on that runner |
+| `submission` | UUID string | The message's own `id`, which `priory.ask.applied` names |
+
+```json
+{
+  "runner": "desktop",
+  "ask": 7,
+  "revision": 1,
+  "comment": 3,
+  "submission": "0196f1c6-4e5f-7061-9b2c-3d4e5f6a7b8c"
 }
 ```
 
@@ -1380,15 +1436,15 @@ never posted. Subject: `<runner>:<ask>`.
 
 ### `priory.ask.applied`
 
-The owner of an ask applied or refused an answer or dismiss another machine sent. Subject:
-`<runner>:<ask>`.
+The owner of an ask applied or refused an answer, dismiss or comment another machine sent.
+Subject: `<runner>:<ask>`.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `runner` | string | The runner that owns the ask |
 | `ask` | integer | The ask's id on that runner |
-| `submission` | UUID string | The `submission` of the answer or dismiss |
-| `outcome` | `answered`, `dismissed` or `refused` | What became of it |
+| `submission` | UUID string | The `submission` of the answer, dismiss or comment |
+| `outcome` | `answered`, `dismissed`, `commented`, `uncommented` or `refused` | What became of it |
 | `why` | string, optional | Why it was refused, as the local CLI would say it |
 
 ```json

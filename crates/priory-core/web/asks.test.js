@@ -396,9 +396,9 @@ test("posting a comment sends the anchor on the ask's revision, and a 409 names 
   const ok = async (path, body) => (sent.push([path, body]), { status: 200, body: { ok: "comment 1" } });
   assert.equal(await writeComment(ok, ask, { anchor, body: "Why a table?" }, String), null);
   assert.equal(await writeComment(ok, ask, { remove: 1 }, String), null);
-  assert.deepEqual(sent, [
-    ["/api/asks/4/comments", { revision: 2, file: "/w/7/.priory/plan.md", first: 2, last: 3, quote: "- a table\n- a bump", body: "Why a table?" }],
-    ["/api/asks/4/comments/1/delete", { revision: 2 }],
+  assert.deepEqual(sent.map(([path, { call, ...body }]) => [path, body, typeof call]), [
+    ["/api/asks/4/comments", { revision: 2, file: "/w/7/.priory/plan.md", first: 2, last: 3, quote: "- a table\n- a bump", body: "Why a table?" }, "string"],
+    ["/api/asks/4/comments/1/delete", { revision: 2 }, "string"],
   ]);
   const moved = async () => ({ status: 409, body: { error: "ask 4 is at revision 3, not 2", ask: { ...ask, revision: 3 } } });
   assert.equal(await writeComment(moved, ask, { anchor, body: "x" }, String), "The plan changed. Read revision 3; your comment was not sent.");
@@ -458,9 +458,16 @@ test("comments on a part the plan no longer holds are lost to every part, and li
   assert.deepEqual(lostComments(plan, 2).map((each) => [each.id, each.why]), [[1, "lost"]]);
 });
 
-test("a comment whose write dropped says to wait for the plan to refresh, never to send it again", async () => {
+test("a comment whose write dropped is sent again with the same call id, and a new one with another", async () => {
   const ask = { id: "1", revision: 2 };
-  const note = "The connection dropped before Priory confirmed this comment. It may be stored: wait for the plan to refresh before you send it again.";
-  for (const status of [504, 0]) assert.equal(await writeComment(async () => ({ status, body: {} }), ask, { anchor: {}, body: "z" }, String), note);
-  assert.equal(await writeComment(async () => { throw new TypeError("Failed to fetch"); }, ask, { anchor: {}, body: "z" }, String), note);
+  const calls = [];
+  const dropped = async (_, body) => (calls.push(body.call), { status: 504, body: {} });
+  const note = "The connection dropped before Priory confirmed this comment. It may be stored: send it again, and it is stored once.";
+  assert.equal(await writeComment(dropped, ask, { anchor: { first: 1 }, body: "z" }, String), note);
+  assert.equal(await writeComment(async (path, body) => { calls.push(body.call); throw new TypeError("Failed to fetch"); }, ask, { anchor: { first: 1 }, body: "z" }, String), note);
+  assert.equal(await writeComment(async (_, body) => (calls.push(body.call), { status: 200, body: {} }), ask, { anchor: { first: 1 }, body: "z" }, String), null);
+  assert.equal(await writeComment(dropped, ask, { anchor: { first: 1 }, body: "z" }, String), note);
+  assert.equal(calls[0], calls[1]);
+  assert.equal(calls[1], calls[2]);
+  assert.notEqual(calls[2], calls[3]);
 });

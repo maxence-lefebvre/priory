@@ -177,8 +177,12 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory asks [--all] [--band <band>[,<band>...]]... [--risk <risk>[,<risk>...]]... [--json]`:
   prints the open asks, and with `--json` the closed ones too. See
   [waits.md](../daemon/waits.md#asks-and-answers).
-- `priory answer [--revision N | --expected N] [--run] [--] [DIR] [RUNNER:]ASK OPTION-OR-TEXT`:
-  answers an ask. `--run` confirms an answer that runs the ask's command. An option matches with
+- `priory answer [--revision N | --expected N] [--run] [--comment FILE:LINES TEXT]... [--] [DIR] [RUNNER:]ASK OPTION-OR-TEXT`:
+  answers an ask. `--run` confirms an answer that runs the ask's command. Each `--comment` stores a
+  comment on lines `N` or `N-M` of a part of the plan the ask shows, such as
+  `--comment .priory/plan.md:14-15 'Why a new table?'`, or of the result's summary with `summary:N`.
+  The comments ride the answer, and a comment on lines the plan lacks refuses the whole answer (see
+  [Comments on a plan](../daemon/asks.md#comments-on-a-plan)). An option matches with
   case and surrounding spaces ignored. Text that is no option is a written answer: a human step's
   ask and a `plan` task's approval send it back to a model step, and a score gate's ask sends each
   task it holds back to its gated step (see [waits.md](../daemon/waits.md#asks-and-answers)).

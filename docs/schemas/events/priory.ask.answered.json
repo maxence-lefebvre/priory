@@ -3,6 +3,42 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
+    "AnswerComment": {
+      "additionalProperties": false,
+      "description": "A comment that rides an answer to another runner's ask.",
+      "properties": {
+        "body": {
+          "description": "What the person wrote.",
+          "type": "string"
+        },
+        "file": {
+          "description": "The part's path, or its end such as `.priory/plan.md`; null for the result's summary.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "first": {
+          "description": "The first line, from 1.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "last": {
+          "description": "The last line.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file",
+        "first",
+        "last",
+        "body"
+      ],
+      "type": "object"
+    },
     "AskAnswered": {
       "additionalProperties": false,
       "description": "A person answers an ask of another runner, with `priory answer RUNNER:ASK`. Only that runner\napplies it, with the revision check of a local answer.",
@@ -15,6 +51,13 @@
         "by": {
           "description": "Where the answer came from: `cli` or `serve`.",
           "type": "string"
+        },
+        "comments": {
+          "description": "Comments on lines of the plan the answered revision shows, stored with the answer: each a\npart's path or its end, such as `.priory/plan.md`, or null for the result's summary, a line\nrange and a text.",
+          "items": {
+            "$ref": "#/definitions/AnswerComment"
+          },
+          "type": "array"
         },
         "revision": {
           "description": "The question revision the person read.",
