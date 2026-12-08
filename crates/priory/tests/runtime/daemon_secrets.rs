@@ -251,6 +251,24 @@ fn a_cloud_wake_starts_without_the_factorys_secret_variables() {
 }
 
 #[test]
+fn a_usage_probe_starts_without_the_factorys_secret_variables() {
+    let mut setup = Setup::new("daemon-secrets-usage-probe");
+    // A usage cap with no reading holds the queued task, so the daemon probes.
+    factory(&setup, "[caps.usage.seven_day]\nceiling = 40\n");
+    hooked(&setup, "usage-probe-env", "handler-probe");
+    let home = setup.dir.join("home");
+    fs::create_dir_all(&home).unwrap();
+    setup.publish(&requested(42));
+
+    start(
+        &mut setup,
+        &[DAEMON[0], DAEMON[1], ("HOME", home.to_str().unwrap())],
+    );
+
+    assert_eq!(probed(&setup, "usage-probe-env"), SCRUBBED);
+}
+
+#[test]
 fn a_jailed_runs_secrets_file_is_removed_when_its_pane_dies_before_the_wrapper_reads_it() {
     let mut setup = Setup::new("daemon-secrets-jail-dies");
     let fake = setup.dir.join("fake");
