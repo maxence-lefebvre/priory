@@ -2889,10 +2889,11 @@ pub fn ask_claude(
 
 /// Starts a one-word `claude -p` call on the cheapest model, in `dir`, whose stream-json output
 /// carries the plan's `rate_limit_event`. The stream goes to `stream`, which the caller reads once
-/// the script ended.
+/// the script ended. It starts with `env`.
 pub fn probe_claude(
     dir: &Path,
     stream: &Path,
+    env: &crate::script::Env,
     timeout: Duration,
 ) -> Result<crate::script::Script, String> {
     fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
@@ -2903,7 +2904,7 @@ pub fn probe_claude(
          < /dev/null > {}",
         quote(stream)
     );
-    crate::script::spawn(&run, dir, &dir.join("probe.log"), timeout)
+    crate::script::spawn(&run, env, dir, &dir.join("probe.log"), timeout)
 }
 
 /// Whether the person's `claude`, run in `dir`, finds the MCP server `server`, as
