@@ -471,9 +471,31 @@ A short model call that wrote, or failed to write, a new task's TL;DR. Carries t
 | `commit`      | yes      | The head of the task's branch when the gate started |
 | `exit`        | yes      | The gate's exit code; `-1` when a signal killed it |
 | `duration_ms` | yes      | How long the gate ran |
+| `error`       | no       | The first line of the gate's output that contains `error`, trimmed and cut to 200 characters. Absent when no line did, and from an older `priory gate` |
 
 ```json
-{ "commit": "3f9c2a7e5b1d4c6f8a0e2b4d6f8a1c3e5b7d9f0a", "exit": 0, "duration_ms": 84200 }
+{ "commit": "3f9c2a7e5b1d4c6f8a0e2b4d6f8a1c3e5b7d9f0a", "exit": 1, "duration_ms": 84200, "error": "error[E0425]: cannot find value `x` in this scope" }
+```
+
+## `factory.loop.stopped`
+
+The circuit breaker stopped a loop that made no progress, and asked a person instead of waking the
+agent again (see the [circuit breaker note](design/circuit-breaker.md)). Written with the ask, so a
+report can count loops by workflow and reason. Carries the task fields, and `run` when a live run
+holds the ask.
+
+| Field       | Required | Meaning |
+| ----------- | -------- | ------- |
+| `reason`    | yes      | `stuck`: a failing `priory gate` repeated itself ([tools.md](daemon/tools.md#a-gate-that-fails-the-same-way)). `ci-fix-exhausted`: a fix failed the same checks as the commit before it ([waits.md](daemon/waits.md#a-fix-that-fails-the-same-way)). `ci-timeout`: a gate's checks stayed pending ([waits.md](daemon/waits.md#checks-that-stay-pending)) |
+| `ask`       | yes      | The name of the ask the daemon put on the desk |
+| `signature` | for `stuck` and `ci-fix-exhausted` | The signature both attempts failed with: `exit <code>: <error line>` for `stuck`, each red check as `name (conclusion)`, with `: <error line>` when the intake read one, for `ci-fix-exhausted` |
+| `attempts`  | for `stuck` and `ci-fix-exhausted` | The commits of the two attempts, older first |
+| `waited_s`  | for `ci-timeout` | The factory's `ci_timeout`, in seconds |
+
+A loop stops only when both attempts match, so the record keeps one signature and the two commits.
+
+```json
+{ "reason": "ci-fix-exhausted", "ask": "ci-fix-exhausted-7-12", "signature": ["test (failure): test a::b panicked"], "attempts": ["def0000000000000000000000000000000000000", "fed0000000000000000000000000000000000000"] }
 ```
 
 ## `factory.terminal.taken`, `factory.terminal.returned`, `factory.terminal.keys` and `factory.terminal.attach_issued`

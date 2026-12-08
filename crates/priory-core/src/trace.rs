@@ -1265,7 +1265,8 @@ fn tool(
 }
 
 /// Appends a `factory.gate.ran` record: `priory gate` ran the factory's gate for `run` of `task`
-/// at `commit`, and it exited `exit` after `duration_ms`.
+/// at `commit`, and it exited `exit` after `duration_ms`, with `error` its first error line.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn gate_ran(
     tx: &Transaction,
     trace: &Trace,
@@ -1274,6 +1275,7 @@ pub(crate) fn gate_ran(
     commit: &str,
     exit: i32,
     duration_ms: u64,
+    error: Option<&str>,
 ) -> rusqlite::Result<()> {
     let (workflow, step, key, generation, time): (String, String, String, i64, String) = tx
         .query_row(
@@ -1303,11 +1305,61 @@ pub(crate) fn gate_ran(
         "commit": commit,
         "exit": exit,
         "duration_ms": duration_ms,
+        "error": error,
     });
     if let Value::Object(fields) = &mut data {
         fields.retain(|_, value| !value.is_null());
     }
     append(tx, trace, "factory.gate.ran", &time, data)
+}
+
+/// Appends a `factory.loop.stopped` record about `task`, and `run` when one was live, with `fields`
+/// beside the task fields. A gate's judge holds no `Trace`, so the revision and machine are read here.
+pub(crate) fn loop_stopped(
+    tx: &Transaction,
+    factory: &Factory,
+    task: i64,
+    run: Option<i64>,
+    fields: Value,
+) -> rusqlite::Result<()> {
+    let trace = Trace {
+        factory,
+        revision: priory_runtime::runtime::revision(&factory.dir),
+        runner: None,
+        machine: priory_runtime::room::hostname(),
+        usage: priory_runtime::transcript::usage,
+    };
+    let (workflow, step, key, generation, time): (String, String, String, i64, String) = tx
+        .query_row(
+            "SELECT workflow, step, key, generation, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             FROM tasks WHERE id = ?1",
+            [task],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )?;
+    let mut data = json!({
+        "factory": factory.name,
+        "factory_revision": trace.revision,
+        "workflow": workflow,
+        "task": task.to_string(),
+        "run": run.map(|run| run.to_string()),
+        "key": key,
+        "generation": generation,
+        "step": step,
+        "machine": trace.machine,
+    });
+    if let (Value::Object(data), Value::Object(fields)) = (&mut data, fields) {
+        data.extend(fields);
+        data.retain(|_, value| !value.is_null());
+    }
+    append(tx, &trace, "factory.loop.stopped", &time, data)
 }
 
 /// Appends a `factory.result.sent_back` record: the pre-review sent back the result of `run` of
