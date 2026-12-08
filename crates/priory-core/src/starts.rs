@@ -117,11 +117,8 @@ impl<'f> Checks<'f> {
             return Ok(Some(Wait::factory(reason)));
         }
         if start.new_work {
-            let first_band = factory.bands().first().copied();
             let scope = (start.lane, start.batch, start.band);
-            if let Some(reason) =
-                crate::review::waits(db, factory.review_limit(), first_band, scope)?
-            {
+            if let Some(reason) = crate::review::waits(db, factory, scope)? {
                 return Ok(Some(Wait::own(reason)));
             }
         }
@@ -129,6 +126,23 @@ impl<'f> Checks<'f> {
             return Ok(None);
         }
         Ok(crate::state::crowded(db, factory, start.trigger, start.lane)?.map(Wait::own))
+    }
+
+    /// Why a wake of `task` into its kept process waits, if it does: a spend cap, a usage cap for
+    /// `harness`, then `checking`, as `waits` checks them. A wake needs no room and holds no lane.
+    pub(crate) fn wake(
+        &self,
+        db: &Connection,
+        task: i64,
+        (trigger, lane): (&str, Option<&str>),
+        harness: Option<&Harness>,
+        checking: impl FnOnce() -> Option<String>,
+    ) -> rusqlite::Result<Option<String>> {
+        if let Some((reason, _)) = crate::spend::waits(db, &self.book, Some(task), (trigger, lane))?
+        {
+            return Ok(Some(reason));
+        }
+        Ok(crate::plan_usage::waits(&self.usage, harness).or_else(checking))
     }
 
     /// Why a usage cap holds any new run now, whatever its agent: the picker reads a stale or

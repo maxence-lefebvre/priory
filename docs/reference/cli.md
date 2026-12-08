@@ -202,8 +202,9 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   [tools.md](tools.md#asks-from-outside-priory).
 - `priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION`: asks the investigator `AGENT` one
   question, waits for its report, and prints it. It exits 0 with the report, and 1 with the line
-  that says why no report came. The investigator's task works in `--repo`, else in
-  `triggers/cli.toml`'s `repo`. Any agent with `investigator = true` answers a person, and
+  that says why no report came. The investigator works in an empty folder of its own. Its task
+  takes `--repo`, else `triggers/cli.toml`'s `repo`, when one is set, and gets that repository's
+  secrets. Any agent with `investigator = true` answers a person, and
   `[consult] deadline` and `cap` bound it. It exits 2 in a run's shell: where `PRIORY_SESSION`
   is set, under a process that sets it, or inside the agents slice, whatever its arguments. It
   reads the real `/proc`, so `PRIORY_PROC` or `PRIORY_SLICE` cannot hide a run. `--help` or `-h`
@@ -313,8 +314,9 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   [tools.md](tools.md#progressgoal-acceptancecriteria-latestchange-nextaction).
 - `priory attach (TASK | --run RUN) [--read-only] [--print]`: attaches your terminal to a task's
   agent, or prints the command that would. It wakes an asleep task first. With `--read-only`, it
-  fails on an asleep task and names the command that wakes it. See
-  [sessions.md](../daemon/sessions.md#attaching-to-a-run).
+  fails on an asleep task and names the command that wakes it. On a kept run, it attaches only with
+  `--read-only`, and wakes nothing. See [sessions.md](../daemon/sessions.md#attaching-to-a-run) and
+  [kept-runs.md](../daemon/kept-runs.md).
 - `priory attach TASK --read-only --follow [--print]`: attaches read-only to each of the task's runs
   in turn, and prints what the task waits on between them. It exits 0 when the task ends or when
   you detach. It needs `--read-only`, and takes no `--run`. See
@@ -337,7 +339,8 @@ See [Columns](#columns).
   prints `{"evidence": [...]}`, each item as [the API](serve.md#evidence) gives it. See
   [evidence.md](../daemon/evidence.md).
 - `priory actions`: prints each code step's and each answer's action, with its status, error and
-  output. Read it when a code step failed, or to read what a `staged` action would have done. See
+  output, one action per line. It writes a line break in a field as `\n` and a backslash as `\\`.
+  Read it when a code step failed, or to read what a `staged` action would have done. See
   [tools.md](../daemon/tools.md#code-steps).
 - `priory trace`: prints every trace record, one JSON object per line. See
   [trace.md](../daemon/trace.md).
@@ -424,6 +427,15 @@ An agent's settings and its shell call these. A person rarely does.
 - `priory hook PreToolUse --outside`: the `PreToolUse` hook of a person's own session. It denies a
   shell call that runs a verb only a person runs, and asks no daemon. See
   [tools.md](../daemon/tools.md#the-outside-hook).
+- `priory upgrade PATH`: stages the build at `PATH`, which no attestation proves, and returns. The
+  daemon installs it at its next quiet moment, as an automatic upgrade, even without `[upgrade]`.
+  It refuses a version older than its own, and exits 1 when no daemon answers. See
+  [upgrades.md](../daemon/upgrades.md#a-persons-upgrade).
+- `priory upgrade --release VERSION`: downloads and verifies the release `VERSION` of any channel,
+  as the daemon does, then stages it as `priory upgrade PATH` does.
+- `priory upgrade --rollback [--yes]`: says which binary and backups the last upgrade to this version
+  kept, and exits 1. With `--yes`, the upgrade's helper puts them back, refuses this version from then
+  on, and the command waits until it ended.
 - `priory upgrade retry VERSION`: forgets that an automatic upgrade to the version was refused or put
   off, so the daemon tries it again. It exits 1 for a version that is neither. Only a person runs
   `priory upgrade`.
@@ -436,9 +448,9 @@ An agent's settings and its shell call these. A person rarely does.
   the factory does not load, `PRIORY_DB` is unset, a token or a webhook secret is unset, or the
   `[serve]` address is taken. `ADDR` is the address the running daemon holds, which counts as
   free.
-- `priory gate`: runs the factory's `gate` in the run's worktree and records its exit code for the
-  branch's head.
-  See [tools.md](../daemon/tools.md#proofs).
+- `priory gate`: runs the factory's `gate` in the run's worktree, copies its output to the pane, and
+  records its exit code and first error line for the branch's head. A second failure in a row with
+  the same exit code and line asks a person. See [tools.md](../daemon/tools.md#proofs).
 - `priory evidence add FILE --caption TEXT`: adds an asciicast v2 recording inside the run's
   worktree to the run's result, once it passes the admission checks. It refuses an image or a
   video. See [evidence.md](../daemon/evidence.md#a-cast-the-agent-adds).

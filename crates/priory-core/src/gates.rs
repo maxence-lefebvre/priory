@@ -219,7 +219,7 @@ pub(crate) fn tick(
                     continue;
                 }
                 let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                kills.extend(park(&tx, id)?);
+                kills.extend(park(&tx, id, trace.factory)?);
                 tx.commit()?;
                 continue;
             }
@@ -308,7 +308,7 @@ fn drop_ended(db: &mut Connection) -> rusqlite::Result<()> {
 
 /// Ends the live run of gate `id` as asleep once its turn ended, since the result waits on a
 /// person's ask and a waiting agent holds no process. Returns the tmux session to kill.
-fn park(tx: &Transaction, id: i64) -> rusqlite::Result<Option<String>> {
+fn park(tx: &Transaction, id: i64, factory: &Factory) -> rusqlite::Result<Option<String>> {
     let (run, stopped): (i64, bool) = tx.query_row(
         "SELECT run, stopped FROM gates WHERE id = ?1",
         [id],
@@ -317,7 +317,7 @@ fn park(tx: &Transaction, id: i64) -> rusqlite::Result<Option<String>> {
     if !stopped {
         return Ok(None);
     }
-    crate::tools::sleep(tx, run)
+    crate::tools::sleep(tx, run, factory)
 }
 
 /// The scores of a finished grading thread. A thread that panicked graded nothing, so one error
@@ -528,7 +528,7 @@ fn apply(
         judges.sort_unstable();
         judges.dedup();
         ask(&tx, id, task, &judges, &uncalibrated)?;
-        let kill = park(&tx, id)?;
+        let kill = park(&tx, id, trace.factory)?;
         tx.commit()?;
         return Ok(kill);
     }

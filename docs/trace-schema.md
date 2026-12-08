@@ -325,6 +325,23 @@ made the call.
 { "tool": "Bash", "guard": "linear-write", "call": "linear issue create --team ENG --title TypeError in checkout total" }
 ```
 
+## `factory.tool.staged`
+
+The tool guard held back a call that the irreversible model step of a
+[staged task](daemon/tools.md#staged-tasks) would have made: it would have let the call through, or
+the call publishes, such as `gh pr create`. The call did not run. Carries the task fields and `run`,
+the run that made the call.
+
+| Field   | Required | Meaning |
+| ------- | -------- | ------- |
+| `tool`  | yes      | The tool, such as `Bash` or an `mcp__<server>__<tool>` name |
+| `guard` | yes      | The guard the call matched, or `staged-publish` for a call that may write outside the machine and that no guard matches |
+| `call`  | yes      | The command that matched, its wrappers removed, or the MCP tool. For `staged-publish`, the one command that may write, its wrappers removed, or the MCP tool and its input |
+
+```json
+{ "tool": "Bash", "guard": "staged-publish", "call": "gh pr create --title \"Fix the total\" --body \"...\"" }
+```
+
 ## `factory.task.snoozed` and `factory.task.unsnoozed`
 
 A person snoozed a desk item of a task, or cleared its snooze. Both carry the task fields.
@@ -454,9 +471,31 @@ A short model call that wrote, or failed to write, a new task's TL;DR. Carries t
 | `commit`      | yes      | The head of the task's branch when the gate started |
 | `exit`        | yes      | The gate's exit code; `-1` when a signal killed it |
 | `duration_ms` | yes      | How long the gate ran |
+| `error`       | no       | The first line of the gate's output that contains `error`, trimmed and cut to 200 characters. Absent when no line did, and from an older `priory gate` |
 
 ```json
-{ "commit": "3f9c2a7e5b1d4c6f8a0e2b4d6f8a1c3e5b7d9f0a", "exit": 0, "duration_ms": 84200 }
+{ "commit": "3f9c2a7e5b1d4c6f8a0e2b4d6f8a1c3e5b7d9f0a", "exit": 1, "duration_ms": 84200, "error": "error[E0425]: cannot find value `x` in this scope" }
+```
+
+## `factory.loop.stopped`
+
+The circuit breaker stopped a loop that made no progress, and asked a person instead of waking the
+agent again (see the [circuit breaker note](design/circuit-breaker.md)). Written with the ask, so a
+report can count loops by workflow and reason. Carries the task fields, and `run` when a live run
+holds the ask.
+
+| Field       | Required | Meaning |
+| ----------- | -------- | ------- |
+| `reason`    | yes      | `stuck`: a failing `priory gate` repeated itself ([tools.md](daemon/tools.md#a-gate-that-fails-the-same-way)). `ci-fix-exhausted`: a fix failed the same checks as the commit before it ([waits.md](daemon/waits.md#a-fix-that-fails-the-same-way)). `ci-timeout`: a gate's checks stayed pending ([waits.md](daemon/waits.md#checks-that-stay-pending)) |
+| `ask`       | yes      | The name of the ask the daemon put on the desk |
+| `signature` | for `stuck` and `ci-fix-exhausted` | The signature both attempts failed with: `exit <code>: <error line>` for `stuck`, each red check as `name (conclusion)`, with `: <error line>` when the intake read one, for `ci-fix-exhausted` |
+| `attempts`  | for `stuck` and `ci-fix-exhausted` | The commits of the two attempts, older first |
+| `waited_s`  | for `ci-timeout` | The factory's `ci_timeout`, in seconds |
+
+A loop stops only when both attempts match, so the record keeps one signature and the two commits.
+
+```json
+{ "reason": "ci-fix-exhausted", "ask": "ci-fix-exhausted-7-12", "signature": ["test (failure): test a::b panicked"], "attempts": ["def0000000000000000000000000000000000000", "fed0000000000000000000000000000000000000"] }
 ```
 
 ## `factory.terminal.taken`, `factory.terminal.returned`, `factory.terminal.keys` and `factory.terminal.attach_issued`
@@ -911,7 +950,7 @@ the new revision; after a refusal, the revision still live.
 
 ## `factory.upgrade.installed`, `factory.upgrade.rolled_back`, `factory.upgrade.put_off` and `factory.upgrade.refused`
 
-The daemon installed a newer release by itself, went back to the old one, put one off for a fault
+The daemon installed a newer release, by itself or for a person, went back to the old one, put one off for a fault
 that is not its own, or refused one before it changed anything (see
 [upgrades.md](daemon/upgrades.md)). Carries `factory`, `factory_revision` and `machine`.
 
@@ -924,6 +963,7 @@ that is not its own, or refused one before it changed anything (see
 | `kept`                     | installed, rolled back          | The old binary |
 | `backups`                  | installed, rolled back, put off | The copies of the state and the log, without those a rollback used; empty for a put off |
 | `reason`                   | rolled back, put off, refused   | Why. An install has one when the daemon did not answer after the swap |
+| `unverified`               | no                              | `true` when a person installed their own build, which no attestation proves |
 
 ```json
 { "op": "1764000000000-4242", "from": "1.3.25", "to": "1.3.26", "backups": [], "reason": "the disk is full" }

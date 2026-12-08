@@ -14,9 +14,6 @@ use std::sync::LazyLock;
 
 /// How far back `priory patterns find` reads when it names no `--since`.
 pub const SINCE: &str = "24h";
-/// The fewest tasks a pattern holds before it shows on the desk. The desk's query in
-/// `listing.rs` holds the same number.
-pub const LEAST: usize = 2;
 /// The text of a person's `priory label TASK wrong`, which carries a URL and no reason.
 const MARKED: &str = "marked wrong by a person";
 /// The most characters of a signature.
@@ -100,9 +97,12 @@ fn evidence(
     };
     let mut found = Vec::new();
     let mut stopped = db.prepare(&format!(
-        "SELECT id, key, generation, workflow, step, state, coalesce(reason, state), changed
-         FROM tasks WHERE state IN ('failed', 'blocked') AND {} ORDER BY id",
-        within("changed")
+        "SELECT task_stops.task, coalesce(tasks.key, ''), task_stops.generation,
+           task_stops.workflow, task_stops.step, task_stops.state,
+           coalesce(task_stops.reason, task_stops.state), task_stops.stopped
+         FROM task_stops LEFT JOIN tasks ON tasks.id = task_stops.task
+         WHERE {} ORDER BY task_stops.seq",
+        within("task_stops.stopped")
     ))?;
     let rows = stopped.query_map([start, now], |row| {
         Ok((
@@ -424,9 +424,24 @@ pub fn pattern(db: &Connection, id: &str) -> Result<Pattern, String> {
         .ok_or_else(|| format!("no pattern {id}: list them with `priory patterns --all`"))
 }
 
-/// Whether the desk shows `pattern`: open, with at least `LEAST` tasks.
-pub fn shown(pattern: &Pattern) -> bool {
-    pattern.state == "open" && pattern.tasks.len() >= LEAST
+/// The fewest tasks a pattern holds before it shows on the desk: the factory's `[patterns] least`
+/// as the daemon last recorded it. The desk's query in `listing.rs` reads the same row.
+pub fn least(db: &Connection) -> rusqlite::Result<usize> {
+    let least: Option<i64> = db
+        .query_row("SELECT least FROM pattern_least WHERE id = 1", [], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    Ok(
+        least.map_or(priory_factory::factory::PATTERN_LEAST as usize, |least| {
+            usize::try_from(least).unwrap_or(usize::MAX)
+        }),
+    )
+}
+
+/// Whether the desk shows `pattern`: open, with at least `least` tasks.
+pub fn shown(pattern: &Pattern, least: usize) -> bool {
+    pattern.state == "open" && pattern.tasks.len() >= least
 }
 
 /// A person closes pattern `id` as fixed, or dismisses it as no pattern. A closed pattern opens

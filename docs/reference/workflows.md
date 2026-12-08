@@ -38,6 +38,7 @@ Schema: [`config/workflow.json`](../schemas/config/workflow.json).
 | `prompt` | string | model steps | | What the step tells its agent | `"Implement the plan."` |
 | `timeout` | duration | no | none, or `command_timeout` for a command, or `"2h"` for a cloud step | How long one turn of a model step, a `run` action's command, or the command a human step's answer runs, may run before Priory ends it. A cloud step that pushed no branch by then ends `failed` | `"30m"` |
 | `budget` | string | no | none | Model steps only. The dollars the task may spend at this step, as an amount above zero. At each turn end, Priory prices the step's tokens with `prices.toml`, by the model the transcript names. A turn over it that sent a result moves the task and its `factory.step.ended` record carries `overrun`. Any other turn over it, or a turn whose cost is unknown, ends the run and fails the task. Inside a turn, the daemon reads the transcript at most once a minute and ends a run that passed the budget, unless it sent its result. See [health.md](../daemon/health.md#budget) | `"1.00"` |
+| `keep` | boolean | no | `false` | Model steps only, no debate step and no agent with `session = "shared"`. A run of the step that ends asleep keeps its agent process, so the task's next wake types into the same process instead of resuming its session in a new one. See [kept-runs.md](../daemon/kept-runs.md) | `true` |
 | `attach` | boolean | no | `false` | Model steps only, debate steps included. Each new run of the step runs the factory's `[runs] attach` command, which opens the run where a person can watch it. See [sessions.md](../daemon/sessions.md#opening-a-run-when-it-starts) | `true` |
 | `checkout` | `task` or `detached` | no | `task` | Model steps only, not debates or cloud agents. Where the step's agent runs. `detached`: each run gets its own clone of the head of the task's branch, detached, with no remote, under `PRIORY_HOME/checkouts/<session>`. Each run starts a new conversation and no run carries into or out of the step. Its first prompt carries the step's prompt, the task's brief and the diff against the task's base, and its tool guard denies the pushes and publishing calls it reads. Nothing it commits there reaches the task's branch. The checkout is no jail: without a workflow `sandbox`, its scripts can write elsewhere on the machine. See [How to check a change in a detached checkout](../checking-a-change-in-a-detached-checkout.md) | `"detached"` |
 | `record` | string | no | none | Model steps only. The factory's command that records evidence after the step's result, relative to the factory folder. It must be an executable file inside the folder. The daemon runs it in a checkout of the result's commit, and admits the files it writes as the result's items. See [evidence.md](../daemon/evidence.md) | `"scripts/record-login"` |
@@ -360,7 +361,7 @@ Errors about one step start with `` step `<id>`: `` and point at the step's line
 | `` step `<id>` of workflow `<name>` gets `<VAR>` from both secret `<a>` and secret `<b>` `` | Two secrets of one step share an `as`, and a repository could give both |
 | `` step `<id>` of workflow `<name>` names `secrets`, which only a `run` action or a `record` command gets `` | `secrets` on a step that has neither |
 | `` step `<id>` is defined twice `` | Two steps share an id |
-| `` agent `<agent>` runs in the cloud, so the step cannot have <key>: Priory never sees the session's work `` | A step whose agent has `harness = "claude-cloud"` has a `proof`, a `guard`, `plan_requires`, a `gate`, a `budget`, `attach` or `checkout = "detached"`. See [cloud.md](../daemon/cloud.md) |
+| `` agent `<agent>` runs in the cloud, so the step cannot have <key>: Priory never sees the session's work `` | A step whose agent has `harness = "claude-cloud"` has a `proof`, a `guard`, `plan_requires`, a `gate`, a `budget`, `attach`, `keep` or `checkout = "detached"`. See [cloud.md](../daemon/cloud.md) |
 | `` agent `<agent>` runs in the cloud, so the step's `effect` cannot be `<effect>`: Priory pushes the task's branch before the session starts `` | A cloud step's `effect` is `none` or `read` |
 | `` agent `<agent>` runs in the cloud, so the workflow cannot have `sandbox`: Priory cannot jail a cloud session `` | A workflow with `sandbox` has a cloud step |
 | `` agent `<agent>` runs in the cloud, so `next` cannot name outcome `<outcome>`: a cloud step ends `pushed` or `failed` `` | A cloud step's `next` names another outcome, and `[cloud] gateway` is off |
@@ -427,6 +428,9 @@ Errors about one step start with `` step `<id>`: `` and point at the step's line
 | `` step `<id>`: only a model step has a `record` command `` | A `record` on a human or code step |
 | `` step `<id>`: only a model step has `attach = true` `` | `attach = true` on a human or code step |
 | `` step `<id>`: `attach = true` needs `[runs] attach` in the factory's settings `` | `attach = true` in a factory without a `[runs] attach` command |
+| `` step `<id>`: only a model step has `keep = true` `` | `keep = true` on a human or code step |
+| `` step `<id>`: a debate step cannot have `keep = true`: each debate turn is a run of its own `` | `keep = true` on a debate step |
+| `` step `<id>`: a step whose agent shares its session cannot have `keep = true`: another task resumes that session in its own process `` | `keep = true` on a step whose agent has `session = "shared"` |
 | `` step `<id>`: `record`: <path> leads outside the factory folder `` | A `record` path through `..` or a symbolic link that leaves the factory folder |
 | `` step `<id>`: `record`: <path> is not a file in the factory folder `` | A `record` path that does not exist or is a folder |
 | `` step `<id>`: `record`: <path> is not executable: chmod +x it `` | A `record` file without an execute bit |
@@ -444,4 +448,5 @@ Errors about one step start with `` step `<id>`: `` and point at the step's line
 
 `priory check` also warns, and passes, for a cloud step that a committing local step leads to with no
 human step between, and for a workflow with a cloud step when no repository sets `cloud = true` in
-[`[repos]`](factory.md#repos).
+[`[repos]`](factory.md#repos). It warns, too, for a step with both `keep = true` and `attach = true`
+in a factory whose `[serve] terminal` is not `"type"`: people can then only watch its kept run.
