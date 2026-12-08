@@ -2155,7 +2155,7 @@ pub(crate) fn unaccepted_desk_items(db: &Connection) -> rusqlite::Result<Vec<Val
             let band = row["band"].as_str().unwrap_or("-");
             let reason = row["reason"].as_str().unwrap_or_default();
             json!({
-                "since": row["since"], "kind": "queue", "id": row["key"], "task": null, "key": row["key"],
+                "since": row["since"], "priority": "info", "kind": "queue", "id": row["key"], "task": null, "key": row["key"],
                 "step": null, "lane": row["lane"], "what": format!("{band}: {reason}"),
                 "generation": null, "snoozed_until": null, "snoozed_at": null, "back_early": null,
             })
@@ -2299,7 +2299,7 @@ pub(crate) fn remote_desk_items(db: &Connection) -> rusqlite::Result<Vec<Value>>
             }
         });
         items.push(json!({
-            "since": ask["since"], "kind": "ask", "id": ask["id"], "task": null, "key": key,
+            "since": ask["since"], "priority": "warning", "kind": "ask", "id": ask["id"], "task": null, "key": key,
             "step": ask["step"], "lane": ask["lane"], "what": what, "routed_to": ask["routed_to"],
             "autopilot_left": ask["autopilot_left"], "generation": null,
             "snoozed_until": null, "snoozed_at": null, "back_early": null, "title": title,

@@ -429,7 +429,8 @@ Each item:
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
-| `kind` | string | `ask`, `delivery`, `blocked`, `failed`, `prompt`, `command`, `held`, `batch`, `sweep`, `memory`, `memories`, `pattern`, `report`, `retired`, `todo`, `queue` or `worktree`. See [desk.md](../daemon/desk.md) |
+| `priority` | string | `alarm`, `warning`, `caution` or `info`, from the item's kind. See [desk.md](../daemon/desk.md#priority) |
+| `kind` | string | `ask`, `delivery`, `blocked`, `failed`, `prompt`, `command`, `held`, `batch`, `sweep`, `memory`, `memories`, `pattern`, `report`, `retired`, `todo`, `base`, `queue` or `worktree`. See [desk.md](../daemon/desk.md) |
 | `id` | integer or string | The ask, task, prompt, answer's action, hold, batch, sweep, grant, report's inbox sequence number, to-do or queue place; `memories`; a failure pattern's id; a worktree's path; the key of a `queue` item that no runner accepts |
 | `task` | integer or null | The task; for a `batch`, its planning task |
 | `key` | string or null | The task's key |

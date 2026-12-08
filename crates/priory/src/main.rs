@@ -2704,6 +2704,7 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
                 listing::print(
                     &[
                         "since",
+                        "priority",
                         "kind",
                         "id",
                         "task",
