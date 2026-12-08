@@ -280,7 +280,8 @@ impl Jail {
         ]);
         // A value on `env`'s command line would show in `/proc`, so the secrets cross `env -i`
         // through their file, which the spool's bind lets the wrapper remove.
-        if !launch.secrets.is_empty() {
+        // A confined run's wrapper comes after its `.envrc`, in the pane's command.
+        if !launch.secrets.is_empty() && !launch.confined {
             args.extend(["sh", "-c", crate::secrets::WRAPPER].map(str::to_owned));
             args.push(secrets_file(&home, launch.session).display().to_string());
         }

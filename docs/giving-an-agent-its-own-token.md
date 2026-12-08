@@ -99,7 +99,11 @@ that only reads, a write that the hook misses fails at GitHub.
 4. Run `priory check`. It refuses a `[staged]` name the factory does not declare.
 
 The next staged irreversible run gets the token as `GH_TOKEN`, and none of the agent's own
-secrets, `gh` login or SSH agent ([secrets.md](daemon/secrets.md#a-staged-run)). A token covers
+secrets. Its environment holds no `gh` login or SSH agent, and its `.envrc` cannot replace the
+token. Only a [sandbox](jailing-a-workflow.md) makes the token the run's only GitHub credential:
+without one, the run can still read your `~/.config/gh` and `~/.ssh`, and the daemon's own token
+([secrets.md](daemon/secrets.md#a-staged-run)). If the secret has `repos`, a task of another
+repository gets no token at all. A token covers
 one owner's repositories: a factory of two owners declares two secrets with `repos`. An
 organization may hold the token as pending until it approves it, and a pending token reads public
 resources only. Priory does not check that the token cannot write.

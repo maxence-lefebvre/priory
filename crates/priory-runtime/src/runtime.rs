@@ -1604,6 +1604,15 @@ const CONFINED: [&str; 8] = [
     "SHELL",
 ];
 
+/// The variables `gh` and git tools read a GitHub token from. A confined run drops them after its
+/// `.envrc` and before its secrets.
+const GITHUB_TOKENS: [&str; 4] = [
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+];
+
 /// The `sh -c` script that runs the rest with only the short list of `launch`'s variables: [`KEPT`],
 /// the harness's home, the run's own, [`CONFINED`] for a confined run, and `extra`.
 pub(crate) fn short_list(harness: &dyn Harness, launch: &Launch, extra: &[String]) -> String {
@@ -2301,18 +2310,25 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
         let gh = gh_config_dir(launch.home, launch.session);
         let _ = fs::remove_dir_all(&gh);
         fs::create_dir_all(&gh).map_err(|error| format!("{}: {error}", gh.display()))?;
-        // A jail clears the variables itself; here the shell does before the secrets file is read.
+        // A jail clears the variables itself; here the shell does.
         if launch.jail.is_none() {
             command
                 .args(["sh", "-c", &short_list(harness, launch, &[])])
                 .arg("sh");
         }
     }
+    // The real path, since a jail binds the spool there and reads the file inside.
     let secrets = (!launch.secrets.is_empty()).then(|| match launch.jail {
-        Some(_) => crate::jail::secrets_file(launch.home, launch.session),
+        Some(_) => crate::jail::secrets_file(
+            &fs::canonicalize(launch.home).unwrap_or_else(|_| launch.home.to_path_buf()),
+            launch.session,
+        ),
         None => crate::secrets::file(launch.home, launch.session),
     });
-    if let Some(file) = secrets.as_ref().filter(|_| launch.jail.is_none()) {
+    if let Some(file) = secrets
+        .as_ref()
+        .filter(|_| launch.jail.is_none() && !launch.confined)
+    {
         command
             .args(["sh", "-c", crate::secrets::WRAPPER])
             .arg(file);
@@ -2358,6 +2374,17 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
             .args(["sh", "-c", DIRENV_EXEC])
             .arg(&spool)
             .arg(launch.dir);
+    }
+    // A confined run reads its secrets after the `.envrc`, so a repository cannot swap its token.
+    if launch.confined {
+        command
+            .arg("env")
+            .args(GITHUB_TOKENS.iter().flat_map(|name| ["-u", name]));
+        if let Some(file) = &secrets {
+            command
+                .args(["sh", "-c", crate::secrets::WRAPPER])
+                .arg(file);
+        }
     }
     command
         .arg("env")

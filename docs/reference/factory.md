@@ -737,7 +737,9 @@ repos = ["owner/name"]
 
 What the irreversible run of a [staged task](../daemon/tools.md#staged-tasks) holds. With the
 table, that run gets these secrets in place of its agent's own, and starts from a short list of
-variables with no `gh` login and no SSH agent. See [secrets.md](../daemon/secrets.md#a-staged-run).
+variables with no `gh` login and no SSH agent. A secret whose `repos` do not serve the task's
+repository is left out, so that run can get no token at all. Without a jail, the run can still read
+other credentials. See [secrets.md](../daemon/secrets.md#a-staged-run).
 
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |
