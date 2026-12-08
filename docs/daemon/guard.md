@@ -92,6 +92,20 @@ the push's destination from `@{push}`. `git push --dry-run`, `git push -n` and a
 too. A help request is `--help`, or `-h` for `gh` and `git`, after a word that is no option and
 before `--`: in `gh pr merge 12 --body --help` the `--help` is the body, so the merge is guarded.
 
+## Staged tasks
+
+At the irreversible model step of a [staged task](tools.md#staged-tasks), the guard decides as
+above, then denies each call it would have let through. It records the call as
+[`factory.tool.staged`](../trace-schema.md#factorytoolstaged), not `factory.tool.allowed`, so the
+step's write caps do not count it. A call that a real run would be denied is denied and recorded as
+`factory.tool.denied`, as usual. The agent reads that the call was recorded, that it should not try
+it another way, and that it should list the call in its result.
+
+That run's pane sets `PRIORY_STAGED`. The hook then also sends each call that may write outside the
+machine, which no guard matches, to the daemon under the guard `staged-publish`, and the daemon
+records and denies it the same way. Staging denies by default: [Staged
+tasks](tools.md#staged-tasks) lists the reads it lets through.
+
 ## News before a pull request
 
 The hook also delivers news that may end the task's work, such as its issue moved to Duplicate,
