@@ -15,10 +15,22 @@
       "additionalProperties": false,
       "description": "One labeled case: what the judge reads, and the verdict a person gave it.",
       "properties": {
+        "asked": {
+          "default": false,
+          "description": "For an intent scorer: whether the task raised an ask.",
+          "type": "boolean"
+        },
         "diff": {
           "default": "",
           "description": "The change, as `git diff` prints it.",
           "type": "string"
+        },
+        "intent": {
+          "description": "For an intent scorer: the intent of the trigger that started the task.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "lessons": {
           "default": [],
@@ -31,6 +43,14 @@
         "name": {
           "description": "A name, unique in the file.",
           "type": "string"
+        },
+        "noop": {
+          "default": [],
+          "description": "For an intent scorer: the no-op cases of the trigger that started the task.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "request": {
           "description": "What the task was asked.",
@@ -55,6 +75,11 @@
             "string",
             "null"
           ]
+        },
+        "wrote": {
+          "default": false,
+          "description": "For an intent scorer: whether the task wrote, with a commit or a pull request.",
+          "type": "boolean"
         }
       },
       "required": [

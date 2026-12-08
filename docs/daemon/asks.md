@@ -40,7 +40,7 @@ Known limits:
 - A daemon that stops between marking a try `running` and recording its process fails that
   delivery on restart, even when its command never started.
 - Exit 0 is the only proof of delivery Priory reads. A command that delivers, then exits with
-  another code or runs past its timeout, is tried again.
+  another code, is tried again.
 - An answer to an old revision is still delivered, with that revision, after the ask changed.
 - `priory check` does not run the `deliver` file, so a script with a syntax error fails each try.
 

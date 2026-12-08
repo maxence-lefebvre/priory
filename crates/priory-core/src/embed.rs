@@ -1,7 +1,7 @@
 use priory_factory::factory::Embedder as Spec;
 use priory_runtime::runtime;
+use priory_runtime::script::Env;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 
 /// How long one `command` embedding may take.
@@ -23,12 +23,12 @@ pub fn name(spec: &Spec) -> String {
     }
 }
 
-/// An embedder `command`, run once per text.
-struct Script(String);
+/// An embedder `command`, run once per text with an environment.
+struct Script(String, Env);
 
 impl Embedder for Script {
     fn embed(&mut self, text: &str) -> Result<Vec<f32>, String> {
-        run(&self.0, text)
+        run(&self.0, &self.1, text)
     }
 }
 
@@ -41,9 +41,9 @@ impl Embedder for crate::model::Model {
 
 /// The embedder a stored `name` stands for. A model's files come into `home` at first use only when
 /// `download`, which the daemon alone sets.
-fn open(name: &str, home: &Path, download: bool) -> Result<Box<dyn Embedder>, String> {
+fn open(name: &str, home: &Path, download: bool, env: &Env) -> Result<Box<dyn Embedder>, String> {
     if let Some(command) = name.strip_prefix("command ") {
-        return Ok(Box::new(Script(command.to_owned())));
+        return Ok(Box::new(Script(command.to_owned(), env.clone())));
     }
     let model = model_of(name)?;
     load(model, home, download)
@@ -96,34 +96,42 @@ fn counter_of(model: &str, _home: &Path) -> Result<Counter, String> {
     Err(unbuilt(model))
 }
 
-/// The embedder of a stored name, opened at first use and again when the name changes.
+/// The embedder of a stored name, opened at first use and again when the name changes. A
+/// `command` starts with `env`.
 pub struct Lazy {
     home: PathBuf,
     download: bool,
+    env: Env,
     open: Option<(String, Box<dyn Embedder>)>,
 }
 
 impl Lazy {
-    pub fn new(home: &Path, download: bool) -> Self {
+    pub fn new(home: &Path, download: bool, env: Env) -> Self {
         Self {
             home: home.to_owned(),
             download,
+            env,
             open: None,
         }
     }
 
     pub fn embed(&mut self, name: &str, text: &str) -> Result<Vec<f32>, String> {
         if self.open.as_ref().is_none_or(|(open, _)| open != name) {
-            self.open = Some((name.to_owned(), open(name, &self.home, self.download)?));
+            self.open = Some((
+                name.to_owned(),
+                open(name, &self.home, self.download, &self.env)?,
+            ));
         }
         self.open.as_mut().expect("just opened").1.embed(text)
     }
 }
 
 /// Runs the embedder `command` with `text` on its stdin and reads the JSON array it prints.
-fn run(command: &str, text: &str) -> Result<Vec<f32>, String> {
+fn run(command: &str, env: &Env, text: &str) -> Result<Vec<f32>, String> {
     let input = Some(text.as_bytes().to_vec());
-    let output = runtime::fed_within(Command::new("sh").args(["-c", command]), input, TIMEOUT)
+    let mut sh = env.command("sh");
+    sh.args(["-c", command]);
+    let output = runtime::fed_within(&mut sh, input, TIMEOUT)
         .map_err(|error| format!("`{command}`: {error}"))?
         .ok_or_else(|| format!("`{command}` timed out after {}s", TIMEOUT.as_secs()))?;
     if !output.status.success() {

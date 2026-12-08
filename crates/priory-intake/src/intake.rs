@@ -2,6 +2,7 @@ use crate::log::{self, Log};
 use herdr_bus::{Bus, Message, Output, Timestamp, Uuid};
 use priory_factory::factory::{Backend, Factory, FilterValue, Trigger};
 use priory_runtime::http::Reply;
+mod check_errors;
 mod cloudwatch;
 mod curl;
 mod figma;
@@ -310,7 +311,8 @@ pub struct Watch {
     pub resource: String,
     pub since: Timestamp,
     /// Which the intake reads first when a source limits its reads: 0 for an open wait or hold, 1
-    /// for an active task, 2 for a task that ended.
+    /// for an active task, 2 for a task that ended, 3 for a pull request a task owned that closed in
+    /// the last 7 days, whose reviews and comments the intake still reads.
     pub rank: u8,
 }
 
@@ -492,8 +494,8 @@ pub fn run(
     // Merge commits that have no check runs past the grace period, so they are not read again.
     let mut unchecked = HashSet::new();
     let mut known = pulls::Known::default();
-    // The firings skipped as late, so each is logged once.
-    let mut skipped = HashSet::new();
+    // Each schedule's last slot published or skipped, so each slot is decided once.
+    let mut handled = HashMap::new();
     let mut first = true;
     loop {
         let tick = std::time::Instant::now();
@@ -525,7 +527,7 @@ pub fn run(
                 Err(error) => failed.entry("slack").or_default().push(error),
             }
         }
-        schedule::fire(bus, &schedules, now()?, first, &mut skipped)?;
+        schedule::fire(bus, &schedules, now()?, first, &mut handled)?;
         first = false;
         let waited = watching.iter().filter_map(pull_request_repo);
         let polled: BTreeSet<&str> = repos.iter().copied().chain(waited).collect();
@@ -538,7 +540,7 @@ pub fn run(
                 (Vec::new(), false)
             }
         };
-        let (found, errors) = fetch(&polled, &cursors, &merges, &mut unchecked);
+        let (found, errors) = fetch(&polled, &cursors, &merges, &watching, &mut unchecked);
         // A publish error ends the intake: its restart recovers the source it left behind.
         let hooked = factory.github_webhook().is_some().then_some(&repos);
         let unread = publish_all(
@@ -684,6 +686,9 @@ fn pull_request_repo(watch: &Watch) -> Option<&str> {
     pull.split(['#', '@']).next()
 }
 
+/// The days after its task ended that feedback on a merged or closed pull request still reaches it.
+pub const CLOSED_FEEDBACK_DAYS: u32 = 7;
+
 /// The time, or `PRIORY_NOW` when set, so a test can stand at any time.
 pub fn now() -> Result<Timestamp, String> {
     match std::env::var("PRIORY_NOW") {
@@ -780,17 +785,32 @@ fn fetch(
     repos: &BTreeSet<&str>,
     cursors: &Cursors,
     merges: &[Merge],
+    watches: &[Watch],
     unchecked: &mut HashSet<String>,
 ) -> (Vec<Polled>, Vec<String>) {
     let mut polled = Vec::new();
     let mut failed = Vec::new();
     for repo in repos {
-        match issues::fetch_repo(repo, cursors, merges, unchecked) {
+        let closed = closed_pulls(watches, repo);
+        match issues::fetch_repo(repo, cursors, merges, &closed, unchecked) {
             Ok(found) => polled.extend(found),
             Err(error) => failed.push(error),
         }
     }
     (polled, failed)
+}
+
+/// The pull requests of `repo` whose task is active or done for under 8 days: the watches of
+/// rank 3, whose reviews and comments the poll still reads.
+fn closed_pulls(watches: &[Watch], repo: &str) -> BTreeSet<u64> {
+    watches
+        .iter()
+        .filter(|watch| watch.rank == 3)
+        .filter_map(|watch| {
+            let pull = watch.resource.strip_prefix("github:")?.strip_prefix(repo)?;
+            pull.strip_prefix('#')?.parse().ok()
+        })
+        .collect()
 }
 
 /// Publishes what a GitHub poll found. `hooked` holds the repositories a GitHub webhook reports, when
@@ -1176,7 +1196,7 @@ pub fn try_trigger(factory: &Factory, name: &str) -> Result<Tried, String> {
             *cursor = (*cursor).max(position(&source.data, stream.1));
         }
     }
-    let polled = issues::fetch_repo(repo, &cursors, &[], &mut HashSet::new())?;
+    let polled = issues::fetch_repo(repo, &cursors, &[], &BTreeSet::new(), &mut HashSet::new())?;
     let events = || polled.iter().flat_map(|polled| &polled.events);
     let viewer = viewer(events().map(|event| event.kind));
     // The intake rereads comments and reviews on every poll, however old, and the log's id
@@ -1350,7 +1370,7 @@ impl Observed {
                 && commenter
                 && !outsider
                 && !agent
-                && self.data["open"] != false
+                && (self.data["open"] != false || trigger.closed == Some(true))
                 && (!self.baseline || trigger.backfill == Some(true))
         };
         triggers

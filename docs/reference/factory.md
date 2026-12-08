@@ -34,6 +34,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `slack` | table | no | no Slack shortcut | The Slack message shortcut. See [`[slack.shortcut]`](#slackshortcut) | |
 | `asks` | table | no | answers are only stored | What happens to the answer of an ask from outside Priory. See [`[asks]`](#asks) | |
 | `runs` | table | no | no command at a run's start | What the daemon runs when a run starts. See [`[runs]`](#runs) | |
+| `auto_answer` | table | no | one eligible ask in 10 goes to a person | How the daemon checks the asks it answers by a task's `auto_answer` level. See [`[auto_answer]`](#auto_answer) | |
 | `autopilot` | table | no | no plan approved, the machine's zone | What `priory autopilot` may approve, and the zone of its end. See [`[autopilot]`](#autopilot) | |
 | `links` | table of strings | no | the built-in `#n` link | Autolinks, each a regex and a URL template. See [`[links]`](#links) | |
 | `request` | table | no | `priory add` needs `--workflow` | The defaults of `priory add` and `POST /api/request`. See [`[request]`](#request) | |
@@ -46,6 +47,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `guard` | table | no | the built-in guards alone | Irreversible commands and MCP tools the tool guard denies on top of the built-in ones. See [`[guard]`](#guard) | |
 | `private` | table | no | no term is private | Terms no run may publish to the repositories it lists. See [`[private]`](#private) | |
 | `sandboxes` | table of tables | no | no sandbox | The jails a workflow can start its agents in, by name. See [`[sandboxes.<name>]`](#sandboxesname) | |
+| `secrets` | table of tables | no | no secret | The secrets an agent or a step can get, by name. See [`[secrets.<name>]`](#secretsname) | |
 | `trust_worktrees` | bool | no | `false`: a person trusts each folder by hand | The daemon records Claude Code's, Codex's and direnv's folder trust for each run's worktree and clone, for the repositories the factory names. When the worktree has an `.envrc` that passes the check against the commit the task started from or the default branch, and `direnv` is installed, the run starts in its environment. See [sessions.md](../daemon/sessions.md#trusting-the-worktrees-and-the-clone) | `true` |
 | `upgrade` | table | no | nothing is looked up or installed | Which releases the daemon installs by itself. See [`[upgrade]`](#upgrade) | |
 | `repos` | table of tables | no | no recipe runs | The setup, resume and teardown recipes, the cloud opt-in and the cloud setup script of each repository. See [`[repos]`](#repos) | |
@@ -68,7 +70,7 @@ picker fills an idle queue from, and the zones that set how each picked task run
 | `overlap` | boolean | no | `true` | Whether a task waits for an earlier active task whose branch changes the same files. A workflow's own [`overlap`](workflows.md) key turns the check off for that workflow's tasks only | `false` |
 | `preempt` | list of bands | no | `[]` | The bands whose task at the head of the queue, waiting for memory or disk, may stop runs of a lower band at the end of their turn | `["blocker"]` |
 | `age` | duration | no | none: no task moves | How long a task waits in the queue for each band it moves up in start order, up to the highest band not in `preempt` | `"24h"` |
-| `review_limit` | integer, at least 1 | no | no limit | How many pull requests of a lane, or of a batch, may wait for a person before its new tasks wait to start. A task of the first band never waits | `5` |
+| `review_limit` | integer, at least 1 | no | no limit | How many pull requests of a lane, or of a batch, may wait for a person before its new tasks wait to start. A lane's own [`review_limit`](lanes.md#lane-keys) replaces it for that lane. A task of the first band never waits | `5` |
 | `fair` | `lane` | no | oldest first | What the queue takes turns between inside a band, among the tasks no person ordered | `"lane"` |
 
 ## `[cloud]`
@@ -134,7 +136,7 @@ optional. See [Recipes](../daemon/runs.md#recipes) for when each runs and what a
 | `setup` | recipe | no | none | Runs after the daemon adds a task's new worktree, before its agent starts | `{ argv = ["npm", "ci"] }` |
 | `resume` | recipe | no | none | Runs after the daemon adds back a worktree that a retirement removed, before the agent starts | `{ argv = ["npm", "ci", "--prefer-offline"] }` |
 | `teardown` | recipe | no | none | Runs before the sweep or a retirement removes the worktree | `{ shell = "docker compose down" }` |
-| `build` | array of strings | no | `["target"]` when the worktree has a `Cargo.toml`, else none | The folders, relative to the worktree, that a build regenerates. The sweep deletes them in idle worktrees when disk runs low, except a folder that holds a tracked file, a mount or a git repository. `[]` opts the repository out. `priory check` refuses an absolute path or one with `..`. See [sweep.md](../daemon/sweep.md#reclaiming-build-output) | `["target", "out"]` |
+| `build` | array of strings | no | `["target"]` when the worktree has a `Cargo.toml`, else none | The folders, relative to the worktree, that a build regenerates. The sweep deletes them in idle worktrees when disk runs low, except a folder that holds a tracked file, a mount or a git repository. `[]` opts the repository out. `priory check` refuses an empty or absolute path, or one with `.` or `..`. See [sweep.md](../daemon/sweep.md#reclaiming-build-output) | `["target", "out"]` |
 | `cloud` | boolean | no | `false` | Whether a task of the repository may start Claude cloud sessions, which push its branch before a person approves `open-pr`. Without it, the task blocks. See [cloud.md](../daemon/cloud.md#secrets) | `true` |
 | `cloud_setup` | path | no | none | A script in the repository that installs what its checks need in a Claude cloud session. `priory cloud setup-script` copies it, from the default branch of Priory's clone, into the cloud environment's setup script. It holds no secret. See [cloud.md](../daemon/cloud.md#instructions-and-skills) | `"scripts/cloud-setup.sh"` |
 
@@ -285,6 +287,15 @@ See [serve.md](../daemon/serve.md#desktop-notifications).
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `desktop` | boolean | no | `false` | Whether the daemon runs `notify-send` with the title of each new next item on the desk that is an ask or an alarm | `true` |
 
+## `[attention]`
+
+See [trace.md](../daemon/trace.md#attention-notices).
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `notice` | number above 0, at most 1 | no | none: no notice | The share of the week's person-minutes past which the tasks of one trigger that should have been no-ops post one `attention` report, once per trigger and week | `0.1` |
+| `notice_minutes` | number, 0 or more | no | `60` | The person-minutes the week must total before a notice posts | `120` |
+
 ## `[serve]`
 
 See [serve.md](../daemon/serve.md) for what the server does, and [serve.md](serve.md) for its
@@ -417,6 +428,14 @@ and [tools.md](tools.md#commands-an-answer-runs) for the commands an answer runs
 | `deliver` | string | no | none: an answer is only stored | The command that delivers an outside ask's answer or dismissal to the session that asked, relative to the factory folder. `priory check` refuses one that is not an executable file | `"adapters/herdr/deliver"` |
 | `targets` | table of strings | no | none: only `worktree` | The folders, by name, where an answer can run an agent's ask command besides the task's worktree, relative to the factory folder or absolute | `{ ops = "../ops" }` |
 
+## `[auto_answer]`
+
+See [waits.md](../daemon/waits.md#the-audit-sample) for what the daemon does with the sample.
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `audit` | integer, at least 1 | no | `10` | One ask in this many that the daemon would answer by a task's `auto_answer` level goes to a person instead, with its confidence hidden until they answer | `20` |
+
 ## `[autopilot]`
 
 See [waits.md](../daemon/waits.md#autopilot) for what `priory autopilot` answers while it is on.
@@ -484,6 +503,7 @@ What `priory batch add` starts: the planning workflow, and the workflow of each 
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `workflow` | string | yes | | The planning task's workflow, by file name. It needs a human step right after a model step: the go | `"plan-batch"` |
 | `entries` | string | no | `[request] workflow` | The workflow each entry's task runs | `"implement"` |
+| `rollout` | integer, at least 1 | no | no window | How many pull requests a batch may open in a day before its new entries wait to start. See [runs.md](../daemon/runs.md#rollout-window) | `4` |
 
 `priory check` reports:
 
@@ -652,7 +672,7 @@ what Priory gives it and the paths below, each at the same path as outside. See
 | `kind` | string | yes | | `"bwrap"`: a bubblewrap jail. It needs Linux and the `bwrap` program | `"bwrap"` |
 | `read` | array of paths | no | none | Paths bound read-only, each absolute or under `~/`. A missing path is skipped | `["~/.cargo", "~/.rustup"]` |
 | `write` | array of paths | no | none | Paths bound read-write, each absolute or under `~/`. A missing path is skipped | `["~/.cache/sccache"]` |
-| `env` | array of strings | no | none | The daemon's variables the run keeps, by name, beside `PATH`, `LANG`, `TERM`, `HOME` and Priory's own | `["RUSTC_WRAPPER", "SCCACHE_DIR"]` |
+| `env` | array of strings | no | none | The daemon's variables the run keeps, by name, beside `PATH`, `LANG`, `TERM`, `HOME`, `XDG_RUNTIME_DIR` and Priory's own | `["RUSTC_WRAPPER", "SCCACHE_DIR"]` |
 
 ```toml
 [sandboxes.jail]
@@ -660,6 +680,25 @@ kind = "bwrap"
 read = ["~/.cargo", "~/.rustup", "~/.gitconfig"]
 write = ["~/.cache/sccache"]
 env = ["RUSTC_WRAPPER", "SCCACHE_DIR"]
+```
+
+## `[secrets.<name>]`
+
+A secret an agent or a step can get. The factory names the variable of the daemon's environment
+that holds it, never its value. An agent names it in [`secrets`](agents.md#frontmatter-keys), a step
+in [`secrets`](workflows.md#step-keys). See [secrets.md](../daemon/secrets.md).
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `env` | string | yes | | The variable of the daemon's environment that holds the value. Every run starts without it | `"PRIORY_GH_REVIEW"` |
+| `as` | string | yes | | The variable the run gets the value under. It cannot be one of the daemon's own secret variables, such as `PRIORY_TOKEN` | `"GH_TOKEN"` |
+| `repos` | array of strings | no | every repository | The repositories, each `owner/name` in any case, whose tasks' runs get it. `priory check` warns about an entry that no `[repos]` key, trigger or sweep names | `["owner/name"]` |
+
+```toml
+[secrets.github-review]
+env = "PRIORY_GH_REVIEW"
+as = "GH_TOKEN"
+repos = ["owner/name"]
 ```
 
 ## `[decisions.triage]`
@@ -675,7 +714,7 @@ person's labeled cases. See [decisions.md](../daemon/decisions.md).
 | `evaluation` | string | yes | | The file of labeled cases, relative to the factory's folder. See [Labeled cases](#labeled-triage-cases) | `"triage.eval.toml"` |
 | `agreement` | number | no | `0.9` | The least share of labeled cases the model must sort as the person did, from 0.5 to 1 | `0.9` |
 | `threshold` | number | no | `0.9` | The least probability of an answer that Priory acts on, from 0.5 to 1 | `0.95` |
-| `timeout` | string | no | `"5s"` | How long one call may run, at most `30s` | `"3s"` |
+| `timeout` | duration | no | `"5s"` | How long one call may run, at most `30s` | `"3s"` |
 | `daily_calls` | integer | no | `200` | The most calls the daemon makes in a local day | `500` |
 
 ### Labeled triage cases
@@ -776,6 +815,8 @@ day = 10.0                                     # dollars the lane may spend in a
 | `missing: a factory needs factory.toml or factory.yaml` | The folder has neither file |
 | `` `writing` names <file>, which does not exist `` | `writing` points at a file that is not in the factory folder (a file that cannot be read says `cannot be read` and why) |
 | `` `gate` is empty `` | `gate` is blank, and `sh -c ""` exits 0, so it would pass every proof |
+| `` `[attention] notice` is <x>: give a share above 0 and at most 1, such as 0.1 `` | A `notice` out of range |
+| `` `[attention] notice_minutes` is <x>: give person-minutes of 0 or more, such as 60 `` | A negative `notice_minutes` |
 | `` the critic `<name>` is no scorer in scorers/ `` | `critic` names a scorer the factory lacks |
 | `` the critic `<name>` reads on = "<on>": a critic reads a plan, which names no commit, so use one on result `` | `critic` names a scorer on `diff` or `ask` |
 | `` the pre-review `<name>` is no scorer in scorers/ `` | `pre_review` names a scorer the factory lacks |
@@ -788,6 +829,9 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `[private] repos` `<repo>` needs to be `owner/name` `` | A `[private] repos` entry that is not a GitHub `owner/name` |
 | `` `[private]` term <n> needs a label `` | A blank `label` |
 | `` `[private]` label `<label>` is used twice `` | Two entries of `terms` with one label |
+| `` secret `<name>` has `env` `<value>`, which is not a variable name `` | `env` or `as` is not a letter or `_` followed by letters, digits or `_` |
+| `` secret `<name>` has `as` `<VAR>`, which holds a secret of the daemon `` | `as` names the server's token, a webhook secret or another variable the daemon reads |
+| `` secret `<name>` has `repos` entry `<repo>`, which is not `owner/name` `` | A `repos` entry that is not a GitHub `owner/name` |
 | `` `[private]` term `<label>` needs `text` or `regex` `` | An entry with neither, or with empty ones |
 | `` `[private]` term `<label>` has a regex that does not compile: <reason> `` | A `regex` the regex crate refuses |
 | `` `[private]` term `<label>` matches empty text `` | An empty `text`, or a `regex` such as `a*`, which would match every line |
@@ -795,7 +839,10 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `[private]` takes `repos`, an array of strings, and `terms`, ... `` | A key or a value of `[private]` that the tables above do not list. The error repeats neither |
 | `` unknown field `<key>`, expected one of ... `` | A key the tables above do not list, or a top-level key such as `gate` written below a table such as `[serve]`, which makes it that table's key |
 | `"<text>" is not a duration such as 90s, 15m or 2h` | A duration that is not a whole number and `s`, `m`, `h` or `d` |
+| `` `ci_timeout` is under 10 minutes: a head with no checks finishes its gate only 5 minutes after the pull request's last update `` | `ci_timeout` under `"10m"` |
+| `` `[cloud] gateway = true` needs `gateway_url`, the gateway's https MCP endpoint, which each cloud session connects to with its token; http is only for a loopback host `` | `gateway = true` with no `gateway_url`, or with an `http://` URL to a host that is not loopback |
 | `` `[repos."<repo>"]` `cloud_setup` is `<path>`: a cloud setup script is relative and stays inside the repository `` | `cloud_setup` is empty, absolute, or holds `.` or `..` |
+| `` `[repos."<repo>"] build` path `<path>` needs to be a folder inside the worktree, with no `..` `` | A `build` entry that is empty, absolute, or holds `.` or `..` |
 | `` `factory` is also defined in factory.toml `` | Both `factory.toml` and `factory.yaml` exist |
 | `` `bands` needs at least one band, each named once `` | `bands` is empty or names a band twice |
 | `` sandbox `<name>` has `read` path `<path>`, which is not absolute or under `~/` `` | A `read` or `write` path such as `cache` or `$HOME/x` |
@@ -836,6 +883,10 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `[repos."<repo>"] <recipe>` needs a command in `shell` `` | A blank `shell` |
 | `` `[repos."<repo>"] <recipe>` runs `<command>`, which the guard `<guard>` holds irreversible: a recipe runs with no person's approval `` | A recipe that runs a command the [tool guard](../daemon/guard.md) denies, such as `gh pr merge` |
 | `` `[sweep] repo` needs to be `owner/name` `` | `[sweep] repo` is not a GitHub `owner/name`, such as a path or a name of `..` |
+| `` `[intake] github_tokens` names `<owner>`: a GitHub owner, such as `acme` `` | A `github_tokens` key that is not a GitHub owner |
+| `` `[intake] github_tokens.<owner>` is `<variable>`: an environment variable name, such as `GH_TOKEN_ACME` `` | A `github_tokens` value that is not a variable name |
+| `` `[intake] host` is `<host>`: a host name, such as `diocese` `` | A `host` that is not a host name |
+| `` `[intake] github_login` is `<login>`: a GitHub login, such as `octocat` `` | A `github_login` that is not a GitHub login |
 | `` the sweep script `<run>` needs `when`, `every` or both `` | A `[sweep] scripts` entry with neither `when` nor `every` |
 | `` the sweep script `<run>` has `every` <n>s: it needs to be 10s or more `` | A `[sweep] scripts` entry whose `every` is under 10 seconds |
 | `` the sweep script `<run>` has `every` <n>s: it needs to be 36500d or less `` | A `[sweep] scripts` entry whose `every` is over 36500 days |
@@ -859,7 +910,7 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `[decisions.triage] <key>` is <n>: give a share from 0.5 to 1, such as 0.9 `` | `agreement` or `threshold` is under 0.5 or over 1 |
 | `` `[decisions.triage] timeout` is <n>s: give at most 30s `` | `timeout` is over 30 seconds |
 | `` `[decisions.triage] daily_calls` is 0: give at least 1 `` | `daily_calls = 0` |
-| `` `[decisions.triage] evaluation` <file>: <why> `` | The labeled cases cannot be read, or hold fewer than 10 cases or fewer than 3 of a class |
+| `` `[decisions.triage] evaluation` <file>: <why> `` | The labeled cases cannot be read, hold two cases with one name, or hold fewer than 10 cases or fewer than 3 of a class |
 | `` `[caps]` needs prices.toml, which turns the steps' tokens into dollars `` | A dollar cap in `[caps]` in a factory without `prices.toml` |
 | `<rate> is not a price: give dollars per million tokens, zero or more` | A price in `prices.toml` that is negative or not a finite number |
 | `` `[consult.allow]` names `<name>`, which is no agent `` | An asking agent with no folder under `agents/` |
@@ -885,3 +936,8 @@ given.
 In a factory with a usage cap and no Claude Code or Claude cloud agent, `priory check` warns, and
 passes: `` warning: factory.toml:<line>: `[caps.usage]` holds no run: the factory has no Claude Code
 agent, whose plan it reads ``.
+
+When a variable that `[intake] github_tokens` names is unset or empty, `priory check` warns, and
+passes: `` warning: factory.toml:<line>: `[intake] github_tokens.<owner>` names `<variable>`, which
+is unset or empty here: the intake fails the polls of `<owner>`'s repositories without it ``. It
+skips this warning on a machine that `[intake] host` does not name.

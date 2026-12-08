@@ -202,7 +202,7 @@ fn a_done_task_reopens_at_the_model_step_whose_result_opened_its_pull_request() 
 }
 
 #[test]
-fn a_comment_on_a_closed_pull_request_reopens_nothing_before_its_close_arrives() {
+fn a_comment_read_closed_that_names_no_pull_request_state_reopens_nothing_before_its_close() {
     let setup = gated("reopen-closed");
     setup.publish(&check(1, 0));
     setup.until("tasks", |rows| rows[0][4] == "done");

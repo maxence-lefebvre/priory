@@ -401,3 +401,51 @@ fn a_session_cannot_answer_the_ask_it_put_to_the_person() {
     );
     still_open(&setup);
 }
+
+#[test]
+fn an_outside_session_redirects_a_plan_approval_but_cannot_approve_it() {
+    let mut setup = intervened("outside-redirect", GRADED, "plan", "");
+    setup.calls(&[result("green")]);
+    setup.publish(&requested(42));
+    setup.start();
+    debate::until_state(&setup, "asleep");
+
+    for option in ["approved", " Rejected ", "approved: ship it"] {
+        let (text, failed) = setup.outside_call(
+            &SESSION,
+            "answer",
+            json!({"ask": 1, "revision": 1, "answer": option}),
+        );
+        assert_eq!(
+            (text.as_str(), failed),
+            (
+                "ask 1 waits for a person: it approves a graded plan. A person answers it in the desk.",
+                true
+            ),
+            "{option:?}"
+        );
+    }
+    setup.calls(&[result("green")]);
+    let (text, failed) = setup.outside_call(
+        &SESSION,
+        "answer",
+        json!({"ask": 1, "revision": 1, "answer": "film a way to reproduce first"}),
+    );
+
+    assert_eq!(
+        (text.as_str(), failed),
+        (
+            "ask 1 answered: back to step plan; Priory records that session t9 8f3c2a10 decided it, not a person",
+            false
+        )
+    );
+    setup.until("asks", |rows| rows.iter().any(|row| row[0] == "2"));
+    assert!(
+        setup.typed()[1].starts_with(
+            "A person answered your plan with an instruction instead of approving it: film a way to reproduce first."
+        ),
+        "{:?}",
+        setup.typed()
+    );
+    assert_eq!(asks_json(&setup)["asks"][0]["redirected"], true);
+}

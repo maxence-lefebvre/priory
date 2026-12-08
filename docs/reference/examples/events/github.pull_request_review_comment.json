@@ -12,6 +12,7 @@
     "base_branch": "main",
     "actor": "octocat",
     "open": true,
+    "pull_state": "open",
     "body": "This returns early on an empty sheet. Keep the header row?",
     "path": "src/export.rs",
     "line": 42,

@@ -419,9 +419,11 @@ The desk is the "Needs me" view. It lists, top to bottom:
    the waiting task. The intake banner looks the same with the `unplug` icon: which source fails
    to poll, since when and why, or since when the intake has not polled. So do the pause banner,
    with the `pause` icon and the desk's `paused` line, and one banner per day or week spend cap
-   reached, with the `hourglass` icon and its line of `caps`. The order is autopilot, pause, room,
-   intake, then the caps. The autopilot banner, with the `bot` icon in `--text`, says "Autopilot is
-   on until 08:00 (high, every lane). It answered 3 and left 1." over Turn off in `.btn secondary`.
+   reached, with the `hourglass` icon and its line of `caps`. While `keep_busy.green` is `any`, one
+   banner with the `shield` icon says "Green labels are trusted from any setter." The order is
+   autopilot, pause, room, intake, the caps, then the green trust. The autopilot banner, with the
+   `bot` icon in `--text`, says "Autopilot is on until 08:00 (high, every lane). It answered 3 and
+   left 1." over Turn off in `.btn secondary`.
    A tap reads "Turning off" until the reply, and the banner goes once off. When no other runner was
    told, its sentence turns `--danger-text`, "Autopilot is off here, and no other runner was told:
    <why>.", over Tell them again. A refused off keeps the banner, with why in its note. Offline it

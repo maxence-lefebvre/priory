@@ -7,7 +7,7 @@ use crate::trace::{self, Trace};
 use priory_factory::factory::{Factory, Loaded, ScoreKind, ScoreOn, Scorer};
 use priory_factory::labels::{self, Label, Labels};
 use priory_factory::rules;
-use priory_runtime::{eval, room, runtime, transcript};
+use priory_runtime::{eval, room, runtime, script, transcript};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -36,7 +36,7 @@ pub struct Judge<'a> {
     cases_sha256: String,
 }
 
-fn sha256(bytes: &[u8]) -> String {
+pub(crate) fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -276,8 +276,8 @@ pub struct Asked {
 }
 
 /// Asks the judge once about `read`, with at most `budget` dollars, from an empty folder under
-/// `scratch` that it removes.
-pub fn ask(judge: &Called, scratch: &Path, read: &Read, budget: f64) -> Asked {
+/// `scratch` that it removes. The judge starts with `env`.
+pub fn ask(judge: &Called, scratch: &Path, read: &Read, budget: f64, env: &script::Env) -> Asked {
     let error = |reason: String, cost| Asked {
         verdict: Verdict::Error,
         reason,
@@ -298,6 +298,7 @@ pub fn ask(judge: &Called, scratch: &Path, read: &Read, budget: f64) -> Asked {
         &message(read, &id),
         budget,
         &dir,
+        env,
     );
     let _ = std::fs::remove_dir_all(&dir);
     match called {
@@ -395,6 +396,7 @@ pub fn calibrate(
     let judge = open(factory, name)?;
     let called = judge.called();
     let scratch = home.join("scores");
+    let env = crate::secrets::daemon_env(factory);
     let mut calibrated = Calibrated {
         rows: Vec::new(),
         spent: 0.0,
@@ -415,7 +417,7 @@ pub fn calibrate(
             diff: called.diff.then_some(case.diff.as_str()),
             lessons: &case.lessons,
         };
-        let asked = ask(&called, &scratch, &read, budget - calibrated.spent);
+        let asked = ask(&called, &scratch, &read, budget - calibrated.spent, &env);
         calibrated.spent += asked.cost;
         calibrated.rows.push(Row {
             case: case.name.clone(),
@@ -569,7 +571,13 @@ mod tests {
         };
         let scratch = std::env::temp_dir().join(format!("priory-judge-cut-{}", std::process::id()));
 
-        let asked = ask(&judge.called(), &scratch, &read, 1.0);
+        let asked = ask(
+            &judge.called(),
+            &scratch,
+            &read,
+            1.0,
+            &script::Env::scrubbed(Vec::new()),
+        );
 
         assert_eq!(asked.verdict.name(), "error");
         assert_eq!(asked.reason, "the diff is over 100000 bytes");

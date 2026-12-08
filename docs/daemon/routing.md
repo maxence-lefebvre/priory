@@ -100,7 +100,9 @@ pull request. When the pull request's newest task failed or was dropped, the req
 and `priory revive` brings that task back. Otherwise it creates a task keyed by the pull request,
 which subscribes to it. So a second comment goes to that task, and the trigger's second request
 is `coalesced` on it. A `priory request --key github:owner/name#42` keys and subscribes its task the
-same way (see [cli.md](../intake/cli.md)).
+same way (see [cli.md](../intake/cli.md)). A trigger requests a task for a comment on a merged or
+closed pull request only with `closed = true`. Without it, such a comment starts no task, so a
+"thanks" on an old pull request costs nothing.
 
 ### Parked pull requests
 
@@ -212,8 +214,8 @@ routing chose has `task` naming that task, and this task's own `outcome` and `pr
 that wakes a task from its checks gate shows no `wait`.
 
 `priory task ID` prints the same as one line per event, such as `kept, still queued`, `woke,
-delivered as prompt` or `kept, for its next run (routed to task 2)`, after one `kept on origin` line
-per cloud branch a [branch cleanup](cloud.md#branch-cleanup) kept.
+delivered as prompt`, `kept, for its next run` or `kept (routed to task 2)`, after one
+`kept on origin` line per cloud branch a [branch cleanup](cloud.md#branch-cleanup) kept.
 
 ## The first prompt
 
@@ -233,7 +235,7 @@ If one of these cases holds, raise no ask and write nothing: end the step with a
 
 An event is unrouted when its outcome is `ignored`, no task took it, it is not a created task's
 source event, and it names a resource. Most are noise. The ones that matter concern a task that has
-ended, such as a review on a done task's merged pull request. So `priory inbox --unrouted` and
+ended, such as a comment on a done task's issue after the task unsubscribed. So `priory inbox --unrouted` and
 `/api/inbox?unrouted=1` group them: per resource a task once owned, with the command that routes
 the next event (`priory revive`, `priory add` or `priory subscribe`); the requests a `pre` script
 dropped, each judged once (see [pre.md](../intake/pre.md#one-decision-per-event)); and one count
@@ -247,10 +249,11 @@ actions, and the Desk counts each kind over the last 24 hours (see
 ## Events no agent read
 
 A task that is not running reads a `kept` event only at its next run, which may be hours away, or
-never if the task ends first. So the unrouted listing has a third group, `unheard`: per task, the
+never if the task ends first. So the unrouted listing has a fourth group, `unheard`: per task, the
 events it kept that no prompt carries and no wait took, once they are 5 minutes old. Only what
-people say, edit and close counts, not the agent's own comments, checks or pushes, nor an item
-triage settled (see [decisions.md](decisions.md#triage)).
+people say, edit and close counts, not a comment, review or thread comment that the login `gh` runs
+as wrote (`own`), nor checks, pushes or an item triage settled (see
+[decisions.md](decisions.md#triage)).
 
 Each group names a command: `priory say ID` for an asleep or blocked task, or the owned group's
 command for an ended one. A task that waits on a step's ask gets none, since the ask shows the
@@ -363,8 +366,9 @@ checks gate, is `coalesced`, and nothing is typed. So firings never stack up.
 ## Feedback reopens a done task
 
 Feedback is a pull request review (unless `approved` or `dismissed`), comment or review thread
-comment, a GitHub issue comment, a Linear comment, or a Slack thread reply. When no active task owns
-a resource it names, it reopens the newest done task that:
+comment, a GitHub issue comment, a Linear comment, or a Slack thread reply. An item a decision
+model sorted `nothing-to-do` is not feedback. When no active task owns a resource it names, it
+reopens the newest done task that:
 
 - owns the pull request it is on, as its key, through `open-pr`, a claim, a wait or a
   subscription, or subscribes to the issue, Linear issue or Slack thread, as every task does to its
@@ -372,9 +376,12 @@ a resource it names, it reopens the newest done task that:
 - became done at or before the feedback's `time`, to the second;
 - has no close of that pull request or issue in the inbox since the last event that read it open,
   and the feedback's `open` is not `false`, so a close published after it reopens nothing;
-- has no merged pull request, so a "Shipped, thanks" a week later starts no new generation on a
-  merged branch;
+- has no merged pull request, so a comment on another of its pull requests starts no new
+  generation on a merged branch;
 - shares its key with no active task.
+
+Feedback on a merged or closed pull request skips the close and merge rules (see
+[Feedback on a merged or closed pull request](#feedback-on-a-merged-or-closed-pull-request)).
 
 The task goes back, as its next generation, to its workflow's `reopen` step, else the model step
 whose result led to the `open-pr` that opened the pull request, else the step it was done at. Like
@@ -397,6 +404,47 @@ only while something watches it (see [watches.md](../intake/watches.md)). It pub
 comment, but a person who comments as the account Priory acts as reopens the task like anyone
 else. Only an author whose `author_association` is `OWNER`, `MEMBER` or `COLLABORATOR` reopens or
 wakes a task. A stranger's comment stays `outsider`, and no factory setting lets it through.
+
+## Feedback on a merged or closed pull request
+
+A person often reviews a pull request right after it merges. The intake reads that feedback (see
+[github-polling.md](../intake/github-polling.md#what-it-watches)), and each review or comment
+says the pull request's `pull_state`: `open`, `merged` or `closed`.
+
+A close moves the subscriptions on the pull request to `closed_subscriptions`. Feedback whose
+`pull_state` is `merged` or `closed` reaches the tasks those rows name, and the tasks that own the
+pull request, by task state as on an open one:
+
+- A running task gets a queued prompt, and an asleep one wakes.
+- A blocked or held task keeps its state, and its next run reads the feedback.
+- A done task reopens by the rules in [Feedback reopens a done task](#feedback-reopens-a-done-task),
+  except two: a close of the pull request in the inbox and a merged pull request of the task do not
+  stop it. So feedback read as closed reopens the task even before its close event arrives. It
+  reopens only when written less than 7 days after the task was done. Later feedback stays in the
+  unrouted inbox.
+- A failed or dropped task stays as it is.
+
+The task reopens at its workflow's `reopen` step, else the model step whose result opened the pull
+request, else the step it was done at. Each prompt line for this feedback adds one more line, so
+the agent pushes nothing to a merged branch:
+
+```text
+github:owner/name#57 is merged: reply on it, and make any change in a new pull request from `main`, not by pushing to `priory/7`.
+```
+
+When the reopened task reaches `open-pr` again and its own branch's pull request merged, the action
+pushes nothing and opens no pull request:
+
+- at the commit that opened the merged pull request, the action ends `opened`, so a task that only
+  replied finishes;
+- at any other commit, it fails with
+  `github:owner/name#57 from priory/7 merged: make the change in a new pull request from the default branch`.
+
+The feedback changes neither the pull request's state nor its `closed_subscriptions`: only a later
+event that reads it open gives them back. The agent replies on the closed pull request as on an
+open one, ending its reply with `<!-- agent-comment -->`. A reply with that marker reopens
+nothing, whatever time GitHub gives it. `unsubscribe` ends a subscription that a close set aside, so
+the task hears no more feedback on that pull request.
 
 ## Feedback on a failed or dropped task
 

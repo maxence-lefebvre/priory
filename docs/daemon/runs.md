@@ -35,7 +35,9 @@ harness, so one workflow can mix `claude-code` and [`codex`](codex.md). `claude`
   `priory` MCP server's tools plus the agent's `allow` and `deny` rules; a `PreToolUse` hook that
   denies `AskUserQuestion` and tells the agent to call `ask`; the permission hooks; and a
   `skillOverrides` that turns off `auto-mode-setup`, whose panel would hold the session until a key
-  closes it.
+  closes it; and a `statusLine` command, `priory hook StatusLine`, that sends the plan's usage to
+  the daemon ([spend.md](spend.md#where-the-reading-comes-from)). It replaces a status line of the
+  person's own settings in the run.
 - `--mcp-config`: `$PRIORY_HOME/prompts/<session>.mcp.json`, readable by its owner only. It holds
   the `priory` MCP server and the servers the agent's `mcpServers` names, copied from the user scope
   of the person's Claude config at each start. A definition can hold tokens, so it never goes on the
@@ -94,8 +96,9 @@ setup failed: exit 3. Its output ended with: installing | token [redacted] | npm
 
 `priory resume <task>` runs the recipe again, then starts the run once it succeeds. A cancelled
 task's recipe is killed. A restarted daemon kills a recipe its predecessor left running and ends it
-`interrupted by a daemon restart`, which blocks its task. The daemon reads `factory.toml` when it
-starts, so a fix to the recipe itself takes a restart.
+`interrupted by a daemon restart`, which blocks its task. The daemon follows an edit of
+`factory.toml` without a restart (see [reload.md](reload.md)), so `priory resume <task>` after a fix
+to the recipe runs the fixed recipe.
 
 A recipe has no decider or effect of its own: it works in the task's worktree, which is reversible,
 and the factory's pull request is the person's approval of what it runs. So `priory check` refuses a
@@ -222,6 +225,10 @@ A pull request waits for a person while it is open and its task is not `queued`,
 with the pull request still open. A task that a review wakes is `ready`, so its pull request stops
 counting while its agent answers.
 
+A lane's own [`review_limit`](../reference/lanes.md#lane-keys) in `lanes.toml` replaces the
+factory's for that lane, and holds even when the factory sets none. A batch counts against
+`[queue] review_limit`.
+
 Each tick, a `queued` task at a model step whose first run has not started counts the pull requests
 that wait for a person in its batch, when it is a [batch](batches.md) entry, then in its lane (tasks
 with no lane count together). When either count reaches the limit, the task stays `queued` with the
@@ -242,7 +249,25 @@ Known limits:
 - A pull request counts until the intake reports its merge or close. A draft counts too.
 - A workflow whose first step is a code step starts that step whatever the count.
 - With several runners, each daemon counts only the tasks of its own state file.
-- One limit applies to every lane and batch.
+
+### Rollout window
+
+[`[batch] rollout`](../reference/factory.md#batch) caps how many pull requests a [batch](batches.md)
+opens in a day, beside the review limit. It sets the pace of a batch however fast its person merges.
+
+Each tick, a batch entry whose first run has not started counts the pull requests its batch's tasks
+opened in the last 24 hours, open, merged or closed. When the count reaches the window, the entry
+stays `queued` with the reason `waits: rollout window: batch 4 opened 3 pull requests in the last
+day, at the window of 3`. It starts once the oldest of them is a day old. The batch's review limit
+counts first. The same exceptions apply: a task of the first band, a lead's or an investigator's task
+and a task's later runs never wait. `priory desk` prints one line per batch that the window holds:
+`rollout window reached: batch 4 opened 3 pull requests in the last day, at the window of 3; its new
+runs wait`.
+
+Known limits:
+
+- A claimed pull request counts as opened when its task claims it, since its `created` time
+  defaults to the moment the daemon records it.
 
 ### Work already running
 
@@ -258,9 +283,10 @@ started, so the queue treats it as such:
 - The review limit does not hold it: the person is not told about a routed ask.
 - `max_running` does not hold it, since the asking task's run, which counted, has ended.
 
-A reached `day` or `week` spend cap still holds it (see [spend.md](spend.md#new-runs-wait)): the
-answer would buy nothing, since the asking task's next run is held by the same cap. A higher band's
-task, a task that waits for room ahead of it and a busy shared session hold it as any task.
+A reached `day` or `week` spend cap or a usage cap still holds it (see
+[spend.md](spend.md#new-runs-wait)): the answer would buy nothing, since the asking task's next run
+is held by the same cap. A higher band's task, a task that waits for room ahead of it, the runner's
+filters and a busy shared session hold it as any task.
 
 ### Keep busy
 
@@ -290,21 +316,25 @@ when:
 - its zone is red, none, two zones or an unknown zone, or green without `[zones.green]`;
 - an active task has its key, or an open pull request of a task with its key exists;
 - an open pull request names the issue in its title, body or branch. Before each pick, the picker
-  runs `gh pr list --search` on the quoted id and reads the branches of the 200 newest open pull
-  requests. It re-checks each search hit against its title, body and branch, since the search also
-  returns near matches. The id must stand alone, ignoring case: `ENG-6` is named by
-  `fix/eng-6-login`, not by `eng-60`. A found
+  runs `gh pr list --search` on the quoted id, and when no hit names the id, reads the branches of
+  the 200 newest open pull requests. It re-checks each search hit against its title, body and
+  branch, since the search also returns near matches. The id must stand alone, ignoring case:
+  `ENG-6` is named by `fix/eng-6-login`, not by `eng-60`. A found
   pull request keeps the item out for an hour, and a failed look ends the walk and keeps the item
   out for an hour;
 - a task with its key failed within the pool's `cooldown`, 7 days by default;
 - a person dropped a task with its key, with `priory cancel` or a hold's drop, until
-  `priory pools unskip KEY`, or until the item enters its pool in another zone than the one it was
-  picked in. A drop from before Priory recorded the pick's zone holds until the unskip;
+  `priory pools unskip KEY`, or until the item's zone differs from the one it was picked in,
+  after it enters its pool again or a label edit changes it. A drop from before Priory recorded the pick's zone holds until the unskip;
 - the read of who set its green label failed within the hour.
 
-Only a person makes an item green. Before it takes a green item, the picker asks Linear who added
-the label last, once per item. A green label that the factory's own login set, or whose setter it
-cannot read, counts as yellow ([keep-busy.md](../reference/keep-busy.md#zones) lists each case).
+By default, only a person makes an item green. Before it takes a green item, the picker asks Linear
+who added the label last, once per item and again after a label edit changes its zone. A Linear
+label edit of an item in its pool sets its zone from its labels now, through
+`linear.issue.updated`, since the intake watches every Linear issue a pool holds. A green label that the factory's own login set, or whose
+setter it cannot read, counts as yellow ([keep-busy.md](../reference/keep-busy.md#zones) lists each
+case). With `trust = "any"` in `[zones.green]`, the picker reads no setter and takes every green
+item as green.
 
 An item whose task cannot start for a reason of its own passes the walk to the next item, in its
 pool and then in the lower pools: its lane or trigger at `max_running`, its lane or batch at the
@@ -362,9 +392,10 @@ linear since <time>, so its items may be closed`. `priory pools` gives each of i
 reason. Intake health is per host and source, not per repository or view: with several hosts, one
 live intake that fails past `alarm_after` stops a shared pool on every runner, and one failing
 repository marks every pool of that source down. The desk's JSON carries them as `keep_busy`
-([serve.md](../reference/serve.md#desk)). A reload that finds a bad `keep-busy.toml` keeps the last good factory, as every refused edit does, and posts one
-report from `keep-busy` with the problem. The same problem again posts no second report, and the
-next good reload marks it read.
+([serve.md](../reference/serve.md#desk)), with who green trusts, and the web view's Desk says so
+in a banner while green trusts any setter. A reload that finds a bad `keep-busy.toml` keeps the last
+good factory, as every refused edit does, and posts one report from `keep-busy` with the problem.
+The same problem again posts no second report, and the next good reload marks it read.
 
 ## Holds
 
@@ -409,7 +440,8 @@ issue or blockers condition is unmet again when a later message shows the issue 
 blocker back. A task request with `hold` (see [task-requests.md](../intake/task-requests.md)) creates
 its task held the same way, and a task given to another runner keeps its hold there (see
 [runners.md](runners.md#giving-a-task-to-another-runner)). While Priory is
-[paused](desk.md#pause), a released task waits for `priory unpause`.
+[paused](desk.md#pause), a released task waits for the pause to end, at `priory unpause` or at
+the end that `--until` or `--for` set.
 
 A held task has the reason `held: <reason>, <condition> and <condition>`, such as `held: needs the
 schema, until github:owner/repo#7 merges, and asks if it closes unmerged`. The JSON listings carry
@@ -451,10 +483,11 @@ result, the run goes on and the task is held after the verdict. A prompt typed b
 stays `uncertain`, and a run that never took a prompt gives it back to the queue. `--now` refuses a
 task with no live run, and changes nothing on a queued or ready one.
 
-A run at an `irreversible` step, in a shared session, in a debate turn, or with a keyboard a person
-holds is not stopped: `--now` refuses it, and a hold keeps its mark until the next turn end at which
-none of those is true. A run whose gate grades, one with an unconfirmed prompt and one that took no
-prompt yet also keep the mark. A tmux client attached to the run does not keep it from being held.
+A run at an `irreversible` step, in a shared session, in a cloud session, in a debate turn, or with
+a keyboard a person holds is not stopped: `--now` refuses it, and a hold keeps its mark until the
+next turn end at which none of those is true. A run whose gate grades, one with an unconfirmed
+prompt and one that took no prompt yet also keep the mark. A tmux client attached to the run does
+not keep it from being held.
 
 When a task's Linear issue leaves the watched view or project before the task's first run, the daemon
 holds the task and asks whether to drop it, since the view may have said "not this one": `ENG-7 left
@@ -477,7 +510,8 @@ At the end of each run, the daemon records the files the task's branch changes a
 branch (`git diff origin/HEAD...<branch>`). On each tick, it looks at each `queued` or `ready` task.
 If an earlier task of the same repository that is not failed or dropped changed any of the same
 files, the task gets an ordinary hold with the reason `overlaps task N on <files>`. The hold waits for
-the earlier task's open pull request to merge, or, when it has none, for that task to end. A pull
+the earlier task's open pull request to merge, or, when it has none, for that task to end. An
+earlier task that is done with no open pull request places no hold. A pull
 request closed without a merge releases it. After `priory release`, the daemon does not hold the task
 for that earlier task again.
 

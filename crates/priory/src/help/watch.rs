@@ -21,7 +21,7 @@ pub const COMMANDS: &[Command] = &[
         ],
         about: "Lists tasks in start order. A task parked by priory adopt shows only with --all. --graph draws how tasks relate, as a tree or a Mermaid flowchart.",
         flags: &[
-            ("--all", "includes ended and parked tasks"),
+            ("--all", "includes parked tasks"),
             ("--lane <lane>", "only this lane's tasks"),
             ("--grade red|yellow|green", "only tasks with this grade"),
             (
@@ -90,14 +90,21 @@ pub const COMMANDS: &[Command] = &[
     Command {
         verb: "attach",
         summary: "Attaches your terminal to a task's agent",
-        usage: &["priory attach (TASK | --run RUN) [--read-only] [--print]"],
-        about: "Attaches your terminal to a task's agent, or prints the command that would. It wakes an asleep task first, unless --read-only.",
+        usage: &[
+            "priory attach (TASK | --run RUN) [--read-only] [--print]",
+            "priory attach TASK --read-only --follow [--print]",
+        ],
+        about: "Attaches your terminal to a task's agent, or prints the command that would. It wakes an asleep task first, unless --read-only. With --follow, it attaches to each of the task's runs until the task ends.",
         flags: &[
             (
                 "--run RUN",
                 "attaches to this run instead of the task's latest",
             ),
             ("--read-only", "watches without typing, and wakes nothing"),
+            (
+                "--follow",
+                "waits for the next run between runs, and exits when the task ends",
+            ),
             ("--print", "prints the command instead"),
         ],
     },

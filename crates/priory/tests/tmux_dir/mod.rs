@@ -23,8 +23,9 @@ impl TmuxDir {
         sweep(Path::new(PREFIX));
         dir.kill();
         let _ = fs::remove_dir_all(&dir.0);
-        fs::DirBuilder::new().mode(0o700).create(&dir.0).unwrap();
+        // Before the folder: a sweep would take it under an earlier run's dead owner.
         priory_runtime::owner::own(&dir.0).unwrap();
+        fs::DirBuilder::new().mode(0o700).create(&dir.0).unwrap();
         dir
     }
 

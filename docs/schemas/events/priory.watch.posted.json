@@ -48,7 +48,7 @@
       "description": "One resource a runner watches.",
       "properties": {
         "rank": {
-          "description": "Which the intake reads first when a source limits its reads: 0 for an open wait or hold, 1\nfor an active task, 2 for a task that ended.",
+          "description": "Which the intake reads first when a source limits its reads: 0 for an open wait or hold, 1\nfor an active task, 2 for a task that ended, 3 for a pull request a task owned that closed in\nthe last 7 days, whose reviews and comments the intake still reads.",
           "format": "uint8",
           "maximum": 255,
           "minimum": 0,

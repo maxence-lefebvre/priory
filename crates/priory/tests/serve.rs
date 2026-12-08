@@ -2906,6 +2906,7 @@ fn issue_pull_request_and_review_deliveries_publish_their_poll_types() {
             "actor": "ana",
             "author": "sam",
             "open": false,
+            "pull_state": "merged",
             "time": "2026-11-17T10:30:00Z",
             "github_id": 2561579718u64,
             "delivery": "d-2",

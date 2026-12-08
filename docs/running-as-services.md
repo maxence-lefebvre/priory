@@ -181,7 +181,10 @@ priory inbox | grep 'check_run' | wc -l
 ## Upgrade the binary
 
 To let the daemon do this by itself, follow
-[How to upgrade Priory automatically](upgrading-automatically.md).
+[How to upgrade Priory automatically](upgrading-automatically.md). To have the daemon install one
+build or release you choose, with its backups and rollback, run `priory upgrade PATH` or
+`priory upgrade --release VERSION` while the daemon runs under its units (see
+[A person's upgrade](daemon/upgrades.md#a-persons-upgrade)). The steps below do it by hand.
 
 The daemon of a newer release migrates the state database forward when it starts. A command of
 that release that writes the state, such as `priory tasks` or `priory pause`, prints a line and

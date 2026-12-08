@@ -1449,6 +1449,7 @@ fn a_submitted_review_and_a_completed_check_publish_once() {
             "commit": "fff000",
             "actor": "reviewer",
             "open": true,
+            "pull_state": "open",
             "time": "2026-11-17T12:00:00Z",
             "github_id": 501,
             "baseline": false,
@@ -1530,6 +1531,58 @@ fn polled_checks(name: &str, runs: serde_json::Value) -> (Vec<(u64, u64, u64)>, 
 const CI: Option<(u64, &str)> = Some((12, "pull_request"));
 const FAILURE: Option<&str> = Some("FAILURE");
 const SUCCESS: Option<&str> = Some("SUCCESS");
+
+#[test]
+fn a_red_check_carries_its_first_error_line_and_a_green_or_unread_one_carries_none() {
+    let setup = Setup::baseline("pr-check-error");
+    let mut titled = check_run(703, "build", 30, CI, FAILURE);
+    titled["title"] = json!("\n2 errors\nmore");
+    let runs = json!([
+        check_run(701, "test", 10, CI, FAILURE),
+        check_run(702, "lint", 20, CI, SUCCESS),
+        titled,
+        check_run(704, "docs", 40, CI, FAILURE),
+    ]);
+    let failure = json!([
+        { "annotation_level": "warning", "message": "Node.js 16 actions are deprecated." },
+        { "annotation_level": "failure", "message": "Process completed with exit code 101." },
+        { "annotation_level": "failure", "message": "test a::b panicked\nat src/a.rs:3" }
+    ]);
+    setup.answer(&[
+        (OPEN_PULLS, open_pulls(&[pull(43, false, json!([]), runs)])),
+        (
+            "repos/owner/repo/check-runs/701/annotations",
+            failure.clone(),
+        ),
+        ("repos/owner/repo/check-runs/702/annotations", failure),
+        ("repos/owner/repo/check-runs/703/annotations", json!([])),
+        (
+            "repos/owner/repo/check-runs/704/annotations",
+            json!({ "message": "Not Found" }),
+        ),
+    ]);
+
+    succeeded(&setup.intake());
+
+    let errors: Vec<(u64, serde_json::Value)> = setup
+        .published()
+        .iter()
+        .filter(|event| event.message.kind == "github.check_run.completed")
+        .map(|event| {
+            let data = &event.message.data;
+            (data["github_id"].as_u64().unwrap(), data["error"].clone())
+        })
+        .collect();
+    assert_eq!(
+        errors,
+        [
+            (701, json!("test a::b panicked")),
+            (702, serde_json::Value::Null),
+            (703, json!("2 errors")),
+            (704, serde_json::Value::Null),
+        ]
+    );
+}
 
 #[test]
 fn a_rerun_check_of_a_duplicate_workflow_run_counts_once_as_its_newest_run() {
@@ -1981,6 +2034,7 @@ fn a_comment_and_a_thread_comment_on_a_watched_pull_request_publish_once_and_bot
             "base_branch": "main",
             "actor": "ana",
             "open": true,
+            "pull_state": "open",
             "body": "Can you split this?",
             "time": "2026-11-17T12:00:00Z",
             "github_id": 701,
@@ -1999,6 +2053,7 @@ fn a_comment_and_a_thread_comment_on_a_watched_pull_request_publish_once_and_bot
             "base_branch": "main",
             "actor": "ana",
             "open": true,
+            "pull_state": "open",
             "body": "Rename this.\nIt reads better.",
             "path": "src/lib.rs",
             "line": 12,
@@ -2008,6 +2063,135 @@ fn a_comment_and_a_thread_comment_on_a_watched_pull_request_publish_once_and_bot
             "baseline": false,
             "triggers": []
         })
+    );
+}
+
+#[test]
+fn comments_on_a_pull_request_merged_before_the_poll_publish_with_its_state() {
+    let setup = Setup::baseline("pr-merged-comments");
+    let mut merged = pull(43, true, json!([]), json!([]));
+    merged["comments"] = json!({ "nodes": [{
+        "databaseId": 904,
+        "body": "Thanks, one more thing.",
+        "url": "https://github.com/owner/repo/pull/43#issuecomment-904",
+        "createdAt": "2026-11-17T12:12:00Z",
+        "author": { "login": "ana", "__typename": "User" },
+        "authorAssociation": "MEMBER"
+    }] });
+    let member = |mut comment: serde_json::Value| {
+        comment["author_association"] = json!("MEMBER");
+        comment
+    };
+    let mut later = member(review_comment(803, Some(802), "ana", "User"));
+    later["created_at"] = json!("2026-11-17T12:11:00Z");
+    // The close was published by an earlier poll: no event of this one names pull request 43.
+    setup.answer(&[
+        (PULLS, pulls(&[merged])),
+        (
+            REVIEW_COMMENTS,
+            json!([later, member(review_comment(802, None, "ana", "User"))]),
+        ),
+        (
+            ISSUE_COMMENTS,
+            json!([member(issue_comment(904, 43, "pull", "User"))]),
+        ),
+    ]);
+
+    succeeded(&setup.intake_at("2026-11-18T12:00:00Z"));
+
+    let published = setup.published();
+    assert_eq!(
+        kinds(&published[1..]),
+        [
+            "github.pull_request_review_comment",
+            "github.pull_request_review_comment",
+            "github.pull_request.comment"
+        ]
+    );
+    for stored in &published[1..] {
+        let data = &stored.message.data;
+        assert_eq!(
+            [&data["open"], &data["pull_state"]],
+            [&json!(false), &json!("merged")]
+        );
+    }
+}
+
+#[test]
+fn old_or_outsiders_comments_on_a_closed_pull_request_publish_nothing_and_query_nothing() {
+    let setup = Setup::baseline("pr-merged-old-comments");
+    let mut merged = pull(43, true, json!([]), json!([]));
+    merged["comments"] = json!({ "nodes": [{
+        "databaseId": 904,
+        "body": "Thanks!",
+        "url": "https://github.com/owner/repo/pull/43#issuecomment-904",
+        "createdAt": "2026-11-17T12:00:00Z",
+        "author": { "login": "ana", "__typename": "User" },
+        "authorAssociation": "MEMBER"
+    }] });
+    let mut old = review_comment(802, None, "ana", "User");
+    old["author_association"] = json!("MEMBER");
+    let mut outsider = issue_comment(905, 43, "pull", "User");
+    outsider["created_at"] = json!("2026-11-25T11:00:00Z");
+    outsider["author_association"] = json!("NONE");
+    setup.answer(&[
+        (PULLS, pulls(&[merged])),
+        (REVIEW_COMMENTS, json!([old])),
+        (ISSUE_COMMENTS, json!([outsider])),
+    ]);
+    setup.count("graphql -f", 0, "");
+
+    // 8 days after the member's comment, 1 day after the outsider's.
+    succeeded(&setup.intake_at("2026-11-25T12:00:00Z"));
+
+    assert_eq!(setup.calls("graphql -f"), 0);
+    assert_eq!(kinds(&setup.published()[1..]), [] as [&str; 0]);
+}
+
+#[test]
+fn a_review_with_no_comment_on_a_watched_closed_pull_request_publishes() {
+    let setup = Setup::baseline("pr-closed-review");
+    let mut closed = pull(43, false, json!([]), json!([]));
+    closed["state"] = json!("CLOSED");
+    closed["reviews"] = json!({ "nodes": [{
+        "databaseId": 601,
+        "state": "COMMENTED",
+        "body": "",
+        "submittedAt": "2026-11-17T12:20:00Z",
+        "url": "https://github.com/owner/repo/pull/43#pullrequestreview-601",
+        "author": { "login": "ana", "__typename": "User" },
+        "authorAssociation": "MEMBER"
+    }] });
+    setup.answer(&[(PULLS, pulls(&[closed]))]);
+    // A task that owned pull request 43 is done since its close, so its runner watches it last.
+    let watch = Message::new(
+        "priory.watch.posted",
+        json!({
+            "runner": "desktop",
+            "watches": [{ "resource": "github:owner/repo#43", "since": "2026-11-17T10:00:00Z", "rank": 3 }]
+        }),
+    )
+    .subject("desktop");
+    Bus::open(&setup.dir.join("bus.db"))
+        .unwrap()
+        .publish("factory.intake", &watch)
+        .unwrap();
+
+    let mut poll = setup.command();
+    poll.env_remove("PRIORY_DB")
+        .env("PRIORY_NOW", "2026-11-18T12:00:00Z");
+    succeeded(&poll.output().unwrap());
+
+    let reviews: Vec<_> = setup
+        .published()
+        .into_iter()
+        .filter(|stored| stored.message.kind == "github.pull_request_review.submitted")
+        .map(|stored| stored.message.data)
+        .collect();
+    assert_eq!(reviews.len(), 1, "{reviews:?}");
+    assert_eq!(
+        [&reviews[0]["state"], &reviews[0]["pull_state"]],
+        [&json!("commented"), &json!("closed")]
     );
 }
 

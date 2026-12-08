@@ -70,7 +70,7 @@ fields, and `lane` and `run` when it has them.
 | `run`              | no       | The agent run that produced the step; absent for `human` and `code` |
 | `decider`          | yes      | `code`, `model` or `human` |
 | `effect`           | yes      | `none`, `read`, `reversible` or `irreversible` |
-| `outcome`          | yes      | The label that chose the next step, such as `approved` or `failed`. `written` for a person's written answer to a human step, which sends the task back to the model step it ran last that is neither irreversible nor a debate |
+| `outcome`          | yes      | The label that chose the next step, such as `approved` or `failed`. `written` for a person's written answer to a human step, which sends the task back to the model step it ran last that is neither irreversible nor a debate. `redirected` for a written answer to a `plan` task's approval, which sends the task back to its grading step, or to a score gate's ask, which sends each task it holds back to its gated step |
 | `grade`            | no       | For a `model` step whose outcome is `red`, `yellow` or `green`: that outcome |
 | `harness`, `model`, `tokens` | no | For `model` steps |
 | `kit_hash`         | no       | For `model` steps: a hash of the factory's skills, instructions and memories the run got; absent when it got none of them. See [skills.md](daemon/skills.md) |
@@ -454,9 +454,31 @@ A short model call that wrote, or failed to write, a new task's TL;DR. Carries t
 | `commit`      | yes      | The head of the task's branch when the gate started |
 | `exit`        | yes      | The gate's exit code; `-1` when a signal killed it |
 | `duration_ms` | yes      | How long the gate ran |
+| `error`       | no       | The first line of the gate's output that contains `error`, trimmed and cut to 200 characters. Absent when no line did, and from an older `priory gate` |
 
 ```json
-{ "commit": "3f9c2a7e5b1d4c6f8a0e2b4d6f8a1c3e5b7d9f0a", "exit": 0, "duration_ms": 84200 }
+{ "commit": "3f9c2a7e5b1d4c6f8a0e2b4d6f8a1c3e5b7d9f0a", "exit": 1, "duration_ms": 84200, "error": "error[E0425]: cannot find value `x` in this scope" }
+```
+
+## `factory.loop.stopped`
+
+The circuit breaker stopped a loop that made no progress, and asked a person instead of waking the
+agent again (see the [circuit breaker note](design/circuit-breaker.md)). Written with the ask, so a
+report can count loops by workflow and reason. Carries the task fields, and `run` when a live run
+holds the ask.
+
+| Field       | Required | Meaning |
+| ----------- | -------- | ------- |
+| `reason`    | yes      | `stuck`: a failing `priory gate` repeated itself ([tools.md](daemon/tools.md#a-gate-that-fails-the-same-way)). `ci-fix-exhausted`: a fix failed the same checks as the commit before it ([waits.md](daemon/waits.md#a-fix-that-fails-the-same-way)). `ci-timeout`: a gate's checks stayed pending ([waits.md](daemon/waits.md#checks-that-stay-pending)) |
+| `ask`       | yes      | The name of the ask the daemon put on the desk |
+| `signature` | for `stuck` and `ci-fix-exhausted` | The signature both attempts failed with: `exit <code>: <error line>` for `stuck`, each red check as `name (conclusion)`, with `: <error line>` when the intake read one, for `ci-fix-exhausted` |
+| `attempts`  | for `stuck` and `ci-fix-exhausted` | The commits of the two attempts, older first |
+| `waited_s`  | for `ci-timeout` | The factory's `ci_timeout`, in seconds |
+
+A loop stops only when both attempts match, so the record keeps one signature and the two commits.
+
+```json
+{ "reason": "ci-fix-exhausted", "ask": "ci-fix-exhausted-7-12", "signature": ["test (failure): test a::b panicked"], "attempts": ["def0000000000000000000000000000000000000", "fed0000000000000000000000000000000000000"] }
 ```
 
 ## `factory.terminal.taken`, `factory.terminal.returned`, `factory.terminal.keys` and `factory.terminal.attach_issued`
@@ -506,30 +528,54 @@ run graded.
 | `answers`      | for an intent scorer that answered | Each question's answer, `YES`, `NO` or `UNKNOWN`, by name: `intent`, then `noop-1` and on |
 | `input_tokens` | for an intent scorer that answered | The tokens the model reported, or `"unavailable"` when it reported none, never 0 |
 | `noop_case`    | for an intent scorer               | The trigger's no-op case the model answered `YES` for, if any |
+| `calibrated`   | for an intent scorer that answered | Whether its verdict counts in the attention report: its calibration counts and the model it measured answered |
+| `agreement`    | for a calibrated intent scorer     | The share of labeled cases its calibration got right |
+| `cases`        | for a calibrated intent scorer     | The number of labeled cases its calibration ran |
 
 ```json
 { "scorer": "gate", "kind": "command", "verdict": "pass", "reason": "the tests pass" }
 ```
 
+## `factory.result.sent_back`
+
+The factory's [pre-review](daemon/score.md#pre-review) sent a result back to its agent before the
+approval step's ask. Its `time` is when it refused. Carries the task fields, with `step`, the model
+step whose result it refused, and `run`, that step's run.
+
+| Field     | Required | Meaning |
+| --------- | -------- | ------- |
+| `outcome` | yes      | The outcome the result named |
+| `target`  | yes      | The approval step the outcome leads to |
+| `commit`  | no       | The head of the task's branch at the refusal; absent when the task has no worktree or branch |
+| `reason`  | yes      | Why the pre-review refused, as the agent reads it |
+
+```json
+{ "outcome": "passed", "target": "approve-pr", "commit": "3f9c2a7e5b1d4c6f8a0e2b4d6f8a1c3e5b7d9f0a", "reason": "asked: It adds no test." }
+```
+
 ## `factory.scorer.calibrated`
 
-`priory score --calibrate` ran a judge scorer on every one of its labeled cases (see
+`priory score --calibrate` ran a judge or an intent scorer on every one of its labeled cases (see
 [score.md](daemon/score.md#calibration)). `priory score` and `priory bench` read the latest record
-whose `scorer`, `model`, `prompt_sha256` and `cases_sha256` match the judge as it is now. A
-calibration that the budget cut short appends no record. Carries `factory`, `factory_revision` and
-`machine`.
+whose `scorer`, `model`, `prompt_sha256` and `cases_sha256` match the judge as it is now. For an
+intent scorer, `priory score` and a gate read the latest record with `kind` `intent` whose
+`scorer`, `run_sha256` and `cases_sha256` match. A calibration that the budget cut short, or an
+intent calibration with a failed call or two models, appends no record. Carries `factory`,
+`factory_revision` and `machine`.
 
 | Field           | Required | Meaning |
 | --------------- | -------- | ------- |
-| `scorer`        | yes      | The judge scorer's name |
-| `model`         | yes      | The model it called |
-| `prompt_sha256` | yes      | The SHA-256 of its prompt file |
+| `scorer`        | yes      | The scorer's name |
+| `kind`          | for an intent scorer | `intent`. Absent for a judge |
+| `model`         | yes      | The model it called, or for an intent scorer the model its decision model named |
+| `prompt_sha256` | for a judge | The SHA-256 of its prompt file |
+| `run_sha256`    | for an intent scorer | The SHA-256 of its decision model, the file `run` names |
 | `cases_sha256`  | yes      | The SHA-256 of its evaluation file |
 | `cases`         | yes      | The labeled cases it ran |
 | `agreed`        | yes      | The cases whose verdict equals the person's label |
 | `agreement`     | yes      | `agreed` over `cases` |
 | `needs`         | yes      | The scorer's `agreement` when it was calibrated |
-| `spent`         | yes      | What the calls cost, in dollars |
+| `spent`         | for a judge | What the calls cost, in dollars |
 
 ```json
 {
@@ -617,15 +663,16 @@ field.
 
 ## `factory.ask.auto_answered`
 
-The daemon answered an agent's ask with its recommendation, since the confidence the agent stated
-met its task's `auto_answer` level (see [waits.md](daemon/waits.md#answered-by-auto)). Carries the
-task fields and `run`, the run that asked.
+The daemon answered an agent's ask with its recommendation, or approved a `plan` task's green plan,
+since the confidence the agent stated met its task's `auto_answer` level (see
+[waits.md](daemon/waits.md#answered-by-auto)). Carries the task fields and `run`, the run that asked
+or graded.
 
 | Field        | Required | Meaning |
 | ------------ | -------- | ------- |
 | `ask`        | yes      | The ask the daemon answered |
 | `revision`   | yes      | The revision it answered |
-| `option`     | yes      | The recommended option, which became the answer |
+| `option`     | yes      | The recommended option, which became the answer: `approved` for a plan |
 | `confidence` | yes      | The confidence the agent stated: `high` or `medium` |
 | `rationale`  | yes      | The agent's one-line reason |
 | `level`      | yes      | The task's `auto_answer` level when the ask was stored |
@@ -886,7 +933,7 @@ the new revision; after a refusal, the revision still live.
 
 ## `factory.upgrade.installed`, `factory.upgrade.rolled_back`, `factory.upgrade.put_off` and `factory.upgrade.refused`
 
-The daemon installed a newer release by itself, went back to the old one, put one off for a fault
+The daemon installed a newer release, by itself or for a person, went back to the old one, put one off for a fault
 that is not its own, or refused one before it changed anything (see
 [upgrades.md](daemon/upgrades.md)). Carries `factory`, `factory_revision` and `machine`.
 
@@ -899,6 +946,7 @@ that is not its own, or refused one before it changed anything (see
 | `kept`                     | installed, rolled back          | The old binary |
 | `backups`                  | installed, rolled back, put off | The copies of the state and the log, without those a rollback used; empty for a put off |
 | `reason`                   | rolled back, put off, refused   | Why. An install has one when the daemon did not answer after the swap |
+| `unverified`               | no                              | `true` when a person installed their own build, which no attestation proves |
 
 ```json
 { "op": "1764000000000-4242", "from": "1.3.25", "to": "1.3.26", "backups": [], "reason": "the disk is full" }

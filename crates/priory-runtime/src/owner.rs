@@ -8,8 +8,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// How old a folder with no owner file must be to sweep: its process writes the file right after
-/// the folder, so only a folder of an older release has none.
+/// How old a folder with no owner file must be to sweep: its process writes the file before it
+/// makes the folder, so only a folder of an older release, or of a system without `/proc`, has none.
 const UNOWNED: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The file beside folder `dir` that names its owner. Beside it, not in it, so the folder holds only
@@ -23,10 +23,15 @@ pub fn owner_file(dir: &Path) -> PathBuf {
 /// Names this process as the owner of folder `dir`. Without `/proc` it writes nothing, and the
 /// folder falls back to the age rule.
 pub fn own(dir: &Path) -> std::io::Result<()> {
-    match started(&std::process::id().to_string()) {
-        Some(owner) => fs::write(owner_file(dir), owner),
-        None => Ok(()),
-    }
+    let Some(owner) = started(&std::process::id().to_string()) else {
+        return Ok(());
+    };
+    let file = owner_file(dir);
+    // A sweep that read a half-written file would find no owner and remove the folder.
+    let mut staging = file.as_os_str().to_owned();
+    staging.push(".partial");
+    fs::write(&staging, owner)?;
+    fs::rename(&staging, file)
 }
 
 /// Names process `pid` as one more owner of folder `dir`, so the sweep keeps the folder while any
@@ -159,6 +164,39 @@ mod tests {
         assert!(
             young_exists,
             "the sweep removed a young folder with no owner"
+        );
+    }
+
+    #[test]
+    fn a_sweep_racing_an_owner_that_names_itself_keeps_the_folder() {
+        if !Path::new("/proc/self/stat").exists() {
+            eprintln!("skipped: this host has no /proc to tell a gone process from a running one");
+            return;
+        }
+        let prefix = std::env::temp_dir().join(format!("priory-racing-{}-", std::process::id()));
+        let dir = folder(&prefix, "live", None);
+        own(&dir).unwrap();
+        let stop = std::sync::atomic::AtomicBool::new(false);
+
+        let removed = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    own(&dir).unwrap();
+                }
+            });
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            let mut removed = Vec::new();
+            while removed.is_empty() && std::time::Instant::now() < deadline {
+                sweep(&prefix, |dir| removed.push(dir));
+            }
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            removed
+        });
+
+        remove(&dir);
+        assert!(
+            removed.is_empty(),
+            "the sweep took a folder whose owner runs"
         );
     }
 

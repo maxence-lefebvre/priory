@@ -35,6 +35,9 @@ pub struct Lane {
     #[serde(default, deserialize_with = "crate::factory::max_running")]
     #[schemars(range(min = 1))]
     pub max_running_outside: Option<u32>,
+    /// How many of the lane's pull requests may wait for a person before its new tasks wait to
+    /// start; `[queue] review_limit` when unset.
+    pub review_limit: Option<std::num::NonZeroU32>,
 }
 
 impl Lane {

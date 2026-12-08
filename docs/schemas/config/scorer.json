@@ -75,7 +75,7 @@
       ]
     },
     "agreement": {
-      "description": "For `judge`, the least share of labeled cases it must get right before its verdict counts;\n0.8 when unset.",
+      "description": "For `judge` and `intent`, the least share of labeled cases it must get right before its\nverdict counts; 0.8 when unset.",
       "format": "double",
       "maximum": 1.0,
       "minimum": 0.0,
@@ -89,7 +89,7 @@
       "type": "string"
     },
     "evaluation": {
-      "description": "For `judge`, the file beside the scorer that holds its labeled cases, named `*.eval.toml`.",
+      "description": "For `judge`, the file beside the scorer that holds its labeled cases, named `*.eval.toml`.\nFor `intent`, the same, which its verdicts need before they count in the attention report.",
       "type": [
         "string",
         "null"

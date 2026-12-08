@@ -253,14 +253,15 @@ fn store(
 /// The name a person's consult records as its asking agent.
 const PERSON: &str = "person";
 
-/// Stores a person's consult of `investigator`, whose task works in `repo`, and returns its id and
-/// deadline. Any investigator answers a person: `[consult.allow]` and `per_task` bound agents.
+/// Stores a person's consult of `investigator`, whose task records `repo` when one is named, and
+/// returns its id and deadline. Any investigator answers a person: `[consult.allow]` and
+/// `per_task` bound agents.
 pub fn ask_person(
     db: &mut Connection,
     trace: &Trace,
     investigator: &str,
     question: &str,
-    repo: &str,
+    repo: Option<&str>,
 ) -> rusqlite::Result<Result<(i64, std::time::Duration), String>> {
     let factory = trace.factory;
     let question = match one_question(question) {
@@ -285,7 +286,7 @@ pub fn ask_person(
     let place = Place {
         band: bands.first().copied().unwrap_or("now"),
         lane: None,
-        repo: Some(repo),
+        repo,
     };
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let id = store(

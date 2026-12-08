@@ -83,6 +83,8 @@ pub struct Settings {
     #[serde(default)]
     pub autopilot: Autopilot,
     #[serde(default)]
+    pub auto_answer: AutoAnswer,
+    #[serde(default)]
     pub runs: Runs,
     pub request: Option<RequestDefaults>,
     pub batch: Option<BatchDefaults>,
@@ -118,12 +120,32 @@ pub struct Settings {
     /// Each sandbox a workflow can turn on with `sandbox`, by its name.
     #[serde(default)]
     pub sandboxes: BTreeMap<String, Sandbox>,
+    /// Each secret an agent or a step can get, by its name. The factory names the variable that
+    /// holds it, never its value.
+    #[serde(default)]
+    pub secrets: BTreeMap<String, crate::secrets::Secret>,
     /// Priory records Claude Code's and Codex's folder trust for the worktrees and clones it
     /// creates for the repositories the factory names, so no run stops on a trust dialog.
     #[serde(default)]
     pub trust_worktrees: bool,
     /// The daemon installs newer releases by itself; nothing is looked up or installed when unset.
     pub upgrade: Option<Upgrade>,
+    #[serde(default)]
+    pub attention: Attention,
+}
+
+/// `[attention]`: when the daemon tells a person what a trigger's tasks cost them.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Attention {
+    /// The share of the week's person-minutes past which a trigger's tasks that should have been
+    /// no-ops post a report, once per trigger and week, such as `0.1`; no report when unset.
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub notice: Option<f64>,
+    /// The person-minutes the week must total before a notice posts, so a quiet start of the week
+    /// does not use it up; 60 when unset.
+    #[schemars(range(min = 0.0))]
+    pub notice_minutes: Option<f64>,
 }
 
 /// `[upgrade]`: which releases the daemon installs by itself, and when.
@@ -144,7 +166,8 @@ pub struct Upgrade {
     pub units: [String; 2],
 }
 
-fn units() -> [String; 2] {
+/// The units of the daemon and the intake that `contrib/systemd/` installs.
+pub fn units() -> [String; 2] {
     ["priory-daemon", "priory-intake"].map(|unit| format!("{unit}.service"))
 }
 
@@ -745,6 +768,9 @@ pub struct BatchDefaults {
     pub workflow: String,
     /// The workflow of each entry's task; the `[request]` workflow when unset.
     pub entries: Option<String>,
+    /// How many pull requests a batch may open in a day before its new entries wait to start; no
+    /// window when unset.
+    pub rollout: Option<std::num::NonZeroU32>,
 }
 
 /// What happens to the answer of an ask: where an agent's ask can run a command, and how an
@@ -760,6 +786,22 @@ pub struct Asks {
     /// folder. It gets the ask's id, revision, session, `answered` or `dismissed`, and the answer
     /// as its arguments. Without it, the answer is only stored.
     pub deliver: Option<PathBuf>,
+}
+
+/// How the daemon checks the asks it answers under a task's `auto_answer` level.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AutoAnswer {
+    /// One eligible ask in this many goes to a person anyway, with its confidence hidden until
+    /// they answer, so the share they answer otherwise measures the level: 10 when unset.
+    pub audit: Option<std::num::NonZeroU32>,
+}
+
+impl AutoAnswer {
+    /// One eligible ask in this many goes to a person.
+    pub fn audit(&self) -> u32 {
+        self.audit.map_or(10, std::num::NonZeroU32::get)
+    }
 }
 
 /// What `priory autopilot` may answer while a person has it on.
@@ -1457,6 +1499,9 @@ pub struct Agent {
     /// that signs in clears the stored token every later run needs.
     #[serde(default)]
     pub connector_sign_in: bool,
+    /// The secrets of `factory.toml` the run gets, by name. Set, even empty, the run also loses
+    /// every other declared secret's `as` variable. Unset, it keeps the daemon's.
+    pub secrets: Option<Vec<String>>,
     /// Makes the agent an investigator: a read-only agent that only answers other agents'
     /// consults, one question each, in a fresh run.
     #[serde(default)]
@@ -1696,9 +1741,10 @@ pub struct Scorer {
     /// For `judge`, the file beside the scorer that holds the judge's whole prompt.
     pub prompt: Option<PathBuf>,
     /// For `judge`, the file beside the scorer that holds its labeled cases, named `*.eval.toml`.
+    /// For `intent`, the same, which its verdicts need before they count in the attention report.
     pub evaluation: Option<PathBuf>,
-    /// For `judge`, the least share of labeled cases it must get right before its verdict counts;
-    /// 0.8 when unset.
+    /// For `judge` and `intent`, the least share of labeled cases it must get right before its
+    /// verdict counts; 0.8 when unset.
     #[schemars(range(min = 0.0, max = 1.0))]
     pub agreement: Option<f64>,
     /// For `held`, when the daemon grades the task: `merged + <n>` with a unit of `m`, `h` or
@@ -1910,6 +1956,9 @@ pub struct Trigger {
     pub labels: Option<BTreeMap<String, String>>,
     /// Whether the events of the first poll start tasks too.
     pub backfill: Option<bool>,
+    /// Whether feedback on a merged or closed pull request starts a task too; a feedback trigger
+    /// starts one only on an open pull request when unset.
+    pub closed: Option<bool>,
     /// The local time of day a schedule fires, `HH:MM`.
     #[serde(default, deserialize_with = "time_of_day")]
     #[schemars(with = "String", regex(pattern = r"^([01]?[0-9]|2[0-3]):[0-5][0-9]$"))]
@@ -2393,6 +2442,9 @@ pub struct Step {
     pub action: Option<String>,
     /// The command a `run` action runs with `sh -c`.
     pub run: Option<String>,
+    /// The secrets of `factory.toml` that the step's `run` command or `record` command gets, by
+    /// name. Unset, they get none.
+    pub secrets: Option<Vec<String>>,
     /// The irreversible steps a human step approves.
     #[serde(default)]
     pub approves: Vec<String>,
@@ -3161,13 +3213,27 @@ impl Factory {
 
     /// Whether the factory names `repo`: a trigger's, the sweeper's, or a `[repos]` key.
     pub fn names_repo(&self, repo: &str) -> bool {
+        self.named_repos().any(|named| named == repo)
+    }
+
+    /// The repositories the factory names, each as written: the `[repos]` keys, the sweeper's
+    /// and the triggers'.
+    pub fn named_repos(&self) -> impl Iterator<Item = &str> {
         let settings = self.settings.as_ref().map(|settings| &settings.value);
-        settings.is_some_and(|settings| {
-            settings.repos.contains_key(repo) || settings.sweep.repo.as_deref() == Some(repo)
-        }) || self
-            .triggers
-            .values()
-            .any(|trigger| trigger.value.repo.as_deref() == Some(repo))
+        settings
+            .into_iter()
+            .flat_map(|settings| {
+                settings
+                    .repos
+                    .keys()
+                    .map(String::as_str)
+                    .chain(settings.sweep.repo.as_deref())
+            })
+            .chain(
+                self.triggers
+                    .values()
+                    .filter_map(|trigger| trigger.value.repo.as_deref()),
+            )
     }
 
     /// The defaults of `priory add`; none makes it need `--workflow`.
@@ -3255,6 +3321,15 @@ impl Factory {
         self.settings
             .as_ref()
             .and_then(|settings| settings.value.critic.as_deref())
+    }
+
+    /// One eligible ask in this many goes to a person anyway, from `factory.toml`.
+    pub fn audit(&self) -> u32 {
+        self.settings
+            .as_ref()
+            .map_or(AutoAnswer::default().audit(), |settings| {
+                settings.value.auto_answer.audit()
+            })
     }
 
     /// The workflows whose green plans autopilot approves, from `factory.toml`.
@@ -3389,10 +3464,31 @@ impl Factory {
     }
 
     /// The environment variables that hold a secret the factory reads, defaults included, then the
-    /// ones `[serve] redact_env` lists.
+    /// declared secrets' `env`, then the ones a harness may read too, then the ones
+    /// `[serve] redact_env` lists.
     pub fn secret_envs(&self) -> Vec<String> {
+        let mut names = self.own_secret_envs();
+        names.extend(self.shared_secret_envs());
+        names.extend(
+            self.serve()
+                .iter()
+                .flat_map(|serve| serve.redact_env.iter().cloned()),
+        );
+        names
+    }
+
+    /// The environment variables that hold a secret the factory reads, defaults included, then the
+    /// declared secrets' `env`: every run starts without them.
+    pub fn own_secret_envs(&self) -> Vec<String> {
+        let mut names = self.daemon_secret_envs();
+        names.extend(self.secrets().values().map(|secret| secret.env.clone()));
+        names
+    }
+
+    /// The environment variables that hold a secret the daemon itself reads, defaults included.
+    pub fn daemon_secret_envs(&self) -> Vec<String> {
         let serve = self.serve();
-        let mut names = vec![
+        vec![
             serve.map_or_else(token_env, |serve| serve.token_env.clone()),
             self.github_webhook()
                 .map_or_else(secret_env, |hook| hook.secret_env.clone()),
@@ -3411,14 +3507,19 @@ impl Factory {
             self.slack_shortcut()
                 .map_or_else(app_token_env, |shortcut| shortcut.token_env.clone()),
             self.log().url_env().to_owned(),
-        ];
-        names.extend(self.otlp_headers_env().map(str::to_owned));
+        ]
+    }
+
+    /// The environment variables that hold a secret both the daemon and a harness may read, such
+    /// as a model's API key: runs keep them, as they keep `[serve] redact_env`'s, and screens hide
+    /// their values.
+    pub fn shared_secret_envs(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .otlp_headers_env()
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
         names.extend(self.triage().map(|decision| decision.key_env.clone()));
-        names.extend(
-            serve
-                .iter()
-                .flat_map(|serve| serve.redact_env.iter().cloned()),
-        );
         names
     }
 
@@ -4414,6 +4515,38 @@ mod tests {
 
     fn load_benchmark(text: &[u8], case: usize) {
         load_file("benchmarks", text, case);
+    }
+
+    #[test]
+    fn a_run_keeps_the_model_key_and_the_telemetry_headers_and_screens_hide_them() {
+        let dir = std::env::temp_dir().join(format!("priory-shared-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("factory.toml"),
+            "name = \"demo\"\n\n[telemetry]\notlp = \"http://127.0.0.1:4318\"\nheaders_env = \"FAKE_HEADERS\"\n\n\
+             [decisions.triage]\nrun = \"python3 jev.py\"\nevaluation = \"triage.eval.toml\"\nkey_env = \"FAKE_MODEL_KEY\"\n",
+        )
+        .unwrap();
+        let (factory, _) = load(&dir);
+        let _ = fs::remove_dir_all(&dir);
+
+        let unset = factory.scrub(None, None).unset;
+        let hidden = factory.secret_envs();
+
+        for name in ["FAKE_HEADERS", "FAKE_MODEL_KEY"] {
+            assert!(
+                !unset.iter().any(|unset| unset == name),
+                "{name}: {unset:?}"
+            );
+            assert!(
+                hidden.iter().any(|hidden| hidden == name),
+                "{name}: {hidden:?}"
+            );
+        }
+        assert!(
+            unset.iter().any(|unset| unset == "PRIORY_TOKEN"),
+            "{unset:?}"
+        );
     }
 
     /// Loads and checks a factory whose `folder` holds one file, `text`.

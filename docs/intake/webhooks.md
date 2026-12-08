@@ -72,7 +72,9 @@ A webhook message differs from the poll's in two fields:
 
 Its `time` is the payload's: `updated_at` for a label, `closed_at` for a close, `created_at` for an
 opening or a comment, and `submitted_at` for a review. A bot's comment publishes nothing. An
-`issue_comment` names no branch, so its head and base fields are null.
+`issue_comment` names no branch, so its head and base fields are null. A review or comment's
+`pull_state` comes from the payload's pull request: `open` from its `state`, else `merged` when it
+has `merged_at`, else `closed`. An `issue_comment` reads the same fields from its issue.
 
 A review payload holds no thread comments. For a `COMMENTED` review with an empty body by `gh`'s
 login, the server reads them with one `gh api` call to tell

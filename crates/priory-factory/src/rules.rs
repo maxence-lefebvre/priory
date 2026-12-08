@@ -379,6 +379,34 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
                     .to_owned(),
             ));
         }
+        if let Some(share) = settings
+            .value
+            .attention
+            .notice
+            .filter(|share| !(*share > 0.0 && *share <= 1.0))
+        {
+            problems.push(problem(
+                settings,
+                settings.lines.field("attention"),
+                format!(
+                    "`[attention] notice` is {share}: give a share above 0 and at most 1, such as 0.1"
+                ),
+            ));
+        }
+        if let Some(minutes) = settings
+            .value
+            .attention
+            .notice_minutes
+            .filter(|minutes| !(*minutes >= 0.0 && minutes.is_finite()))
+        {
+            problems.push(problem(
+                settings,
+                settings.lines.field("attention"),
+                format!(
+                    "`[attention] notice_minutes` is {minutes}: give person-minutes of 0 or more, such as 60"
+                ),
+            ));
+        }
         if let Some(decision) = &settings.value.decisions.triage {
             let line = settings.lines.field("decisions");
             let mut refuse = |message: String| problems.push(problem(settings, line, message));
@@ -618,6 +646,18 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
         check_auto_answer(trigger, &mut problems);
         check_pre(factory, trigger, &mut problems);
         check_intent(trigger, &mut problems);
+        let feedback =
+            trigger.value.source == "github" && FEEDBACK.contains(&trigger.value.on.as_str());
+        if trigger.value.closed.is_some() && !feedback {
+            problems.push(problem(
+                trigger,
+                trigger.lines.field("closed"),
+                format!(
+                    "only a GitHub `{}` trigger has `closed`",
+                    FEEDBACK.join("`, `")
+                ),
+            ));
+        }
         match trigger.value.source.as_str() {
             "github" => check_github(trigger, &mut problems),
             "linear" | "linear.view" | "linear.project" => check_linear(trigger, &mut problems),
@@ -762,6 +802,7 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
         check_skills(factory, agent, &mut problems);
         check_connectors(agent, &mut problems);
     }
+    problems.extend(crate::secrets::problems(factory));
     for workflow in factory.workflows.values() {
         check_band(
             workflow,
@@ -974,17 +1015,29 @@ fn check_scorer(factory: &Factory, scorer: &Loaded<Scorer>, problems: &mut Vec<P
     if value.kind == ScoreKind::Judge {
         check_judge(factory, scorer, problems);
     } else {
-        for (field, set) in [
-            ("model", value.model.is_some()),
-            ("prompt", value.prompt.is_some()),
-            ("evaluation", value.evaluation.is_some()),
-            ("agreement", value.agreement.is_some()),
+        if value.kind == ScoreKind::Intent {
+            check_cases(factory, scorer, problems);
+        }
+        let intent = value.kind == ScoreKind::Intent;
+        for (field, set, kinds) in [
+            ("model", value.model.is_some(), "`judge`"),
+            ("prompt", value.prompt.is_some(), "`judge`"),
+            (
+                "evaluation",
+                value.evaluation.is_some() && !intent,
+                "`judge` or `intent`",
+            ),
+            (
+                "agreement",
+                value.agreement.is_some() && !intent,
+                "`judge` or `intent`",
+            ),
         ] {
             if set {
                 problems.push(problem(
                     scorer,
                     scorer.lines.field(field),
-                    format!("`{field}` is for kind `judge`, not `{kind}`"),
+                    format!("`{field}` is for kind {kinds}, not `{kind}`"),
                 ));
             }
         }
@@ -1158,29 +1211,54 @@ fn check_judge(factory: &Factory, scorer: &Loaded<Scorer>, problems: &mut Vec<Pr
             }
         }
     }
-    match &value.evaluation {
-        None => problems.push(problem(
+    if value.evaluation.is_none() {
+        problems.push(problem(
             scorer,
             at("kind"),
             "a `judge` scorer needs `evaluation`: a file beside it with its labeled cases"
                 .to_owned(),
-        )),
-        Some(file) => match beside(factory, scorer, file) {
+        ));
+    }
+    check_cases(factory, scorer, problems);
+}
+
+/// Checks a judge's or an intent scorer's `evaluation` file, when it names one, and `agreement`.
+fn check_cases(factory: &Factory, scorer: &Loaded<Scorer>, problems: &mut Vec<Problem>) {
+    let value = &scorer.value;
+    let at = |field| scorer.lines.field(field).or(scorer.lines.field("kind"));
+    if let Some(file) = &value.evaluation {
+        match beside(factory, scorer, file) {
             Err(why) => problems.push(problem(
                 scorer,
                 at("evaluation"),
                 format!("`evaluation` names {why}"),
             )),
-            Ok(path) => {
-                if let Err(why) = labels::load(&path) {
-                    problems.push(problem(
-                        scorer,
-                        at("evaluation"),
-                        format!("`evaluation` {}: {why}", file.display()),
-                    ));
+            Ok(path) => match labels::load(&path) {
+                Err(why) => problems.push(problem(
+                    scorer,
+                    at("evaluation"),
+                    format!("`evaluation` {}: {why}", file.display()),
+                )),
+                Ok(labels) if value.kind == ScoreKind::Intent => {
+                    let bare = labels
+                        .cases
+                        .iter()
+                        .find(|case| case.intent.is_none() && case.noop.is_empty());
+                    if let Some(case) = bare {
+                        problems.push(problem(
+                            scorer,
+                            at("evaluation"),
+                            format!(
+                                "`evaluation` {}: case {} names no `intent` and no `noop`: an intent scorer grades nothing without them",
+                                file.display(),
+                                case.name
+                            ),
+                        ));
+                    }
                 }
-            }
-        },
+                Ok(_) => {}
+            },
+        }
     }
     if let Some(agreement) = value.agreement
         && !(agreement > 0.0 && agreement <= 1.0)
@@ -1232,6 +1310,7 @@ pub fn warnings(factory: &Factory, host: Option<&str>) -> Vec<Problem> {
     warnings.extend(caps_warnings(factory));
     warnings.extend(usage_warnings(factory));
     warnings.extend(cloud_warnings(factory));
+    warnings.extend(crate::secrets::warnings(factory));
     warnings.extend(crate::keep_busy::warnings(factory));
     if let Some(settings) = &factory.settings
         && factory.intake_elsewhere(host).is_none()
@@ -1767,6 +1846,11 @@ fn check_cloud(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
             value.context_window.is_some(),
             "Priory cannot read a cloud session's context",
         ),
+        (
+            "secrets",
+            value.secrets.is_some(),
+            "Priory cannot set a cloud session's environment",
+        ),
     ];
     for (field, _, why) in refused.iter().filter(|(_, set, _)| *set) {
         problems.push(problem(
@@ -2133,11 +2217,12 @@ fn check_schedule(trigger: &Loaded<Trigger>, problems: &mut Vec<Problem>) {
             "`every` is shorter than the intake's 1-minute poll".into(),
         ));
     }
-    if value.late.is_some_and(|late| late.as_secs() < 60) {
+    // The intake polls each minute plus its tick's work, so a slot can be first seen two polls on.
+    if value.late.is_some_and(|late| late.as_secs() < 5 * 60) {
         problems.push(problem(
             trigger,
             trigger.lines.field("late"),
-            "`late` is shorter than the intake's 1-minute poll".into(),
+            "`late` is under 5 minutes, so a firing the intake sees a poll late is skipped".into(),
         ));
     }
     if matches!(value.until, Some(Until::At(until)) if until < at) {
@@ -2286,7 +2371,7 @@ fn host_name(name: &str) -> bool {
 }
 
 /// Whether `name` is an environment variable name: a letter or `_`, then letters, digits or `_`.
-fn variable_name(name: &str) -> bool {
+pub(crate) fn variable_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars
         .next()
@@ -2294,7 +2379,7 @@ fn variable_name(name: &str) -> bool {
         && chars.all(|next| next.is_ascii_alphanumeric() || next == '_')
 }
 
-fn owner_name(repo: &str) -> bool {
+pub(crate) fn owner_name(repo: &str) -> bool {
     priory_runtime::runtime::check_repo(repo).is_ok()
 }
 
@@ -3296,7 +3381,7 @@ fn sandbox_problems(
     problems
 }
 
-fn problem<T>(loaded: &Loaded<T>, line: Option<usize>, message: String) -> Problem {
+pub(crate) fn problem<T>(loaded: &Loaded<T>, line: Option<usize>, message: String) -> Problem {
     Problem {
         file: loaded.file.clone(),
         at: line.map(|line| line.to_string()),

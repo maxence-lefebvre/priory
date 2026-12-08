@@ -321,6 +321,9 @@ const DESK: &str = concat!(
 
 // No ask is withdrawn as `sibling-fired` any more: its label names old rows.
 fn asks_query() -> String {
+    let confidence = crate::audit::hidden("confidence");
+    let rationale = crate::audit::hidden("rationale");
+    let audit = crate::audit::ANSWERED_SAMPLE;
     format!(
         "SELECT {ASK_ID} AS id, asks.task,
      coalesce(tasks.key, asks.key) AS key, asks.step, tasks.lane, tasks.band, tasks.repo, asks.run,
@@ -337,7 +340,8 @@ fn asks_query() -> String {
        ELSE asks.withdrawn_reason END AS withdrawn_why,
      asks.revision, asks.question, asks.options, asks.recommendation, asks.tradeoff, asks.answer,
      asks.answered AS answered_at, asks.answered_by, asks.routed AS routed_to, asks.created AS since, asks.title, asks.text,
-     asks.confidence, asks.rationale, {} AS autopilot_left,
+     {confidence} AS confidence, {rationale} AS rationale, {} AS autopilot_left,
+     {audit} AS audit,
      (SELECT noted.why FROM autopilot_asks AS noted WHERE noted.ask = asks.id
         AND noted.revision = asks.revision AND noted.verdict = 'answered'
         AND asks.answered_by = 'autopilot' ORDER BY noted.window DESC LIMIT 1) AS autopilot_why,
@@ -358,7 +362,8 @@ fn asks_query() -> String {
      {IRREVERSIBLE} AS irreversible, {LETS} AS lets, tasks.merge_risk, tasks.grade,
      asks.kind != 'step' AND NOT EXISTS (SELECT 1 FROM holds
        WHERE holds.ask = asks.id AND holds.released IS NULL) AS dismissable,
-     EXISTS (SELECT 1 FROM ask_plans WHERE ask_plans.ask = asks.id) AS approves_plan, {}
+     EXISTS (SELECT 1 FROM ask_plans WHERE ask_plans.ask = asks.id) AS approves_plan,
+     EXISTS (SELECT 1 FROM redirects WHERE redirects.ask = asks.id) AS redirected, {}
    FROM asks LEFT JOIN tasks ON tasks.id = asks.task
    LEFT JOIN snoozes ON snoozes.kind = 'ask' AND snoozes.item = asks.id
    WHERE (?1 IS NULL OR asks.task = ?1
@@ -1178,6 +1183,10 @@ fn asks_of(
         object.insert("dismissable".to_owned(), dismissable.into());
         let approves_plan = object["approves_plan"].as_i64() == Some(1);
         object.insert("approves_plan".to_owned(), approves_plan.into());
+        let redirected = object["redirected"].as_i64() == Some(1);
+        object.insert("redirected".to_owned(), redirected.into());
+        let audit = object["audit"].as_i64() == Some(1);
+        object.insert("audit".to_owned(), audit.into());
     }
     if let Some(asks) = asks.as_array_mut() {
         risk_estimates(db, asks);
@@ -1740,10 +1749,11 @@ fn acts(db: &Connection, items: &mut [Value]) -> rusqlite::Result<()> {
 /// Gives each `ask` item the lead it is routed to, and the confidence and rationale its agent
 /// stated, and why autopilot left it, each or null.
 fn routed_to(db: &Connection, items: &mut [Value]) -> rusqlite::Result<()> {
-    let mut routed = db.prepare(concat!(
-        "SELECT routed, confidence, rationale, ",
+    let mut routed = db.prepare(&format!(
+        "SELECT routed, {}, {}, {} FROM asks WHERE id = ?1",
+        crate::audit::hidden("confidence"),
+        crate::audit::hidden("rationale"),
         autopilot_left!(),
-        " FROM asks WHERE id = ?1"
     ))?;
     for item in items.iter_mut().filter(|item| item["kind"] == "ask") {
         let [to, confidence, rationale, left] = match item["id"].as_i64() {

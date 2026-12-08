@@ -52,7 +52,8 @@ Pull request feedback, a review or a comment, carries these:
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `author` | string, optional | The login that opened the pull request; absent when GitHub does not say |
-| `open` | boolean | Whether the pull request was open when the intake read it. A done task reopens only for feedback on an open one |
+| `open` | boolean | Whether the pull request was open when the intake read it |
+| `pull_state` | string, optional | `open`, `merged` or `closed`, when the intake read it; absent from an older intake's events. Feedback on a merged or closed pull request still reaches the task that owned it (see [routing.md](../daemon/routing.md#feedback-on-a-merged-or-closed-pull-request)) |
 
 Feedback, on an issue too, carries these:
 
@@ -304,6 +305,7 @@ and:
   "commit": "4b2ee8eb670ba9f77d54d59ab97ced618f024fb9",
   "actor": "octocat",
   "open": true,
+  "pull_state": "open",
   "time": "2026-11-17T16:40:03Z",
   "github_id": 2561579718
 }
@@ -330,6 +332,7 @@ The pull request and feedback fields, and:
   "base_branch": "main",
   "actor": "octocat",
   "open": true,
+  "pull_state": "open",
   "body": "Can you split the export fix from the rename?",
   "time": "2026-11-17T16:45:10Z",
   "github_id": 2561579801
@@ -360,6 +363,7 @@ are skipped. The pull request and feedback fields, and:
   "base_branch": "main",
   "actor": "octocat",
   "open": true,
+  "pull_state": "open",
   "body": "This returns early on an empty sheet. Keep the header row?",
   "path": "src/export.rs",
   "line": 42,
@@ -385,6 +389,7 @@ is that commit and `base_branch` the branch it merged into. The pull request fie
 | `failing` | integer | Check runs on the same commit completed with a conclusion other than success, neutral or skipped, leaving out superseded ones and a cancelled run that `superseded_by` passed |
 | `github_id` | integer | GitHub's check run id |
 | `superseded_by` | string, optional | For a cancelled run on a merge commit: the later commit of the base branch whose run of the same name succeeded, so the cancelled run counts as passing |
+| `error` | string, optional | For a red check: its first error line, from its first failure annotation other than GitHub Actions' `Process completed with exit code N.`, else from its output's title, trimmed and cut to 200 characters. Absent when neither has one, or when GitHub did not answer. See [pull-requests.md](../intake/pull-requests.md) |
 
 ```json
 {
@@ -1066,7 +1071,9 @@ trigger. The source event is still published before it. Subject: the request's k
 
 ### `factory.intake.baseline`
 
-A marker of where a stream stands, published after a poll that moved it. The daemon reads the
+A marker of where a stream stands. A GitHub issue or pull request stream publishes one at its
+first poll, and again when a poll skips its copy of a change that a webhook reported first. Other
+streams publish one after a poll that moved them. The daemon reads the
 `order` of a Linear view's or project's members; other consumers can ignore it. See
 [github-polling.md](../intake/github-polling.md). Subject: `owner/name <stream>` for GitHub, the
 stream otherwise.
@@ -1208,7 +1215,7 @@ newest list for 7 days after its `time` ([watches.md](../intake/watches.md)). Su
 | `watches` | array | Every resource it watches. An empty list stops every watch of the runner |
 | `watches[].resource` | string | `github:<owner/name>#<number>`, `github:<owner/name>@<branch>`, `linear:<issue>` or `slack:<channel>:<thread ts>` |
 | `watches[].since` | string | The time the intake reads it from, RFC 3339 |
-| `watches[].rank` | integer | Which the intake reads first when a source limits its reads: 0 for an open wait or hold, 1 for an active task, 2 for a task that ended |
+| `watches[].rank` | integer | Which the intake reads first when a source limits its reads: 0 for an open wait or hold, 1 for an active task, 2 for a task that ended, 3 for a pull request a task owned that closed in the last 7 days, whose reviews and comments the intake still reads |
 
 ```json
 {

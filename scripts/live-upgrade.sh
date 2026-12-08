@@ -2,15 +2,30 @@
 # Builds the commit this branch forked from main, and this branch with one more, additive,
 # migration, then runs the live-run upgrade test between them and back:
 # `scripts/live-upgrade.sh [REVISION]`. CI's `live-upgrade` job runs it.
+# If that fork point does not build, it uses the first of its 5 first-parent ancestors that does.
 set -eu
 root=$(git rev-parse --show-toplevel)
 # Not the last release: a migration since it that is not additive would rightly refuse the rollback.
-tag=${1:-$(git -C "$root" merge-base HEAD origin/main)}
+base=$(git -C "$root" merge-base HEAD origin/main)
 work=$(mktemp -d)
 trap 'git -C "$root" worktree remove --force "$work/old" 2>/dev/null; rm -rf "$work"' EXIT
 
-git -C "$root" worktree add --detach "$work/old" "$tag" >/dev/null
-cargo build -q -p priory --manifest-path "$work/old/Cargo.toml" --target-dir "$root/target/live-upgrade/old"
+build_old() {
+  git -C "$root" worktree add --detach "$work/old" "$1" >/dev/null
+  cargo build -q -p priory --manifest-path "$work/old/Cargo.toml" --target-dir "$root/target/live-upgrade/old"
+}
+if [ $# -gt 0 ]; then
+  build_old "$1"
+else
+  # A broken main must not block the pull request that fixes it.
+  tag=
+  for candidate in $(git -C "$root" rev-list --first-parent --max-count=6 "$base"); do
+    if build_old "$candidate"; then tag=$candidate; break; fi
+    git -C "$root" worktree remove --force "$work/old"
+  done
+  [ -n "$tag" ] || { echo "live-upgrade: neither $base nor its 5 first-parent ancestors build" >&2; exit 1; }
+  [ "$tag" = "$base" ] || echo "live-upgrade: $(git -C "$root" rev-parse --short "$base") does not build, using $(git -C "$root" rev-parse --short "$tag")"
+fi
 
 # A copy of this branch whose state gains a table, as an additive release does.
 mkdir "$work/new"

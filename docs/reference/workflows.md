@@ -47,11 +47,12 @@ Schema: [`config/workflow.json`](../schemas/config/workflow.json).
 | `command` | table | no | none | Human steps only: a command an answer runs once. `argv`, the program and its arguments; `target`, `worktree` or a name in [`[asks.targets]`](factory.md#asks), default `worktree`; `runs`, the options that run it. See [Runbooks](#runbooks) | `{ argv = ["cargo", "test"], target = "repo", runs = ["run"] }` |
 | `action` | string | code steps | | The built-in action: `open-pr`, `open-issue`, `open-memories-pr`, `run` or `start-batch` | `"open-pr"` |
 | `run` | string | `run` actions | | The command a `run` action runs with `sh -c` | `"scripts/poll.sh"` |
+| `secrets` | array of strings | no | none | `run` actions and steps with `record` only. The secrets of [`factory.toml`](factory.md#secretsname) that the `run` command or the `record` command gets, by name, each under its `as` variable. See [secrets.md](../daemon/secrets.md) | `["deploy-token"]` |
 | `next` | table of strings | yes | | Each outcome and where it leads: a step id, `done` or `stop` | `{ passed = "done", failed = "stop" }` |
 | `by` | table of `code`, `model`, `human` or `asleep` | no | the step's `decides` | Who decides an outcome's edge, where it differs from the step's decider | `{ passed = "asleep" }` |
 | `proof` | table of `gate-passed` | no | none: every outcome is the agent's word | Model steps only. The proof the daemon checks before it accepts an outcome, by outcome. `gate-passed`: the factory's [`gate`](factory.md#top-level-keys) passed at the head of the task's branch. See Proofs in [tools.md](../daemon/tools.md#proofs) | `{ passed = "gate-passed" }` |
 | `gate` | table of scorer lists | no | none: no scorer grades an outcome before it is stored | Model steps only. The [scorers](scorers.md) that grade an outcome before the daemon stores it, by outcome. A scorer on `result` or `diff`, whose `fail` or `error` refuses the outcome. A gate never approves anything. See Gates in [score.md](../daemon/score.md#gates) | `{ passed = ["tests", "does-what-was-asked"] }` |
-| `plan_requires` | array of `goal`, `testing`, `verification` | no | `[]` | Model steps only. The plan result fields this step's `prompt` or its agent's instructions must ask for. `priory check` refuses the step when neither mentions a named field. See `result` in [tools.md](tools.md#resultoutcome-summary-evidence-commit-reason-branches-risk-goal-testing-brief-verification-feedback-batch) | `["goal", "testing", "verification"]` |
+| `plan_requires` | array of `goal`, `testing`, `verification` | no | `[]` | Model steps only. The plan result fields this step's `prompt` or its agent's instructions must ask for. `priory check` refuses the step when neither mentions a named field. See `result` in [tools.md](tools.md#resultoutcome-summary-evidence-commit-reason-confidence-rationale-branches-risk-goal-testing-brief-verification-feedback-batch) | `["goal", "testing", "verification"]` |
 | `after` | `merged` | no | none | What the task waits for before it enters the step. `merged`: every pull request of the task's stack merged. Until then the task sleeps on the checks of [Done and checks](../daemon/waits.md#done-and-checks), and green checks alone do not move it on. See [Steps after the merge](#steps-after-the-merge) | `"merged"` |
 | `autonomous` | string | no | | Why an irreversible step may run without a person's approval | `"it only labels issues"` |
 | `max_per_run` | integer, at least 1 | no | no cap | Irreversible model steps with a `guard.allow` only. The most guarded calls of the guards the step's own `guard.allow` names, also those the workflow's `guard.allow` lets through, in one task, across every run and generation of the step. The guard denies the call past it (see [guard.md](../daemon/guard.md#write-caps)) | `3` |
@@ -355,8 +356,11 @@ Errors about one step start with `` step `<id>`: `` and point at the step's line
 | `` unknown field `<key>`, expected one of ... `` | A key the tables above do not list |
 | `` unknown variant `<value>`, expected one of ... `` | A `decides` or `effect` value not listed above |
 | `` step id `<id>` is reserved for the end of a workflow `` | A step is named `done` or `stop` |
+| `` step `<id>` of workflow `<name>` names secret `<secret>`, which `factory.toml` does not declare `` | A step's `secrets` names no `[secrets.<name>]` |
+| `` step `<id>` of workflow `<name>` gets `<VAR>` from both secret `<a>` and secret `<b>` `` | Two secrets of one step share an `as`, and a repository could give both |
+| `` step `<id>` of workflow `<name>` names `secrets`, which only a `run` action or a `record` command gets `` | `secrets` on a step that has neither |
 | `` step `<id>` is defined twice `` | Two steps share an id |
-| `` agent `<agent>` runs in the cloud, so the step cannot have <key>: Priory never sees the session's work `` | A step whose agent has `harness = "claude-cloud"` has a `proof`, a `guard`, `plan_requires`, a `gate`, a `budget` or `attach`. See [cloud.md](../daemon/cloud.md) |
+| `` agent `<agent>` runs in the cloud, so the step cannot have <key>: Priory never sees the session's work `` | A step whose agent has `harness = "claude-cloud"` has a `proof`, a `guard`, `plan_requires`, a `gate`, a `budget`, `attach` or `checkout = "detached"`. See [cloud.md](../daemon/cloud.md) |
 | `` agent `<agent>` runs in the cloud, so the step's `effect` cannot be `<effect>`: Priory pushes the task's branch before the session starts `` | A cloud step's `effect` is `none` or `read` |
 | `` agent `<agent>` runs in the cloud, so the workflow cannot have `sandbox`: Priory cannot jail a cloud session `` | A workflow with `sandbox` has a cloud step |
 | `` agent `<agent>` runs in the cloud, so `next` cannot name outcome `<outcome>`: a cloud step ends `pushed` or `failed` `` | A cloud step's `next` names another outcome, and `[cloud] gateway` is off |
@@ -367,6 +371,7 @@ Errors about one step start with `` step `<id>`: `` and point at the step's line
 | `` a model step needs an `agent` `` | A model step without `agent` |
 | `` a model step needs a `prompt` `` | A model step without `prompt` |
 | `` only a model step has a `debate` `` | `debate` on a human or code step |
+| `` a debate step cannot have `checkout = "detached"`: its turns share the task's worktree `` | A debate step with `checkout = "detached"` |
 | `` a debate step has no `agent`: its `debate` names both `` | A step with both `agent` and `debate` |
 | `a debate needs exactly two agents, in speaking order, not <n>` | `debate.agents` names one agent, or three |
 | `` a debate's two agents must differ: `<name>` is named twice `` | The same agent twice |

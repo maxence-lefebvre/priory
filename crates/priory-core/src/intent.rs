@@ -1,11 +1,17 @@
 //! The `intent` scorer: asks a decision model yes or no questions drawn from the intent and the
 //! no-op cases of the task's trigger, and judges the task's latest finished run by the answers.
-//! docs/daemon/score.md says what it asks and how it answers.
+//! docs/daemon/score.md says what it asks and how it answers, and how its calibration counts.
 
-use crate::score::{Run, Task, Verdict};
-use priory_factory::factory::Scorer;
-use rusqlite::Connection;
+use crate::judge::{self, Calibration, Row};
+use crate::score::{Judged, Run, Task, Verdict};
+use crate::trace::{self, Trace};
+use priory_factory::factory::{Factory, ScoreKind, Scorer};
+use priory_factory::labels::{self, Labels};
+use priory_factory::rules;
+use priory_runtime::{room, runtime, transcript};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Map, Value, json};
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
@@ -15,12 +21,13 @@ const OPTIONS: [&str; 3] = ["YES", "NO", "UNKNOWN"];
 /// The question about the intent; each no-op case's is `noop-<n>`, from 1.
 const INTENT: &str = "intent";
 
-/// What an intent scorer answered for one run: its verdict, its line of why, and what the trace
-/// record keeps of the call.
+/// What an intent scorer answered for one run: its verdict, its line of why, what the trace
+/// record keeps of the call, and the calibration its verdict rests on when it counts.
 pub(crate) struct Graded {
     pub verdict: Verdict,
     pub reason: String,
     pub record: Option<Value>,
+    pub judged: Option<Judged>,
 }
 
 fn graded(verdict: Verdict, reason: impl Into<String>, record: Option<Value>) -> Graded {
@@ -28,8 +35,13 @@ fn graded(verdict: Verdict, reason: impl Into<String>, record: Option<Value>) ->
         verdict,
         reason: reason.into(),
         record,
+        judged: None,
     }
 }
+
+/// The model an intent scorer's calibration measured, and what it agreed on; or why its verdicts
+/// do not count, which starts with `not calibrated`.
+pub type Calibrated = Result<(String, Calibration), String>;
 
 /// The questions about a task whose trigger has `intent` and `noop`, about `state`.
 fn questions(intent: Option<&str>, noop: &[String], state: Value) -> Value {
@@ -67,8 +79,36 @@ fn questions(intent: Option<&str>, noop: &[String], state: Value) -> Value {
 }
 
 /// Grades `run` of `task` with the intent scorer `scorer`, whose decision model lives in the
-/// factory folder `dir`. A call that fails is `not evaluated`, never `UNKNOWN`.
-pub(crate) fn grade(dir: &Path, scorer: &Scorer, task: &Task, run: &Run) -> Graded {
+/// factory folder `dir`. A call that fails is `not evaluated`, never `UNKNOWN`. Its record is
+/// `calibrated` when `calibration` counts and the model it measured answered.
+pub(crate) fn grade(
+    dir: &Path,
+    scorer: &Scorer,
+    task: &Task,
+    run: &Run,
+    calibration: Option<&Calibrated>,
+) -> Graded {
+    let mut graded = verdict(dir, scorer, task, run);
+    let Some(record) = graded.record.as_mut() else {
+        return graded;
+    };
+    if record["evaluated"] != true {
+        return graded;
+    }
+    let counts = match calibration {
+        Some(Ok((model, calibration))) if record["model"] == model.as_str() => Some(Judged {
+            model: model.clone(),
+            calibration: calibration.clone(),
+        }),
+        _ => None,
+    };
+    record["calibrated"] = json!(counts.is_some());
+    graded.judged = counts;
+    graded
+}
+
+/// The verdict of the intent scorer `scorer` on `run` of `task`, before its calibration is read.
+fn verdict(dir: &Path, scorer: &Scorer, task: &Task, run: &Run) -> Graded {
     let (intent, noop) = (task.intent.as_deref(), &task.noop);
     if intent.is_none() && noop.is_empty() {
         return graded(
@@ -186,6 +226,210 @@ pub(crate) fn attention(db: &Connection, task: i64) -> rusqlite::Result<(bool, b
         [task],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )
+}
+
+/// An intent scorer with its labeled cases read, and the hashes its calibration is tied to.
+struct Opened<'a> {
+    scorer: &'a Scorer,
+    labels: Labels,
+    run_sha256: String,
+    cases_sha256: String,
+}
+
+/// Reads the intent scorer `name` of `factory`: its labeled cases, and its decision model's hash.
+fn open<'a>(factory: &'a Factory, name: &str) -> Result<Opened<'a>, String> {
+    let loaded = factory
+        .scorers
+        .get(name)
+        .ok_or_else(|| format!("no scorer {name} in scorers/"))?;
+    let scorer = &loaded.value;
+    if scorer.kind != ScoreKind::Intent {
+        return Err(format!(
+            "the scorer {name} is of kind {}, not judge or intent",
+            scorer.kind.name()
+        ));
+    }
+    let run = scorer.run.as_deref().ok_or("the scorer names no `run`")?;
+    let program = crate::score::inside(&factory.dir, run)?;
+    let evaluation = scorer.evaluation.as_deref().ok_or_else(|| {
+        format!("the intent scorer {name} names no `evaluation`: give it a file of labeled cases")
+    })?;
+    let cases_path = rules::beside(factory, loaded, evaluation)
+        .map_err(|why| format!("`evaluation` names {why}"))?;
+    let read = |path: &Path| std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()));
+    let labels =
+        labels::load(&cases_path).map_err(|why| format!("{}: {why}", cases_path.display()))?;
+    Ok(Opened {
+        scorer,
+        labels,
+        run_sha256: judge::sha256(&read(&program)?),
+        cases_sha256: judge::sha256(&read(&cases_path)?),
+    })
+}
+
+/// The intent scorer `name`'s calibration when its verdicts count: the latest stored for its
+/// current decision model and cases, at or above its `agreement`.
+pub fn calibrated(db: &Connection, factory: &Factory, name: &str) -> Calibrated {
+    let opened = open(factory, name).map_err(|why| format!("not calibrated: {why}"))?;
+    let stored: Option<(String, i64, i64)> = db
+        .query_row(
+            "SELECT json_extract(event, '$.data.model'), json_extract(event, '$.data.agreed'),
+               json_extract(event, '$.data.cases')
+             FROM trace WHERE type = 'factory.scorer.calibrated'
+               AND json_extract(event, '$.data.scorer') = ?1
+               AND json_extract(event, '$.data.kind') = 'intent'
+               AND json_extract(event, '$.data.run_sha256') = ?2
+               AND json_extract(event, '$.data.cases_sha256') = ?3
+             ORDER BY seq DESC LIMIT 1",
+            params![name, opened.run_sha256, opened.cases_sha256],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()
+        .map_err(|error| format!("not calibrated: {error}"))?;
+    let Some((model, agreed, cases)) = stored else {
+        return Err(format!(
+            "not calibrated: no agreement stored for this decision model and cases: run priory score --calibrate {name}"
+        ));
+    };
+    let calibration = Calibration {
+        agreed: agreed.max(0) as usize,
+        cases: cases.max(0) as usize,
+        spent: 0.0,
+    };
+    let needs = opened.scorer.agreement();
+    if calibration.agreement() < needs {
+        return Err(format!(
+            "not calibrated: it agreed on {}, under {}",
+            calibration.shown(),
+            judge::percent(needs)
+        ));
+    }
+    Ok((model, calibration))
+}
+
+/// What the calibration of an intent scorer measured, and why it stored nothing, if it did not.
+pub struct Measured {
+    pub rows: Vec<Row>,
+    pub needs: f64,
+    pub cases: usize,
+    pub refused: Option<String>,
+}
+
+impl Measured {
+    pub fn agreed(&self) -> usize {
+        self.rows.iter().filter(|row| row.agreed()).count()
+    }
+
+    /// The summary line under the table.
+    pub fn line(&self) -> String {
+        if let Some(refused) = &self.refused {
+            return format!("Nothing stored: {refused}");
+        }
+        let calibration = Calibration {
+            agreed: self.agreed(),
+            cases: self.cases,
+            spent: 0.0,
+        };
+        let verdict = match calibration.agreement() >= self.needs {
+            true => "calibrated",
+            false => "not calibrated",
+        };
+        format!(
+            "agreement: {}, {}, needs {}: {verdict}",
+            calibration.shown(),
+            judge::percent(calibration.agreement()),
+            judge::percent(self.needs),
+        )
+    }
+}
+
+/// Runs the intent scorer `name` once on each of its labeled cases and, when every call answered
+/// with one model, appends its agreement to the trace with the hashes of its decision model and
+/// cases.
+pub fn calibrate(db: &mut Connection, factory: &Factory, name: &str) -> Result<Measured, String> {
+    let opened = open(factory, name)?;
+    let mut measured = Measured {
+        rows: Vec::new(),
+        needs: opened.scorer.agreement(),
+        cases: opened.labels.cases.len(),
+        refused: None,
+    };
+    let mut models = BTreeSet::new();
+    for case in &opened.labels.cases {
+        let task = Task {
+            repo: None,
+            base: None,
+            request: case.request.clone(),
+            intent: case.intent.clone(),
+            noop: case.noop.clone(),
+            asked: case.asked,
+            wrote: case.wrote,
+        };
+        let run = Run {
+            id: 0,
+            step: String::new(),
+            result: Some(serde_json::to_value(&case.result).unwrap_or_default()),
+            asks: None,
+            lessons: Vec::new(),
+            latest: true,
+        };
+        let graded = verdict(&factory.dir, opened.scorer, &task, &run);
+        match graded
+            .record
+            .as_ref()
+            .filter(|record| record["evaluated"] == true)
+        {
+            Some(record) => {
+                models.insert(record["model"].as_str().unwrap_or_default().to_owned());
+            }
+            None if measured.refused.is_none() => {
+                measured.refused = Some(format!("the call for {} failed", case.name));
+            }
+            None => {}
+        }
+        measured.rows.push(Row {
+            case: case.name.clone(),
+            label: case.verdict,
+            verdict: graded.verdict,
+            reason: graded.reason,
+        });
+    }
+    if measured.refused.is_none() && models.len() > 1 {
+        let models: Vec<&str> = models.iter().map(String::as_str).collect();
+        measured.refused = Some(format!("{} answered, not one model", models.join(" and ")));
+    }
+    if measured.refused.is_some() {
+        return Ok(measured);
+    }
+    let agreed = measured.agreed();
+    let trace = Trace {
+        factory,
+        revision: runtime::revision(&factory.dir),
+        runner: None,
+        machine: room::hostname(),
+        usage: transcript::usage,
+    };
+    let data = json!({
+        "factory": factory.name,
+        "factory_revision": trace.revision,
+        "machine": trace.machine,
+        "scorer": name,
+        "kind": "intent",
+        "model": models.into_iter().next(),
+        "run_sha256": opened.run_sha256,
+        "cases_sha256": opened.cases_sha256,
+        "cases": measured.cases,
+        "agreed": agreed,
+        "agreement": (agreed as f64 / measured.cases.max(1) as f64 * 10_000.0).round() / 10_000.0,
+        "needs": measured.needs,
+    });
+    let error = |error: rusqlite::Error| error.to_string();
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(error)?;
+    trace::calibrated(&tx, &trace, data).map_err(error)?;
+    tx.commit().map_err(error)?;
+    Ok(measured)
 }
 
 /// The decision model's answers, in the order of the questions.

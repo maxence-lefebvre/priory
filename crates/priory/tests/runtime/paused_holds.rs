@@ -86,6 +86,32 @@ fn paused_holds_a_revived_task_until_unpause() {
 }
 
 #[test]
+fn a_revive_during_a_timed_pause_names_the_pauses_end() {
+    let mut setup = Setup::with_workflow("paused-revive-timed", STEPS);
+    setup.calls(&[result("hopeless")]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "dropped")
+    });
+    setup.gone("priory-1");
+    let paused = person(&setup, "pause", &["budget", "--for", "1h"]);
+    let end = paused
+        .strip_prefix("priory is paused until ")
+        .and_then(|rest| rest.get(..20))
+        .unwrap_or_else(|| panic!("{paused}"));
+
+    let revived = person(&setup, "revive", &["1"]);
+
+    assert_eq!(
+        revived,
+        format!(
+            "task 1 is ready at plan, generation 2; waits: priory is paused until {end}: budget\n"
+        )
+    );
+}
+
+#[test]
 fn a_revive_onto_a_human_step_leaves_the_answer_free_to_start_the_task_while_paused() {
     let mut setup = Setup::with_workflow("paused-revive-asleep", STEPS);
     setup.calls(&[result("hopeless"), result("passed")]);
