@@ -86,7 +86,7 @@ fn a_lane_day_cap_holds_new_starts_without_an_ask_and_the_desk_shows_it() {
     let desk = String::from_utf8(desk.stdout).unwrap();
     assert!(
         desk.lines().next().is_some_and(|line| line
-            == "spend cap reached: lane none/misc spent $101.00 of its day cap of $50.00; its new runs wait for the next day"),
+            == "spend cap reached: lane none/misc spent $101.00 of its day cap of $50.00; its new runs wait for the next day; 1 queued task waits for it; see it with `priory queue`"),
         "{desk}"
     );
 }
