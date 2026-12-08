@@ -365,6 +365,9 @@ See [Columns](#columns).
 - `priory report attention [--since <instant-or-duration>] [--by workflow|lane|kind] [--json]`:
   prints the person-minutes per merged pull request, how long asks waited, and the share of
   ended tasks per trigger that were no-ops. See [trace.md](../daemon/trace.md#attention).
+- `priory report asks [--since <instant-or-duration>] [--json]`: prints, per trigger and
+  `auto_answer` level, the share of auto answers a person overturned and the share of audit samples
+  a person answered otherwise. See [trace.md](../daemon/trace.md#asks).
 - `priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane] [--json]`:
   prints the cost per day and split by one dimension, then each spend cap with what it spent. See
   [trace.md](../daemon/trace.md#costs) and [spend.md](../daemon/spend.md).
@@ -410,6 +413,9 @@ An agent's settings and its shell call these. A person rarely does.
   [prompt-evals.md](prompt-evals.md#priory-mcp---eval).
 - `priory hook EVENT`: sends one of the harness's hook signals to the daemon. See
   [signals.md](../daemon/signals.md).
+- `priory hook StatusLine`: the status line command of a Claude run. It sends the `rate_limits` of
+  its input to the daemon as a usage cap's reading, prints nothing and always exits 0. See
+  [spend.md](../daemon/spend.md#where-the-reading-comes-from).
 - `priory mcp --outside`: the MCP server of a person's own session, which Priory did not start, on
   stdio. It serves `desk`, `asks`, `task`, `ask`, `add`, `answer` and `dismiss`. `answer` and
   `dismiss` decide only an ask a lead could answer, recorded as the session's decision. It exits 2

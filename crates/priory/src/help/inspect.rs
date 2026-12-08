@@ -62,8 +62,9 @@ pub const COMMANDS: &[Command] = &[
             "priory report [DIR] --workflow <name> [--since <instant-or-duration>] [--cost] [--by lane]",
             "priory report risk [DIR] [--workflow <name>] [--since <instant-or-duration>] [--by lane] [--json]",
             "priory report attention [--since <instant-or-duration>] [--by workflow|lane|kind] [--json]",
+            "priory report asks [--since <instant-or-duration>] [--json]",
         ],
-        about: "put, show and list store a report a workflow wrote, print the last one, or list them. pick, comment, reply, resolve and reopen act on a report. With --workflow, prints outcome counts and rates per step. risk prints the share of tasks judged wrong per irreversible step. attention prints the person-minutes per merged pull request and how long asks waited.",
+        about: "put, show and list store a report a workflow wrote, print the last one, or list them. pick, comment, reply, resolve and reopen act on a report. With --workflow, prints outcome counts and rates per step. risk prints the share of tasks judged wrong per irreversible step. attention prints the person-minutes per merged pull request and how long asks waited. asks prints, per trigger and auto_answer level, the share of auto answers overturned and of audit samples answered otherwise.",
         flags: &[
             ("--json", "prints JSON"),
             (

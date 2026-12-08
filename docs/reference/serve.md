@@ -432,7 +432,7 @@ Each item:
 | `since` | string or null | When the item started waiting |
 | `what` | string | What the item is about |
 | `routed_to` | string or null | An `ask` item's lead, which answers it in the person's place, or null. Other kinds have no `routed_to` |
-| `confidence`, `rationale` | string or null | An `ask` item's stated confidence and its rationale, or null. Other kinds have neither |
+| `confidence`, `rationale` | string or null | An `ask` item's stated confidence and its rationale, or null, as for an open audit sample. Other kinds have neither |
 | `autopilot_left` | string or null | Why [autopilot](../daemon/waits.md#autopilot) left an `ask` item to the person, or null. Other kinds have none |
 | `generation` | integer or null | The task's generation |
 | `candidates` | array | A `memories` item's waiting candidates. Other kinds have none |
@@ -544,6 +544,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `dismissable` | boolean | Whether a person may dismiss the ask. False for a step's ask and a hold's ask, which need an answer. Which asks take a written answer is in [waits.md](../daemon/waits.md#asks-and-answers) |
 | `approves_plan` | boolean | Whether the ask approves a plan, which `plan_file` of [the task](#task-in-detail) holds. See [The plan an ask approves](../daemon/asks.md#the-plan-an-ask-approves) |
 | `redirected` | boolean | Whether a written answer sent the task back: a `plan` task's approval to its grading step (see [tools.md](../daemon/tools.md#plan)), or a score gate's ask each task it held to its gated step (see [score.md](../daemon/score.md#a-judge-that-lost-its-calibration)) |
+| `audit` | boolean | Whether the ask was an audit sample of `auto_answer`. False while it is open, so an open sample lists as any other ask; its `confidence` and `rationale` read as null until it is answered. See [The audit sample](../daemon/waits.md#the-audit-sample) |
 | `plan_file` | object or null, absent | Another runner's ask only: the plan its runner posted with it, shaped as [the task's](#task-in-detail) `plan_file`. Null once the ask closes or when it approves no plan. Absent when its runner is older and posts no plan: the plan is then on that runner's view |
 | `recommendation`, `tradeoff` | string or null | What the agent recommends, and the trade-off |
 | `title`, `text` | string or null | The ask's title and its Markdown body. A human step's ask has the task's [merge risk](tools.md#merge-risk) as its body, when it has one |
@@ -553,7 +554,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `coordinator`, `run_id`, `session` | string or null | Who asked from outside Priory: its coordinator, its run id and its session |
 | `answer`, `answered_at` | string or null | The answer and when it came |
 | `answered_by` | string or null | Who answered: `cli`, `serve`, `agent:<lead>` for a lead's answer, `auto` for the daemon's answer at the task's [`auto_answer`](triggers.md#auto_answer) level, `autopilot` for its answer while a person had [autopilot](../daemon/waits.md#autopilot) on, or `session:<session>` for a person's own session through [`priory mcp --outside`](../daemon/tools.md#answers-from-the-session), which a dismissed ask keeps too. Null when unanswered, or answered before Priory recorded it |
-| `confidence`, `rationale` | string or null | How sure the agent was of its recommendation, `high`, `medium` or `low`, and why. Null when it stated none. See [tools.md](tools.md#confidence) |
+| `confidence`, `rationale` | string or null | How sure the agent was of its recommendation, `high`, `medium` or `low`, and why. Null when it stated none, and while the ask is an open audit sample. A plan's approval carries its grading result's. See [tools.md](tools.md#confidence) |
 | `autopilot_left`, `autopilot_why` | string or null | Why [autopilot](../daemon/waits.md#autopilot) left the open ask, and why it could answer the answered one, or null |
 | `routed_to` | string or null | The lead the ask is routed to, which answers it in the person's place, or null for a person. See [tools.md](../daemon/tools.md#hands-off) |
 | `delivery` | object or null | The latest delivery of an outside ask's answer or dismissal to its session: `state` (`queued`, `running`, `delivered` or `failed`), `revision`, `tries`, `error`, `since` and `cleared`, when a person cleared a failed one from the desk with `priory deliver --clear`. Null when nothing was delivered. See [asks.md](../daemon/asks.md) |
@@ -711,7 +712,7 @@ The fields of [Tasks](#tasks) but `title` and `changed`, plus `repo`, `branch`, 
 first created from, or null for a task with no worktree yet or one created before Priory kept it), `intervention` (`plan`, `hands-off` or null),
 `auto_answer` (`high`, `medium` or null; see [triggers.md](triggers.md#auto_answer)), `lead` (the agent that answers a `hands-off` task's asks, or null), `merge_risk` (as in
 [Asks](#asks)), `plan_goal`, `plan_testing`, `plan_brief` and `verification` (what the latest result that gave
-them sent as its `goal`, `testing`, `brief` and `verification`, else null; see [`result`](tools.md#resultoutcome-summary-evidence-commit-reason-branches-risk-goal-testing-brief-verification-feedback-batch)),
+them sent as its `goal`, `testing`, `brief` and `verification`, else null; see [`result`](tools.md#resultoutcome-summary-evidence-commit-reason-confidence-rationale-branches-risk-goal-testing-brief-verification-feedback-batch)),
 and these arrays, oldest first unless the table says otherwise:
 
 | Field | Each entry |

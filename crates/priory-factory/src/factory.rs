@@ -83,6 +83,8 @@ pub struct Settings {
     #[serde(default)]
     pub autopilot: Autopilot,
     #[serde(default)]
+    pub auto_answer: AutoAnswer,
+    #[serde(default)]
     pub runs: Runs,
     pub request: Option<RequestDefaults>,
     pub batch: Option<BatchDefaults>,
@@ -781,6 +783,22 @@ pub struct Asks {
     /// folder. It gets the ask's id, revision, session, `answered` or `dismissed`, and the answer
     /// as its arguments. Without it, the answer is only stored.
     pub deliver: Option<PathBuf>,
+}
+
+/// How the daemon checks the asks it answers under a task's `auto_answer` level.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AutoAnswer {
+    /// One eligible ask in this many goes to a person anyway, with its confidence hidden until
+    /// they answer, so the share they answer otherwise measures the level: 10 when unset.
+    pub audit: Option<std::num::NonZeroU32>,
+}
+
+impl AutoAnswer {
+    /// One eligible ask in this many goes to a person.
+    pub fn audit(&self) -> u32 {
+        self.audit.map_or(10, std::num::NonZeroU32::get)
+    }
 }
 
 /// What `priory autopilot` may answer while a person has it on.
@@ -3300,6 +3318,15 @@ impl Factory {
         self.settings
             .as_ref()
             .and_then(|settings| settings.value.critic.as_deref())
+    }
+
+    /// One eligible ask in this many goes to a person anyway, from `factory.toml`.
+    pub fn audit(&self) -> u32 {
+        self.settings
+            .as_ref()
+            .map_or(AutoAnswer::default().audit(), |settings| {
+                settings.value.auto_answer.audit()
+            })
     }
 
     /// The workflows whose green plans autopilot approves, from `factory.toml`.

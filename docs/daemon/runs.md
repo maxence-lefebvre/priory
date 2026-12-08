@@ -35,7 +35,9 @@ harness, so one workflow can mix `claude-code` and [`codex`](codex.md). `claude`
   `priory` MCP server's tools plus the agent's `allow` and `deny` rules; a `PreToolUse` hook that
   denies `AskUserQuestion` and tells the agent to call `ask`; the permission hooks; and a
   `skillOverrides` that turns off `auto-mode-setup`, whose panel would hold the session until a key
-  closes it.
+  closes it; and a `statusLine` command, `priory hook StatusLine`, that sends the plan's usage to
+  the daemon ([spend.md](spend.md#where-the-reading-comes-from)). It replaces a status line of the
+  person's own settings in the run.
 - `--mcp-config`: `$PRIORY_HOME/prompts/<session>.mcp.json`, readable by its owner only. It holds
   the `priory` MCP server and the servers the agent's `mcpServers` names, copied from the user scope
   of the person's Claude config at each start. A definition can hold tokens, so it never goes on the

@@ -6,7 +6,6 @@ use crate::trace::Trace;
 use priory_runtime::script::{self, Script};
 use rusqlite::Connection;
 use std::path::Path;
-use std::process::Command;
 use std::time::Duration;
 
 /// How long the command may run: opening a terminal takes seconds.
@@ -36,13 +35,13 @@ pub(crate) fn start(
         Ok(exe) => exe,
         Err(reason) => return failed(db, trace, run, &reason, ""),
     };
-    let mut attach = Command::new(command);
-    attach
-        .args([task.to_string(), run.to_string()])
-        .env("PRIORY_TASK", task.to_string())
-        .env("PRIORY_RUN", run.to_string())
-        .env("PRIORY_TMUX", tmux)
-        .env("PRIORY_EXE", exe);
+    let mut attach = crate::secrets::daemon_env(trace.factory)
+        .set("PRIORY_TASK", task.to_string())
+        .set("PRIORY_RUN", run.to_string())
+        .set("PRIORY_TMUX", tmux)
+        .set("PRIORY_EXE", exe)
+        .command(command);
+    attach.args([task.to_string(), run.to_string()]);
     let log = home.join("attach").join(format!("{run}.log"));
     match script::spawn_command(attach, &trace.factory.dir, &log, TIMEOUT) {
         Ok(script) => running.push(Attaching { run, script }),
