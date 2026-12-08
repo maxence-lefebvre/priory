@@ -354,11 +354,11 @@ item changes nothing and says who acknowledged it first. The trace records each 
 `factory.desk.acknowledged` ([trace-schema.md](../trace-schema.md#factorydeskacknowledged)).
 
 An item that ends and comes back is unacknowledged again. The acknowledgement keeps the time the
-item started waiting, its `since`, and for an ask also its revision. It holds only while the desk
-lists the item with that same time and revision. So:
+item started waiting, its `since`, for an ask also its revision, and for a blocked or failed task
+also how many times its state changed. It holds only while the desk lists the item with those same
+values. So:
 
-- a task that is revived and fails again loses its acknowledgement, as each state change of a task
-  clears it, even inside the second the acknowledgement was made;
+- a task that is revived and fails again has changed state twice more, even inside one second;
 - an ask asked again, or given back by a lead, has a new revision;
 - a blocked task that fails is a new `failed` item;
 - a `pattern` with a new match, and a new failed `delivery`, have a new `since`.

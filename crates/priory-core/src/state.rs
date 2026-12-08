@@ -3100,11 +3100,16 @@ const SCHEMA_174: &str = concat!(
 );
 
 // `tasks.changed` has one-second resolution, so a task that fails again inside the second of its
-// acknowledgement would keep it: each state change clears the task's acknowledgement instead.
+// acknowledgement would keep it. Each task's count of state changes joins its desk mark instead.
 const SCHEMA_175: &str = "
-CREATE TRIGGER IF NOT EXISTS ack_ends_on_a_task_state_change AFTER UPDATE OF state ON tasks
+CREATE TABLE IF NOT EXISTS task_state_changes (
+  task    INTEGER PRIMARY KEY,
+  changes INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS task_state_counted AFTER UPDATE OF state ON tasks
   WHEN NEW.state IS NOT OLD.state BEGIN
-  DELETE FROM acks WHERE kind IN ('blocked', 'failed') AND item = CAST(NEW.id AS TEXT);
+  INSERT INTO task_state_changes (task, changes) VALUES (NEW.id, 1)
+    ON CONFLICT (task) DO UPDATE SET changes = changes + 1;
 END;
 PRAGMA user_version = 175;
 ";
@@ -3250,8 +3255,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 174 only adds `acks`: a release before it shows every desk item unacknowledged.
     Kind::Additive,
-    // 175 only adds a trigger: a release before it keeps an acknowledgement through a refailure
-    // inside one second, as before.
+    // 175 only adds `task_state_changes` and the trigger that counts into it: a release before it
+    // keeps an acknowledgement through a refailure inside one second, as before.
     Kind::Additive,
 ];
 
