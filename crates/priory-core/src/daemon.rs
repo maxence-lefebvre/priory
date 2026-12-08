@@ -1496,6 +1496,7 @@ enum Input {
     Scoped(crate::scoped::Line),
     News(crate::news::Line),
     Gauge(crate::gauge::Line),
+    Budget(crate::notice::Line),
     Todo(crate::todo::Line),
     Subscribe(subscribe::Line),
     Unsubscribe(subscribe::EndLine),
@@ -1868,6 +1869,7 @@ fn take_line(
         Ok(Input::Gauge(line)) => {
             Ok((replied(crate::gauge::warned(db, &line.gauge, trace)?), None))
         }
+        Ok(Input::Budget(line)) => Ok((replied(crate::notice::taken(db, &line.budget)?), None)),
         Ok(Input::Todo(line)) => Ok((
             replied(crate::todo::change(db, &line, trace.factory)?),
             None,

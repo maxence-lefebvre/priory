@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 165;
+pub(crate) const VERSION: i64 = 166;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2917,9 +2917,18 @@ CREATE TABLE IF NOT EXISTS audit_blocks (
 "
 );
 
+// The runs that heard their budget notice, so a daemon restart does not send it again. A side
+// table, so the upgrade tests can migrate it again.
+const SCHEMA_165: &str = "
+CREATE TABLE IF NOT EXISTS notices (
+  run INTEGER PRIMARY KEY
+);
+PRAGMA user_version = 165;
+";
+
 // The kept runs: a run of a step with `keep` that ended asleep while its agent process stays, at
 // most one per task. A side table, so the upgrade tests can migrate it again.
-const SCHEMA_165: &str = concat!(
+const SCHEMA_166: &str = concat!(
     "CREATE TABLE IF NOT EXISTS kept_runs (
   run  INTEGER PRIMARY KEY,
   task INTEGER NOT NULL UNIQUE,
@@ -2927,7 +2936,7 @@ const SCHEMA_165: &str = concat!(
 );
 ",
     bumps!("kept_runs"),
-    "PRAGMA user_version = 165;
+    "PRAGMA user_version = 166;
 "
 );
 
@@ -2953,7 +2962,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
-    SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165,
+    SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166,
 ];
 
 /// What a migration does to the releases before it.
@@ -3046,7 +3055,9 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 164 only adds `result_confidence`, `audits` and `audit_blocks`: a release before it shows an
     // audited ask's confidence.
     Kind::Additive,
-    // 165 only adds `kept_runs`: a release before it reads a kept run as ended, and its start
+    // 165 only adds `notices`: a release before it may send a budget notice again.
+    Kind::Additive,
+    // 166 only adds `kept_runs`: a release before it reads a kept run as ended, and its start
     // kills the kept process as an ended run's.
     Kind::Additive,
 ];
