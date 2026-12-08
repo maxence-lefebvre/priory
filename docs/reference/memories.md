@@ -77,8 +77,9 @@ line of `paths`, or of its first item in a YAML list on its own lines.
 ## Path globs
 
 A memory's `paths`, and a skill's `paths` in its `SKILL.md` (see
-[skills.md](../daemon/skills.md#skills-and-memories-by-path)), hold globs relative to the root of
-the task's repository. One glob is a string, several are a list.
+[skills.md](../daemon/skills.md#skills-and-memories-by-path)), and
+[`[queue] overlap_ignore`](factory.md#queue) hold globs relative to the root of the task's
+repository. One glob is a string, several are a list.
 
 | Glob part | Matches | Example | Matches | Does not match |
 | --------- | ------- | ------- | ------- | -------------- |
