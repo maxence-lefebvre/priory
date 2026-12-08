@@ -103,6 +103,12 @@ impl Home {
     }
 }
 
+std::thread_local! {
+    /// The folder that stands in for GitHub on this test's thread: it holds `<owner>/<name>.git`.
+    pub(super) static GITHUB: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+mod fetch;
 mod harness;
 mod hooks;
 mod worktrees;
