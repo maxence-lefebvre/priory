@@ -5,7 +5,8 @@ could ask a named investigator agent one question, and get the report in its nex
 builds nothing. It holds the model, the first code slice with its tests, the slices after it, and
 the open questions with a recommendation for each.
 
-Status: partly built. The first slice and the consult from a person (later slice 4) are on main
+Status: partly built. The first slice, a consult with no worktree (later slice 2) and the consult
+from a person (later slice 4) are on main
 ([tools.md](../daemon/tools.md#consulting-an-investigator)). Real-run tests prove two of the three
 harness facts (later slice 8). The other later slices are not built.
 
@@ -354,18 +355,21 @@ Tests, through the CLI with the fake harness the daemon tests use:
 ## Later slices
 
 1. Not built. The question and the report on the task page, from a reviewed design.
-2. Not built. No worktree for a consult. The first slice gives the investigator a worktree as a lead
-   task has one. An investigator that reads only outside systems needs none.
+2. Built. No worktree for a consult. The first slice gave the investigator a worktree as a lead
+   task has one. An investigator that reads only outside systems needs none. Where it differs:
+   every investigator runs in an empty folder, `PRIORY_HOME/consults/<task>`, with no agent key to
+   keep a worktree, so a `Read` or `Grep` rule reads nothing of the repository. A person's consult
+   needs no repository: `--repo` only picks the repository whose secrets the investigator gets.
 3. Not built. Several consults in one turn: the worker asks two investigators and wakes when both
-   reported.
+   reported. It needs a migration: the unique index `one_open_consult_per_task` on `consults` allows
+   one open consult per task, and dropping it is not an additive migration.
 4. Built. A consult from a person: `priory consult AGENT QUESTION` prints the report, for the desk
    and for a person's own session through [priory-plugin.md](priory-plugin.md). The command waits
    and prints the report or the no-report line
    ([tools.md](../daemon/tools.md#a-consult-from-a-person)). Where it differs: it is a command only,
    with no `consult` tool on the outside server, since a call that waits up to `deadline` meets an
    MCP client's timeout, and a person's session runs the command. A person may consult every
-   investigator. The investigator's task needs a repository, from `--repo` or `triggers/cli.toml`,
-   until slice 2 drops its worktree.
+   investigator. Slice 2 dropped the investigator's worktree, so it needs no repository.
 5. Not built. A report kept for reuse: the same question about the same issue within an hour returns
    the stored report, marked with its age.
 6. Not built. Codex investigators, once a Codex run can be limited to named MCP tools.

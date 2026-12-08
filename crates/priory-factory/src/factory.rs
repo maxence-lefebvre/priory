@@ -166,7 +166,8 @@ pub struct Upgrade {
     pub units: [String; 2],
 }
 
-fn units() -> [String; 2] {
+/// The units of the daemon and the intake that `contrib/systemd/` installs.
+pub fn units() -> [String; 2] {
     ["priory-daemon", "priory-intake"].map(|unit| format!("{unit}.service"))
 }
 
@@ -767,6 +768,9 @@ pub struct BatchDefaults {
     pub workflow: String,
     /// The workflow of each entry's task; the `[request]` workflow when unset.
     pub entries: Option<String>,
+    /// How many pull requests a batch may open in a day before its new entries wait to start; no
+    /// window when unset.
+    pub rollout: Option<std::num::NonZeroU32>,
 }
 
 /// What happens to the answer of an ask: where an agent's ask can run a command, and how an
