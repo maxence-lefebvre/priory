@@ -428,8 +428,9 @@ impl<'a> Upgrader<'a> {
             self.rehearse(home, staged, &host, &trace.factory.dir);
             return Ok(());
         };
-        let journal = plan(home, staged, rehearsal, host, units, trace.factory)?;
-        let started = journal::claim(home, &journal, &journal.exe)
+        let mut journal = plan(home, staged, rehearsal, host, units, trace.factory)?;
+        let exe = journal.exe.clone();
+        let started = journal::claim(home, &mut journal, &exe, Some(READY_WITHIN))
             .and_then(|()| {
                 println!("priory daemon: upgrading to {}", journal.to);
                 journal::start(home, &journal)
@@ -1024,7 +1025,8 @@ fn plan(
         units,
         answers_within: ANSWERS_WITHIN,
         watch: WATCH,
-        ready_by: Some(journal::now() + READY_WITHIN),
+        // `claim` sets it once the helper is in place.
+        ready_by: None,
         bound,
         intake_stable: false,
         reason: None,

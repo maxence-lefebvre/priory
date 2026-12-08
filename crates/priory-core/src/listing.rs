@@ -1857,6 +1857,7 @@ pub fn desk(
     }
     list.retain(|item| all || item["snoozed_until"].is_null());
     let pause = crate::suppress::pause(db, list)?;
+    let spend_caps = crate::suppress::caps(db, list)?;
     list.extend(crate::runners::unaccepted_desk_items(db)?);
     for (path, task, reason) in sweep::stays(db, home)? {
         list.push(json!({
@@ -1909,6 +1910,7 @@ pub fn desk(
         "pause": pause,
         "autopilot": crate::autopilot::status(db)?,
         "caps": caps,
+        "spend_caps": spend_caps,
         "reviews": crate::review::desk_lines(db)?,
         "keep_busy": crate::keep_busy::desk(db)?,
         "banner": stall::banner(db)?,

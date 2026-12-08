@@ -156,9 +156,9 @@ pub fn roll_back(yes: bool) -> Result<(), String> {
     journal.phase = Phase::RollingBack;
     journal.reason = Some("a person rolled it back".to_owned());
     journal.refuse = true;
-    journal.ready_by = None;
     // The old binary runs its own rollback, as it would have run the upgrade.
-    journal::claim(&home, &journal, &journal.kept)?;
+    let kept = journal.kept.clone();
+    journal::claim(&home, &mut journal, &kept, None)?;
     if let Err(error) = journal::start(&home, &journal) {
         if journal::lock(&home, Duration::ZERO)?.is_some() {
             journal::remove(&home)?;
