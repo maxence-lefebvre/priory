@@ -632,6 +632,9 @@ fn verdict(
     if held(tx, task)? {
         return Ok(Err("its task is held".to_owned()));
     }
+    if crate::audit::of(tx, ask.id)? {
+        return Ok(Err("it is an audit sample of auto_answer".to_owned()));
+    }
     let Some(flow) = factory.workflows.get(&ask.workflow) else {
         return Ok(Err(format!(
             "its workflow {} is no longer in the factory",

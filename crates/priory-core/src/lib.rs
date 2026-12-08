@@ -1,4 +1,5 @@
 mod attach;
+mod audit;
 pub mod autopilot;
 pub mod batch;
 pub mod bench;
