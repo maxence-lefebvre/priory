@@ -74,8 +74,8 @@ impl<'f> Checks<'f> {
         })
     }
 
-    /// Why `start` waits, if it does. `checking` runs between the caps and the limits, as the
-    /// queue's own probes do.
+    /// Why `start` waits, if it does. `checking`, the queue's own probes, runs last: a fetch that
+    /// passes by itself never hides the lane or trigger cap that holds the task.
     pub(crate) fn waits(
         &self,
         db: &Connection,
@@ -113,19 +113,18 @@ impl<'f> Checks<'f> {
         if let Some(reason) = crate::plan_usage::waits(&self.usage, start.harness) {
             return Ok(Some(Wait::factory(reason)));
         }
-        if let Some(reason) = checking() {
-            return Ok(Some(Wait::factory(reason)));
-        }
         if start.new_work {
             let scope = (start.lane, start.batch, start.band);
             if let Some(reason) = crate::review::waits(db, factory, scope)? {
                 return Ok(Some(Wait::own(reason)));
             }
         }
-        if start.helper {
-            return Ok(None);
+        if !start.helper
+            && let Some(reason) = crate::state::crowded(db, factory, start.trigger, start.lane)?
+        {
+            return Ok(Some(Wait::own(reason)));
         }
-        Ok(crate::state::crowded(db, factory, start.trigger, start.lane)?.map(Wait::own))
+        Ok(checking().map(Wait::factory))
     }
 
     /// Why a wake of `task` into its kept process waits, if it does: a spend cap, a usage cap for
