@@ -339,7 +339,8 @@ See [Columns](#columns).
   prints `{"evidence": [...]}`, each item as [the API](serve.md#evidence) gives it. See
   [evidence.md](../daemon/evidence.md).
 - `priory actions`: prints each code step's and each answer's action, with its status, error and
-  output. Read it when a code step failed, or to read what a `staged` action would have done. See
+  output, one action per line. It writes a line break in a field as `\n` and a backslash as `\\`.
+  Read it when a code step failed, or to read what a `staged` action would have done. See
   [tools.md](../daemon/tools.md#code-steps).
 - `priory trace`: prints every trace record, one JSON object per line. See
   [trace.md](../daemon/trace.md).

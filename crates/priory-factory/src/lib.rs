@@ -14,6 +14,7 @@ pub mod publish;
 pub mod readiness;
 pub mod rules;
 pub mod secrets;
+pub mod staged;
 pub mod usage;
 
 /// A count and its noun, such as `1 task` or `2 tasks`; `many` covers irregular plurals.

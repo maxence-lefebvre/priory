@@ -114,6 +114,7 @@ mod skills;
 mod slack;
 mod slice;
 mod stacks;
+mod staged_writes;
 mod stall_handler;
 mod stalls;
 mod starts;

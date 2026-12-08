@@ -56,7 +56,7 @@ const COMMANDS: &[(&str, &[&str], &[&str])] = &[
 ];
 
 /// MCP tools that are irreversible whatever their server is named: `mcp__<server>__<tool>`.
-const TOOLS: &[&str] = &[
+pub(crate) const TOOLS: &[&str] = &[
     "add_issue_comment",
     "send_message",
     "slack_send_message",
@@ -71,7 +71,7 @@ const TOOLS: &[&str] = &[
 
 /// MCP tools that a command guard covers. The guard cannot read a tool's arguments, so any review
 /// counts as an approval and any file write as a push to the default branch.
-const NAMED_TOOLS: &[(&[&str], &str)] = &[
+pub(crate) const NAMED_TOOLS: &[(&[&str], &str)] = &[
     (
         &["merge_pull_request", "enable_pr_auto_merge"],
         "gh-pr-merge",
@@ -128,6 +128,10 @@ pub const OUTSIDE: &str = "priory-outside";
 
 /// The guard on a call that publishes one of the factory's private terms, which nothing grants.
 pub const PRIVATE: &str = "private-terms";
+
+/// The guard on a call that publishes, such as `git push` or `gh pr create`, which a run's hook
+/// sends only at an irreversible step of a staged task, so the daemon records it.
+pub const STAGED_PUBLISH: &str = "staged-publish";
 
 /// The guard on a script nested too deep for the guard to read, which nothing grants.
 pub const UNREADABLE: &str = "unreadable";
@@ -349,12 +353,15 @@ pub(crate) fn starts<S: AsRef<str>>(words: &[String], run: &[S], flags: &[S]) ->
     if words[0] != program.as_ref() {
         return false;
     }
-    let positional = positional(words);
-    let leads = positional.len() >= rest.len()
-        && rest
-            .iter()
-            .zip(&positional)
-            .all(|(want, got)| want.as_ref() == *got);
+    let leads_with = |positional: Vec<&str>| {
+        positional.len() >= rest.len()
+            && rest
+                .iter()
+                .zip(&positional)
+                .all(|(want, got)| want.as_ref() == *got)
+    };
+    // A flag before gh's subcommand may take the next word as its value, so read it both ways.
+    let leads = leads_with(positional(words)) || words[0] == "gh" && leads_with(gh_command(words));
     let flagged = flags.is_empty()
         || words[1..].iter().any(|word| {
             flags.iter().any(|flag| {
@@ -414,6 +421,30 @@ pub(crate) fn positional(words: &[String]) -> Vec<&str> {
     positional
 }
 
+/// The positional words of a `gh` call when every flag before its subcommand takes the next word
+/// as its value, as cobra lets an unknown flag do. It differs from `positional` when a flag stands
+/// before the subcommand, which leaves the call unsure.
+pub(crate) fn gh_command(words: &[String]) -> Vec<&str> {
+    let mut positional = Vec::new();
+    let mut args = words[1..].iter();
+    while let Some(arg) = args.next() {
+        if arg == "--" {
+            positional.extend(args.map(String::as_str));
+            break;
+        }
+        let path = match positional.first() {
+            Some(&("api" | "status")) => 1,
+            _ => 2,
+        };
+        if !arg.starts_with('-') || arg == "-" {
+            positional.push(arg.as_str());
+        } else if takes_value("gh", arg) || positional.len() < path && !arg.contains('=') {
+            args.next();
+        }
+    }
+    positional
+}
+
 /// A `gh api` call that writes: a method other than GET, or a field or body, which makes it a POST.
 pub(crate) struct Request {
     method: Option<String>,
@@ -448,9 +479,21 @@ pub(crate) fn gh_request(words: &[String]) -> Option<Request> {
             "--input" => opaque = value().is_some(),
             "-R" | "--repo" | "-H" | "--header" | "-q" | "--jq" | "-t" | "--template"
             | "--hostname" | "-p" | "--preview" | "--cache" => drop(value()),
-            _ if arg.starts_with("-X") && arg.len() > 2 => method = Some(arg[2..].to_owned()),
-            _ if (arg.starts_with("-f") || arg.starts_with("-F")) && arg.len() > 2 => {
-                fields.push(arg[2..].to_owned())
+            // A cluster such as `-iXPUT`: the first letter that takes a value takes the rest.
+            _ if !arg.starts_with("--") && arg.len() > 2 && arg.starts_with('-') => {
+                let letters = &arg[1..];
+                if let Some(at) = letters.find(['X', 'f', 'F', 'H', 'q', 't', 'p']) {
+                    let attached = &letters[at + 1..];
+                    let value = match attached.is_empty() {
+                        true => value(),
+                        false => Some(attached.to_owned()),
+                    };
+                    match &letters[at..=at] {
+                        "X" => method = value,
+                        "f" | "F" => fields.extend(value),
+                        _ => {}
+                    }
+                }
             }
             _ if arg.starts_with('-') => {}
             _ if !api => api = true,
@@ -855,7 +898,16 @@ pub(crate) const PRINTED: &str = "\0printed";
 pub(crate) const WRITES: &str = "\0writes";
 pub(crate) const LITERAL: &str = "literal";
 
-pub(crate) const NOTES: &[&str] = &[TEXT, SCOPE, OPAQUE, VARIABLE, PRINTED, WRITES];
+/// A redirection target that expands, as written, after its `WRITES` note's empty path.
+pub(crate) const TARGET: &str = "\0target";
+
+/// The commands after this note, up to the next `SCOPE`, read stdin from a file, a heredoc, a
+/// here-string or a pipe.
+pub(crate) const STDIN: &str = "\0stdin";
+
+pub(crate) const NOTES: &[&str] = &[
+    TEXT, SCOPE, OPAQUE, VARIABLE, PRINTED, WRITES, TARGET, STDIN,
+];
 
 /// The command the splitter records for a script nested past `DEPTH`: no program has this name.
 const TOO_DEEP: &str = "\0too deeply nested for the guard to read";
@@ -882,6 +934,7 @@ fn parse(script: &str, depth: usize, found: &mut Vec<Vec<String>>) {
         expansion: None,
         expanding: Vec::new(),
         writes: Vec::new(),
+        reads_stdin: false,
         found,
     };
     split.run();
@@ -903,6 +956,7 @@ fn substitutions(text: &str, depth: usize, found: &mut Vec<Vec<String>>) {
         expansion: None,
         expanding: Vec::new(),
         writes: Vec::new(),
+        reads_stdin: false,
         found,
     };
     while let Some(c) = text.peek(0) {
@@ -950,8 +1004,10 @@ struct Split<'a> {
     expansion: Option<&'static str>,
     /// The current command's words that expand, each with its note.
     expanding: Vec<(&'static str, String)>,
-    /// The files the current command's redirections write.
-    writes: Vec<String>,
+    /// The files the current command's redirections write, and each target as written.
+    writes: Vec<(String, String)>,
+    /// The current command reads stdin from a redirection, a heredoc, a here-string or a pipe.
+    reads_stdin: bool,
     found: &'a mut Vec<Vec<String>>,
 }
 
@@ -969,7 +1025,8 @@ impl Split<'_> {
         if let Some(word) = self.word.take() {
             if let Some(redirect) = self.redirect.take() {
                 if matches!(redirect, Redirect::Write) {
-                    self.writes.push(expansion.map_or(word, |_| String::new()));
+                    let path = expansion.map_or(word.clone(), |_| String::new());
+                    self.writes.push((path, word));
                 }
                 return;
             }
@@ -987,6 +1044,7 @@ impl Split<'_> {
     fn end_command(&mut self) {
         self.end_word();
         let words = std::mem::take(&mut self.words);
+        let reads_stdin = std::mem::take(&mut self.reads_stdin);
         self.note_writes(&words);
         for (note, word) in std::mem::take(&mut self.expanding) {
             self.found.push(vec![note.to_owned(), word]);
@@ -1002,6 +1060,9 @@ impl Split<'_> {
         }
         if !matches!(words[0].as_str(), "cd" | "pushd") {
             self.scope();
+        }
+        if reads_stdin {
+            self.found.push(vec![STDIN.to_owned()]);
         }
         let before = self.found.len();
         unwrap(&words, self.depth, self.found);
@@ -1034,6 +1095,7 @@ impl Split<'_> {
         };
         self.end_command();
         self.stdin.extend(printed);
+        self.reads_stdin = true;
     }
 
     fn scope(&mut self) {
@@ -1048,10 +1110,14 @@ impl Split<'_> {
             Some("cat") => words.len() == 1 && !self.heredocs.is_empty(),
             _ => false,
         };
-        for path in std::mem::take(&mut self.writes) {
+        for (path, target) in std::mem::take(&mut self.writes) {
+            let expanded = path.is_empty();
             let mut note = vec![WRITES.to_owned(), path];
             note.extend(literal.then(|| LITERAL.to_owned()));
             self.found.push(note);
+            if expanded {
+                self.found.push(vec![TARGET.to_owned(), target]);
+            }
         }
     }
 
@@ -1230,11 +1296,13 @@ impl Split<'_> {
             self.at += 1;
             let heredoc = self.heredoc();
             self.heredocs.push(heredoc);
+            self.reads_stdin = true;
             return;
         }
         if c == '<' && self.peek(0) == Some('<') {
             self.at += 2;
             self.herestring = true;
+            self.reads_stdin = true;
             return;
         }
         let mut writes = c == '>';
@@ -1248,6 +1316,8 @@ impl Split<'_> {
             }
             return;
         }
+        // A plain `<` reads stdin; `<>` both reads and writes the file.
+        self.reads_stdin |= c == '<';
         self.redirect = Some(if writes {
             Redirect::Write
         } else {
@@ -1452,7 +1522,7 @@ fn printed(found: &[Vec<String>]) -> Option<Vec<String>> {
     let text = found.iter().any(|words| words[0] == TEXT);
     let mut rest = found
         .iter()
-        .filter(|words| words[0] != SCOPE && words[0] != TEXT);
+        .filter(|words| ![SCOPE, TEXT, STDIN].contains(&words[0].as_str()));
     let (Some(cat), None) = (rest.next(), rest.next()) else {
         return None;
     };
@@ -1608,6 +1678,12 @@ fn unwrap(words: &[String], depth: usize, found: &mut Vec<Vec<String>>) {
                         if let Some(script) =
                             rest[flag + 1..].iter().find(|arg| !arg.starts_with('-'))
                         {
+                            // An empty script came from a substitution, whose output is unknown.
+                            if script.is_empty() {
+                                let mut command = vec![program.to_owned()];
+                                command.extend_from_slice(rest);
+                                found.push(command);
+                            }
                             parse(script, depth + 1, found);
                         }
                         return;
@@ -2066,6 +2142,13 @@ mod tests {
     }
 
     #[test]
+    fn a_substitution_that_cats_a_heredoc_prints_its_text() {
+        let found = read("gh pr create -t x -b \"$(cat <<'EOF'\non vault9\nEOF\n)\"");
+        assert!(found.iter().any(|words| words[0] == PRINTED), "{found:?}");
+        assert!(!found.iter().any(|words| words[0] == OPAQUE), "{found:?}");
+    }
+
+    #[test]
     fn a_descriptor_number_before_a_redirection_is_not_an_argument() {
         assert_eq!(
             hit("2>/dev/null gh pr merge 12").as_deref(),
@@ -2407,6 +2490,16 @@ mod tests {
                 Some(guard),
                 "{tool}"
             );
+        }
+    }
+
+    #[test]
+    fn a_gh_flag_before_the_subcommand_or_an_api_cluster_keeps_the_merge_guard() {
+        for command in [
+            "gh pr --body view merge 12",
+            "gh api -iXPUT repos/o/r/pulls/1/merge",
+        ] {
+            assert_eq!(hit(command).as_deref(), Some("gh-pr-merge"), "{command}");
         }
     }
 
