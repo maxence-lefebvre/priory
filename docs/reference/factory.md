@@ -34,6 +34,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `slack` | table | no | no Slack shortcut | The Slack message shortcut. See [`[slack.shortcut]`](#slackshortcut) | |
 | `asks` | table | no | answers are only stored | What happens to the answer of an ask from outside Priory. See [`[asks]`](#asks) | |
 | `runs` | table | no | no command at a run's start | What the daemon runs when a run starts. See [`[runs]`](#runs) | |
+| `keep` | table | no | 2 kept runs, each for 8 hours | How many kept runs a runner holds, and for how long. See [`[keep]`](#keep) | |
 | `auto_answer` | table | no | one eligible ask in 10 goes to a person | How the daemon checks the asks it answers by a task's `auto_answer` level. See [`[auto_answer]`](#auto_answer) | |
 | `autopilot` | table | no | no plan approved, the machine's zone | What `priory autopilot` may approve, and the zone of its end. See [`[autopilot]`](#autopilot) | |
 | `links` | table of strings | no | the built-in `#n` link | Autolinks, each a regex and a URL template. See [`[links]`](#links) | |
@@ -49,6 +50,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `sandboxes` | table of tables | no | no sandbox | The jails a workflow can start its agents in, by name. See [`[sandboxes.<name>]`](#sandboxesname) | |
 | `secrets` | table of tables | no | no secret | The secrets an agent or a step can get, by name. See [`[secrets.<name>]`](#secretsname) | |
 | `trust_worktrees` | bool | no | `false`: a person trusts each folder by hand | The daemon records Claude Code's, Codex's and direnv's folder trust for each run's worktree and clone, for the repositories the factory names. When the worktree has an `.envrc` that passes the check against the commit the task started from or the default branch, and `direnv` is installed, the run starts in its environment. See [sessions.md](../daemon/sessions.md#trusting-the-worktrees-and-the-clone) | `true` |
+| `patterns` | table | no | a pattern shows on the desk from 2 tasks | When a failure pattern shows on the desk. See [`[patterns]`](#patterns) | |
 | `upgrade` | table | no | nothing is looked up or installed | Which releases the daemon installs by itself. See [`[upgrade]`](#upgrade) | |
 | `repos` | table of tables | no | no recipe runs | The setup, resume and teardown recipes, the cloud opt-in and the cloud setup script of each repository. See [`[repos]`](#repos) | |
 
@@ -72,6 +74,15 @@ picker fills an idle queue from, and the zones that set how each picked task run
 | `age` | duration | no | none: no task moves | How long a task waits in the queue for each band it moves up in start order, up to the highest band not in `preempt` | `"24h"` |
 | `review_limit` | integer, at least 1 | no | no limit | How many pull requests of a lane, or of a batch, may wait for a person before its new tasks wait to start. A lane's own [`review_limit`](lanes.md#lane-keys) replaces it for that lane. A task of the first band never waits | `5` |
 | `fair` | `lane` | no | oldest first | What the queue takes turns between inside a band, among the tasks no person ordered | `"lane"` |
+
+## `[patterns]`
+
+See [patterns.md](../daemon/patterns.md) for what a failure pattern is. The daemon records the key
+in the state when it starts and on each reload, so the desk and `priory patterns` read it.
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `least` | integer, at least 2 | no | `2` | The fewest tasks an open pattern holds before the desk and `priory patterns` show it. One task is already its own `failed` or `blocked` row, so `priory check` refuses 0 and 1 | `3` |
 
 ## `[cloud]`
 
@@ -453,6 +464,16 @@ See [sessions.md](../daemon/sessions.md#opening-a-run-when-it-starts) for when t
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `attach` | string | no | none: no run opens by itself | The command that opens a new run of a step with `attach = true`, relative to the factory folder. It gets the task id and the run id as its arguments. `priory check` refuses one that is not an executable file | `"adapters/herdr/attach"` |
+
+## `[keep]`
+
+A kept run is a run of a step with `keep = true` that ended asleep while its agent process stays.
+See [kept-runs.md](../daemon/kept-runs.md).
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `max` | integer | no | `2` | The most kept runs a runner holds at once. Past it, the longest idle process stops | `3` |
+| `idle` | string | no | `"8h"` | How long a kept run may stay idle before its process stops | `"4h"` |
 
 ## `[links]`
 

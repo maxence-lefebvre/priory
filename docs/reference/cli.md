@@ -314,8 +314,9 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   [tools.md](tools.md#progressgoal-acceptancecriteria-latestchange-nextaction).
 - `priory attach (TASK | --run RUN) [--read-only] [--print]`: attaches your terminal to a task's
   agent, or prints the command that would. It wakes an asleep task first. With `--read-only`, it
-  fails on an asleep task and names the command that wakes it. See
-  [sessions.md](../daemon/sessions.md#attaching-to-a-run).
+  fails on an asleep task and names the command that wakes it. On a kept run, it attaches only with
+  `--read-only`, and wakes nothing. See [sessions.md](../daemon/sessions.md#attaching-to-a-run) and
+  [kept-runs.md](../daemon/kept-runs.md).
 - `priory attach TASK --read-only --follow [--print]`: attaches read-only to each of the task's runs
   in turn, and prints what the task waits on between them. It exits 0 when the task ends or when
   you detach. It needs `--read-only`, and takes no `--run`. See
