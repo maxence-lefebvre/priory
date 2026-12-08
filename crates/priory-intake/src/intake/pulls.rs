@@ -124,6 +124,8 @@ struct Context {
     conclusion: Option<String>,
     completed_at: Option<String>,
     url: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
     check_suite: Option<Suite>,
 }
 
@@ -380,6 +382,12 @@ pub(super) fn reviews_and_checks<'a>(
             observed.data["origin"] = json!(check.origin(shared));
             observed.data["pending"] = json!(pending);
             observed.data["failing"] = json!(failing);
+            let conclusion = check.conclusion.as_deref().unwrap_or_default();
+            if !super::PASSING.contains(&conclusion.to_lowercase().as_str())
+                && let Some(error) = super::check_errors::error(repo, id, check.title.as_deref())
+            {
+                observed.data["error"] = json!(error);
+            }
             checks.push(observed);
         }
     }
@@ -406,6 +414,13 @@ pub(super) struct Run {
     app: Option<App>,
     #[serde(default)]
     check_suite: Option<RunSuite>,
+    #[serde(default)]
+    output: Option<RunOutput>,
+}
+
+#[derive(Deserialize)]
+struct RunOutput {
+    title: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -599,6 +614,15 @@ pub(super) fn merge_checks(
                 "failing": failing,
             });
             data["origin"] = json!(run.origin(&workflows));
+            let red = !super::PASSING.contains(&conclusion(run).as_str())
+                && !matches!(later, Later::Succeeded(_));
+            let title = run
+                .output
+                .as_ref()
+                .and_then(|output| output.title.as_deref());
+            if red && let Some(error) = super::check_errors::error(repo, run.id, title) {
+                data["error"] = json!(error);
+            }
             if let Later::Succeeded(sha) = later {
                 data["superseded_by"] = json!(sha);
             }
@@ -823,7 +847,7 @@ const PULL_FIELDS: &str = "fragment pull on PullRequest { number headRefName hea
     reviews(last: 50) { nodes { databaseId state body submittedAt url commit { oid } author { login __typename } authorAssociation } } \
     comments(last: 50) { nodes { databaseId body url createdAt author { login __typename } authorAssociation } } \
     updatedAt commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { totalCount nodes { \
-    __typename ... on CheckRun { databaseId name status conclusion completedAt url checkSuite { databaseId app { slug } workflowRun { event workflow { databaseId } } } } \
+    __typename ... on CheckRun { databaseId name status conclusion completedAt url title checkSuite { databaseId app { slug } workflowRun { event workflow { databaseId } } } } \
     } } } } } } }";
 
 /// The answer to `query`, with `fields` beside it, tried again after each of `waits`. A token that may

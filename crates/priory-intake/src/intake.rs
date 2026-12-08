@@ -3,6 +3,7 @@ use herdr_bus::{Bus, Message, Output, Timestamp, Uuid};
 use priory_factory::factory::{Backend, Factory, FilterValue, Trigger};
 use priory_runtime::http::Reply;
 mod branch_checks;
+mod check_errors;
 mod cloudwatch;
 mod curl;
 mod figma;

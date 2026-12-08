@@ -17,6 +17,10 @@ pub enum Line {
         commit: String,
         exit: i32,
         duration_ms: u64,
+        /// The first line of the gate's output that names an error. Absent from an older
+        /// `priory gate`, and when no line did.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
     },
 }
 
@@ -83,13 +87,33 @@ pub(crate) fn gate(
             commit,
             exit,
             duration_ms,
+            error,
             ..
         } => {
-            trace::gate_ran(&tx, trace, task, run, commit, *exit, *duration_ms)?;
+            let error = error.as_deref().and_then(crate::breaker::error_line);
+            trace::gate_ran(
+                &tx,
+                trace,
+                task,
+                run,
+                commit,
+                *exit,
+                *duration_ms,
+                error.as_deref(),
+            )?;
+            let seq = tx.last_insert_rowid();
+            let stuck = match (&error, *exit) {
+                (Some(error), exit) if exit != 0 => {
+                    crate::breaker::stuck(&tx, trace.factory, task, run, seq, exit, error)?
+                }
+                _ => None,
+            };
             tx.commit()?;
-            Ok(Ok(format!(
-                "gate run recorded for task {task}: exit {exit} at {commit}"
-            )))
+            let recorded = format!("gate run recorded for task {task}: exit {exit} at {commit}");
+            Ok(Ok(match stuck {
+                Some(stuck) => format!("{recorded}; {stuck}"),
+                None => recorded,
+            }))
         }
     }
 }

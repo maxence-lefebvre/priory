@@ -421,6 +421,11 @@ pub struct CheckRunCompleted {
     /// same name succeeded, so the cancelled run counts as passing. Absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub superseded_by: Option<String>,
+    /// For a red check: its first error line, from its first failure annotation other than GitHub
+    /// Actions' `Process completed with exit code N.`, else from its output's title, trimmed and
+    /// cut to 200 characters. Absent when neither has one, or when GitHub did not answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     #[serde(flatten)]
     pub source: Source,
 }
