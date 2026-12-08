@@ -116,6 +116,28 @@ day. `priory upgrade retry VERSION` forgets a refusal or a wait.
 Each end writes one [`factory.upgrade.*` record](../trace-schema.md#factoryupgradeinstalled-factoryupgraderolled_back-factoryupgradeput_off-and-factoryupgraderefused)
 and one report on the desk, which the daemon that runs next records from the helper's file.
 
+## A person's upgrade
+
+`priory upgrade PATH` stages a build of a person's own, and `priory upgrade --release VERSION`
+stages a release of any channel, which it downloads and verifies as the daemon does. Either replaces
+what the daemon had staged, forgets that the version was refused or put off, and returns. The
+daemon then takes it through the same quiet moment, rehearsal, swap and rollback, even without
+`[upgrade]` or with `upgrade = false` in the runner file, but within `[upgrade.not_during]`. It
+looks for no release meanwhile. The units are the ones `[upgrade]` names, or `priory-daemon.service`
+and `priory-intake.service`. What keeps it from upgrading, such as a unit that is not installed,
+puts it off with its reason on the desk.
+
+The helper skips the attestations of a build alone: it still checks its sha256, its `priory check`,
+its version and that its daemon answers. Its `factory.upgrade.installed` record carries
+`unverified`, and the desk says that no attestation proves it.
+
+`priory upgrade --rollback` takes the last upgrade to the running version that Priory keeps. It says
+which binary it puts back and which backups it restores, and does nothing more. With `--yes`, it
+starts the helper from the kept binary, which stops the services, puts the binary back, restores the
+backup of each database the upgrade migrated without an additive migration, and starts the services
+that ran. The version is then refused, as after an automatic rollback. A backup restored loses every
+change since the upgrade.
+
 ## Limits
 
 - Priory cannot tell whether a release changes a Postgres log's tables without opening it, so

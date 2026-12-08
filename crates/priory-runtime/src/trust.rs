@@ -70,6 +70,31 @@ pub fn grant(harness: &dyn Harness, home: &Path, repo: &str, worktree: &Path) ->
     }
 }
 
+/// Records `harness`'s trust in `folder`, an investigator's folder under Priory `home`, as its own
+/// root. Any other path gets a refused grant only.
+pub fn grant_consult(harness: &dyn Harness, home: &Path, folder: &Path) -> Vec<Grant> {
+    let own = fs::canonicalize(folder)
+        .and_then(|folder| Ok((folder, fs::canonicalize(home)?)))
+        .map_err(|error| format!("{}: {error}", folder.display()))
+        .and_then(|(folder, home)| match folder.parent() {
+            Some(parent) if parent == crate::runtime::consults(&home) => Ok(folder),
+            _ => Err(format!(
+                "{} is not an investigator's folder under {}",
+                folder.display(),
+                crate::runtime::consults(&home).display()
+            )),
+        });
+    match own {
+        Ok(folder) => harness.grant_trust(&folder, &folder),
+        Err(why) => vec![Grant {
+            path: folder.to_path_buf(),
+            file: PathBuf::new(),
+            outcome: Outcome::Refused,
+            why: Some(why),
+        }],
+    }
+}
+
 /// Records Claude Code's trust in the folder `claude --cloud` runs in for `repo` under Priory `home`,
 /// which keeps its path from start to start. A folder that a symlink leads elsewhere gets a refused
 /// grant only.

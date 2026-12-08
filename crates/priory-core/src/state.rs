@@ -5584,8 +5584,10 @@ pub(crate) struct NewRun<'a> {
     pub agent: &'a str,
     pub tmux: &'a str,
     pub session: &'a str,
-    pub repo: &'a str,
-    pub branch: &'a str,
+    /// None for an investigator's task of a person's consult, which names no repository.
+    pub repo: Option<&'a str>,
+    /// None for an investigator's task, which works in an empty folder.
+    pub branch: Option<&'a str>,
     pub worktree: &'a str,
     /// The step's prompt, for a fresh task. A ready task has its prompt queued.
     pub prompt: Option<&'a str>,
@@ -5738,17 +5740,19 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
             key: &key,
             team: team.as_deref(),
             project: project.as_deref(),
-            branch: Some(run.branch),
+            branch: run.branch,
         });
         tx.execute(
             "UPDATE tasks SET lane = ?2, lane_derived = 0 WHERE id = ?1",
             params![run.task, lane],
         )?;
     }
-    tx.execute(
-        "INSERT OR IGNORE INTO owns (task, resource) VALUES (?1, ?2)",
-        params![run.task, route::branch(run.repo, run.branch)],
-    )?;
+    if let (Some(repo), Some(branch)) = (run.repo, run.branch) {
+        tx.execute(
+            "INSERT OR IGNORE INTO owns (task, resource) VALUES (?1, ?2)",
+            params![run.task, route::branch(repo, branch)],
+        )?;
+    }
     let mut text = run.prompt.unwrap_or_default().to_owned();
     if let Some(review) = run.review {
         if !text.is_empty() {

@@ -839,6 +839,19 @@ pub fn checkouts(home: &Path) -> PathBuf {
     home.join("checkouts")
 }
 
+/// The folder that holds the empty folder of each investigator's task under Priory `home`.
+pub fn consults(home: &Path) -> PathBuf {
+    home.join("consults")
+}
+
+/// The empty folder an investigator's task `task` runs in, made when missing. An investigator
+/// reads outside systems only, so it gets no worktree, branch or clone.
+pub fn consult_folder(home: &Path, task: i64) -> Result<PathBuf, String> {
+    let path = consults(home).join(task.to_string());
+    fs::create_dir_all(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(path)
+}
+
 /// A checkout of `sha` for the run `session`, detached. It is a clone of Priory's clone of `repo`
 /// with no remote: a worktree would share the clone's refs, so a `git branch -f` there would move
 /// the task's branch. It borrows the clone's objects rather than copying them.

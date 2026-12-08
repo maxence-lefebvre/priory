@@ -194,7 +194,10 @@ impl Jail {
         }
         let mut binds = Binds(Vec::new());
         binds.add(launch.dir, Mode::Write, true);
-        git_folders(&mut binds, launch.dir)?;
+        // An investigator's folder holds no repository.
+        if launch.dir.join(".git").exists() {
+            git_folders(&mut binds, launch.dir)?;
+        }
         for (path, own) in harness.own_home(user) {
             if own != Own::File {
                 std::fs::create_dir_all(&path)

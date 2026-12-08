@@ -166,7 +166,8 @@ pub struct Upgrade {
     pub units: [String; 2],
 }
 
-fn units() -> [String; 2] {
+/// The units of the daemon and the intake that `contrib/systemd/` installs.
+pub fn units() -> [String; 2] {
     ["priory-daemon", "priory-intake"].map(|unit| format!("{unit}.service"))
 }
 

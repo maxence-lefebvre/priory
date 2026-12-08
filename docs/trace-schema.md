@@ -933,7 +933,7 @@ the new revision; after a refusal, the revision still live.
 
 ## `factory.upgrade.installed`, `factory.upgrade.rolled_back`, `factory.upgrade.put_off` and `factory.upgrade.refused`
 
-The daemon installed a newer release by itself, went back to the old one, put one off for a fault
+The daemon installed a newer release, by itself or for a person, went back to the old one, put one off for a fault
 that is not its own, or refused one before it changed anything (see
 [upgrades.md](daemon/upgrades.md)). Carries `factory`, `factory_revision` and `machine`.
 
@@ -946,6 +946,7 @@ that is not its own, or refused one before it changed anything (see
 | `kept`                     | installed, rolled back          | The old binary |
 | `backups`                  | installed, rolled back, put off | The copies of the state and the log, without those a rollback used; empty for a put off |
 | `reason`                   | rolled back, put off, refused   | Why. An install has one when the daemon did not answer after the swap |
+| `unverified`               | no                              | `true` when a person installed their own build, which no attestation proves |
 
 ```json
 { "op": "1764000000000-4242", "from": "1.3.25", "to": "1.3.26", "backups": [], "reason": "the disk is full" }
