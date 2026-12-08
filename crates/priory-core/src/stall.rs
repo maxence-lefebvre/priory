@@ -64,29 +64,34 @@ pub(crate) fn escalate(items: &mut [Value], now: Timestamp) {
 }
 
 /// Records the open stall as an alarm once it lasted `ALARM_AFTER` at `now`, and queues its one
-/// push. The record outlives a restart, so the stall's push is queued once.
+/// push, the only stall row `push::notice` sends. The record outlives a restart, so the stall's
+/// push is queued once.
 pub(crate) fn alarm(db: &Connection, now: Timestamp) -> rusqlite::Result<()> {
     let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
-    let alarmed: Option<i64> = tx
+    let due: Option<i64> = tx
         .query_row(
-            "INSERT INTO stall_alarms (stall, at) SELECT id, ?2 FROM stalls
-             WHERE ended IS NULL AND since <= ?1
-               AND NOT EXISTS (SELECT 1 FROM stall_alarms WHERE stall = stalls.id)
-             RETURNING stall",
-            params![
-                alarm_since(now),
-                now.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
-            ],
+            "SELECT id FROM stalls WHERE ended IS NULL AND since <= ?1
+               AND NOT EXISTS (SELECT 1 FROM stall_alarms WHERE stall = stalls.id)",
+            [alarm_since(now)],
             |row| row.get(0),
         )
         .optional()?;
-    if let Some(stall) = alarmed {
-        tx.execute(
-            "INSERT INTO push_queue (kind, item, state) SELECT 'alarm', ?1, 'stall'
-             WHERE EXISTS (SELECT 1 FROM push_subscriptions)",
-            [stall],
-        )?;
-    }
+    let Some(stall) = due else {
+        return tx.commit();
+    };
+    let queued = tx.execute(
+        "INSERT INTO push_queue (kind, item, state) SELECT 'alarm', ?1, 'stall'
+         WHERE EXISTS (SELECT 1 FROM push_subscriptions)",
+        [stall],
+    )?;
+    tx.execute(
+        "INSERT INTO stall_alarms (stall, at, row) VALUES (?1, ?2, ?3)",
+        params![
+            stall,
+            now.strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
+            (queued > 0).then(|| tx.last_insert_rowid())
+        ],
+    )?;
     tx.commit()
 }
 
@@ -314,9 +319,11 @@ mod tests {
             .cloned()
     }
 
+    /// The stall pushes queued by the alarm: `push_a_stall` also queues one at the stall's start,
+    /// which sends nothing.
     fn pushes(db: &Connection) -> i64 {
         db.query_row(
-            "SELECT count(*) FROM push_queue WHERE state = 'stall'",
+            "SELECT count(*) FROM push_queue JOIN stall_alarms ON stall_alarms.row = push_queue.id",
             [],
             |row| row.get(0),
         )

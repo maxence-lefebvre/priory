@@ -695,9 +695,19 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
         .optional()?
         .map(|line| (line, "/".to_owned()))
     } else if state.as_deref() == Some("stall") {
-        // The stall's desk row, while it is an alarm.
-        crate::listing::alarm(db, "stall", &serde_json::json!(item), now)?
-            .map(|(title, _)| (title, "/queue".to_owned()))
+        // Only the row the alarm queued sends, never the one `push_a_stall` queued at the start.
+        let alarmed = db
+            .query_row(
+                "SELECT 1 FROM stall_alarms WHERE stall = ?1 AND row = ?2",
+                params![item, row],
+                |_| Ok(()),
+            )
+            .optional()?;
+        match alarmed {
+            Some(()) => crate::listing::alarm(db, "stall", &serde_json::json!(item), now)?
+                .map(|(title, _)| (title, "/queue".to_owned())),
+            None => None,
+        }
     } else if state.as_deref() == Some("delivery") {
         // Only the ask's latest delivery stands on the desk, under the ask's name.
         let name = db
@@ -1030,7 +1040,7 @@ mod tests {
         priory_runtime::runtime::remove_sealed(&home);
     }
 
-    /// The alarm states the state's triggers, the spend caps, deliveries and stalls queue.
+    /// The alarm states the state's triggers, the spend caps and deliveries queue.
     fn states() -> Vec<String> {
         let db = crate::state::memory();
         let mut statement = db
@@ -1043,7 +1053,6 @@ mod tests {
             .collect();
         sources.push(include_str!("spend.rs").to_owned());
         sources.push(include_str!("deliver.rs").to_owned());
-        sources.push(include_str!("stall.rs").to_owned());
         let mut states = Vec::new();
         for source in sources {
             for queued in source.split("'alarm', ").skip(1) {
@@ -1196,8 +1205,13 @@ mod tests {
     fn a_stall_notifies_until_it_ends() {
         let (home, db) = setup("stall", 0);
         stall_6_minutes_old(&db);
+        assert_eq!(
+            super::notice(&db, 1).unwrap(),
+            None,
+            "the row queued at its start"
+        );
         crate::stall::alarm(&db, jiff::Timestamp::now()).unwrap();
-        let notice: serde_json::Value = read(&db, 1);
+        let notice: serde_json::Value = read(&db, 2);
         assert_eq!(
             (&notice["title"], &notice["url"]),
             (
@@ -1207,7 +1221,7 @@ mod tests {
         );
 
         db.execute("UPDATE stalls SET ended = since", []).unwrap();
-        assert_eq!(super::notice(&db, 1).unwrap(), None);
+        assert_eq!(super::notice(&db, 2).unwrap(), None);
         priory_runtime::runtime::remove_sealed(&home);
     }
 

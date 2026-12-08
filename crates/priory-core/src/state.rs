@@ -3070,20 +3070,21 @@ const SCHEMA_172: &str = concat!(
 "
 );
 
-// The open stall's desk row turned an alarm and queued its one push: the daemon queues it, not a
-// trigger at the stall's start. An open stall already 5 minutes old keeps a push still queued for
-// it and counts as alarmed, so an upgrade neither sends its push again nor loses it.
+// When the open stall's desk row turned an alarm, and the push row it queued: only that row
+// sends, so the row `push_a_stall` still queues at the stall's start sends nothing. An open stall
+// already 5 minutes old counts as alarmed, with its push still queued if any, so an upgrade
+// neither sends its push again nor loses it.
 const SCHEMA_173: &str = concat!(
     "CREATE TABLE IF NOT EXISTS stall_alarms (
-  stall INTEGER PRIMARY KEY REFERENCES stalls (id),
-  at    TEXT NOT NULL
+  stall INTEGER PRIMARY KEY,
+  at    TEXT NOT NULL,
+  row   INTEGER
 );
-DROP TRIGGER IF EXISTS push_a_stall;
-DELETE FROM push_queue WHERE state = 'stall' AND item NOT IN (SELECT id FROM stalls
-  WHERE ended IS NULL AND since <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 minutes'));
-INSERT OR IGNORE INTO stall_alarms (stall, at)
-  SELECT id, strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM stalls
-  WHERE ended IS NULL AND since <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 minutes');
+INSERT INTO stall_alarms (stall, at, row)
+  SELECT id, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), (SELECT max(push_queue.id) FROM push_queue
+    WHERE push_queue.state = 'stall' AND push_queue.item = stalls.id) FROM stalls
+  WHERE ended IS NULL AND since <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 minutes')
+    AND NOT EXISTS (SELECT 1 FROM stall_alarms WHERE stall_alarms.stall = stalls.id);
 ",
     bumps!("stall_alarms"),
     "PRAGMA user_version = 173;
@@ -3226,8 +3227,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 172 only adds `memory_takeovers`: a release before it lets accepted candidates override the
     // kit, as before.
     Kind::Additive,
-    // 173 only adds `stall_alarms` and drops the stall's push trigger: a release before it sends
-    // no push for a later stall.
+    // 173 only adds `stall_alarms`: a release before it sends a stall's push from the row queued
+    // at the stall's start, after 5 minutes, as before.
     Kind::Additive,
 ];
 
