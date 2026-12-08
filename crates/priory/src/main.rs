@@ -6077,11 +6077,46 @@ fn guard(input: &Value) -> (Option<String>, bool) {
             }
         }
     }
+    if let Some(reason) = staged_publish(input, tool, command.as_deref(), &session) {
+        return deny(&reason);
+    }
     if let Some(reason) = private_terms(input, tool, command.as_deref(), &session) {
         return deny(&reason);
     }
     report_connector_use(tool);
     (None, guarded)
+}
+
+/// The daemon's denial of a call that publishes, such as `git push` or `gh pr create`, at the
+/// irreversible step of a staged task, whose pane sets `PRIORY_STAGED`. The daemon records it as
+/// what the step would do. Anything but the daemon's yes denies.
+fn staged_publish(
+    input: &Value,
+    tool: &str,
+    command: Option<&str>,
+    session: &str,
+) -> Option<String> {
+    std::env::var_os("PRIORY_STAGED").filter(|flag| !flag.is_empty())?;
+    if priory_factory::publish::calls(tool, command, &input["tool_input"]).is_empty() {
+        return None;
+    }
+    let call = command.map_or_else(|| format!("{tool} {}", input["tool_input"]), str::to_owned);
+    let line = serde_json::json!({ "guard": {
+        "session": session, "guard": priory_factory::guard::STAGED_PUBLISH,
+        "call": call, "tool": tool, "moves_head": false,
+    } });
+    let reply = runtime::call(&runtime::home(), &line.to_string(), GUARD_WAIT).and_then(|reply| {
+        serde_json::from_str::<Result<String, String>>(&reply)
+            .map_err(|error| format!("unreadable reply {reply:?}: {error}"))
+    });
+    match reply {
+        Ok(Ok(_)) => None,
+        Ok(Err(reason)) => Some(reason),
+        Err(error) => Some(format!(
+            "Priory denied `{call}`: this task is a staged trial, and the daemon did not record the call within {}s ({error}).",
+            GUARD_WAIT.as_secs()
+        )),
+    }
 }
 
 /// Why the call may not publish, when the factory has private terms: one is in what it would

@@ -3477,12 +3477,6 @@ fn start(
         return Ok(Ok(()));
     }
     let staged = admission.staged || factory.staged(&admission.trigger);
-    if step.effect == factory::Effect::Irreversible && staged {
-        return Ok(Err(format!(
-            "staged: step {} is irreversible, so its run did not start",
-            step.id
-        )));
-    }
     if crate::cloud::is_cloud(&agent.value) {
         if state::replaying(db)? {
             return Ok(Err(format!(
@@ -3776,6 +3770,10 @@ fn start(
             checkout
                 .is_some()
                 .then(|| "PRIORY_CHECKOUT=detached".to_owned()),
+        )
+        .chain(
+            (staged && step.effect == factory::Effect::Irreversible)
+                .then(|| "PRIORY_STAGED=1".to_owned()),
         )
         .collect();
     let mut trust = false;

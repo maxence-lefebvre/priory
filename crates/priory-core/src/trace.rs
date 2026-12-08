@@ -1183,6 +1183,51 @@ pub(crate) fn tool_denied(
     call: &crate::guard::Call,
     reason: &str,
 ) -> rusqlite::Result<()> {
+    tool(
+        tx,
+        trace,
+        "factory.tool.denied",
+        task,
+        run,
+        call,
+        Some(reason),
+    )
+}
+
+/// Appends a `factory.tool.allowed` record: the guard let through a call that `run` of `task` made
+/// under its irreversible step's own `guard.allow`, or under its workflow's `guard.allow` when the
+/// step names the same guard and has a `max_per_run` or `max_per_day`.
+pub(crate) fn tool_allowed(
+    tx: &Transaction,
+    trace: &Trace,
+    task: i64,
+    run: i64,
+    call: &crate::guard::Call,
+) -> rusqlite::Result<()> {
+    tool(tx, trace, "factory.tool.allowed", task, run, call, None)
+}
+
+/// Appends a `factory.tool.staged` record: the guard would have let through `call` at the
+/// irreversible step of a staged task, so it recorded the call instead of running it.
+pub(crate) fn tool_staged(
+    tx: &Transaction,
+    trace: &Trace,
+    task: i64,
+    run: i64,
+    call: &crate::guard::Call,
+) -> rusqlite::Result<()> {
+    tool(tx, trace, "factory.tool.staged", task, run, call, None)
+}
+
+fn tool(
+    tx: &Transaction,
+    trace: &Trace,
+    kind: &str,
+    task: i64,
+    run: i64,
+    call: &crate::guard::Call,
+    reason: Option<&str>,
+) -> rusqlite::Result<()> {
     let (workflow, step, key, generation, time): (String, String, String, i64, String) = tx
         .query_row(
             "SELECT workflow, step, key, generation, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -1216,52 +1261,7 @@ pub(crate) fn tool_denied(
     if let Value::Object(fields) = &mut data {
         fields.retain(|_, value| !value.is_null());
     }
-    append(tx, trace, "factory.tool.denied", &time, data)
-}
-
-/// Appends a `factory.tool.allowed` record: the guard let through a call that `run` of `task` made
-/// under its irreversible step's own `guard.allow`, or under its workflow's `guard.allow` when the
-/// step names the same guard and has a `max_per_run` or `max_per_day`.
-pub(crate) fn tool_allowed(
-    tx: &Transaction,
-    trace: &Trace,
-    task: i64,
-    run: i64,
-    call: &crate::guard::Call,
-) -> rusqlite::Result<()> {
-    let (workflow, step, key, generation, time): (String, String, String, i64, String) = tx
-        .query_row(
-            "SELECT workflow, step, key, generation, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-             FROM tasks WHERE id = ?1",
-            [task],
-            |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                ))
-            },
-        )?;
-    let mut data = json!({
-        "factory": trace.factory.name,
-        "factory_revision": trace.revision,
-        "workflow": workflow,
-        "task": task.to_string(),
-        "run": run.to_string(),
-        "key": key,
-        "generation": generation,
-        "step": step,
-        "machine": trace.machine,
-        "tool": call.tool,
-        "guard": call.guard,
-        "call": call.call,
-    });
-    if let Value::Object(fields) = &mut data {
-        fields.retain(|_, value| !value.is_null());
-    }
-    append(tx, trace, "factory.tool.allowed", &time, data)
+    append(tx, trace, kind, &time, data)
 }
 
 /// Appends a `factory.gate.ran` record: `priory gate` ran the factory's gate for `run` of `task`

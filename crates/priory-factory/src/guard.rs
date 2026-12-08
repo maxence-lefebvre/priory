@@ -129,6 +129,10 @@ pub const OUTSIDE: &str = "priory-outside";
 /// The guard on a call that publishes one of the factory's private terms, which nothing grants.
 pub const PRIVATE: &str = "private-terms";
 
+/// The guard on a call that publishes, such as `git push` or `gh pr create`, which a run's hook
+/// sends only at an irreversible step of a staged task, so the daemon records it.
+pub const STAGED_PUBLISH: &str = "staged-publish";
+
 /// The guard on a script nested too deep for the guard to read, which nothing grants.
 pub const UNREADABLE: &str = "unreadable";
 
