@@ -282,7 +282,8 @@ fn record(db: &Connection, id: i64, status: &str, output: &str) -> rusqlite::Res
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(": ");
-    db.execute(
+    let tx = db.unchecked_transaction()?;
+    tx.execute(
         "UPDATE deliveries SET error = ?2,
            state = CASE WHEN tries >= ?3 OR ?4 THEN 'failed' ELSE 'queued' END,
            ended = CASE WHEN tries >= ?3 OR ?4 THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END,
@@ -290,7 +291,14 @@ fn record(db: &Connection, id: i64, status: &str, output: &str) -> rusqlite::Res
          WHERE id = ?1",
         params![id, error, TRIES, last],
     )?;
-    Ok(())
+    // A failed delivery is an alarm: a browser hears of it as of a task that stopped.
+    tx.execute(
+        "INSERT INTO push_queue (kind, item, state) SELECT 'alarm', id, 'delivery'
+         FROM deliveries WHERE id = ?1 AND state = 'failed'
+           AND EXISTS (SELECT 1 FROM push_subscriptions)",
+        [id],
+    )?;
+    tx.commit()
 }
 
 /// Delivery `id`'s file with `extension`: `log` for its command's output, `status` for its exit code.
@@ -326,6 +334,31 @@ mod tests {
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn a_failed_delivery_queues_a_push_while_a_browser_subscribes() {
+        let db = crate::state::memory();
+        let home = Path::new("no-delivery-files");
+        let (unheard, heard) = (running(&db, "cache.ship"), running(&db, "cache.test"));
+        settle(&db, home, unheard, INTERRUPTED, "").unwrap();
+        db.execute(
+            "INSERT INTO push_subscriptions (endpoint, p256dh, auth) VALUES ('e', '', '')",
+            [],
+        )
+        .unwrap();
+
+        settle(&db, home, heard, "exit 3", "hc is down").unwrap();
+        settle(&db, home, heard, INTERRUPTED, "").unwrap();
+
+        let queued: Vec<(String, i64, String)> = db
+            .prepare("SELECT kind, item, state FROM push_queue")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(queued, [("alarm".to_owned(), heard, "delivery".to_owned())]);
     }
 
     #[test]

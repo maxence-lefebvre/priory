@@ -24,7 +24,7 @@ pub(crate) fn tick(db: &Connection, desktop: &mut Desktop) -> rusqlite::Result<(
     let Some(next) = listing::next(db)? else {
         return Ok(());
     };
-    if next["kind"] != "ask" && next["why"] != listing::ALARM {
+    if next["kind"] != "ask" && next["priority"] != "alarm" {
         return Ok(());
     }
     let told = db.execute(

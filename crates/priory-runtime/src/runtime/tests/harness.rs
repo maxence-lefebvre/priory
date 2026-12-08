@@ -213,6 +213,7 @@ fn launch_of<'a>(home: &'a Path, servers: &'a Servers, tools: crate::mcp::Tools)
         jail: None,
         trust: false,
         direnv: None,
+        confined: false,
     }
 }
 
