@@ -36,6 +36,7 @@ against it, but `priory check` applies the same rules.
 | `connectors` | array of strings | no | `[]` | The claude.ai connectors the run gets, by the name claude.ai shows, and no other connector or server of the person's. Claude Code only. See [connectors](#connectors) | `["Linear", "Slack"]` |
 | `skills` | array of strings | no | every skill | The skills the run gets, by name, from the factory's `skills/` or the kit's. `[]` gives none. See [skills.md](../daemon/skills.md#skills-per-agent) | `["review-comments"]` |
 | `connectorSignIn` | boolean | no | `false` | Lets the run call an MCP server's `authenticate` and `complete_authentication` tools. Off by default: an unattended run that signs in clears the stored token every later run needs. See [guard.md](../daemon/guard.md#connector-sign-in) | `true` |
+| `secrets` | array of strings | no | unset: the person's own credentials | The secrets of [`factory.toml`](factory.md#secretsname) the run gets, by name, each under its `as` variable. Set, even to `[]`, the run also loses every other declared secret's `as` variable. Not on a cloud agent. See [secrets.md](../daemon/secrets.md) | `["github-review"]` |
 | `investigator` | boolean | no | `false` | Makes the agent an investigator: a read-only agent that answers other agents' consults, one question each, in a fresh run. See [Investigators](#investigators) | `true` |
 | `permissions` | table | no | | Claude Code's own `permissions` settings, so rules copy across. See below | |
 
@@ -214,6 +215,8 @@ Answer in one short paragraph.
 | `frontmatter is not closed by +++` | No closing fence. The same with `---` |
 | `` unknown field `<key>`, expected one of ... `` | A key the tables above do not list. Keys are camelCase |
 | `` missing field `<key>` `` | No `description` or `harness` |
+| `` agent `<agent>` names secret `<secret>`, which `factory.toml` does not declare `` | `secrets` names no `[secrets.<name>]` |
+| `` agent `<agent>` gets `<VAR>` from both secret `<a>` and secret `<b>` `` | Two secrets of the agent share an `as`, and a repository could give both |
 | `"<text>" is not a size such as 512MB or 6GB` | A bad `memory` or `disk` |
 | `` `bypassPermissions` is not allowed: Priory never skips permission checks `` | `defaultMode = "bypassPermissions"` |
 | `` a codex agent cannot take `permissions.defaultMode = "plan"`: use manual, acceptEdits, auto or dontAsk `` | A Codex agent in plan mode |

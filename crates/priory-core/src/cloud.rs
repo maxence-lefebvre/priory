@@ -670,7 +670,7 @@ pub(crate) fn tick(
     collect(db, trace, kit)?;
     sent(db)?;
     crate::grant::apply(db, trace, kit)?;
-    crate::grant::wake(db)?;
+    crate::grant::wake(db, &crate::secrets::daemon_env(trace.factory))?;
     sweep(db)?;
     let starting = STARTING
         .lock()
@@ -864,7 +864,7 @@ fn follow(
         return Ok(false);
     }
     if !late && watch.seen.is_none() {
-        nudge(db, run, timeout)?;
+        nudge(db, run, timeout, &crate::secrets::daemon_env(trace.factory))?;
     }
     // A reported result waits only for the push the session made before it.
     let confirms = (watch.seen.is_some() || reported.is_some()) && watch.trouble.is_none();
@@ -1090,6 +1090,7 @@ pub(crate) fn send(
     run: i64,
     session: String,
     text: String,
+    env: &priory_runtime::script::Env,
 ) -> rusqlite::Result<()> {
     let mut sends = SENDS.lock().expect("no send panics");
     let rows: Vec<i64> = db
@@ -1101,9 +1102,9 @@ pub(crate) fn send(
         })
         .collect::<rusqlite::Result<_>>()?;
     let (sender, receiver) = channel();
-    let to = session.clone();
+    let (to, env) = (session.clone(), env.clone());
     std::thread::spawn(move || {
-        let _ = sender.send(cloud::wake(&to, &text));
+        let _ = sender.send(cloud::wake(&to, &text, &env));
     });
     sends.push((rows, session, receiver));
     Ok(())
@@ -1150,7 +1151,13 @@ fn sent(db: &Connection) -> rusqlite::Result<()> {
 /// Sends run `run`'s session one nudge, once it has been silent for half its step's `timeout`: no
 /// push seen, no call through the gateway and no message sent to it. A run that waits on an ask or
 /// a `wait` is not silent. The nudge is stored before it goes, so a restart never sends a second.
-fn nudge(db: &mut Connection, run: &Live, timeout: Duration) -> rusqlite::Result<()> {
+/// It starts with `env`.
+fn nudge(
+    db: &mut Connection,
+    run: &Live,
+    timeout: Duration,
+    env: &priory_runtime::script::Env,
+) -> rusqlite::Result<()> {
     let half = (timeout / 2).as_secs();
     let due: bool = db.query_row(
         "SELECT unixepoch('now') - max(unixepoch(runs.started),
@@ -1192,7 +1199,7 @@ fn nudge(db: &mut Connection, run: &Live, timeout: Duration) -> rusqlite::Result
         params![run.task, run.id, text],
     )?;
     tx.commit()?;
-    send(db, run.id, cloud, text)
+    send(db, run.id, cloud, text, env)
 }
 
 /// Sweeps the cloud branches of one task whose last cloud run ended and whose pull request is

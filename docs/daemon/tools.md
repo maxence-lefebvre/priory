@@ -149,10 +149,19 @@ Slack thread for 7 days ([watches.md](../intake/watches.md)).
 An outcome is the agent's word, unless the step's [`proof`](../reference/workflows.md#step-keys)
 names it. Priory knows one proof, `gate-passed`: the factory's `gate` passed at the head of the
 task's branch. The agent runs `priory gate` from its pane. It asks the daemon for the gate, the
-worktree and the branch's head, runs the gate with `sh -c` in the worktree, and sends the commit and
-the exit code back, which the daemon records as
+worktree and the branch's head, runs the gate with `sh -c` in the worktree, and sends the commit,
+the exit code and the gate's first error line back, which the daemon records as
 [`factory.gate.ran`](../trace-schema.md#factorygateran). It exits with the gate's code, or 1 when a
 signal killed the gate or the daemon did not record it.
+
+`priory gate` copies the gate's output to the pane line by line, stdout to stdout and stderr to
+stderr. The first error line is stderr's first line that holds an error marker: `error` at a word start, in any case, followed by `:`, `[` or a code and `:`
+(as rustc, cargo and tsc print it), `ERR!`, `FAILED` or `panicked at`. A line that ends in ` ok`
+never counts, so a passing test whose name holds `error` does not. Without one, it is
+stdout's first such line. Taking stderr first gives the same failure the same line however the two
+streams interleave. The line is trimmed and cut to 200 characters. The gate's commands write to pipes, so a command that colors
+only a terminal's output prints plain text. Once the gate exits, `priory gate` waits at most 2
+seconds for the pipes to close, so a process the gate left running does not hold it.
 
 `priory gate` runs nothing and exits 1 outside a run's pane, in a factory with no `gate`, and in a
 worktree whose checked-out commit is not its branch's head, since it would test another commit than
@@ -171,6 +180,24 @@ outcome passed needs a gate that passed at the head <sha>, and no gate ran for t
 
 A step's `gate` of scorers, and the factory's `critic` for a plan no person reads, grade a result
 after its proof holds ([score.md](score.md#gates)).
+
+### A gate that fails the same way
+
+A failing `priory gate` that repeats itself asks a person instead of letting the agent run it again
+and again. When a gate run fails with an error line, and the task's gate run before it failed with
+the same exit code and the same line, the daemon ends the task's gates and puts an agent ask on the
+desk. The ask is named `stuck-<task>-<seq>`, after the run's trace record, titled
+`stuck: exit 1: error: x`, asks `The gate failed twice in a row the same way, with exit 1: error:
+x. What should the worker do?`, and offers `try again` and `stop`. `priory gate` prints a line that
+tells the agent a person decides next and to end its turn.
+
+The ask belongs to the run, so the run's `Stop` ends it asleep, as for the agent's own `ask`. The
+answer wakes the agent. The daemon records the stop as
+[`factory.loop.stopped`](../trace-schema.md#factoryloopstopped), and a failure counts against the
+run before it only when no stop came between them, so each answer buys one more attempt.
+
+A gate run with no error line never stops the loop: its exit code alone does not tell honest work
+from a loop. Neither does one whose line or exit code changed.
 
 Known limits:
 
@@ -288,6 +315,23 @@ or autopilot's text gets `ask <id> takes one of: approved, rejected`. A grade th
 `stop` moves on as usual. Outside `plan`, the factory's `critic` grades such a plan first, since no
 person reads it ([score.md](score.md#gates)).
 
+A grading result can state a [`confidence`](../reference/tools.md#grades) and its rationale. The
+daemon approves a green plan as `auto`, in the transaction that settles its result, when all of
+these hold:
+
+1. The task has an [`auto_answer`](../reference/triggers.md#auto_answer) level, and the confidence
+   is at or above it.
+2. A person decides again before any irreversible step, the green grade leads to a model or code
+   step, and that step starts no batch: the rule autopilot's `approve_plans` uses
+   ([waits.md](waits.md#autopilot)). The workflow's shape decides this, never the confidence.
+3. The plan is not the [audit sample](waits.md#the-audit-sample).
+
+The approval ask is still stored, then answered `approved` by `auto` with the confidence and
+rationale beside it, so it shows on the task page and in the desk's Since you looked, sends no
+notification, and appends a [`factory.ask.auto_answered`](../trace-schema.md#factoryaskauto_answered)
+record. A person can overturn it as any auto answer. The factory's `critic` grades such a plan
+first, as it does outside `plan`. Any other plan waits for a person, with its confidence shown.
+
 ### `hands-off`
 
 An ask of a `hands-off` task goes to the trigger's `lead`, a Claude Code agent with a shared
@@ -382,7 +426,8 @@ so it waits for no checks at `done`.
 A `run` action runs the step's `run` command with `sh -c`, so a script can decide a step without an
 agent. It runs in the task's worktree when it has one, restored if the sweep removed it, else in
 the factory folder. Its environment adds `PRIORY_TASK`, and `PRIORY_HOME`, `PRIORY_DB` and
-`PRIORY_FACTORY` as absolute paths.
+`PRIORY_FACTORY` as absolute paths. It loses the factory's own secret variables, and gets the secrets
+the step's `secrets` names ([secrets.md](secrets.md)).
 
 The daemon stores the action and the task as `running` before the command starts. The shell waits
 until the daemon has recorded its process group, and exits without running the command if the

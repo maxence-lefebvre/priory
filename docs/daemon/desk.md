@@ -113,7 +113,8 @@ ID`, and the row leaves once none waits. See [skills.md](skills.md#memories-agen
 
 `priory post SOURCE LINE` stores one report line on the inbox for a person to read, and prints its
 sequence number. The daemon routes it to no task. `SOURCE` matches `[a-z0-9-]{1,32}`, and the
-sources the intake and the daemon publish under, such as `github`, `intake` or `stall`, are refused,
+sources the intake and the daemon publish under, such as `github`, `intake`, `stall` or `attention`
+([attention notices](trace.md#attention-notices)), are refused,
 so a script cannot pass for an event. `LINE` is one line, cut at 500 characters.
 
 An unread report shows on the desk as a `report` row. `priory inbox read SEQ`, or the web Desk's

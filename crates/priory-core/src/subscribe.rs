@@ -89,10 +89,13 @@ pub fn unsubscribe(
     resource: &str,
 ) -> rusqlite::Result<Result<String, String>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let ended = tx.execute(
-        "DELETE FROM subscriptions WHERE task = ?1 AND resource = ?2",
-        params![task, resource],
-    )?;
+    let mut ended = 0;
+    for table in ["subscriptions", "closed_subscriptions"] {
+        ended += tx.execute(
+            &format!("DELETE FROM {table} WHERE task = ?1 AND resource = ?2"),
+            params![task, resource],
+        )?;
+    }
     if ended == 0 {
         return Ok(Err(format!("task {task} does not subscribe to {resource}")));
     }
@@ -141,4 +144,41 @@ pub fn resource(resource: &str) -> Option<String> {
         _ => false,
     };
     named.then(|| resource.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unsubscribe_ends_a_subscription_a_close_ended_so_its_feedback_reaches_the_task_no_more() {
+        let mut db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (key, workflow, step, state, trigger, source, changed)
+             VALUES ('github:o/n#1', 'w', 'done', 'done', 't', 's',
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day'));
+             INSERT INTO closed_subscriptions (task, resource, created)
+             VALUES (1, 'github:o/n#11', '2026-11-26T10:00:00Z');
+             INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+             VALUES ('close-11', 'github.pull_request.closed', 'o/n#11', '2026-11-26T10:00:00Z',
+               '{\"repo\":\"o/n\",\"pull_request\":11,\"merged\":true}', '[]', 'kept');",
+        )
+        .unwrap();
+        let closed = |db: &Connection| {
+            crate::state::watched(db)
+                .unwrap()
+                .into_iter()
+                .filter(|(_, _, rank)| *rank == 3)
+                .count()
+        };
+        assert_eq!(closed(&db), 1);
+
+        let unsubscribed = unsubscribe(&mut db, 1, "github:o/n#11").unwrap();
+
+        assert_eq!(
+            unsubscribed,
+            Ok("task 1 unsubscribed from github:o/n#11".to_owned())
+        );
+        assert_eq!(closed(&db), 0);
+    }
 }

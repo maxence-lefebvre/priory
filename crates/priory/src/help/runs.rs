@@ -110,8 +110,12 @@ pub const COMMANDS: &[Command] = &[
     Command {
         verb: "hook",
         summary: "Sends a harness hook signal to the daemon",
-        usage: &["priory hook EVENT", "priory hook PreToolUse --outside"],
-        about: "Sends one of the harness's hook signals to the daemon. With --outside, the PreToolUse hook of a person's own session denies a shell call that runs a verb only a person runs.",
+        usage: &[
+            "priory hook EVENT",
+            "priory hook StatusLine",
+            "priory hook PreToolUse --outside",
+        ],
+        about: "Sends one of the harness's hook signals to the daemon. StatusLine, a Claude run's status line command, sends the plan's usage instead and prints nothing. With --outside, the PreToolUse hook of a person's own session denies a shell call that runs a verb only a person runs.",
         flags: &[("--outside", "the hook of a person's own session")],
     },
     Command {

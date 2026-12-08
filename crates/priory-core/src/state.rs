@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 165;
+pub(crate) const VERSION: i64 = 167;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -2892,12 +2892,46 @@ const SCHEMA_163: &str = concat!(
 "
 );
 
+// The confidence and rationale a grading result states, the asks the daemon sent to a person as an
+// audit sample instead of answering them, and each trigger and level's current block of samples. Side tables, so the upgrade tests can migrate them
+// again.
+const SCHEMA_164: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS result_confidence (
+  run        INTEGER PRIMARY KEY,
+  confidence TEXT NOT NULL CHECK (confidence IN ('high', 'medium', 'low')),
+  rationale  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS audits (
+  ask INTEGER PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS audit_blocks (
+  trigger TEXT NOT NULL,
+  level   TEXT NOT NULL,
+  seen    INTEGER NOT NULL,
+  pick    INTEGER NOT NULL,
+  PRIMARY KEY (trigger, level)
+);
+",
+    bumps!("audits"),
+    "PRAGMA user_version = 164;
+"
+);
+
+// The runs that heard their budget notice, so a daemon restart does not send it again. A side
+// table, so the upgrade tests can migrate it again.
+const SCHEMA_165: &str = "
+CREATE TABLE IF NOT EXISTS notices (
+  run INTEGER PRIMARY KEY
+);
+PRAGMA user_version = 165;
+";
+
 // Each time a task stops as `failed` or `blocked`, so `priory patterns find` sees a stop that a
 // resume ended before it ran. A reason written after the stop fills an empty one, and a reason
 // changed later, such as an appended note, keeps the stop's first reason, so a task counts once per
 // stop. It fills itself once from the tasks stopped now, at their `changed`, so the first `find`
 // after it sees what it saw before.
-const SCHEMA_164: &str = "CREATE TABLE IF NOT EXISTS task_stops (
+const SCHEMA_166: &str = "CREATE TABLE IF NOT EXISTS task_stops (
   seq        INTEGER PRIMARY KEY AUTOINCREMENT,
   task       INTEGER NOT NULL,
   generation INTEGER NOT NULL,
@@ -2927,18 +2961,18 @@ BEGIN
   UPDATE task_stops SET reason = NEW.reason
     WHERE seq = (SELECT max(seq) FROM task_stops WHERE task = NEW.id) AND reason IS NULL;
 END;
-PRAGMA user_version = 164;
+PRAGMA user_version = 166;
 ";
 
 // The factory's `[patterns] least`, so the desk and `priory patterns` read it without the factory.
-const SCHEMA_165: &str = concat!(
+const SCHEMA_167: &str = concat!(
     "CREATE TABLE IF NOT EXISTS pattern_least (
   id    INTEGER PRIMARY KEY CHECK (id = 1),
   least INTEGER NOT NULL
 );
 ",
     bumps!("pattern_least"),
-    "PRAGMA user_version = 165;
+    "PRAGMA user_version = 167;
 "
 );
 
@@ -2964,7 +2998,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
-    SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165,
+    SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167,
 ];
 
 /// What a migration does to the releases before it.
@@ -3054,10 +3088,15 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 163 only adds `redirects`: a release before it shows a redirect as a plain answer.
     Kind::Additive,
-    // 164 only adds `task_stops` and fills it: its triggers live in the file, so a release before
+    // 164 only adds `result_confidence`, `audits` and `audit_blocks`: a release before it shows an
+    // audited ask's confidence.
+    Kind::Additive,
+    // 165 only adds `notices`: a release before it may send a budget notice again.
+    Kind::Additive,
+    // 166 only adds `task_stops` and fills it: its triggers live in the file, so a release before
     // it keeps the table current, and they write no table that release reads.
     Kind::Additive,
-    // 165 only adds `pattern_least`: a release before it shows a pattern from 2 tasks, as before.
+    // 167 only adds `pattern_least`: a release before it shows a pattern from 2 tasks, as before.
     Kind::Additive,
 ];
 
@@ -3860,6 +3899,7 @@ pub(crate) fn route_in(
             .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
     }
     crate::grades::label(tx, trace, message)?;
+    crate::memories::reviewed(tx, trace, message)?;
     if message.kind == "linear.view.changed" {
         crate::post::report(tx, "linear", &refiltered(&message.data))?;
     }
@@ -4406,8 +4446,9 @@ pub fn ended(db: &Connection, key: &str) -> rusqlite::Result<u64> {
 /// was dropped, then the branch of each
 /// active task, or of a task done in the last 10 minutes whose branch no event named yet, so the
 /// intake sees a pull request its worker opened itself, then each pull request whose close ended a
-/// subscription of such a task. Each comes with its rank: 0 for an open wait or hold, 1 for an
-/// active task, 2 for one that ended, 3 for a closed pull request, whose feedback the intake reads.
+/// subscription of a task still active or done for under 8 days. Each comes with its rank: 0 for an
+/// open wait or hold, 1 for an active task, 2 for one that ended, 3 for a closed pull request, whose
+/// feedback the intake reads.
 pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
     db.prepare(
         "SELECT resource, since, rank FROM (
@@ -4440,7 +4481,8 @@ pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
              closed_subscriptions.created, 3
            FROM closed_subscriptions JOIN tasks ON tasks.id = closed_subscriptions.task
            WHERE tasks.state NOT IN ('failed', 'dropped')
-           AND NOT (tasks.state = 'done' AND julianday('now') - julianday(tasks.changed) >= ?1)
+           -- A day past the reopen window, so a poll reads feedback written just inside it.
+           AND NOT (tasks.state = 'done' AND julianday('now') - julianday(tasks.changed) >= ?1 + 1)
            AND EXISTS (SELECT 1 FROM inbox WHERE type = 'github.pull_request.closed'
              AND 'github:' || json_extract(data, '$.repo') || '#' || json_extract(data, '$.pull_request')
                = closed_subscriptions.resource)
@@ -5211,8 +5253,9 @@ pub fn pause(
     reason: Option<&str>,
     until: Option<&str>,
 ) -> rusqlite::Result<String> {
-    lift_pause(db)?;
-    db.execute(
+    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    lift_ended(&tx)?;
+    tx.execute(
         &format!(
             "INSERT INTO pause (id, reason, since) VALUES (1, ?1, {NOW})
              ON CONFLICT (id) DO UPDATE SET reason = ?1"
@@ -5220,13 +5263,14 @@ pub fn pause(
         [reason],
     )?;
     match until {
-        Some(until) => db.execute(
+        Some(until) => tx.execute(
             "INSERT INTO pause_ends (id, since, until) SELECT 1, since, ?1 FROM pause WHERE true
              ON CONFLICT (id) DO UPDATE SET since = excluded.since, until = ?1",
             [until],
         )?,
-        None => db.execute("DELETE FROM pause_ends", [])?,
+        None => tx.execute("DELETE FROM pause_ends", [])?,
     };
+    tx.commit()?;
     Ok(match until {
         Some(until) => {
             format!(
@@ -5239,9 +5283,12 @@ pub fn pause(
 
 /// Ends the pause, so queued tasks start again.
 pub fn unpause(db: &Connection) -> rusqlite::Result<String> {
-    lift_pause(db)?;
-    db.execute("DELETE FROM pause_ends", [])?;
-    Ok(match db.execute("DELETE FROM pause", [])? {
+    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    lift_ended(&tx)?;
+    tx.execute("DELETE FROM pause_ends", [])?;
+    let deleted = tx.execute("DELETE FROM pause", [])?;
+    tx.commit()?;
+    Ok(match deleted {
         0 => "priory was not paused".to_owned(),
         _ => "priory is unpaused".to_owned(),
     })
@@ -5262,6 +5309,13 @@ const HOLDING: &str =
 /// Deletes a pause whose end has passed, and logs that it ended. Readers skip such a pause anyway,
 /// so this only tidies the row.
 pub(crate) fn lift_pause(db: &Connection) -> rusqlite::Result<()> {
+    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    lift_ended(&tx)?;
+    tx.commit()
+}
+
+/// Deletes a pause whose end has passed, inside a transaction that a `pause` or `unpause` shares.
+fn lift_ended(db: &Transaction) -> rusqlite::Result<()> {
     let ended: Option<(String, String)> = db
         .query_row(
             "DELETE FROM pause_ends WHERE until <= ?1 RETURNING until, since",
@@ -7292,6 +7346,65 @@ mod inbox_lookups {
             .unwrap();
         assert_eq!(rows, 0);
         assert_eq!(unpause(&db).unwrap(), "priory was not paused");
+    }
+
+    thread_local! {
+        static CLI: std::cell::RefCell<Option<(Connection, rusqlite::Result<String>)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    /// Runs the CLI's `pause` on its own connection just as the daemon's statement `sql` starts.
+    fn pause_from_the_cli(event: rusqlite::trace::TraceEvent<'_>) {
+        let rusqlite::trace::TraceEvent::Stmt(_, sql) = event else {
+            return;
+        };
+        if sql
+            .trim_start()
+            .starts_with("DELETE FROM pause WHERE since")
+        {
+            CLI.with_borrow_mut(|cli| {
+                if let Some((db, outcome)) = cli {
+                    *outcome = pause(db, Some("new"), None);
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn a_pause_the_cli_sets_while_the_daemon_lifts_an_ended_one_holds() {
+        let dir = std::env::temp_dir().join(format!("priory-pause-race-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.db");
+        let _ = std::fs::remove_file(&path);
+        let daemon = migrate_at(&path).unwrap();
+        daemon
+            .execute_batch(
+                "INSERT INTO pause (id, reason, since) VALUES (1, 'old', '2000-01-01T10:00:00Z');
+                 INSERT INTO pause_ends (id, since, until)
+                 VALUES (1, '2000-01-01T10:00:00Z', '2000-01-01T11:00:00Z');",
+            )
+            .unwrap();
+        let cli = open_at(&path).unwrap();
+        cli.busy_timeout(Duration::ZERO).unwrap();
+        CLI.set(Some((cli, Ok(String::new()))));
+        daemon.trace_v2(
+            rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+            Some(pause_from_the_cli),
+        );
+
+        lift_pause(&daemon).unwrap();
+
+        daemon.trace_v2(rusqlite::trace::TraceEventCodes::empty(), None);
+        let (cli, during) = CLI.take().unwrap();
+        // A CLI that found the daemon writing waits for its busy timeout and pauses after it.
+        if during.is_err() {
+            pause(&cli, Some("new"), None).unwrap();
+        }
+        assert_eq!(
+            paused(&daemon).unwrap().as_deref(),
+            Some("waits: priory is paused: new")
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

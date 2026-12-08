@@ -1,4 +1,5 @@
 use super::Window;
+use priory_factory::factory::Factory;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
@@ -68,12 +69,32 @@ pub struct Attention {
 }
 
 /// The tasks of one trigger that ended in the window: how many ended as a no-op, with no ask and
-/// no write, and how many an intent scorer found a no-op case for although they asked or wrote.
+/// no write, and how many a calibrated intent scorer found a no-op case for although they asked or
+/// wrote, with what they weigh.
 struct Noop {
     trigger: String,
     ended: usize,
     noop: usize,
     should: Vec<i64>,
+    weight: i64,
+}
+
+/// What a should-have task weighs per ask it raised, and per pull request it opened: a review
+/// costs a person more than an answer. A commit with no pull request weighs as an ask.
+const ASK_WEIGHT: i64 = 1;
+const PULL_REQUEST_WEIGHT: i64 = 2;
+
+/// What the task `task` made a person look at, by [`ASK_WEIGHT`] and [`PULL_REQUEST_WEIGHT`].
+fn weight(db: &Connection, task: i64) -> rusqlite::Result<i64> {
+    db.query_row(
+        "SELECT ?2 * (SELECT count(*) FROM asks WHERE task = ?1)
+           + CASE WHEN EXISTS (SELECT 1 FROM pull_requests WHERE task = ?1)
+               THEN ?3 * (SELECT count(*) FROM pull_requests WHERE task = ?1)
+             WHEN EXISTS (SELECT 1 FROM results WHERE task = ?1 AND commit_sha IS NOT NULL)
+               THEN ?2 ELSE 0 END",
+        [task, ASK_WEIGHT, PULL_REQUEST_WEIGHT],
+        |row| row.get(0),
+    )
 }
 
 /// The tasks that ended in the window, by trigger.
@@ -84,9 +105,10 @@ fn noops(db: &Connection, tasks: &[Task]) -> rusqlite::Result<Vec<Noop>> {
         .filter(|task| ["done", "failed", "dropped"].contains(&task.state.as_str()))
     {
         let (asked, wrote) = crate::intent::attention(db, task.id)?;
-        // The task's latest intent score: whether it found a no-op case.
+        // The task's latest intent score, which counts when it is calibrated and found a no-op case.
         let should: bool = db.query_row(
             "SELECT coalesce((SELECT json_extract(event, '$.data.noop_case') IS NOT NULL
+                 AND coalesce(json_extract(event, '$.data.calibrated'), 0) = 1
                FROM trace WHERE type = 'factory.run.scored'
                AND json_extract(event, '$.data.kind') = 'intent'
                AND json_extract(event, '$.data.task') = ?1
@@ -100,12 +122,14 @@ fn noops(db: &Connection, tasks: &[Task]) -> rusqlite::Result<Vec<Noop>> {
             ended: 0,
             noop: 0,
             should: Vec::new(),
+            weight: 0,
         });
         row.ended += 1;
         if !asked && !wrote {
             row.noop += 1;
         } else if should {
             row.should.push(task.id);
+            row.weight += weight(db, task.id)?;
         }
     }
     Ok(by.into_values().collect())
@@ -515,6 +539,7 @@ impl Attention {
                 "trigger": row.trigger, "ended": row.ended, "noop": row.noop,
                 "share": row.noop as f64 / row.ended as f64,
                 "should_have": row.should.len(),
+                "should_have_weight": row.weight,
                 "should_have_person_minutes": self.minutes_on(&row.should),
             })).collect::<Vec<_>>(),
         })
@@ -575,17 +600,75 @@ impl Attention {
             return;
         }
         crate::state::emit("");
-        crate::state::emit("trigger\tended\tno-op\tshare\tshould have\tperson minutes");
+        crate::state::emit("trigger\tended\tno-op\tshare\tshould have\tweight\tperson minutes");
         for row in &self.noop {
             crate::state::emit(&format!(
-                "{}\t{}\t{}\t{}\t{}\t{:.1}",
+                "{}\t{}\t{}\t{}\t{}\t{}\t{:.1}",
                 row.trigger,
                 row.ended,
                 row.noop,
                 crate::judge::percent(row.noop as f64 / row.ended as f64),
                 row.should.len(),
+                row.weight,
                 self.minutes_on(&row.should)
             ));
         }
     }
+}
+
+/// The source of the reports the daemon posts when a trigger's tasks that should have been no-ops
+/// cost past `[attention] notice`.
+const NOTICE: &str = "attention";
+
+/// The person-minutes a week must total before a notice posts, when `notice_minutes` is unset.
+const NOTICE_MINUTES: f64 = 60.0;
+
+/// Posts one `attention` report for each trigger whose tasks that should have been no-ops cost
+/// more than `[attention] notice` of this week's person-minutes up to `now`, once per trigger and
+/// week, once the week totals `[attention] notice_minutes`. Returns how many it posted.
+pub(crate) fn notice(db: &Connection, factory: &Factory, now: &str) -> Result<usize, String> {
+    let settings = factory
+        .settings
+        .as_ref()
+        .map(|settings| &settings.value.attention);
+    let Some(share) = settings.and_then(|attention| attention.notice) else {
+        return Ok(0);
+    };
+    let least = settings
+        .and_then(|attention| attention.notice_minutes)
+        .unwrap_or(NOTICE_MINUTES);
+    let window = super::window(db, None, now)?;
+    let attention = attention(db, &window, "workflow")?;
+    let total = attention.summary(None).person_minutes;
+    if total < least {
+        return Ok(0);
+    }
+    let mut posted = 0;
+    for row in &attention.noop {
+        let minutes = attention.minutes_on(&row.should);
+        if total <= 0.0 || minutes <= share * total {
+            continue;
+        }
+        let head = format!("trigger {}: ", row.trigger);
+        let told: bool = db
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM inbox WHERE type = ?1 AND subject = ?2
+                   AND substr(json_extract(data, '$.line'), 1, length(?3)) = ?3
+                   AND julianday(time) >= julianday(?4))",
+                [crate::post::REPORT, NOTICE, &head, &window.start],
+                |row| row.get(0),
+            )
+            .map_err(|error| error.to_string())?;
+        if told {
+            continue;
+        }
+        let line = format!(
+            "{head}tasks that should have been no-ops cost {minutes:.1} of {total:.1} person minutes this week ({}), past the notice at {}",
+            crate::judge::percent(minutes / total),
+            crate::judge::percent(share),
+        );
+        crate::post::report(db, NOTICE, &line)?;
+        posted += 1;
+    }
+    Ok(posted)
 }
