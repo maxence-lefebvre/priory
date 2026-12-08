@@ -131,6 +131,20 @@ impl<'f> Checks<'f> {
         Ok(crate::state::crowded(db, factory, start.trigger, start.lane)?.map(Wait::own))
     }
 
+    /// Why a spend cap holds the next run of `task`, if one does.
+    pub(crate) fn spend(
+        &self,
+        db: &Connection,
+        task: i64,
+        trigger: &str,
+        lane: Option<&str>,
+    ) -> rusqlite::Result<Option<String>> {
+        Ok(
+            crate::spend::waits(db, &self.book, Some(task), (trigger, lane))?
+                .map(|(reason, _)| reason),
+        )
+    }
+
     /// Why a usage cap holds any new run now, whatever its agent: the picker reads a stale or
     /// missing reading as no headroom.
     pub(crate) fn usage_holds(&self) -> Option<String> {
