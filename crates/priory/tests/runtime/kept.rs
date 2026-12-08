@@ -66,12 +66,21 @@ fn a_kept_step_that_sleeps_keeps_its_agent_and_a_wake_types_into_the_same_proces
 
 #[test]
 fn a_kept_run_past_keep_max_stops_the_longest_idle_process() {
-    let setup = kept(
-        "kept-max",
+    let mut setup = Setup::with_workflow("kept-max", &kept_workflow());
+    fs::write(
+        setup.dir.join("factory/factory.toml"),
         "name = \"demo\"\n\n[keep]\nmax = 2\n",
-        3,
-        hour(),
-    );
+    )
+    .unwrap();
+    setup.calls(&vec![hour(); 3]);
+    setup.start();
+    // Each task starts once the one before it sleeps, so task 1's process is the longest idle.
+    for (tasks, issue) in (1..=3).zip(42..) {
+        setup.publish(&requested(issue));
+        setup.until("runs", |rows| {
+            rows.len() == tasks && rows.iter().all(|row| row[7] == "asleep")
+        });
+    }
 
     setup.gone("priory-1");
 
