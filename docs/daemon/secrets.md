@@ -17,10 +17,11 @@ session, the daemon removes them from tmux's global environment, so the session,
 
 The commands the daemon starts for itself lose them too: a sweep script, the `[asks] deliver`
 command, the `[runs] attach` command, the `[search]` embedding command, each `claude -p` call of
-the handler, the summarizer or a judge scorer, each `claude -p --cloud` message to a cloud session,
-and the `claude mcp get` check of an agent's `connectors`. `priory score` and `priory bench` start
-their judges the same way. Each keeps the rest of the daemon's environment, since a sweep script
-may call `gh` or `docker` and `claude -p` may need a model's API key. The attach command also gets
+the handler, the summarizer or a judge scorer, the [usage probe](spend.md#the-probe)'s
+`claude -p` call, each `claude -p --cloud` message to a cloud session, and the `claude mcp get`
+check of an agent's `connectors`. `priory score` and `priory bench` start their judges the same way.
+Each keeps the rest of the daemon's environment, since a sweep script may call `gh` or `docker` and
+`claude -p` may need a model's API key. The attach command also gets
 `PRIORY_TASK`, `PRIORY_RUN`, `PRIORY_TMUX` and `PRIORY_EXE`. None of these names a secret, so each
 keeps the daemon's variables that a secret's `as` names, as a run of an agent without `secrets`
 does. A recipe keeps them for the same reason. `priory search`, which the person runs, keeps their

@@ -83,7 +83,8 @@ pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite:
     last.insert(account.clone(), Instant::now());
     let dir = home.join("usage");
     let stream = dir.join(format!("probe-{account}.jsonl"));
-    match runtime::probe_claude(&dir, &stream, TIMEOUT) {
+    let env = crate::secrets::daemon_env(factory);
+    match runtime::probe_claude(&dir, &stream, &env, TIMEOUT) {
         Ok(script) => {
             *running = Some(Running {
                 script,
