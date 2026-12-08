@@ -103,13 +103,14 @@ fn ask_order() -> String {
 }
 
 /// A desk item's priority in the desk alerts model (`docs/design/desk-alerts.md`), from its kind
-/// alone. The desk ranks by it (see `rank`).
+/// alone, except a stall that `stall::escalate` turns into an alarm. The desk ranks by it (see `rank`).
 const PRIORITY: &str = "CASE
        WHEN desk.kind IN ('blocked', 'failed', 'prompt', 'command', 'delivery', 'base')
          OR desk.kind = 'report' AND (desk.what LIKE 'intake: %'
            OR desk.what LIKE 'priory: landed wrong: %' OR desk.what LIKE 'stall: %')
          THEN 'alarm'
-       WHEN desk.kind IN ('ask', 'pattern') OR desk.kind = 'memory' AND desk.what LIKE 'holds %'
+       WHEN desk.kind IN ('ask', 'pattern', 'stall')
+         OR desk.kind = 'memory' AND desk.what LIKE 'holds %'
          THEN 'warning'
        WHEN desk.kind IN ('held', 'retired', 'memory') THEN 'caution'
        ELSE 'info' END AS priority";
@@ -129,6 +130,8 @@ const DESK_TITLE: &str = concat!(
          WHEN desk.kind = 'pattern' THEN 'tasks stopped for one reason'
          WHEN desk.kind = 'base' THEN 'a base branch is red'
          WHEN desk.kind = 'delivery' THEN 'an answer did not reach its session'
+         WHEN desk.kind = 'stall' THEN (SELECT 'the queue is stalled: short of ' || resource
+           FROM stalls WHERE stalls.id = desk.id)
          WHEN desk.task IS NOT NULL THEN 'task '
            || (SELECT key FROM tasks WHERE tasks.id = desk.task) || ' ' || desk.kind
          WHEN desk.kind = 'report' AND desk.what LIKE 'intake: %' THEN 'the intake fails to poll '
@@ -249,6 +252,11 @@ const DESK: &str = concat!(
                    || coalesce(nullif(': ' || sweeps.output, ': '), ''), 'running')
                FROM sweeps JOIN stalls ON stalls.id = sweeps.stall JOIN tasks ON tasks.id = stalls.task
                WHERE stalls.ended IS NULL
+               UNION ALL
+               SELECT 0, stalls.since, 'stall', stalls.id, stalls.task, tasks.lane,
+                 'short of ' || stalls.resource || ' by ' || stalls.missing || '; task '
+                   || stalls.task || ' waits for room'
+               FROM stalls LEFT JOIN tasks ON tasks.id = stalls.task WHERE stalls.ended IS NULL
                UNION ALL
                SELECT 0, started, 'sweep', id, NULL, NULL,
                  script || ': ' || coalesce(status
@@ -1722,26 +1730,28 @@ fn rank(items: &[Value]) -> Vec<Value> {
     ranked.into_iter().map(|(_, item)| item).collect()
 }
 
-/// The desk's `next`: the first ranked alarm, warning or to-do, if any waits on a person.
-pub(crate) fn next(db: &Connection) -> rusqlite::Result<Option<Value>> {
+/// The desk's `next` at `now`: the first ranked alarm, warning or to-do, if any waits on a person.
+pub(crate) fn next(db: &Connection, now: Timestamp) -> rusqlite::Result<Option<Value>> {
     let mut items = rows(db, &desk_items(), [])?;
     let items = items.as_array_mut().expect("rows are an array");
+    stall::escalate(items, now);
     routed_to(db, items)?;
     acts(db, items)?;
     Ok(rank(items).into_iter().find(can_be_next))
 }
 
-/// The title and task of the desk's `kind` item `id` while it is an alarm and no one snoozed it,
-/// for a push.
+/// The title and task of the desk's `kind` item `id` while it is an alarm at `now` and no one
+/// snoozed it, for a push.
 pub(crate) fn alarm(
     db: &Connection,
     kind: &str,
     id: &Value,
+    now: Timestamp,
 ) -> rusqlite::Result<Option<(String, Option<i64>)>> {
-    let items = rows(db, &desk_items(), [])?;
+    let mut items = rows(db, &desk_items(), [])?;
+    let items = items.as_array_mut().expect("rows are an array");
+    stall::escalate(items, now);
     Ok(items
-        .as_array()
-        .expect("rows are an array")
         .iter()
         .find(|item| {
             item["kind"] == kind
@@ -1833,6 +1843,7 @@ pub fn desk(
 ) -> rusqlite::Result<Value> {
     let mut items = rows(db, &desk_items(), [])?;
     let list = items.as_array_mut().expect("rows are an array");
+    stall::escalate(list, now);
     list.iter_mut().for_each(parse_back_early);
     for item in list.iter_mut().filter(|item| item["kind"] == "batch") {
         let id = item["id"].as_i64().expect("a batch's id is a number");
@@ -2372,7 +2383,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(prompts(), Vec::<String>::new());
-        assert_eq!(alarm(&db, "prompt", &json!(1)).unwrap(), None);
+        assert_eq!(
+            alarm(&db, "prompt", &json!(1), Timestamp::now()).unwrap(),
+            None
+        );
 
         db.execute_batch("UPDATE outbox SET state = 'queued' WHERE id = 2")
             .unwrap();

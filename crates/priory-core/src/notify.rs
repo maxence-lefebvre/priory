@@ -21,7 +21,7 @@ pub(crate) fn tick(db: &Connection, desktop: &mut Desktop) -> rusqlite::Result<(
     desktop
         .running
         .retain_mut(|child| matches!(child.try_wait(), Ok(None)));
-    let Some(next) = listing::next(db)? else {
+    let Some(next) = listing::next(db, crate::stall::clock())? else {
         return Ok(());
     };
     if next["kind"] != "ask" && next["priority"] != "alarm" {

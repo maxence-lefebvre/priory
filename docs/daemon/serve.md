@@ -229,8 +229,9 @@ subscribes:
 - for every other item the desk ranks as an alarm: an intake report when a poll fails, a prompt or
   an answer's command that turned `uncertain`, and a merge that
   [landed wrong](desk.md#the-next-thing);
-- for a [queue stall](room.md) once it lasted 5 minutes, so a stall the sweep scripts end tells
-  nobody;
+- for a [queue stall](room.md) once its desk row turns an alarm, after 5 minutes, so a stall the
+  sweep scripts end tells nobody. The daemon records that it queued the push, so a stall sends one
+  across a restart;
 - for a `day` or `week` [spend cap](spend.md#new-runs-wait) once its window reaches it, and again
   only after the cap stopped being reached.
 

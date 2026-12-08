@@ -30,7 +30,7 @@ fn a_held_task_never_starts_until_a_person_releases_it() {
 #[test]
 fn a_stalled_queue_keeps_the_state_revision_still() {
     let setup = queued_without_room("stall-revision");
-    setup.until_banner(|banner| banner.is_some());
+    setup.until_stall(|stall| stall.is_some());
     let read = settled(&setup);
 
     std::thread::sleep(Duration::from_millis(3100));

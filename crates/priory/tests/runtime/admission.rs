@@ -235,27 +235,24 @@ fn high_load_or_low_disk_holds_admission() {
 }
 
 #[test]
-fn the_desk_starts_with_a_stall_banner_while_the_head_waits_for_room_and_drops_it_when_room_returns()
- {
+fn the_desk_has_a_stall_row_while_the_head_waits_for_room_and_drops_it_when_room_returns() {
     let mut setup = Setup::new("stall-banner");
     setup.disk(10);
     setup.publish(&requested(42));
 
     setup.start();
 
-    let banner = setup.until_banner(|banner| banner.is_some()).unwrap();
-    let (since, rest) = banner
-        .strip_prefix("stalled since ")
-        .and_then(|rest| rest.split_once(": "))
-        .unwrap_or_else(|| panic!("{banner}"));
-    assert!(since.ends_with('Z') && since.len() == 20, "{banner}");
-    assert_eq!(rest, "short of disk by 10.0 GB; task 1 waits for room");
+    let stall = setup.until_stall(|stall| stall.is_some()).unwrap();
+    let (since, what) = &stall;
+    assert!(since.ends_with('Z') && since.len() == 20, "{stall:?}");
+    assert_eq!(what, "short of disk by 10.0 GB; task 1 waits for room");
+    assert_eq!(setup.banner(), None, "no stall line before the rows");
     // The stall's start survives a restart.
     setup.crash();
     setup.start();
     std::thread::sleep(Duration::from_millis(1500));
-    assert_eq!(setup.banner(), Some(banner));
+    assert_eq!(setup.stall(), Some(stall));
     setup.disk(100);
     setup.until("tasks", |rows| rows[0][4] == "running");
-    assert_eq!(setup.until_banner(|banner| banner.is_none()), None);
+    assert_eq!(setup.until_stall(|stall| stall.is_none()), None);
 }

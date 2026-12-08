@@ -10,8 +10,8 @@ reading each task.
 task, each lane or trigger at its [`max_running`](runs.md#at-most-so-many-running) that holds a
 task, the [keep busy](runs.md#keep-busy)
 lines while pooled items wait and the picker requests nothing, and one per pool that is skipped,
-off or down, the stall banner while the queue is stalled, and the
-[intake banner](#intake-banner). Then it lists what waits on a person, oldest
+off or down, and the
+[intake banner](#intake-banner). A stalled queue is a `stall` row, not a line. Then it lists what waits on a person, oldest
 first: since, [priority](#the-next-thing), kind, id, task, lane, what and the task's generation.
 [serve.md](../reference/serve.md#desk) lists the fields of `priory desk --json`.
 
@@ -27,6 +27,7 @@ first: since, [priority](#the-next-thing), kind, id, task, lane, what and the ta
 | `batch` | the batch | its title and counts, then which entries start next: `Invoice exports: 1 merged, 3 started, 2 planned. Next: ENG-41 and ENG-42 start when ENG-40 merges.`, each task named by its key without the source. One row per going batch, in place of the `held` rows of its entries (see [Batches](#batches)) | the go |
 | `memory` | the memory grant | `waits for <N> GB: <command>`, then `; grant <id> of task <task> holds <N> GB for <time>` for the longest held grant. A grant held past an hour while others wait has its own row: `holds <N> GB for <time> while <n> grants wait: <command>` (see [memory-gate.md](memory-gate.md)) | it was requested, or granted for the held row |
 | `memories` | `memories` | `` <n> memory candidates wait for a person: <name>, <name>; see them with `priory memories` ``. One row while any candidate waits (see [Memory candidates](#memory-candidates)) | the oldest candidate was written |
+| `stall` | the stall | `short of <resource> by <missing>; task <task> waits for room`, while the [queue is stalled](room.md). A `warning` for its first 5 minutes, then an `alarm` | the queue stalled |
 | `pattern` | the failure pattern's id | `` <workflow>/<step>: <n> tasks stopped for one reason: <text>; see it with `priory patterns show <id>` ``, for an open pattern of at least `[patterns] least` tasks, 2 by default (see [patterns.md](patterns.md)) | its latest task stopped |
 | `base` | the repository and branch, such as `owner/repo@main` | `main of owner/repo is red: lint, test (test a::b panicked); 2 tasks wait on it: 12, 14`, each red check of the base's newest snapshot followed by its error line in parentheses when the intake read one, one row per base branch that the checks gates of active tasks wait on (see [waits.md](waits.md#a-red-base-branch)) | the first gate began to wait |
 | `queue` | the task's place in the queue | its band, then its reason when it has one | the task last changed state |
@@ -78,8 +79,8 @@ oldest first. Inside the warnings, asks come first, in three groups, and then ev
 
 | Priority | Items, in order | Can be `next` | `why` |
 | -------- | --------------- | ------------- | ----- |
-| `alarm` | `blocked`, `failed`, an `uncertain` `prompt` or `command`, a `delivery`: an answer that did not reach its session, a `base` row: a red base branch that tasks wait on, an unread `intake` report: a source that fails to poll, an unread `landed wrong` report: a task's merge that is red on its base branch or was reverted, and an unread `stall` report: a run that stalled or sat behind a Claude Code panel (see [health.md](health.md#stalls-and-the-handler)) | yes | `work stopped and waits on a person` |
-| `warning` | 1. Asks that open a door: an ask whose answer lets an irreversible step run (its risk is `irreversible`), and an ask of a task that reviews a pull request, whose key ends in `:review:<login>`. 2. Plans: another ask at a human step, such as `approve-plan`. 3. Every other ask, such as an agent's or an outside one. 4. A `pattern`, and a `memory` row for a grant held past an hour while others wait | yes | ``it runs `<argv[0]>` in <target>`` for an ask that runs a command (see [tools.md](../reference/tools.md#commands-an-answer-runs)), ``it lets step `<step>` run`` for another ask that approves an irreversible step, `it reviews a pull request`, `it approves a plan`, or `it waits on a person` |
+| `alarm` | `blocked`, `failed`, an `uncertain` `prompt` or `command`, a `delivery`: an answer that did not reach its session, a `base` row: a red base branch that tasks wait on, an unread `intake` report: a source that fails to poll, an unread `landed wrong` report: a task's merge that is red on its base branch or was reverted, an unread `stall` report: a run that stalled or sat behind a Claude Code panel (see [health.md](health.md#stalls-and-the-handler)), and a `stall` row that lasted 5 minutes: a queue that waits for room it lacks | yes | `work stopped and waits on a person` |
+| `warning` | 1. Asks that open a door: an ask whose answer lets an irreversible step run (its risk is `irreversible`), and an ask of a task that reviews a pull request, whose key ends in `:review:<login>`. 2. Plans: another ask at a human step, such as `approve-plan`. 3. Every other ask, such as an agent's or an outside one. 4. A `pattern`, a `memory` row for a grant held past an hour while others wait, and a `stall` row in its first 5 minutes | yes | ``it runs `<argv[0]>` in <target>`` for an ask that runs a command (see [tools.md](../reference/tools.md#commands-an-answer-runs)), ``it lets step `<step>` run`` for another ask that approves an irreversible step, `it reviews a pull request`, `it approves a plan`, or `it waits on a person` |
 | `caution` | `held`, `retired`, and a `memory` row for a grant that waits for room | no | `it waits on a person` |
 | `info` | `todo`, `memories`, every other `report`, and `sweep` | only a `todo` | `a to-do of yours` for a to-do, else `it waits on a person` |
 

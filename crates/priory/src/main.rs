@@ -2656,9 +2656,6 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
                 for line in value["keep_busy"]["lines"].as_array().into_iter().flatten() {
                     state::emit(line.as_str().unwrap_or_default());
                 }
-                if let Some(banner) = value["banner"].as_str() {
-                    state::emit(banner);
-                }
                 if let Some(intake) = value["intake"].as_str() {
                     state::emit(intake);
                 }

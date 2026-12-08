@@ -36,8 +36,9 @@ room here.
 
 While the head of the queue waits for room it would lack even with no live run, the queue is
 stalled. A head that waits only for live runs' promises to end is ordinary backpressure. The stall
-is stored, so its start survives a restart, and `priory desk` opens with `stalled since <time>:
-short of disk by 10.0 GB; task 3 waits for room`. Another head waiting for the same resource keeps
+is stored, so its start survives a restart, and `priory desk` lists it as a `stall` row:
+`short of disk by 10.0 GB; task 3 waits for room`. The row is a warning, and an alarm once the
+stall lasted 5 minutes ([desk.md](desk.md#the-next-thing)). Another head waiting for the same resource keeps
 the stall; a different resource starts a new one. A task waiting because room cannot be measured
 holds the queue without a stall. The [sweeper](sweep.md#sweep-scripts-and-the-sweeper) acts on
 stalls.

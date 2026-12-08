@@ -596,13 +596,9 @@ fn begin(
     Ok(())
 }
 
-/// The oldest queued row with no retry waiting on it. A stall waits 5 minutes first, so one that the
-/// sweep scripts end tells nobody.
+/// The oldest queued row with no retry waiting on it.
 fn next(db: &Connection, sending: &Sending) -> rusqlite::Result<Option<i64>> {
-    let mut statement = db.prepare(
-        "SELECT id FROM push_queue WHERE state IS NOT 'stall'
-           OR created <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 minutes') ORDER BY id",
-    )?;
+    let mut statement = db.prepare("SELECT id FROM push_queue ORDER BY id")?;
     let rows = statement.query_map([], |row| row.get::<_, i64>(0))?;
     for row in rows {
         let row = row?;
@@ -619,6 +615,7 @@ fn next(db: &Connection, sending: &Sending) -> rusqlite::Result<Option<i64>> {
 /// closed or was asked again, the task left the state that queued it, or a person snoozed the
 /// item: those send nothing.
 fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
+    let now = crate::stall::clock();
     let snoozed = |kind: &str, item: &str| {
         format!(
             "NOT EXISTS (SELECT 1 FROM snoozes WHERE kind = '{kind}' AND item = {item}
@@ -698,14 +695,9 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
         .optional()?
         .map(|line| (line, "/".to_owned()))
     } else if state.as_deref() == Some("stall") {
-        db.query_row(
-            "SELECT 'the queue is stalled: short of ' || resource FROM stalls
-             WHERE id = ?1 AND ended IS NULL",
-            [item],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()?
-        .map(|title| (title, "/queue".to_owned()))
+        // The stall's desk row, while it is an alarm.
+        crate::listing::alarm(db, "stall", &serde_json::json!(item), now)?
+            .map(|(title, _)| (title, "/queue".to_owned()))
     } else if state.as_deref() == Some("delivery") {
         // Only the ask's latest delivery stands on the desk, under the ask's name.
         let name = db
@@ -719,13 +711,13 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
             .optional()?
             .flatten();
         match name {
-            Some(name) => crate::listing::alarm(db, "delivery", &serde_json::json!(name))?
+            Some(name) => crate::listing::alarm(db, "delivery", &serde_json::json!(name), now)?
                 .map(|(title, _)| (title, ask_page(&name))),
             None => None,
         }
     } else if let Some(state @ ("report" | "landed" | "prompt" | "command")) = state.as_deref() {
         let kind = if state == "landed" { "report" } else { state };
-        crate::listing::alarm(db, kind, &serde_json::json!(item))?.map(|(title, task)| {
+        crate::listing::alarm(db, kind, &serde_json::json!(item), now)?.map(|(title, task)| {
             let url = task.map_or_else(|| "/".to_owned(), task_page);
             (title, url)
         })
@@ -1038,7 +1030,7 @@ mod tests {
         priory_runtime::runtime::remove_sealed(&home);
     }
 
-    /// The alarm states the state's triggers and the spend caps queue.
+    /// The alarm states the state's triggers, the spend caps, deliveries and stalls queue.
     fn states() -> Vec<String> {
         let db = crate::state::memory();
         let mut statement = db
@@ -1051,6 +1043,7 @@ mod tests {
             .collect();
         sources.push(include_str!("spend.rs").to_owned());
         sources.push(include_str!("deliver.rs").to_owned());
+        sources.push(include_str!("stall.rs").to_owned());
         let mut states = Vec::new();
         for source in sources {
             for queued in source.split("'alarm', ").skip(1) {
@@ -1140,29 +1133,33 @@ mod tests {
         assert!(gets(Some(&serde_json::json!(none).to_string())).is_empty());
     }
 
+    /// An open stall that began 6 minutes ago, for task 1.
+    fn stall_6_minutes_old(db: &Connection) {
+        db.execute(
+            "INSERT INTO stalls (resource, missing, task, since)
+             VALUES ('disk', '3 GB', 1, strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-6 minutes'))",
+            [],
+        )
+        .unwrap();
+    }
+
     #[test]
-    fn a_stall_is_sent_only_once_it_lasted_5_minutes() {
+    fn a_stall_is_sent_once_when_its_desk_row_turns_an_alarm() {
         let (home, db) = setup("debounce", 0);
         db.execute(
             "UPDATE push_subscriptions SET kinds = '{\"stall\":true}'",
             [],
         )
         .unwrap();
-        db.execute(
-            "INSERT INTO stalls (resource, missing, task) VALUES ('disk', '3 GB', 1)",
-            [],
-        )
-        .unwrap();
-        let service = Service::new(&["201"]);
+        stall_6_minutes_old(&db);
+        let service = Service::new(&["201", "201"]);
         let mut sending = Sending::default();
         settle(&db, &home, &mut sending, Instant::now(), &service);
-        assert_eq!((*service.posts.borrow(), queued(&db)), (0, vec![1]));
+        assert_eq!((*service.posts.borrow(), queued(&db)), (0, vec![]));
 
-        db.execute(
-            "UPDATE push_queue SET created = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-6 minutes')",
-            [],
-        )
-        .unwrap();
+        crate::stall::alarm(&db, jiff::Timestamp::now()).unwrap();
+        settle(&db, &home, &mut sending, Instant::now(), &service);
+        crate::stall::alarm(&db, jiff::Timestamp::now()).unwrap();
         settle(&db, &home, &mut sending, Instant::now(), &service);
         assert_eq!((*service.posts.borrow(), queued(&db)), (1, vec![]));
         priory_runtime::runtime::remove_sealed(&home);
@@ -1198,11 +1195,8 @@ mod tests {
     #[test]
     fn a_stall_notifies_until_it_ends() {
         let (home, db) = setup("stall", 0);
-        db.execute(
-            "INSERT INTO stalls (resource, missing, task) VALUES ('disk', '3 GB', 1)",
-            [],
-        )
-        .unwrap();
+        stall_6_minutes_old(&db);
+        crate::stall::alarm(&db, jiff::Timestamp::now()).unwrap();
         let notice: serde_json::Value = read(&db, 1);
         assert_eq!(
             (&notice["title"], &notice["url"]),

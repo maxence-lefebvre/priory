@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 172;
+pub(crate) const VERSION: i64 = 173;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3070,6 +3070,26 @@ const SCHEMA_172: &str = concat!(
 "
 );
 
+// The open stall's desk row turned an alarm and queued its one push: the daemon queues it, not a
+// trigger at the stall's start. An open stall already 5 minutes old keeps a push still queued for
+// it and counts as alarmed, so an upgrade neither sends its push again nor loses it.
+const SCHEMA_173: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS stall_alarms (
+  stall INTEGER PRIMARY KEY REFERENCES stalls (id),
+  at    TEXT NOT NULL
+);
+DROP TRIGGER IF EXISTS push_a_stall;
+DELETE FROM push_queue WHERE state = 'stall' AND item NOT IN (SELECT id FROM stalls
+  WHERE ended IS NULL AND since <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 minutes'));
+INSERT OR IGNORE INTO stall_alarms (stall, at)
+  SELECT id, strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM stalls
+  WHERE ended IS NULL AND since <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 minutes');
+",
+    bumps!("stall_alarms"),
+    "PRAGMA user_version = 173;
+"
+);
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -3093,7 +3113,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
-    SCHEMA_170, SCHEMA_171, SCHEMA_172,
+    SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173,
 ];
 
 /// What a migration does to the releases before it.
@@ -3205,6 +3225,9 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 172 only adds `memory_takeovers`: a release before it lets accepted candidates override the
     // kit, as before.
+    Kind::Additive,
+    // 173 only adds `stall_alarms` and drops the stall's push trigger: a release before it sends
+    // no push for a later stall.
     Kind::Additive,
 ];
 

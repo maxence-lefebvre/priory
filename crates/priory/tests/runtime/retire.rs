@@ -8,7 +8,7 @@ fn asleep_when_disk_runs_short(name: &str, spoil: impl FnOnce(&Setup)) -> (Setup
     spoil(&setup);
     setup.disk(10);
     setup.publish(&requested(43));
-    setup.until_banner(|banner| banner.is_some());
+    setup.until_stall(|stall| stall.is_some());
     (setup, commit)
 }
 

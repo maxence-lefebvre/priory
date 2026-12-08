@@ -318,7 +318,7 @@ impl Setup {
         String::from_utf8(output.stdout)
             .unwrap()
             .lines()
-            // The desk's stall banner, before its header, has no tab.
+            // The desk's lines before its header have no tab.
             .skip_while(|line| !line.contains('\t'))
             .skip(1)
             // The desk's Since you looked list follows its rows after a blank line.
@@ -344,6 +344,41 @@ impl Setup {
             .next()
             .filter(|line| !line.contains('\t'))
             .map(str::to_owned)
+    }
+
+    /// The desk's `stall` row while the queue is stalled: its since and what.
+    pub(crate) fn stall(&self) -> Option<(String, String)> {
+        let output = self.priory(&["desk", "--json"]);
+        assert!(output.status.success());
+        let desk: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        desk["items"]
+            .as_array()?
+            .iter()
+            .find(|item| item["kind"] == "stall")
+            .map(|item| {
+                let text = |key: &str| item[key].as_str().unwrap_or_default().to_owned();
+                (text("since"), text("what"))
+            })
+    }
+
+    /// Polls the desk's `stall` row until `done` holds for it, and returns it.
+    pub(crate) fn until_stall(
+        &self,
+        done: impl Fn(Option<&(String, String)>) -> bool,
+    ) -> Option<(String, String)> {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let stall = self.stall();
+            if done(stall.as_ref()) {
+                return stall;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out on the desk's stall row: {stall:?}\ndaemon: {}",
+                fs::read_to_string(self.dir.join("daemon.log")).unwrap_or_default()
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     /// Polls the desk's banner until `done` holds for it, and returns it.

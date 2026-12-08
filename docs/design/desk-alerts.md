@@ -6,8 +6,9 @@ desk: many systems raise conditions, and one tired person must see the urgent on
 trust that nothing else was lost. The page builds nothing. It holds the model, the slices that would
 build it, and the open questions with a recommendation for each.
 
-Status: slices 1 to 3 are built: each desk item carries its `priority`, the desk ranks by it, and
-only alarms, warnings and to-dos can be `next`. No command acknowledges an item.
+Status: slices 1 to 3, 7, 8 and 9 are built: each desk item carries its `priority`, the desk ranks
+by it, only alarms, warnings and to-dos can be `next`, a stalled queue is a desk row, and the pause
+and the spend caps fold the tasks they hold. No command acknowledges an item.
 
 An **alert** in this page is a desk item, a banner or a desk line, seen as a condition that needs a
 person. The page keeps Priory's own words for each item, and uses "alert" only for the model.
@@ -363,11 +364,12 @@ Claude Design artifact that a person reviewed, before any code.
    sends again for an unacknowledged alarm, and once for an ask.
 6. Not built. Quiet: `priory quiet --for DURATION` silences every repeat and notification until
    the time ends, and acknowledges nothing.
-7. Not built. The stall as a desk item. Today a stall is a line before the rows, built from the
-   `stalls` table, and its push is a separate push queue entry sent once after 5 minutes. This
-   slice adds a `stall` row while the queue is stalled, ranked as a warning. After 5 minutes the
-   row ranks as an alarm, and that alarm's push replaces the separate stall push. The stall line
-   before the rows goes.
+7. Built. The stall as a desk item. Before it, a stall was a line before the rows, built from
+   the `stalls` table, and its push was a separate push queue entry sent once after 5 minutes.
+   Now a `stall` row stands on the desk while the queue is stalled, ranked as a warning. After 5
+   minutes the row ranks as an alarm, and that alarm's push replaces the separate stall push,
+   recorded so that a restart sends no second one. `priory desk` no longer prints the stall line;
+   `desk.banner` stays in the JSON for the web view and Herdr until their slices.
 8. Built. Suppression by the pause: tasks whose reason is `waits: priory is paused` fold under
    the pause line, with a test that they return when the pause ends.
 9. Built. Suppression by a spend cap: tasks that wait on a reached cap fold under it, with a
