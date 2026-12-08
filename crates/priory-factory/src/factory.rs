@@ -133,7 +133,32 @@ pub struct Settings {
     /// The daemon installs newer releases by itself; nothing is looked up or installed when unset.
     pub upgrade: Option<Upgrade>,
     #[serde(default)]
+    pub patterns: Patterns,
+    #[serde(default)]
     pub attention: Attention,
+}
+
+/// `[patterns]`: when a failure pattern shows on the desk.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Patterns {
+    /// The fewest tasks an open pattern holds before the desk shows it; 2 when unset.
+    #[serde(default, deserialize_with = "least")]
+    #[schemars(range(min = 2))]
+    pub least: Option<u32>,
+}
+
+/// The fewest tasks a pattern needs on the desk when `[patterns] least` is unset.
+pub const PATTERN_LEAST: u32 = 2;
+
+/// A `least` of at least two: one task is already its own `failed` or `blocked` row.
+fn least<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u32>, D::Error> {
+    match u32::deserialize(deserializer)? {
+        count @ 0..=1 => Err(D::Error::custom(format!(
+            "`least` is {count}: give at least 2, since one task is already its own desk row"
+        ))),
+        count => Ok(Some(count)),
+    }
 }
 
 /// `[attention]`: when the daemon tells a person what a trigger's tasks cost them.
@@ -3608,6 +3633,14 @@ impl Factory {
         self.settings
             .as_ref()
             .and_then(|settings| settings.value.queue.review_limit)
+    }
+
+    /// The fewest tasks an open failure pattern holds before the desk shows it.
+    pub fn pattern_least(&self) -> u32 {
+        self.settings
+            .as_ref()
+            .and_then(|settings| settings.value.patterns.least)
+            .unwrap_or(PATTERN_LEAST)
     }
 
     /// How many cloud runs a runner has at once.
