@@ -304,3 +304,19 @@ fn the_pause_folds_the_tasks_it_holds_until_it_ends() {
     let tasks: Vec<_> = queue.iter().map(|item| item["task"].clone()).collect();
     assert_eq!(tasks, [1, 2]);
 }
+
+#[test]
+fn the_pause_folds_no_task_that_waits_on_a_cap_or_max_running() {
+    let mut setup = super::budgets::capped_and_crowded("pause-folds-none");
+    // The daemon is down, so the tasks keep the reasons they had before the pause.
+    setup.crash();
+    person(&setup, "pause", &["budget"]);
+
+    let desk = setup.priory(&["desk", "--json"]);
+    let desk: serde_json::Value = serde_json::from_slice(&desk.stdout).unwrap();
+    assert_eq!(desk["pause"]["folded"], json!([]));
+    let (queue, caps) = super::budgets::desk_folds(&setup);
+    assert_eq!(queue, [3]);
+    assert_eq!(caps, [json!(["lane:b/y.day", [4]])]);
+    assert_eq!(held_as(&setup, "4"), ["queued", super::budgets::CAPPED]);
+}
