@@ -247,6 +247,8 @@ Known limits:
 
 - The count reads only the pull requests a task opened or claimed, not one a person opened by hand.
 - A pull request counts until the intake reports its merge or close. A draft counts too.
+- A workflow whose first step is a code step starts that step whatever the count.
+- With several runners, each daemon counts only the tasks of its own state file.
 
 ### Rollout window
 
@@ -261,9 +263,11 @@ counts first. The same exceptions apply: a task of the first band, a lead's or a
 and a task's later runs never wait. `priory desk` prints one line per batch that the window holds:
 `rollout window reached: batch 4 opened 3 pull requests in the last day, at the window of 3; its new
 runs wait`.
-- A workflow whose first step is a code step starts that step whatever the count.
-- With several runners, each daemon counts only the tasks of its own state file.
-- One limit applies to every lane and batch.
+
+Known limits:
+
+- A claimed pull request counts as opened when its task claims it, since its `created` time
+  defaults to the moment the daemon records it.
 
 ### Work already running
 
