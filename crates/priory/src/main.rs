@@ -103,6 +103,12 @@ fn main() -> ExitCode {
                 ["probe", dir] => upgrade_probe(Path::new(dir)),
                 ["startable", dir] => upgrade_startable(Path::new(dir), None),
                 ["startable", dir, bound] => upgrade_startable(Path::new(dir), Some(bound)),
+                ["--rollback"] => priory_core::upgrade::roll_back(false),
+                ["--rollback", "--yes"] => priory_core::upgrade::roll_back(true),
+                ["--release", version] => priory_core::upgrade::stage_release(version),
+                [path] if !matches!(path, "retry" | "probe" | "startable") && !path.starts_with('-') => {
+                    priory_core::upgrade::stage_build(Path::new(path))
+                }
                 _ => return usage(),
             };
             exit("upgrade", done)
