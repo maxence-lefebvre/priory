@@ -334,6 +334,95 @@ fn a_restarted_daemon_resends_no_span() {
     assert_eq!(spans(&setup.posts()).len(), 5);
 }
 
+/// Waits until the fake `curl` holds `count` sends it never ended, and returns them.
+fn until_hung(setup: &Setup, count: usize) -> Vec<serde_json::Value> {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let hung: Vec<serde_json::Value> =
+            fs::read_to_string(setup.dir.join("fake/otlp-hung.jsonl"))
+                .unwrap_or_default()
+                .split_inclusive('\n')
+                .filter(|line| line.ends_with('\n'))
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+        if hung.len() >= count {
+            return hung;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "only {} hung sends\ndaemon: {}",
+            hung.len(),
+            fs::read_to_string(setup.dir.join("daemon.log")).unwrap_or_default()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Edits the workflow until the trace holds `count` reloads. An edit loads once it held for a poll,
+/// and one made before the daemon's watch started is never seen, so each try waits 5 s for it.
+fn reloaded(setup: &Setup, count: usize) {
+    let workflow = setup.dir.join("factory/workflows/implement.toml");
+    for edit in 0..12 {
+        write_atomic(&workflow, &format!("{STEPS}\n# edit {count}.{edit}\n"));
+        let tried = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < tried {
+            if trace_records(setup, "factory.config.reloaded").len() >= count {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    panic!("no reload {count}");
+}
+
+#[test]
+fn a_batch_whose_sends_never_end_is_sent_three_times_across_five_restarts_then_skipped() {
+    let mut setup = Setup::with_workflow("otlp-unseen", STEPS);
+    setup.telemetry("http://127.0.0.1:4318");
+    setup.hold("curl-hang");
+    setup.start();
+    reloaded(&setup, 1);
+    until_hung(&setup, 1);
+    for sends in 2..=3 {
+        setup.crash();
+        setup.start();
+        until_hung(&setup, sends);
+    }
+    setup.crash();
+    setup.release("curl-hang");
+    setup.start();
+    let gave_up = "gave up on spans to http://127.0.0.1:4318 after 3 sends with no end seen";
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !fs::read_to_string(setup.dir.join("daemon.log"))
+        .unwrap()
+        .contains(gave_up)
+    {
+        assert!(Instant::now() < deadline, "the daemon never gave up");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    reloaded(&setup, 2);
+    setup.until_spans(1);
+    // The cursor moves on the tick after curl ends.
+    std::thread::sleep(Duration::from_millis(1500));
+    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap();
+    setup.crash();
+    setup.start();
+    std::thread::sleep(Duration::from_secs(3));
+
+    let hung = until_hung(&setup, 3);
+    assert_eq!(hung.len(), 3, "{hung:?}");
+    assert!(hung.iter().all(|send| send == &hung[0]), "{hung:?}");
+    assert_eq!(log.matches(gave_up).count(), 1, "{log}");
+    let restarted = fs::read_to_string(setup.dir.join("daemon.log")).unwrap();
+    assert!(!restarted.contains(gave_up), "{restarted}");
+    let skipped = spans(&hung[..1]);
+    let later = spans(&setup.posts());
+    assert_eq!(skipped.len(), 1, "{skipped:?}");
+    assert_eq!(later.len(), 1, "{later:?}");
+    assert_ne!(later[0]["spanId"], skipped[0]["spanId"]);
+    assert_eq!(later[0]["name"], "factory.config.reloaded");
+}
+
 #[test]
 fn a_new_endpoint_gets_every_record_with_the_same_trace_and_span_ids() {
     let (mut setup, first) = exported("otlp-ids", "http://127.0.0.1:4318");
@@ -383,6 +472,28 @@ fn a_failed_send_is_retried_and_its_spans_arrive_once() {
         "{log}"
     );
     assert!(log.contains("curl: (7)"), "{log}");
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(spans(&setup.posts()).len(), 5);
+}
+
+#[test]
+fn more_failed_sends_than_the_unseen_limit_still_deliver_every_span_once() {
+    let mut setup = Setup::with_workflow("otlp-failures", STEPS);
+    setup.telemetry("http://127.0.0.1:4318");
+    fs::write(setup.dir.join("fake/curl-fail"), "4").unwrap();
+    setup.calls(&[result("ready"), result("passed")]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
+
+    setup.until_spans(5);
+
+    assert!(!setup.dir.join("fake/curl-fail").exists());
+    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap();
+    assert_eq!(log.matches("curl: (7)").count(), 4, "{log}");
+    assert!(!log.contains("gave up"), "{log}");
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(spans(&setup.posts()).len(), 5);
 }
