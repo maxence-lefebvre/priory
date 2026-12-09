@@ -2312,7 +2312,17 @@ fn ack(args: Vec<String>) -> ExitCode {
 }
 
 /// `priory quiet --for DURATION`: no notification or repeat goes out for DURATION, such as `1h`.
+/// `priory quiet --off` ends it early.
 fn quiet(args: Vec<String>) -> ExitCode {
+    if let [flag] = &args[..]
+        && flag == "--off"
+    {
+        let ended = (|| {
+            let db = state::open()?;
+            priory_core::quiet::off(&db, intake::now()?).map_err(|error| error.to_string())
+        })();
+        return exit("quiet", ended.map(|text| println!("{text}")));
+    }
     let [flag, span] = &args[..] else {
         return usage();
     };

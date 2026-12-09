@@ -368,7 +368,7 @@ Claude Design artifact that a person reviewed, before any code.
    [serve.md](../daemon/serve.md#repeats).
 6. Built. Quiet: `priory quiet --for DURATION` silences every repeat and notification until
    the time ends, and acknowledges nothing. Each unacknowledged alarm repeats once when it ends.
-   See [desk.md](../daemon/desk.md#quiet).
+   `priory quiet --off` ends it early, and only a person runs either. See [desk.md](../daemon/desk.md#quiet).
 7. Built. The stall as a desk item. Before it, a stall was a line before the rows, built from
    the `stalls` table, and its push was a separate push queue entry sent once after 5 minutes.
    Now a `stall` row stands on the desk while the queue is stalled, ranked as a warning. After 5

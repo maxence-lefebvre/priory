@@ -46,10 +46,12 @@ fn quiet_refuses_a_missing_or_bad_duration_and_changes_nothing() {
         &["quiet", "--until", "1h"],
         &["quiet", "--for"],
         &["quiet", "--for", "1h", "extra"],
+        &["quiet", "--off", "now"],
     ] {
         let (code, _, stderr) = text(&priory(&dir, NOW, args));
         assert_eq!(code, Some(2), "{args:?}: {stderr}");
         assert!(stderr.contains("priory quiet --for DURATION"), "{stderr}");
+        assert!(stderr.contains("priory quiet --off"), "{stderr}");
     }
     let (code, _, soon) = text(&priory(&dir, NOW, &["quiet", "--for", "soon"]));
     assert_eq!(code, Some(1), "{soon}");
@@ -81,4 +83,23 @@ fn the_desk_says_notifications_are_quiet_until_the_end() {
         "{during}"
     );
     assert!(!after.contains("quiet"), "{after}");
+}
+
+#[test]
+fn quiet_off_ends_it_early_and_says_so_when_nothing_was_quiet() {
+    let dir = dir("off");
+    let at = "2026-12-09T10:30:00Z";
+
+    let (code, _, stderr) = text(&priory(&dir, NOW, &["quiet", "--for", "1h"]));
+    let (_, off, _) = text(&priory(&dir, at, &["quiet", "--off"]));
+    let (_, desk, _) = text(&priory(&dir, at, &["desk"]));
+    let (_, again, _) = text(&priory(&dir, at, &["quiet", "--off"]));
+
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(
+        off,
+        "notifications are on again since 2026-12-09T10:30:00Z: each unacknowledged alarm notifies again\n"
+    );
+    assert!(!desk.contains("quiet"), "{desk}");
+    assert_eq!(again, "notifications were not quiet\n");
 }

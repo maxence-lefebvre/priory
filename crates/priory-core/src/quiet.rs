@@ -21,6 +21,18 @@ pub fn set(db: &Connection, until: &str) -> rusqlite::Result<String> {
     ))
 }
 
+/// Ends the quiet that holds at `now`, so each unacknowledged alarm notifies again once.
+pub fn off(db: &Connection, now: Timestamp) -> rusqlite::Result<String> {
+    let now = now.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let ended = db.execute("UPDATE quiet SET until = ?1 WHERE until > ?1", [&now])?;
+    Ok(match ended {
+        0 => "notifications were not quiet".to_owned(),
+        _ => format!(
+            "notifications are on again since {now}: each unacknowledged alarm notifies again"
+        ),
+    })
+}
+
 /// The end of the quiet, held at `now` or already passed.
 pub(crate) fn end(db: &Connection) -> rusqlite::Result<Option<Timestamp>> {
     let until: Option<String> = db
