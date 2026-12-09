@@ -560,7 +560,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `plan_file` | object or null, absent | Another runner's ask only: the plan its runner posted with it, shaped as [the task's](#task-in-detail) `plan_file`. Null once the ask closes or when it approves no plan. Absent when its runner is older and posts no plan: the plan is then on that runner's view |
 | `recommendation`, `tradeoff` | string or null | What the agent recommends, and the trade-off |
 | `title`, `text` | string or null | The ask's title and its Markdown body. A human step's ask has the task's [merge risk](tools.md#merge-risk) as its body, when it has one |
-| `task_title` | string or null | Its task's request title, as the task's `brief.title`, such as the title of the issue it came from. Null when it has none or no task |
+| `task_title` | string or null | Its task's request title, as the task's `brief.title`, such as the title of the issue it came from. Null when it has none or no task. Absent from another runner's ask |
 | `what_waits`, `next_action` | string or null | What waits on the answer, and what the agent does next |
 | `command` | object, string or null | An agent's command: `argv`, `target`, `dir`, the absolute folder it runs in, and `runs`, the options that run it. See [tools.md](tools.md#commands-an-answer-runs). An outside ask's command is the string it sent, which never runs |
 | `ran` | object or null | The command its answer ran: `status` (`running`, `done`, `failed` or `uncertain`), `revision`, `error`, `stdout` and `stderr`. Null when no answer ran it |
