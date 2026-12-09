@@ -181,6 +181,7 @@ fn main() -> ExitCode {
             None,
             false,
         ),
+        Some("quiet") => quiet(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("pause") => pause(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("autopilot") => {
             autopilot(args.map(|arg| arg.to_string_lossy().into_owned()).collect())
@@ -2339,6 +2340,38 @@ fn ack(args: Vec<String>) -> ExitCode {
     send("ack", &line)
 }
 
+/// `priory quiet --for DURATION`: no notification or repeat goes out for DURATION, such as `1h`.
+/// `priory quiet --off` ends it early.
+fn quiet(args: Vec<String>) -> ExitCode {
+    if let [flag] = &args[..]
+        && flag == "--off"
+    {
+        let ended = (|| {
+            let db = state::open()?;
+            priory_core::quiet::off(&db, intake::now()?).map_err(|error| error.to_string())
+        })();
+        return exit("quiet", ended.map(|text| println!("{text}")));
+    }
+    let [flag, span] = &args[..] else {
+        return usage();
+    };
+    if flag != "--for" {
+        return usage();
+    }
+    let quieted = (|| {
+        let end = autopilot::until(
+            Some(span),
+            None,
+            intake::now()?,
+            jiff::tz::TimeZone::system(),
+        )?;
+        let db = state::open()?;
+        priory_core::quiet::set(&db, &end.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
+            .map_err(|error| error.to_string())
+    })();
+    exit("quiet", quieted.map(|text| println!("{text}")))
+}
+
 /// `priory pause [REASON] [--until TIME | --for DURATION]`: TIME is the next `HH:MM` on this
 /// machine's clock or an RFC 3339 instant, and DURATION a span such as `2h`.
 fn pause(args: Vec<String>) -> ExitCode {
@@ -2690,6 +2723,9 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
             "desk" => {
                 if let Some(paused) = value["paused"].as_str() {
                     state::emit(&with_folded(paused, &value["pause"]));
+                }
+                if let Some(until) = value["quiet_until"].as_str() {
+                    state::emit(&format!("notifications are quiet until {until}"));
                 }
                 if let Some(line) = autopilot::line(&value["autopilot"]) {
                     state::emit(&line);

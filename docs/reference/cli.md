@@ -237,6 +237,10 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory ack KIND ID [--person NAME]`: records that `NAME`, `me` by default, saw a desk alarm or
   warning, without resolving it. `ID` is the id the desk lists. It refuses an item the desk does
   not list, a caution or an info item, and another runner's ask. See [desk.md](../daemon/desk.md#acknowledge).
+- `priory quiet --for DURATION`: sends no notification and no repeat for `DURATION`, such as `1h`,
+  at most 7 days, and acknowledges nothing. A second quiet replaces the end. `priory quiet --off`
+  ends it now. Only a person runs it: it refuses inside a run. It refuses any other argument. See
+  [desk.md](../daemon/desk.md#quiet).
 - `priory todo add TEXT [--band B] [--due TIME]`, `priory todo done ID`, `priory todo list [--json]`:
   adds a to-do of your own to the desk, marks it done, or lists them. See
   [desk.md](../daemon/desk.md#to-dos).
