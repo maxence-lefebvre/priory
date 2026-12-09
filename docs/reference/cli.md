@@ -411,6 +411,9 @@ See [Columns](#columns).
 - `priory report consults [--since <instant-or-duration>] [--json]`: prints, per investigator, the
   consults that ended, the share it could not answer beside its counts, their mean time and their
   cost. See [trace.md](../daemon/trace.md#consults).
+- `priory report debates [DIR] [--since <instant-or-duration>] [--json]`: prints, per workflow
+  step, the debates that ended, the shares that agreed at the opening, agreed later or went to a
+  person, and their cost. See [debates.md](../daemon/debates.md#measuring-debates).
 - `priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane] [--json]`:
   prints the cost per day and split by one dimension, then each spend cap with what it spent. See
   [trace.md](../daemon/trace.md#costs) and [spend.md](../daemon/spend.md).
