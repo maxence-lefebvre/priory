@@ -22,11 +22,11 @@ export async function check({ hooked, evaluate, until, sleep, change, screen }) 
     const found = await evaluate(`({ same: ${HELD}.row === held.row, open: Boolean(document.querySelector("#app tr.remote-acts")), focus: document.activeElement.matches(".facet summary"), scroll: ${LIST}.scrollTop })`);
     return found.same && found.open && found.focus && found.scroll === scroll ? true : { ...found, before: scroll };
   });
-  await hooked("Tasks whose first read fails says why in the list's place, and draws its rows once it reads", "/tasks", 'document.getElementById("app")?.innerText.includes("Could not load this page")', { cold: true, fails: ["/api/tasks"] }, async () => {
-    const said = await evaluate('document.getElementById("app").innerText.match(/Could not load this page: [^\\n]*/)?.[0] ?? ""');
+  await hooked("Tasks whose first read fails says why in the list's place, and draws its rows once it reads", "/tasks", 'document.querySelector("#app .pagestate")', { cold: true, fails: ["/api/tasks"] }, async () => {
+    const said = await evaluate('document.querySelector("#app .pagestate")?.innerText ?? ""');
     await evaluate("hook.fails = []");
     await until(`${LIST}?.querySelector("tr[data-href]")`, "the rows");
-    return said.startsWith("Could not load this page: /api/tasks answered 500.") ? true : said;
+    return said.startsWith("Could not load tasks") && said.includes("Details: GET /api/tasks, 500.") ? true : said;
   });
   await hooked("offline, Tasks keeps its rows and says it reconnects", "/tasks", `${LIST}?.querySelector("tr[data-href]")`, {}, async () => {
     await sleep(1500);

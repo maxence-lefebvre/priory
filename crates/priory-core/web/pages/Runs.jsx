@@ -4,7 +4,8 @@ import { RUN_FACETS, RUN_VIEWS, duration, runState, runViews, tokenText } from "
 import { filtered, olderPart, taskLabel } from "../tasks.js";
 import { askFor, asked } from "../data.js";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
-import { Facets, OlderRow, PageLoading, RowsList, RowsPage, facetPicks, facetQuery, listView } from "../components/Lists.jsx";
+import { Facets, OlderRow, RowsList, RowsPage, facetPicks, facetQuery, listView } from "../components/Lists.jsx";
+import { PageState } from "../components/PageState.jsx";
 import { SavedViews } from "../components/SavedViews.jsx";
 import { Time } from "../components/Text.jsx";
 import { useRuns, useStore } from "../hooks/useData.js";
@@ -69,7 +70,7 @@ function body({ data, href, current }, wide) {
 export const RunsList = memo(function RunsList() {
   const read = useRunList();
   const { size } = usePlace();
-  if (!read.data) return <PageLoading error={read.error} />;
+  if (!read.data) return <RowsList label="Runs" href={read.href}><PageState what="runs" error={read.error} /></RowsList>;
   const { head, rows } = body(read, size === "wide");
   return <RowsList label="Runs" href={read.href} views={head}>{rows}</RowsList>;
 });
@@ -77,7 +78,7 @@ export const RunsList = memo(function RunsList() {
 /** Runs alone on a phone. */
 export const RunsPage = memo(function RunsPage() {
   const read = useRunList();
-  if (!read.data) return <PageLoading error={read.error} />;
+  if (!read.data) return <RowsPage label="Runs" href={read.href}><PageState what="runs" error={read.error} /></RowsPage>;
   const { head, rows } = body(read, false);
   return <RowsPage label="Runs" href={read.href} views={head}>{rows}</RowsPage>;
 });

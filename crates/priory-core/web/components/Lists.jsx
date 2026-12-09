@@ -1,9 +1,7 @@
-// What the lists of rows draw around their rows: the panel, the facets, the older rows and the loading line.
+// What the lists of rows draw around their rows: the panel, the facets and the older rows.
 import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { searchOf } from "../frame.js";
 import { go } from "../router.js";
-import { failureWords, session } from "../session.js";
-import { useStore } from "../hooks/useData.js";
 import { loadOlder } from "../data.js";
 import { Icon } from "./Icon.jsx";
 import { PageTop, Panel } from "./PhonePage.jsx";
@@ -54,15 +52,6 @@ export function OlderRow({ listing, count, wide, columns = 6 }) {
   const text = `Loading older ${listing}…`;
   return wide ? <tr className="grp" data-older={listing} ref={row}><td colSpan={columns}>{text}</td></tr> : <p className="empty" data-older={listing} ref={row}>{text}</p>;
 }
-
-/** What a list says before its first read lands: loading, or why it could not read. */
-export const PageLoading = memo(function PageLoading({ error }) {
-  const { failed: down } = useStore(session);
-  const failed = down ?? (error ? failureWords(error) : null);
-  return failed
-    ? <p className="empty">{`Could not load this page: ${failed}. Check that `}<code>priory serve</code> or the daemon runs, then retry.</p>
-    : <p className="empty" role="status">Loading…</p>;
-});
 
 // A row's click opens its address; a link or control inside it, such as its key or Move menu, acts on
 // its own. One listener on the list, as the rows have no role a handler of their own would need.

@@ -5,7 +5,11 @@ Linear. Those products differ from a working prototype in the parts nobody desig
 what a page shows while it loads or fails, whether two pages use the same title size, whether a
 table's columns fit their content. This note audits the web view against that bar, ranks what it
 finds by what each finding costs the person who runs a factory, and splits the fixes into slices.
-It proposes edits to [DESIGN.md](../../DESIGN.md) and changes none of its rules.
+Each slice applies its own edits to [DESIGN.md](../../DESIGN.md).
+
+Status: partly built. Slice 1, frame first, is on `main`: the frame draws at once, and each page
+loads and fails in its own region. Slice 4, page titles, is on `main`: every page title takes
+`--type-page`. Slices 2, 3 and 5 to 11 are not built.
 
 ## How it was measured
 
@@ -25,11 +29,11 @@ PLAYWRIGHT=/path/to/playwright-core/index.mjs WEB=crates/priory-core/web node sc
 | Spacing px values off the 4 px grid | 217 of 469 |
 | `border-radius` forms, where DESIGN.md names 5 tokens | 9 |
 | `:hover` rules | 4 |
-| Skeleton rules, where DESIGN.md asks for one on Costs | 0 |
+| Skeleton rules, where DESIGN.md asks for one on Costs | 0 (on every page after slice 1) |
 | Page title sizes across 17 pages | 3 at 1440 px (22, 24, 34), 2 at 390 px (22, 34) |
 | Control heights across the pages | 6 at 1440 px (24, 28, 32, 34, 38, 44), 6 at 390 px (24, 34, 36, 38, 44, 54) |
 | Text width of a wide list page | 687 to 1367 px |
-| Pages whose error or first load keeps the tab bar or rail | 0 of 7 tried |
+| Pages whose error or first load keeps the tab bar or rail | 0 of 7 tried (7 of 7 after slice 1) |
 
 Some things already meet the bar and stay: `app.css` holds no literal color, every focusable
 element takes the focus ring, every animation stops under reduced motion, and every list answers
@@ -238,17 +242,17 @@ private until its owner shares it.
 Each slice is one pull request that changes `DESIGN.md` and the code together, after a person
 reviews the boards.
 
-1. Frame first: the frame draws at once, each page loads and fails in its own region, with
-   skeletons and page-named errors.
-2. Stale strip: one signal in plain words with the data's age.
-3. Terminal page: the pinned tab bar, full-width rows, and the drawer's empty text.
+1. Built. Frame first: the frame draws at once, each page loads and fails in its own region,
+   with skeletons and page-named errors.
+2. Not built. Stale strip: one signal in plain words with the data's age.
+3. Not built. Terminal page: the pinned tab bar, full-width rows, and the drawer's empty text.
 4. Built. Page titles: `--type-page` on every page title. `audit.mjs` reads one title size at
    1440 and 390 px, and `titles.test.js` fails on a page title rule that sets its own size.
-5. Type tokens, after slice 4: every literal size other than a page title moved to a token, and
-   a check that fails on a new one.
-6. Control heights: `--control-fine`, `--chip` and `--control` only, one height per row.
-7. Tables: column widths on Runs, Tasks, Queue and Costs, and the repeated step name.
-8. Hover states for rows, chips and buttons.
-9. Empty states: icon, title, action, and no facet chips on an empty list.
-10. Spacing and radii: every value on a token, and a check that fails on a new literal.
-11. Page widths: one rule, and the Desk's banners in one shape.
+5. Not built. Type tokens, after slice 4: every literal size other than a page title moved to a
+   token, and a check that fails on a new one.
+6. Not built. Control heights: `--control-fine`, `--chip` and `--control` only, one height per row.
+7. Not built. Tables: column widths on Runs, Tasks, Queue and Costs, and the repeated step name.
+8. Not built. Hover states for rows, chips and buttons.
+9. Not built. Empty states: icon, title, action, and no facet chips on an empty list.
+10. Not built. Spacing and radii: every value on a token, and a check that fails on a new literal.
+11. Not built. Page widths: one rule, and the Desk's banners in one shape.

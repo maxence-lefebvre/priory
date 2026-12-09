@@ -9,7 +9,8 @@ import { store } from "../store.js";
 import { taskLabel } from "../tasks.js";
 import { clock, today } from "../times.js";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
-import { PageLoading, RowsList, RowsPage, listView } from "../components/Lists.jsx";
+import { RowsList, RowsPage, listView } from "../components/Lists.jsx";
+import { PageState } from "../components/PageState.jsx";
 import { SavedViews } from "../components/SavedViews.jsx";
 import { TaskListRow } from "../components/TaskRows.jsx";
 import { Time } from "../components/Text.jsx";
@@ -164,7 +165,7 @@ function useQueuePage() {
 export const QueueList = memo(function QueueList() {
   const { data, error, href, current } = useQueuePage();
   const { size } = usePlace();
-  if (!data) return <PageLoading error={error} />;
+  if (!data) return <RowsList label="Queue" href={href}><PageState what="the queue" error={error} /></RowsList>;
   const { views, rows } = body(data, current, size === "wide");
   return <RowsList label="Queue" href={href} views={views}>{rows}</RowsList>;
 });
@@ -172,7 +173,7 @@ export const QueueList = memo(function QueueList() {
 /** The Queue alone on a phone. */
 export const QueuePage = memo(function QueuePage() {
   const { data, error, href, current } = useQueuePage();
-  if (!data) return <PageLoading error={error} />;
+  if (!data) return <RowsPage label="Queue" href={href}><PageState what="the queue" error={error} /></RowsPage>;
   const { views, rows } = body(data, current, false);
   return <RowsPage label="Queue" href={href} views={views}>{rows}</RowsPage>;
 });

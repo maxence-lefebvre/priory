@@ -1437,9 +1437,9 @@ left, with a hairline between them.
 | State | What shows |
 | ----- | ---------- |
 | empty | Costs: "No cost in the last two weeks. Costs appear once a model step records its tokens. Price each model in `prices.toml` in the factory folder." Attention: "No attention counted this week. Your answers, dismissals and snoozes on asks count here, and each task's time once it runs." |
-| loading | Nothing for 300 ms, then three skeleton blocks on `--raised` |
+| loading | Nothing for 300 ms, then skeleton blocks on `--raised` in the panel's shape: three tiles, the chart and four lines |
 | offline | The stale strip over the last costs read, which the device keeps, under "Costs as read Nov 21, 09:14." The Split by `select` is disabled |
-| error | A `--warn-text` line above the last costs read: "Could not load costs: why. Check that the daemon runs on its runner, then retry." with Retry, then "Costs as read Nov 21, 09:14." |
+| error | With no costs read, the page's error, "Could not load costs" (Empty, loading and error states). Over a read, a `--warn-text` line above the last costs read: "Could not load costs: why. Check that the daemon runs on its runner, then retry." with Retry, then "Costs as read Nov 21, 09:14." |
 
 Opening the panel reads both reports again when the last read is over a minute old. While a
 read over a minute old shows, "Costs as read" says when it was read. A comparison
@@ -1505,17 +1505,22 @@ like the task page.
 
 - **Empty**: one sentence that says what appears here and what makes it appear, plus the action
   or CLI command. "No open asks. Agents ask here when they need you."
-- **Loading**: until the first listing arrives, the frame says "Loading the desk…", or shows the
-  listing this device kept. A page then shows one
-  sentence in the empty state's place, with the one verb "Loading" and what loads: "Loading task
-  7…", "Loading the flows…". A list that loads its older rows ends with "Loading older runs…". The
-  terminal says "Loading the screen…", and Herdr's panels say the same as the web. The ask's plan
-  says "Reading the plan of revision 2 before you answer.", since it gates the answer. The Costs
-  panel alone shows nothing for 300 ms, then three skeleton blocks on `--raised`. Never a
-  full-page spinner. A list that has data keeps it while it refreshes.
-- **Error**: where it failed, why, and how to fix it, with a "Retry" button. "Could not load runs:
-  the daemon refused the connection. Check that the daemon runs on its runner, then retry." Keep
-  any stale data visible under the error. A task that cannot be read again keeps its last read under
+- **Loading**: the frame draws at once; each page loads and fails in its own region. Before the
+  views are read, the frame draws the view Priory ships, or the one this device kept, with no
+  factory name. The Desk's count waits for the desk. A page draws its title, then nothing for
+  300 ms, then skeleton blocks on `--raised` in its own shape: a list's rows, or Costs's tiles,
+  chart and lines, with "Loading costs…" under them. Sentences with the one verb
+  "Loading" stay where a page loads a part: "Loading task 7…", "Loading the flows…". A list that
+  loads its older rows ends with "Loading older runs…". The terminal says "Loading the screen…",
+  and Herdr's panels say the same as the web. The ask's plan says "Reading the plan of revision 2
+  before you answer.", since it gates the answer. Never a full-page spinner. A list that has data
+  keeps it while it refreshes.
+- **Error**: where it failed, why, and how to fix it, with a "Retry" button. A first load that
+  fails names the page, in its own region under its title: the `unplug` icon in `--danger-text`,
+  "Could not load costs", why in plain words ("The daemon on this runner did not answer. Check
+  that `priory serve` or the daemon runs, then retry."), Retry and "Open the Desk", then a quiet
+  detail line with the endpoint and status: "Details: GET /api/costs, 503." The `.stale` strip
+  stays away until a page shows data. Keep any stale data visible under the error. A task that cannot be read again keeps its last read under
   a `.note`: "Could not read task 7 again: why. This is its last read." A listing that no answer depends
   on says the same in the `.stale` strip, with Retry, and the top bar shows no connection state. A page that fails to draw
   keeps the frame, says "Could not draw this page" and why, and has "Retry" and "Open the Desk".

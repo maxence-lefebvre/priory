@@ -33,7 +33,8 @@ const TASKS = {
 function draw(t, Part, { href = "/tasks", size = "wide", data = {}, errors = {} } = {}) {
   const cache = client({ api: async () => ({}) });
   for (const [key, value] of Object.entries(data)) cache.setQueryData(JSON.parse(key), value);
-  for (const [key, message] of Object.entries(errors)) cache.getQueryCache().build(cache, { queryKey: JSON.parse(key) }).setState({ status: "error", error: new Error(message) });
+  // Each error as the api answers it: what failed, and the path and status it names.
+  for (const [key, [path, status]] of Object.entries(errors)) cache.getQueryCache().build(cache, { queryKey: JSON.parse(key) }).setState({ status: "error", error: Object.assign(new Error(`${path} answered ${status}`), { path, status }) });
   t.after(() => cache.clear());
   return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ href, size }}><Part /></Place.Provider></QueryClientProvider>);
 }
@@ -93,12 +94,14 @@ test("an open remote row shows its actions, its Say and where they go", (t) => {
   assert.match(html, /<form class="writeform"><label class="sr" for="say">Say to the agent<\/label><textarea id="say" name="text" rows="2" placeholder="Say to the agent"><\/textarea><button type="submit" class="btn primary">Say<\/button><\/form><p class="note acts-note"><svg[^>]*>.*?<\/svg><span>This task runs on laptop. An action goes there through the log, and laptop applies it when it reads it.<\/span><\/p>/);
 });
 
-test("Tasks says it loads, then why it could not, and keeps its rows through a failed re-read", (t) => {
-  assert.equal(draw(t, TasksList), '<p class="empty" role="status">Loading…</p>');
-  assert.equal(draw(t, TasksList, { errors: { [K("tasks")]: "/api/tasks answered 500" } }), '<p class="empty">Could not load this page: /api/tasks answered 500. Check that <code>priory serve</code> or the daemon runs, then retry.</p>');
+test("Tasks draws its title, then why its own read failed, and keeps its rows through a failed re-read", (t) => {
+  assert.equal(draw(t, TasksList), '<div class="list" role="region" aria-label="Tasks"><div class="lhead"><h1>Tasks</h1></div><div class="scroll"></div></div>', "nothing for 300 ms under the title");
+  assert.match(draw(t, TasksList, { errors: { [K("tasks")]: ["/api/tasks", 503] } }), /<div class="scroll"><div class="pagestate" role="alert"><svg[^]*?<\/svg><h2>Could not load tasks<\/h2><p>The daemon on this runner did not answer. Check that <code>priory serve<\/code> or the daemon runs, then retry.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><p class="more">Details: GET \/api\/tasks, 503.<\/p><\/div><\/div><\/div>$/);
   t.after(() => session.set({ ...session.get(), failed: null }));
-  session.set({ ...session.get(), failed: "the connection dropped" });
-  assert.match(draw(t, TasksPage, { size: "compact" }), /Could not load this page: the connection dropped./);
+  session.set({ ...session.get(), failed: "/api/desk answered 503" });
+  const phone = draw(t, TasksPage, { size: "compact" });
+  assert.match(phone, /^<div class="top"><h1>Tasks<\/h1>.*<h2>Could not load tasks<\/h2><p>The connection to the daemon is lost. Check that/, "another listing's failure names this page, not the desk");
+  assert.ok(!phone.includes("/api/desk"));
   assert.match(draw(t, TasksList, { data: { [K("tasks")]: TASKS } }), /ENG-262/);
 });
 
