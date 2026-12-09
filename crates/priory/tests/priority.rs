@@ -1,4 +1,4 @@
-//! Each desk item's priority in the desk alerts model, and the ranking it leaves alone.
+//! Each desk item's priority in the desk alerts model, and how the desk ranks by it.
 
 #[allow(dead_code)]
 mod harness;
@@ -92,6 +92,10 @@ struct Setup {
 
 impl Setup {
     fn new(name: &str) -> Self {
+        Setup::seeded(name, MIXED)
+    }
+
+    fn seeded(name: &str, seed: &str) -> Self {
         let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
             .join("priority")
             .join(name);
@@ -121,7 +125,7 @@ impl Setup {
                 .success()
         );
         let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
-        db.execute_batch(MIXED).unwrap();
+        db.execute_batch(seed).unwrap();
         setup
     }
 
@@ -269,23 +273,26 @@ fn each_kind_of_desk_item_carries_the_priority_the_model_gives_it() {
     assert_eq!(desk["next"]["priority"], "alarm");
 }
 
-#[test]
-fn the_priority_leaves_the_ranking_and_next_as_they_were() {
-    let desk = Setup::new("ranking").desk();
-
-    let ranked: Vec<_> = desk["ranked"]
+/// The kind and id of each ranked item, first to last.
+fn ranked(desk: &Value) -> Vec<(Value, Value)> {
+    desk["ranked"]
         .as_array()
         .unwrap()
         .iter()
         .map(|item| (item["kind"].clone(), item["id"].clone()))
-        .collect();
-    // The order main gave before the field existed: `delivery`, `pattern` and a long `memory`
-    // grant still rank with the rest, after the to-dos.
+        .collect()
+}
+
+#[test]
+fn the_desk_ranks_alarms_then_warnings_cautions_and_info_oldest_first() {
+    let desk = Setup::new("ranking").desk();
+
     assert_eq!(
-        ranked,
+        ranked(&desk),
         [
             (json!("blocked"), json!(1)),
             (json!("failed"), json!(2)),
+            (json!("delivery"), json!("outside-3")),
             (json!("prompt"), json!(1)),
             (json!("command"), json!(1)),
             (json!("report"), json!(1)),
@@ -294,22 +301,97 @@ fn the_priority_leaves_the_ranking_and_next_as_they_were() {
             (json!("base"), json!("owner/repo@main")),
             (json!("ask"), json!(2)),
             (json!("ask"), json!(1)),
-            (json!("todo"), json!(1)),
-            (json!("delivery"), json!("outside-3")),
+            (json!("memory"), json!(1)),
+            (json!("pattern"), json!("p-1")),
             (json!("held"), json!(1)),
+            (json!("retired"), json!(8)),
+            (json!("memory"), json!(2)),
             (json!("sweep"), json!(1)),
             (json!("sweep"), json!(2)),
-            (json!("retired"), json!(8)),
-            (json!("memory"), json!(1)),
-            (json!("memory"), json!(2)),
             (json!("report"), json!(4)),
+            (json!("todo"), json!(1)),
             (json!("memories"), json!("memories")),
-            (json!("pattern"), json!("p-1")),
         ]
     );
     assert_eq!(
         (&desk["next"]["kind"], &desk["next"]["id"]),
         (&json!("blocked"), &json!(1))
+    );
+}
+
+#[test]
+fn a_delivery_ranks_as_an_alarm_before_an_older_ask() {
+    let desk = Setup::seeded(
+        "delivery",
+        "
+INSERT INTO tasks (id, key, workflow, step, state, trigger, source, changed) VALUES
+  (9, 'ask-9', 'w', 'build', 'running', 't', 'e', '2026-11-17T09:00:00Z');
+INSERT INTO asks (id, task, step, kind, question, options, created) VALUES
+  (1, 9, 'build', 'agent', 'Which way?', '[\"left\"]', '2026-11-17T10:00:00Z');
+INSERT INTO asks (id, kind, question, options, name, session, answer, answered, created) VALUES
+  (3, 'outside', 'Go on?', '[\"yes\"]', 'outside-3', 'sess', 'yes', '2026-11-17T10:03:00Z', '2026-11-17T09:00:00Z');
+INSERT INTO deliveries (ask, revision, session, answer, state, tries, ended) VALUES
+  (3, 1, 'sess', 'yes', 'failed', 2, '2026-11-17T10:03:00Z');
+",
+    )
+    .desk();
+
+    assert_eq!(
+        ranked(&desk),
+        [
+            (json!("delivery"), json!("outside-3")),
+            (json!("ask"), json!(1)),
+        ]
+    );
+    assert_eq!(desk["next"]["kind"], "delivery");
+    assert_eq!(desk["next"]["why"], "work stopped and waits on a person");
+}
+
+/// Only cautions and info items: a held task, a retired task, a sweep, a memory grant that waits
+/// for room, another report and memory candidates.
+const QUIET: &str = "
+INSERT INTO tasks (id, key, workflow, step, state, trigger, source, reason, changed) VALUES
+  (5, 'held-5', 'w', 'build', 'held', 't', 'e', 'held by a person', '2026-11-17T09:00:00Z'),
+  (7, 'sweep-7', 'w', 'build', 'running', 't', 'e', NULL, '2026-11-17T09:00:00Z'),
+  (8, 'retired-8', 'w', 'build', 'asleep', 't', 'e', NULL, '2026-11-17T09:00:00Z');
+UPDATE tasks SET retired = '2026-11-17T10:09:00Z', branch = 'priory/retired-8' WHERE id = 8;
+INSERT INTO holds (task, reason, kind, resume, created) VALUES (5, 'why', 'person', 'ready', '2026-11-17T10:06:00Z');
+INSERT INTO sweeps (script, started, status) VALUES ('tidy', '2026-11-17T10:08:30Z', 'exit 1');
+INSERT INTO grants (bytes, pid, started, command, state, created, granted) VALUES
+  (2147483648, 2, 2, 'cargo build', 'waiting', '2026-11-17T10:11:00Z', NULL);
+INSERT INTO inbox (id, type, subject, time, data, links, outcome) VALUES
+  ('r4', 'priory.report', 'nightly', '2026-11-17T10:17:00Z', '{\"line\":\"all green\"}', '[]', 'ok');
+INSERT INTO memory_candidates (id, name, key, written, logged) VALUES (1, 'tip', 'k', '2026-11-17T10:19:00Z', '2026-11-17T10:19:00Z');
+";
+
+#[test]
+fn a_caution_or_info_item_ranks_but_is_never_next_and_a_to_do_is() {
+    let setup = Setup::seeded("quiet", QUIET);
+
+    let desk = setup.desk();
+    let priorities: Vec<_> = desk["ranked"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["priority"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        priorities,
+        ["caution", "caution", "caution", "info", "info", "info"],
+        "{desk:#}"
+    );
+    assert_eq!(desk["next"], Value::Null);
+
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute(
+        "INSERT INTO todos (text, created) VALUES ('call back', '2026-11-17T10:18:00Z')",
+        [],
+    )
+    .unwrap();
+    let desk = setup.desk();
+    assert_eq!(
+        (&desk["next"]["kind"], &desk["next"]["priority"]),
+        (&json!("todo"), &json!("info"))
     );
 }
 
@@ -320,11 +402,13 @@ fn the_desk_prints_the_priority_before_the_kind() {
     let mut rows = text.lines().filter(|line| line.contains('\t'));
     assert_eq!(
         rows.next(),
-        Some("since\tpriority\tkind\tid\ttask\tlane\twhat\tgeneration\tsnoozed_until\tback_early")
+        Some(
+            "since\tpriority\tkind\tid\ttask\tlane\twhat\tgeneration\tsnoozed_until\tback_early\tacknowledged_by"
+        )
     );
     assert_eq!(
         rows.next(),
-        Some("2026-11-17T10:01:00Z\talarm\tblocked\t1\t1\t-\ttests fail\t1\t-\t-")
+        Some("2026-11-17T10:01:00Z\talarm\tblocked\t1\t1\t-\ttests fail\t1\t-\t-\t-")
     );
 }
 

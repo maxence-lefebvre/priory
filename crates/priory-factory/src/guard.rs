@@ -154,6 +154,7 @@ pub const PERSON_VERBS: &[&str] = &[
     "unpause",
     "autopilot",
     "snooze",
+    "ack",
     "seen",
     "subscribe",
     "unsubscribe",

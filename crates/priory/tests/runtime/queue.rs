@@ -45,7 +45,9 @@ fn a_derived_lane_is_derived_again_when_the_first_run_gives_the_task_a_branch() 
     let mut lines = desk.lines();
     assert_eq!(
         lines.next(),
-        Some("since\tpriority\tkind\tid\ttask\tlane\twhat\tgeneration\tsnoozed_until\tback_early")
+        Some(
+            "since\tpriority\tkind\tid\ttask\tlane\twhat\tgeneration\tsnoozed_until\tback_early\tacknowledged_by"
+        )
     );
     let cells: Vec<_> = lines.next().unwrap().split('\t').collect();
     assert_eq!(cells[1..6], ["alarm", "failed", "1", "1", "FND/desktop"]);
