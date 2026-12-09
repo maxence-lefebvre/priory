@@ -390,6 +390,5 @@ reviews the boards. Smallest first within each change; change 1 first.
 20. Not built. Rail, change 7: the detail on hover, focus or tap, and the Plan usage section at the top of More
     on a phone.
 21. Not built. Costs, change 7: a Plan usage section in the Costs panel, which the detail links to.
-22. Built. Task page, change 8: the Say box lists the queued prompts
-    ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid),
-    [serve.md](../reference/serve.md#task-in-detail)).
+22. Built. Task page, change 8: the Say box lists the queued prompts, in [DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)
+    and [serve.md](../reference/serve.md#task-in-detail).
