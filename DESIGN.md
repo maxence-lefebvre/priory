@@ -1148,7 +1148,10 @@ What starts next and why. Saved views: Waiting, Held and Last day, each with a c
   ring counts 4 s down. The second tap sends. After it, a `--text-2` note says the verb and the
   daemon's sentence: "Cancelled: task 3 dropped."
 - **Say**: for an active task, a text box "Say to the agent" and a primary Say button under the
-  actions. The draft stays on this device until the daemon takes it.
+  actions. The draft stays on this device until the daemon takes it. Under the box, the prompts
+  not typed yet, oldest first, as history rows: a person's say in their own words, any other prompt
+  by its first line. A queued prompt has the `queued` tile and "queued: typed once the agent is
+  idle"; a held one has the `asleep` tile and "held for the next run". With none, nothing shows.
 - **Progress**, when the task's agent or a person published one: the goal, the acceptance
   criteria as rows of id in mono, description and a Required or Optional tag, then the latest
   change and the next action. Each part hides when unset. A **Plan** section follows when the
