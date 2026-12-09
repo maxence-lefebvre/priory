@@ -1,0 +1,77 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClientProvider } from "@tanstack/react-query";
+
+// The data modules read the device's storage and the page as they load.
+Object.assign(globalThis, {
+  document: { getElementById: () => ({ addEventListener() {} }), addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: { dataset: {} }, hidden: false },
+  localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  addEventListener() {},
+  location: { origin: "http://localhost" },
+});
+const { Runbooks } = await import("./Runbooks.jsx");
+const { cache } = await import("../data.js");
+const { Place } = await import("./place.js");
+const { runbooks } = await import("../reads/runbooks.js");
+const { filtered, left, statusLook } = await import("../runbooks.js");
+
+const pull = (number, state, review, checks) => ({ entry: "e1", pull_request: `github:acme/api#${number}`, number, url: `https://github.com/acme/api/pull/${number}`, title: "t", state, review, checks });
+const STEPS = [
+  { position: 1, kind: "stack", title: "The quota model", status: "merged", entries: [{ entry: "e1", issue: "ENG-1", title: "The quota model", task: 3, key: "ENG-1", stage: "merged" }], pull_requests: [pull(2190, "merged", "approved", [])] },
+  { position: 2, kind: "stack", title: "Enforcement", status: "ready to merge", entries: [{ entry: "e2", issue: "ENG-2", title: "Enforcement", task: 4, key: "ENG-2", stage: "waiting" }, { entry: "e3", issue: "ENG-3", title: "<b>Banner</b>", task: null, key: null, stage: "planned" }], pull_requests: [pull(2198, "open", "approved", [{ name: "test", conclusion: "success" }, { name: "lint", conclusion: "success" }])] },
+];
+const RUNBOOK = { batch: { id: 4, key: "batch:2026-11-21-1", title: "Daily quotas", repo: "acme/api", lane: null, went: "2026-11-21T09:00:00Z" }, done: 1, total: 2, updated: "2026-11-21T16:35:00Z", steps: STEPS };
+
+function draw(t, listed, href = "/runbooks", { error = null } = {}) {
+  if (error) cache.getQueryCache().build(cache, { queryKey: runbooks().queryKey }).setState({ status: "error", error });
+  else if (listed) cache.setQueryData(runbooks().queryKey, { revision: 1, runbooks: listed });
+  t.after(() => cache.clear());
+  return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ size: "wide", href }}><Runbooks /></Place.Provider></QueryClientProvider>);
+}
+
+test("no going batch says how a runbook starts", (t) => {
+  const html = draw(t, []);
+  assert.match(html, /<p class="empty">No runbooks yet\. A batch gets one once it goes: start one with <code>priory batch add<\/code>, then answer its go ask\.<\/p>/);
+  assert.doesNotMatch(html, /role="tablist"/);
+});
+
+test("while the runbooks load the page draws its head and no empty text", (t) => {
+  const html = draw(t, null);
+  assert.match(html, /<div class="jhead"><h1>Runbooks<\/h1><\/div><div class="scroll"><\/div>/);
+  assert.doesNotMatch(html, /No runbooks yet/);
+});
+
+test("a read that failed names the runbooks with a detail line and Retry, not the empty text", (t) => {
+  const html = draw(t, null, "/runbooks", { error: Object.assign(new Error("/api/runbooks answered 503"), { path: "/api/runbooks", status: 503 }) });
+  assert.match(html, /<div class="scroll"><div class="pagestate" role="alert"><svg[^]*?<\/svg><h2>Could not load the runbooks<\/h2><p>The daemon on this runner did not answer\. Check that <code>priory serve<\/code> or the daemon runs, then retry\.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><p class="more">Details: GET \/api\/runbooks, 503\.<\/p><\/div><\/div>/);
+  assert.doesNotMatch(html, /No runbooks yet|role="tablist"/);
+});
+
+test("a runbook shows its tab, header, progress and each stack step with its pull requests", (t) => {
+  const html = draw(t, [RUNBOOK]);
+  assert.match(html, /<span class="meta">1 runbook, 1 step left, 1 ready<\/span>/);
+  assert.match(html, /<a role="tab" href="\/runbooks\/4" aria-selected="true">Daily quotas<span class="num">1 to do<\/span><\/a>/);
+  assert.match(html, /<h2>Daily quotas <span class="mono">batch 4<\/span><\/h2><p class="meta">1 of 2 done, updated <time/);
+  assert.match(html, /role="progressbar" aria-valuemin="0" aria-valuemax="2" aria-valuenow="1" aria-label="1 of 2 done"><span style="width:50%"><\/span>/);
+  assert.match(html, /<li class="rbstep"><span class="n num">1<\/span><span class="rbpill t-ok">.*?merged<\/span>/);
+  assert.match(html, /<li class="rbstep ready"><span class="n num">2<\/span><span class="rbpill t-wait">.*?ready to merge<\/span><span class="rbtitle"><span class="tt">Enforcement<\/span><span class="rbprs"><span><a class="mono" href="https:\/\/github.com\/acme\/api\/pull\/2198"[^>]*>api#2198<\/a> approved, 2\/2<\/span><\/span>/);
+  assert.match(html, /<a class="mono" href="\/tasks\/4">ENG-2<\/a><span class="mono">ENG-3<\/span>/);
+  assert.doesNotMatch(html, /<b>Banner/);
+});
+
+test("the filter keeps the steps whose title, task or pull request holds the query", () => {
+  const titles = (query) => filtered(STEPS, query).map((step) => step.title);
+  assert.deepEqual(titles(""), ["The quota model", "Enforcement"]);
+  assert.deepEqual(titles("ENFORCE"), ["Enforcement"]);
+  assert.deepEqual(titles("eng-1"), ["The quota model"]);
+  assert.deepEqual(titles("#2198"), ["Enforcement"]);
+  assert.deepEqual(titles("api#2190"), ["The quota model"]);
+  assert.deepEqual(titles("nothing"), []);
+});
+
+test("a dropped step reads dim and is neither done nor left to do", () => {
+  const dropped = { ...STEPS[0], position: 3, title: "Gone", status: "dropped", pull_requests: [pull(2201, "closed", null, [])] };
+  assert.deepEqual(statusLook("dropped"), ["dim", "x"]);
+  assert.equal(left({ ...RUNBOOK, total: 3, steps: [...STEPS, dropped] }), 1);
+});

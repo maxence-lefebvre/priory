@@ -2203,17 +2203,28 @@ fn parsed_plan(mut found: Value) -> Value {
     plan
 }
 
-/// The latest pull request task `id` owns, as its stored GitHub events tell it: its title, state,
-/// latest review and the latest conclusion of each check run on its latest head. The head comes
-/// from the pull request's own events, since a check run on an older commit can complete later.
+/// The latest pull request task `id` owns that has stored GitHub events, as `pull_request_at`
+/// reads it.
 fn pull_request(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
-    let found = rows(
-        db,
-        "WITH pr AS (SELECT substr(owns.resource, 8) AS subject FROM owns
-           WHERE owns.task = ?1 AND owns.resource LIKE 'github:%#%' AND EXISTS (
-             SELECT 1 FROM inbox WHERE inbox.subject = substr(owns.resource, 8)
-               AND (inbox.type LIKE 'github.pull_request%' OR inbox.type LIKE 'github.check_run%'))
-           ORDER BY owns.rowid DESC LIMIT 1),
+    let subject: Option<String> = db
+        .query_row(
+            "SELECT substr(owns.resource, 8) FROM owns
+             WHERE owns.task = ?1 AND owns.resource LIKE 'github:%#%' AND EXISTS (
+               SELECT 1 FROM inbox WHERE inbox.subject = substr(owns.resource, 8)
+                 AND (inbox.type LIKE 'github.pull_request%' OR inbox.type LIKE 'github.check_run%'))
+             ORDER BY owns.rowid DESC LIMIT 1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match subject {
+        Some(subject) => pull_request_at(db, &subject),
+        None => Ok(None),
+    }
+}
+
+/// The query of `pull_request_at`. Each inbox read goes through `inbox_by_subject`.
+const PULL_REQUEST_AT: &str = "WITH pr AS (SELECT ?1 AS subject),
          events AS (SELECT inbox.seq, inbox.type, inbox.time, inbox.data FROM inbox JOIN pr
            ON inbox.subject = pr.subject
            WHERE inbox.type LIKE 'github.pull_request%' OR inbox.type LIKE 'github.check_run%'),
@@ -2246,9 +2257,14 @@ fn pull_request(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
             FROM (SELECT seq, time, data FROM events WHERE type = 'github.check_run.completed'
                 AND json_extract(data, '$.head_sha') = known.head_sha
               ORDER BY json_extract(data, '$.name'), seq)) AS checks
-         FROM head, known",
-        [id],
-    )?;
+         FROM head, known";
+
+/// Pull request `subject`, such as `owner/name#7`, as its stored GitHub events tell it: its title,
+/// state, latest review and the latest conclusion of each check run on its latest head. The head
+/// comes from the pull request's own events, since a check run on an older commit can complete
+/// later. None when no event of it is stored.
+pub(crate) fn pull_request_at(db: &Connection, subject: &str) -> rusqlite::Result<Option<Value>> {
+    let found = rows(db, PULL_REQUEST_AT, [subject])?;
     let Some(mut pull) = found.as_array().and_then(|rows| rows.first()).cloned() else {
         return Ok(None);
     };
@@ -2428,5 +2444,28 @@ mod tests {
         assert_eq!(indexed, [("github:owner/repo#2".to_owned(), json!(2))]);
         db.execute_batch("DROP INDEX tasks_by_source").unwrap();
         assert_eq!(resources(), indexed);
+    }
+
+    #[test]
+    fn a_pull_request_reads_its_events_through_the_subject_index_with_no_inbox_scan() {
+        let db = state::memory();
+        let plan: Vec<String> = db
+            .prepare(&format!("EXPLAIN QUERY PLAN {PULL_REQUEST_AT}"))
+            .unwrap()
+            .query_map(["owner/repo#7"], |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let reads: Vec<&String> = plan
+            .iter()
+            .filter(|line| line.split_whitespace().any(|word| word == "inbox"))
+            .collect();
+        assert!(!reads.is_empty(), "{plan:#?}");
+        for read in reads {
+            assert!(
+                read.contains("USING INDEX inbox_by_subject") || read.contains("inbox_by_head"),
+                "{plan:#?}"
+            );
+        }
     }
 }

@@ -946,7 +946,7 @@ pub fn show(db: &Connection, which: Option<&str>) -> Result<Value, String> {
 }
 
 /// Batch `id`, with its entries and closes when `full`.
-fn one(db: &Connection, id: i64, full: bool) -> rusqlite::Result<Value> {
+pub(crate) fn one(db: &Connection, id: i64, full: bool) -> rusqlite::Result<Value> {
     let (mut batch, plan): (Value, Option<String>) = db.query_row(
         "SELECT json_object('id', batches.id, 'key', batches.key, 'task', batches.task,
            'title', batches.title,

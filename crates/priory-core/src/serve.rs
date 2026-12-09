@@ -537,7 +537,7 @@ impl Served {
 }
 
 /// The listings `http` computes in their own lane.
-const LISTED: [&str; 12] = [
+const LISTED: [&str; 13] = [
     "/api/desk",
     "/api/asks",
     "/api/inbox",
@@ -550,6 +550,7 @@ const LISTED: [&str; 12] = [
     "/api/grades",
     "/api/attention",
     "/api/flows",
+    "/api/runbooks",
 ];
 
 /// The lane a request waits in. Webhooks stay beside the reads: each publishes on the log.
@@ -759,6 +760,9 @@ fn route(
                 sections::show(db, None)?.unwrap_or(serde_json::Value::Null),
             ))
         }),
+        "/api/runbooks" => {
+            listing::revised(db, "runbooks", |db| crate::runbook::list(db).map(Some))
+        }
         "/api/costs" => return costs(db, served, query),
         "/api/grades" => return grades(db, query),
         "/api/attention" => return attention(db, query),

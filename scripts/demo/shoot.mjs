@@ -34,6 +34,8 @@ const shots = process.env.SHOTS ? JSON.parse(process.env.SHOTS) : [
   ["web-view-journal-390-dark", "/journals/daily-report", 390, 844, "dark", 0],
   ["web-view-journal-documents-390-light", "/journals/daily-report/documents", 390, 844, "light", 0],
   ["web-view-journal-1440-light", "/journals/weekly-retro", 1440, 900, "light", 0],
+  ["web-view-runbooks-1440-light", "/runbooks/2", 1440, 900, "light", 0],
+  ["web-view-runbooks-390-light", "/runbooks/2", 390, 844, "light", 0],
 ];
 
 const browser = await chromium.launch();

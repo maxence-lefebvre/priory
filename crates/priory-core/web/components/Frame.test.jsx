@@ -48,7 +48,7 @@ test("an ask takes the phone's whole screen", (t) => {
 test("before the views and the desk are read, the frame draws the shipped panels with no factory and no count", (t) => {
   const wide = draw(t, <Frame shell={shellOf(where("/costs"), { size: "wide", list: "desk", layout: SHIPPED_LAYOUT })} size="wide" layout={SHIPPED_LAYOUT} onRetry={() => {}}><p /></Frame>);
   assert.match(wide, /^<header class="wtop"><span class="sp"><\/span>/);
-  assert.deepEqual([...wide.matchAll(/<a (?:class="\w+" )?href="([^"]+)" aria-current="(\w+)"/g)].map(([, href, current]) => `${href} ${current}`), ["/ false", "/asks false", "/tasks false", "/runs false", "/inbox false", "/queue false", "/reports false", "/workflow false", "/costs page", "/journals false", "/settings/appearance false"]);
+  assert.deepEqual([...wide.matchAll(/<a (?:class="\w+" )?href="([^"]+)" aria-current="(\w+)"/g)].map(([, href, current]) => `${href} ${current}`), ["/ false", "/asks false", "/tasks false", "/runs false", "/inbox false", "/queue false", "/reports false", "/workflow false", "/costs page", "/runbooks false", "/journals false", "/settings/appearance false"]);
   assert.ok(!wide.includes("badge"));
   const phone = draw(t, <Frame shell={shellOf(where("/costs"), { size: "compact", list: "desk", layout: SHIPPED_LAYOUT })} size="compact" layout={SHIPPED_LAYOUT} onRetry={() => {}}><p /></Frame>);
   assert.match(phone, /^<main class="flat"><p><\/p><\/main><nav class="tabbar" aria-label="Panels">.*<a href="\/more" aria-current="page">/);

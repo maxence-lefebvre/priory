@@ -52,6 +52,7 @@ export function pageTitle(path, data) {
   else if (first === "batches" && number) name = `Batch ${id}`;
   else if (first === "memories") name = "Memory candidates";
   else if (first === "more") name = "More";
+  else if (first === "runbooks") name = "Runbooks";
   else if (first === "journals") name = id ? `Journal of ${decoded(id)}` : "Journals";
   else if (first === "settings") name = id === "notifications" ? "Notifications" : "Appearance";
   else if (Object.hasOwn(PANELS, first)) name = PANELS[first][0];

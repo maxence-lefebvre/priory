@@ -227,7 +227,7 @@ and the rubric red `--count`.
   saved view of the desk on wide screens, and the Desk's Up next strip links to its panel.
   A view file that names the `terminal` panel adds Terminal, which lists the running tasks, each a
   link to its task page's terminal. The default view leaves it out.
-- More lists those panels, then Journals, Appearance and Notifications, as rows with a chevron. "Sign out of
+- More lists those panels, then Runbooks, Journals, Appearance and Notifications, as rows with a chevron. "Sign out of
   this device" is a `.btn secondary` in its own group under them, with no chevron: it acts at
   once, and it opens no page.
 - "Asks" names the list of every ask. The PRD's inbox stays the log of events (R3).
@@ -254,8 +254,8 @@ and the rubric red `--count`.
 - **Top bar**: the factory name, the connection state while it is lost, and the [Add](#add)
   button on the right.
 - **Rail**, `--rail` (72 px) on `--bar`: the default view's panels (Desk, Asks, Tasks, Runs,
-  Inbox, Queue, Reports, Flows and Costs), each an icon over a label, then Journals and Settings
-  at the bottom. The active item sits on `--raised` in `--text`. The Desk item carries the open-ask
+  Inbox, Queue, Reports, Flows and Costs), each an icon over a label, then Runbooks, Journals and
+  Settings at the bottom. The active item sits on `--raised` in `--text`. The Desk item carries the open-ask
   count as on the tab bar.
 - **List**: the selected view as an explorer list (below), at least 600 px wide at 1440 px. It
   holds no facet column and no histogram: facets are chips, and the histogram lives in Runs.
@@ -1485,6 +1485,60 @@ like the task page.
 
 ![The Journals list on a phone.](docs/images/web-view-journals-390-light.png)
 ![A trigger's entries on a phone in dark mode.](docs/images/web-view-journal-390-dark.png)
+
+### Runbooks page
+
+The Runbooks page walks a person through shipping each going [batch](#batch-page-and-lane-graph):
+which pull request stack to review or merge next, and what each one waits on. It only reads.
+`GET /api/runbooks` builds it on each read from the batch's entries and their pull requests, and
+stores nothing. It lives under More on a phone and above Journals on the rail, with the
+`book-open` icon. Its pages are at most 960 px wide, like the task page. The
+[cockpit patterns note](docs/design/cockpit-patterns.md#the-runbooks-page) holds the later
+slices: operational steps, gates, notes, the step detail, Run and Done, the ready step on the
+Desk, and the keys.
+
+- **Title line**: "Runbooks", then "2 runbooks, 7 steps left, 2 ready" in `--text-3`. A step left is neither merged nor dropped.
+- **Tabs** (`/runbooks/ID`): one per going batch, oldest first, each its title and "5 to do" in
+  `--text-3`, `--chip` tall, on `--surface` with a `--line` edge. The picked tab is `--emph` with
+  `--on-emph` text. The row scrolls sideways on a phone. `/runbooks` picks the first.
+- **Header**: the batch's title, 17 px semibold, with "batch 4" in mono `--text-3`. Under it, "2 of
+  7 done, updated 16:35." and the batch's key as a mono link to its batch page.
+- **Progress bar**: 6 px, `--text-2` on `--raised`, a `progressbar` named "2 of 7 done".
+- **Filter**: a 16 px search box, `--control` tall, "Filter by title, task or pull request". It
+  keeps the steps whose title, a task's title or key, or a pull request's name or title holds the
+  query, in this runbook only.
+- **Steps**: numbered rows, `--line` between them. Each row is its number in `--text-3`, a status
+  pill, the title, then its pull requests bottom first, "shop#212 approved, 3/3", the name a mono
+  link to GitHub, and its tasks' keys in mono `--text-3`, each a link to its task page. A
+  trailing "2 PRs" or "no PR yet" sits in `--text-2`. On a phone the title leads, with the pill
+  and the count under it.
+- **Status pill**: a 15 px icon and the status, 13 px, with a `--line` edge. The status comes from
+  the lowest open pull request, as the [pull request summary](#pull-request-summary) reads it.
+
+| Status | Text | Icon |
+| ------ | ---- | ---- |
+| merged | `--ok-text` | `check` |
+| ready to review, ready to merge | `--count` | `clock` |
+| CI running, in progress | `--action-text` | `circle-dot` |
+| changes requested | `--warn-text` | `circle-alert` |
+| lint failing, failed | `--danger-text` | `circle-x` |
+| to do | `--text-3` | `circle-dashed` |
+| dropped | `--text-3` | `x` |
+
+A ready step waits on the person, so its row has a 2 px `--count` edge at its start and its pill a
+`--count` edge. Nothing else on the page takes `--count`.
+
+- **Agent text**: titles come from issues and pull requests, so each is a text child, never HTML.
+
+| State | What it shows |
+| ----- | ------------- |
+| Empty | "No runbooks yet. A batch gets one once it goes: start one with `priory batch add`, then answer its go ask." |
+| No match | "No step of Daily quotas holds “quota”." |
+| Loading | "Loading the runbooks…". A page that has runbooks keeps them while it reads again. |
+| Offline | The strip under the header: "Reconnecting. Last update 2 min ago." Every row stays. |
+| Error | "Could not load the runbooks: WHY. Check that the daemon runs on its runner, then retry." with a Retry button. |
+
+![Runbooks on a phone in light mode.](docs/images/web-view-runbooks-390-light.png)
 
 ### Buttons and inputs
 

@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 175;
+pub(crate) const VERSION: i64 = 176;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3114,6 +3114,13 @@ END;
 PRAGMA user_version = 175;
 ";
 
+// The runbooks read each pull request's events by `subject`. Without an index each read builds a
+// throwaway one from a scan of the whole inbox.
+const SCHEMA_176: &str = "
+CREATE INDEX IF NOT EXISTS inbox_by_subject ON inbox (subject, seq);
+PRAGMA user_version = 176;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -3137,7 +3144,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
-    SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175,
+    SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176,
 ];
 
 /// What a migration does to the releases before it.
@@ -3257,6 +3264,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 175 only adds `task_state_changes` and the trigger that counts into it: a release before it
     // keeps an acknowledgement through a refailure inside one second, as before.
+    Kind::Additive,
+    // 176 only adds the index `inbox_by_subject`.
     Kind::Additive,
 ];
 
