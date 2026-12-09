@@ -300,3 +300,164 @@ fn another_persons_visits_leave_the_changed_marks() {
 
     assert_eq!(setup.changed(), [(1, true)]);
 }
+
+impl Setup {
+    /// Records an inbox event routed to task `task`, kept, in the current second.
+    fn event(&self, id: &str, task: i64) {
+        self.db()
+            .execute(
+                "INSERT INTO inbox (id, type, subject, task, time, data, links, outcome)
+                 VALUES (?1, 'github.issue_comment.created', 'owner/repo#1', ?2,
+                   strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), '{}', '[]', 'kept')",
+                rusqlite::params![id, task],
+            )
+            .unwrap();
+    }
+
+    /// `since_tasks` in `desk --json`.
+    fn since_tasks(&self) -> Vec<Value> {
+        let desk: Value = serde_json::from_str(&self.stdout(&["desk", "--json"])).unwrap();
+        desk["since_tasks"]
+            .as_array()
+            .expect("the desk lists since_tasks")
+            .clone()
+    }
+}
+
+#[test]
+fn since_tasks_carries_the_latest_change_and_the_open_ask() {
+    let setup = Setup::new("since-tasks-ask");
+    setup.tasks(&[1]);
+    setup
+        .db()
+        .execute_batch(
+            r#"UPDATE tasks SET state = 'blocked',
+                 progress = '{"latestChange": "Opened the pull request", "nextAction": "Merge"}'
+               WHERE id = 1;
+               INSERT INTO asks (id, task, step, kind, question, options, created)
+                 VALUES (7, 1, 'work', 'agent', 'Which base branch?', '[]',
+                   '2026-12-09T10:00:00Z');"#,
+        )
+        .unwrap();
+    setup.event("e1", 1);
+
+    let tasks = setup.since_tasks();
+
+    assert_eq!(
+        tasks,
+        [serde_json::json!({
+            "task": 1,
+            "key": "issue-1",
+            "state": "blocked",
+            "latest_change": "Opened the pull request",
+            "waits": {
+                "kind": "ask",
+                "ask": 7,
+                "on": "Which base branch?",
+                "since": "2026-12-09T10:00:00Z",
+            },
+        })]
+    );
+}
+
+#[test]
+fn since_tasks_carries_an_open_wait_of_a_task_with_no_progress() {
+    let setup = Setup::new("since-tasks-wait");
+    setup.tasks(&[1]);
+    setup
+        .db()
+        .execute_batch(
+            "INSERT INTO runs (id, task, step, tmux, session, started)
+               VALUES (1, 1, 'work', 't', 's', '2026-12-09T09:00:00Z');
+             INSERT INTO waits (task, run, kind, resource, created)
+               VALUES (1, 1, 'review', 'github:owner/repo#7', '2026-12-09T09:30:00Z');",
+        )
+        .unwrap();
+    setup.event("e1", 1);
+
+    let tasks = setup.since_tasks();
+
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0]["state"], "asleep");
+    assert!(tasks[0]["latest_change"].is_null(), "{tasks:?}");
+    assert_eq!(
+        tasks[0]["waits"],
+        serde_json::json!({
+            "kind": "review",
+            "on": "github:owner/repo#7",
+            "since": "2026-12-09T09:30:00Z",
+        })
+    );
+}
+
+#[test]
+fn since_tasks_is_null_for_a_task_with_no_progress_or_wait() {
+    let setup = Setup::new("since-tasks-neither");
+    setup.tasks(&[1]);
+    setup.event("e1", 1);
+
+    let tasks = setup.since_tasks();
+
+    assert_eq!(tasks.len(), 1);
+    assert!(tasks[0]["latest_change"].is_null(), "{tasks:?}");
+    assert!(tasks[0]["waits"].is_null(), "{tasks:?}");
+}
+
+#[test]
+fn since_tasks_leaves_out_an_answered_ask_a_fired_wait_and_a_broken_progress() {
+    let setup = Setup::new("since-tasks-closed");
+    setup.tasks(&[1]);
+    setup
+        .db()
+        .execute_batch(
+            "UPDATE tasks SET progress = 'not json' WHERE id = 1;
+             INSERT INTO asks (id, task, step, kind, question, options, answer, answered)
+               VALUES (1, 1, 'work', 'agent', 'Which?', '[]', 'a', '2026-12-09T10:00:00Z');
+             INSERT INTO asks (id, task, step, kind, question, options, withdrawn)
+               VALUES (2, 1, 'work', 'agent', 'Gone?', '[]', 1);
+             INSERT INTO runs (id, task, step, tmux, session, started)
+               VALUES (1, 1, 'work', 't', 's', '2026-12-09T09:00:00Z');
+             INSERT INTO waits (task, run, kind, resource, fired)
+               VALUES (1, 1, 'review', 'github:owner/repo#7', '2026-12-09T10:00:00Z');",
+        )
+        .unwrap();
+    setup.event("e1", 1);
+
+    let tasks = setup.since_tasks();
+
+    assert_eq!(tasks.len(), 1);
+    assert!(tasks[0]["latest_change"].is_null(), "{tasks:?}");
+    assert!(tasks[0]["waits"].is_null(), "{tasks:?}");
+}
+
+#[test]
+fn since_tasks_is_empty_without_events_since_the_visit() {
+    let setup = Setup::new("since-tasks-empty");
+    setup.tasks(&[1]);
+    setup.event("e1", 1);
+    setup.post("no task");
+    next_second();
+    setup.stdout(&["seen"]);
+
+    assert_eq!(setup.since_tasks(), Vec::<Value>::new());
+}
+
+#[test]
+fn since_tasks_lists_each_task_once_the_newest_event_first() {
+    let setup = Setup::new("since-tasks-order");
+    setup.tasks(&[1, 2]);
+    setup.event("e1", 1);
+    next_second();
+    setup.event("e2", 2);
+    next_second();
+    setup.event("e3", 1);
+    setup.post("no task");
+
+    let order: Vec<i64> = setup
+        .since_tasks()
+        .iter()
+        .map(|task| task["task"].as_i64().unwrap())
+        .collect();
+
+    assert_eq!(order, [1, 2]);
+}

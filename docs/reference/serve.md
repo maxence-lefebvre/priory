@@ -425,6 +425,7 @@ conversation that lacks its `id` or `created_at`, gets `400`.
 | `ranked` | array | What waits on a person, best first, without the snoozed items: each a desk item with `why`, why it ranks there, and `title`, the line a notification carries. See [desk.md](../daemon/desk.md#the-next-thing) |
 | `last_visit` | string or null | The person's last visit, which `priory seen` and `POST /api/seen` record |
 | `since_you_looked` | array | The events from the second of `last_visit` on, newest first, at most 50: each with `time`, `task`, `key` and `what`. See [desk.md](../daemon/desk.md#since-you-looked) |
+| `since_tasks` | array | One entry per task `since_you_looked` names, the task with the newest event first: `task`, `key`, `state`, `latest_change`, the `latestChange` of the task's [`progress`](#tasks) or null, and `waits`, what the task waits on or null. `waits` is the task's oldest open ask, as `kind` `ask`, `ask` its id, `on` its title or question cut to 120 characters, and `since`; else its oldest open wait, as `kind`, `on` and `since`, as the Asleep view shows it. See [desk.md](../daemon/desk.md#since-you-looked) |
 
 `/api/desk?person=NAME` reads the visit of `NAME`, percent-encoded, as `priory desk --json --person
 NAME` does. Without it, the person is `me`. Any other parameter, or a broken escape, gets `400`.

@@ -1680,6 +1680,50 @@ fn since_you_looked(db: &Connection, person: &str) -> rusqlite::Result<Value> {
     )
 }
 
+/// One entry per task `events` lists, in the order of its newest event: its key and state, the
+/// latest change its progress reports, and what it waits on. An open ask comes before an open wait,
+/// since the ask waits on a person.
+fn since_tasks(db: &Connection, events: &Value) -> rusqlite::Result<Value> {
+    let mut ids: Vec<i64> = Vec::new();
+    for id in events
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|event| event["task"].as_i64())
+    {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    let mut tasks = Vec::with_capacity(ids.len());
+    for id in ids {
+        let mut found = rows(
+            db,
+            "SELECT id AS task, key, state,
+               CASE WHEN json_valid(progress) THEN json_extract(progress, '$.latestChange') END
+                 AS latest_change,
+               coalesce(
+                 (SELECT json_object('kind', 'ask', 'ask', asks.id,
+                    'on', substr(coalesce(nullif(asks.title, ''), asks.question), 1, 120),
+                    'since', asks.created)
+                  FROM asks WHERE asks.task = tasks.id AND asks.answer IS NULL
+                    AND asks.withdrawn IS NULL ORDER BY asks.id LIMIT 1),
+                 (SELECT json_object('kind', kind, 'on', coalesce(resource, until,
+                    'task ' || target, printf('%.1f GB free', bytes / 1073741824.0)),
+                    'since', created)
+                  FROM waits WHERE waits.task = tasks.id AND fired IS NULL
+                    AND withdrawn IS NULL ORDER BY id LIMIT 1)) AS waits
+             FROM tasks WHERE id = ?1",
+            [id],
+        )?;
+        if let Some(mut task) = found.as_array_mut().and_then(|found| found.pop()) {
+            parse_json(&mut task);
+            tasks.push(task);
+        }
+    }
+    Ok(Value::Array(tasks))
+}
+
 /// Why an alarm ranks first.
 const ALARM: &str = "work stopped and waits on a person";
 
@@ -1938,6 +1982,7 @@ pub fn desk(
         .as_array()
         .map_or(0, Vec::len);
     let (paused, paused_until) = state::pause_banner(db)?.unzip();
+    let looked = since_you_looked(db, person)?;
     let caps = [
         crate::spend::desk_lines(db)?,
         crate::starts::desk_lines(db)?,
@@ -1963,7 +2008,8 @@ pub fn desk(
         "next": ranked.iter().find(|item| can_be_next(item)),
         "ranked": ranked,
         "last_visit": visit(db, person)?,
-        "since_you_looked": since_you_looked(db, person)?,
+        "since_tasks": since_tasks(db, &looked)?,
+        "since_you_looked": looked,
     }))
 }
 

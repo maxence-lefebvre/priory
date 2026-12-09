@@ -9,8 +9,9 @@ page, and splits the kept ones into slices. It takes interaction and information
 The look stays Graphite, and [DESIGN.md](../../DESIGN.md) wins where they differ.
 
 Status: slice 1 is built: the read-only Runbooks page and `GET /api/runbooks`
-([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)). The
-other slices are not built.
+([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)). Slice 13
+is built: the desk listing's `since_tasks` ([serve.md](../reference/serve.md#desk)). The other
+slices are not built.
 
 The source is two pages: [desktop.html](https://quaresc.github.io/cockpit/desktop.html), the app,
 and [terminal.html](https://quaresc.github.io/cockpit/terminal.html), the terminal plugin. Their
@@ -376,7 +377,8 @@ reviews the boards. Smallest first within each change; change 1 first.
 10. Not built. Keyboard, change 3: the `g n` chord to the ask that ranks first, in the `?` sheet.
 11. Not built. Desk, change 2: the next card's options, arm then send, for a non-command ask of up to 4 options.
 12. Not built. Task page, change 2: the same options on each open ask's row.
-13. Not built. Desk, change 4: the desk listing carries each task's latest progress change and wait.
+13. Built. Desk, change 4: the desk listing carries each task's latest progress change and wait, as
+    `since_tasks` ([serve.md](../reference/serve.md#desk), [desk.md](../daemon/desk.md#since-you-looked)).
 14. Not built. Desk, change 4: the group head and the folded events in Since you looked.
 15. Not built. Frame, change 5: the Needs you column on wide screens.
 16. Not built. Keyboard, change 6: the palette over tasks, asks, runbooks and panels, on `Ctrl+P`.
