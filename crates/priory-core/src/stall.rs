@@ -50,10 +50,14 @@ fn alarm_since(now: Timestamp) -> String {
         .to_string()
 }
 
-/// Turns each `stall` desk item that lasted `ALARM_AFTER` at `now` into an alarm.
+/// Turns each unacknowledged `stall` desk item that lasted `ALARM_AFTER` at `now` into an alarm.
+/// An acknowledged stall stays a warning.
 pub(crate) fn escalate(items: &mut [Value], now: Timestamp) {
     let since = alarm_since(now);
-    for item in items.iter_mut().filter(|item| item["kind"] == "stall") {
+    for item in items
+        .iter_mut()
+        .filter(|item| item["kind"] == "stall" && item["acknowledged_by"].is_null())
+    {
         if item["since"]
             .as_str()
             .is_some_and(|start| start <= since.as_str())
@@ -63,15 +67,17 @@ pub(crate) fn escalate(items: &mut [Value], now: Timestamp) {
     }
 }
 
-/// Records the open stall as an alarm once it lasted `ALARM_AFTER` at `now`, and queues its one
-/// push, the only stall row `push::notice` sends. The record outlives a restart, so the stall's
-/// push is queued once.
+/// Records the open stall as an alarm once it lasted `ALARM_AFTER` at `now` unacknowledged, and
+/// queues its one push, the only stall row `push::notice` sends. The record outlives a restart, so
+/// the stall's push is queued once. An acknowledged stall records and queues nothing.
 pub(crate) fn alarm(db: &Connection, now: Timestamp) -> rusqlite::Result<()> {
     let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
     let due: Option<i64> = tx
         .query_row(
             "SELECT id FROM stalls WHERE ended IS NULL AND since <= ?1
-               AND NOT EXISTS (SELECT 1 FROM stall_alarms WHERE stall = stalls.id)",
+               AND NOT EXISTS (SELECT 1 FROM stall_alarms WHERE stall = stalls.id)
+               AND NOT EXISTS (SELECT 1 FROM acks WHERE acks.kind = 'stall'
+                 AND acks.item = CAST(stalls.id AS TEXT) AND acks.mark = stalls.since)",
             [alarm_since(now)],
             |row| row.get(0),
         )
@@ -356,6 +362,62 @@ mod tests {
 
         record(&db, None).unwrap();
         assert_eq!(row(&db, at(ALARM_AFTER)), None);
+    }
+
+    /// Acknowledges the open stall as `priory ack stall <id>` records it: its mark is its `since`.
+    fn acknowledge(db: &Connection) {
+        db.execute(
+            "INSERT INTO acks (kind, item, mark, by, at) SELECT 'stall', CAST(id AS TEXT), since,
+               'ana', since FROM stalls WHERE ended IS NULL",
+            [],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn an_acknowledged_stall_stays_a_warning_and_queues_no_push() {
+        let db = crate::state::memory();
+        stalled(&db);
+        acknowledge(&db);
+
+        for minutes in [5, 6] {
+            let now = at(SignedDuration::from_mins(minutes));
+            alarm(&db, now).unwrap();
+            let row = row(&db, now).unwrap();
+            assert_eq!(
+                (&row["priority"], &row["acknowledged_by"]),
+                (&json!("warning"), &json!("ana")),
+                "{minutes} minutes"
+            );
+        }
+        assert_eq!(pushes(&db), 0);
+        let alarms: i64 = db
+            .query_row("SELECT count(*) FROM stall_alarms", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(alarms, 0, "an acknowledged stall records no alarm");
+    }
+
+    #[test]
+    fn a_new_stall_after_an_acknowledged_one_escalates_and_pushes_once() {
+        let db = crate::state::memory();
+        stalled(&db);
+        acknowledge(&db);
+        db.execute_batch(
+            "UPDATE stalls SET ended = '2026-11-17T10:01:00Z';
+             INSERT INTO stalls (resource, missing, task, since)
+               VALUES ('disk', '3 GB', 1, '2026-11-17T10:02:00Z');",
+        )
+        .unwrap();
+
+        let now = at(SignedDuration::from_mins(7));
+        alarm(&db, now).unwrap();
+        alarm(&db, at(SignedDuration::from_mins(8))).unwrap();
+        let row = row(&db, now).unwrap();
+        assert_eq!(
+            (&row["priority"], &row["acknowledged_by"]),
+            (&json!("alarm"), &Value::Null)
+        );
+        assert_eq!(pushes(&db), 1);
     }
 
     #[test]

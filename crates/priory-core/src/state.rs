@@ -3279,8 +3279,9 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 175 only adds `task_state_changes` and the trigger that counts into it: a release before it
     // keeps an acknowledgement through a refailure inside one second, as before.
     Kind::Additive,
-    // 176 only adds `stall_alarms`: a release before it sends a stall's push from the row queued
-    // at the stall's start, after 5 minutes, as before.
+    // 176 only adds `stall_alarms`. This release drops the row queued at a stall's start unsent,
+    // so a release before it sends a stall's push only from a start row still in the queue: a
+    // stall this release already saw may push nothing after a downgrade.
     Kind::Additive,
 ];
 

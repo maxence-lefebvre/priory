@@ -29,10 +29,11 @@ pub(crate) fn ack(
     let Item { kind, id } = &ack.ack;
     let shown = text(id);
     let id = listed_id(&tx, kind, id)?;
-    let items = listing::rows(&tx, &listing::desk_items(), [])?;
+    let mut items = listing::rows(&tx, &listing::desk_items(), [])?;
+    let items = items.as_array_mut().expect("rows are an array");
+    // The trace names the priority the person saw, a stall's alarm included.
+    crate::stall::escalate(items, crate::stall::clock());
     let Some(item) = items
-        .as_array()
-        .expect("rows are an array")
         .iter()
         .find(|item| item["kind"] == *kind && item["id"] == id)
     else {
@@ -105,4 +106,58 @@ fn listed_id(tx: &rusqlite::Transaction, kind: &str, id: &Value) -> rusqlite::Re
 /// An id as `acks` stores it and a message shows it: a name without quotes.
 fn text(id: &Value) -> String {
     id.as_str().map_or_else(|| id.to_string(), str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A factory with only its `factory.toml`, which is all a trace record reads.
+    fn factory() -> priory_factory::factory::Factory {
+        let dir = std::env::temp_dir().join(format!("priory-ack-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("factory.toml"), "name = \"demo\"\n").unwrap();
+        let factory = priory_factory::factory::load(&dir).0;
+        std::fs::remove_dir_all(&dir).unwrap();
+        factory
+    }
+
+    #[test]
+    fn acknowledging_a_stall_older_than_5_minutes_traces_it_as_an_alarm() {
+        let factory = factory();
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        let mut db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+               VALUES (1, 'cli:a', 'build', 'code', 'queued', 'cli', 'a');
+             INSERT INTO stalls (id, resource, missing, task, since)
+               VALUES (1, 'disk', '3 GB', 1, '2026-01-01T00:00:00Z');",
+        )
+        .unwrap();
+        let ack_of = Ack {
+            ack: Item {
+                kind: "stall".to_owned(),
+                id: json!(1),
+            },
+            person: "ana".to_owned(),
+        };
+
+        ack(&mut db, &ack_of, &trace).unwrap().unwrap();
+
+        let priority: String = db
+            .query_row(
+                "SELECT json_extract(event, '$.data.priority') FROM trace
+                 WHERE type = 'factory.desk.acknowledged'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(priority, "alarm");
+    }
 }
