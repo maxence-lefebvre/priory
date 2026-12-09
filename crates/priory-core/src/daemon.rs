@@ -124,7 +124,7 @@ fn end_with_replay() {
 /// Why a view-only machine refuses a write on its socket.
 pub const VIEW_ONLY: &str = "this machine is view-only: it runs no task and changes none here. \
      Answer or dismiss an ask as <runner>:<ask>, or act on a task as <runner>:<key>, which goes to \
-     its runner through the log";
+     its runner through the log. An added task goes there too, for a runner to claim";
 
 /// Reads the whole log into mirrors of every runner's asks and tasks, and serves them when the
 /// factory has `[serve]`. It claims, runs and publishes nothing: a person's answer, dismiss or task
@@ -193,7 +193,7 @@ fn view(factory: &Factory, diocese: bool, metrics: metrics::Pending) -> Result<(
         push::tick(&db, &home, &mut pushing)?;
         let wait = if behind { Duration::ZERO } else { EVERY };
         match listening.lines.recv_timeout(wait) {
-            Ok(line) => seen(&mut db, factory, line)?,
+            Ok(line) => seen(&mut db, trace.factory, line)?,
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return Err("the signal socket closed".into()),
         }
@@ -201,17 +201,67 @@ fn view(factory: &Factory, diocese: bool, metrics: metrics::Pending) -> Result<(
 }
 
 /// Answers a line on a view-only machine, where since you looked and a person's autopilot `off` are
-/// its own and the rest is refused.
+/// its own, an added task goes to the log for a runner to claim, and the rest is refused.
 fn seen(db: &mut Connection, factory: &Factory, line: Line) -> Result<(), Error> {
     let reply = match serde_json::from_str::<Input>(&calls::inner(&line.text)) {
         Ok(Input::Seen(line)) => state::seen(db, &line.seen).map_err(|error| error.to_string()),
         Ok(Input::AutopilotOff(_)) => autopilot_off(db, factory, room::hostname().as_deref()),
         Ok(Input::Push(line)) => push::change(db, &line)?,
+        Ok(Input::Add(line)) => view_add(db, factory, &line.add)?,
+        Ok(Input::Outside(line)) if line.outside.tool == "add" => {
+            match crate::outside::request(&line.outside) {
+                Ok(add) => view_add(db, factory, &add)?,
+                Err(refused) => Err(refused),
+            }
+        }
         _ => Err(VIEW_ONLY.to_owned()),
     };
     let reply = serde_json::to_string(&reply).expect("a result serializes");
     let _ = line.applied.send(reply);
     Ok(())
+}
+
+/// Publishes `add` from a view-only machine, as `priory add` does, for the runner whose filters
+/// accept it to claim: `{"key": ..., "id": null, "outcome": "published"}`, with `reason` while no
+/// runner accepts it yet. A request no runner ever accepts is refused, and nothing is published. A
+/// repeated text adds `error`, which says nothing was added, in place of `outcome`.
+fn view_add(
+    db: &Connection,
+    factory: &Factory,
+    add: &priory_intake::request::Add,
+) -> Result<Result<String, String>, Error> {
+    use priory_intake::request::Refused;
+    if let Some(missing) = crate::relate::missing(db, &add.relates)? {
+        return Ok(Err(missing));
+    }
+    let labels = match priory_intake::request::labels(&add.labels) {
+        Ok(labels) => labels,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    let reason = match runners::accepting(factory, &[labels], intake::now()?) {
+        runners::Accepting::Now => None,
+        runners::Accepting::Later(why) => Some(why),
+        runners::Accepting::Never => {
+            return Ok(Err(
+                "no runner's filters accept this request, so nothing was added".to_owned(),
+            ));
+        }
+    };
+    let reply = match priory_intake::request::add(factory, add) {
+        Ok(key) => {
+            let mut reply = serde_json::json!({ "key": key, "id": null, "outcome": "published" });
+            if let Some(reason) = reason {
+                reply["reason"] = serde_json::json!(reason);
+            }
+            reply
+        }
+        Err(Refused::Invalid(refused)) => return Ok(Err(refused)),
+        Err(Refused::Repeated(key)) => {
+            let error = Refused::Repeated(key.clone()).to_string();
+            serde_json::json!({ "key": key, "id": null, "error": error })
+        }
+    };
+    Ok(Ok(reply.to_string()))
 }
 
 /// A person's autopilot `off` from the web view, as `priory autopilot off` does it: its reply is the
