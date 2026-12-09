@@ -6,6 +6,7 @@ mod branch_checks;
 mod check_errors;
 mod cloudwatch;
 mod curl;
+mod description;
 mod figma;
 mod gh;
 mod honeycomb;

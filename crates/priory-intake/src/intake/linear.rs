@@ -28,7 +28,7 @@ const FIRST: u64 = 50;
 /// How many characters of a changed description `linear.issue.updated` carries.
 const EXCERPT: usize = 200;
 
-const ISSUE: &str = "fragment issue on Issue { id identifier title url createdAt updatedAt \
+const ISSUE: &str = "fragment issue on Issue { id identifier title description url createdAt updatedAt \
     team { key } project { id name } state { name } creator { displayName } }";
 /// An issue's labels, up to Linear's default page of 50.
 const LABELS: &str = "labels { nodes { name } }";
@@ -253,8 +253,18 @@ impl<'a> Linear<'a> {
         filter: Value,
         now: Timestamp,
     ) -> Result<Polled, String> {
+        // Descriptions stay out of the marker, which keeps every member of the stream.
+        let mut descriptions = BTreeMap::new();
         let members: BTreeMap<String, Value> = issues
-            .map(|issue| (text(&issue["id"]).to_string(), member(issue)))
+            .map(|issue| {
+                let id = text(&issue["id"]).to_string();
+                let mut member = member(issue);
+                let fields = member.as_object_mut().expect("an object");
+                if let Some(description) = fields.remove("issue_description") {
+                    descriptions.insert(id.clone(), description);
+                }
+                (id, member)
+            })
             .collect();
         let before: BTreeMap<String, Value> = marker
             .and_then(|marker| marker["members"].as_array())
@@ -296,6 +306,9 @@ impl<'a> Linear<'a> {
                 .chain(left)
                 .map(|(kind, member)| {
                     let mut data = member.clone();
+                    if let Some(description) = descriptions.get(text(&member["linear_id"])) {
+                        data["issue_description"] = description.clone();
+                    }
                     data[source.0] = source.1.clone();
                     data["time"] = json!(now.to_string());
                     let name = format!("{stream}:{version}:{}:{kind}", text(&member["linear_id"]));
@@ -330,7 +343,7 @@ impl<'a> Linear<'a> {
             "query Issues($filter: IssueFilter, $first: Int!, $after: String) {{ \
              issues(filter: $filter, first: $first, after: $after, orderBy: updatedAt, \
              includeArchived: true) {{ nodes {{ \
-             ...issue {LABELS} description history(first: 50, orderBy: createdAt) {{ nodes {{ id createdAt \
+             ...issue {LABELS} history(first: 50, orderBy: createdAt) {{ nodes {{ id createdAt \
              fromState {{ name }} toState {{ name type }} fromTeam {{ key }} toTeam {{ key }} \
              actor {{ displayName }} {EDITS} }} }} previousIdentifiers \
              {fragment} relations(first: 20) {{ nodes {{ type relatedIssue {{ id identifier }} }} }} }} {PAGE} }} }} {ISSUE}"
@@ -759,7 +772,14 @@ fn recover(marker: &Value, events: &[Message]) -> Value {
         for event in events {
             let mut member = event.data.clone();
             let fields = member.as_object_mut().expect("an object");
-            for field in ["view", "stream", "time", "baseline", "triggers"] {
+            for field in [
+                "view",
+                "stream",
+                "time",
+                "baseline",
+                "triggers",
+                "issue_description",
+            ] {
                 fields.remove(field);
             }
             let id = text(&member["linear_id"]).to_string();
@@ -869,7 +889,7 @@ fn fields(issue: &Value) -> Value {
         .flatten()
         .map(|label| &label["name"])
         .collect();
-    json!({
+    let mut fields = json!({
         "issue": issue["identifier"],
         "linear_id": issue["id"],
         "title": issue["title"],
@@ -879,7 +899,9 @@ fn fields(issue: &Value) -> Value {
         "project_id": issue["project"]["id"],
         "state": issue["state"]["name"],
         "labels": labels,
-    })
+    });
+    super::description::set(&mut fields, &issue["description"]);
+    fields
 }
 
 /// The issue fields the history entry `change` edits, of title, description, labels, assignee and

@@ -87,7 +87,9 @@ fn a_signed_linear_issue_created_delivery_publishes_the_event_a_poll_would() {
     let mut setup = Setup::linear_hooks("linear-created");
     let address = setup.start(&["serve", &setup.factory()]);
 
-    let (status, reply) = setup.send_linear(&address, &linear_issue("create", "ENG"));
+    let mut created = linear_issue("create", "ENG");
+    created["data"]["description"] = json!("Steps to reproduce");
+    let (status, reply) = setup.send_linear(&address, &created);
 
     assert_eq!(status, 200, "{reply}");
     assert_eq!(reply, r#"{"outcome":"published"}"#);
@@ -107,6 +109,7 @@ fn a_signed_linear_issue_created_delivery_publishes_the_event_a_poll_would() {
             "project_id": null,
             "state": "In Progress",
             "labels": ["agent"],
+            "issue_description": "Steps to reproduce",
             "actor": "sam",
             "blockers": null,
             "time": "2026-11-17T09:00:00.000Z",

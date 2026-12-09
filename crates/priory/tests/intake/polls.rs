@@ -3,10 +3,9 @@ use super::*;
 #[test]
 fn a_labeled_event_that_matches_a_trigger_requests_a_task() {
     let setup = Setup::baseline("labeled-match");
-    setup.answer(&[(
-        EVENTS_PATH,
-        json!([labeled(101, 42, "agent"), labeled(100, 41, "bug")]),
-    )]);
+    let mut event = labeled(101, 42, "agent");
+    event["issue"]["body"] = json!("  Steps to reproduce\n");
+    setup.answer(&[(EVENTS_PATH, json!([event, labeled(100, 41, "bug")]))]);
 
     succeeded(&setup.intake());
 
@@ -23,6 +22,7 @@ fn a_labeled_event_that_matches_a_trigger_requests_a_task() {
             "issue": 42,
             "title": "Fix the thing",
             "url": "https://github.com/owner/repo/issues/42",
+            "issue_description": "Steps to reproduce",
             "label": "agent",
             "actor": "sam",
             "time": "2026-11-17T10:00:00Z",
