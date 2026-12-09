@@ -5,8 +5,8 @@ number of rounds, keep the transcript as the step's evidence, take their joint v
 step's result, and ask a person when they do not converge. It holds the model, the first code
 slice with its tests, the slices after it, and the open questions with a recommendation for each.
 
-Status: partly built. The first slice and the roles of later slice 3 are on main
-([debates.md](../daemon/debates.md)). The other later slices are not built. The maintainer approved
+Status: partly built. The first slice, the report of later slice 2 and the roles of later slice 3
+are on main ([debates.md](../daemon/debates.md)). The other later slices are not built. The maintainer approved
 every open question's recommendation on 2026-11-22, and the first slice follows them.
 
 The two agents should differ, ideally by harness: a Claude Code agent and a Codex agent. Two
@@ -259,9 +259,9 @@ Tests, through the CLI with the fake harness the daemon tests use, scripted to c
 
 1. Not built. Positions listed on the task page and in `priory task ID --json` as they arrive,
    before the result exists.
-2. Not built. `priory report debates`: per step, the debates run, the share that agreed at the
+2. Built. `priory report debates`: per step, the debates run, the share that agreed at the
    opening, the share that converged later, the share that went to a person, and the cost, with
-   counts beside every rate.
+   counts beside every rate ([debates.md](../daemon/debates.md#measuring-debates)).
 3. Built. Roles: `debate.roles = { architect = "propose", skeptic = "attack" }` adds one line to
    each agent's prompt ([debates.md](../daemon/debates.md#turns)). See open question 3. A role is
    free text, one line, and its line goes on every turn of that agent, since a debater whose session

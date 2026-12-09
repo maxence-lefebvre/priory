@@ -1753,6 +1753,44 @@ fn report_asks(args: Vec<String>) -> ExitCode {
     exit("report", printed)
 }
 
+/// Prints `priory report debates [DIR] [--since <window>] [--json]`. It reads the factory for its
+/// prices.
+fn report_debates(args: Vec<String>) -> ExitCode {
+    let (mut since, mut json) = (report::SINCE.to_owned(), false);
+    let mut dirs = Vec::new();
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--json" => json = true,
+            "--since" => match args.next() {
+                Some(window) => since = window,
+                None => return usage(),
+            },
+            _ if arg.starts_with("--") => return usage(),
+            _ => dirs.push(arg),
+        }
+    }
+    let dir = match &dirs[..] {
+        [] => factory::folder(None),
+        [dir] => PathBuf::from(dir),
+        _ => return usage(),
+    };
+    let Some(factory) = load(&dir) else {
+        return ExitCode::FAILURE;
+    };
+    let printed = intake::now().and_then(|now| {
+        let db = state::open()?;
+        let start = report::start(&db, &since, &now.to_string())?;
+        let rows = report::debates::debates(&db, &factory.prices, &start)?;
+        match json {
+            true => state::emit(&report::debates::json(&start, &rows).to_string()),
+            false => report::debates::print(&rows),
+        }
+        Ok(())
+    });
+    exit("report", printed)
+}
+
 /// Prints `priory report risk [DIR] [--workflow <name>] [--since <window>] [--by lane] [--json]`.
 /// It reads the factory for each irreversible step and the human steps that approve it.
 fn report_risk(args: Vec<String>) -> ExitCode {
@@ -1820,6 +1858,7 @@ fn report(args: Vec<String>) -> ExitCode {
         Some("attention") => return report_attention(args[1..].to_vec()),
         Some("asks") => return report_asks(args[1..].to_vec()),
         Some("risk") => return report_risk(args[1..].to_vec()),
+        Some("debates") => return report_debates(args[1..].to_vec()),
         Some(verb @ ("comment" | "reply" | "resolve" | "reopen")) => {
             return report_comment(verb, &args[1..]);
         }
