@@ -1,7 +1,7 @@
 use priory_core::memory::{GAVE_UP, Gate};
 use priory_core::{
-    autopilot, daemon, deliver, diocese, embed, evidence, grades, label, listing, post, progress,
-    proof, relate, reload, report, risk, runners, search, sections, serve, snooze, state,
+    ack, autopilot, daemon, deliver, diocese, embed, evidence, grades, label, listing, post,
+    progress, proof, relate, reload, report, risk, runners, search, sections, serve, snooze, state,
     subscribe, targets, todo, tools,
 };
 use priory_factory::{explain, factory, plural, readiness, rules};
@@ -140,6 +140,7 @@ fn main() -> ExitCode {
         Some("todo") => todo(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("deliver") => deliver(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("snooze") => snooze(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
+        Some("ack") => ack(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("gateway") => gateway(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("serve") => serve_http(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("runs") => match (args.next(), args.next()) {
@@ -2287,6 +2288,28 @@ fn snooze(args: Vec<String>) -> ExitCode {
     send("snooze", &line)
 }
 
+/// Sends `priory ack KIND ID [--person NAME]` to the daemon: `NAME`, `me` by default, saw the
+/// desk item. ID is a number, or a name the desk lists, such as an outside ask's.
+fn ack(args: Vec<String>) -> ExitCode {
+    let (kind, id, person) = match &args[..] {
+        [kind, id] => (kind, id, listing::ME),
+        [kind, id, flag, person] if flag == "--person" => (kind, id, person.as_str()),
+        _ => return usage(),
+    };
+    let id = id
+        .parse::<i64>()
+        .map_or_else(|_| Value::from(id.as_str()), Value::from);
+    let line = serde_json::to_string(&ack::Ack {
+        ack: ack::Item {
+            kind: kind.clone(),
+            id,
+        },
+        person: person.to_owned(),
+    })
+    .expect("an acknowledgement serializes");
+    send("ack", &line)
+}
+
 /// `priory pause [REASON] [--until TIME | --for DURATION]`: TIME is the next `HH:MM` on this
 /// machine's clock or an RFC 3339 instant, and DURATION a span such as `2h`.
 fn pause(args: Vec<String>) -> ExitCode {
@@ -2710,6 +2733,7 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
                         "generation",
                         "snoozed_until",
                         "back_early",
+                        "acknowledged_by",
                     ],
                     &value["items"],
                 );

@@ -408,17 +408,19 @@ fn the_desk_prints_the_priority_before_the_kind() {
     let mut rows = text.lines().filter(|line| line.contains('\t'));
     assert_eq!(
         rows.next(),
-        Some("since\tpriority\tkind\tid\ttask\tlane\twhat\tgeneration\tsnoozed_until\tback_early")
-    );
-    assert_eq!(
-        rows.next(),
         Some(
-            "2026-11-17T10:00:00Z\talarm\tstall\t1\t7\t-\tshort of r by m; task 7 waits for room\t1\t-\t-"
+            "since\tpriority\tkind\tid\ttask\tlane\twhat\tgeneration\tsnoozed_until\tback_early\tacknowledged_by"
         )
     );
     assert_eq!(
         rows.next(),
-        Some("2026-11-17T10:01:00Z\talarm\tblocked\t1\t1\t-\ttests fail\t1\t-\t-")
+        Some(
+            "2026-11-17T10:00:00Z\talarm\tstall\t1\t7\t-\tshort of r by m; task 7 waits for room\t1\t-\t-\t-"
+        )
+    );
+    assert_eq!(
+        rows.next(),
+        Some("2026-11-17T10:01:00Z\talarm\tblocked\t1\t1\t-\ttests fail\t1\t-\t-\t-")
     );
 }
 

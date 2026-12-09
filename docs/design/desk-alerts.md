@@ -6,9 +6,9 @@ desk: many systems raise conditions, and one tired person must see the urgent on
 trust that nothing else was lost. The page builds nothing. It holds the model, the slices that would
 build it, and the open questions with a recommendation for each.
 
-Status: slices 1 to 3, 7, 8 and 9 are built: each desk item carries its `priority`, the desk ranks
-by it, only alarms, warnings and to-dos can be `next`, a stalled queue is a desk row, and the pause
-and the spend caps fold the tasks they hold. No command acknowledges an item.
+Status: slices 1 to 4, 7, 8 and 9 are built: each desk item carries its `priority`, the desk ranks
+by it, only alarms, warnings and to-dos can be `next`, `priory ack` acknowledges one item at a time,
+a stalled queue is a desk row, and the pause and the spend caps fold the tasks they hold.
 
 An **alert** in this page is a desk item, a banner or a desk line, seen as a condition that needs a
 person. The page keeps Priory's own words for each item, and uses "alert" only for the model.
@@ -357,9 +357,10 @@ Claude Design artifact that a person reviewed, before any code.
 3. Built. Only alarms, warnings and to-dos can be `next`. Today any ranked item can be `next`
    when nothing ranks above it, including `held`, `retired`, `memories` and `sweep`. After this
    slice they stay on the desk but are never `next`, so they never notify.
-4. Not built. Acknowledge: `priory ack KIND ID` and `POST /api/ack`, one item at a time, storing
+4. Built. Acknowledge: `priory ack KIND ID` and `POST /api/ack`, one item at a time, storing
    who and when, with `acknowledged_by` and `acknowledged_at` on the item and a trace record.
-   Unacknowledged items sort first inside their priority.
+   Unacknowledged items sort first inside their priority. An item that ends and comes back, with
+   a new `since` or, for an ask, a new revision, is unacknowledged again.
 5. Not built. Repeats: `[desk] repeat` in `factory.toml`, 30 minutes by default. The notifier
    sends again for an unacknowledged alarm, and once for an ask.
 6. Not built. Quiet: `priory quiet --for DURATION` silences every repeat and notification until
