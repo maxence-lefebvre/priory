@@ -77,22 +77,27 @@ commits shows `untracked files` until the file goes, then `unpushed commits`.
 
 1. The task: `no task <id>`, then `not recorded as the worktree of task <id>`, then
    `kept while task <id> is <state>`. A worktree of a task that has not ended gets no git check.
-2. The clone and the branch: `not a worktree of <clone>`, then `not on branch priory/<id>`.
-3. The files: `uncommitted changes`, then `untracked files`. A worktree with both shows
+2. The thread's turn: `its checks wait for the next sweep` when the thread did not reach the
+   worktree, such as after a check that ran past its limit.
+3. The clone and the branch: `not a worktree of <clone>`, then `not on branch priory/<id>`. A git
+   command that fails to name the clone gives `not a worktree of <clone>` too, unless it timed out.
+4. The files: `uncommitted changes`, then `untracked files`. A worktree with both shows
    `uncommitted changes`.
-4. The processes: `a process runs in it`.
-5. The merge: a branch in `origin/HEAD`, or the head of its merged pull request, passes. Otherwise a
-   `done` task waits with `its patch check waits for the next sweep` when it has no patch answer yet,
-   then the worktree stays as `unpushed commits`, else as `not merged`.
-6. The walk of its files: a mount, a repository or a folder it cannot read (see
+5. The processes: `a process runs in it`.
+6. The merge: a branch in `origin/HEAD`, or the head of its merged pull request, passes. Otherwise
+   a `done` task waits with `its patch check waits for the next sweep` when it has no patch answer
+   yet, then the worktree stays as `unpushed commits`, else as `not merged`. A task revived and
+   dropped since the check gets `its checks wait for the next sweep`.
+7. The walk of its files: a mount, a repository or a folder it cannot read (see
    [What a removal never takes](#what-a-removal-never-takes)).
-7. The teardown: `teardown runs`, or `teardown failed: <status>...`.
-8. On the tick, just before the move: a live run or a memory grant, as
-   `task <id> has a live run or a memory grant, or left its state`, then a process or a mount again.
+8. The teardown: `teardown runs`, or `teardown failed: <status>...`.
+9. On the tick, just before the move: a live run or a memory grant, as
+   `task <id> has a live run or a memory grant, or left its state`. Then a teardown still owed
+   starts, and the move waits for the next sweep. Then a mount, then `a process runs in it`.
 
-A git command that fails or runs past its limit in steps 2 to 5 gives `cannot check: <error>` in
-place of the reasons after it. A clone whose fetch failed is still judged against its last
-`origin/HEAD`, but none of its worktrees goes (see
+Any other git command that fails or runs past its limit in steps 3 to 6 gives
+`cannot check: <error>` in place of the reasons after it. A clone whose fetch failed is still judged
+against its last `origin/HEAD`, but none of its worktrees goes (see
 [A clone that fails to fetch](#a-clone-that-fails-to-fetch)).
 
 ## Off the tick
