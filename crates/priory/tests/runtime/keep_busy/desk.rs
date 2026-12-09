@@ -177,10 +177,11 @@ fn off_and_on_of_a_shared_pool_switch_it_on_this_runner_only() {
 }
 
 #[test]
-fn the_desk_line_names_the_pause_and_an_off_pool() {
+fn an_off_pool_folds_its_items_under_its_line_and_on_returns_them() {
     let mut setup = two_pools("pool-desk-pause");
     let factory = setup.dir.join("factory");
-    setup.pools_verb(&["off", "errors", factory.to_str().unwrap()]);
+    let factory = factory.to_str().unwrap();
+    setup.pools_verb(&["off", "errors", factory]);
     assert!(setup.priory(&["pause"]).status.success());
     enter_both(&setup);
     setup.start();
@@ -192,19 +193,35 @@ fn the_desk_line_names_the_pause_and_an_off_pool() {
     assert_eq!(line["pools"], 1);
     assert_eq!(
         line["skipped_pools"],
-        json!([{ "name": "errors", "reason": "off: `priory pools on errors` restarts it" }])
+        json!([{
+            "name": "errors",
+            "reason": "off: `priory pools on errors` restarts it",
+            "folded": [{ "pool": "errors", "items": 1 }],
+        }])
     );
+    assert_eq!(line["waiting"], json!([{ "pool": "backlog", "items": 1 }]));
+    let off =
+        "keep busy: pool errors is off: `priory pools on errors` restarts it; 1 item waits in it";
     assert_eq!(
         line["lines"],
         json!([
             format!("keep busy: 1 item waits in 1 pool; idle: {idle}"),
-            "keep busy: pool errors is off: `priory pools on errors` restarts it",
+            off
         ])
     );
     let printed = String::from_utf8(setup.priory(&["desk"]).stdout).unwrap();
-    assert!(
-        printed.contains("keep busy: pool errors is off"),
-        "{printed}"
+    assert!(printed.contains(off), "{printed}");
+
+    setup.pools_verb(&["on", "errors", factory]);
+    let line = setup.until_keep_busy(|line| line["items"] == 2);
+    assert_eq!(line["skipped_pools"], json!([]), "{line}");
+    assert_eq!(
+        line["waiting"],
+        json!([{ "pool": "errors", "items": 1 }, { "pool": "backlog", "items": 1 }])
+    );
+    assert_eq!(
+        line["lines"],
+        json!(["keep busy: 2 items wait in 2 pools; idle: priory is paused"])
     );
 }
 
@@ -362,14 +379,20 @@ fn a_pool_whose_tracker_fails_past_alarm_after_is_skipped_and_named_on_the_line(
     let reason = format!(
         "down: the intake fails to poll github since {FAILING_SINCE}, so its items may be closed"
     );
-    let line = setup.until_keep_busy(|line| !line["skipped_pools"].as_array().unwrap().is_empty());
+    let line = setup.until_keep_busy(|line| line["skipped_pools"][0]["folded"] != json!([]));
     assert_eq!(
         line["skipped_pools"],
-        json!([{ "name": "errors", "reason": reason }])
+        json!([{
+            "name": "errors",
+            "reason": reason,
+            "folded": [{ "pool": "errors", "items": 1 }],
+        }])
     );
     assert_eq!(
         line["lines"],
-        json!([format!("keep busy: pool errors is {reason}")])
+        json!([format!(
+            "keep busy: pool errors is {reason}; 1 item waits in it"
+        )])
     );
     let pools = setup.pools();
     assert_eq!(pools["pools"][0]["down"], reason, "{pools}");
@@ -411,5 +434,51 @@ fn a_recovered_read_clears_the_reason_and_the_pool_is_picked_again() {
         pools["pools"][0]["down"],
         serde_json::Value::Null,
         "{pools}"
+    );
+}
+
+#[test]
+fn a_down_pool_folds_its_items_and_a_good_poll_returns_them_while_another_pool_stays() {
+    let mut setup = two_pools("pool-desk-down-back");
+    fs::write(
+        setup.dir.join("factory/triggers/errors.toml"),
+        GITHUB_ERRORS_TRIGGER,
+    )
+    .unwrap();
+    assert!(setup.priory(&["pause"]).status.success());
+    setup.start();
+    polled(&setup, "github", Some("HTTP 503"), true);
+    enter_both(&setup);
+
+    let reason = format!(
+        "down: the intake fails to poll github since {FAILING_SINCE}, so its items may be closed"
+    );
+    let line = setup.until_keep_busy(|line| {
+        line["items"] == 1 && line["skipped_pools"][0]["folded"] != json!([])
+    });
+    assert_eq!(
+        line["skipped_pools"][0]["folded"],
+        json!([{ "pool": "errors", "items": 1 }])
+    );
+    assert_eq!(line["waiting"], json!([{ "pool": "backlog", "items": 1 }]));
+    assert_eq!(
+        line["lines"],
+        json!([
+            "keep busy: 1 item waits in 1 pool; idle: priory is paused",
+            format!("keep busy: pool errors is {reason}; 1 item waits in it"),
+        ])
+    );
+
+    polled(&setup, "github", None, false);
+
+    let line = setup.until_keep_busy(|line| line["items"] == 2);
+    assert_eq!(line["skipped_pools"], json!([]), "{line}");
+    assert_eq!(
+        line["waiting"],
+        json!([{ "pool": "errors", "items": 1 }, { "pool": "backlog", "items": 1 }])
+    );
+    assert_eq!(
+        line["lines"],
+        json!(["keep busy: 2 items wait in 2 pools; idle: priory is paused"])
     );
 }
