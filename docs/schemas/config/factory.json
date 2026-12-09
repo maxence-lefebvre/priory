@@ -830,6 +830,14 @@
           "description": "Whether a task waits for an earlier active task that changes the same files; true when unset.",
           "type": "boolean"
         },
+        "overlap_ignore": {
+          "default": [],
+          "description": "Path globs of generated files, such as lockfiles, that never count toward an overlap;\nnone when unset.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "preempt": {
           "default": [],
           "description": "The bands whose waiting head may stop a run of a lower band at the end of its turn; none\nwhen unset.",

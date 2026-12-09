@@ -9,7 +9,7 @@ import { join } from "node:path";
 const web = process.env.WEB;
 const css = readFileSync("crates/priory-core/web/app.css", "utf8");
 // The sizes of DESIGN.md's type scale, in px.
-const SCALE = [11, 12, 12.5, 13, 14, 15, 16, 17, 18, 20, 22, 28, 32, 34, 40];
+const SCALE = [11, 12, 12.5, 13, 14, 15, 16, 17, 18, 20, 22, 28, 32, 40];
 const type = [...css.matchAll(/\bfont(?:-size)?:\s*([^;}]+)/g)].map((m) => m[1]).filter((v) => v.trim() !== "inherit");
 const literal = type.filter((v) => !v.includes("var(--type") && /\d(\.\d+)?px/.test(v));
 const offScale = [...new Set(literal.flatMap((v) => [...v.matchAll(/\b(\d+(?:\.\d+)?)px/g)].map((m) => +m[1])).filter((px) => !SCALE.includes(px)))];

@@ -117,7 +117,7 @@ The view sets two attributes on `<html>`:
 | ----------------- | ----------- | ------- | -------- | ---------------------------------------------- |
 | `--type-count`    | 28 / 32     | display | theme    | the desk's ask count on a phone                |
 | `--type-count-wide` | 22 / 28   | display | theme    | the ask count in the wide list header          |
-| `--type-screen`   | 34 / 40     | display | theme    | screen titles, such as Appearance              |
+| `--type-page`     | 22 / 28     | display | theme    | every page title, at every width               |
 | `--type-task`     | 32 / 38     | display | theme    | the task title on wide screens                 |
 | `--type-question` | 22 / 28     | display | theme    | the question in an ask's detail on a phone     |
 | `--type-question-wide` | 22 / 28 | display | theme   | the question in the ask drawer                 |
@@ -137,6 +137,9 @@ The view sets two attributes on `<html>`:
   `--display-stretch`; the count takes `--count-weight`, `--count-stretch` and `--count-tracking`
   instead. Graphite sets all of them to plain values: normal width, no tracking. Indigo and Ink
   use them for Mona Sans's wide cut. The wide count halves `--count-tracking`.
+- Every page title takes `--type-page` at every width: the phone top bar, a list header, a
+  screen such as Appearance, and a journal. A trigger's journal keeps the mono family. A detail
+  page's heading is its question or task title, not a page title.
 - Set inputs at 16 px at every width. Smaller inputs make iOS Safari zoom the page.
 - Use `font-variant-numeric: tabular-nums` for every column of numbers, durations and times.
 - Keep reading text within `--measure`.
@@ -236,7 +239,7 @@ and the rubric red `--count`.
 
 - **Top bar**, `--top-bar` (52 px), with a hairline under it: the factory name in the display
   role. A lost connection adds a dot and the word "reconnecting"; a live one shows nothing. A list
-  panel shows its title in the display role instead of the factory name.
+  panel shows its title in `--type-page` instead of the factory name.
   Add lives beside the Answer capsule instead, in the thumb's reach (see [Add](#add)).
   It stays sticky below the safe-area inset.
 - **Tab bar**, `--tab-bar` (60 px plus the bottom safe area), on `--bar`: Desk, Asks, Tasks,
@@ -896,7 +899,7 @@ on a warn tile in `--warn-text`.
 
 Settings, then Appearance. It holds:
 
-1. A screen title, "Appearance", in `--type-screen`.
+1. A screen title, "Appearance", in `--type-page`.
 2. **Mode**: a segmented control, System, Light and Dark, `--control` (44 px) tall on
    `--raised`. The selected segment sits on `--surface`.
 3. **Theme**: one card per theme, in the order Graphite, Indigo, Ink, Parchment, Abbey. Each card
@@ -919,7 +922,7 @@ Settings, then Appearance. It holds:
 Settings, then Notifications, reached from More on a phone and from the Appearance screen on wide
 screens. It turns Web Push on or off for this device. It holds:
 
-1. A screen title, "Notifications", in `--type-screen`.
+1. A screen title, "Notifications", in `--type-page`.
 2. One sentence in `--text-2`: "Get a notification on this device when something waits on you. It
    shows a title and opens the item. A snoozed item sends nothing."
 3. A status note, a `role="status"` line, when there is something to say:
@@ -1214,7 +1217,7 @@ The **lane graph** draws a plan, in the batch page and in a go ask.
 
 ### Panel chrome
 
-- Header, 44 px, sticky: title in the display role, count in `--text-3`, then up to two icon
+- Header, 44 px, sticky: title in `--type-page`, count in `--text-3`, then up to two icon
   buttons (filter, menu). Any further action goes in the menu.
 - Body scrolls on its own with `overscroll-behavior: contain`.
 - When the event stream drops, a `--warn-text` strip under the header says "Reconnecting. Last
@@ -1452,8 +1455,9 @@ like the task page.
 - **List** (`/journals`): one row per trigger with a journal, newest write first. A row holds the
   trigger's name in mono, the time of its last write, the newest entry's summary on one line, then
   its counts and a 64 px usage bar with the size beside it, such as "1.1 MB of 8 MB".
-- **Trigger page** (`/journals/NAME`): the back link to Journals, the name in mono, a full-width
-  usage bar, and a caption line with the trigger's `keep` and the journals it reads, each a link.
+- **Trigger page** (`/journals/NAME`): the back link to Journals, the name in mono at
+  `--type-page`, a full-width usage bar, and a caption line with the trigger's `keep` and the
+  journals it reads, each a link.
   Under them, an Entries and Documents segmented control, each with its count.
 - **Entries**: kind chips, with All kinds first, when the journal has two kinds or more. Each entry
   shows its kind as a mono tag, who wrote it (its task, as a link when this runner has it, or
