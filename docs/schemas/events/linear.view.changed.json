@@ -44,7 +44,7 @@
           "type": "array"
         },
         "pools": {
-          "description": "The pools of the view's `backfill` pool triggers, which the change fed; empty when no\ntrigger heard it.",
+          "description": "The pools of the view's `backfill` pool triggers, which the change fed; empty when no\ntrigger heard it. Absent from events published before the field existed.",
           "items": {
             "type": "string"
           },
@@ -78,7 +78,6 @@
         "view",
         "entered",
         "left",
-        "pools",
         "time",
         "baseline",
         "triggers"

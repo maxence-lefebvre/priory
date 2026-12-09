@@ -114,7 +114,8 @@ re-baselines the view, so that a filter edit does not flood the queue with task 
 - With one or more such triggers, it publishes `linear.issue.entered` for each issue the change
   brought in and `linear.issue.left` for each issue it took out. Each event names only those
   triggers, so the entered issues fill their pools and no other trigger requests a task. Each
-  `linear.issue.left` takes its issue out of every pool, as any leave does.
+  `linear.issue.left` runs the full leave handling: it takes its issue out of every pool, drops the
+  waiting requests of the other triggers on the view, and holds their unstarted tasks.
 - Either way it then publishes one `linear.view.changed`, which lists the identifiers of the
   issues that entered and left, and in `pools` the pools it fed.
 - The daemon posts a report on the desk as `linear`, such as `view 6b3c2f9a1d4e changed its filter:

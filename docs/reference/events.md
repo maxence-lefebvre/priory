@@ -603,7 +603,7 @@ no task, unless a trigger with `pool` and `backfill = true` watches the view (se
 | `view` | string | The view, as the trigger names it |
 | `entered` | array of strings | The identifiers of the issues now in the view that were not in it at the previous poll |
 | `left` | array of strings | The identifiers of the issues in the view at the previous poll that are not in it now |
-| `pools` | array of strings | The pools of the view's `backfill` pool triggers, which the change fed; empty when none did |
+| `pools` | array of strings | The pools of the view's `backfill` pool triggers, which the change fed; empty when none did. Absent from events published before the field existed |
 
 ```json
 {

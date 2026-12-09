@@ -600,7 +600,8 @@ pub struct ViewFilterChanged {
     /// The identifiers of the issues in the view at the previous poll that are not in it now.
     pub left: Vec<String>,
     /// The pools of the view's `backfill` pool triggers, which the change fed; empty when no
-    /// trigger heard it.
+    /// trigger heard it. Absent from events published before the field existed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pools: Vec<String>,
     #[serde(flatten)]
     pub source: Source,
