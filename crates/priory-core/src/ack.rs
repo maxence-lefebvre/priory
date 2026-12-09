@@ -36,7 +36,14 @@ pub(crate) fn ack(
         .iter()
         .find(|item| item["kind"] == *kind && item["id"] == id)
     else {
-        return Ok(Err(format!("{kind} {shown} is not on the desk")));
+        let remote = crate::runners::remote_desk_items(&tx)?
+            .iter()
+            .any(|item| item["kind"] == *kind && item["id"] == id);
+        return Ok(Err(if remote {
+            format!("{kind} {shown} is another runner's: remote asks cannot be acknowledged yet")
+        } else {
+            format!("{kind} {shown} is not on the desk")
+        }));
     };
     let priority = item["priority"].as_str().unwrap_or_default();
     if !matches!(priority, "alarm" | "warning") {

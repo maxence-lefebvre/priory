@@ -141,10 +141,13 @@ const DESK_TITLE: &str = concat!(
          ELSE desk.kind || ' ' || desk.id END AS title"
 );
 
-/// Which occurrence of a desk item this is: its `since`, and for an ask also its revision, so an
-/// ask asked again is a new occurrence. An acknowledgement holds only for its occurrence.
+/// Which occurrence of a desk item this is: its `since`, for an ask also its revision, and for a
+/// blocked or failed task also its count of state changes, as `since` has one-second resolution.
+/// An acknowledgement holds only for its occurrence.
 const MARK: &str = "coalesce(desk.since, '') || CASE WHEN desk.kind = 'ask'
        THEN ' r' || (SELECT revision FROM asks WHERE coalesce(asks.name, asks.id) = desk.id)
+       WHEN desk.kind IN ('blocked', 'failed') THEN coalesce(' s' ||
+         (SELECT changes FROM task_state_changes WHERE task_state_changes.task = desk.id), '')
        ELSE '' END";
 
 /// Asks, blocked tasks and uncertain prompts oldest first, then the queue in start order, each with

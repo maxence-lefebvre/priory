@@ -308,3 +308,57 @@ fn an_ask_asked_again_is_unacknowledged() {
     assert_eq!(ask["acknowledged_by"], Value::Null, "{ask:#}");
     assert_eq!(ask["acknowledged_at"], Value::Null, "{ask:#}");
 }
+
+#[test]
+fn a_task_revived_and_failed_again_is_unacknowledged() {
+    let setup = Setup::new("refailed");
+    setup.stdout(&["ack", "failed", "1"]);
+    assert_eq!(
+        item(&setup.desk(), "failed", json!(1))["acknowledged_by"],
+        "me"
+    );
+
+    // Revived and failed again inside the second it was acknowledged, so `changed` reads the same.
+    setup
+        .db()
+        .execute_batch(
+            "BEGIN IMMEDIATE;
+             UPDATE tasks SET state = 'ready' WHERE id = 1;
+             UPDATE tasks SET state = 'failed' WHERE id = 1;
+             UPDATE tasks SET changed = '2026-11-17T10:01:00Z' WHERE id = 1;
+             COMMIT;",
+        )
+        .unwrap();
+
+    let failed = item(&setup.desk(), "failed", json!(1));
+    assert_eq!(failed["acknowledged_by"], Value::Null, "{failed:#}");
+    assert_eq!(failed["acknowledged_at"], Value::Null, "{failed:#}");
+    assert_eq!(
+        item(&setup.desk(), "failed", json!(2))["acknowledged_by"],
+        Value::Null
+    );
+}
+
+#[test]
+fn a_remote_ask_is_refused_as_not_yet_acknowledgeable() {
+    let setup = Setup::new("remote");
+    setup
+        .db()
+        .execute_batch(
+            r#"INSERT INTO runner (id, name) VALUES (1, 'here');
+             INSERT INTO remote_asks (runner, ask, version, data) VALUES ('there', 7, 1,
+               '{"state": "open", "since": "2026-11-17T10:05:00Z", "question": "Ship it?",
+                 "options": ["yes", "no"], "key": "cli:9", "step": "build"}');"#,
+        )
+        .unwrap();
+    item(&setup.desk(), "ask", json!("there:7"));
+
+    let refused = setup.priory(&["ack", "ask", "there:7"]);
+
+    assert!(!refused.status.success());
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        stderr.contains("ask there:7 is another runner's: remote asks cannot be acknowledged yet"),
+        "{stderr}"
+    );
+}
