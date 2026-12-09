@@ -47,6 +47,27 @@ pub(crate) fn caps(db: &Connection, items: &mut Vec<Value>) -> rusqlite::Result<
     Ok(Value::Array(caps))
 }
 
+/// Folds the keep busy `waiting` entries of each pool off or down under that pool in
+/// `skipped_pools`, as its `folded`. An entry folds by its `pool` name, never by a line's text.
+pub(crate) fn pools(keep_busy: &mut Value) {
+    let mut kept = match keep_busy["waiting"].take() {
+        Value::Array(waiting) => waiting,
+        _ => Vec::new(),
+    };
+    for pool in keep_busy["skipped_pools"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+    {
+        let folded;
+        (folded, kept) = kept
+            .into_iter()
+            .partition(|entry| entry["pool"] == pool["name"]);
+        pool["folded"] = Value::Array(folded);
+    }
+    keep_busy["waiting"] = Value::Array(kept);
+}
+
 /// Splits `items` into the `queue` items of the `held` tasks and the rest.
 fn fold(items: Vec<Value>, held: &HashSet<i64>) -> (Vec<Value>, Vec<Value>) {
     items.into_iter().partition(|item| {
@@ -55,4 +76,34 @@ fn fold(items: Vec<Value>, held: &HashSet<i64>) -> (Vec<Value>, Vec<Value>) {
                 .as_i64()
                 .is_some_and(|task| held.contains(&task))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pool_off_or_down_folds_only_its_own_waiting_entry() {
+        let mut keep_busy = json!({
+            "skipped_pools": [{ "name": "errors", "reason": "off" }],
+            "waiting": [{ "pool": "errors", "items": 2 }, { "pool": "backlog", "items": 1 }],
+        });
+        pools(&mut keep_busy);
+        assert_eq!(
+            keep_busy["skipped_pools"],
+            json!([{ "name": "errors", "reason": "off", "folded": [{ "pool": "errors", "items": 2 }] }])
+        );
+        assert_eq!(
+            keep_busy["waiting"],
+            json!([{ "pool": "backlog", "items": 1 }])
+        );
+    }
+
+    #[test]
+    fn a_record_without_waiting_folds_nothing() {
+        let mut keep_busy = json!({ "skipped_pools": [{ "name": "errors", "reason": "off" }] });
+        pools(&mut keep_busy);
+        assert_eq!(keep_busy["skipped_pools"][0]["folded"], json!([]));
+        assert_eq!(keep_busy["waiting"], json!([]));
+    }
 }
