@@ -42,6 +42,11 @@ does and the page that describes it.
 - `priory check [DIR] --repo PATH [--json]`: scores what an unattended agent needs from the
   repository at `PATH`, and prints each criterion missing with its fix. It only reads. `DIR` adds the
   factory's `gate`. See [readiness.md](readiness.md).
+- `priory check [DIR] --tokens`: asks GitHub, with each declared secret, what it may do in each
+  repository it serves, and prints one line per pair: its verdict, scopes and expiry, never its
+  value. It reads each value from the variable the secret's `env` names. It exits 1 when a value is
+  unset or GitHub gives no answer within 15 seconds. Only a person runs it. See
+  [secrets.md](../daemon/secrets.md#what-a-token-may-do).
 - `priory draw [DIR] WORKFLOW`: prints a workflow as a Mermaid flowchart.
 - `priory flows [DIR] --json`: prints every workflow as the Flows panels draw it. See
   [serve.md](serve.md#flows).
@@ -396,6 +401,9 @@ See [Columns](#columns).
 - `priory report asks [--since <instant-or-duration>] [--json]`: prints, per trigger and
   `auto_answer` level, the share of auto answers a person overturned and the share of audit samples
   a person answered otherwise. See [trace.md](../daemon/trace.md#asks).
+- `priory report intake [--since <instant-or-duration>] [--json]`: prints, per trigger, the
+  events it matched and how many of their requests its `pre` script dropped, changed or failed on,
+  each beside its share. See [trace.md](../daemon/trace.md#intake).
 - `priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane] [--json]`:
   prints the cost per day and split by one dimension, then each spend cap with what it spent. See
   [trace.md](../daemon/trace.md#costs) and [spend.md](../daemon/spend.md).

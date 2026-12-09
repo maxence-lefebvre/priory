@@ -66,8 +66,9 @@ TABS = ["Tutorial", "How-to guides", "Reference", "Explanation"]
 
 LINK = re.compile(r"(!?\[[^\]]*\]\()([^)\s]+)((?:\s+\"[^\"]*\")?\))")
 REF_DEF = re.compile(r"^(\s{0,3}\[[^\]]+\]:\s+)(\S+)(.*)$")
-FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
-INDENTED = re.compile(r"^(    |\t)(?![-*+] |\d+\. )")
+FENCE = re.compile(r"`{3,}|~{3,}")
+LIST_ITEM = re.compile(r"([-*+]|\d{1,9}[.)])( +|$)")
+BLOCK_BREAK = re.compile(r"^ {0,3}(#{1,6}(\s|$)|([-*_])( *\3){2,} *$)")
 CODE_SPAN = re.compile(r"`+[^`]*`+")
 INCLUDE = re.compile(r"<!-- include (\S+) \"([^\"]+)\" -->")
 
@@ -181,17 +182,55 @@ def rewrite_target(target, source, pages):
     return f"{REPO}/{kind}/main/{rel}{suffix}"
 
 
+def code_lines(lines):
+    """Return, for each line, whether CommonMark reads it as code: in a fence or an indented block.
+
+    An indented line is code only after a blank line or more code, and 4 columns past the content
+    of the list item it sits in. Otherwise it continues a paragraph or a list item.
+    """
+    flags, fence, items, before = [], None, [], "blank"
+    for line in lines:
+        expanded = line.expandtabs(4)
+        indent = len(expanded) - len(expanded.lstrip())
+        if fence:
+            mark = FENCE.match(expanded, indent)
+            closes = mark and mark[0][0] == fence[0] and len(mark[0]) >= len(fence) and not line.strip(" `~")
+            fence, kind = (None, "blank") if closes else (fence, "code")
+            flags.append(True)
+        elif not expanded.strip():
+            kind = "blank"
+            flags.append(False)
+        else:
+            if before == "blank":
+                while items and indent < items[-1]:
+                    items.pop()
+            inner = indent - (items[-1] if items else 0)
+            opener = FENCE.match(expanded, indent) if inner < 4 else None
+            if before != "text" and inner >= 4:
+                kind = "code"
+            elif opener:
+                fence, kind = opener[0], "code"
+            else:
+                breaks = BLOCK_BREAK.match(expanded)
+                item = None if breaks else LIST_ITEM.match(expanded, indent)
+                if item:
+                    while items and indent < items[-1]:
+                        items.pop()
+                    gap = len(item[2]) if 1 <= len(item[2]) <= 4 else 1
+                    items.append(indent + len(item[1]) + gap)
+                kind = "blank" if breaks else "text"
+            flags.append(kind == "code")
+        before = kind
+    return flags
+
+
 def rewrite_links(text, source, pages):
     """Rewrite link targets outside code: fenced blocks, indented blocks and code spans."""
-    out, fence = [], None
     swap = lambda m: m[1] + rewrite_target(m[2], source, pages) + m[3]
-    for line in text.split("\n"):
-        opener = FENCE.match(line)
-        if fence is None and opener:
-            fence = opener[1]
-        elif fence and opener and opener[1][0] == fence[0] and len(opener[1]) >= len(fence) and not line.strip(" `~"):
-            fence = None
-        elif fence is None and not INDENTED.match(line):
+    lines = text.split("\n")
+    out = []
+    for line, code in zip(lines, code_lines(lines)):
+        if not code:
             spans = [m.span() for m in CODE_SPAN.finditer(line)]
             inside = lambda m: any(a <= m.start() < b for a, b in spans)
             line = LINK.sub(lambda m: m[0] if inside(m) else swap(m), line)
