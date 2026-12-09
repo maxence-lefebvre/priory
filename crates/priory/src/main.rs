@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 mod bulk;
 mod follow;
 mod help;
+mod tokens;
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args_os()
@@ -5757,7 +5758,7 @@ fn send(verb: &str, line: &str) -> ExitCode {
     }
 }
 
-/// `priory check [DIR] [--explain [--json]]`.
+/// `priory check [DIR] [--explain [--json] | --tokens]`.
 fn check(args: Vec<OsString>) -> ExitCode {
     if args.iter().any(|arg| arg == "--repo") {
         return check_repo(args);
@@ -5766,10 +5767,11 @@ fn check(args: Vec<OsString>) -> ExitCode {
         .iter()
         .partition(|arg| arg.to_str().is_some_and(|arg| arg.starts_with("--")));
     let flags: Vec<_> = flags.iter().filter_map(|flag| flag.to_str()).collect();
-    let (explain, json) = match flags[..] {
-        [] => (false, false),
-        ["--explain"] => (true, false),
-        ["--explain", "--json"] | ["--json", "--explain"] => (true, true),
+    let (explain, json, ask_tokens) = match flags[..] {
+        [] => (false, false, false),
+        ["--explain"] => (true, false, false),
+        ["--explain", "--json"] | ["--json", "--explain"] => (true, true, false),
+        ["--tokens"] => (false, false, true),
         _ => return usage(),
     };
     let dir = match &dirs[..] {
@@ -5780,6 +5782,9 @@ fn check(args: Vec<OsString>) -> ExitCode {
     let Some(factory) = load(&dir) else {
         return ExitCode::FAILURE;
     };
+    if ask_tokens {
+        return tokens::check(&factory);
+    }
     if let (Some(name), Some(guide)) = (
         factory
             .settings
