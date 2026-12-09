@@ -11,7 +11,8 @@ use std::sync::Mutex;
 /// pull request merges or, with none, the task ends. A task that already has work on an open pull
 /// request, or whose workflow sets `overlap = false`, is never held. A person's release of the hold stays final for that earlier task. Tasks in
 /// other repositories never overlap, a task never waits on one that waits on it, and a stacked batch
-/// entry never waits on a task it is stacked on.
+/// entry never waits on a task it is stacked on. A file that matches `[queue] overlap_ignore` never
+/// counts.
 pub(crate) fn tick(db: &mut Connection, factory: &Factory, home: &Path) -> rusqlite::Result<()> {
     if !factory.overlap() {
         return Ok(());
@@ -93,6 +94,12 @@ fn overlaps(db: &Connection, factory: &Factory) -> rusqlite::Result<Vec<(i64, Ho
             let shared: Vec<&str> = files
                 .iter()
                 .filter(|file| theirs.contains(file))
+                .filter(|file| {
+                    !factory
+                        .overlap_ignore()
+                        .iter()
+                        .any(|glob| priory_factory::paths::matches(glob, file))
+                })
                 .map(String::as_str)
                 .collect();
             if shared.is_empty() {
@@ -317,5 +324,69 @@ mod tests {
         ]);
 
         assert_eq!(found, [(3, "overlaps task 2 on shared.txt".to_owned())]);
+    }
+
+    /// The holds of task 2, which changes `second`, beside a running task 1 that changes `first`,
+    /// in a factory that ignores `ignore`.
+    fn held_ignoring(ignore: &[&str], first: &[&str], second: &[&str]) -> Vec<(i64, String)> {
+        let db = crate::state::memory();
+        for (id, state, files) in [(1, "running", first), (2, "ready", second)] {
+            db.execute(
+                "INSERT INTO tasks (id, key, workflow, step, state, trigger, source, worktree, files)
+                 VALUES (?1, 'k' || ?1, 'implement', 'check', ?2, 't', 's', '/w/owner/repo/' || ?1, ?3)",
+                params![id, state, serde_json::to_string(files).unwrap()],
+            )
+            .unwrap();
+        }
+        let settings = serde_json::json!({"name": "f", "queue": {"overlap_ignore": ignore}});
+        let factory = Factory {
+            settings: Some(priory_factory::factory::Loaded {
+                file: Default::default(),
+                value: serde_json::from_value(settings).unwrap(),
+                lines: Default::default(),
+            }),
+            ..Factory::default()
+        };
+        overlaps(&db, &factory)
+            .unwrap()
+            .into_iter()
+            .map(|(task, hold)| (task, hold.reason))
+            .collect()
+    }
+
+    #[test]
+    fn an_overlap_on_ignored_files_only_places_no_hold() {
+        let found = held_ignoring(
+            &["pnpm-lock.yaml", "**/Cargo.lock"],
+            &["pnpm-lock.yaml", "crates/a/Cargo.lock", "src/a.rs"],
+            &["pnpm-lock.yaml", "crates/a/Cargo.lock", "src/b.rs"],
+        );
+
+        assert_eq!(found, []);
+    }
+
+    #[test]
+    fn a_mixed_overlap_is_held_on_the_files_that_count() {
+        let found = held_ignoring(
+            &["**/Cargo.lock"],
+            &["Cargo.lock", "src/a.rs", "src/b.rs"],
+            &["Cargo.lock", "src/a.rs"],
+        );
+
+        assert_eq!(found, [(2, "overlaps task 1 on src/a.rs".to_owned())]);
+    }
+
+    #[test]
+    fn a_pattern_counts_only_where_it_matches() {
+        let found = held_ignoring(
+            &["pnpm-lock.yaml"],
+            &["web/pnpm-lock.yaml"],
+            &["web/pnpm-lock.yaml"],
+        );
+
+        assert_eq!(
+            found,
+            [(2, "overlaps task 1 on web/pnpm-lock.yaml".to_owned())]
+        );
     }
 }
