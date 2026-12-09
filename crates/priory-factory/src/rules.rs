@@ -111,7 +111,15 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
             problems.push(problem(settings, settings.lines.field("queue"), message));
         }
         for glob in factory.overlap_ignore() {
-            if let Some(why) = crate::paths::problem(glob) {
+            let why = crate::paths::problem(glob).or_else(|| {
+                crate::paths::matches_every_path(glob).then(|| {
+                    format!(
+                        "the path glob `{glob}` matches every file, which would turn the \
+overlap hold off: set `overlap = false` instead"
+                    )
+                })
+            });
+            if let Some(why) = why {
                 let message = format!("in `overlap_ignore`, {why}");
                 problems.push(problem(settings, settings.lines.field("queue"), message));
             }

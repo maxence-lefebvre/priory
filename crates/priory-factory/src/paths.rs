@@ -120,9 +120,17 @@ pub fn matches(glob: &str, path: &str) -> bool {
     problem(glob).is_none() && regex(glob).is_some_and(|regex| regex.is_match(path))
 }
 
+/// Whether `glob` matches a path of any depth and name, as `**` does: as an `overlap_ignore` glob
+/// it would turn the overlap hold off. `*` matches root files only, so it does not count.
+pub fn matches_every_path(glob: &str) -> bool {
+    ["a", "ab.c", ".x", "a/b", "ab/.cd/ef", "a/b/c/d"]
+        .iter()
+        .all(|path| matches(glob, path))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{matches, problem};
+    use super::{matches, matches_every_path, problem};
     use proptest::prelude::*;
 
     #[test]
@@ -159,6 +167,16 @@ mod tests {
             assert!(!matches(glob, glob), "{glob}");
         }
         assert_eq!(problem("src/**/*.{rs,toml}"), None);
+    }
+
+    #[test]
+    fn only_a_glob_that_crosses_every_folder_matches_every_path() {
+        for glob in ["**", "**/*", "**/**"] {
+            assert!(matches_every_path(glob), "{glob}");
+        }
+        for glob in ["*", "*/**", "**/*.lock", "pnpm-lock.yaml", "[ab]"] {
+            assert!(!matches_every_path(glob), "{glob}");
+        }
     }
 
     proptest! {
