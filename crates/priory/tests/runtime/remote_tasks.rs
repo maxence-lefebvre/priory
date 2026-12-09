@@ -761,3 +761,33 @@ fn a_say_by_key_that_no_runner_holds_names_the_key() {
         "priory say: no task has key github:owner/repo#9 on any runner, and no runner is named github\n"
     );
 }
+
+#[test]
+fn a_view_only_machine_refuses_to_retire_its_own_consumer() {
+    let (_a, laptop, ask, address) = asked_on_a_viewed("view-only-retire");
+    until_ask(&address, &format!("a:{ask}"), |ask| ask["state"] == "open");
+    let consumer = "priory.view.laptop";
+    let cursors = || {
+        laptop
+            .bus()
+            .connections()
+            .unwrap()
+            .into_iter()
+            .filter(|connection| connection.consumer.starts_with(&format!("{consumer}@")))
+            .count()
+    };
+    assert_eq!(cursors(), 1);
+
+    let factory = laptop.dir.join("factory");
+    let retired = laptop.priory(&["log", "retire", factory.to_str().unwrap(), consumer]);
+
+    assert!(!retired.status.success(), "{retired:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&retired.stderr),
+        format!(
+            "priory log retire: the view-only daemon running on this machine reads the log as \
+             {consumer}: stop it first\n"
+        )
+    );
+    assert_eq!(cursors(), 1);
+}

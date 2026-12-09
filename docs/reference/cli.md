@@ -104,7 +104,8 @@ does and the page that describes it.
   output, `factory.intake` by default. It refuses a consumer the factory still configures (each
   runner's `priory.RUNNER`, or `priory` in a factory of one runner), `priory.intake` and
   `priory.gateway`, the consumer of a daemon running on this machine, a consumer with no cursor
-  there, and a herdr-bus tap. It prints the cursor it removed and the lowest cursor left. A reader
+  there, and a herdr-bus tap. A `priory daemon --view-only` running on this machine reads as
+  `priory.view.HOST`, so it refuses that one too. It prints the cursor it removed and the lowest cursor left. A reader
   that comes back reads the log from its start, as a new runner does. On Postgres it needs the
   log's owner role: the compaction role cannot delete a cursor. A run's shell cannot run it. See
   [journals.md](../journals.md#retire-a-reader-that-holds-compaction-back).
