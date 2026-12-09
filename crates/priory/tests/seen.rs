@@ -446,11 +446,11 @@ fn since_tasks_is_empty_without_events_since_the_visit() {
 fn since_tasks_lists_each_task_once_the_newest_event_first() {
     let setup = Setup::new("since-tasks-order");
     setup.tasks(&[1, 2]);
-    setup.event("e1", 1);
+    setup.event("e1", 2);
     next_second();
-    setup.event("e2", 2);
+    setup.event("e2", 1);
     next_second();
-    setup.event("e3", 1);
+    setup.event("e3", 2);
     setup.post("no task");
 
     let order: Vec<i64> = setup
@@ -459,5 +459,49 @@ fn since_tasks_lists_each_task_once_the_newest_event_first() {
         .map(|task| task["task"].as_i64().unwrap())
         .collect();
 
-    assert_eq!(order, [1, 2]);
+    assert_eq!(order, [2, 1]);
+}
+
+#[test]
+fn since_tasks_prefers_an_open_ask_to_an_open_wait() {
+    let setup = Setup::new("since-tasks-ask-first");
+    setup.tasks(&[1]);
+    setup
+        .db()
+        .execute_batch(
+            "INSERT INTO runs (id, task, step, tmux, session, started)
+               VALUES (1, 1, 'work', 't', 's', '2026-12-09T09:00:00Z');
+             INSERT INTO waits (task, run, kind, resource, created)
+               VALUES (1, 1, 'review', 'github:owner/repo#7', '2026-12-09T08:00:00Z');
+             INSERT INTO asks (id, task, step, kind, question, options, created)
+               VALUES (3, 1, 'work', 'agent', 'Which?', '[]', '2026-12-09T09:00:00Z');",
+        )
+        .unwrap();
+    setup.event("e1", 1);
+
+    let tasks = setup.since_tasks();
+
+    assert_eq!(tasks[0]["waits"]["kind"], "ask", "{tasks:?}");
+    assert_eq!(tasks[0]["waits"]["ask"], 3, "{tasks:?}");
+}
+
+#[test]
+fn since_tasks_takes_the_open_ask_with_the_lowest_id() {
+    let setup = Setup::new("since-tasks-lowest-ask");
+    setup.tasks(&[1]);
+    setup
+        .db()
+        .execute_batch(
+            "INSERT INTO asks (id, task, step, kind, question, options, created)
+               VALUES (9, 1, 'work', 'agent', 'Later ask?', '[]', '2026-12-09T09:00:00Z');
+             INSERT INTO asks (id, task, step, kind, question, options, created)
+               VALUES (4, 1, 'work', 'agent', 'First ask?', '[]', '2026-12-09T10:00:00Z');",
+        )
+        .unwrap();
+    setup.event("e1", 1);
+
+    let tasks = setup.since_tasks();
+
+    assert_eq!(tasks[0]["waits"]["ask"], 4, "{tasks:?}");
+    assert_eq!(tasks[0]["waits"]["on"], "First ask?", "{tasks:?}");
 }

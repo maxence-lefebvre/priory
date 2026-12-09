@@ -1695,32 +1695,32 @@ fn since_tasks(db: &Connection, events: &Value) -> rusqlite::Result<Value> {
             ids.push(id);
         }
     }
-    let mut tasks = Vec::with_capacity(ids.len());
-    for id in ids {
-        let mut found = rows(
-            db,
-            "SELECT id AS task, key, state,
-               CASE WHEN json_valid(progress) THEN json_extract(progress, '$.latestChange') END
-                 AS latest_change,
-               coalesce(
-                 (SELECT json_object('kind', 'ask', 'ask', asks.id,
-                    'on', substr(coalesce(nullif(asks.title, ''), asks.question), 1, 120),
-                    'since', asks.created)
-                  FROM asks WHERE asks.task = tasks.id AND asks.answer IS NULL
-                    AND asks.withdrawn IS NULL ORDER BY asks.id LIMIT 1),
-                 (SELECT json_object('kind', kind, 'on', coalesce(resource, until,
-                    'task ' || target, printf('%.1f GB free', bytes / 1073741824.0)),
-                    'since', created)
-                  FROM waits WHERE waits.task = tasks.id AND fired IS NULL
-                    AND withdrawn IS NULL ORDER BY id LIMIT 1)) AS waits
-             FROM tasks WHERE id = ?1",
-            [id],
-        )?;
-        if let Some(mut task) = found.as_array_mut().and_then(|found| found.pop()) {
-            parse_json(&mut task);
-            tasks.push(task);
-        }
-    }
+    let mut found = rows(
+        db,
+        "SELECT id AS task, key, state,
+           CASE WHEN json_valid(progress) THEN json_extract(progress, '$.latestChange') END
+             AS latest_change,
+           coalesce(
+             (SELECT json_object('kind', 'ask', 'ask', asks.id,
+                'on', substr(coalesce(nullif(asks.title, ''), asks.question), 1, 120),
+                'since', asks.created)
+              FROM asks WHERE asks.task = tasks.id AND asks.answer IS NULL
+                AND asks.withdrawn IS NULL ORDER BY asks.id LIMIT 1),
+             (SELECT json_object('kind', kind, 'on', coalesce(resource, until,
+                'task ' || target, printf('%.1f GB free', bytes / 1073741824.0)),
+                'since', created)
+              FROM waits WHERE waits.task = tasks.id AND fired IS NULL
+                AND withdrawn IS NULL ORDER BY id LIMIT 1)) AS waits
+         FROM tasks WHERE id IN (SELECT value FROM json_each(?1))",
+        [Value::from(ids.clone()).to_string()],
+    )?;
+    let mut tasks = std::mem::take(found.as_array_mut().expect("rows are an array"));
+    tasks.iter_mut().for_each(parse_json);
+    // The query returns tasks by id; the desk wants them in the order of their newest event.
+    tasks.sort_by_key(|task| {
+        let id = task["task"].as_i64();
+        ids.iter().position(|&each| Some(each) == id)
+    });
     Ok(Value::Array(tasks))
 }
 
