@@ -11,9 +11,10 @@ import { memories } from "./memories.js";
 import { more } from "./more.js";
 import { queue } from "./queue.js";
 import { reports } from "./reports.js";
+import { runbooks } from "./runbooks.js";
 import { runs } from "./runs.js";
 import { settings } from "./settings.js";
 import { tasks } from "./tasks.js";
 import { terminal } from "./terminal.js";
 
-register([terminal, costs, flows, settings, memories, tasks, runs, batches, desk, queue, inbox, reports, more, asks, journals]);
+register([terminal, costs, flows, settings, memories, tasks, runs, batches, desk, queue, inbox, reports, more, asks, journals, runbooks]);

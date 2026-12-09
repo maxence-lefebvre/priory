@@ -8,7 +8,8 @@ Every endpoint takes `GET`, except the [writes](#writes), `POST /hooks/github`, 
 Each listing returns the same JSON as
 the CLI command with `--json`, with the state's `revision`, an integer, read in the same
 transaction. A listing that is an object has a `revision` field. A listing that is a list comes as
-`{"revision": N, "<name>": [...]}`, where `<name>` is `inbox` or `tasks`. A report carries a
+`{"revision": N, "<name>": [...]}`, where `<name>` is `inbox` or `tasks`. `/api/runbooks` comes as
+`{"revision": N, "runbooks": [...]}`. A report carries a
 `revision` of its own, so `/api/reports/latest` and `/api/reports/{task}` come as
 `{"revision": N, "report": {...}}`. `/api/runs` comes as
 `{"revision": N, "runs": [...], "older": N}`.
@@ -31,6 +32,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/queue` | `priory queue --json` | an object: [Queue](#queue) |
 | `/api/batches` | `priory batch show --json` | `batches`: every batch, newest first, without its entries and closes. See [batches.md](../daemon/batches.md#priory-batch-show) |
 | `/api/batches/{id}` | `priory batch show ID --json` | one batch with its entries, closes and splits. `ID` is the batch's id or its key |
+| `/api/runbooks` | | `runbooks`: the [runbook](#runbooks) of each going batch, oldest batch first |
 | `/api/views` | `priory views --json` | an object: [Views](#views) |
 | `/api/request` | | what the web view's Add prefills: `workflow` and `band`, the [`[request]`](factory.md#request) defaults, each `null` when unset; `workflows`, the names of its [requestable](workflows.md#top-level-keys) workflows, sorted; `opted_out`, the names of its other workflows, sorted; and `bands`, its bands in order |
 | `/api/links` | `priory links --json` | an object: [Links](#links) |
@@ -826,6 +828,50 @@ A held task lists each condition of its hold, in the order it was given, under `
 | `met` | When the condition was met, or null |
 | `met_as` | How it was met, such as `task 9 is done` or `ENG-7 is Done`, or null |
 
+
+## Runbooks
+
+A runbook lists what is left to ship one going batch, read from its entries and their pull
+requests on each request. Nothing of it is stored. See
+[docs/design/cockpit-patterns.md](../design/cockpit-patterns.md#the-runbooks-page).
+
+| Field | Meaning |
+| ----- | ------- |
+| `batch` | The batch: `id`, `key`, `title`, `repo`, `lane` and `went` |
+| `done` | How many steps have status `merged`. A `dropped` step does not count |
+| `total` | How many steps the runbook has |
+| `updated` | The latest `changed` time among the batch's entry tasks, or null |
+| `steps` | The steps in order, each a [step](#runbook-steps) |
+
+### Runbook steps
+
+Entries joined by `waiting` edges make one stack step, bottom first. A batch whose entries never
+stack has one step per entry. Steps go in the plan order of their bottom entries.
+
+| Field | Meaning |
+| ----- | ------- |
+| `position` | The step's number, from 1 |
+| `kind` | `stack` |
+| `title` | The bottom entry's title |
+| `status` | What the step waits on: see below |
+| `entries` | Each entry of the stack, bottom first: `entry`, `issue`, `title`, `task`, `key` and `stage`, as `/api/batches/{id}` shows them. `task` and `key` are null before the batch went |
+| `pull_requests` | Every pull request of the entries' tasks, bottom first: `entry`, `pull_request`, `number`, `url`, `title`, `state` (`open`, `merged` or `closed`), `review` (the latest review's state, or null) and `checks`, each check run on the latest head as `name`, `conclusion` (null while it runs) and `at` |
+
+`status` comes from the lowest pull request still open, as the
+[pull request summary](../../DESIGN.md#pull-request-summary) reads its checks and review:
+
+| `status` | When |
+| -------- | ---- |
+| `<name> failing`, `N checks failing` | a check failed |
+| `changes requested` | the latest review requests changes |
+| `CI running` | a check has no conclusion yet |
+| `ready to merge` | the latest review approves |
+| `ready to review` | none of the above |
+
+With no open pull request, the first entry not merged or dropped gives it: `in progress` for a
+started or waiting entry, `failed` for a failed one, and `to do` for one planned, queued or
+blocked. A step whose entries all dropped is `dropped`, and one whose entries
+all merged or dropped, with at least one merged, is `merged`.
 
 ## Costs
 

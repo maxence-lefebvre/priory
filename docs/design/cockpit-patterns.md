@@ -8,6 +8,10 @@ note checks each of its ideas against the web view, ranks them, designs the firs
 page, and splits the kept ones into slices. It takes interaction and information patterns only.
 The look stays Graphite, and [DESIGN.md](../../DESIGN.md) wins where they differ.
 
+Status: slice 1 is built: the read-only Runbooks page and `GET /api/runbooks`
+([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)). The
+other slices are not built.
+
 The source is two pages: [desktop.html](https://quaresc.github.io/cockpit/desktop.html), the app,
 and [terminal.html](https://quaresc.github.io/cockpit/terminal.html), the terminal plugin. Their
 screens show a made-up company.
@@ -354,35 +358,35 @@ whole: "Claude, 7-day window, 51%, cap 60%, ahead of pace, resets Monday 09:00."
 Each slice is one pull request that changes `DESIGN.md` and the code together, after the lead
 reviews the boards. Smallest first within each change; change 1 first.
 
-1. Runbooks, change 1: a read-only Runbooks page, one tab per going batch, with its stack steps,
+1. Built. Runbooks, change 1: a read-only Runbooks page, one tab per going batch, with its stack steps,
    their pull requests, review states and checks, the header, progress bar and filter. It reads
    `GET /api/runbooks`, built from the batches and tasks listings.
-2. Runbooks, change 1: the `priory.runbook.*` messages, their fold into each runner's state, and the
+2. Not built. Runbooks, change 1: the `priory.runbook.*` messages, their fold into each runner's state, and the
    `priory runbook` command for operational steps, gates, notes, order and done.
-3. Runbooks, change 1: operational steps, gates and notes in the view: Add a step, Edit, Move, Add a
+3. Not built. Runbooks, change 1: operational steps, gates and notes in the view: Add a step, Edit, Move, Add a
    gate, Done, Delete, and the step detail with Copy.
-4. Runbooks, change 1: ready steps: the desk item, its count in the line, the push, and snooze.
-5. Runbooks, change 1: the planning agent's `runbook` field in `result(batch)`, its checks, and its
+4. Not built. Runbooks, change 1: ready steps: the desk item, its count in the line, the push, and snooze.
+5. Not built. Runbooks, change 1: the planning agent's `runbook` field in `result(batch)`, its checks, and its
    proposal published as messages.
-6. Runbooks, change 1: Run…, which requests a task for the step and marks it done with that task.
-7. Runbooks, change 1: merge gates hold a workflow's merge step, once open question 3 is settled.
-8. Runbooks, change 1: the keys and the key hint bar, the `g b` chord, and the Runbook group in the
+6. Not built. Runbooks, change 1: Run…, which requests a task for the step and marks it done with that task.
+7. Not built. Runbooks, change 1: merge gates hold a workflow's merge step, once open question 3 is settled.
+8. Not built. Runbooks, change 1: the keys and the key hint bar, the `g b` chord, and the Runbook group in the
    `?` sheet.
-9. Runbooks, change 1: Every runbook and Refresh, which polls the runbook's pull requests at once.
-10. Keyboard, change 3: the `g n` chord to the ask that ranks first, in the `?` sheet.
-11. Desk, change 2: the next card's options, arm then send, for a non-command ask of up to 4 options.
-12. Task page, change 2: the same options on each open ask's row.
-13. Desk, change 4: the desk listing carries each task's latest progress change and wait.
-14. Desk, change 4: the group head and the folded events in Since you looked.
-15. Frame, change 5: the Needs you column on wide screens.
-16. Keyboard, change 6: the palette over tasks, asks, runbooks and panels, on `Ctrl+P`.
-17. Keyboard, change 6: Add and the confirming actions in the palette, once open question 7 is
+9. Not built. Runbooks, change 1: Every runbook and Refresh, which polls the runbook's pull requests at once.
+10. Not built. Keyboard, change 3: the `g n` chord to the ask that ranks first, in the `?` sheet.
+11. Not built. Desk, change 2: the next card's options, arm then send, for a non-command ask of up to 4 options.
+12. Not built. Task page, change 2: the same options on each open ask's row.
+13. Not built. Desk, change 4: the desk listing carries each task's latest progress change and wait.
+14. Not built. Desk, change 4: the group head and the folded events in Since you looked.
+15. Not built. Frame, change 5: the Needs you column on wide screens.
+16. Not built. Keyboard, change 6: the palette over tasks, asks, runbooks and panels, on `Ctrl+P`.
+17. Not built. Keyboard, change 6: Add and the confirming actions in the palette, once open question 7 is
     settled.
-18. Rail, change 7: `GET /api/usage`: each account's windows with the reading, its time, `resets_at`,
+18. Not built. Rail, change 7: `GET /api/usage`: each account's windows with the reading, its time, `resets_at`,
     the cap's ceiling and `when`, the pace, and the state (fresh, stale, none, api).
-19. Rail, change 7: the meters at the top of the rail, with their four colors and the stale and
+19. Not built. Rail, change 7: the meters at the top of the rail, with their four colors and the stale and
     missing states.
-20. Rail, change 7: the detail on hover, focus or tap, and the Plan usage section at the top of More
+20. Not built. Rail, change 7: the detail on hover, focus or tap, and the Plan usage section at the top of More
     on a phone.
-21. Costs, change 7: a Plan usage section in the Costs panel, which the detail links to.
-22. Task page, change 8: the Say box lists the queued prompts.
+21. Not built. Costs, change 7: a Plan usage section in the Costs panel, which the detail links to.
+22. Not built. Task page, change 8: the Say box lists the queued prompts.

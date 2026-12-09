@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 176;
+pub(crate) const VERSION: i64 = 177;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3114,11 +3114,18 @@ END;
 PRAGMA user_version = 175;
 ";
 
+// The runbooks read each pull request's events by `subject`. Without an index each read builds a
+// throwaway one from a scan of the whole inbox.
+const SCHEMA_176: &str = "
+CREATE INDEX IF NOT EXISTS inbox_by_subject ON inbox (subject, seq);
+PRAGMA user_version = 176;
+";
+
 // When the open stall's desk row turned an alarm, and the push row it queued: only that row
 // sends, so the row `push_a_stall` still queues at the stall's start sends nothing. An open stall
 // already 5 minutes old counts as alarmed, with its push still queued if any, so an upgrade
 // neither sends its push again nor loses it.
-const SCHEMA_176: &str = concat!(
+const SCHEMA_177: &str = concat!(
     "CREATE TABLE IF NOT EXISTS stall_alarms (
   stall INTEGER PRIMARY KEY,
   at    TEXT NOT NULL,
@@ -3131,7 +3138,7 @@ INSERT INTO stall_alarms (stall, at, row)
     AND NOT EXISTS (SELECT 1 FROM stall_alarms WHERE stall_alarms.stall = stalls.id);
 ",
     bumps!("stall_alarms"),
-    "PRAGMA user_version = 176;
+    "PRAGMA user_version = 177;
 "
 );
 
@@ -3158,7 +3165,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
-    SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176,
+    SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176, SCHEMA_177,
 ];
 
 /// What a migration does to the releases before it.
@@ -3279,7 +3286,9 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 175 only adds `task_state_changes` and the trigger that counts into it: a release before it
     // keeps an acknowledgement through a refailure inside one second, as before.
     Kind::Additive,
-    // 176 only adds `stall_alarms`. This release drops the row queued at a stall's start unsent,
+    // 176 only adds the index `inbox_by_subject`.
+    Kind::Additive,
+    // 177 only adds `stall_alarms`. This release drops the row queued at a stall's start unsent,
     // so a release before it sends a stall's push only from a start row still in the queue: a
     // stall this release already saw may push nothing after a downgrade.
     Kind::Additive,

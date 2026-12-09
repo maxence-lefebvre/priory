@@ -102,6 +102,15 @@ get` print them. It only reads. See [serve.md's Journals](serve.md#journals) and
 
 ![A trigger's documents on a phone in light mode.](../images/web-view-journal-documents-390-light.png)
 
+The web view's Runbooks page is no panel of a view either: it sits under More on a phone and above
+Journals on the rail. It shows one tab per going batch, with how many of its steps are done, and
+each step: a stack of the batch's entries with every pull request, its review and its checks, and
+the status the stack waits on, such as "ready to review" or "lint failing". It only reads. See
+[serve.md's Runbooks](serve.md#runbooks) and
+[docs/design/cockpit-patterns.md](../design/cockpit-patterns.md#the-runbooks-page).
+
+![Runbooks on a 1440 px screen in light mode: the tabs Invoice exports and Quota limits, the header "1 of 4 done", a progress bar, the filter, and four numbered steps with their status, title and pull requests.](../images/web-view-runbooks-1440-light.png)
+
 ## The default view
 
 ```toml

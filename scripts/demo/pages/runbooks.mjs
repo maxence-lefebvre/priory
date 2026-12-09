@@ -1,0 +1,23 @@
+// What the page reads once the revision moves, sorted.
+export const reads = [
+  ["/runbooks", "/api/desk /api/runbooks"],
+];
+
+const STEPS = 'document.querySelector("#app .rbsteps")';
+
+export async function check({ hooked, evaluate, until, sleep, change }) {
+  await hooked("the Runbooks page keeps its step rows and filter through a refresh", "/runbooks/2", `${STEPS}?.querySelector("li")`, {}, async () => {
+    await sleep(1500);
+    await evaluate(`globalThis.rows = [...${STEPS}.querySelectorAll("li")]; true`);
+    await evaluate("reads.length = 0");
+    change();
+    await until('reads.includes("/api/runbooks")', "the runbooks to read again");
+    await sleep(1000);
+    const found = await evaluate(`({ same: [...${STEPS}.querySelectorAll("li")].every((row, at) => row === rows[at]), count: ${STEPS}.querySelectorAll("li").length })`);
+    return found.same && found.count === 2 ? true : found;
+  });
+  await hooked("runbooks that cannot be read say why", "/runbooks", 'document.querySelector("#app .jstate")', { cold: true, fails: ["/api/runbooks"] }, async () => {
+    await until('document.querySelector("#app .jstate").innerText.includes("Could not load the runbooks")', "the runbooks' error");
+    return true;
+  });
+}
