@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 175;
+pub(crate) const VERSION: i64 = 176;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3099,11 +3099,26 @@ const SCHEMA_174: &str = concat!(
 "
 );
 
+// `tasks.changed` has one-second resolution, so a task that fails again inside the second of its
+// acknowledgement would keep it. Each task's count of state changes joins its desk mark instead.
+const SCHEMA_175: &str = "
+CREATE TABLE IF NOT EXISTS task_state_changes (
+  task    INTEGER PRIMARY KEY,
+  changes INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS task_state_counted AFTER UPDATE OF state ON tasks
+  WHEN NEW.state IS NOT OLD.state BEGIN
+  INSERT INTO task_state_changes (task, changes) VALUES (NEW.id, 1)
+    ON CONFLICT (task) DO UPDATE SET changes = changes + 1;
+END;
+PRAGMA user_version = 175;
+";
+
 // When the open stall's desk row turned an alarm, and the push row it queued: only that row
 // sends, so the row `push_a_stall` still queues at the stall's start sends nothing. An open stall
 // already 5 minutes old counts as alarmed, with its push still queued if any, so an upgrade
 // neither sends its push again nor loses it.
-const SCHEMA_175: &str = concat!(
+const SCHEMA_176: &str = concat!(
     "CREATE TABLE IF NOT EXISTS stall_alarms (
   stall INTEGER PRIMARY KEY,
   at    TEXT NOT NULL,
@@ -3116,7 +3131,7 @@ INSERT INTO stall_alarms (stall, at, row)
     AND NOT EXISTS (SELECT 1 FROM stall_alarms WHERE stall_alarms.stall = stalls.id);
 ",
     bumps!("stall_alarms"),
-    "PRAGMA user_version = 175;
+    "PRAGMA user_version = 176;
 "
 );
 
@@ -3143,7 +3158,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
-    SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175,
+    SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176,
 ];
 
 /// What a migration does to the releases before it.
@@ -3261,7 +3276,10 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 174 only adds `acks`: a release before it shows every desk item unacknowledged.
     Kind::Additive,
-    // 175 only adds `stall_alarms`: a release before it sends a stall's push from the row queued
+    // 175 only adds `task_state_changes` and the trigger that counts into it: a release before it
+    // keeps an acknowledgement through a refailure inside one second, as before.
+    Kind::Additive,
+    // 176 only adds `stall_alarms`: a release before it sends a stall's push from the row queued
     // at the stall's start, after 5 minutes, as before.
     Kind::Additive,
 ];
