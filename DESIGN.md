@@ -420,7 +420,7 @@ The desk is the "Needs me" view. It lists, top to bottom:
    width, each armed by its first tap and sent by its second, with the same sending, refused and
    offline states. A ghost "Answer with a note…" under them opens the ask. A command ask, a plan
    ask and an ask of 5 or more options keep Answer… only. Number keys press only the detail's
-   options, never the card's. On wide screens the card is at most 440 px wide. With no `next` it hides.
+   options, never the card's. Leaving the card disarms its option, so the ask never opens armed. On wide screens the card is at most 440 px wide. With no `next` it hides.
 3. **Saved views**: Needs me, Running, Asleep, All on a phone; Queue joins them on wide screens.
 4. **Room banners** (R4.3): a `--line` edge on `--surface` with `--radius-card`, the `hard-drive` or
    `memory-stick` icon, and the daemon's sentence: what is short, by how much, since when, and
@@ -1125,7 +1125,7 @@ What starts next and why. Saved views: Waiting, Held and Last day, each with a c
   `/asks/<id>`, so a person who follows the Desk's "Open task" can still answer. An ask the
   [next thing](#desk) card would answer in place, of 1 to 4 options with no command or plan to
   read, shows its options under its title instead, armed then sent as on the card, and a ghost
-  "Answer with a note…".
+  "Answer with a note…". A screen reader hears each group as "Options for" and the ask's heading.
 - The context line ends with "Answers asks itself at **high**" when the task has an `auto_answer`
   level.
 - **Answered asks** are rows of the Activity timeline (below). Each has a 16 px icon for

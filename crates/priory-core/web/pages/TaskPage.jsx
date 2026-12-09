@@ -30,7 +30,7 @@ const OpenAsks = memo(function OpenAsks({ asks }) {
   return (
     <ul className="taskasks" id="asks" aria-label="Open asks">{asks.map((ask) => (
       <li key={ask.id} className={cardOptions(ask) ? "with-opts" : undefined}><Tile state="ask" size="sm" /><span>{askHeading(ask)}<span className="age"><Time iso={ask.since} /></span></span>
-        {cardOptions(ask) ? <div className="row-opts"><CardOptions ask={ask} /></div> : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>Answer…</a>}</li>
+        {cardOptions(ask) ? <div className="row-opts"><CardOptions ask={ask} label={`Options for ${askHeading(ask)}`} /></div> : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>Answer…</a>}</li>
     ))}</ul>
   );
 });

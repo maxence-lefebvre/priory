@@ -15,7 +15,7 @@ Object.assign(globalThis, {
 const { client, keyOf } = await import("../queries.js");
 const { DeskList, DeskPage, DeskPreview } = await import("./Desk.jsx");
 const { Place } = await import("./place.js");
-const { answers } = await import("./Asks.jsx");
+const { answers, leaveCard, pressOption } = await import("./Asks.jsx");
 
 const LINKS = [{ pattern: String.raw`\B#(\d+)\b`, url: "https://github.com/{repo}/issues/$1" }];
 const DESK = {
@@ -104,4 +104,50 @@ test("the next card keeps Answer… for a command ask, a plan ask or more than 4
   const html = draw(t, DeskPage, { size: "compact", desk: { ...DESK, items: [], next: null }, asks: [] });
   assert.equal(nextOf(html), null);
   assert.doesNotMatch(html, /card-opts/, "no open ask draws no option list");
+});
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test("a second press on the card's armed option sends it, and a stale revision says so on the card", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 });
+  const sent = [];
+  globalThis.fetch = async (path, init) => {
+    sent.push([path, JSON.parse(init.body)]);
+    return { status: 409, json: async () => ({ error: "stale revision", ask: { ...ASKS[0], revision: 3 } }) };
+  };
+  t.after(() => {
+    delete globalThis.fetch;
+    answers.set({ ...answers.get(), armed: null, pending: null, notices: new Map() });
+  });
+  pressOption(ASKS[0], 1, false);
+  assert.equal(answers.get().armed.text, "b", "the first press arms");
+  assert.equal(sent.length, 0, "the first press sends nothing");
+  t.mock.timers.tick(100);
+  pressOption(ASKS[0], 1, false);
+  assert.equal(sent.length, 0, "a second press within 250 ms sends nothing");
+  t.mock.timers.tick(400);
+  pressOption(ASKS[0], 1, false);
+  await settle();
+  await settle();
+  assert.equal(sent.length, 1);
+  const [path, body] = sent[0];
+  assert.equal(path, "/api/asks/3/answer");
+  assert.deepEqual({ option: body.option, revision: body.revision }, { option: "b", revision: 2 });
+  assert.equal(answers.get().armed, null, "sending disarms");
+  assert.match(nextOf(draw(t, DeskPage, { size: "compact" })), /<p class="warnline" role="status">The question changed\. Read revision 3 and answer again\.<\/p><a class="ghost" href="\/asks\/3">/);
+});
+
+test("the card's option disarms after 4 s, and leaving the card disarms its ask but not another's", (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 2_000_000 });
+  t.after(() => answers.set({ ...answers.get(), armed: null }));
+  pressOption(ASKS[0], 0, false);
+  t.mock.timers.tick(4000);
+  assert.equal(answers.get().armed, null, "the arm lapses after 4 s");
+  pressOption(ASKS[0], 0, false);
+  leaveCard(9);
+  assert.equal(answers.get().armed?.id, 3, "leaving another ask's card keeps this arm");
+  leaveCard(3);
+  assert.equal(answers.get().armed, null, "leaving the card disarms, so opening the ask finds nothing armed");
+  pressOption(ASKS[0], 0, true);
+  assert.equal(answers.get().armed, null, "an option that is off does not arm");
 });

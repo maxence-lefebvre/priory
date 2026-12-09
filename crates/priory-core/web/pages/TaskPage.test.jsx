@@ -176,7 +176,7 @@ const askRows = (html) => html.match(/<ul class="taskasks" id="asks" aria-label=
 
 test("an open ask's row draws its options, armed by a first press, and a link to answer with a note", (t) => {
   const rows = askRows(draw(t, {}, { asks: [OPEN] }));
-  assert.match(rows, /^<ul class="taskasks" id="asks" aria-label="Open asks"><li class="with-opts">.*Which cluster\?.*<div class="row-opts"><div class="opts card-opts" role="group" aria-label="Options"><button type="button" class="opt rec-opt  " data-option="0" data-answer="0"><span>staging<small>Recommended<\/small><\/span><\/button><button type="button" class="opt   " data-option="1" data-answer="1"><span>prod<\/span><\/button><\/div><a class="ghost" href="\/asks\/4">Answer with a note…<\/a><\/div><\/li><\/ul>$/);
+  assert.match(rows, /^<ul class="taskasks" id="asks" aria-label="Open asks"><li class="with-opts">.*Which cluster\?.*<div class="row-opts"><div class="opts card-opts" role="group" aria-label="Options for Which cluster\?"><button type="button" class="opt rec-opt  " data-option="0" data-answer="0"><span>staging<small>Recommended<\/small><\/span><\/button><button type="button" class="opt   " data-option="1" data-answer="1"><span>prod<\/span><\/button><\/div><a class="ghost" href="\/asks\/4">Answer with a note…<\/a><\/div><\/li><\/ul>$/);
   t.after(() => answers.set({ ...answers.get(), armed: null }));
   answers.set({ ...answers.get(), armed: { id: 4, revision: 1, text: "prod", at: 0 } });
   assert.match(askRows(draw(t, {}, { asks: [OPEN] })), /class="opt   armed" data-option="1" data-answer="1"><span><small>Tap again to send<\/small>Confirm: prod/);
