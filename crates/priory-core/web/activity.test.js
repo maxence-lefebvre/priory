@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activityOf, foldActivity } from "./activity.js";
+import { activityOf, foldActivity, queuedPrompts } from "./activity.js";
 
 const at = (minute) => `2026-12-04T10:${String(minute).padStart(2, "0")}:00Z`;
 const event = (id, minute) => ({ id, type: "github.check_run.completed", subject: "acme/shop#212", time: at(minute), outcome: "routed", task: 7 });
@@ -46,4 +46,23 @@ test("a run never folds, a failed older one included: it ends a stretch of event
   const parts = foldActivity(activityOf({ id: 7, inbox, runs }));
   assert.deepEqual(keys(parts), ["run 2", "event e7", "event e6", "event e5", "fold 5", "run 1"]);
   assert.ok(parts[4].rows.every((row) => row.kind === "event"), "the fold holds events only");
+});
+
+test("the Say box lists the queued and held prompts oldest first, a say in the person's own words", () => {
+  const task = {
+    prompts: [
+      { id: 4, state: "queued", created: at(1), said: "Use the cache.", text: "Use the cache.\nEnd this step by calling the result tool." },
+      { id: 6, state: "held", created: at(3), said: null, text: "\nRead the plan again.\nSecond line." },
+      { id: 7, state: "confirmed", created: at(4), said: null, text: "Already typed." },
+    ],
+  };
+  assert.deepEqual(queuedPrompts(task), [
+    { id: 4, tile: "queued", words: "Use the cache.", note: "queued: typed once the agent is idle", created: at(1) },
+    { id: 6, tile: "asleep", words: "Read the plan again.", note: "held for the next run", created: at(3) },
+  ]);
+});
+
+test("a task with no waiting prompt lists none", () => {
+  assert.deepEqual(queuedPrompts({ prompts: [] }), []);
+  assert.deepEqual(queuedPrompts({ id: 7 }), [], "a listing from before the field had none");
 });
