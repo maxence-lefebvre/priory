@@ -626,6 +626,13 @@ test("an untitled ask with a 12-line question heads its row and detail with a sh
   assert.equal(row.text, "ENG-2434 asks at approve-implementation");
 });
 
+test("an ask from an issue shows the issue's title under its heading, unless the heading says it", () => {
+  const long = { ...asks[1], key: "linear:ENG-2434", step: "groom", title: null, question: LONG, text: null, task_title: "Fix the login" };
+  assert.equal(askDetail(long, { now, armed: null }).issueTitle, "Fix the login");
+  assert.equal(askDetail({ ...long, title: "Fix the login" }, { now, armed: null }).issueTitle, null);
+  assert.equal(askDetail({ ...long, task_title: null }, { now, armed: null }).issueTitle, null);
+});
+
 test("askHeading, askBody and cutAt are the web view's, word for word", () => {
   const helpers = (/** @type {string} */ source) => source.slice(source.indexOf("/** The longest heading of an untitled ask"), source.indexOf("\n", source.indexOf("export const askBody")));
   const web = readFileSync(new URL("../../../crates/priory-core/web/asks.js", import.meta.url), "utf8");
