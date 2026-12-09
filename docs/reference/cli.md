@@ -408,6 +408,9 @@ See [Columns](#columns).
 - `priory report intake [--since <instant-or-duration>] [--json]`: prints, per trigger, the
   events it matched and how many of their requests its `pre` script dropped, changed or failed on,
   each beside its share. See [trace.md](../daemon/trace.md#intake).
+- `priory report consults [--since <instant-or-duration>] [--json]`: prints, per investigator, the
+  consults that ended, the share it could not answer beside its counts, their mean time and their
+  cost. See [trace.md](../daemon/trace.md#consults).
 - `priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane] [--json]`:
   prints the cost per day and split by one dimension, then each spend cap with what it spent. See
   [trace.md](../daemon/trace.md#costs) and [spend.md](../daemon/spend.md).
