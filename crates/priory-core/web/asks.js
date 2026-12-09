@@ -128,6 +128,18 @@ export const ARM_MS = 4000;
 // How soon after the first tap a second one counts, so a double tap does not send by accident.
 export const SETTLE_MS = 250;
 
+// The most options the Desk's next card and a task's open ask row draw (cockpit patterns, open question 6).
+export const CARD_MAX = 4;
+
+/**
+ * Whether the next card and a task's open ask row may draw the ask's options, armed then sent there:
+ * an open ask of 1 to CARD_MAX options, with no command to read and no plan to read first.
+ * @param {any} ask
+ */
+export const cardOptions = (ask) =>
+  Boolean(ask) && (ask.state ?? "open") === "open" && !ask.command && !ask.approves_plan && !ask.key?.startsWith("batch:") &&
+  Array.isArray(ask.options) && ask.options.length > 0 && ask.options.length <= CARD_MAX;
+
 /** An agent's command runs on the options in its `runs`; an outside ask's string command never runs. */
 export const runsCommand = (ask, option) => Array.isArray(ask.command?.runs) && ask.command.runs.includes(option);
 
