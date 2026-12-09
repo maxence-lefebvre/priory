@@ -66,8 +66,8 @@ banners, the saved views, then the rows.
 - **Up next** shows `queue`'s `up_next`, under the list below 1024 px and in the left column from
   1024 px. A line opens its task in the Task panel. A schedule that starts a new task names no task,
   so its line opens nothing. **Since you looked** shows from 1024 px.
-- **The banners** are the daemon's sentences. The pause and the stall say when they began in
-  relative words, such as "stalled 12 min ago", as the web Desk does.
+- **The banners** are the daemon's sentences. The pause banner says when it began in relative
+  words, such as "paused 12 min ago", as the web Desk does.
 - **Since you looked** names each event's type in plain words, such as "run started", with its
   time relative, as the web Desk does. It keeps the events the panel opened on, and adds each newer event to the top.
   The first time the panel draws the list, from 1024 px, it runs `priory seen --at` once, with

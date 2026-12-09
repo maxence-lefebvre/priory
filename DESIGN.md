@@ -421,7 +421,7 @@ The desk is the "Needs me" view. It lists, top to bottom:
    sentence. The intake banner has the `unplug` icon: which source fails to poll, since when and
    why, or since when the intake has not polled. The pause banner has the `pause` icon and the
    desk's `paused` line, and one banner per day or week spend cap reached has the `hourglass` icon
-   and its line of `caps`. A stalled queue (R4.3) has no banner: its `stall` row in Later says
+   and its line of `caps`. A stalled queue (R4.3) has no banner: its `stall` row in Also waiting says
    what is short, by how much, and the waiting task. While `keep_busy.green` is `any`, one
    banner with the `shield` icon says "Green labels are trusted from any setter." The order is
    autopilot, pause, intake, the caps, then the green trust. The autopilot banner, with the

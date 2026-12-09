@@ -370,7 +370,7 @@ Claude Design artifact that a person reviewed, before any code.
    the `stalls` table, and its push was a separate push queue entry sent once after 5 minutes.
    Now a `stall` row stands on the desk while the queue is stalled, ranked as a warning. After 5
    minutes the row ranks as an alarm, and that alarm's push replaces the separate stall push,
-   recorded so that a restart sends no second one. `priory desk` no longer prints the stall line;
+   recorded so that a restart sends no second one. `priory desk` no longer prints the stall line.
    The web Desk and the Herdr Desk no longer draw `desk.banner` either, so a stall shows once.
    The field stays in the JSON for the Herdr Queue, which says why the waiting task waits.
 8. Built. Suppression by the pause: tasks whose reason is `waits: priory is paused` fold under
