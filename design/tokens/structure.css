@@ -52,7 +52,7 @@
   /* Type scale: size / line height. The family comes from the theme's font roles. */
   --type-count: 28px/32px;    /* the desk's ask count on a phone, display role */
   --type-count-wide: 22px/28px; /* the ask count in the wide list header, display role */
-  --type-screen: 34px/40px;   /* screen titles such as Appearance, display role */
+  --type-page: 22px/28px;     /* every page title, display role */
   --type-task: 32px/38px;     /* task title on wide screens, display role */
   --type-question: 22px/28px; /* the question in an ask's detail on a phone, display role */
   --type-question-wide: 22px/28px; /* the question in the ask drawer, display role */

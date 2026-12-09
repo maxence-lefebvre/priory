@@ -242,7 +242,8 @@ reviews the boards.
    skeletons and page-named errors.
 2. Stale strip: one signal in plain words with the data's age.
 3. Terminal page: the pinned tab bar, full-width rows, and the drawer's empty text.
-4. Page titles: `--type-page` on every page title.
+4. Built. Page titles: `--type-page` on every page title. `audit.mjs` reads one title size at
+   1440 and 390 px, and `titles.test.js` fails on a page title rule that sets its own size.
 5. Type tokens, after slice 4: every literal size other than a page title moved to a token, and
    a check that fails on a new one.
 6. Control heights: `--control-fine`, `--chip` and `--control` only, one height per row.
