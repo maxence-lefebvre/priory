@@ -1754,6 +1754,35 @@ pub(crate) fn next(db: &Connection, now: Timestamp) -> rusqlite::Result<Option<V
     Ok(rank(items).into_iter().find(can_be_next))
 }
 
+/// The alarms, and the asks no lead holds, that no person acknowledged or snoozed at `now`, each
+/// with its `mark`: what the daemon tells again.
+pub(crate) fn unseen(db: &Connection, now: Timestamp) -> rusqlite::Result<Vec<Value>> {
+    let mut items = rows(db, &desk_items(), [])?;
+    let items = items.as_array_mut().expect("rows are an array");
+    stall::escalate(items, now);
+    let mut routed = db.prepare(
+        "SELECT routed IS NOT NULL FROM asks
+         WHERE id = ?1 AND name IS NULL OR name = ?2",
+    )?;
+    let mut unseen = Vec::new();
+    for item in items.drain(..) {
+        if !item["snoozed_until"].is_null() || !item["acknowledged_by"].is_null() {
+            continue;
+        }
+        let ask = item["kind"] == "ask"
+            && !routed
+                .query_row(params![item["id"].as_i64(), item["id"].as_str()], |row| {
+                    row.get(0)
+                })
+                .optional()?
+                .unwrap_or(false);
+        if item["priority"] == "alarm" || ask {
+            unseen.push(item);
+        }
+    }
+    Ok(unseen)
+}
+
 /// The title and task of the desk's `kind` item `id` while it is an alarm at `now` and no one
 /// snoozed it, for a push.
 pub(crate) fn alarm(
@@ -1947,6 +1976,8 @@ pub fn desk(
         "paused": paused,
         "paused_until": paused_until.flatten(),
         "pause": pause,
+        "quiet_until": crate::quiet::until(db, now)?
+            .map(|until| until.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()),
         "autopilot": crate::autopilot::status(db)?,
         "caps": caps,
         "spend_caps": spend_caps,
@@ -2043,6 +2074,13 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
              WHERE inbox.seq IN own OR heard.task IS NOT NULL
                OR inbox.seq IN (SELECT inbox FROM waits WHERE task = ?1 AND inbox IS NOT NULL)
              ORDER BY inbox.seq DESC",
+        ),
+        (
+            "prompts",
+            "SELECT outbox.id, outbox.state, outbox.created, says.said, outbox.text
+             FROM outbox LEFT JOIN says ON says.outbox = outbox.id
+             WHERE outbox.task = ?1 AND outbox.state IN ('queued', 'held')
+             ORDER BY outbox.id",
         ),
         (
             "scores",
@@ -2426,6 +2464,43 @@ mod tests {
         db.execute_batch("UPDATE tasks SET step = 'review'")
             .unwrap();
         assert_eq!(prompts(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_task_lists_its_queued_and_held_prompts_oldest_first_with_a_persons_own_words() {
+        let db = state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (key, workflow, step, state, trigger, source)
+               VALUES ('k', 'w', 'build', 'running', 't', 'e'),
+                      ('other', 'w', 'build', 'running', 't', 'f');
+             INSERT INTO runs (task, step, tmux, session) VALUES (1, 'build', 't', 's');",
+        )
+        .unwrap();
+        assert_eq!(task(&db, 1).unwrap().unwrap()["prompts"], json!([]));
+
+        db.execute_batch(
+            "INSERT INTO outbox (task, run, text, state, created) VALUES
+               (1, 1, 'Implement it.', 'confirmed', '2026-12-09T10:00:00Z'),
+               (1, 1, 'Use the cache.\nEnd this step by calling the result tool.', 'queued',
+                '2026-12-09T10:01:00Z'),
+               (1, 1, 'Typed already.', 'uncertain', '2026-12-09T10:02:00Z'),
+               (1, NULL, 'Read the plan again.', 'held', '2026-12-09T10:03:00Z'),
+               (1, NULL, 'Never sent.', 'withdrawn', '2026-12-09T10:04:00Z'),
+               (2, NULL, 'Another task.', 'queued', '2026-12-09T10:05:00Z');
+             INSERT INTO says (outbox, said) VALUES (2, 'Use the cache.');",
+        )
+        .unwrap();
+
+        assert_eq!(
+            task(&db, 1).unwrap().unwrap()["prompts"],
+            json!([
+                { "id": 2, "state": "queued", "created": "2026-12-09T10:01:00Z",
+                  "said": "Use the cache.",
+                  "text": "Use the cache.\nEnd this step by calling the result tool." },
+                { "id": 4, "state": "held", "created": "2026-12-09T10:03:00Z",
+                  "said": null, "text": "Read the plan again." },
+            ])
+        );
     }
 
     #[test]

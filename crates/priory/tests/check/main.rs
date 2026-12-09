@@ -182,6 +182,7 @@ mod scorers;
 mod settings;
 mod skills;
 mod steps;
+mod tokens;
 mod triggers;
 
 const DEBATER: &str = "+++\ndescription = \"Debates.\"\nharness = \"claude-code\"\nmodel = \"m1\"\n+++\nYou debate.\n";

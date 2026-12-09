@@ -122,6 +122,10 @@ trigger, script, reason and key, apart from the events no trigger wanted (see
 [serve.md](../reference/serve.md#unrouted)). The web and Herdr Inboxes show them under Dropped, and
 the Desk counts those of the last 24 hours (see [desk.md](../daemon/desk.md#unrouted-events)).
 
+`priory report intake` counts, per trigger, the events matched and how many of their requests the
+script dropped, changed or failed on, each beside its share (see
+[trace.md](../daemon/trace.md#intake)).
+
 ## Where it runs
 
 | Source | Process |
