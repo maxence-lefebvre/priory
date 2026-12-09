@@ -375,10 +375,10 @@ reviews the boards. Smallest first within each change; change 1 first.
    `?` sheet.
 9. Not built. Runbooks, change 1: Every runbook and Refresh, which polls the runbook's pull requests at once.
 10. Not built. Keyboard, change 3: the `g n` chord to the ask that ranks first, in the `?` sheet.
-11. Built. Desk, change 2: the next card's options, arm then send, for a non-command ask of up to 4 options
-    ([DESIGN.md, Desk](../../DESIGN.md#desk), [views.md](../reference/views.md#what-each-panel-shows)).
-12. Built. Task page, change 2: the same options on each open ask's row
-    ([DESIGN.md, Task detail](../../DESIGN.md#task-detail-and-workflow-grid)).
+11. Built ([DESIGN.md, Desk](../../DESIGN.md#desk), [views.md](../reference/views.md#what-each-panel-shows)).
+    Desk, change 2: the next card's options, arm then send, for a non-command ask of up to 4 options.
+12. Built ([DESIGN.md, Task detail](../../DESIGN.md#task-detail-and-workflow-grid)). Task page, change 2:
+    the same options on each open ask's row.
 13. Not built. Desk, change 4: the desk listing carries each task's latest progress change and wait.
 14. Not built. Desk, change 4: the group head and the folded events in Since you looked.
 15. Not built. Frame, change 5: the Needs you column on wide screens.
