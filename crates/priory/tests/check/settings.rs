@@ -163,6 +163,22 @@ fn overlap_ignore_refuses_two_double_stars() {
 }
 
 #[test]
+fn overlap_ignore_refuses_globs_that_together_match_every_file() {
+    let toml = "name = \"demo\"\n\n[queue]\noverlap_ignore = [\"*\", \"*/**\"]\n";
+    let outcome = check(&factory(
+        "overlap-ignore-all-pair",
+        &with("factory.toml", toml),
+    ));
+
+    assert_eq!(outcome.code, 1, "{}", outcome.stderr);
+    assert_eq!(
+        outcome.stderr,
+        "factory.toml:3: in `overlap_ignore`, the path globs together match every file, which \
+would turn the overlap hold off: set `overlap = false` instead\n"
+    );
+}
+
+#[test]
 fn overlap_ignore_keeps_a_star_for_root_files_and_a_lockfile_glob() {
     let star = check_overlap_ignore("overlap-ignore-root-star", "*");
     let lock = check_overlap_ignore("overlap-ignore-lockfile", "**/Cargo.lock");

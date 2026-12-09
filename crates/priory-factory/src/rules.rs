@@ -110,9 +110,12 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
             };
             problems.push(problem(settings, settings.lines.field("queue"), message));
         }
-        for glob in factory.overlap_ignore() {
+        let ignore = factory.overlap_ignore();
+        let mut catch_all = false;
+        for glob in ignore {
             let why = crate::paths::problem(glob).or_else(|| {
-                crate::paths::matches_every_path(glob).then(|| {
+                crate::paths::matches_every_path(&[glob]).then(|| {
+                    catch_all = true;
                     format!(
                         "the path glob `{glob}` matches every file, which would turn the \
 overlap hold off: set `overlap = false` instead"
@@ -123,6 +126,12 @@ overlap hold off: set `overlap = false` instead"
                 let message = format!("in `overlap_ignore`, {why}");
                 problems.push(problem(settings, settings.lines.field("queue"), message));
             }
+        }
+        if !catch_all && crate::paths::matches_every_path(ignore) {
+            let message = "in `overlap_ignore`, the path globs together match every file, which \
+would turn the overlap hold off: set `overlap = false` instead"
+                .to_string();
+            problems.push(problem(settings, settings.lines.field("queue"), message));
         }
         if let Some(agent) = settings
             .value
