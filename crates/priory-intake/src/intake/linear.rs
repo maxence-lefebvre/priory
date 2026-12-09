@@ -352,7 +352,7 @@ impl<'a> Linear<'a> {
         let mut events = Vec::new();
         for issue in &issues {
             if after(since, &issue["createdAt"]) {
-                let mut data = fields(issue);
+                let mut data = described(issue);
                 data["actor"] = issue["creator"]["displayName"].clone();
                 set_blockers(&mut data, issue, self.closes);
                 data["time"] = issue["createdAt"].clone();
@@ -365,7 +365,7 @@ impl<'a> Linear<'a> {
                     && change["toState"].is_object()
                     && after(since, &change["createdAt"])
             }) {
-                let mut data = fields(issue);
+                let mut data = described(issue);
                 data["linear_id"] = change["id"].clone();
                 data["from"] = change["fromState"]["name"].clone();
                 data["to"] = change["toState"]["name"].clone();
@@ -462,7 +462,7 @@ impl<'a> Linear<'a> {
             let Some(issue) = blocked.get(&id) else {
                 continue;
             };
-            let mut data = fields(issue);
+            let mut data = described(issue);
             set_blockers(&mut data, issue, self.closes);
             data["blocker"] = blocker["identifier"].clone();
             data["time"] = time;
@@ -864,7 +864,7 @@ fn issue_filter(filter: &Value) -> Value {
 /// The fields of an issue of a view or project: those every event carries, and its place in its
 /// project, null without one.
 fn member(issue: &Value) -> Value {
-    let mut member = fields(issue);
+    let mut member = described(issue);
     let milestone = &issue["projectMilestone"];
     member["order"] = match issue["project"]["id"].is_string() {
         false => Value::Null,
@@ -889,7 +889,7 @@ fn fields(issue: &Value) -> Value {
         .flatten()
         .map(|label| &label["name"])
         .collect();
-    let mut fields = json!({
+    json!({
         "issue": issue["identifier"],
         "linear_id": issue["id"],
         "title": issue["title"],
@@ -899,7 +899,13 @@ fn fields(issue: &Value) -> Value {
         "project_id": issue["project"]["id"],
         "state": issue["state"]["name"],
         "labels": labels,
-    });
+    })
+}
+
+/// `fields` and the issue's description, for the events that can start a task. An edit or a
+/// comment wakes a task that already has it.
+fn described(issue: &Value) -> Value {
+    let mut fields = fields(issue);
     super::description::set(&mut fields, &issue["description"]);
     fields
 }

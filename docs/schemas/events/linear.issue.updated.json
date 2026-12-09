@@ -37,7 +37,7 @@
           "type": "string"
         },
         "issue_description": {
-          "description": "The issue's description in Markdown, trimmed and cut at 20,000 characters with a note;\nabsent when it has none, from a comment webhook and when the issue left a view. Untrusted\ntext.",
+          "description": "The issue's description in Markdown, trimmed and cut at 20,000 characters with a note;\nabsent when it has none, when the issue left a view, and from `linear.issue.updated` and\n`linear.comment.created`, which wake a task that already has it. Untrusted text.",
           "type": [
             "string",
             "null"

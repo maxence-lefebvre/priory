@@ -78,9 +78,11 @@ any other type, such as In Review, waits for the end of the turn.
 
 ### Descriptions
 
-Every Linear issue event carries `issue_description`, the issue's Markdown description, trimmed and
-cut at 20,000 characters with a note. It is absent when the issue has none, from a comment webhook
-and when the issue left a view or project. A view or project marker keeps no description. The web
+The Linear events that can start a task carry `issue_description`, the issue's Markdown
+description, trimmed and cut at 20,000 characters with a note: `linear.issue.created`,
+`linear.issue.state_changed`, `linear.issue.entered` and `linear.issue.blockers`. It is absent when
+the issue has none. `linear.issue.updated` and `linear.comment.created` leave it out, since they
+wake a task that already has it. A view or project marker keeps no description. The web
 view shows it on the task's Issue tab. It is untrusted text.
 
 ### Edits
