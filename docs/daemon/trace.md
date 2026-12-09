@@ -361,6 +361,30 @@ A consult still open is not counted. `--json` prints `{"since": ..., "rows": [..
 `investigator`, `consults`, `reported`, `unknown`, `no_report`, `seconds` and `cost_usd`, and
 `unknown_share` as a fraction, or null.
 
+## Intake
+
+`priory report intake` measures what each trigger's `pre` script does to its requests
+([pre.md](../intake/pre.md)). It counts the `factory.task.requested` and `factory.intake.dropped`
+messages this machine's state file holds in the window, 7 days unless `--since` names another, one
+row per trigger:
+
+```
+trigger	matched	dropped	share	changed	share	failed	share
+sentry-api	5	2	40%	1	20%	2	40%
+```
+
+- `matched` counts the events the trigger matched. Each gives one request or one drop, so a
+  trigger with no `pre` script still has a row.
+- `dropped` counts the requests withheld, by an exit 1 or by `on_error = "drop"`.
+- `changed` counts the requests published with at least one field the script changed.
+- `failed` counts the runs where the script failed, whether `on_error` passed or dropped the
+  request. So a failure that `on_error = "drop"` dropped counts in `dropped` and in `failed`.
+- Each share is its count over `matched`, and `-` when `matched` is 0.
+
+`--json` prints `{"since": ..., "rows": [...]}`, each row with `trigger`, `matched`, `dropped`,
+`changed` and `failed`, and `dropped_share`, `changed_share` and `failed_share` as fractions, or
+null.
+
 ## Attention
 
 `priory report attention` measures the PRD's first success measure: minutes of a person's
