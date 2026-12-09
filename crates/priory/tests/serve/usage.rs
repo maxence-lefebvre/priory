@@ -17,8 +17,9 @@ fn the_usage_endpoint_shows_each_accounts_reading_against_the_usage_cap() {
     let mut setup = Setup::new("usage", CAPPED);
     let home = setup.dir.join("home");
     fs::create_dir_all(home.join("usage")).unwrap();
+    fs::create_dir_all(setup.dir.join("user")).unwrap();
     fs::write(
-        home.join(".claude.json"),
+        setup.dir.join("user/.claude.json"),
         r#"{"oauthAccount": {"accountUuid": "acct-1", "accessToken": "never-shown"}}"#,
     )
     .unwrap();

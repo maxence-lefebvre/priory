@@ -42,24 +42,22 @@ pub fn meters(
     let shown: Vec<Value> = accounts
         .iter()
         .filter_map(|account| {
-            let api = [account.stored.as_ref(), Some(&account.snapshot)]
-                .into_iter()
-                .flatten()
-                .any(|source| matches!(source, Ok(Snapshot::Api)));
+            let sources = WINDOWS.map(|window| {
+                let stored = account.stored.as_ref();
+                (
+                    window,
+                    readings::newest(window, stored, &account.snapshot, now),
+                )
+            });
+            let api = sources
+                .iter()
+                .all(|(_, source)| matches!(source, Ok(Snapshot::Api)));
             let windows: Vec<Value> = if api {
                 Vec::new()
             } else {
-                WINDOWS
+                sources
                     .into_iter()
-                    .filter_map(|window| {
-                        let source = readings::newest(
-                            window,
-                            account.stored.as_ref(),
-                            &account.snapshot,
-                            now,
-                        );
-                        meter(window, source, caps.get(&window), now)
-                    })
+                    .filter_map(|(window, source)| meter(window, source, caps.get(&window), now))
                     .collect()
             };
             (api || !windows.is_empty()).then(|| {
@@ -234,6 +232,20 @@ mod tests {
             meters(&[account(Some(api))], &caps, now()),
             json!({"accounts": [{"account": "a1", "api": true, "windows": []}]})
         );
+    }
+
+    #[test]
+    fn plan_usage_meters_show_a_kept_plan_reading_over_a_snapshot_billed_by_use() {
+        let mixed = Account {
+            id: "a1".to_owned(),
+            stored: Some(seven_day(51.0, 60, 3600)),
+            snapshot: parse(r#"{"at": 1796224222, "api": "API"}"#),
+        };
+        let caps = caps(r#"{"seven_day": {"ceiling": 60}}"#);
+        let shown = &meters(&[mixed], &caps, now())["accounts"][0];
+        assert_eq!(shown["api"], false);
+        assert_eq!(shown["windows"][0]["used"], 51.0);
+        assert_eq!(shown["windows"][0]["state"], "fresh");
     }
 
     #[test]

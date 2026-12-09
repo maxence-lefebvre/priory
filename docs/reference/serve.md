@@ -913,7 +913,7 @@ holds one account:
 | Field | Value |
 | ----- | ----- |
 | `account` | The account's `oauthAccount.accountUuid`, or `default`. See [Where the reading comes from](../daemon/spend.md#where-the-reading-comes-from) |
-| `api` | `true` when the account is billed by use: it has no plan windows, and `windows` is empty |
+| `api` | `true` when the newest reading of every window says the account is billed by use: it has no plan windows, and `windows` is empty |
 | `windows` | One [window](#usage-window) per window that has a reading or a cap, `five_hour` first |
 
 ### Usage window
