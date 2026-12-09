@@ -18,10 +18,9 @@ pub(crate) fn tick(
     now: Timestamp,
 ) -> rusqlite::Result<Vec<String>> {
     let items = listing::unseen(db, now)?;
-    let tx = db.unchecked_transaction()?;
     let mut known: HashMap<(String, String), (String, i64, Timestamp)> = HashMap::new();
     {
-        let mut statement = tx.prepare("SELECT kind, item, mark, count, at FROM repeats")?;
+        let mut statement = db.prepare("SELECT kind, item, mark, count, at FROM repeats")?;
         let rows = statement.query_map([], |row| {
             let at: String = row.get(4)?;
             Ok((
@@ -34,23 +33,34 @@ pub(crate) fn tick(
             known.insert(key, value);
         }
     }
-    let quiet = quiet::end(&tx)?;
+    let quiet = quiet::end(db)?;
+    let writes = items.iter().any(|item| {
+        known.get(&key(item)).is_none_or(|(seen, count, at)| {
+            *seen != item["mark"].as_str().unwrap_or_default()
+                || due(item["kind"] == "ask", *count, *at, every, quiet, now)
+        })
+    });
+    let listed: std::collections::HashSet<_> = items.iter().map(key).collect();
+    if !writes && known.keys().all(|known| listed.contains(known)) {
+        return Ok(Vec::new());
+    }
+    // Immediate, so a write never fails to upgrade a read lock another process holds.
+    let tx = rusqlite::Transaction::new_unchecked(db, rusqlite::TransactionBehavior::Immediate)?;
     let stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
     let mut titles = Vec::new();
     for item in &items {
-        let kind = item["kind"].as_str().unwrap_or_default().to_owned();
-        let id = text(&item["id"]);
+        let key = key(item);
+        let (kind, id) = &key;
         let mark = item["mark"].as_str().unwrap_or_default();
-        let key = (kind.clone(), id.clone());
         let Some((seen, count, at)) = known.remove(&key) else {
-            begin(&tx, &kind, &id, mark, &stamp)?;
+            begin(&tx, kind, id, mark, &stamp)?;
             continue;
         };
         if seen != mark {
-            begin(&tx, &kind, &id, mark, &stamp)?;
+            begin(&tx, kind, id, mark, &stamp)?;
             continue;
         }
-        if !due(kind == "ask", count, at, every, quiet, now) {
+        if !due(kind.as_str() == "ask", count, at, every, quiet, now) {
             continue;
         }
         let (row, count): (i64, i64) = tx.query_row(
@@ -63,7 +73,11 @@ pub(crate) fn tick(
             "INSERT INTO push_queue (kind, item, revision, state)
              SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM push_subscriptions)",
             params![
-                if kind == "ask" { "ask" } else { "alarm" },
+                if kind.as_str() == "ask" {
+                    "ask"
+                } else {
+                    "alarm"
+                },
                 row,
                 count,
                 format!("again:{}", push_kind(item)),
@@ -132,6 +146,14 @@ fn push_kind(item: &Value) -> &'static str {
         "report" if what.starts_with("priory: landed wrong: ") => "landed",
         _ => "stopped",
     }
+}
+
+/// An item's kind and id, as `repeats` keys it.
+fn key(item: &Value) -> (String, String) {
+    (
+        item["kind"].as_str().unwrap_or_default().to_owned(),
+        text(&item["id"]),
+    )
 }
 
 /// An id as `repeats` stores it: a name without quotes.

@@ -1760,16 +1760,27 @@ pub(crate) fn unseen(db: &Connection, now: Timestamp) -> rusqlite::Result<Vec<Va
     let mut items = rows(db, &desk_items(), [])?;
     let items = items.as_array_mut().expect("rows are an array");
     stall::escalate(items, now);
-    routed_to(db, items)?;
-    Ok(items
-        .drain(..)
-        .filter(|item| {
-            item["snoozed_until"].is_null()
-                && item["acknowledged_by"].is_null()
-                && (item["priority"] == "alarm"
-                    || item["kind"] == "ask" && item["routed_to"].is_null())
-        })
-        .collect())
+    let mut routed = db.prepare(
+        "SELECT routed IS NOT NULL FROM asks
+         WHERE id = ?1 AND name IS NULL OR name = ?2",
+    )?;
+    let mut unseen = Vec::new();
+    for item in items.drain(..) {
+        if !item["snoozed_until"].is_null() || !item["acknowledged_by"].is_null() {
+            continue;
+        }
+        let ask = item["kind"] == "ask"
+            && !routed
+                .query_row(params![item["id"].as_i64(), item["id"].as_str()], |row| {
+                    row.get(0)
+                })
+                .optional()?
+                .unwrap_or(false);
+        if item["priority"] == "alarm" || ask {
+            unseen.push(item);
+        }
+    }
+    Ok(unseen)
 }
 
 /// The title and task of the desk's `kind` item `id` while it is an alarm at `now` and no one
