@@ -188,24 +188,52 @@ pub(crate) fn failed(db: &Connection, endpoint: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Records that `endpoint` accepted, or will never accept, every record up to `cursor`.
+/// Records that `endpoint` accepted, or will never accept, every record up to `cursor`. The
+/// endpoint's unread skip report leaves the desk.
 pub(crate) fn sent(db: &Connection, endpoint: &str, cursor: Cursor) -> rusqlite::Result<()> {
     let tx = db.unchecked_transaction()?;
     moved(&tx, endpoint, cursor)?;
+    tx.execute(
+        &format!(
+            "UPDATE inbox SET read = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+             WHERE seq IN ({UNREAD_SKIP})"
+        ),
+        params![crate::post::REPORT, skip_prefix(endpoint)],
+    )?;
     tx.commit()
 }
 
-/// Skips the batch up to `cursor` whose sends started `UNSEEN` times with no end seen, and posts a
-/// report on the desk, in one transaction, so a person sees which spans the collector lacks.
+/// Skips the batch up to `cursor` whose sends started `UNSEEN` times with no end seen. Unless the
+/// endpoint's last skip report is still unread, it posts one on the desk, in the same transaction.
 pub(crate) fn skipped(db: &Connection, endpoint: &str, cursor: Cursor) -> Result<(), String> {
     let tx = db.unchecked_transaction().map_err(|e| e.to_string())?;
     moved(&tx, endpoint, cursor).map_err(|e| e.to_string())?;
-    let line = format!(
-        "skipped spans to {endpoint} after {UNSEEN} sends with no end seen: trace records up to {} are missing there",
-        cursor.seq
-    );
-    crate::post::report(&tx, "priory", &line)?;
+    let prefix = skip_prefix(endpoint);
+    let unread = tx
+        .query_row(
+            &format!("SELECT seq FROM ({UNREAD_SKIP}) LIMIT 1"),
+            params![crate::post::REPORT, prefix],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    if unread.is_none() {
+        let line = format!(
+            "{prefix}{UNSEEN} sends with no end seen: trace records up to {} are missing there",
+            cursor.seq
+        );
+        crate::post::report(&tx, "priory", &line)?;
+    }
     tx.commit().map_err(|e| e.to_string())
+}
+
+/// The unread skip reports whose line starts with `?2`, of inbox type `?1`.
+const UNREAD_SKIP: &str = "SELECT seq FROM inbox
+    WHERE subject = 'priory' AND type = ?1 AND read IS NULL
+      AND substr(json_extract(data, '$.line'), 1, length(?2)) = ?2";
+
+fn skip_prefix(endpoint: &str) -> String {
+    format!("skipped spans to {endpoint} after ")
 }
 
 fn moved(tx: &rusqlite::Transaction, endpoint: &str, cursor: Cursor) -> rusqlite::Result<()> {
@@ -678,6 +706,29 @@ mod tests {
         assert_eq!(pending(&db, "e", &trace).unwrap(), None);
     }
 
+    /// Sends the pending batch unseen until it is skipped, as a daemon that crashes mid-send does.
+    fn skip(db: &Connection, endpoint: &str, trace: &Trace) {
+        loop {
+            match pending(db, endpoint, trace).unwrap() {
+                Some(Pending::Batch(cursor, _)) => sending(db, endpoint, cursor).unwrap(),
+                Some(Pending::Unseen(cursor)) => return skipped(db, endpoint, cursor).unwrap(),
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    fn unread_reports(db: &Connection) -> Vec<(String, String)> {
+        db.prepare(
+            "SELECT subject, json_extract(data, '$.line') FROM inbox
+             WHERE type = ?1 AND read IS NULL ORDER BY seq",
+        )
+        .unwrap()
+        .query_map([crate::post::REPORT], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+    }
+
     #[test]
     fn a_skipped_batch_posts_one_desk_report_naming_the_endpoint() {
         let db = crate::state::memory();
@@ -689,33 +740,51 @@ mod tests {
             runner: None,
             usage: |_, _| None,
         };
-        reloaded(&db, "a");
         let endpoint = "http://collector:4318";
-        loop {
-            match pending(&db, endpoint, &trace).unwrap() {
-                Some(Pending::Batch(cursor, _)) => sending(&db, endpoint, cursor).unwrap(),
-                Some(Pending::Unseen(cursor)) => {
-                    skipped(&db, endpoint, cursor).unwrap();
-                    break;
-                }
-                other => panic!("{other:?}"),
-            }
-        }
+        reloaded(&db, "a");
+        skip(&db, endpoint, &trace);
         assert_eq!(pending(&db, endpoint, &trace).unwrap(), None);
-
-        let reports: Vec<(String, String)> = db
-            .prepare(
-                "SELECT subject, json_extract(data, '$.line') FROM inbox
-                 WHERE type = ?1 AND read IS NULL",
-            )
-            .unwrap()
-            .query_map([crate::post::REPORT], |row| Ok((row.get(0)?, row.get(1)?)))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap();
+        let reports = unread_reports(&db);
         assert_eq!(reports.len(), 1, "{reports:?}");
         assert_eq!(reports[0].0, "priory");
         assert!(reports[0].1.contains(endpoint), "{}", reports[0].1);
+
+        reloaded(&db, "b");
+        skip(&db, endpoint, &trace);
+        assert_eq!(unread_reports(&db), reports);
+
+        reloaded(&db, "c");
+        skip(&db, "http://other:4318", &trace);
+        assert_eq!(unread_reports(&db).len(), 2);
+    }
+
+    #[test]
+    fn an_accepted_batch_clears_the_skip_report_and_a_later_skip_posts_again() {
+        let db = crate::state::memory();
+        let factory = priory_factory::factory::Factory::default();
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        let endpoint = "http://collector:4318";
+        reloaded(&db, "a");
+        skip(&db, endpoint, &trace);
+        assert_eq!(unread_reports(&db).len(), 1);
+
+        reloaded(&db, "b");
+        let Some(Pending::Batch(cursor, _)) = pending(&db, endpoint, &trace).unwrap() else {
+            panic!("no batch");
+        };
+        sending(&db, endpoint, cursor).unwrap();
+        sent(&db, endpoint, cursor).unwrap();
+        assert_eq!(unread_reports(&db), vec![]);
+
+        reloaded(&db, "c");
+        skip(&db, endpoint, &trace);
+        assert_eq!(unread_reports(&db).len(), 1);
     }
 
     #[test]
