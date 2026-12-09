@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 mod bulk;
 mod follow;
 mod help;
+mod tokens;
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args_os()
@@ -1753,6 +1754,33 @@ fn report_asks(args: Vec<String>) -> ExitCode {
     exit("report", printed)
 }
 
+/// Prints `priory report intake [--since <window>] [--json]`.
+fn report_intake(args: Vec<String>) -> ExitCode {
+    let (mut since, mut json) = (report::SINCE.to_owned(), false);
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--json" => json = true,
+            "--since" => match args.next() {
+                Some(window) => since = window,
+                None => return usage(),
+            },
+            _ => return usage(),
+        }
+    }
+    let printed = intake::now().and_then(|now| {
+        let db = state::open()?;
+        let start = report::start(&db, &since, &now.to_string())?;
+        let rows = report::intake::intake(&db, &start)?;
+        match json {
+            true => state::emit(&report::intake::json(&start, &rows).to_string()),
+            false => report::intake::print(&rows),
+        }
+        Ok(())
+    });
+    exit("report", printed)
+}
+
 /// Prints `priory report risk [DIR] [--workflow <name>] [--since <window>] [--by lane] [--json]`.
 /// It reads the factory for each irreversible step and the human steps that approve it.
 fn report_risk(args: Vec<String>) -> ExitCode {
@@ -1819,6 +1847,7 @@ fn report(args: Vec<String>) -> ExitCode {
         Some("pick") => return report_pick(&args[1..]),
         Some("attention") => return report_attention(args[1..].to_vec()),
         Some("asks") => return report_asks(args[1..].to_vec()),
+        Some("intake") => return report_intake(args[1..].to_vec()),
         Some("risk") => return report_risk(args[1..].to_vec()),
         Some(verb @ ("comment" | "reply" | "resolve" | "reopen")) => {
             return report_comment(verb, &args[1..]);
@@ -5729,7 +5758,7 @@ fn send(verb: &str, line: &str) -> ExitCode {
     }
 }
 
-/// `priory check [DIR] [--explain [--json]]`.
+/// `priory check [DIR] [--explain [--json] | --tokens]`.
 fn check(args: Vec<OsString>) -> ExitCode {
     if args.iter().any(|arg| arg == "--repo") {
         return check_repo(args);
@@ -5738,10 +5767,11 @@ fn check(args: Vec<OsString>) -> ExitCode {
         .iter()
         .partition(|arg| arg.to_str().is_some_and(|arg| arg.starts_with("--")));
     let flags: Vec<_> = flags.iter().filter_map(|flag| flag.to_str()).collect();
-    let (explain, json) = match flags[..] {
-        [] => (false, false),
-        ["--explain"] => (true, false),
-        ["--explain", "--json"] | ["--json", "--explain"] => (true, true),
+    let (explain, json, ask_tokens) = match flags[..] {
+        [] => (false, false, false),
+        ["--explain"] => (true, false, false),
+        ["--explain", "--json"] | ["--json", "--explain"] => (true, true, false),
+        ["--tokens"] => (false, false, true),
         _ => return usage(),
     };
     let dir = match &dirs[..] {
@@ -5752,6 +5782,9 @@ fn check(args: Vec<OsString>) -> ExitCode {
     let Some(factory) = load(&dir) else {
         return ExitCode::FAILURE;
     };
+    if ask_tokens {
+        return tokens::check(&factory);
+    }
     if let (Some(name), Some(guide)) = (
         factory
             .settings
