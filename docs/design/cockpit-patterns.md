@@ -9,8 +9,9 @@ page, and splits the kept ones into slices. It takes interaction and information
 The look stays Graphite, and [DESIGN.md](../../DESIGN.md) wins where they differ.
 
 Status: slice 1 is built: the read-only Runbooks page and `GET /api/runbooks`
-([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)). The
-other slices are not built.
+([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)). Slice
+18 is built: `GET /api/usage`, which the rail meters will read
+([serve.md](../reference/serve.md#usage)). The other slices are not built.
 
 The source is two pages: [desktop.html](https://quaresc.github.io/cockpit/desktop.html), the app,
 and [terminal.html](https://quaresc.github.io/cockpit/terminal.html), the terminal plugin. Their
@@ -382,7 +383,7 @@ reviews the boards. Smallest first within each change; change 1 first.
 16. Not built. Keyboard, change 6: the palette over tasks, asks, runbooks and panels, on `Ctrl+P`.
 17. Not built. Keyboard, change 6: Add and the confirming actions in the palette, once open question 7 is
     settled.
-18. Not built. Rail, change 7: `GET /api/usage`: each account's windows with the reading, its time, `resets_at`,
+18. Built ([serve.md](../reference/serve.md#usage)). Rail, change 7: `GET /api/usage`: each account's windows with the reading, its time, `resets_at`,
     the cap's ceiling and `when`, the pace, and the state (fresh, stale, none, api).
 19. Not built. Rail, change 7: the meters at the top of the rail, with their four colors and the stale and
     missing states.
