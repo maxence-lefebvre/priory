@@ -8,9 +8,10 @@ note checks each of its ideas against the web view, ranks them, designs the firs
 page, and splits the kept ones into slices. It takes interaction and information patterns only.
 The look stays Graphite, and [DESIGN.md](../../DESIGN.md) wins where they differ.
 
-Status: slices 1 and 10 are built: the read-only Runbooks page and `GET /api/runbooks`
-([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)), and the
-`g n` chord ([DESIGN.md](../../DESIGN.md#accessibility)). The other slices are not built.
+Status: slices 1, 10 and 22 are built: the read-only Runbooks page and `GET /api/runbooks`
+([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)), the
+`g n` chord ([DESIGN.md](../../DESIGN.md#accessibility)), and the Say box's list of queued prompts
+([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)). The other slices are not built.
 
 The source is two pages: [desktop.html](https://quaresc.github.io/cockpit/desktop.html), the app,
 and [terminal.html](https://quaresc.github.io/cockpit/terminal.html), the terminal plugin. Their
@@ -390,4 +391,5 @@ reviews the boards. Smallest first within each change; change 1 first.
 20. Not built. Rail, change 7: the detail on hover, focus or tap, and the Plan usage section at the top of More
     on a phone.
 21. Not built. Costs, change 7: a Plan usage section in the Costs panel, which the detail links to.
-22. Not built. Task page, change 8: the Say box lists the queued prompts.
+22. Built. Task page, change 8: the Say box lists the queued prompts, in [DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)
+    and [serve.md](../reference/serve.md#task-in-detail).
