@@ -70,8 +70,8 @@ test("a Subscribe in flight is off, and its note shows under its group", (t) => 
 });
 
 test("the Inbox loads, fails, and keeps its groups through a failed re-read", (t) => {
-  assert.match(draw(t, InboxList), /Unrouted<\/a><\/nav><div class="scroll"><p class="empty">Loading the unrouted events…<\/p>/);
-  assert.match(draw(t, InboxList, { error: "the connection dropped" }), /<p class="empty">Could not read the unrouted events: the connection dropped. <button type="button" class="btn secondary">Try again<\/button><\/p>/);
+  assert.match(draw(t, InboxList), /<h1>Inbox<\/h1><\/div><nav class="views".*Unrouted<\/a><\/nav><div class="scroll"><\/div>/, "nothing for 300 ms under the head");
+  assert.match(draw(t, InboxList, { error: "the connection dropped" }), /<div class="scroll"><div class="pagestate" role="alert"><svg.*<\/svg><h2>Could not load the inbox<\/h2><p>The connection dropped. Check that <code>priory serve<\/code> or the daemon runs, then retry.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><\/div><\/div>/);
   const kept = draw(t, InboxList, { inbox: INBOX, error: "the connection dropped" });
   assert.match(kept, /Could not read the unrouted events/);
   assert.match(kept, /Subscribe ENG-3/);
@@ -90,5 +90,5 @@ test("the Terminal panel lists the running tasks", (t) => {
   assert.match(html, /<\/span><a href="\/tasks\/8#terminal" title="task 8"><span class="mono">ENG-8<\/span> Ship &lt;it&gt;<\/a><\/li><\/ol><\/div>$/);
   assert.ok(!html.includes("ENG-9"));
   assert.match(draw(t, TerminalPage, { tasks: [] }), /^<div class="top"><h1>Terminal<\/h1><\/div><p class="empty">No agent runs now. A running task&#x27;s terminal shows here.<\/p>$/);
-  assert.match(draw(t, TerminalPage), /<p class="empty" role="status">Loading…<\/p>/);
+  assert.equal(draw(t, TerminalPage), '<div class="top"><h1>Terminal</h1></div>');
 });

@@ -399,9 +399,9 @@ await hooked("the Desk's Queue view draws the listing that read while another on
   return drawn || "the queue's new title is not drawn";
 });
 await hooked("a page whose first read failed says why, and the app stays live", "/queue", 'document.querySelector("#app nav")', { cold: true, fails: ["/api/queue"] }, async () => {
-  await until('document.getElementById("app").innerText.includes("Could not load this page: /api/queue answered 500.")', "why the page has nothing");
-  const found = await evaluate('({ conn: document.querySelector(".conn")?.innerText ?? null, retry: Boolean(document.querySelector(".stale button")) })');
-  return found.conn === null && found.retry ? true : found;
+  await until('document.querySelector("#app .pagestate")?.innerText.includes("Details: GET /api/queue, 500.")', "why the page has nothing");
+  const found = await evaluate('({ conn: document.querySelector(".conn")?.innerText ?? null, strip: Boolean(document.querySelector(".stale")), retry: Boolean(document.querySelector("#app .pagestate button")) })');
+  return found.conn === null && !found.strip && found.retry ? true : found;
 });
 await hooked("an ask answers while the tasks and its task cannot be read", "/asks/1", OPTION, { reply: refused }, async () => {
   await sleep(1500);
@@ -416,7 +416,7 @@ await hooked("an ask answers while the tasks and its task cannot be read", "/ask
   return sent.length === 1 || sent;
 });
 await hooked("a cold ask answers beside a list whose first read failed", "/asks/1", OPTION, { cold: true, reply: refused, fails: ["/api/queue"] }, async () => {
-  const said = await evaluate('document.getElementById("app").innerText.includes("Could not load this page: /api/queue answered 500.")');
+  const said = await evaluate('Boolean(document.querySelector("#app .pagestate")?.innerText.includes("Details: GET /api/queue, 500."))');
   for (let i = 0; i < 2; i++) {
     await evaluate(`${OPTION}.click()`);
     await sleep(800);

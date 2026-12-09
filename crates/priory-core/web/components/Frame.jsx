@@ -22,8 +22,7 @@ function useUnread(cache) {
   const words = () => {
     const found = unread(cache);
     if (!found) return null;
-    const why = failureWords(found.error);
-    return found.held ? `Could not read the ${found.name} again: ${why}. This is its last read.` : `Could not read the ${found.name}: ${why}.`;
+    return `Could not read the ${found.name} again: ${failureWords(found.error)}. This is its last read.`;
   };
   return useSyncExternalStore(watch, words, words);
 }
@@ -37,14 +36,16 @@ export const StaleStrip = memo(function StaleStrip({ onRetry }) {
   const retry = <button type="button" className="ghost" data-retry onClick={onRetry}>Retry</button>;
   if (!failed) return <div className="stale" role="status"><Icon name="unplug" size="s15" /><span>{page}</span>{retry}</div>;
   const read = oldestRead(cache);
-  const since = read ? `Last update ${ago(new Date(read).toISOString())}.` : "";
+  // Before any listing lands nothing on screen is stale: each page says why in its own region.
+  if (read === null) return null;
+  const since = `Last update ${ago(new Date(read).toISOString())}.`;
   return <div className="stale" role="status"><Icon name="unplug" size="s15" /><span>{`Reconnecting: ${failed}. ${since}`}</span>{retry}</div>;
 });
 
 const TopBar = memo(function TopBar({ factory, onAdd }) {
   return (
     <header className="wtop">
-      <span className="fac">{factory}</span><Connection /><span className="sp" />
+      {factory ? <span className="fac">{factory}</span> : null}<Connection /><span className="sp" />
       <button type="button" className="addtop" data-action="add-open" aria-label="Add a task" aria-keyshortcuts="N" aria-haspopup="dialog" onClick={onAdd}><Icon name="plus" size="s20" />Add</button>
     </header>
   );
@@ -69,15 +70,15 @@ export const Nav = memo(function Nav({ layout, current, rail, open }) {
   return <nav className="tabbar" aria-label="Panels">{tabs}<a href="/more" aria-current={more ? "page" : "false"}><Icon name="more" size="s20" />More</a></nav>;
 });
 
-export const Frame = memo(function Frame({ shell, size, views, open, onRetry, onAdd, children }) {
-  const { layout } = views.views.default;
+/** `factory` and `open` are unknown until the views and the desk are read: the frame draws without them. */
+export const Frame = memo(function Frame({ shell, size, factory, layout, open, onRetry, onAdd, children }) {
   const strip = <StaleStrip key="strip" onRetry={onRetry} />;
   const compact = size === "compact";
   const wide = size === "wide";
   // One tree for every size, so a rotation keeps the page's elements.
   return (
     <>
-      {strip}{compact ? null : <TopBar factory={views.factory} onAdd={onAdd} />}
+      {strip}{compact ? null : <TopBar factory={factory} onAdd={onAdd} />}
       <main className={compact ? "flat" : shell.grid}>{wide ? <Nav rail layout={layout} current={shell.nav} open={open} /> : null}{children}</main>
       {wide || (compact && !shell.nav) ? null : <Nav layout={layout} current={shell.nav} open={open} />}
     </>
