@@ -9,6 +9,7 @@ export const isReady = (status) => READY.includes(status);
 /** A status's text role and icon. @param {string} status */
 export function statusLook(status) {
   if (status === "merged") return ["ok", "check"];
+  if (status === "dropped") return ["dim", "x"];
   if (isReady(status)) return ["wait", "clock"];
   if (status === "CI running" || status === "in progress") return ["live", "circle-dot"];
   if (status === "changes requested") return ["warn", "circle-alert"];
@@ -16,8 +17,8 @@ export function statusLook(status) {
   return ["dim", "circle-dashed"];
 }
 
-/** The steps not merged yet. */
-export const left = (runbook) => runbook.total - runbook.done;
+/** The steps neither merged nor dropped. */
+export const left = (runbook) => runbook.steps.filter((step) => !["merged", "dropped"].includes(step.status)).length;
 
 /** The line under the page's title: "2 runbooks, 7 steps left, 2 ready". */
 export function totals(runbooks) {

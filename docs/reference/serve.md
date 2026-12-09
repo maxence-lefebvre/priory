@@ -838,7 +838,7 @@ requests on each request. Nothing of it is stored. See
 | Field | Meaning |
 | ----- | ------- |
 | `batch` | The batch: `id`, `key`, `title`, `repo`, `lane` and `went` |
-| `done` | How many steps have status `merged` |
+| `done` | How many steps have status `merged`. A `dropped` step does not count |
 | `total` | How many steps the runbook has |
 | `updated` | The latest `changed` time among the batch's entry tasks, or null |
 | `steps` | The steps in order, each a [step](#runbook-steps) |
@@ -870,7 +870,8 @@ stack has one step per entry. Steps go in the plan order of their bottom entries
 
 With no open pull request, the first entry not merged or dropped gives it: `in progress` for a
 started or waiting entry, `failed` for a failed one, and `to do` for one planned, queued or
-blocked. A step whose entries all merged or dropped is `merged`.
+blocked. A step whose entries all dropped is `dropped`, and one whose entries
+all merged or dropped, with at least one merged, is `merged`.
 
 ## Costs
 

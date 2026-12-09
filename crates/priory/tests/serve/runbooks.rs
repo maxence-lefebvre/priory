@@ -83,3 +83,85 @@ fn the_runbooks_endpoint_lists_each_going_batch_with_its_stack_and_pull_request_
         }])
     );
 }
+
+/// Going batch 2: a merged entry, a dropped one whose pull request closed unmerged, and a queued
+/// one with no pull request. Batch 3 went, but its only entry dropped, so it ended.
+const ENDED: &str = r#"
+CREATE TEMP TABLE copied AS SELECT * FROM tasks WHERE id = 1;
+UPDATE copied SET id = 10, key = 'cli:plan-2', batch = NULL, batch_entry = NULL, state = 'asleep';
+INSERT INTO tasks SELECT * FROM copied;
+UPDATE copied SET id = 11, key = 'cli:docs-11', batch = 2, batch_entry = 'e1', state = 'done';
+INSERT INTO tasks SELECT * FROM copied;
+UPDATE copied SET id = 12, key = 'cli:docs-12', batch = 2, batch_entry = 'e2', state = 'dropped';
+INSERT INTO tasks SELECT * FROM copied;
+UPDATE copied SET id = 13, key = 'cli:docs-13', batch = 2, batch_entry = 'e3', state = 'queued';
+INSERT INTO tasks SELECT * FROM copied;
+UPDATE copied SET id = 14, key = 'cli:plan-3', batch = NULL, batch_entry = NULL, state = 'done';
+INSERT INTO tasks SELECT * FROM copied;
+UPDATE copied SET id = 15, key = 'cli:docs-15', batch = 3, batch_entry = 'e1', state = 'dropped';
+INSERT INTO tasks SELECT * FROM copied;
+INSERT INTO batches (id, key, task, title, repo, issues, entries_workflow, state, plan, plan_revision, went, went_by)
+VALUES
+  (2, 'batch:2', 10, 'Cleanup', 'owner/repo', '["docs-11","docs-12","docs-13"]', 'implement', 'going',
+  '{"title":"Cleanup","entries":[
+    {"id":"e1","issue":"docs-11","title":"Merged","brief":"b","after":[]},
+    {"id":"e2","issue":"docs-12","title":"Dropped","brief":"b","after":[]},
+    {"id":"e3","issue":"docs-13","title":"Queued","brief":"b","after":[]}]}',
+  1, '2026-11-17T10:00:00Z', 'cli'),
+  (3, 'batch:3', 14, 'Ended', 'owner/repo', '["docs-15"]', 'implement', 'going',
+  '{"title":"Ended","entries":[{"id":"e1","issue":"docs-15","title":"Gone","brief":"b","after":[]}]}',
+  1, '2026-11-17T10:00:00Z', 'cli');
+INSERT INTO pull_requests (task, resource, branch, base, state) VALUES
+  (11, 'github:owner/repo#8', 'docs-11', 'main', 'merged'),
+  (12, 'github:owner/repo#9', 'docs-12', 'main', 'closed');
+INSERT INTO inbox (id, time, type, subject, data, links, outcome) VALUES
+  ('m1', '2026-11-17T11:00:00Z', 'github.pull_request.closed', 'owner/repo#8',
+   '{"repo":"owner/repo","pull_request":8,"merged":true,"title":"Merged"}', '[]', 'routed'),
+  ('c1', '2026-11-17T11:00:00Z', 'github.pull_request.closed', 'owner/repo#9',
+   '{"repo":"owner/repo","pull_request":9,"merged":false,"title":"Dropped"}', '[]', 'routed');
+UPDATE revision SET value = value + 1;
+"#;
+
+#[test]
+fn a_runbook_shows_a_dropped_step_apart_from_merged_ones_and_leaves_out_an_ended_batch() {
+    let mut setup = Setup::new("runbooks-ended", SERVE);
+    setup.seed();
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute_batch(ENDED).unwrap();
+    let address = setup.start(&["serve", &setup.factory()]);
+
+    let read = api(&address, "/api/runbooks");
+
+    let runbooks = read["runbooks"].as_array().unwrap();
+    let ids: Vec<&Value> = runbooks
+        .iter()
+        .map(|runbook| &runbook["batch"]["id"])
+        .collect();
+    assert_eq!(ids, [&json!(2)], "{read}");
+    let steps: Vec<Value> = runbooks[0]["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| {
+            let pulls: Vec<&Value> = step["pull_requests"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|pull| &pull["state"])
+                .collect();
+            json!([step["title"], step["status"], pulls])
+        })
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            json!(["Merged", "merged", ["merged"]]),
+            json!(["Dropped", "dropped", ["closed"]]),
+            json!(["Queued", "to do", []]),
+        ]
+    );
+    assert_eq!(
+        (&runbooks[0]["done"], &runbooks[0]["total"]),
+        (&json!(1), &json!(3))
+    );
+}

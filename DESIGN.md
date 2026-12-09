@@ -1497,7 +1497,7 @@ stores nothing. It lives under More on a phone and above Journals on the rail, w
 slices: operational steps, gates, notes, the step detail, Run and Done, the ready step on the
 Desk, and the keys.
 
-- **Title line**: "Runbooks", then "2 runbooks, 7 steps left, 2 ready" in `--text-3`.
+- **Title line**: "Runbooks", then "2 runbooks, 7 steps left, 2 ready" in `--text-3`. A step left is neither merged nor dropped.
 - **Tabs** (`/runbooks/ID`): one per going batch, oldest first, each its title and "5 to do" in
   `--text-3`, `--chip` tall, on `--surface` with a `--line` edge. The picked tab is `--emph` with
   `--on-emph` text. The row scrolls sideways on a phone. `/runbooks` picks the first.
@@ -1523,6 +1523,7 @@ Desk, and the keys.
 | changes requested | `--warn-text` | `circle-alert` |
 | lint failing, failed | `--danger-text` | `circle-x` |
 | to do | `--text-3` | `circle-dashed` |
+| dropped | `--text-3` | `x` |
 
 A ready step waits on the person, so its row has a 2 px `--count` edge at its start and its pill a
 `--count` edge. Nothing else on the page takes `--count`.

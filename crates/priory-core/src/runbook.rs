@@ -139,10 +139,19 @@ fn step(db: &Connection, position: usize, chain: &[&Value]) -> rusqlite::Result<
         "position": position,
         "kind": "stack",
         "title": chain[0]["title"],
-        "status": status.unwrap_or_else(|| "merged".to_owned()),
+        "status": status.unwrap_or_else(|| ended(chain).to_owned()),
         "entries": entries,
         "pull_requests": shown,
     }))
+}
+
+/// The status of a step whose entries are all done with: `dropped` when none merged, else `merged`.
+fn ended(chain: &[&Value]) -> &'static str {
+    if chain.iter().all(|entry| entry["stage"] == "dropped") {
+        "dropped"
+    } else {
+        "merged"
+    }
 }
 
 /// The status of an entry with no open pull request, or none when it is done with.

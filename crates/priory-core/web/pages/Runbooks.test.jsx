@@ -14,7 +14,7 @@ const { Runbooks } = await import("./Runbooks.jsx");
 const { cache } = await import("../data.js");
 const { Place } = await import("./place.js");
 const { runbooks } = await import("../reads/runbooks.js");
-const { filtered } = await import("../runbooks.js");
+const { filtered, left, statusLook } = await import("../runbooks.js");
 
 const pull = (number, state, review, checks) => ({ entry: "e1", pull_request: `github:acme/api#${number}`, number, url: `https://github.com/acme/api/pull/${number}`, title: "t", state, review, checks });
 const STEPS = [
@@ -55,4 +55,10 @@ test("the filter keeps the steps whose title, task or pull request holds the que
   assert.deepEqual(titles("#2198"), ["Enforcement"]);
   assert.deepEqual(titles("api#2190"), ["The quota model"]);
   assert.deepEqual(titles("nothing"), []);
+});
+
+test("a dropped step reads dim and is neither done nor left to do", () => {
+  const dropped = { ...STEPS[0], position: 3, title: "Gone", status: "dropped", pull_requests: [pull(2201, "closed", null, [])] };
+  assert.deepEqual(statusLook("dropped"), ["dim", "x"]);
+  assert.equal(left({ ...RUNBOOK, total: 3, steps: [...STEPS, dropped] }), 1);
 });
