@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 pub mod asks;
 pub mod attention;
 pub mod consults;
+pub mod debates;
 pub mod intake;
 
 /// The window a report covers when it names none.
