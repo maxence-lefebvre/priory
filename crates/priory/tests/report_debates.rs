@@ -98,8 +98,8 @@ impl Setup {
         for (turn, round) in (0..=rounds).flat_map(|round| [round, round]).enumerate() {
             let run = id * 100 + turn as i64;
             db.execute(
-                "INSERT INTO runs (id, task, step, tmux, session, started, debate)
-                 VALUES (?1, ?2, ?3, 'priory-' || ?1, 'session-' || ?1, ?4, ?2)",
+                "INSERT INTO runs (id, task, step, tmux, session, started, ended, debate)
+                 VALUES (?1, ?2, ?3, 'priory-' || ?1, 'session-' || ?1, ?4, ?4, ?2)",
                 rusqlite::params![run, id, step, OLD],
             )
             .unwrap();
