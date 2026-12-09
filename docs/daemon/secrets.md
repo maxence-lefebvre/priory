@@ -144,8 +144,41 @@ A factory without `[staged]` keeps today's behaviour. [How to give an agent its 
 token](../giving-an-agent-its-own-token.md#give-staged-runs-a-read-only-token) shows how to make
 the token.
 
+## What a token may do
+
+`priory check --tokens` asks GitHub, before any task runs, what each declared secret may do. A
+person runs it on a runner, with the daemon's variables in their environment. No run can call it:
+it is a [`priory-person`](guard.md) verb.
+
+For each secret, it asks about each repository in its `repos`, or about every repository the
+factory names when it has none, each once. It runs `gh api --include repos/OWNER/NAME` with the
+value as `GH_TOKEN` in `gh`'s environment, never as an argument. `gh` gets an empty
+`GH_CONFIG_DIR` and no `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN` or `GITHUB_ENTERPRISE_TOKEN`, so it
+cannot fall back to the person's login. Each line names the secret and the repository, never the
+value, and the value is replaced with `[redacted]` wherever `gh` printed it:
+
+```text
+github-review owner/name: cannot push; scopes: none listed; expires: 2027-01-01 00:00:00 UTC
+github-write owner/name: can push; scopes: repo, workflow; expires: none listed
+```
+
+| Verdict | When |
+| ------- | ---- |
+| `can push` | the token's scopes hold `repo` or `public_repo`, and the answer's `permissions.push` is true |
+| `cannot push` | the answer's `permissions.push` is false. The field may describe the person and not the token, and a token cannot do more than its person |
+| `unknown` | any other answer. A fine-grained or GitHub App token lists no scopes, and its `permissions.push` may describe the person, so the check does not trust it. Also a status other than those below, or a `gh` that fails |
+| `refused` | GitHub answers 401 |
+| `no access` | GitHub answers 403 or 404 |
+
+`scopes` is GitHub's `X-OAuth-Scopes` header, which only a classic token's answer carries.
+`expires` is its `GitHub-Authentication-Token-Expiration` header. A secret whose variable is unset
+prints `review: FAKE_REVIEW_TOKEN is not set`, with its own names, and asks nothing. A secret with
+no repository to ask about says so. The check exits 1 when a value is unset or GitHub gives no
+answer, and 0 otherwise, whatever the verdicts.
+
 ## What this does not do
 
 The run is still the person's Unix user. It can read `~/.ssh`, `~/.config/gh` and the rest of their
-home, unless a [sandbox](sandboxes.md) hides them. `priory check` cannot see whether a token can
-push. Both are later slices of the [design note](../design/agent-credentials.md).
+home, unless a [sandbox](sandboxes.md) hides them. A run's start does not check whether its token
+can push, and `priory check --tokens` cannot tell for a fine-grained or App token. Both are later
+slices of the [design note](../design/agent-credentials.md).
