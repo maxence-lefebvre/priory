@@ -83,10 +83,15 @@ pub const COMMANDS: &[Command] = &[
             "priory log copy [DIR] --from herdr-bus PATH [--dry-run]",
             "priory log compact-role ROLE",
             "priory log compact [DIR] [--dry-run]",
+            "priory log retire [DIR] CONSUMER [--output NAME]",
         ],
-        about: "intake-role, gateway-role and compact-role print the SQL that creates that Postgres role on the log; pipe it into psql as the tables' owner. copy moves a herdr-bus file into the factory's Postgres log in one transaction, keeping each message's seq and each cursor. compact deletes the journal messages every reader passed and no journal keeps.",
+        about: "intake-role, gateway-role and compact-role print the SQL that creates that Postgres role on the log; pipe it into psql as the tables' owner. copy moves a herdr-bus file into the factory's Postgres log in one transaction, keeping each message's seq and each cursor. compact deletes the journal messages every reader passed and no journal keeps. retire removes the cursor of a consumer no daemon reads as any more, so compact no longer waits for it.",
         flags: &[
             ("--from herdr-bus PATH", "the herdr-bus file to copy"),
+            (
+                "--output NAME",
+                "the output whose cursor retire removes, the factory's by default",
+            ),
             (
                 "--dry-run",
                 "prints what it would copy or delete, and changes nothing",

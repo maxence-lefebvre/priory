@@ -216,7 +216,7 @@ fn foreign(run: &Path, bus: &str, uid: u32) -> bool {
 }
 
 /// Whether a daemon runs on `home`: it holds the lock `listen` takes.
-fn alive(home: &Path) -> bool {
+pub fn alive(home: &Path) -> bool {
     match fs::File::open(home.join("daemon.lock")) {
         Ok(lock) => lock.try_lock_shared().is_err(),
         Err(error) => !matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory),
