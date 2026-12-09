@@ -2158,6 +2158,7 @@ pub(crate) fn unaccepted_desk_items(db: &Connection) -> rusqlite::Result<Vec<Val
                 "since": row["since"], "priority": "info", "kind": "queue", "id": row["key"], "task": null, "key": row["key"],
                 "step": null, "lane": row["lane"], "what": format!("{band}: {reason}"),
                 "generation": null, "snoozed_until": null, "snoozed_at": null, "back_early": null,
+                "acknowledged_by": null, "acknowledged_at": null,
             })
         })
         .collect())
@@ -2303,6 +2304,7 @@ pub(crate) fn remote_desk_items(db: &Connection) -> rusqlite::Result<Vec<Value>>
             "step": ask["step"], "lane": ask["lane"], "what": what, "routed_to": ask["routed_to"],
             "autopilot_left": ask["autopilot_left"], "generation": null,
             "snoozed_until": null, "snoozed_at": null, "back_early": null, "title": title,
+            "acknowledged_by": null, "acknowledged_at": null,
             "ask_order": order, "runner": ask["runner"], "last_seen": ask["last_seen"],
         }));
     }

@@ -154,6 +154,13 @@ pub const COMMANDS: &[Command] = &[
         ],
     },
     Command {
+        verb: "ack",
+        summary: "Acknowledges an alarm or a warning on the desk",
+        usage: &["priory ack KIND ID [--person NAME]"],
+        about: "Records who saw a desk alarm or warning and when, without resolving it. It sorts after the unacknowledged items of its priority.",
+        flags: &[("--person NAME", "who saw it, me by default")],
+    },
+    Command {
         verb: "todo",
         summary: "Keeps your own to-dos on the desk",
         usage: &[
