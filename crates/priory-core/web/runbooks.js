@@ -1,0 +1,61 @@
+// What the Runbooks page reads from `/api/runbooks` (DESIGN.md, Runbooks page).
+import { plural } from "./desk.js";
+import { stateWords } from "./stack.js";
+
+/** The statuses that wait on the person: the stack's pull requests wait on a review or a merge. */
+const READY = ["ready to review", "ready to merge"];
+export const isReady = (status) => READY.includes(status);
+
+/** A status's text role and icon. @param {string} status */
+export function statusLook(status) {
+  if (status === "merged") return ["ok", "check"];
+  if (isReady(status)) return ["wait", "clock"];
+  if (status === "CI running" || status === "in progress") return ["live", "circle-dot"];
+  if (status === "changes requested") return ["warn", "circle-alert"];
+  if (status === "failed" || status.endsWith(" failing")) return ["danger", "circle-x"];
+  return ["dim", "circle-dashed"];
+}
+
+/** The steps not merged yet. */
+export const left = (runbook) => runbook.total - runbook.done;
+
+/** The line under the page's title: "2 runbooks, 7 steps left, 2 ready". */
+export function totals(runbooks) {
+  const steps = runbooks.reduce((sum, runbook) => sum + left(runbook), 0);
+  const ready = runbooks.flatMap((runbook) => runbook.steps).filter((step) => isReady(step.status)).length;
+  return [plural(runbooks.length, "runbook"), `${plural(steps, "step")} left`, ready ? `${ready} ready` : null].filter(Boolean).join(", ");
+}
+
+/** A pull request's short name, `shop#212`, from `github:acme/shop#212`. */
+export const prName = (pull) => `${String(pull.pull_request).replace(/^github:/, "").replace(/#\d+$/, "").split("/").pop()}#${pull.number}`;
+
+/** What a pull request's row says after its name: "merged", "approved, 3/3", "2/3, running", "lint failing". */
+export function prWords(pull) {
+  if (pull.state !== "open") return pull.state;
+  const checks = pull.checks ?? [];
+  const failing = checks.filter((check) => check.conclusion && !["success", "skipped", "neutral"].includes(check.conclusion));
+  if (failing.length === 1) return `${failing[0].name} failing`;
+  if (failing.length) return `${failing.length} checks failing`;
+  const passed = checks.filter((check) => check.conclusion).length;
+  const running = checks.length > passed;
+  const words = [pull.review ? stateWords(pull.review) : null, checks.length ? `${passed}/${checks.length}` : null, running ? "running" : null];
+  return words.filter(Boolean).join(", ") || "open";
+}
+
+/** The steps whose title, a task's title or key, or a pull request's name or title holds `query`. */
+export function filtered(steps, query) {
+  const want = query.trim().toLowerCase();
+  if (!want) return steps;
+  const texts = (step) => [
+    step.title,
+    ...step.entries.flatMap((entry) => [entry.title, entry.key]),
+    ...step.pull_requests.flatMap((pull) => [prName(pull), `#${pull.number}`, pull.title]),
+  ];
+  return steps.filter((step) => texts(step).some((text) => text && String(text).toLowerCase().includes(want)));
+}
+
+/** The runbook an address such as `/runbooks/4` names, else the first. */
+export function picked(runbooks, href) {
+  const id = String(href ?? "").split(/[?#]/)[0].split("/").filter(Boolean)[1];
+  return runbooks.find((runbook) => String(runbook.batch.id) === id) ?? runbooks[0] ?? null;
+}

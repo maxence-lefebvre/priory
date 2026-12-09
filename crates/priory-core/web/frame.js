@@ -39,7 +39,7 @@ export const plain = (layout) => Boolean(layout.tabs?.every((child) => child.pan
 // Lists whose rows open a page of their own, so they take the whole width, with no drawer.
 const OWN_PAGE = ["tasks", "runs", "queue"];
 // Pages with neither a list nor a drawer.
-const UTILITY = ["memories", "reports", "costs", "workflow", "settings", "more", "journals"];
+const UTILITY = ["memories", "reports", "costs", "workflow", "settings", "more", "journals", "runbooks"];
 
 /**
  * The shell around the page: the class of its grid, the navigation entry that is current, and the

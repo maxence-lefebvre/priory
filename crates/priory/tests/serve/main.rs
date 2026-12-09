@@ -914,6 +914,7 @@ mod queue;
 mod reports;
 mod requests;
 mod revisions;
+mod runbooks;
 mod schedules;
 mod sentry;
 mod startup;

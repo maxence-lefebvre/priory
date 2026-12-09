@@ -1034,3 +1034,40 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .jstate .btn { margin-left: auto; }
 .rail .journals { margin-top: auto; }
 .rail .journals + .settings { margin-top: 0; }
+/* Runbooks (DESIGN.md, Runbooks page). */
+.rail .runbooks { margin-top: auto; }
+.rail .runbooks + .journals { margin-top: 0; }
+.rbtabs { display: flex; gap: 6px; overflow-x: auto; padding: 8px var(--gutter) 0; }
+.rbtabs a { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: var(--chip); padding: 0 10px; border-radius: var(--radius-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font: 500 var(--type-small) var(--font-ui); color: var(--text); white-space: nowrap; }
+.rbtabs a .num { color: var(--text-3); font-size: 13px; }
+.rbtabs a[aria-selected="true"] { background: var(--emph); color: var(--on-emph); box-shadow: none; }
+.rbtabs a[aria-selected="true"] .num { color: var(--on-emph); }
+.rbook { display: flex; flex-direction: column; gap: 12px; padding: 16px var(--gutter) 24px; }
+.rbhead h2 { font: 600 17px/22px var(--font-ui); overflow-wrap: anywhere; }
+.rbhead h2 .mono { font: 400 12.5px/1 var(--font-mono); color: var(--text-3); }
+.rbhead .meta { margin-top: 2px; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+.rbhead .meta a { color: var(--text-2); }
+.rbprog { height: 6px; border-radius: var(--radius-sm); background: var(--raised); overflow: hidden; }
+.rbprog span { display: block; height: 100%; background: var(--text-2); }
+.rbfind { height: var(--control); display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: var(--radius-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--control-line); color: var(--text-3); }
+.rbfind:focus-within { outline: 2px solid var(--action-text); outline-offset: 2px; }
+.rbfind input { flex: 1; min-width: 0; height: 100%; border: 0; padding: 0; background: transparent; color: var(--text); font: 400 16px/1 var(--font-ui); outline: 0; }
+.rbfind input::placeholder { color: var(--text-3); }
+.rbsteps { list-style: none; border-top: 1px solid var(--line); }
+.rbstep { display: grid; grid-template-columns: 24px 160px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 10px 8px; border-bottom: 1px solid var(--line); font: 400 15px/20px var(--font-ui); }
+.rbstep.ready { box-shadow: inset 2px 0 0 var(--count); }
+.rbstep .n { color: var(--text-3); }
+.rbpill { justify-self: start; display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px; border-radius: var(--radius-sm); border: 1px solid var(--line); font: 500 13px/18px var(--font-ui); white-space: nowrap; }
+.rbstep.ready .rbpill { border-color: var(--count); }
+.rbtitle { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rbtitle .tt { overflow-wrap: anywhere; }
+.rbtitle .rbprs, .rbtitle .rbkeys { display: flex; flex-wrap: wrap; gap: 4px 12px; font: 400 13px/18px var(--font-ui); color: var(--text-2); }
+.rbtitle .mono { font: 400 12.5px/18px var(--font-mono); color: var(--text); }
+.rbtitle .rbkeys .mono { color: var(--text-3); }
+.rbstep .lk { font: 400 13px/20px var(--font-ui); color: var(--text-2); white-space: nowrap; }
+@media (max-width: 599px) {
+  .rbstep { grid-template-columns: 20px minmax(0, 1fr); gap: 4px 10px; padding: 10px 0 10px 8px; }
+  .rbstep .rbpill, .rbstep .lk { grid-column: 2; }
+  .rbstep .rbtitle { grid-column: 2; grid-row: 1; }
+  .rbstep .n { grid-row: 1; }
+}

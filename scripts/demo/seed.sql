@@ -270,3 +270,27 @@ WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c WHERE n < 10)
 INSERT INTO inbox (id,type,subject,time,data,links,outcome,task)
 SELECT printf('pc%d',n),'github.check_run.completed','acme/shop#212',strftime('%Y-%m-%dT%H:%M:%SZ','now',printf('-%d minutes',185+n*5)),
  json_object('repo','acme/shop','pull_request',212,'head_sha','a1f3c9e5b2d4','name',printf('test (shard %d)',n),'conclusion','success'),'[]','routed',1 FROM c;
+-- a second going batch, for Runbooks: a stack of two pull requests, the bottom one approved and green
+INSERT INTO tasks (id,key,workflow,step,state,band,lane,trigger,source,repo,tldr,created,changed,entered,model,branch,reason) VALUES
+(15,'ENG-280','plan-batch','done','done','later','payments','cli','seed-15','acme/shop','Plan the quota limits',strftime('%Y-%m-%dT%H:%M:%SZ','now','-9 hours'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-8 hours'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-8 hours'),'claude-opus-5-5',NULL,NULL),
+(16,'ENG-281','implement','approve-pr','asleep','later','payments','batch','seed-16','acme/shop','Add the quota model',strftime('%Y-%m-%dT%H:%M:%SZ','now','-8 hours'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-35 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-35 minutes'),'claude-sonnet-5-5','eng-281-quota-model',NULL),
+(17,'ENG-282','implement','implement','asleep','later','payments','batch','seed-17','acme/shop','Enforce quotas at the API',strftime('%Y-%m-%dT%H:%M:%SZ','now','-8 hours'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-20 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-20 minutes'),'claude-sonnet-5-5','eng-282-enforce-quotas',NULL),
+(18,'ENG-283','implement','implement','held','later','payments','batch','seed-18','acme/shop','Show a banner when an account nears its quota',strftime('%Y-%m-%dT%H:%M:%SZ','now','-8 hours'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-8 hours'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-8 hours'),'claude-sonnet-5-5','eng-283-quota-banner','waits for ENG-281 to merge');
+INSERT INTO batches (id,key,task,title,repo,band,lane,issues,entries_workflow,state,plan,plan_revision,asked_revision,went,went_by) VALUES
+(2,'linear:ENG-280',15,'Quota limits','acme/shop','later','payments','["ENG-281","ENG-282","ENG-283"]','implement','going',
+'{"title":"Quota limits","entries":[{"id":"e1","issue":"ENG-281","title":"Add the quota model","brief":"Add the table and its model.","after":[]},{"id":"e2","issue":"ENG-282","title":"Enforce quotas at the API","brief":"Reject a request past the quota.","after":[{"entry":"e1","moment":"waiting","why":"it stacks on the model"}]},{"id":"e3","issue":"ENG-283","title":"Show a banner when an account nears its quota","brief":"Read the quota in the header.","after":[{"entry":"e1","moment":"merged","why":"it reads the new table"}]}],"close":[]}',
+1,1,strftime('%Y-%m-%dT%H:%M:%SZ','now','-8 hours'),'cli');
+UPDATE tasks SET batch = 2, batch_entry = 'e1' WHERE id = 16;
+UPDATE tasks SET batch = 2, batch_entry = 'e2', base_task = 16 WHERE id = 17;
+UPDATE tasks SET batch = 2, batch_entry = 'e3' WHERE id = 18;
+INSERT INTO holds (task,reason,kind,target,resume,created) VALUES (18,'waits for ENG-281 to merge','merged',16,'queued',strftime('%Y-%m-%dT%H:%M:%SZ','now','-8 hours'));
+INSERT INTO pull_requests (task,resource,branch,base,state) VALUES (16,'github:acme/shop#251','eng-281-quota-model','main','open'),(17,'github:acme/shop#252','eng-282-enforce-quotas','eng-281-quota-model','open');
+INSERT OR IGNORE INTO owns (task, resource) VALUES (16,'github:acme/shop#251'),(17,'github:acme/shop#252'),(15,'ENG-280'),(16,'ENG-281'),(17,'ENG-282'),(18,'ENG-283');
+INSERT INTO inbox (id,type,subject,time,data,links,outcome,task) VALUES
+('q1','github.pull_request.opened','acme/shop#251',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 hours'),'{"repo":"acme/shop","pull_request":251,"head_sha":"b7e2d1","head_branch":"eng-281-quota-model","base_branch":"main","title":"Add the quota model","state":"open"}','[]','routed',16),
+('q2','github.check_run.completed','acme/shop#251',strftime('%Y-%m-%dT%H:%M:%SZ','now','-150 minutes'),'{"repo":"acme/shop","pull_request":251,"head_sha":"b7e2d1","name":"test","conclusion":"success"}','[]','routed',16),
+('q3','github.check_run.completed','acme/shop#251',strftime('%Y-%m-%dT%H:%M:%SZ','now','-150 minutes'),'{"repo":"acme/shop","pull_request":251,"head_sha":"b7e2d1","name":"lint","conclusion":"success"}','[]','routed',16),
+('q4','github.pull_request_review.submitted','acme/shop#251',strftime('%Y-%m-%dT%H:%M:%SZ','now','-35 minutes'),'{"repo":"acme/shop","pull_request":251,"state":"approved","actor":"reviewer-a"}','[]','routed',16),
+('q5','github.pull_request.opened','acme/shop#252',strftime('%Y-%m-%dT%H:%M:%SZ','now','-60 minutes'),'{"repo":"acme/shop","pull_request":252,"head_sha":"c41a90","head_branch":"eng-282-enforce-quotas","base_branch":"eng-281-quota-model","title":"Enforce quotas at the API","state":"open"}','[]','routed',17),
+('q6','github.check_run.completed','acme/shop#252',strftime('%Y-%m-%dT%H:%M:%SZ','now','-20 minutes'),'{"repo":"acme/shop","pull_request":252,"head_sha":"c41a90","name":"test","conclusion":"success"}','[]','routed',17),
+('q7','github.check_run.completed','acme/shop#252',strftime('%Y-%m-%dT%H:%M:%SZ','now','-20 minutes'),'{"repo":"acme/shop","pull_request":252,"head_sha":"c41a90","name":"lint","conclusion":"failure"}','[]','routed',17);

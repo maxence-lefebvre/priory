@@ -29,6 +29,7 @@ the terms, and the [PRD](../prd.md#milestones) holds the milestones.
 - [Skills per agent](agent-skills.md)
 - [Approve by confidence](approve-by-confidence.md)
 - [A circuit breaker on a repeated failure](circuit-breaker.md)
+- [Patterns from an agent cockpit](cockpit-patterns.md)
 - [claude.ai connectors](claude-ai-connectors.md)
 - [Cloud runs](cloud-runs.md)
 - [Consulting an investigator](consult.md)

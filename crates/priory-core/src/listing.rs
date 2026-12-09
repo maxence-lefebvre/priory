@@ -2200,17 +2200,34 @@ fn parsed_plan(mut found: Value) -> Value {
     plan
 }
 
-/// The latest pull request task `id` owns, as its stored GitHub events tell it: its title, state,
-/// latest review and the latest conclusion of each check run on its latest head. The head comes
-/// from the pull request's own events, since a check run on an older commit can complete later.
+/// The latest pull request task `id` owns that has stored GitHub events, as `pull_request_at`
+/// reads it.
 fn pull_request(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
+    let subject: Option<String> = db
+        .query_row(
+            "SELECT substr(owns.resource, 8) FROM owns
+             WHERE owns.task = ?1 AND owns.resource LIKE 'github:%#%' AND EXISTS (
+               SELECT 1 FROM inbox WHERE inbox.subject = substr(owns.resource, 8)
+                 AND (inbox.type LIKE 'github.pull_request%' OR inbox.type LIKE 'github.check_run%'))
+             ORDER BY owns.rowid DESC LIMIT 1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match subject {
+        Some(subject) => pull_request_at(db, &subject),
+        None => Ok(None),
+    }
+}
+
+/// Pull request `subject`, such as `owner/name#7`, as its stored GitHub events tell it: its title,
+/// state, latest review and the latest conclusion of each check run on its latest head. The head
+/// comes from the pull request's own events, since a check run on an older commit can complete
+/// later. None when no event of it is stored.
+pub(crate) fn pull_request_at(db: &Connection, subject: &str) -> rusqlite::Result<Option<Value>> {
     let found = rows(
         db,
-        "WITH pr AS (SELECT substr(owns.resource, 8) AS subject FROM owns
-           WHERE owns.task = ?1 AND owns.resource LIKE 'github:%#%' AND EXISTS (
-             SELECT 1 FROM inbox WHERE inbox.subject = substr(owns.resource, 8)
-               AND (inbox.type LIKE 'github.pull_request%' OR inbox.type LIKE 'github.check_run%'))
-           ORDER BY owns.rowid DESC LIMIT 1),
+        "WITH pr AS (SELECT ?1 AS subject),
          events AS (SELECT inbox.seq, inbox.type, inbox.time, inbox.data FROM inbox JOIN pr
            ON inbox.subject = pr.subject
            WHERE inbox.type LIKE 'github.pull_request%' OR inbox.type LIKE 'github.check_run%'),
@@ -2244,7 +2261,7 @@ fn pull_request(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
                 AND json_extract(data, '$.head_sha') = known.head_sha
               ORDER BY json_extract(data, '$.name'), seq)) AS checks
          FROM head, known",
-        [id],
+        [subject],
     )?;
     let Some(mut pull) = found.as_array().and_then(|rows| rows.first()).cloned() else {
         return Ok(None);
