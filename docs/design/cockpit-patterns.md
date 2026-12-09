@@ -11,7 +11,8 @@ The look stays Graphite, and [DESIGN.md](../../DESIGN.md) wins where they differ
 Status: slice 1 is built: the read-only Runbooks page and `GET /api/runbooks`
 ([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)). Slice
 18 is built: `GET /api/usage`, which the rail meters will read
-([serve.md](../reference/serve.md#usage)). The other slices are not built.
+([serve.md](../reference/serve.md#usage)). Slice 22 is built: the Say box lists the queued prompts
+([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)). The other slices are not built.
 
 The source is two pages: [desktop.html](https://quaresc.github.io/cockpit/desktop.html), the app,
 and [terminal.html](https://quaresc.github.io/cockpit/terminal.html), the terminal plugin. Their
@@ -390,4 +391,5 @@ reviews the boards. Smallest first within each change; change 1 first.
 20. Not built. Rail, change 7: the detail on hover, focus or tap, and the Plan usage section at the top of More
     on a phone.
 21. Not built. Costs, change 7: a Plan usage section in the Costs panel, which the detail links to.
-22. Not built. Task page, change 8: the Say box lists the queued prompts.
+22. Built. Task page, change 8: the Say box lists the queued prompts, in [DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)
+    and [serve.md](../reference/serve.md#task-in-detail).
