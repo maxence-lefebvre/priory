@@ -1,7 +1,7 @@
 // The Desk (DESIGN.md, Desk): what needs a person, the one next thing, Up next and Since you looked,
 // by saved view. A wide Desk draws a table; a phone's ends with the Answer capsule.
 import { memo, useEffect, useRef } from "react";
-import { askHeading, routedMark, runnerOf } from "../asks.js";
+import { askHeading, cardOptions, routedMark, runnerOf } from "../asks.js";
 import { asked, cache, deskReadAt, refresh } from "../data.js";
 import { actionNote, autopilotView, batchParts, capsuleWords, countHead, countWords, deskModel, dueParts, mergeSince, nextLink, onRoom, plural, rowAction, sinceGroups, taskRepo } from "../desk.js";
 import { DESK_VIEWS } from "../frame.js";
@@ -25,7 +25,7 @@ import { useKeptFocus } from "../hooks/useKeptFocus.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { useOlder } from "../hooks/useOlder.js";
 import { useMinute } from "../hooks/useScreen.js";
-import { AskRow, AskTableRow, Fold, KeyHints, OlderRow, RunnerTag, SentLine, useListSearch } from "./Asks.jsx";
+import { AskRow, AskTableRow, CardOptions, Fold, KeyHints, OlderRow, RunnerTag, SentLine, useListSearch } from "./Asks.jsx";
 import { usePlace } from "./place.js";
 
 // What the page holds beyond the reads: the row or to-do whose action is in flight, and each one's
@@ -421,6 +421,7 @@ function useDeskBody({ model, data, olderTasks }, wide) {
 const CountWords = ({ model }) => countWords({ oldest: model.open[0] ? age(model.open[0].since) : null, stopped: model.stopped.length, todos: model.todos.length, reports: model.reports.length, other: model.other.length });
 
 // The one next thing (DESIGN.md, Desk): the desk's `next`, an alarm or the ask that ranks first, and why.
+// An ask of up to 4 options, with no command or plan to read, shows them; any other keeps Answer….
 const NextCard = memo(function NextCard({ model, data }) {
   const item = model.next;
   if (!item) return null;
@@ -435,7 +436,7 @@ const NextCard = memo(function NextCard({ model, data }) {
     <section className="next" aria-label="The next thing"><p className="l1"><Tile state={kind} size="sm" /><span className="mono">{taskLabel(item.key)}</span><span>{item.step || ""}</span><span className="age"><Time iso={item.since} /></span></p>
       <p className="q">{item.kind === "todo" ? <TodoText item={item} /> : <Linked text={text} repo={repo} />}</p>{ask && routedMark(ask) ? <p className="why t-live">{routedMark(ask)}</p> : null}{runnerOf(ask) ? <p className="why"><RunnerTag ask={ask} />{" "}<SentLine ask={ask} /></p> : null}<p className={`why t-${role(kind)}`}><Linked text={item.why} repo={repo} /></p>
       {ask?.recommendation ? <p className="rec"><Icon name="corner-down-right" size="s15" /><span>{ask.recommendation}</span></p> : null}
-      {item.kind === "todo" ? <TodoDone id={item.id} place="next" /> : href ? <a className={`btn ${ask ? "primary" : "secondary"}`} href={href}>{verb}</a> : null}</section>
+      {item.kind === "todo" ? <TodoDone id={item.id} place="next" /> : ask && cardOptions(ask) ? <CardOptions ask={ask} /> : href ? <a className={`btn ${ask ? "primary" : "secondary"}`} href={href}>{verb}</a> : null}</section>
   );
 });
 
