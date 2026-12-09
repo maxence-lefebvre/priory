@@ -22,7 +22,7 @@ import { PageState, readError } from "../components/PageState.jsx";
 import { PageTop, Panel } from "../components/PhonePage.jsx";
 import { SavedViews } from "../components/SavedViews.jsx";
 import { Drain } from "../components/TaskActs.jsx";
-import { TaskSections, sectionsOf } from "../components/TaskSections.jsx";
+import { IssueTitle, TaskSections, sectionsOf } from "../components/TaskSections.jsx";
 import { Linked, Markdown, Time } from "../components/Text.jsx";
 import { usePageReads, useAsks, useDesk, useStore, useTasks } from "../hooks/useData.js";
 import { useBatch } from "../hooks/useBatch.js";
@@ -709,7 +709,7 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
     <div className="ask">
       <p className="ctx">{wide ? null : <Tile state="ask" size="sm" />}<TaskKey ask={ask} owner={owner} /><span>{ask.step}</span><span>{ask.lane || ""}</span>{ask.command ? <span className="tag">Command</span> : null}<RunnerTag ask={ask} />{wide ? null : <><span><Time iso={ask.since} /></span><span>{`revision ${ask.revision}`}</span></>}</p>
       {ask.risk_estimate ? <p className="note"><Icon name="lock" size="s15" /><span>{ask.risk_estimate.line}</span></p> : null}
-      {compact ? <h1 className="question"><Linked text={askHeading(ask)} repo={ask.repo} /></h1> : <h2 className="question"><Linked text={askHeading(ask)} repo={ask.repo} /></h2>}{decided}</div>
+      {compact ? <h1 className="question"><Linked text={askHeading(ask)} repo={ask.repo} /></h1> : <h2 className="question"><Linked text={askHeading(ask)} repo={ask.repo} /></h2>}<IssueTitle title={ask.task_title} heading={askHeading(ask)} />{decided}</div>
   );
   // A go ask reads its batch's plan first; the planning task's own plan result says the same.
   const plan = batch ? (

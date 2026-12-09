@@ -1,4 +1,4 @@
-// Brief, Progress, Plan, PR, Inbox and Trace of a task, each left out when the task lacks it.
+// Issue, Brief, Progress, Plan, PR, Inbox and Trace of a task, each left out when the task lacks it.
 import { memo } from "react";
 import { lostComments, planParts } from "../asks.js";
 import { progressView } from "../desk.js";
@@ -15,6 +15,26 @@ import { Linked, Markdown, Time } from "./Text.jsx";
 
 export const Section = memo(function Section({ id, icon, title, meta, children }) {
   return <section className="sect" id={id}><div className="sh"><Icon name={icon} size="s15" />{title}<span className="meta">{meta}</span></div>{children}</section>;
+});
+
+/** The title of the issue a task came from, under a heading that does not already say it. */
+export const IssueTitle = memo(function IssueTitle({ title, heading }) {
+  return title && title !== heading ? <p className="issuetitle"><Linked text={title} /></p> : null;
+});
+
+/** `url` when it is a web page, so an issue's link never runs script. */
+const webPage = (url) => (/^https?:\/\//i.test(String(url ?? "")) ? url : null);
+
+const Issue = memo(function Issue({ task }) {
+  const { description, url } = task.brief || {};
+  if (!description) return null;
+  const link = webPage(url);
+  return (
+    <Section id="issue" icon="file-text" title="Issue" meta="">
+      <Markdown text={description} repo={task.repo} />
+      {link ? <p className="text"><a href={link} rel="noopener noreferrer" target="_blank"><Icon name="external-link" size="s15" />Open the issue</a></p> : null}
+    </Section>
+  );
 });
 
 const Brief = memo(function Brief({ task }) {
@@ -206,6 +226,7 @@ const stackOf = (task, tasks) => task.stack ?? tasks?.find((each) => each.id ===
 export function sectionsOf(task, tasks) {
   const pr = task.pull_request || prStack(stackOf(task, tasks)).label ? "PR" : task.triage?.length ? "Feedback" : null;
   return [
+    task.brief?.description && ["issue", "Issue"],
     (task.brief?.request || task.brief?.result) && ["brief", "Brief"],
     progressView(task.progress) && ["progress", "Progress"],
     (task.plan_file || task.plan) && ["plan", "Plan"],
@@ -220,5 +241,5 @@ export function sectionsOf(task, tasks) {
 export const TaskSections = memo(function TaskSections({ task, tasks, only, ask }) {
   const stack = stackOf(task, tasks);
   const shows = (key) => !only || only.includes(key);
-  return <>{shows("brief") ? <Brief task={task} /> : null}{shows("progress") ? <Progress task={task} /> : null}{shows("plan") ? <Plan task={task} ask={ask} /> : null}{shows("pr") ? <PullRequest task={task} stack={stack} /> : null}{shows("inbox") ? <Inbox task={task} tasks={tasks} /> : null}{shows("trace") ? <Trace task={task} /> : null}</>;
+  return <>{shows("issue") ? <Issue task={task} /> : null}{shows("brief") ? <Brief task={task} /> : null}{shows("progress") ? <Progress task={task} /> : null}{shows("plan") ? <Plan task={task} ask={ask} /> : null}{shows("pr") ? <PullRequest task={task} stack={stack} /> : null}{shows("inbox") ? <Inbox task={task} tasks={tasks} /> : null}{shows("trace") ? <Trace task={task} /> : null}</>;
 });

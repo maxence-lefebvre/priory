@@ -193,3 +193,19 @@ test("T on an open ask opens its task, and does nothing while single-key shortcu
     document.querySelector = querySelector;
   }
 });
+
+test("an ask from an issue shows the issue's title under its heading and an Issue tab with its description as text", (t) => {
+  const asks = ASKS.map((one) => (one.id === 3 ? { ...one, question: "Which cluster?\nPick one.", task_title: "Fix <i>search</i>" } : one));
+  const task = { ...TASK, brief: { ...TASK.brief, title: "Fix <i>search</i>", description: "Steps <img src=x onerror=alert(1)>", url: "javascript:alert(1)" } };
+  const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, asks, task });
+
+  assert.match(html, />ENG-3<\/a> asks at implement<\/h1><p class="issuetitle">Fix &lt;i&gt;search&lt;\/i&gt;<\/p>/);
+  assert.match(html, /<a href="#why" aria-current="true">Why<\/a><a href="#issue" aria-current="false">Issue<\/a><a href="#brief"/);
+  assert.match(html, /<section class="sect" id="issue">.*<p>Steps &#60;img src=x onerror=alert\(1\)&#62;<\/p>/);
+  assert.doesNotMatch(html, /<img|javascript:/, "the description and its link stay inert");
+});
+
+test("an ask without a task title or description draws neither", (t) => {
+  const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" } });
+  assert.doesNotMatch(html, /issuetitle|id="issue"|href="#issue"/);
+});

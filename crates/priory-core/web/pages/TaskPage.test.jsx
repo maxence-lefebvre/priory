@@ -169,3 +169,17 @@ test("a bare task draws no section", (t) => {
 test("a task body with no revision keeps its actions off", (t) => {
   assert.equal(draw(t, { revision: undefined }).match(/class="btn secondary act " aria-disabled="true"/g).length, 2);
 });
+
+test("a task from an issue shows the issue's title under its heading, and an Issue tab only with a description", (t) => {
+  const brief = { title: "Fix the <i>login</i>", description: "Steps\n<script>x</script>", url: "https://linear.app/acme/issue/ENG-7" };
+  const full = head(t, { brief });
+  const bare = head(t, { brief: { title: brief.title } });
+  const body = draw(t, { brief });
+
+  assert.match(full, /<\/h1><p class="issuetitle">Fix the &lt;i&gt;login&lt;\/i&gt;<\/p><\/div>/);
+  assert.match(full, /<a href="#task" aria-current="true">Task<\/a><a href="#issue" aria-current="false">Issue<\/a><\/nav>/);
+  assert.match(bare, /<p class="issuetitle">/);
+  assert.doesNotMatch(bare, /href="#issue"/);
+  assert.match(body, /<section class="sect" id="issue">.*&#60;script&#62;x&#60;\/script&#62;.*<a href="https:\/\/linear.app\/acme\/issue\/ENG-7" rel="noopener noreferrer" target="_blank">.*Open the issue<\/a>/);
+  assert.doesNotMatch(body, /<script/);
+});
