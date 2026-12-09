@@ -354,7 +354,8 @@ sentry	4	2	1	33%	1	345	$0.60
   run, or withdrawn because the asking task moved on.
 - `seconds` is the mean time from the question to the consult's end, the wait for room included.
 - `cost` sums each consult's priced tokens. A consult that ended with no tokens, or with a model
-  that has no price, counts as $0.
+  that has no price, counts as $0. A withdrawn consult also counts as $0, even when its
+  investigator's run spent tokens: the withdrawal records no cost.
 
 A consult still open is not counted. `--json` prints `{"since": ..., "rows": [...]}`, each row with
 `investigator`, `consults`, `reported`, `unknown`, `no_report`, `seconds` and `cost_usd`, and
