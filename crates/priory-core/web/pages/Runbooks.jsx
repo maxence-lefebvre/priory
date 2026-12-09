@@ -2,12 +2,13 @@
 // come from issues and pull requests, so each is a text child, never HTML or Markdown.
 import { memo, useState } from "react";
 import { Icon } from "../components/Icon.jsx";
+import { PageState } from "../components/PageState.jsx";
 import { Time } from "../components/Text.jsx";
 import { clock, date, today } from "../times.js";
 import { useStore } from "../hooks/useData.js";
 import { useRunbooks } from "../hooks/useRunbooks.js";
 import { filtered, isReady, left, picked, prName, prWords, statusLook, totals } from "../runbooks.js";
-import { failureWords, session } from "../session.js";
+import { session } from "../session.js";
 import { listClass, usePlace } from "./place.js";
 
 export const Runbooks = memo(function Runbooks() {
@@ -37,17 +38,14 @@ export const Runbooks = memo(function Runbooks() {
   );
 });
 
-/** What the read says before its runbooks: an error with Retry, offline, or loading. */
-function Status({ read }) {
+/** What the read says before its runbooks: the page's skeleton or its error until the first read lands, then whether it is stale. */
+const Status = memo(function Status({ read }) {
   const { failed } = useStore(session);
+  if (!read.data) return <PageState what="the runbooks" error={read.error} onRetry={() => read.refetch()} />;
+  if (!failed && !read.error) return null;
   const at = read.dataUpdatedAt ? new Date(read.dataUpdatedAt).toISOString() : null;
-  if (read.error) {
-    return <p className="note warn jstate" role="alert"><Icon name="circle-x" size="s15" /><span>{`Could not load the runbooks: ${failureWords(read.error)}. Check that the daemon runs on its runner, then retry.`}</span><button type="button" className="btn secondary" onClick={() => read.refetch()}>Retry</button></p>;
-  }
-  if (failed && read.data) return <p className="stale" role="status">Reconnecting.{at ? <> Last update <Time iso={at} />.</> : null}</p>;
-  if (!read.data) return <p className="empty" role="status">Loading the runbooks…</p>;
-  return null;
-}
+  return <p className="stale" role="status">Reconnecting.{at ? <> Last update <Time iso={at} />.</> : null}</p>;
+});
 
 const Runbook = memo(function Runbook({ runbook }) {
   const [query, setQuery] = useState("");

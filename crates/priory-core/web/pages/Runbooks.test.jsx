@@ -23,8 +23,9 @@ const STEPS = [
 ];
 const RUNBOOK = { batch: { id: 4, key: "batch:2026-11-21-1", title: "Daily quotas", repo: "acme/api", lane: null, went: "2026-11-21T09:00:00Z" }, done: 1, total: 2, updated: "2026-11-21T16:35:00Z", steps: STEPS };
 
-function draw(t, listed, href = "/runbooks") {
-  cache.setQueryData(runbooks().queryKey, { revision: 1, runbooks: listed });
+function draw(t, listed, href = "/runbooks", { error = null } = {}) {
+  if (error) cache.getQueryCache().build(cache, { queryKey: runbooks().queryKey }).setState({ status: "error", error });
+  else if (listed) cache.setQueryData(runbooks().queryKey, { revision: 1, runbooks: listed });
   t.after(() => cache.clear());
   return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ size: "wide", href }}><Runbooks /></Place.Provider></QueryClientProvider>);
 }
@@ -33,6 +34,18 @@ test("no going batch says how a runbook starts", (t) => {
   const html = draw(t, []);
   assert.match(html, /<p class="empty">No runbooks yet\. A batch gets one once it goes: start one with <code>priory batch add<\/code>, then answer its go ask\.<\/p>/);
   assert.doesNotMatch(html, /role="tablist"/);
+});
+
+test("while the runbooks load the page draws its head and no empty text", (t) => {
+  const html = draw(t, null);
+  assert.match(html, /<div class="jhead"><h1>Runbooks<\/h1><\/div><div class="scroll"><\/div>/);
+  assert.doesNotMatch(html, /No runbooks yet/);
+});
+
+test("a read that failed names the runbooks with a detail line and Retry, not the empty text", (t) => {
+  const html = draw(t, null, "/runbooks", { error: Object.assign(new Error("/api/runbooks answered 503"), { path: "/api/runbooks", status: 503 }) });
+  assert.match(html, /<div class="scroll"><div class="pagestate" role="alert"><svg[^]*?<\/svg><h2>Could not load the runbooks<\/h2><p>The daemon on this runner did not answer\. Check that <code>priory serve<\/code> or the daemon runs, then retry\.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><p class="more">Details: GET \/api\/runbooks, 503\.<\/p><\/div><\/div>/);
+  assert.doesNotMatch(html, /No runbooks yet|role="tablist"/);
 });
 
 test("a runbook shows its tab, header, progress and each stack step with its pull requests", (t) => {
