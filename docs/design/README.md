@@ -49,6 +49,7 @@ the terms, and the [PRD](../prd.md#milestones) holds the milestones.
 - [Sandboxes](sandboxes.md)
 - [Staged triggers](staged-triggers.md)
 - [Intent and no-op cases on a trigger](trigger-intent.md)
+- [A polish round for the web view](ui-polish.md)
 - [Urgent wakes](urgent-wakes.md)
 - [Usage caps](usage-caps.md)
 - [Views from any machine](views-from-any-machine.md)

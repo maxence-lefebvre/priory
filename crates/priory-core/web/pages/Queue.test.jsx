@@ -21,7 +21,8 @@ const task = (id, state, more = {}) => ({ id, key: `linear:ENG-${id}`, state, wo
 function draw(t, Part, { href = "/tasks", size = "wide", data = {}, errors = {} } = {}) {
   const cache = client({ api: async () => ({}) });
   for (const [key, value] of Object.entries(data)) cache.setQueryData(JSON.parse(key), value);
-  for (const [key, message] of Object.entries(errors)) cache.getQueryCache().build(cache, { queryKey: JSON.parse(key) }).setState({ status: "error", error: new Error(message) });
+  // Each error as the api answers it: what failed, and the path and status it names.
+  for (const [key, [path, status]] of Object.entries(errors)) cache.getQueryCache().build(cache, { queryKey: JSON.parse(key) }).setState({ status: "error", error: Object.assign(new Error(`${path} answered ${status}`), { path, status }) });
   t.after(() => cache.clear());
   return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ href, size }}><Part /></Place.Provider></QueryClientProvider>);
 }
@@ -67,5 +68,5 @@ test("the Queue's Held and Last day views draw task rows, with stacks from the t
   assert.match(held, /<div class="row" data-href="\/tasks\/7">.*<span>held<\/span><span class="tag">2 PRs<\/span>.*<span class="l3"><span class="t-[a-z]+">held<\/span><\/span>/);
   assert.match(draw(t, QueueList, { href: "/queue?view=ended", data: { [K("queue")]: { ...QUEUE, ended: [] } } }), /<div class="scroll"><p class="empty">No task ended in the last day.<\/p><\/div>/);
   assert.match(draw(t, QueueList, { href: "/queue", data: { [K("queue")]: { ...QUEUE, waiting: [], up_next: [], lanes: [] } } }), /<div class="scroll"><div class="sec">Up next<span>next 3 runs<\/span><\/div><p class="empty">Nothing is queued or scheduled to run next.<\/p><p class="empty">The queue is empty. A task waits here for its turn once it is added.<\/p><\/div>/);
-  assert.equal(draw(t, QueueList, { errors: { [K("queue")]: "/api/queue answered 500" } }), '<p class="empty">Could not load this page: /api/queue answered 500. Check that <code>priory serve</code> or the daemon runs, then retry.</p>');
+  assert.match(draw(t, QueueList, { errors: { [K("queue")]: ["/api/queue", 500] } }), /<div class="scroll"><div class="pagestate" role="alert"><svg[^]*?<\/svg><h2>Could not load the queue<\/h2><p>The server answered 500. Check that <code>priory serve<\/code> or the daemon runs, then retry.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><p class="more">Details: GET \/api\/queue, 500.<\/p><\/div><\/div><\/div>$/);
 });

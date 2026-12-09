@@ -15,7 +15,8 @@ import { age, ago, clock, date, today } from "../times.js";
 import { openAdd } from "../components/AddSheet.jsx";
 import { Connection } from "../components/Frame.jsx";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
-import { NotReady } from "../components/NotReady.jsx";
+import { PageState, readError } from "../components/PageState.jsx";
+import { PageTop, Panel } from "../components/PhonePage.jsx";
 import { SavedViews } from "../components/SavedViews.jsx";
 import { TaskActs } from "../components/TaskActs.jsx";
 import { Linked, Time } from "../components/Text.jsx";
@@ -68,8 +69,8 @@ function useDeskData() {
   const asks = useAsks(wanted);
   const queue = useQueue();
   const tasks = useTasks(wanted);
-  const results = [asks, queue, tasks];
-  if (!desk.data || results.some((result) => !result.data)) return { results };
+  const results = [desk, asks, queue, tasks];
+  if (results.some((result) => !result.data)) return { results };
   const data = { desk: desk.data, asks: asks.data.asks, queue: queue.data, tasks: tasks.data.tasks };
   return { results, data, model: deskModel(data, ago), olderTasks: tasks.data.older };
 }
@@ -472,7 +473,8 @@ const DeskPhone = memo(function DeskPhone({ read, preview }) {
 /** The Desk beside other panels. */
 export const DeskList = memo(function DeskList() {
   const read = useDeskData();
-  return read.data ? <DeskListBody read={read} /> : <NotReady results={read.results} />;
+  if (!read.data) return <div className="list" role="region" aria-label="Desk"><div className="lhead"><h1 tabIndex={-1}>Desk</h1></div><PageState what="the desk" error={readError(read.results)} desk /></div>;
+  return <DeskListBody read={read} />;
 });
 
 const DeskListBody = memo(function DeskListBody({ read }) {
@@ -492,7 +494,8 @@ const DeskListBody = memo(function DeskListBody({ read }) {
 /** The Desk alone on a phone. */
 export const DeskPage = memo(function DeskPage() {
   const read = useDeskData();
-  return <div className="flat">{read.data ? <DeskPhone read={read} preview={false} /> : <NotReady results={read.results} />}</div>;
+  if (!read.data) return <div className="flat"><PageTop title="Desk" /><Panel label="Desk"><PageState what="the desk" error={readError(read.results)} desk /></Panel></div>;
+  return <div className="flat"><DeskPhone read={read} preview={false} /></div>;
 });
 
 /** The Desk drawn small under a theme in Settings, once its listings are read. */

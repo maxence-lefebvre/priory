@@ -30,10 +30,10 @@ export async function api(path, signal) {
   const { token } = session.get();
   const kept = tagged.get(path);
   const headers = { Authorization: `Bearer ${token}`, ...(kept && { "If-None-Match": kept.tag }) };
-  const response = await fetch(path, { headers, cache: "no-store", signal });
+  const response = await fetch(path, { headers, cache: "no-store", signal }).catch((error) => Promise.reject(Object.assign(error, { path })));
   if (response.status === 304 && kept) return unchanged(kept.body, response.headers.get("Priory-Revision"));
-  if (response.status === 401) throw Object.assign(new Error("the token was refused"), { status: 401, token });
-  if (!response.ok) throw Object.assign(new Error(`${path} answered ${response.status}`), { status: response.status });
+  if (response.status === 401) throw Object.assign(new Error("the token was refused"), { status: 401, token, path });
+  if (!response.ok) throw Object.assign(new Error(`${path} answered ${response.status}`), { status: response.status, path });
   const body = await response.json();
   const tag = response.headers.get("ETag");
   if (tag) tagged.set(path, { tag, body });
