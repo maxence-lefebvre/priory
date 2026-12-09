@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 pub mod asks;
 pub mod attention;
+pub mod intake;
 
 /// The window a report covers when it names none.
 pub const SINCE: &str = "7 days";
