@@ -50,6 +50,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `private` | table | no | no term is private | Terms no run may publish to the repositories it lists. See [`[private]`](#private) | |
 | `sandboxes` | table of tables | no | no sandbox | The jails a workflow can start its agents in, by name. See [`[sandboxes.<name>]`](#sandboxesname) | |
 | `secrets` | table of tables | no | no secret | The secrets an agent or a step can get, by name. See [`[secrets.<name>]`](#secretsname) | |
+| `staged` | table | no | staged runs hold their agent's credentials | The secrets a staged task's irreversible run gets in place of its agent's own. See [`[staged]`](#staged) | |
 | `trust_worktrees` | bool | no | `false`: a person trusts each folder by hand | The daemon records Claude Code's, Codex's and direnv's folder trust for each run's worktree and clone, for the repositories the factory names. When the worktree has an `.envrc` that passes the check against the commit the task started from or the default branch, and `direnv` is installed, the run starts in its environment. See [sessions.md](../daemon/sessions.md#trusting-the-worktrees-and-the-clone) | `true` |
 | `patterns` | table | no | a pattern shows on the desk from 2 tasks | When a failure pattern shows on the desk. See [`[patterns]`](#patterns) | |
 | `upgrade` | table | no | nothing is looked up or installed | Which releases the daemon installs by itself. See [`[upgrade]`](#upgrade) | |
@@ -71,6 +72,7 @@ picker fills an idle queue from, and the zones that set how each picked task run
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `overlap` | boolean | no | `true` | Whether a task waits for an earlier active task whose branch changes the same files. A workflow's own [`overlap`](workflows.md) key turns the check off for that workflow's tasks only | `false` |
+| `overlap_ignore` | list of path globs | no | `[]` | Files that never count toward an overlap, such as a lockfile a rebase regenerates. See [path globs](memories.md#path-globs) | `["pnpm-lock.yaml", "**/Cargo.lock"]` |
 | `preempt` | list of bands | no | `[]` | The bands whose task at the head of the queue, waiting for memory or disk, may stop runs of a lower band at the end of their turn | `["blocker"]` |
 | `age` | duration | no | none: no task moves | How long a task waits in the queue for each band it moves up in start order, up to the highest band not in `preempt` | `"24h"` |
 | `review_limit` | integer, at least 1 | no | no limit | How many pull requests of a lane, or of a batch, may wait for a person before its new tasks wait to start. A lane's own [`review_limit`](lanes.md#lane-keys) replaces it for that lane. A task of the first band never waits | `5` |
@@ -732,6 +734,27 @@ as = "GH_TOKEN"
 repos = ["owner/name"]
 ```
 
+## `[staged]`
+
+What the irreversible run of a [staged task](../daemon/tools.md#staged-tasks) holds. With the
+table, that run gets these secrets in place of its agent's own, and starts from a short list of
+variables with no `gh` login and no SSH agent. A secret whose `repos` do not serve the task's
+repository is left out, so that run can get no token at all. Without a jail, the run can still read
+other credentials. See [secrets.md](../daemon/secrets.md#a-staged-run).
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `secrets` | array of strings | yes | | The declared [secrets](#secretsname) every staged irreversible run gets, and only these. `priory check` refuses a name the factory does not declare, and two names under one `as` | `["github-read"]` |
+
+```toml
+[secrets.github-read]
+env = "PRIORY_GH_READ"
+as = "GH_TOKEN"
+
+[staged]
+secrets = ["github-read"]
+```
+
 ## `[decisions.triage]`
 
 A decision model that sorts a person's feedback on a task's pull request or issue before the
@@ -885,6 +908,7 @@ day = 10.0                                     # dollars the lane may spend in a
 | ``unknown variant `<kind>`, expected `bwrap` `` | A sandbox `kind` other than `bwrap` |
 | `` `preempt` names band `<band>`, which is not one of <bands> `` | `[queue] preempt` names a band the factory lacks |
 | `` `preempt` names band `<band>`, the last band, which has no band below it `` | `[queue] preempt` names the last band, which has no lower band to stop |
+| `` in `overlap_ignore`, the path glob `<glob>` <why> `` | `[queue] overlap_ignore` holds a glob that starts with `/`, holds `[`, `]` or `\`, nests braces, or has an empty, `.`, `..` or misplaced `**` part |
 | ``invalid value: integer `0`, expected a nonzero u32`` | `[queue] review_limit` is 0 |
 | `` unknown variant `<value>`, expected `lane` or `trigger` `` | `[queue] fair` is neither `lane` nor `trigger` |
 | `` `[kit]` `<key>` is empty `` | `[kit] repo` or `ref` is blank |

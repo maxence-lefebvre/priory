@@ -8,7 +8,8 @@ finds by what each finding costs the person who runs a factory, and splits the f
 Each slice applies its own edits to [DESIGN.md](../../DESIGN.md).
 
 Status: partly built. Slice 1, frame first, is on `main`: the frame draws at once, and each page
-loads and fails in its own region. Slices 2 to 11 are not built.
+loads and fails in its own region. Slice 4, page titles, is on `main`: every page title takes
+`--type-page`. Slices 2, 3 and 5 to 11 are not built.
 
 ## How it was measured
 
@@ -245,7 +246,8 @@ reviews the boards.
    with skeletons and page-named errors.
 2. Not built. Stale strip: one signal in plain words with the data's age.
 3. Not built. Terminal page: the pinned tab bar, full-width rows, and the drawer's empty text.
-4. Not built. Page titles: `--type-page` on every page title.
+4. Built. Page titles: `--type-page` on every page title. `audit.mjs` reads one title size at
+   1440 and 390 px, and `titles.test.js` fails on a page title rule that sets its own size.
 5. Not built. Type tokens, after slice 4: every literal size other than a page title moved to a
    token, and a check that fails on a new one.
 6. Not built. Control heights: `--control-fine`, `--chip` and `--control` only, one height per row.

@@ -729,7 +729,7 @@ pub fn worktree(
         phased("clone", || {
             run(Command::new("git")
                 .args(["clone", "--quiet", "--no-checkout"])
-                .arg(format!("https://github.com/{repo}.git"))
+                .arg(github(repo))
                 .arg(&partial))
         })?;
         fs::rename(&partial, &clone).map_err(|error| error.to_string())?;
@@ -792,15 +792,18 @@ pub fn worktree(
     };
     let trunk = phased("fetch", || {
         // Before the fetch, which then brings the commit.
-        let trunk = (vouch && from.is_none())
-            .then(|| trunk(repo, loop_timeout()))
+        let vouched = (vouch && from.is_none())
+            .then(|| phased("fetch.trunk", || trunk_named(repo, loop_timeout())))
             .transpose()?;
-        soon(git(&clone).args(["fetch", "--quiet", "origin"]))?;
-        soon(git(&clone).args(["remote", "set-head", "origin", "--auto"]))?;
+        let named = vouched.as_ref().and_then(|(_, branch)| branch.as_deref());
+        fetch_default(&clone, named)?;
+        let trunk = vouched.map(|(commit, _)| commit);
         if let Some(trunk) = &trunk
             && run(git(&clone).args(["cat-file", "-e", trunk])).is_err()
         {
-            soon(git(&clone).args(["fetch", "--quiet", "origin", trunk]))?;
+            phased("fetch.vouched", || {
+                soon(git(&clone).args(["fetch", "--quiet", "origin", trunk]))
+            })?;
         }
         Ok(trunk)
     })
@@ -987,29 +990,102 @@ pub fn fetch_waits(home: &Path, repo: &str, name: &str) -> Option<String> {
     (!exists && !branch()).then_some(reason)
 }
 
+/// Fetches only the default branch of `clone`'s origin: `named` when GitHub just named it, else the
+/// one `origin/HEAD` names. Asks origin which branch that is only when neither names one or the
+/// fetch fails, as after the branch was renamed or deleted; the sweep's full fetch asks every time.
+/// When asking fails too, the error names both failures.
+fn fetch_default(clone: &Path, named: Option<&str>) -> Result<(), String> {
+    let known = origin_head(clone);
+    let mut failed = None;
+    if let Some(branch) = named.map(str::to_owned).or_else(|| known.clone()) {
+        match phased("fetch.refs", || fetch_branch(clone, &branch)) {
+            Ok(()) if known.as_deref() == Some(branch.as_str()) => return Ok(()),
+            Ok(()) => return name_head(clone, &branch),
+            Err(error) if timed_out(&error) => return Err(error),
+            Err(error) => failed = Some(format!("fetch {branch}: {error}")),
+        }
+    }
+    ask_default(clone).map_err(|error| match failed {
+        Some(fetch) => format!("{fetch}; ask origin: {error}"),
+        None => error,
+    })
+}
+
+/// Asks origin for its default branch, fetches it and points `origin/HEAD` at it.
+fn ask_default(clone: &Path) -> Result<(), String> {
+    let refs = phased("fetch.head", || {
+        soon(git(clone).args(["ls-remote", "--symref", "origin", "HEAD"]))
+    })?;
+    let branch = branch_of(&refs).ok_or("origin names no default branch")?;
+    phased("fetch.refs", || fetch_branch(clone, branch))?;
+    name_head(clone, branch)
+}
+
+/// Points `origin/HEAD` at `branch`, whose remote-tracking ref is there, with no network.
+fn name_head(clone: &Path, branch: &str) -> Result<(), String> {
+    soon(git(clone).args(["remote", "set-head", "origin", branch])).map(drop)
+}
+
+fn fetch_branch(clone: &Path, branch: &str) -> Result<(), String> {
+    let refspec = format!("+refs/heads/{branch}:refs/remotes/origin/{branch}");
+    soon(git(clone).args(["fetch", "--quiet", "origin", &refspec])).map(drop)
+}
+
+/// The branch `origin/HEAD` names in `clone`, without its `origin/`.
+fn origin_head(clone: &Path) -> Option<String> {
+    let target = soon(git(clone).args(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]));
+    let target = target.ok()?;
+    let branch = target.trim().strip_prefix("refs/remotes/origin/")?;
+    (!branch.is_empty()).then(|| branch.to_owned())
+}
+
 /// The head of `repo`'s default branch as GitHub has it. It runs outside the clone, whose refs and
 /// config an agent can write.
 pub(crate) fn trunk(repo: &str, within: Duration) -> Result<String, String> {
-    let url = format!("https://github.com/{repo}.git");
+    trunk_named(repo, within).map(|(commit, _)| commit)
+}
+
+/// The head of `repo`'s default branch as GitHub has it, and that branch's name when GitHub says.
+fn trunk_named(repo: &str, within: Duration) -> Result<(String, Option<String>), String> {
+    let url = github(repo);
     let refs = fed_raw_within(
-        git(Path::new("/")).args(["ls-remote", &url, "HEAD"]),
+        git(Path::new("/")).args(["ls-remote", "--symref", &url, "HEAD"]),
         None,
         within,
     )?;
-    head_of(&String::from_utf8_lossy(&refs))
-        .map(str::to_owned)
-        .ok_or_else(|| format!("{url} names no HEAD commit"))
+    let refs = String::from_utf8_lossy(&refs);
+    let commit = head_of(&refs).ok_or_else(|| format!("{url} names no HEAD commit"))?;
+    Ok((commit.to_owned(), branch_of(&refs).map(str::to_owned)))
 }
 
 /// The commit of HEAD in `refs`, the output of `git ls-remote`.
 fn head_of(refs: &str) -> Option<&str> {
     refs.lines()
         .filter_map(|line| line.split_once('\t'))
-        .find(|(_, name)| *name == "HEAD")
+        .filter(|(_, name)| *name == "HEAD")
         .map(|(commit, _)| commit)
-        .filter(|commit| {
+        .find(|commit| {
             matches!(commit.len(), 40 | 64) && commit.bytes().all(|byte| byte.is_ascii_hexdigit())
         })
+}
+
+/// The branch HEAD names in `refs`, the output of `git ls-remote --symref`.
+fn branch_of(refs: &str) -> Option<&str> {
+    refs.lines()
+        .filter_map(|line| {
+            line.strip_prefix("ref: refs/heads/")?
+                .strip_suffix("\tHEAD")
+        })
+        .find(|branch| !branch.is_empty() && !branch.contains(['\t', ':']))
+}
+
+/// The URL Priory clones and reads `repo` from.
+fn github(repo: &str) -> String {
+    #[cfg(test)]
+    if let Some(dir) = tests::GITHUB.with(|github| github.borrow().clone()) {
+        return format!("{}/{repo}.git", dir.display());
+    }
+    format!("https://github.com/{repo}.git")
 }
 
 /// Runs `phase` of a worktree's start, and times it for the metrics by how it ended.
@@ -1575,6 +1651,96 @@ pub struct Launch<'a> {
     pub trust: bool,
     /// The direnv config folder that trusts the worktree, so the harness starts in its `.envrc`.
     pub direnv: Option<&'a Path>,
+    /// The run starts from the short list rather than the daemon's environment, as a staged run
+    /// does. Its `env` holds [`confined_env`].
+    pub confined: bool,
+}
+
+/// The variables a run that starts from the short list keeps, beside the ones Priory gives it.
+pub(crate) const KEPT: [&str; 7] = [
+    "PATH",
+    "LANG",
+    "TERM",
+    "HOME",
+    "XDG_RUNTIME_DIR",
+    "PRIORY_HOME",
+    "PRIORY_SESSION",
+];
+
+/// What a confined run keeps beside [`KEPT`]: what its harness signs in with, and what its scope
+/// and its shell read. None of them holds a GitHub credential.
+const CONFINED: [&str; 8] = [
+    "ANTHROPIC_API_KEY",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "OPENAI_API_KEY",
+    "CODEX_API_KEY",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+];
+
+/// The variables `gh` and git tools read a GitHub token from. A confined run drops them after its
+/// `.envrc` and before its secrets.
+const GITHUB_TOKENS: [&str; 4] = [
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+];
+
+/// The `sh -c` script that runs the rest with only the short list of `launch`'s variables: [`KEPT`],
+/// the harness's home, the run's own, [`CONFINED`] for a confined run, and `extra`.
+pub(crate) fn short_list(harness: &dyn Harness, launch: &Launch, extra: &[String]) -> String {
+    let mut kept: Vec<&str> = KEPT.to_vec();
+    kept.extend(harness.home_env());
+    if launch.direnv.is_some() {
+        kept.push("DIRENV_CONFIG");
+    }
+    if launch.confined {
+        kept.extend(CONFINED);
+    }
+    kept.extend(
+        launch
+            .env
+            .iter()
+            .filter_map(|variable| variable.split_once('=').map(|(name, _)| name)),
+    );
+    kept.extend(extra.iter().map(String::as_str));
+    let script: String = kept
+        .iter()
+        .map(|name| format!(" ${{{name}+\"{name}=${name}\"}}"))
+        .collect();
+    format!("exec env -i{script} \"$@\"")
+}
+
+/// The empty folder a confined run's `gh` reads its config from, so it finds no stored login. It
+/// is in the run's spool, which a jail binds writable.
+pub fn gh_config_dir(home: &Path, session: &str) -> PathBuf {
+    let home = fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+    crate::jail::spool_dir(&home, session).join("gh")
+}
+
+/// The variables a confined run gets: no stored `gh` login, git that sends a GitHub remote over
+/// HTTPS with `gh` and the run's `GH_TOKEN` as its only credential helper, and no prompt.
+pub fn confined_env(home: &Path, session: &str) -> Vec<String> {
+    let pairs = [
+        ("url.https://github.com/.insteadOf", "git@github.com:"),
+        ("url.https://github.com/.insteadOf", "ssh://git@github.com/"),
+        // An empty helper drops the person's own helpers, which git read from their files first.
+        ("credential.helper", ""),
+        ("credential.helper", "!gh auth git-credential"),
+    ];
+    let mut env = vec![
+        format!("GH_CONFIG_DIR={}", gh_config_dir(home, session).display()),
+        "GIT_TERMINAL_PROMPT=0".to_owned(),
+        format!("GIT_CONFIG_COUNT={}", pairs.len()),
+    ];
+    for (index, (key, value)) in pairs.iter().enumerate() {
+        env.push(format!("GIT_CONFIG_KEY_{index}={key}"));
+        env.push(format!("GIT_CONFIG_VALUE_{index}={value}"));
+    }
+    env
 }
 
 /// A coding agent CLI that Priory runs in tmux, with hooks and tools that report to the daemon.
@@ -2216,11 +2382,29 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
             .arg(format!("DIRENV_CONFIG={}", folder.display()));
     }
     command.arg("--");
+    if launch.confined {
+        let gh = gh_config_dir(launch.home, launch.session);
+        let _ = fs::remove_dir_all(&gh);
+        fs::create_dir_all(&gh).map_err(|error| format!("{}: {error}", gh.display()))?;
+        // A jail clears the variables itself; here the shell does.
+        if launch.jail.is_none() {
+            command
+                .args(["sh", "-c", &short_list(harness, launch, &[])])
+                .arg("sh");
+        }
+    }
+    // The real path, since a jail binds the spool there and reads the file inside.
     let secrets = (!launch.secrets.is_empty()).then(|| match launch.jail {
-        Some(_) => crate::jail::secrets_file(launch.home, launch.session),
+        Some(_) => crate::jail::secrets_file(
+            &fs::canonicalize(launch.home).unwrap_or_else(|_| launch.home.to_path_buf()),
+            launch.session,
+        ),
         None => crate::secrets::file(launch.home, launch.session),
     });
-    if let Some(file) = secrets.as_ref().filter(|_| launch.jail.is_none()) {
+    if let Some(file) = secrets
+        .as_ref()
+        .filter(|_| launch.jail.is_none() && !launch.confined)
+    {
         command
             .args(["sh", "-c", crate::secrets::WRAPPER])
             .arg(file);
@@ -2266,6 +2450,17 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
             .args(["sh", "-c", DIRENV_EXEC])
             .arg(&spool)
             .arg(launch.dir);
+    }
+    // A confined run reads its secrets after the `.envrc`, so a repository cannot swap its token.
+    if launch.confined {
+        command
+            .arg("env")
+            .args(GITHUB_TOKENS.iter().flat_map(|name| ["-u", name]));
+        if let Some(file) = &secrets {
+            command
+                .args(["sh", "-c", crate::secrets::WRAPPER])
+                .arg(file);
+        }
     }
     command
         .arg("env")

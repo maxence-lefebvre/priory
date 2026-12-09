@@ -114,6 +114,22 @@ fn queue_age_takes_a_duration() {
 }
 
 #[test]
+fn overlap_ignore_takes_path_globs() {
+    let good =
+        "name = \"demo\"\n\n[queue]\noverlap_ignore = [\"pnpm-lock.yaml\", \"**/Cargo.lock\"]\n";
+    let ok = check(&factory("overlap-ignore-ok", &with("factory.toml", good)));
+    let bad = good.replace("\"**/Cargo.lock\"", "\"[ab]\"");
+    let bad = check(&factory("overlap-ignore-bad", &with("factory.toml", &bad)));
+
+    assert_eq!((ok.code, ok.stderr.as_str()), (0, ""));
+    assert_eq!(bad.code, 1);
+    assert_eq!(
+        bad.stderr,
+        "factory.toml:3: in `overlap_ignore`, the path glob `[ab]` holds `[`: a glob takes *, **, ? and {a,b}\n"
+    );
+}
+
+#[test]
 fn review_limit_takes_a_positive_number() {
     let good = "name = \"demo\"\n\n[queue]\nreview_limit = 5\n";
     let ok = check(&factory("review-limit-ok", &with("factory.toml", good)));

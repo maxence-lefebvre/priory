@@ -110,6 +110,12 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
             };
             problems.push(problem(settings, settings.lines.field("queue"), message));
         }
+        for glob in factory.overlap_ignore() {
+            if let Some(why) = crate::paths::problem(glob) {
+                let message = format!("in `overlap_ignore`, {why}");
+                problems.push(problem(settings, settings.lines.field("queue"), message));
+            }
+        }
         if let Some(agent) = settings
             .value
             .sweep

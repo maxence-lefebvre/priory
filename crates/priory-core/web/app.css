@@ -67,7 +67,7 @@ option { background: var(--surface); color: var(--text); }
 
 /* Top bar and tab bar */
 .top { height: var(--top-bar); flex: none; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 var(--gutter); border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 2; }
-.top h1 { font: var(--display-weight) 22px/1 var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; }
+.top h1 { font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; }
 .tabbar { flex: none; height: var(--tab-bar); background: var(--bar); border-top: 1px solid var(--line); display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 6px 8px env(safe-area-inset-bottom); gap: 4px; position: relative; z-index: 2; }
 .tabbar a { height: 48px; border-radius: var(--radius-md); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font: 600 var(--type-tab) var(--font-ui); color: var(--text-3); position: relative; }
 .tabbar a[aria-current="page"] { background: var(--raised); color: var(--text); }
@@ -355,7 +355,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .rail .settings { margin-top: auto; }
 .list { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
 .lhead { display: flex; align-items: flex-end; gap: 14px; padding: 18px 20px 10px; }
-.lhead h1 { font: var(--display-weight) 24px/1 var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; padding-bottom: 3px; }
+.lhead h1 { font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; }
 .lhead .cnt { display: flex; align-items: flex-end; gap: 10px; margin-left: auto; }
 .lhead .cnt .n { font: var(--count-weight) var(--type-count-wide) var(--font-display); font-stretch: var(--count-stretch); letter-spacing: calc(var(--count-tracking) / 2); color: var(--count); }
 .lhead .cnt .w { font: 650 15px/18px var(--font-ui); padding-bottom: 4px; }
@@ -400,13 +400,13 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 
 /* Sign-in */
 .signin { margin: auto; width: min(400px, 100% - 2 * var(--gutter)); display: grid; gap: 14px; }
-.signin h1 { font: var(--display-weight) var(--type-screen) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.5px; }
+.signin h1 { font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; }
 .signin p { color: var(--text-2); font: 400 var(--type-small) var(--font-ui); }
 .signin label { font: 600 var(--type-caption) var(--font-ui); color: var(--text-2); }
 
 /* Appearance */
 .screen { padding: 16px var(--gutter) 32px; display: grid; gap: 20px; max-width: 760px; }
-.screen h1 { font: var(--display-weight) var(--type-screen) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.5px; }
+.screen h1 { font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; }
 .screen h2 { font: 650 var(--type-read-h2) var(--font-ui); }
 .screen > p:not(.note) { color: var(--text-2); max-width: 62ch; }
 .note.warn { color: var(--warn-text); }
@@ -998,8 +998,8 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 
 /* Journals panel (DESIGN.md, Journals panel) */
 .jhead { display: flex; align-items: baseline; gap: 8px; padding: 14px var(--gutter) 4px; }
-.jhead h1 { font: var(--display-weight) 22px/1.2 var(--font-display); font-stretch: var(--display-stretch); }
-.jhead h1.mono { font: 500 16px/20px var(--font-mono); }
+.jhead h1 { font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; }
+.jhead h1.mono { font: 500 var(--type-page) var(--font-mono); font-stretch: normal; letter-spacing: 0; }
 .jhead .meta { font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
 .jcap, .jabout .cap { padding: 4px var(--gutter) 8px; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); max-width: var(--measure); }
 .jabout .cap { padding: 0; }

@@ -73,8 +73,10 @@ and `/api/desk` carry the ranked items as `ranked`, and the first one that can b
 
 Each item carries a `priority`, one of `alarm`, `warning`, `caution` and `info`, from the model in
 [desk-alerts.md](../design/desk-alerts.md#the-model). It names how much the item needs a person.
-The desk ranks alarms first, then warnings, cautions and info, and each priority lists its items
-oldest first. Inside the warnings, asks come first, in three groups, and then every other warning.
+The desk ranks alarms first, then warnings, cautions and info. Inside each priority, the items no
+one [acknowledged](#acknowledge) come first, then the acknowledged ones. Inside each of these two
+parts, asks come first among the warnings, in three groups, then every other warning, and each
+group lists its items oldest first.
 
 | Priority | Items, in order | Can be `next` | `why` |
 | -------- | --------------- | ------------- | ----- |
@@ -332,6 +334,34 @@ revision, so a view waiting on it reads the item back (see
 `factory.task.snoozed`, each `--clear` as `factory.task.unsnoozed`, and each end by time or by a
 change as `factory.task.snooze_ended`. The desk's rows carry the snooze's fields
 ([serve.md](../reference/serve.md#snooze)).
+
+## Acknowledge
+
+`priory ack KIND ID` records that a person saw an alarm or a warning, without resolving it. `ID` is
+the id the desk lists, a number or a name such as an outside ask's. `--person NAME` names who saw
+it, `me` by default, the same person `priory seen` takes. `POST /api/ack` does the same
+([serve.md](../reference/serve.md#writes)).
+
+The item stays on the desk and keeps its priority. It sorts after the unacknowledged items of that
+priority, so an item no one has seen comes first (see [The next thing](#the-next-thing)). Its rows
+in `priory desk --json` and `/api/desk` carry `acknowledged_by` and `acknowledged_at`, and
+`priory desk` prints the person in its `acknowledged_by` column.
+
+Each acknowledgement holds one item at a time. The daemon refuses an item the desk does not list,
+and a caution or an info item, which needs none. It also refuses another runner's ask, with an id
+such as `server:7`: remote asks cannot be acknowledged yet. A second acknowledgement of the same
+item changes nothing and says who acknowledged it first. The trace records each acknowledgement as
+`factory.desk.acknowledged` ([trace-schema.md](../trace-schema.md#factorydeskacknowledged)).
+
+An item that ends and comes back is unacknowledged again. The acknowledgement keeps the time the
+item started waiting, its `since`, for an ask also its revision, and for a blocked or failed task
+also how many times its state changed. It holds only while the desk lists the item with those same
+values. So:
+
+- a task that is revived and fails again has changed state twice more, even inside one second;
+- an ask asked again, or given back by a lead, has a new revision;
+- a blocked task that fails is a new `failed` item;
+- a `pattern` with a new match, and a new failed `delivery`, have a new `since`.
 
 ## Since you looked
 

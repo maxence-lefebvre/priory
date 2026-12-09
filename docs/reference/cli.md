@@ -218,6 +218,9 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory snooze (ask | blocked | failed | prompt) ID (--for DURATION | --until TIME | --clear)`:
   hides a desk item until then, or brings it back. An ask's `ID` is the id `priory asks` lists, a
   number or an outside ask's name. See [desk.md](../daemon/desk.md#snooze).
+- `priory ack KIND ID [--person NAME]`: records that `NAME`, `me` by default, saw a desk alarm or
+  warning, without resolving it. `ID` is the id the desk lists. It refuses an item the desk does
+  not list, a caution or an info item, and another runner's ask. See [desk.md](../daemon/desk.md#acknowledge).
 - `priory todo add TEXT [--band B] [--due TIME]`, `priory todo done ID`, `priory todo list [--json]`:
   adds a to-do of your own to the desk, marks it done, or lists them. See
   [desk.md](../daemon/desk.md#to-dos).

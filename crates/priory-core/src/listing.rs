@@ -141,20 +141,32 @@ const DESK_TITLE: &str = concat!(
          ELSE desk.kind || ' ' || desk.id END AS title"
 );
 
+/// Which occurrence of a desk item this is: its `since`, for an ask also its revision, and for a
+/// blocked or failed task also its count of state changes, as `since` has one-second resolution.
+/// An acknowledgement holds only for its occurrence.
+const MARK: &str = "coalesce(desk.since, '') || CASE WHEN desk.kind = 'ask'
+       THEN ' r' || (SELECT revision FROM asks WHERE coalesce(asks.name, asks.id) = desk.id)
+       WHEN desk.kind IN ('blocked', 'failed') THEN coalesce(' s' ||
+         (SELECT changes FROM task_state_changes WHERE task_state_changes.task = desk.id), '')
+       ELSE '' END";
+
 /// Asks, blocked tasks and uncertain prompts oldest first, then the queue in start order, each with
-/// its snooze, its priority, an ask's order inside the warnings and its title.
-fn desk_items() -> String {
+/// its snooze, its acknowledgement, its priority, an ask's order inside the warnings and its title.
+pub(crate) fn desk_items() -> String {
     format!(
         "{} SELECT desk.since, desk.kind, desk.id, desk.task,
            (SELECT key FROM tasks WHERE tasks.id = desk.task) AS key,
            (SELECT step FROM tasks WHERE tasks.id = desk.task) AS step, desk.lane, desk.what,
            (SELECT generation FROM tasks WHERE tasks.id = desk.task) AS generation, {},
+           acks.by AS acknowledged_by, acks.at AS acknowledged_at, {MARK} AS mark,
            {}, {PRIORITY}, {DESK_TITLE}
          FROM ({DESK}) AS desk
          LEFT JOIN snoozes ON snoozes.item = CASE WHEN typeof(desk.id) = 'integer' THEN desk.id
              WHEN desk.kind = 'ask' THEN (SELECT id FROM asks WHERE asks.name = desk.id) END
            AND snoozes.kind =
            CASE WHEN desk.kind IN ('blocked', 'failed') THEN 'task' ELSE desk.kind END
+         LEFT JOIN acks ON acks.kind = desk.kind AND acks.item = CAST(desk.id AS TEXT)
+           AND acks.mark = {MARK}
          ORDER BY desk.part, CASE WHEN desk.part = 0 THEN desk.since END, desk.kind, desk.id",
         places(),
         snooze::FIELDS,
@@ -1692,11 +1704,11 @@ fn can_be_next(item: &Value) -> bool {
     matches!(item["priority"].as_str(), Some("alarm" | "warning")) || item["kind"] == "todo"
 }
 
-/// What waits on a person, best first: by priority, asks first inside the warnings in `ASKS`
-/// order, then oldest first. The queue, batches and snoozed items never rank. Each item gains
-/// `why` and keeps its `title`.
+/// What waits on a person, best first: by priority, unacknowledged first inside each priority,
+/// asks first inside the warnings in `ASKS` order, then oldest first. The queue, batches and
+/// snoozed items never rank. Each item gains `why` and keeps its `title`.
 fn rank(items: &[Value]) -> Vec<Value> {
-    let mut ranked: Vec<((usize, usize), Value)> = items
+    let mut ranked: Vec<((usize, bool, usize), Value)> = items
         .iter()
         .filter(|item| ranks(item) && item["snoozed_until"].is_null())
         .map(|item| {
@@ -1710,12 +1722,14 @@ fn rank(items: &[Value]) -> Vec<Value> {
                 None if item["kind"] == "todo" => (ASKS.len(), "a to-do of yours"),
                 None => (ASKS.len(), WAITS),
             };
+            let acknowledged = !item["acknowledged_by"].is_null();
             let mut item = item.clone();
             let object = item.as_object_mut().expect("rows are objects");
             object.remove("ask_order");
+            object.remove("mark");
             let acts = object.remove("acts").filter(|acts| !acts.is_null());
             object.insert("why".to_owned(), acts.unwrap_or(json!(why)));
-            ((priority, order), item)
+            ((priority, acknowledged, order), item)
         })
         .collect();
     ranked.sort_by(|(a, x), (b, y)| (a, x["since"].as_str()).cmp(&(b, y["since"].as_str())));
@@ -1866,6 +1880,7 @@ pub fn desk(
         item.remove("ask_order");
         item.remove("acts");
         item.remove("title");
+        item.remove("mark");
     }
     list.retain(|item| all || item["snoozed_until"].is_null());
     let pause = crate::suppress::pause(db, list)?;
@@ -1876,6 +1891,7 @@ pub fn desk(
             "since": null, "priority": "info", "kind": "worktree", "id": path, "task": task, "key": null,
             "step": null, "lane": null, "what": reason, "generation": null,
             "snoozed_until": null, "snoozed_at": null, "back_early": null,
+            "acknowledged_by": null, "acknowledged_at": null,
         }));
     }
     let asleep: i64 = db.query_row(

@@ -9,21 +9,35 @@ const BATCH: i64 = 200;
 /// Namespaces the ids derived from a record's source and task, run or record id.
 const IDS: Uuid = Uuid::from_u128(0x5d0c_7a1e_3b8f_4e2a_9c61_0f4d_2b7e_8a93);
 
+/// How many sends of one batch may start without the daemon seeing them end, as when it stops
+/// while `curl` runs, before the batch is skipped.
+pub(crate) const UNSEEN: i64 = 3;
+
 /// How far an endpoint has received: the last `trace.seq` and the last `task_ends.seq` it accepted.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Cursor {
     seq: i64,
     ended: i64,
 }
 
-/// What is pending past `endpoint`'s cursor, at most a batch of trace records and a batch of task
-/// ends, as the cursor after them and an OTLP/HTTP JSON request. The request is `None` when none of
-/// them makes a span, so the cursor moves on without a send. `None` overall when nothing is pending.
+/// What `pending` found past an endpoint's cursor.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Pending {
+    /// Records that make no span: the cursor moves past them without a send.
+    Empty(Cursor),
+    /// An OTLP/HTTP JSON request, and the cursor after its records.
+    Batch(Cursor, Value),
+    /// A batch whose sends started `UNSEEN` times with no end seen: it is skipped.
+    Unseen(Cursor),
+}
+
+/// What is pending past `endpoint`'s cursor: at most a batch of trace records and a batch of task
+/// ends, or exactly the batch `sending` recorded when one is in flight. `None` when nothing is.
 pub(crate) fn pending(
     db: &Connection,
     endpoint: &str,
     trace: &Trace,
-) -> rusqlite::Result<Option<(Cursor, Option<Value>)>> {
+) -> rusqlite::Result<Option<Pending>> {
     let mut cursor = db
         .query_row(
             "SELECT seq, ended FROM exports WHERE endpoint = ?1",
@@ -37,6 +51,29 @@ pub(crate) fn pending(
         )
         .optional()?
         .unwrap_or_default();
+    let in_flight = db
+        .query_row(
+            "SELECT seq, ended, attempts FROM export_sends WHERE endpoint = ?1",
+            [endpoint],
+            |row| {
+                let recorded = Cursor {
+                    seq: row.get(0)?,
+                    ended: row.get(1)?,
+                };
+                Ok((recorded, row.get::<_, i64>(2)?))
+            },
+        )
+        .optional()?;
+    if let Some((recorded, attempts)) = in_flight
+        && attempts >= UNSEEN
+    {
+        return Ok(Some(Pending::Unseen(recorded)));
+    }
+    let recorded = in_flight.map(|(recorded, _)| recorded);
+    let bound = recorded.unwrap_or(Cursor {
+        seq: i64::MAX,
+        ended: i64::MAX,
+    });
     let mut statement = db.prepare(
         "SELECT trace.seq, trace.event, runs.agent,
          CAST(round(unixepoch(runs.started, 'subsec') * 1000) AS INTEGER),
@@ -44,10 +81,10 @@ pub(crate) fn pending(
          CAST(round(unixepoch(trace.time, 'subsec') * 1000) AS INTEGER)
          FROM trace LEFT JOIN runs
            ON runs.id = CAST(json_extract(trace.event, '$.data.run') AS INTEGER)
-         WHERE trace.seq > ?1
+         WHERE trace.seq > ?1 AND trace.seq <= ?3
          ORDER BY trace.seq LIMIT ?2",
     )?;
-    let rows = statement.query_map(params![cursor.seq, BATCH], |row| {
+    let rows = statement.query_map(params![cursor.seq, BATCH, bound.seq], |row| {
         Ok(Row {
             seq: row.get(0)?,
             event: serde_json::from_str(&row.get::<_, String>(1)?).unwrap_or(Value::Null),
@@ -81,9 +118,9 @@ pub(crate) fn pending(
          coalesce((SELECT max(earlier.run) FROM task_ends earlier
            WHERE earlier.task = task_ends.task AND earlier.seq < task_ends.seq), 0)
          FROM task_ends JOIN tasks ON tasks.id = task_ends.task
-         WHERE task_ends.seq > ?1 ORDER BY task_ends.seq LIMIT ?2",
+         WHERE task_ends.seq > ?1 AND task_ends.seq <= ?3 ORDER BY task_ends.seq LIMIT ?2",
     )?;
-    let ends = ends.query_map(params![cursor.ended, BATCH], |row| {
+    let ends = ends.query_map(params![cursor.ended, BATCH, bound.ended], |row| {
         Ok(End {
             seq: row.get(0)?,
             task: row.get(1)?,
@@ -106,11 +143,13 @@ pub(crate) fn pending(
         cursor.ended = end.seq;
         spans.extend(end_spans(db, &source, &end)?);
     }
+    // A batch recorded by a release before the cursor passed it holds nothing: `sent` clears it.
     if !pending {
-        return Ok(None);
+        return Ok(recorded.map(Pending::Empty));
     }
+    let cursor = recorded.unwrap_or(cursor);
     if spans.is_empty() {
-        return Ok(Some((cursor, None)));
+        return Ok(Some(Pending::Empty(cursor)));
     }
     let resource: Vec<Value> = [
         attribute("service.name", &json!("priory")),
@@ -124,17 +163,42 @@ pub(crate) fn pending(
         "resource": { "attributes": resource },
         "scopeSpans": [{ "scope": { "name": "priory" }, "spans": spans }],
     }] });
-    Ok(Some((cursor, Some(request))))
+    Ok(Some(Pending::Batch(cursor, request)))
 }
 
-/// Records that `endpoint` accepted every record up to `cursor`.
-pub(crate) fn sent(db: &Connection, endpoint: &str, cursor: Cursor) -> rusqlite::Result<()> {
+/// Records, before its send starts, the batch up to `cursor` and one more send of it. The cursor
+/// stays, so a daemon that stops before `curl` starts sends the batch at its next start.
+pub(crate) fn sending(db: &Connection, endpoint: &str, cursor: Cursor) -> rusqlite::Result<()> {
     db.execute(
-        "INSERT INTO exports (endpoint, seq, ended) VALUES (?1, ?2, ?3)
-         ON CONFLICT (endpoint) DO UPDATE SET seq = excluded.seq, ended = excluded.ended",
+        "INSERT INTO export_sends (endpoint, seq, ended, attempts) VALUES (?1, ?2, ?3, 1)
+         ON CONFLICT (endpoint) DO UPDATE SET seq = excluded.seq, ended = excluded.ended,
+           attempts = attempts + 1",
         params![endpoint, cursor.seq, cursor.ended],
     )?;
     Ok(())
+}
+
+/// Records that a send to `endpoint` failed and the daemon saw it, so it does not count towards
+/// `UNSEEN`. The batch stays, to be sent again.
+pub(crate) fn failed(db: &Connection, endpoint: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE export_sends SET attempts = max(attempts - 1, 0) WHERE endpoint = ?1",
+        [endpoint],
+    )?;
+    Ok(())
+}
+
+/// Records that `endpoint` accepted, or will never accept, every record up to `cursor`.
+pub(crate) fn sent(db: &Connection, endpoint: &str, cursor: Cursor) -> rusqlite::Result<()> {
+    let tx = db.unchecked_transaction()?;
+    tx.execute(
+        "INSERT INTO exports (endpoint, seq, ended) VALUES (?1, ?2, ?3)
+         ON CONFLICT (endpoint) DO UPDATE SET seq = max(seq, excluded.seq),
+           ended = max(ended, excluded.ended)",
+        params![endpoint, cursor.seq, cursor.ended],
+    )?;
+    tx.execute("DELETE FROM export_sends WHERE endpoint = ?1", [endpoint])?;
+    tx.commit()
 }
 
 /// A task's end: when its generation began and ended, and what it was by then.
@@ -512,6 +576,89 @@ fn decode(text: &str) -> Option<String> {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    fn reloaded(db: &Connection, id: &str) {
+        let event = json!({"type": crate::reload::RELOADED, "id": id, "source": "factory://demo", "data": {}});
+        db.execute(
+            "INSERT INTO trace (id, type, time, event) VALUES (?1, ?2, '2026-12-01T00:00:00Z', ?3)",
+            params![id, crate::reload::RELOADED, event.to_string()],
+        )
+        .unwrap();
+    }
+
+    fn span_ids(request: &Value) -> Vec<String> {
+        request["resourceSpans"][0]["scopeSpans"][0]["spans"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|span| span["spanId"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn a_batch_recorded_but_never_spawned_is_sent_by_the_next_start_without_newer_records() {
+        let db = crate::state::memory();
+        let factory = priory_factory::factory::Factory::default();
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        reloaded(&db, "a");
+        reloaded(&db, "b");
+        let Some(Pending::Batch(cursor, first)) = pending(&db, "e", &trace).unwrap() else {
+            panic!("a batch is pending");
+        };
+        sending(&db, "e", cursor).unwrap();
+        // The daemon stops here, before `curl` starts, and a record lands before it starts again.
+        reloaded(&db, "c");
+
+        let again = pending(&db, "e", &trace).unwrap();
+
+        assert_eq!(again, Some(Pending::Batch(cursor, first.clone())));
+        assert_eq!(span_ids(&first).len(), 2);
+        sent(&db, "e", cursor).unwrap();
+        let Some(Pending::Batch(_, next)) = pending(&db, "e", &trace).unwrap() else {
+            panic!("the newer record is pending");
+        };
+        assert_eq!(span_ids(&next).len(), 1);
+    }
+
+    #[test]
+    fn a_batch_sent_unseen_up_to_the_limit_is_skipped_and_a_seen_failure_does_not_count() {
+        let db = crate::state::memory();
+        let factory = priory_factory::factory::Factory::default();
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        reloaded(&db, "a");
+        let mut sends = 0;
+        loop {
+            match pending(&db, "e", &trace).unwrap() {
+                Some(Pending::Batch(cursor, _)) => {
+                    sending(&db, "e", cursor).unwrap();
+                    sends += 1;
+                    if sends == 1 {
+                        failed(&db, "e").unwrap();
+                    }
+                }
+                Some(Pending::Unseen(cursor)) => {
+                    sent(&db, "e", cursor).unwrap();
+                    break;
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+
+        assert_eq!(sends, UNSEEN + 1);
+        assert_eq!(pending(&db, "e", &trace).unwrap(), None);
+    }
 
     #[test]
     fn pairs_become_header_lines_with_their_values_decoded() {
