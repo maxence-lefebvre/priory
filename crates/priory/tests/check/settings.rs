@@ -598,6 +598,32 @@ fn an_agent_disk_that_is_not_a_size_names_its_line() {
 }
 
 #[test]
+fn desk_repeat_takes_a_duration_of_1_minute_or_more() {
+    let good = "name = \"demo\"\n\n[desk]\nrepeat = \"1m\"\n";
+    let ok = check(&factory("repeat-ok", &with("factory.toml", good)));
+    let short = good.replace("\"1m\"", "\"30s\"");
+    let short = check(&factory("repeat-short", &with("factory.toml", &short)));
+    let soon = good.replace("\"1m\"", "\"soon\"");
+    let soon = check(&factory("repeat-soon", &with("factory.toml", &soon)));
+
+    assert_eq!((ok.code, ok.stderr.as_str()), (0, ""));
+    assert_eq!(
+        (short.code, short.stderr.as_str()),
+        (
+            1,
+            "factory.toml:3: `[desk] repeat` is under 1 minute: it would notify a person every few seconds\n"
+        )
+    );
+    assert_eq!(soon.code, 1);
+    assert!(
+        soon.stderr
+            .starts_with("factory.toml:4:10: \"soon\" is not a duration such as 90s, 15m or 2h"),
+        "{}",
+        soon.stderr
+    );
+}
+
+#[test]
 fn ci_timeout_under_10_minutes_is_refused_on_its_line() {
     let ok = check(&factory(
         "ci-timeout-ok",

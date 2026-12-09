@@ -80,6 +80,8 @@ pub struct Settings {
     pub log: EventLog,
     pub telemetry: Option<Telemetry>,
     pub notify: Option<Notify>,
+    #[serde(default)]
+    pub desk: Desk,
     pub serve: Option<Serve>,
     pub webhooks: Option<Webhooks>,
     pub slack: Option<Slack>,
@@ -1156,6 +1158,20 @@ pub struct Notify {
     #[serde(default)]
     pub desktop: bool,
 }
+
+/// How the desk tells a person again about what still waits on them.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Desk {
+    /// How long an unacknowledged alarm waits before it notifies again, and an unacknowledged ask
+    /// before its one repeat; 30 minutes when unset, and at least 1 minute.
+    #[serde(default, deserialize_with = "duration")]
+    #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
+    pub repeat: Option<Duration>,
+}
+
+/// The repeat time of the desk when `[desk] repeat` is unset.
+pub const DESK_REPEAT: Duration = Duration::from_secs(30 * 60);
 
 /// How tasks are found: who writes their TL;DR, and whether search compares embeddings too.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -3291,6 +3307,14 @@ impl Factory {
             .as_ref()
             .and_then(|settings| settings.value.notify.as_ref());
         notify.is_some_and(|notify| notify.desktop)
+    }
+
+    /// How long an unacknowledged desk item waits before it notifies again.
+    pub fn desk_repeat(&self) -> Duration {
+        self.settings
+            .as_ref()
+            .and_then(|settings| settings.value.desk.repeat)
+            .unwrap_or(DESK_REPEAT)
     }
 
     /// Whether Priory records folder trust for its own worktrees and clones.

@@ -350,6 +350,19 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
                 refuse("`metrics_cap` is 0: it needs to be 1 or more".to_owned());
             }
         }
+        if settings
+            .value
+            .desk
+            .repeat
+            .is_some_and(|repeat| repeat.as_secs() < 60)
+        {
+            problems.push(problem(
+                settings,
+                settings.lines.field("desk"),
+                "`[desk] repeat` is under 1 minute: it would notify a person every few seconds"
+                    .to_owned(),
+            ));
+        }
         if let Some(upgrade) = &settings.value.upgrade {
             let line = settings.lines.field("upgrade");
             let mut refuse = |message: &str| {

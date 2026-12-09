@@ -6,9 +6,10 @@ desk: many systems raise conditions, and one tired person must see the urgent on
 trust that nothing else was lost. The page builds nothing. It holds the model, the slices that would
 build it, and the open questions with a recommendation for each.
 
-Status: slices 1 to 4, 7, 8 and 9 are built: each desk item carries its `priority`, the desk ranks
-by it, only alarms, warnings and to-dos can be `next`, `priory ack` acknowledges one item at a time,
-a stalled queue is a desk row, and the pause and the spend caps fold the tasks they hold.
+Status: slices 1 to 10 are built: each desk item carries its `priority`, the desk ranks by it,
+only alarms, warnings and to-dos can be `next`, `priory ack` acknowledges one item at a time, an
+unacknowledged alarm or ask notifies again, `priory quiet` silences every notification for a time,
+a stalled queue is a desk row, and the pause, the spend caps and the pools fold what they hold.
 
 An **alert** in this page is a desk item, a banner or a desk line, seen as a condition that needs a
 person. The page keeps Priory's own words for each item, and uses "alert" only for the model.
@@ -61,8 +62,8 @@ twelve kinds of row share the last one. The banners and lines sit outside the ra
 - `[notify] desktop = true` runs `notify-send` once for each ask or alarm that becomes `next`
   (`crates/priory-core/src/notify.rs:20`). The `notified` table
   (`crates/priory-core/src/state.rs:1240`) records each item told, so nothing is told twice.
-- Nothing repeats. An item that nobody answers stays on the desk with no second notification and
-  no change of rank.
+- Nothing repeated. An item that nobody answered stayed on the desk with no second notification
+  and no change of rank. Slice 5 added repeats.
 
 ### What a person can do to an item
 
@@ -362,10 +363,12 @@ Claude Design artifact that a person reviewed, before any code.
    who and when, with `acknowledged_by` and `acknowledged_at` on the item and a trace record.
    Unacknowledged items sort first inside their priority. An item that ends and comes back, with
    a new `since` or, for an ask, a new revision, is unacknowledged again.
-5. Not built. Repeats: `[desk] repeat` in `factory.toml`, 30 minutes by default. The notifier
-   sends again for an unacknowledged alarm, and once for an ask.
-6. Not built. Quiet: `priory quiet --for DURATION` silences every repeat and notification until
-   the time ends, and acknowledges nothing.
+5. Built. Repeats: `[desk] repeat` in `factory.toml`, 30 minutes by default. The notifier
+   sends again for an unacknowledged alarm, and once for an ask. See
+   [serve.md](../daemon/serve.md#repeats).
+6. Built. Quiet: `priory quiet --for DURATION` silences every repeat and notification until
+   the time ends, and acknowledges nothing. Each unacknowledged alarm repeats once when it ends.
+   See [desk.md](../daemon/desk.md#quiet).
 7. Built. The stall as a desk item. Before it, a stall was a line before the rows, built from
    the `stalls` table, and its push was a separate push queue entry sent once after 5 minutes.
    Now a `stall` row stands on the desk while the queue is stalled, ranked as a warning. After 5
