@@ -64,6 +64,17 @@ reviewer	github-review	GH_TOKEN
 implementer	-	the person's own credentials
 ```
 
+To ask GitHub what the token may do, run the check with the daemon's variables:
+
+```sh
+set -a; . ~/.config/priory/env; set +a
+priory check --tokens
+```
+
+```text
+github-review owner/name: cannot push; scopes: none listed; expires: 2027-01-01 00:00:00 UTC
+```
+
 ## Result
 
 The agent's next run gets the token as `GH_TOKEN`, and starts without `PRIORY_GH_REVIEW`, the
@@ -71,7 +82,8 @@ server's token and the webhook secrets. When the daemon lacks `PRIORY_GH_REVIEW`
 with `agent reviewer: secret github-review: PRIORY_GH_REVIEW is not set`.
 
 The run is still your Unix user, so it can read your `~/.config/gh` and `~/.ssh` unless a
-[sandbox](jailing-a-workflow.md) hides them. Priory does not yet check that a token cannot push.
+[sandbox](jailing-a-workflow.md) hides them. A run's start does not yet check that its token cannot
+push: `priory check --tokens` asks only when you run it.
 
 ## Give staged runs a read-only token
 

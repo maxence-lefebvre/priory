@@ -42,6 +42,11 @@ does and the page that describes it.
 - `priory check [DIR] --repo PATH [--json]`: scores what an unattended agent needs from the
   repository at `PATH`, and prints each criterion missing with its fix. It only reads. `DIR` adds the
   factory's `gate`. See [readiness.md](readiness.md).
+- `priory check [DIR] --tokens`: asks GitHub, with each declared secret, what it may do in each
+  repository it serves, and prints one line per pair: its verdict, scopes and expiry, never its
+  value. It reads each value from the variable the secret's `env` names. It exits 1 when a value is
+  unset or GitHub gives no answer within 15 seconds. Only a person runs it. See
+  [secrets.md](../daemon/secrets.md#what-a-token-may-do).
 - `priory draw [DIR] WORKFLOW`: prints a workflow as a Mermaid flowchart.
 - `priory flows [DIR] --json`: prints every workflow as the Flows panels draw it. See
   [serve.md](serve.md#flows).

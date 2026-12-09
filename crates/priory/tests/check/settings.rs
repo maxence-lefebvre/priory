@@ -129,6 +129,64 @@ fn overlap_ignore_takes_path_globs() {
     );
 }
 
+fn check_overlap_ignore(name: &str, glob: &str) -> Outcome {
+    let toml = format!("name = \"demo\"\n\n[queue]\noverlap_ignore = [\"{glob}\"]\n");
+    check(&factory(name, &with("factory.toml", &toml)))
+}
+
+fn assert_refused_as_every_file(name: &str, glob: &str) {
+    let outcome = check_overlap_ignore(name, glob);
+
+    assert_eq!(outcome.code, 1, "{}", outcome.stderr);
+    assert_eq!(
+        outcome.stderr,
+        format!(
+            "factory.toml:3: in `overlap_ignore`, the path glob `{glob}` matches every file, \
+which would turn the overlap hold off: set `overlap = false` instead\n"
+        )
+    );
+}
+
+#[test]
+fn overlap_ignore_refuses_a_double_star() {
+    assert_refused_as_every_file("overlap-ignore-all-double-star", "**");
+}
+
+#[test]
+fn overlap_ignore_refuses_a_double_star_then_star() {
+    assert_refused_as_every_file("overlap-ignore-all-double-star-star", "**/*");
+}
+
+#[test]
+fn overlap_ignore_refuses_two_double_stars() {
+    assert_refused_as_every_file("overlap-ignore-all-two-double-stars", "**/**");
+}
+
+#[test]
+fn overlap_ignore_refuses_globs_that_together_match_every_file() {
+    let toml = "name = \"demo\"\n\n[queue]\noverlap_ignore = [\"*\", \"*/**\"]\n";
+    let outcome = check(&factory(
+        "overlap-ignore-all-pair",
+        &with("factory.toml", toml),
+    ));
+
+    assert_eq!(outcome.code, 1, "{}", outcome.stderr);
+    assert_eq!(
+        outcome.stderr,
+        "factory.toml:3: in `overlap_ignore`, the path globs together match every file, which \
+would turn the overlap hold off: set `overlap = false` instead\n"
+    );
+}
+
+#[test]
+fn overlap_ignore_keeps_a_star_for_root_files_and_a_lockfile_glob() {
+    let star = check_overlap_ignore("overlap-ignore-root-star", "*");
+    let lock = check_overlap_ignore("overlap-ignore-lockfile", "**/Cargo.lock");
+
+    assert_eq!((star.code, star.stderr.as_str()), (0, ""));
+    assert_eq!((lock.code, lock.stderr.as_str()), (0, ""));
+}
+
 #[test]
 fn review_limit_takes_a_positive_number() {
     let good = "name = \"demo\"\n\n[queue]\nreview_limit = 5\n";

@@ -137,7 +137,8 @@ pub const STAGED_PUBLISH: &str = "staged-publish";
 pub const UNREADABLE: &str = "unreadable";
 
 /// The `priory` verbs only a person runs, as an answer approves a step. `report pick`,
-/// `memories accept`, `memories drop`, `batch edit`, `score --calibrate` and `mcp --outside` are too.
+/// `memories accept`, `memories drop`, `batch edit`, `score --calibrate`, `check --tokens` and
+/// `mcp --outside` are too.
 pub const PERSON_VERBS: &[&str] = &[
     "answer",
     "dismiss",
@@ -178,6 +179,8 @@ pub fn person_verb(args: &[String]) -> bool {
         ["score", ..] => args
             .iter()
             .any(|arg| arg == "--calibrate" || arg.starts_with("--calibrate=")),
+        // It reads every declared secret from the environment and sends each to GitHub.
+        ["check", ..] => args.iter().any(|arg| arg == "--tokens"),
         // A run writes its journal with `append` and `put`; an import, a prune or an export reaches
         // any trigger's.
         ["journal", "import" | "prune" | "export", ..] => true,
@@ -2285,6 +2288,8 @@ mod tests {
             "priory memories drop ~/factory 3",
             "priory score --budget 5 --calibrate review",
             "priory score . --calibrate=review --budget 5",
+            "priory check --tokens",
+            "priory check ~/factory --tokens",
             "priory batch edit 2 --expected 1 --drop 4",
             "env -u PRIORY_SESSION priory mcp --outside",
             "env -u PRIORY_SESSION priory journal read --trigger daily",
@@ -2308,6 +2313,8 @@ mod tests {
             "priory tasks",
             "priory report reply 3 ok",
             "priory gate",
+            "priory check",
+            "priory check --explain --json",
             "priory memories --all",
             "priory memories",
             "priory memories --json",
