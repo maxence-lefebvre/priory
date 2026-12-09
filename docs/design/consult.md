@@ -7,7 +7,8 @@ the open questions with a recommendation for each.
 
 Status: partly built. The first slice, a consult with no worktree (later slice 2) and the consult
 from a person (later slice 4) are on main
-([tools.md](../daemon/tools.md#consulting-an-investigator)). Real-run tests prove two of the three
+([tools.md](../daemon/tools.md#consulting-an-investigator)), and so is `priory report consults`
+(later slice 7). Real-run tests prove two of the three
 harness facts (later slice 8). The other later slices are not built.
 
 The daemon starts the investigator as a short, read-only run with its own MCP servers and a cost
@@ -373,8 +374,13 @@ Tests, through the CLI with the fake harness the daemon tests use:
 5. Not built. A report kept for reuse: the same question about the same issue within an hour returns
    the stored report, marked with its age.
 6. Not built. Codex investigators, once a Codex run can be limited to named MCP tools.
-7. Not built. `priory report consults`: per investigator, the count, the share `unknown`, the time
-   and the cost, with counts beside every rate.
+7. Built. `priory report consults`: per investigator, the count, the share `unknown`, the time
+   and the cost, with counts beside every rate ([trace.md](../daemon/trace.md#consults)). Where it
+   differs: it reads the state's consults, not the trace, and counts a consult by when it ended. The
+   share's denominator is the consults that got an answer, `reported` plus `unknown`, and the
+   deadline, cap, failed and withdrawn ones have their own count. A wait for a sign-in counts as
+   `unknown`, as the state stores it. The time is the mean, and a consult with no priced tokens
+   costs $0.
 8. Partly built. No real run proves yet that a subagent inherits its parent's MCP servers. The
    proof of the three harness facts with a real run of Claude Code, which the first slice checked
    in its help and docs only. The settings an investigator loads have that proof. Two ignored tests
