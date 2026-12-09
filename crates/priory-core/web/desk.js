@@ -226,6 +226,17 @@ export function autopilotView(autopilot, off, offline, times) {
 const STOPPED = ["blocked", "failed", "prompt", "command"];
 
 /**
+ * The id of the open ask that ranks first: the desk's first ranked ask, else its oldest, or null
+ * with no open ask or no desk read yet. The capsule and the `g n` chord open it.
+ * @param {any} desk the desk listing
+ */
+export function firstAsk(desk) {
+  const isAsk = (/** @type {any} */ item) => item.kind === "ask";
+  const ask = desk?.ranked?.find(isAsk) ?? desk?.items.find(isAsk);
+  return ask ? ask.id : null;
+}
+
+/**
  * What the Desk draws from its four listings: the open asks oldest first, as the asks listing holds
  * them, the ask the capsule opens, the stopped work, to-dos, reports and every other item, the
  * banners, and the queue's parts.
@@ -237,9 +248,9 @@ export function deskModel({ desk, asks, queue, tasks }, ago) {
   const open = items.filter((/** @type {any} */ item) => item.kind === "ask").map((/** @type {any} */ item) => byId.get(item.id) || { ...item, question: item.what, options: [] });
   const of = (/** @type {string[]} */ kinds) => items.filter((/** @type {any} */ item) => kinds.includes(item.kind));
   // The capsule opens the ask that ranks first, not only the oldest one.
-  const first = desk.ranked?.find((/** @type {any} */ item) => item.kind === "ask");
+  const first = firstAsk(desk);
   return {
-    next: desk.next, open, first: first ? byId.get(first.id) || open[0] : open[0],
+    next: desk.next, open, first: open.find((/** @type {any} */ ask) => ask.id === first),
     stopped: of(STOPPED), todos: of(["todo"]), reports: of(["report"]),
     other: items.filter((/** @type {any} */ item) => ![...STOPPED, "ask", "report", "todo"].includes(item.kind)),
     asleep: desk.counts.asleep, asleepTasks: queue.asleep, banners: deskBanners(desk, ago), intake: desk.intake,

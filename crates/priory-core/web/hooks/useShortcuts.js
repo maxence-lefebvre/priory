@@ -15,14 +15,14 @@ function find() {
   return Boolean(box);
 }
 
-/** Listens for the shortcuts while the person is signed in. */
-export function useShortcuts({ ask }, listUrl) {
+/** Listens for the shortcuts while the person is signed in. `next` is the id of the ask that ranks first, or null. */
+export function useShortcuts({ ask }, listUrl, next) {
   useEffect(() => {
     const press = (event) => {
       if (document.querySelector("dialog[open]") || event.metaKey || event.ctrlKey || event.altKey) return;
-      shortcut(event, { at: { ask, listUrl }, rows: drawnRows(), onBody: document.activeElement === document.body, go, add: openAdd, find, help: openKeys, on: keysOn(), keys: (pressed) => first("key", pressed) });
+      shortcut(event, { at: { ask, listUrl }, rows: drawnRows(), onBody: document.activeElement === document.body, go, add: openAdd, find, help: openKeys, next, on: keysOn(), keys: (pressed) => first("key", pressed) });
     };
     document.addEventListener("keydown", press);
     return () => document.removeEventListener("keydown", press);
-  }, [ask, listUrl]);
+  }, [ask, listUrl, next]);
 }

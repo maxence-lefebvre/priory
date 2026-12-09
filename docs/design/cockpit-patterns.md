@@ -8,9 +8,9 @@ note checks each of its ideas against the web view, ranks them, designs the firs
 page, and splits the kept ones into slices. It takes interaction and information patterns only.
 The look stays Graphite, and [DESIGN.md](../../DESIGN.md) wins where they differ.
 
-Status: slice 1 is built: the read-only Runbooks page and `GET /api/runbooks`
-([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)). The
-other slices are not built.
+Status: slices 1 and 10 are built: the read-only Runbooks page and `GET /api/runbooks`
+([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)), and the
+`g n` chord ([DESIGN.md](../../DESIGN.md#accessibility)). The other slices are not built.
 
 The source is two pages: [desktop.html](https://quaresc.github.io/cockpit/desktop.html), the app,
 and [terminal.html](https://quaresc.github.io/cockpit/terminal.html), the terminal plugin. Their
@@ -373,7 +373,8 @@ reviews the boards. Smallest first within each change; change 1 first.
 8. Not built. Runbooks, change 1: the keys and the key hint bar, the `g b` chord, and the Runbook group in the
    `?` sheet.
 9. Not built. Runbooks, change 1: Every runbook and Refresh, which polls the runbook's pull requests at once.
-10. Not built. Keyboard, change 3: the `g n` chord to the ask that ranks first, in the `?` sheet.
+10. Built. Keyboard, change 3: the `g n` chord to the ask that ranks first, in the `?` sheet
+    ([DESIGN.md](../../DESIGN.md#accessibility)).
 11. Not built. Desk, change 2: the next card's options, arm then send, for a non-command ask of up to 4 options.
 12. Not built. Task page, change 2: the same options on each open ask's row.
 13. Not built. Desk, change 4: the desk listing carries each task's latest progress change and wait.
