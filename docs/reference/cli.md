@@ -396,6 +396,9 @@ See [Columns](#columns).
 - `priory report asks [--since <instant-or-duration>] [--json]`: prints, per trigger and
   `auto_answer` level, the share of auto answers a person overturned and the share of audit samples
   a person answered otherwise. See [trace.md](../daemon/trace.md#asks).
+- `priory report consults [--since <instant-or-duration>] [--json]`: prints, per investigator, the
+  consults that ended, the share it could not answer beside its counts, their mean time and their
+  cost. See [trace.md](../daemon/trace.md#consults).
 - `priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane] [--json]`:
   prints the cost per day and split by one dimension, then each spend cap with what it spent. See
   [trace.md](../daemon/trace.md#costs) and [spend.md](../daemon/spend.md).

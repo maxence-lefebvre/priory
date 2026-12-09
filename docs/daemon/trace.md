@@ -336,6 +336,30 @@ github	high	4	1	25%	2	1	50%
 `auto_answered`, `overturned`, `audited` and `disagreed`, and `overturned_share` and
 `disagreed_share` as fractions, or null.
 
+## Consults
+
+`priory report consults` measures how well each investigator answers
+([tools.md](tools.md#consulting-an-investigator)). It counts the consults that ended in the window,
+7 days unless `--since` names another, from a run or from a person, one row per investigator:
+
+```
+investigator	consults	reported	unknown	share	no report	seconds	cost
+sentry	4	2	1	33%	1	345	$0.60
+```
+
+- `reported` counts the consults that ended with a report, and `unknown` those the investigator
+  could not answer, a wait for a sign-in included.
+- `share` is `unknown` out of `reported` plus `unknown`, or `-` when both are 0.
+- `no report` counts the consults that got no answer: past the deadline, past the cap, a failed
+  run, or withdrawn because the asking task moved on.
+- `seconds` is the mean time from the question to the consult's end, the wait for room included.
+- `cost` sums each consult's priced tokens. A consult that ended with no tokens, or with a model
+  that has no price, counts as $0.
+
+A consult still open is not counted. `--json` prints `{"since": ..., "rows": [...]}`, each row with
+`investigator`, `consults`, `reported`, `unknown`, `no_report`, `seconds` and `cost_usd`, and
+`unknown_share` as a fraction, or null.
+
 ## Attention
 
 `priory report attention` measures the PRD's first success measure: minutes of a person's
