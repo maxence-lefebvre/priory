@@ -191,6 +191,24 @@ pub(crate) fn failed(db: &Connection, endpoint: &str) -> rusqlite::Result<()> {
 /// Records that `endpoint` accepted, or will never accept, every record up to `cursor`.
 pub(crate) fn sent(db: &Connection, endpoint: &str, cursor: Cursor) -> rusqlite::Result<()> {
     let tx = db.unchecked_transaction()?;
+    moved(&tx, endpoint, cursor)?;
+    tx.commit()
+}
+
+/// Skips the batch up to `cursor` whose sends started `UNSEEN` times with no end seen, and posts a
+/// report on the desk, in one transaction, so a person sees which spans the collector lacks.
+pub(crate) fn skipped(db: &Connection, endpoint: &str, cursor: Cursor) -> Result<(), String> {
+    let tx = db.unchecked_transaction().map_err(|e| e.to_string())?;
+    moved(&tx, endpoint, cursor).map_err(|e| e.to_string())?;
+    let line = format!(
+        "skipped spans to {endpoint} after {UNSEEN} sends with no end seen: trace records up to {} are missing there",
+        cursor.seq
+    );
+    crate::post::report(&tx, "priory", &line)?;
+    tx.commit().map_err(|e| e.to_string())
+}
+
+fn moved(tx: &rusqlite::Transaction, endpoint: &str, cursor: Cursor) -> rusqlite::Result<()> {
     tx.execute(
         "INSERT INTO exports (endpoint, seq, ended) VALUES (?1, ?2, ?3)
          ON CONFLICT (endpoint) DO UPDATE SET seq = max(seq, excluded.seq),
@@ -198,7 +216,7 @@ pub(crate) fn sent(db: &Connection, endpoint: &str, cursor: Cursor) -> rusqlite:
         params![endpoint, cursor.seq, cursor.ended],
     )?;
     tx.execute("DELETE FROM export_sends WHERE endpoint = ?1", [endpoint])?;
-    tx.commit()
+    Ok(())
 }
 
 /// A task's end: when its generation began and ended, and what it was by then.
@@ -658,6 +676,46 @@ mod tests {
 
         assert_eq!(sends, UNSEEN + 1);
         assert_eq!(pending(&db, "e", &trace).unwrap(), None);
+    }
+
+    #[test]
+    fn a_skipped_batch_posts_one_desk_report_naming_the_endpoint() {
+        let db = crate::state::memory();
+        let factory = priory_factory::factory::Factory::default();
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        reloaded(&db, "a");
+        let endpoint = "http://collector:4318";
+        loop {
+            match pending(&db, endpoint, &trace).unwrap() {
+                Some(Pending::Batch(cursor, _)) => sending(&db, endpoint, cursor).unwrap(),
+                Some(Pending::Unseen(cursor)) => {
+                    skipped(&db, endpoint, cursor).unwrap();
+                    break;
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(pending(&db, endpoint, &trace).unwrap(), None);
+
+        let reports: Vec<(String, String)> = db
+            .prepare(
+                "SELECT subject, json_extract(data, '$.line') FROM inbox
+                 WHERE type = ?1 AND read IS NULL",
+            )
+            .unwrap()
+            .query_map([crate::post::REPORT], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(reports.len(), 1, "{reports:?}");
+        assert_eq!(reports[0].0, "priory");
+        assert!(reports[0].1.contains(endpoint), "{}", reports[0].1);
     }
 
     #[test]
