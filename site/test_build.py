@@ -52,6 +52,39 @@ class RewriteTarget(unittest.TestCase):
         self.assertEqual(out[3], "[c](DESIGN.md)")
         self.assertEqual(out[6], "    [d](DESIGN.md)")
 
+    def rewrite(self, *lines):
+        return build.rewrite_links("\n".join(lines), "docs/design/note.md", PAGES).split("\n")
+
+    def test_rewrites_a_link_on_a_list_items_continuation_line(self):
+        out = self.rewrite(
+            "1. Keep the focus ring",
+            "    ([DESIGN.md](../../DESIGN.md#accessibility)).",
+        )
+        self.assertEqual(out[1], f"    ([DESIGN.md]({build.REPO}/blob/main/DESIGN.md#accessibility)).")
+
+    def test_rewrites_a_link_on_a_paragraphs_continuation_line(self):
+        out = self.rewrite("A paragraph goes on", "    [here](../../DESIGN.md).")
+        self.assertEqual(out[1], f"    [here]({build.REPO}/blob/main/DESIGN.md).")
+
+    def test_keeps_an_indented_code_block(self):
+        out = self.rewrite("A paragraph.", "", "    [code](../../DESIGN.md)", "    [more](../../DESIGN.md)")
+        self.assertEqual(out[2:], ["    [code](../../DESIGN.md)", "    [more](../../DESIGN.md)"])
+
+    def test_keeps_an_indented_code_block_inside_a_list_item(self):
+        out = self.rewrite(
+            "1. An item",
+            "",
+            "    [text](../../DESIGN.md)",
+            "",
+            "        [code](../../DESIGN.md)",
+        )
+        self.assertEqual(out[2], f"    [text]({build.REPO}/blob/main/DESIGN.md)")
+        self.assertEqual(out[4], "        [code](../../DESIGN.md)")
+
+    def test_keeps_a_fenced_block_indented_under_a_list_item(self):
+        out = self.rewrite("1. An item", "", "    ```md", "    [code](../../DESIGN.md)", "    ```")
+        self.assertEqual(out[3], "    [code](../../DESIGN.md)")
+
 
 class Staging(unittest.TestCase):
     def test_refuses_a_symlinked_build_folder(self):
