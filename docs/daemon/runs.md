@@ -413,7 +413,11 @@ each runner to stop the pool everywhere.
 Each pass of the picker records why it requested nothing, such as the pause, a full lane's review
 limit, `depth` reached, or the cooldown every item left waits out. While items wait and the picker
 is idle, `priory desk` prints `keep busy: 14 items wait in 2 pools; idle: <reason>`, and one line
-per pool that is off or down. A pool is down while the intake fails to poll the source of a
+per pool that is off or down. That first line counts only the pools in the walk. The items of a
+pool off or down fold under its own line, which ends with their count, such as
+``keep busy: pool errors is off: `priory pools on errors` restarts it; 3 items wait in it``. When the
+pool is on or up again, its items count on the first line again. A pool's items fold by its name,
+under that pool's line only, so another pool's items stay on the first line. A pool is down while the intake fails to poll the source of a
 trigger that fills it for longer than [`[intake] alarm_after`](../reference/factory.md#intake),
 since its items may then be closed issues. The picker skips a down pool until a poll of that
 source succeeds, and the line reads `keep busy: pool backlog is down: the intake fails to poll

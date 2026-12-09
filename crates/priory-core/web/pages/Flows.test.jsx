@@ -51,8 +51,8 @@ test("a phone draws the page's top, and a factory with no workflow says where to
   assert.match(html, /<p class="empty">This factory has no workflows\. Add one under <code>workflows\/<\/code>\.<\/p>/);
 });
 
-test("flows not read yet say so, and a failed first read says why with a Retry", (t) => {
-  assert.match(draw(t, { flows: null }), /<p class="empty" role="status">Loading the flows…<\/p><\/div>$/);
-  const html = draw(t, { flows: null, error: new Error("/api/flows answered 500") });
-  assert.match(html, /<p class="empty" role="alert">The flows did not load: \/api\/flows answered 500\. Run <code>priory check --explain<\/code> meanwhile\.<\/p><p class="empty"><button type="button" class="btn secondary">Retry<\/button><\/p>/);
+test("flows not read yet draw the page's head, and a failed first read names the flows with a Retry", (t) => {
+  assert.match(draw(t, { flows: null }), /^<div class="list"><div class="lhead"><h1>Flows<\/h1><\/div><div class="panel" role="region" aria-label="Flows"><\/div><\/div>$/);
+  const html = draw(t, { flows: null, error: Object.assign(new Error("/api/flows answered 500"), { path: "/api/flows", status: 500 }) });
+  assert.match(html, /<div class="pagestate" role="alert"><svg[^]*?<\/svg><h2>Could not load the flows<\/h2><p>The server answered 500\. Check that <code>priory serve<\/code> or the daemon runs, then retry\.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><p class="more">Details: GET \/api\/flows, 500\.<\/p><\/div>/);
 });

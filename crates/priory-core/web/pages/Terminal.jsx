@@ -3,12 +3,11 @@ import { memo } from "react";
 import { taskLabel } from "../tasks.js";
 import { Tile } from "../components/Icon.jsx";
 import { useTasks } from "../hooks/useData.js";
+import { PageState } from "../components/PageState.jsx";
 
 const Running = memo(function Running() {
   const { data, error } = useTasks();
-  if (!data) return error
-    ? <p className="empty">{`Could not load this page: ${error.message}. Check that `}<code>priory serve</code> or the daemon runs, then retry.</p>
-    : <p className="empty" role="status">Loading…</p>;
+  if (!data) return <PageState what="the running tasks" error={error} />;
   const running = data.tasks.filter((task) => task.state === "running");
   if (!running.length) return <p className="empty">{"No agent runs now. A running task's terminal shows here."}</p>;
   return (

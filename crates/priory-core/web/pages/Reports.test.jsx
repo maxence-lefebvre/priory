@@ -25,12 +25,14 @@ const withThreads = (read) => structuredClone({
 });
 const READ = withThreads(fixture);
 
-function draw(t, { size = "wide", read = READ, reports = [{ task: 1 }, { task: 0 }], shown = null } = {}) {
+function draw(t, { size = "wide", read = READ, reports = [{ task: 1 }, { task: 0 }], shown = null, pending = false, error = null } = {}) {
   const cache = client({ api: async () => ({}) });
   t.after(() => cache.clear());
   askFor({ reportShown: shown });
   t.after(() => askFor({ reportShown: null }));
-  cache.setQueryData(keyOf("report", { all: {}, reportShown: shown }), read);
+  const key = keyOf("report", { all: {}, reportShown: shown });
+  if (error) cache.getQueryCache().build(cache, { queryKey: key }).setState({ status: "error", error });
+  else if (!pending) cache.setQueryData(key, read);
   cache.setQueryData(["reports"], reports);
   cache.setQueryData(keyOf("tasks"), { tasks: [{ id: 1, key: "cli:bonjour-1" }] });
   return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ size, href: "/reports" }}><Reports /></Place.Provider></QueryClientProvider>);
@@ -81,4 +83,12 @@ test("offline, nothing can be picked, changed or sent", (t) => {
 test("a phone draws the page's top, and no report says how one is written", (t) => {
   assert.match(draw(t, { size: "compact" }), /^<div class="flat"><div class="top"><h1>Reports<\/h1><span class="sp"><\/span><\/div><div class="panel report"/);
   assert.match(draw(t, { read: null }), /<div class="panel" role="region" aria-label="Reports"><p class="empty">No report yet\. A workflow writes one with the <code>report<\/code> tool or <code>priory report put<\/code>\.<\/p><\/div><\/div>$/);
+});
+
+test("a report not read yet draws no empty text, and a failed first read names the report with a Retry", (t) => {
+  const loading = draw(t, { pending: true });
+  assert.match(loading, /^<div class="list"><div class="lhead"><h1>Reports<\/h1><\/div><div class="panel" role="region" aria-label="Reports"><\/div><\/div>$/);
+  const failed = draw(t, { error: Object.assign(new Error("/api/reports/latest answered 503"), { path: "/api/reports/latest", status: 503 }) });
+  assert.match(failed, /<div class="panel" role="region" aria-label="Reports"><div class="pagestate" role="alert"><svg[^]*?<\/svg><h2>Could not load the report<\/h2><p>The daemon on this runner did not answer\. Check that <code>priory serve<\/code> or the daemon runs, then retry\.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><p class="more">Details: GET \/api\/reports\/latest, 503\.<\/p><\/div><\/div><\/div>$/);
+  assert.doesNotMatch(failed, /No report yet/);
 });

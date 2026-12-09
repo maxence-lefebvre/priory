@@ -18,8 +18,9 @@ const { Place } = await import("./place.js");
 const CANDIDATE = { id: "c1", name: "release-day", description: "When <b>releases</b> go out.", text: "Tuesdays.", current_text: "Mondays.", replaces: true, task: "ENG-7", runner: "desktop", written: "2026-11-25T10:00:00Z" };
 const EMPTY = () => ({ armed: null, busy: null, notices: new Map(), sent: new Set(), open: new Set() });
 
-function draw(t, candidates, size = "wide") {
-  cache.setQueryData(keyOf("desk"), { revision: 1, items: candidates ? [{ kind: "memories", candidates }] : [] });
+function draw(t, candidates, size = "wide", { pending = false, error = null } = {}) {
+  if (error) cache.getQueryCache().build(cache, { queryKey: keyOf("desk") }).setState({ status: "error", error });
+  else if (!pending) cache.setQueryData(keyOf("desk"), { revision: 1, items: candidates ? [{ kind: "memories", candidates }] : [] });
   t.after(() => {
     cache.clear();
     disarmMemory();
@@ -44,6 +45,18 @@ test("no candidate says how agents write them, and a phone's page has no box", (
   const html = draw(t, null, "compact");
   assert.match(html, /^<div class="flat">/);
   assert.match(html, /<h1 class="question">0 memory candidates<\/h1>.*<p class="empty">No memory candidate waits\./);
+});
+
+test("while the desk loads the page draws its head and no empty text", (t) => {
+  const html = draw(t, null, "wide", { pending: true });
+  assert.match(html, /^<div class="list page"><div class="top"><a class="back" href="\/">.*<\/a><\/div><h1 class="sr">Memory candidates<\/h1><\/div>$/);
+  assert.doesNotMatch(html, /No memory candidate waits/);
+});
+
+test("a desk that failed to load names the memory candidates with a Retry, not the empty text", (t) => {
+  const html = draw(t, null, "wide", { error: Object.assign(new Error("/api/desk answered 503"), { path: "/api/desk", status: 503 }) });
+  assert.match(html, /<h1 class="sr">Memory candidates<\/h1><div class="pagestate" role="alert"><svg[^]*?<\/svg><h2>Could not load memory candidates<\/h2><p>The daemon on this runner did not answer\. Check that <code>priory serve<\/code> or the daemon runs, then retry\.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><p class="more">Details: GET \/api\/desk, 503\.<\/p><\/div><\/div>$/);
+  assert.doesNotMatch(html, /No memory candidate waits/);
 });
 
 test("a first Accept arms with its countdown, an open Current text stays open", (t) => {

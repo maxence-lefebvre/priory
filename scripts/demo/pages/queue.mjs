@@ -36,11 +36,11 @@ export async function check({ hooked, evaluate, until, sleep, change, screen, pa
     const moved = sent.posts.length === 1 && sent.posts[0][0].endsWith("/move") && typeof sent.posts[0][1].revision === "number";
     return moved && !sent.open && sent.focus === sent.menu && sent.note.startsWith("The state changed since this page loaded.") && closed ? true : { ...sent, closed };
   });
-  await hooked("a Queue whose first read fails says why in the list's place, and draws its rows once it reads", "/queue", 'document.getElementById("app")?.innerText.includes("Could not load this page")', { cold: true, fails: ["/api/queue"] }, async () => {
-    const said = await evaluate('document.getElementById("app").innerText.match(/Could not load this page: [^\\n]*/)?.[0] ?? ""');
+  await hooked("a Queue whose first read fails says why in the list's place, and draws its rows once it reads", "/queue", 'document.querySelector("#app .pagestate")', { cold: true, fails: ["/api/queue"] }, async () => {
+    const said = await evaluate('document.querySelector("#app .pagestate")?.innerText ?? ""');
     await evaluate("hook.fails = []");
     await until(`${LIST}?.querySelector("tr[data-href]")`, "the rows");
-    return said.startsWith("Could not load this page: /api/queue answered 500.") ? true : said;
+    return said.startsWith("Could not load the queue") && said.includes("Details: GET /api/queue, 500.") ? true : said;
   });
   await hooked("offline, the Queue keeps its rows and says it reconnects", "/queue", `${LIST}?.querySelector("tr[data-href]")`, {}, async () => {
     await sleep(1500);

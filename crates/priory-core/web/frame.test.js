@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { START, entryOf, partsIn, partsOf, shellOf, step, where } from "./frame.js";
+import { readFileSync } from "node:fs";
+import { SHIPPED_LAYOUT, START, entryOf, partsIn, partsOf, shellOf, step, where } from "./frame.js";
 
 const tabs = (...panels) => ({ tabs: panels.map((panel) => ({ panel })) });
 const layout = tabs("desk", "asks", "tasks", "runs", "inbox");
@@ -71,4 +72,9 @@ test("a list becomes the one a detail goes back to, and a detail leaves it", () 
 test("an address that does not decode leads to its page as it is written", () => {
   assert.equal(where("/asks/%E0%A4%A").ask, "%E0%A4%A");
   assert.equal(where("/asks/100%").ask, "100%");
+});
+
+test("the frame's layout before the views are read is the view Priory ships", () => {
+  const shipped = readFileSync(new URL("../../priory-factory/views/default.toml", import.meta.url), "utf8");
+  assert.deepEqual(SHIPPED_LAYOUT.tabs.map(({ panel }) => panel), [...shipped.matchAll(/\{ panel = "(\w+)" \}/g)].map(([, panel]) => panel));
 });

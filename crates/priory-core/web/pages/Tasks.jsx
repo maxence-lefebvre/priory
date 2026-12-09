@@ -5,7 +5,8 @@ import { askFor, asked } from "../data.js";
 import { searchOf } from "../frame.js";
 import { replace } from "../router.js";
 import { ago, clock, date, today } from "../times.js";
-import { Facets, OlderRow, PageLoading, RowsList, RowsPage, facetPicks, facetQuery, listView } from "../components/Lists.jsx";
+import { Facets, OlderRow, RowsList, RowsPage, facetPicks, facetQuery, listView } from "../components/Lists.jsx";
+import { PageState } from "../components/PageState.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { SavedViews } from "../components/SavedViews.jsx";
 import { TaskListRow, TaskTableRow } from "../components/TaskRows.jsx";
@@ -114,7 +115,7 @@ function body({ data, href, current }, wide) {
 export const TasksList = memo(function TasksList() {
   const read = useTaskList();
   const { size } = usePlace();
-  if (!read.data) return <PageLoading error={read.error} />;
+  if (!read.data) return <RowsList label="Tasks" href={read.href}><PageState what="tasks" error={read.error} /></RowsList>;
   const { head, rows } = body(read, size === "wide");
   return <RowsList label="Tasks" href={read.href} views={head}>{rows}</RowsList>;
 });
@@ -122,7 +123,7 @@ export const TasksList = memo(function TasksList() {
 /** Tasks alone on a phone. */
 export const TasksPage = memo(function TasksPage() {
   const read = useTaskList();
-  if (!read.data) return <PageLoading error={read.error} />;
+  if (!read.data) return <RowsPage label="Tasks" href={read.href}><PageState what="tasks" error={read.error} /></RowsPage>;
   const { head, rows } = body(read, false);
   return <RowsPage label="Tasks" href={read.href} views={head}>{rows}</RowsPage>;
 });

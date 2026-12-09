@@ -7,6 +7,7 @@ import { droppedWhy, eventWords, neverOwned, requestedWorkflow, routeAction, unh
 import { post, refuse, session } from "../session.js";
 import { store } from "../store.js";
 import { taskLabel } from "../tasks.js";
+import { PageState } from "../components/PageState.jsx";
 import { PageTop, Panel } from "../components/PhonePage.jsx";
 import { SavedViews } from "../components/SavedViews.jsx";
 import { TaskActs } from "../components/TaskActs.jsx";
@@ -142,8 +143,8 @@ const UnheardGroup = memo(function UnheardGroup({ group, revision }) {
 
 // The groups, or why there are none. A failed re-read keeps the last groups and says so above them.
 const Rows = memo(function Rows({ data, error, retry }) {
+  if (!data) return <PageState what="the inbox" error={error} onRetry={retry} />;
   const failed = error ? <p className="empty">{`Could not read the unrouted events: ${error.message}. `}<button type="button" className="btn secondary" onClick={retry}>Try again</button></p> : null;
-  if (!data) return failed ?? <p className="empty">Loading the unrouted events…</p>;
   const { owned, other, unheard = [], dropped = [] } = data.unrouted;
   const rest = neverOwned(other);
   const restLine = rest ? <p className="meta unowned">{rest}</p> : null;

@@ -10,6 +10,7 @@ import { onSignOut, post, refuse, session, writeRefusal } from "../session.js";
 import { store } from "../store.js";
 import { taskLabel } from "../tasks.js";
 import { Icon, Tile } from "../components/Icon.jsx";
+import { PageState } from "../components/PageState.jsx";
 import { PageTop, Panel } from "../components/PhonePage.jsx";
 import { Linked, Markdown } from "../components/Text.jsx";
 import { useReport, useReports, useStore, useTasks } from "../hooks/useData.js";
@@ -336,7 +337,7 @@ const Report = memo(function Report({ read, reports, tasks }) {
 
 export const Reports = memo(function Reports() {
   const { size } = usePlace();
-  const { data: read } = useReport(useStore(asked));
+  const { data: read, error } = useReport(useStore(asked));
   const reports = useReports().data;
   const tasks = useTasks().data?.tasks;
   useEffect(() => {
@@ -345,8 +346,9 @@ export const Reports = memo(function Reports() {
   // A pick still waiting out its Undo does not go once its page is left.
   useEffect(() => () => picks.cancel(), []);
   const head = size === "compact" ? <PageTop title="Reports" /> : <div className="lhead"><h1>Reports</h1></div>;
-  const body = read
-    ? <Report read={read} reports={reports} tasks={tasks} />
-    : <Panel label="Reports"><p className="empty">No report yet. A workflow writes one with the <code>report</code> tool or <code>priory report put</code>.</p></Panel>;
+  // `read` is undefined until the first read lands, and null once it found no report.
+  let body = <Panel label="Reports"><PageState what="the report" error={error} /></Panel>;
+  if (read) body = <Report read={read} reports={reports} tasks={tasks} />;
+  else if (read === null) body = <Panel label="Reports"><p className="empty">No report yet. A workflow writes one with the <code>report</code> tool or <code>priory report put</code>.</p></Panel>;
   return <div className={listClass(size, "list")}>{head}{body}</div>;
 });
