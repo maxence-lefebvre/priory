@@ -1251,7 +1251,8 @@ fn report_stalls(
 
 /// Sends the trace records past the endpoint's cursor as OTLP spans, one request at a time. The
 /// cursor moves only once `curl` reports success, so a failed send is retried after `EXPORT_RETRY`.
-/// A batch whose sends started `otlp::UNSEEN` times without this daemon seeing them end is skipped.
+/// A batch whose sends started `otlp::UNSEEN` times without this daemon seeing them end is skipped,
+/// with a report on the desk.
 fn send_spans(
     db: &Connection,
     trace: &Trace,
@@ -1313,7 +1314,7 @@ fn send_spans(
                 "priory daemon: gave up on spans to {endpoint} after {} sends with no end seen",
                 otlp::UNSEEN
             );
-            return Ok(otlp::sent(db, endpoint, cursor)?);
+            return Ok(otlp::skipped(db, endpoint, cursor)?);
         }
     };
     otlp::sending(db, endpoint, cursor)?;

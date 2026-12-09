@@ -84,8 +84,11 @@ Before each send starts, the daemon records the batch's upper cursors and counts
 `export_sends` table. A daemon that stops while `curl` runs never sees the send end, so its next start sends
 that same batch again, with no records that landed since. A send whose failure the daemon saw does
 not count, so ordinary failures retry for as long as they last. After 3 sends that no daemon saw
-end, the daemon logs that it gave up and skips the batch. A daemon that restarts in a loop then
-sends each batch at most 3 times, where it used to send it once per restart.
+end, the daemon logs that it gave up and skips the batch. In the same transaction it posts a
+`priory` report on the [desk](desk.md#reports) that names the endpoint and the last trace record
+skipped, since the collector now lacks those spans. While that report is unread, a later skip to
+the same endpoint posts no other, and the next batch the endpoint accepts marks it read. A daemon that restarts in a loop then sends
+each batch at most 3 times, where it used to send it once per restart.
 
 Each harness process gets `OTEL_RESOURCE_ATTRIBUTES` with `priory.task.id` and `priory.run.id`,
 after the daemon's own value when it has one. A harness that exports its own telemetry, such as
