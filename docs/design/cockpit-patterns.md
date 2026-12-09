@@ -373,8 +373,8 @@ reviews the boards. Smallest first within each change; change 1 first.
 8. Not built. Runbooks, change 1: the keys and the key hint bar, the `g b` chord, and the Runbook group in the
    `?` sheet.
 9. Not built. Runbooks, change 1: Every runbook and Refresh, which polls the runbook's pull requests at once.
-10. Built. Keyboard, change 3: the `g n` chord to the ask that ranks first, in the `?` sheet
-    ([DESIGN.md](../../DESIGN.md#accessibility)).
+10. Built, see [DESIGN.md](../../DESIGN.md#accessibility). Keyboard, change 3: the `g n` chord to
+    the ask that ranks first, in the `?` sheet.
 11. Not built. Desk, change 2: the next card's options, arm then send, for a non-command ask of up to 4 options.
 12. Not built. Task page, change 2: the same options on each open ask's row.
 13. Not built. Desk, change 4: the desk listing carries each task's latest progress change and wait.
