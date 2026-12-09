@@ -4657,6 +4657,24 @@ fn log(args: Vec<String>) -> ExitCode {
                 priory_core::compact::compact(&factory, dry_run),
             )
         }
+        ["retire", rest @ ..] => {
+            let (rest, output) = match rest {
+                [rest @ .., "--output", output] => (rest, Some(*output)),
+                rest => (rest, None),
+            };
+            let (dir, consumer) = match rest {
+                [consumer] if !consumer.starts_with('-') => (None, *consumer),
+                [dir, consumer] if !consumer.starts_with('-') => (Some(*dir), *consumer),
+                _ => return usage(),
+            };
+            let Some(factory) = load(&factory::folder(dir)) else {
+                return ExitCode::FAILURE;
+            };
+            reply(
+                "log retire",
+                priory_core::compact::retire(&factory, &runtime::home(), consumer, output),
+            )
+        }
         ["copy", rest @ ..] => {
             let dry_run = rest.last() == Some(&"--dry-run");
             let rest = &rest[..rest.len() - usize::from(dry_run)];

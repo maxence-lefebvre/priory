@@ -180,8 +180,8 @@ pub fn person_verb(args: &[String]) -> bool {
         // A run writes its journal with `append` and `put`; an import, a prune or an export reaches
         // any trigger's.
         ["journal", "import" | "prune" | "export", ..] => true,
-        // A compaction deletes from the log every runner shares.
-        ["log", "compact", ..] => true,
+        // A compaction deletes from the log every runner shares, and a retire moves its bound.
+        ["log", "compact" | "retire", ..] => true,
         // A run reads its own trigger's journal, and through the daemon those its trigger lists with
         // `--from`; `--trigger` reads any from the state file.
         ["journal", ..] => args

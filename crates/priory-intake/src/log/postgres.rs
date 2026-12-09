@@ -359,6 +359,16 @@ impl Compact for Postgres {
         })?;
         Ok(usize::try_from(deleted)?)
     }
+    fn retire(&self, consumer: &str, output: &str) -> Result<bool> {
+        let (consumer, output) = (consumer.to_owned(), output.to_owned());
+        let deleted = self.run(move |client| {
+            Ok(client.execute(
+                "DELETE FROM priory_log_cursors WHERE consumer = $1 AND output = $2",
+                &[&consumer, &output],
+            )?)
+        })?;
+        Ok(deleted > 0)
+    }
 }
 
 const HELD: &str = "SELECT EXISTS (SELECT 1 FROM priory_log_messages)

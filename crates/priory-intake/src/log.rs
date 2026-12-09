@@ -107,14 +107,16 @@ fn connect_postgres(log: &EventLog) -> Result<postgres::Postgres> {
     postgres::Postgres::connect(&url(log)?, log.timeout(), restricted)
 }
 
-/// What `priory log compact` needs of a log beyond reading it: where every reader stands, and a
-/// delete that reaches journal messages alone.
+/// What `priory log compact` needs of a log beyond reading it: where every reader stands, a
+/// delete that reaches journal messages alone, and the removal of a reader that never returns.
 pub trait Compact {
     /// Each consumer's cursor on `output`, disabled ones and herdr-bus's taps included.
     fn cursors(&self, output: &str) -> Result<Vec<(String, Seq)>>;
     /// Deletes in one transaction the messages of `output` at `seqs` whose type is one of
     /// `compact::JOURNAL_TYPES` and that every cursor on `output` has passed, and returns how many.
     fn delete_journal(&self, output: &str, seqs: &[Seq]) -> Result<usize>;
+    /// Removes `consumer`'s cursor on `output`, never a herdr-bus tap, and returns whether it had one.
+    fn retire(&self, consumer: &str, output: &str) -> Result<bool>;
 }
 
 /// The log the factory's `[log]` table names, opened to compact.

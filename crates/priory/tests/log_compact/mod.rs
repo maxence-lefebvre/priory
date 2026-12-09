@@ -5,7 +5,7 @@
 
 use super::harness;
 
-use herdr_bus::{Bus, Stored};
+use herdr_bus::{Bus, Start, Stored};
 use priory_intake::log::Log;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -123,6 +123,23 @@ impl Setup {
         }
     }
 
+    /// A cursor at the log's start for `consumer`, as a runner that no longer reads leaves it.
+    fn stale(&self, consumer: &str) {
+        match &self.postgres {
+            None => {
+                let bus = Bus::open(&self.dir.join("bus.db")).unwrap();
+                bus.connect(consumer, OUTPUT, Start::Beginning).unwrap();
+            }
+            Some((url, _)) => postgres::run(
+                url,
+                &format!(
+                    "INSERT INTO priory_log_cursors (consumer, output, seq) \
+                     VALUES ('{consumer}', '{OUTPUT}', 0)"
+                ),
+            ),
+        }
+    }
+
     /// Runner `runner`'s journal of `daily`: its entries and its document `history`.
     fn journal(&self, runner: &str) -> (Value, Value) {
         let read = self.priory(
@@ -202,9 +219,9 @@ fn succeeded(exit: &Exit) {
     );
 }
 
-/// Four entries and two puts of one document on the log, read by runner `a`; then a dry run, a
-/// compaction, and a runner `b` that reads the compacted log from the start.
-fn a_new_runner_folds_the_compacted_log_into_the_same_journal(setup: &Setup) {
+/// Writes four entries and two puts of one document on the log, read by runner `a`, and returns
+/// its journal of `daily`.
+fn write_journal(setup: &Setup) -> (Value, Value) {
     let factory = setup.factory();
     let runs = setup.dir.join("runs.jsonl");
     write(
@@ -228,6 +245,14 @@ fn a_new_runner_folds_the_compacted_log_into_the_same_journal(setup: &Setup) {
     let old = setup.journal("a");
     assert_eq!(old.0.as_array().unwrap().len(), 2, "{old:?}");
     assert_eq!(old.1, serde_json::json!([1, 2]));
+    old
+}
+
+/// Four entries and two puts of one document on the log, read by runner `a`; then a dry run, a
+/// compaction, and a runner `b` that reads the compacted log from the start.
+fn a_new_runner_folds_the_compacted_log_into_the_same_journal(setup: &Setup) {
+    let factory = setup.factory();
+    let old = write_journal(setup);
     let before = setup.types();
 
     let refused = harness::priory()
@@ -270,6 +295,83 @@ fn a_new_runner_folds_the_compacted_log_into_the_same_journal(setup: &Setup) {
     assert_eq!(setup.journal("b"), old);
 }
 
+/// A consumer no daemon reads as any more holds compaction at the log's start, and compact names
+/// it. Retiring the configured consumer, the intake's or an unknown one is refused. Retiring it
+/// lets compaction delete the same 3 messages, and a new runner folds the same journal.
+fn a_retired_consumer_no_longer_holds_compaction(setup: &Setup) {
+    let factory = setup.factory();
+    let old = write_journal(setup);
+    setup.stale("priory.gone");
+    let before = setup.types();
+
+    let held = |what: &str| {
+        let dry = setup.priory("a", &["log", "compact", &factory, "--dry-run"]);
+        succeeded(&dry);
+        let said = String::from_utf8_lossy(&dry.stdout).into_owned();
+        assert!(
+            said.starts_with("would delete 0 journal messages")
+                && said.contains("priory.gone holds back 3 more")
+                && said.contains("run `priory log retire priory.gone`"),
+            "{what}: {said}"
+        );
+    };
+    held("a stale cursor");
+
+    for (consumer, reason) in [
+        ("priory", "a runner the factory configures"),
+        ("priory.intake", "the intake's or the gateway's consumer"),
+        (
+            "priory.nobody",
+            "priory.nobody has no cursor on factory.intake",
+        ),
+    ] {
+        let refused = setup.priory("a", &["log", "retire", &factory, consumer]);
+        assert!(
+            !refused.status.success() && String::from_utf8_lossy(&refused.stderr).contains(reason),
+            "{consumer}: {refused:?}"
+        );
+    }
+    held("after refused retires");
+
+    let retired = setup.priory("a", &["log", "retire", &factory, "priory.gone"]);
+    succeeded(&retired);
+    let said = String::from_utf8_lossy(&retired.stdout);
+    assert!(
+        said.starts_with("retired priory.gone on factory.intake, whose cursor was at seq 0"),
+        "{said}"
+    );
+
+    let real = setup.priory("a", &["log", "compact", &factory]);
+    succeeded(&real);
+    let said = String::from_utf8_lossy(&real.stdout);
+    assert!(
+        said.starts_with("deleted 3 journal messages") && !said.contains("holds back"),
+        "{said}"
+    );
+    let mut after = before.clone();
+    *after.get_mut("priory.journal.appended").unwrap() -= 2;
+    *after.get_mut("priory.journal.put").unwrap() -= 1;
+    assert_eq!(setup.types(), after);
+
+    setup.forget_reader();
+    succeeded(&setup.priory("b", &["daemon", &factory, "--once"]));
+    assert_eq!(setup.journal("b"), old);
+}
+
+#[test]
+fn herdr_bus_retire_lets_compaction_pass_a_stale_consumer() {
+    a_retired_consumer_no_longer_holds_compaction(&Setup::new("herdr-bus-retire", None));
+}
+
+#[cfg(feature = "postgres")]
+#[test]
+fn postgres_retire_lets_compaction_pass_a_stale_consumer() {
+    let Some(setup) = postgres_setup("retire") else {
+        return;
+    };
+    a_retired_consumer_no_longer_holds_compaction(&setup);
+}
+
 #[test]
 fn herdr_bus_compaction_leaves_a_log_that_a_new_runner_folds_alike() {
     a_new_runner_folds_the_compacted_log_into_the_same_journal(&Setup::new("herdr-bus", None));
@@ -278,17 +380,28 @@ fn herdr_bus_compaction_leaves_a_log_that_a_new_runner_folds_alike() {
 #[cfg(feature = "postgres")]
 #[test]
 fn postgres_compaction_leaves_a_log_that_a_new_runner_folds_alike() {
-    let Ok(url) = std::env::var("PRIORY_TEST_POSTGRES_URL") else {
-        eprintln!("skipped: PRIORY_TEST_POSTGRES_URL is not set");
+    let Some(setup) = postgres_setup("fold") else {
         return;
     };
-    let schema = format!("priory_compact_{}", std::process::id());
+    a_new_runner_folds_the_compacted_log_into_the_same_journal(&setup);
+}
+
+/// A setup whose log lives in its own schema of `PRIORY_TEST_POSTGRES_URL`, if it is set.
+#[cfg(feature = "postgres")]
+fn postgres_setup(test: &str) -> Option<Setup> {
+    let Ok(url) = std::env::var("PRIORY_TEST_POSTGRES_URL") else {
+        eprintln!("skipped: PRIORY_TEST_POSTGRES_URL is not set");
+        return None;
+    };
+    let schema = format!("priory_compact_{test}_{}", std::process::id());
     postgres::run(
         &url,
         &format!("DROP SCHEMA IF EXISTS {schema} CASCADE; CREATE SCHEMA {schema}"),
     );
     let separator = if url.contains('?') { '&' } else { '?' };
     let schema_url = format!("{url}{separator}options=-csearch_path%3D{schema}");
-    let setup = Setup::new("postgres", Some((schema_url, schema)));
-    a_new_runner_folds_the_compacted_log_into_the_same_journal(&setup);
+    Some(Setup::new(
+        &format!("postgres-{test}"),
+        Some((schema_url, schema)),
+    ))
 }
