@@ -237,6 +237,11 @@ fn each_kind_of_desk_item_carries_the_priority_the_model_gives_it() {
         "alarm",
         "a stall report"
     );
+    assert_eq!(
+        priority(&desk, "stall", json!(1)),
+        "alarm",
+        "a queue stalled for 2 hours"
+    );
     assert_eq!(priority(&desk, "ask", json!(1)), "warning");
     assert_eq!(priority(&desk, "ask", json!(2)), "warning", "a plan");
     assert_eq!(priority(&desk, "pattern", json!("p-1")), "warning");
@@ -290,6 +295,7 @@ fn the_desk_ranks_alarms_then_warnings_cautions_and_info_oldest_first() {
     assert_eq!(
         ranked(&desk),
         [
+            (json!("stall"), json!(1)),
             (json!("blocked"), json!(1)),
             (json!("failed"), json!(2)),
             (json!("delivery"), json!("outside-3")),
@@ -315,7 +321,7 @@ fn the_desk_ranks_alarms_then_warnings_cautions_and_info_oldest_first() {
     );
     assert_eq!(
         (&desk["next"]["kind"], &desk["next"]["id"]),
-        (&json!("blocked"), &json!(1))
+        (&json!("stall"), &json!(1))
     );
 }
 
@@ -408,8 +414,69 @@ fn the_desk_prints_the_priority_before_the_kind() {
     );
     assert_eq!(
         rows.next(),
+        Some(
+            "2026-11-17T10:00:00Z\talarm\tstall\t1\t7\t-\tshort of r by m; task 7 waits for room\t1\t-\t-\t-"
+        )
+    );
+    assert_eq!(
+        rows.next(),
         Some("2026-11-17T10:01:00Z\talarm\tblocked\t1\t1\t-\ttests fail\t1\t-\t-\t-")
     );
+}
+
+/// A task that waits for room behind a stall that began at 11:56, 4 minutes before `PRIORY_NOW`.
+const STALLED: &str = "
+INSERT INTO tasks (id, key, workflow, step, state, trigger, source, changed) VALUES
+  (7, 'waits-7', 'w', 'build', 'queued', 't', 'e', '2026-11-17T09:00:00Z');
+INSERT INTO stalls (id, resource, missing, task, since) VALUES (1, 'disk', '3.0 GB', 7, '2026-11-17T11:56:00Z');
+";
+
+/// The `stall` row of `desk`, if any.
+fn stall(desk: &Value) -> Option<Value> {
+    desk["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["kind"] == "stall")
+        .cloned()
+}
+
+#[test]
+fn a_stalled_queue_is_a_warning_row_that_turns_an_alarm_after_5_minutes() {
+    let setup = Setup::seeded("stall", STALLED);
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+
+    let desk = setup.desk();
+    let row = stall(&desk).unwrap();
+    assert_eq!(
+        (&row["priority"], &row["what"], &desk["next"]["kind"]),
+        (
+            &json!("warning"),
+            &json!("short of disk by 3.0 GB; task 7 waits for room"),
+            &json!("stall")
+        )
+    );
+    let text = setup.stdout(&["desk"]);
+    assert!(!text.contains("stalled since"), "{text}");
+    assert!(text.contains("\twarning\tstall\t1\t7\t"), "{text}");
+
+    db.execute("UPDATE stalls SET since = '2026-11-17T11:55:00Z'", [])
+        .unwrap();
+    let desk = setup.desk();
+    assert_eq!(stall(&desk).unwrap()["priority"], "alarm");
+    assert_eq!(
+        (&desk["next"]["kind"], &desk["next"]["why"]),
+        (
+            &json!("stall"),
+            &json!("work stopped and waits on a person")
+        )
+    );
+
+    db.execute("UPDATE stalls SET ended = '2026-11-17T12:00:00Z'", [])
+        .unwrap();
+    let desk = setup.desk();
+    assert_eq!(stall(&desk), None);
+    assert_eq!(desk["next"], Value::Null);
 }
 
 #[test]

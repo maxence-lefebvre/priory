@@ -805,7 +805,8 @@ fn a_going_batch_is_one_desk_line_in_place_of_the_held_tasks_its_edges_hold() {
             .as_array()
             .unwrap()
             .iter()
-            .filter(|item| !["queue", "ask"].contains(&item["kind"].as_str().unwrap()))
+            // `memory(0)` stalls the queue, which has its own row.
+            .filter(|item| !["queue", "ask", "stall"].contains(&item["kind"].as_str().unwrap()))
             .map(|item| {
                 (
                     item["kind"].as_str().unwrap().to_owned(),

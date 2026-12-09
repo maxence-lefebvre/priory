@@ -1,6 +1,8 @@
 use crate::room::Short;
+use jiff::{SignedDuration, Timestamp};
 use priory_factory::factory::SWEEP;
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
 
@@ -33,7 +35,74 @@ pub(crate) fn record(db: &Connection, stall: Option<(i64, &Short)>) -> rusqlite:
     Ok(())
 }
 
-/// The desk's first line while the queue is stalled.
+/// How long the queue stays stalled before its desk row turns from a warning into an alarm.
+const ALARM_AFTER: SignedDuration = SignedDuration::from_mins(5);
+
+/// The time a stall's age is measured at: `PRIORY_NOW` when set, so a test can stand at any time.
+pub(crate) fn clock() -> Timestamp {
+    priory_intake::intake::now().unwrap_or_else(|_| Timestamp::now())
+}
+
+/// The start a stall has when it turns an alarm at `now`, as `stalls.since` stores it.
+fn alarm_since(now: Timestamp) -> String {
+    (now - ALARM_AFTER)
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
+        .to_string()
+}
+
+/// Turns each unacknowledged `stall` desk item that lasted `ALARM_AFTER` at `now` into an alarm.
+/// An acknowledged stall stays a warning.
+pub(crate) fn escalate(items: &mut [Value], now: Timestamp) {
+    let since = alarm_since(now);
+    for item in items
+        .iter_mut()
+        .filter(|item| item["kind"] == "stall" && item["acknowledged_by"].is_null())
+    {
+        if item["since"]
+            .as_str()
+            .is_some_and(|start| start <= since.as_str())
+        {
+            item["priority"] = json!("alarm");
+        }
+    }
+}
+
+/// Records the open stall as an alarm once it lasted `ALARM_AFTER` at `now` unacknowledged, and
+/// queues its one push, the only stall row `push::notice` sends. The record outlives a restart, so
+/// the stall's push is queued once. An acknowledged stall records and queues nothing.
+pub(crate) fn alarm(db: &Connection, now: Timestamp) -> rusqlite::Result<()> {
+    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    let due: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM stalls WHERE ended IS NULL AND since <= ?1
+               AND NOT EXISTS (SELECT 1 FROM stall_alarms WHERE stall = stalls.id)
+               AND NOT EXISTS (SELECT 1 FROM acks WHERE acks.kind = 'stall'
+                 AND acks.item = CAST(stalls.id AS TEXT) AND acks.mark = stalls.since)",
+            [alarm_since(now)],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(stall) = due else {
+        return tx.commit();
+    };
+    let queued = tx.execute(
+        "INSERT INTO push_queue (kind, item, state) SELECT 'alarm', ?1, 'stall'
+         WHERE EXISTS (SELECT 1 FROM push_subscriptions)",
+        [stall],
+    )?;
+    tx.execute(
+        "INSERT INTO stall_alarms (stall, at, row) VALUES (?1, ?2, ?3)",
+        params![
+            stall,
+            now.strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
+            (queued > 0).then(|| tx.last_insert_rowid())
+        ],
+    )?;
+    tx.commit()
+}
+
+/// The stall line `desk --json` keeps for the web view and Herdr; `priory desk` shows the
+/// `stall` row instead.
 pub fn banner(db: &Connection) -> rusqlite::Result<Option<String>> {
     db.query_row(
         "SELECT 'stalled since ' || since || ': short of ' || resource || ' by ' || missing
@@ -222,4 +291,171 @@ pub(crate) fn call_sweeper(
         params![stall, task],
     )?;
     tx.commit()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SINCE: &str = "2026-11-17T10:00:00Z";
+
+    fn at(offset: SignedDuration) -> Timestamp {
+        SINCE.parse::<Timestamp>().unwrap() + offset
+    }
+
+    /// A task that waits for room, an open stall since `SINCE`, and a push subscription.
+    fn stalled(db: &Connection) {
+        db.execute_batch(&format!(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+               VALUES (1, 'cli:a', 'build', 'code', 'queued', 'cli', 'a');
+             INSERT INTO stalls (resource, missing, task, since) VALUES ('disk', '3 GB', 1, '{SINCE}');
+             INSERT INTO push_subscriptions (endpoint, p256dh, auth) VALUES ('https://e', 'k', 'a');"
+        ))
+        .unwrap();
+    }
+
+    fn row(db: &Connection, now: Timestamp) -> Option<Value> {
+        let home = std::env::temp_dir().join(format!("priory-stall-row-{}", std::process::id()));
+        let desk = crate::listing::desk(db, &home, true, "me", now).unwrap();
+        desk["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["kind"] == "stall")
+            .cloned()
+    }
+
+    /// The stall pushes queued by the alarm: `push_a_stall` also queues one at the stall's start,
+    /// which sends nothing.
+    fn pushes(db: &Connection) -> i64 {
+        db.query_row(
+            "SELECT count(*) FROM push_queue JOIN stall_alarms ON stall_alarms.row = push_queue.id",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_stall_row_is_a_warning_then_an_alarm_after_5_minutes_and_ends_with_the_stall() {
+        let db = crate::state::memory();
+        stalled(&db);
+
+        let early = row(&db, at(SignedDuration::from_secs(299))).unwrap();
+        assert_eq!(
+            (&early["priority"], &early["what"]),
+            (
+                &json!("warning"),
+                &json!("short of disk by 3 GB; task 1 waits for room")
+            )
+        );
+        let late = row(&db, at(ALARM_AFTER)).unwrap();
+        assert_eq!(late["priority"], "alarm");
+        let next = crate::listing::next(&db, at(ALARM_AFTER)).unwrap().unwrap();
+        assert_eq!(
+            (&next["kind"], &next["title"]),
+            (
+                &json!("stall"),
+                &json!("the queue is stalled: short of disk")
+            )
+        );
+
+        record(&db, None).unwrap();
+        assert_eq!(row(&db, at(ALARM_AFTER)), None);
+    }
+
+    /// Acknowledges the open stall as `priory ack stall <id>` records it: its mark is its `since`.
+    fn acknowledge(db: &Connection) {
+        db.execute(
+            "INSERT INTO acks (kind, item, mark, by, at) SELECT 'stall', CAST(id AS TEXT), since,
+               'ana', since FROM stalls WHERE ended IS NULL",
+            [],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn an_acknowledged_stall_stays_a_warning_and_queues_no_push() {
+        let db = crate::state::memory();
+        stalled(&db);
+        acknowledge(&db);
+
+        for minutes in [5, 6] {
+            let now = at(SignedDuration::from_mins(minutes));
+            alarm(&db, now).unwrap();
+            let row = row(&db, now).unwrap();
+            assert_eq!(
+                (&row["priority"], &row["acknowledged_by"]),
+                (&json!("warning"), &json!("ana")),
+                "{minutes} minutes"
+            );
+        }
+        assert_eq!(pushes(&db), 0);
+        let alarms: i64 = db
+            .query_row("SELECT count(*) FROM stall_alarms", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(alarms, 0, "an acknowledged stall records no alarm");
+    }
+
+    #[test]
+    fn a_new_stall_after_an_acknowledged_one_escalates_and_pushes_once() {
+        let db = crate::state::memory();
+        stalled(&db);
+        acknowledge(&db);
+        db.execute_batch(
+            "UPDATE stalls SET ended = '2026-11-17T10:01:00Z';
+             INSERT INTO stalls (resource, missing, task, since)
+               VALUES ('disk', '3 GB', 1, '2026-11-17T10:02:00Z');",
+        )
+        .unwrap();
+
+        let now = at(SignedDuration::from_mins(7));
+        alarm(&db, now).unwrap();
+        alarm(&db, at(SignedDuration::from_mins(8))).unwrap();
+        let row = row(&db, now).unwrap();
+        assert_eq!(
+            (&row["priority"], &row["acknowledged_by"]),
+            (&json!("alarm"), &Value::Null)
+        );
+        assert_eq!(pushes(&db), 1);
+    }
+
+    #[test]
+    fn a_stall_queues_one_push_once_it_is_an_alarm_across_a_restart() {
+        let path =
+            std::env::temp_dir().join(format!("priory-stall-push-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let db = crate::state::open_at(&path).unwrap();
+        stalled(&db);
+
+        alarm(&db, at(SignedDuration::from_secs(299))).unwrap();
+        assert_eq!(pushes(&db), 0, "a warning sends nothing");
+        alarm(&db, at(ALARM_AFTER)).unwrap();
+        alarm(&db, at(SignedDuration::from_mins(6))).unwrap();
+        assert_eq!(pushes(&db), 1);
+
+        drop(db);
+        let db = crate::state::open_at(&path).unwrap();
+        alarm(&db, at(SignedDuration::from_mins(7))).unwrap();
+        assert_eq!(pushes(&db), 1, "a restart queues no second push");
+        drop(db);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_stall_that_turned_an_alarm_while_the_daemon_was_down_queues_its_push_once() {
+        let path =
+            std::env::temp_dir().join(format!("priory-stall-down-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let db = crate::state::open_at(&path).unwrap();
+        stalled(&db);
+        drop(db);
+
+        let db = crate::state::open_at(&path).unwrap();
+        alarm(&db, at(SignedDuration::from_mins(30))).unwrap();
+        alarm(&db, at(SignedDuration::from_mins(31))).unwrap();
+        assert_eq!(pushes(&db), 1);
+        drop(db);
+        let _ = std::fs::remove_file(&path);
+    }
 }

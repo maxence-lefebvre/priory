@@ -411,7 +411,7 @@ conversation that lacks its `id` or `created_at`, gets `400`.
 | `spend_caps` | array of objects | One per day or week spend cap reached: `cap`, its id, such as `lane:core/intake.day`; `line`, the same text as its line in `caps`; and `folded`, the `queue` items of the tasks that wait on it, which then leave `items`. See [spend.md](../daemon/spend.md#new-runs-wait) |
 | `reviews` | array of strings | One line per lane or batch whose review limit holds a queued task, such as `review limit reached: lane core/intake has 5 pull requests waiting for a person, at the limit of 5; its new runs wait` (see [runs.md](../daemon/runs.md#review-limit)), then one per batch whose rollout window holds one, such as `rollout window reached: batch 4 opened 3 pull requests in the last day, at the window of 3; its new runs wait` (see [runs.md](../daemon/runs.md#rollout-window)) |
 | `keep_busy` | object or null | The picker's last pass, from the last 5 minutes: `items` and `pools`, the items that wait in the pools that are on and how many pools hold them; `idle`, why the picker requested nothing, or null; `skipped_pools`, each pool off or down as `name`, `reason` and `folded`, where a down pool's source has failed its polls for longer than `[intake] alarm_after` and `folded` holds that pool's `waiting` entry; `waiting`, one entry per pool in the walk that holds items, as `pool` and `items`; `green`, who `[zones.green]` trusts, `person` or `any`, or null without `[zones.green]`; and `lines`, what `priory desk` prints, such as `keep busy: 14 items wait in 2 pools; idle: priory is paused`. Null without `keep-busy.toml`, or while no line applies and green does not trust `any`. See [runs.md](../daemon/runs.md#keep-busy) |
-| `banner` | string or null | The stall banner while the queue is stalled |
+| `banner` | string or null | `stalled since <time>: short of <resource> by <missing>; task <task> waits for room` while the queue is stalled, else null. `priory desk` no longer prints it: the `stall` item in `items` stands for the stall. The web view and Herdr still read it |
 | `reclaim` | string or null | `reclaimed <n> GB of build output from <n> folders in the last 24 hours, last at <time>` when the sweep deleted build output in the 24 hours before now (`PRIORY_NOW` when set), else null. See [sweep.md](../daemon/sweep.md#reclaiming-build-output) |
 | `intake` | string or null | The intake banner: `the intake has not polled since <time>: ...` when no source polled in the last 5 minutes, else `the intake on <host> fails to poll <source> since <time>: <error>` for each source that reported, or `the intake on <host> retries <source> since <time>: <error>` for one that has failed for less than `[intake] alarm_after`, joined by `; `. It also carries, joined by `; `, the log's, the kit's and the memories repository's fetch failures, clones that fail to fetch, the agents slice's limits, what a stop of the daemon's unit would kill, a removal that moved files, and the last long tick. Null while none applies. See [desk.md](../daemon/desk.md#intake-banner) |
 | `counts.asleep` | integer | Tasks asleep on a wait |
@@ -433,8 +433,8 @@ Each item:
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
-| `priority` | string | `alarm`, `warning`, `caution` or `info`, from the item's kind. See [desk.md](../daemon/desk.md#the-next-thing) |
-| `kind` | string | `ask`, `delivery`, `blocked`, `failed`, `prompt`, `command`, `held`, `batch`, `sweep`, `memory`, `memories`, `pattern`, `report`, `retired`, `todo`, `base`, `queue` or `worktree`. See [desk.md](../daemon/desk.md) |
+| `priority` | string | `alarm`, `warning`, `caution` or `info`, from the item's kind, and for a `stall`, from its age at the time of the request. See [desk.md](../daemon/desk.md#the-next-thing) |
+| `kind` | string | `ask`, `delivery`, `blocked`, `failed`, `prompt`, `command`, `held`, `batch`, `sweep`, `memory`, `memories`, `pattern`, `stall`, `report`, `retired`, `todo`, `base`, `queue` or `worktree`. See [desk.md](../daemon/desk.md) |
 | `id` | integer or string | The ask, task, prompt, answer's action, hold, batch, sweep, grant, report's inbox sequence number, to-do or queue place; `memories`; a failure pattern's id; a worktree's path; the key of a `queue` item that no runner accepts |
 | `task` | integer or null | The task; for a `batch`, its planning task |
 | `key` | string or null | The task's key |
@@ -1100,7 +1100,7 @@ gets it:
 | `uncertain` | on | a prompt or an answer's command that turns `uncertain` |
 | `cap` | on | a `day` or `week` spend cap reached |
 | `landed` | off | a merge that landed wrong |
-| `stall` | off | a queue that stays stalled for 5 minutes |
+| `stall` | off | a queue stall whose desk row turned an alarm, after 5 minutes |
 
 Each notification is a Web Push message encrypted as RFC 8291 says (`Content-Encoding:
 aes128gcm`), signed with VAPID (RFC 8292), with `TTL: 86400` and `Urgency: high`. Its plaintext is

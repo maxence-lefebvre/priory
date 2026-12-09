@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 176;
+pub(crate) const VERSION: i64 = 177;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3121,6 +3121,27 @@ CREATE INDEX IF NOT EXISTS inbox_by_subject ON inbox (subject, seq);
 PRAGMA user_version = 176;
 ";
 
+// When the open stall's desk row turned an alarm, and the push row it queued: only that row
+// sends, so the row `push_a_stall` still queues at the stall's start sends nothing. An open stall
+// already 5 minutes old counts as alarmed, with its push still queued if any, so an upgrade
+// neither sends its push again nor loses it.
+const SCHEMA_177: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS stall_alarms (
+  stall INTEGER PRIMARY KEY,
+  at    TEXT NOT NULL,
+  row   INTEGER
+);
+INSERT INTO stall_alarms (stall, at, row)
+  SELECT id, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), (SELECT max(push_queue.id) FROM push_queue
+    WHERE push_queue.state = 'stall' AND push_queue.item = stalls.id) FROM stalls
+  WHERE ended IS NULL AND since <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 minutes')
+    AND NOT EXISTS (SELECT 1 FROM stall_alarms WHERE stall_alarms.stall = stalls.id);
+",
+    bumps!("stall_alarms"),
+    "PRAGMA user_version = 177;
+"
+);
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -3144,7 +3165,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
-    SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176,
+    SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176, SCHEMA_177,
 ];
 
 /// What a migration does to the releases before it.
@@ -3266,6 +3287,10 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // keeps an acknowledgement through a refailure inside one second, as before.
     Kind::Additive,
     // 176 only adds the index `inbox_by_subject`.
+    Kind::Additive,
+    // 177 only adds `stall_alarms`. This release drops the row queued at a stall's start unsent,
+    // so a release before it sends a stall's push only from a start row still in the queue: a
+    // stall this release already saw may push nothing after a downgrade.
     Kind::Additive,
 ];
 
