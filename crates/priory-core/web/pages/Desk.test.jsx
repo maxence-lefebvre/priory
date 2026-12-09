@@ -15,6 +15,7 @@ Object.assign(globalThis, {
 const { client, keyOf } = await import("../queries.js");
 const { DeskList, DeskPage, DeskPreview } = await import("./Desk.jsx");
 const { Place } = await import("./place.js");
+const { answers } = await import("./Asks.jsx");
 
 const LINKS = [{ pattern: String.raw`\B#(\d+)\b`, url: "https://github.com/{repo}/issues/$1" }];
 const DESK = {
@@ -31,12 +32,12 @@ const ASKS = [{ id: 3, task: 3, key: "ENG-3", step: "implement", state: "open", 
 const QUEUE = { running: [], waiting: [], asleep: [], up_next: [{ kind: "queued", task: 8, key: "ENG-8", why: "first in the queue", at: "2026-11-25T10:00:00Z" }] };
 const TASKS = [{ id: 7, key: "ENG-7", state: "blocked", repo: "acme/shop" }];
 
-function draw(t, Part, { size = "wide", search = "", desk = DESK } = {}) {
+function draw(t, Part, { size = "wide", search = "", desk = DESK, asks = ASKS } = {}) {
   const cache = client({ api: async () => ({}) });
   cache.setQueryData(keyOf("links"), LINKS);
   cache.setQueryData(keyOf("views"), { factory: "shop", views: { default: { layout: { tabs: [] } } } });
   cache.setQueryData(keyOf("desk"), desk);
-  cache.setQueryData(keyOf("asks"), { asks: ASKS, bands: [], older: { answered: 0, withdrawn: 0 } });
+  cache.setQueryData(keyOf("asks"), { asks, bands: [], older: { answered: 0, withdrawn: 0 } });
   cache.setQueryData(keyOf("queue"), QUEUE);
   cache.setQueryData(keyOf("tasks"), { tasks: TASKS, older: 0 });
   t.after(() => cache.clear());
@@ -79,4 +80,28 @@ test("a Desk with autopilot on draws its banner above the others, with Turn off"
   const html = draw(t, DeskPage, { size: "phone", desk: { ...DESK, autopilot, paused: "paused since 2026-11-25T09:00:00Z: deploy" } });
   assert.match(html, /<div class="banner pilot" role="status"><svg[^>]*>.*?<\/svg><div><span>Autopilot is on until \d\d:\d\d \(high, every lane\)\. It answered 3 and left 1\.<\/span><br\/><button type="button" id="autopilot-off" class="btn secondary" aria-disabled="false">Turn off<\/button><\/div><\/div><div class="banner" role="status">/);
   assert.doesNotMatch(draw(t, DeskPage, { size: "phone" }), /autopilot-off/, "no banner while autopilot is off");
+});
+
+const nextOf = (html) => html.match(/<section class="next" aria-label="The next thing">.*?<\/section>/)?.[0] ?? null;
+
+test("the next card draws an ask's options, each armed by its first press, and a link to answer with a note", (t) => {
+  const card = nextOf(draw(t, DeskPage, { size: "compact" }));
+  assert.match(card, /<div class="opts card-opts" role="group" aria-label="Options"><button type="button" class="opt rec-opt  " data-option="0" data-answer="0"><span>a<small>Recommended<\/small><\/span><\/button><button type="button" class="opt   " data-option="1" data-answer="1"><span>b<\/span><\/button><\/div>/);
+  assert.match(card, /<a class="ghost" href="\/asks\/3">Answer with a note…<\/a><\/section>$/);
+  assert.doesNotMatch(card, /Answer…<\/a>/, "the options replace Answer…");
+  t.after(() => answers.set({ ...answers.get(), armed: null }));
+  answers.set({ ...answers.get(), armed: { id: 3, revision: 2, text: "b", at: 0 } });
+  assert.match(nextOf(draw(t, DeskPage, { size: "compact" })), /<button type="button" class="opt   armed" data-option="1" data-answer="1"><span><small>Tap again to send<\/small>Confirm: b<small>Cancels in 4 s<\/small><\/span><span class="drain"/);
+});
+
+test("the next card keeps Answer… for a command ask, a plan ask or more than 4 options, and draws nothing with no next", (t) => {
+  const answerOnly = '<a class="btn primary" href="/asks/3">Answer…</a></section>';
+  for (const fields of [{ command: { argv: ["make", "deploy"], runs: ["a"] } }, { approves_plan: true }, { options: ["a", "b", "c", "d", "e"] }]) {
+    const card = nextOf(draw(t, DeskPage, { size: "compact", asks: [{ ...ASKS[0], ...fields }] }));
+    assert.ok(card.endsWith(answerOnly), JSON.stringify(fields));
+    assert.doesNotMatch(card, /card-opts/);
+  }
+  const html = draw(t, DeskPage, { size: "compact", desk: { ...DESK, items: [], next: null }, asks: [] });
+  assert.equal(nextOf(html), null);
+  assert.doesNotMatch(html, /card-opts/, "no open ask draws no option list");
 });

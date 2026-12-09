@@ -421,7 +421,7 @@ export function asksKey(event) {
     document.querySelector('.ask [data-action="ask-task"]')?.click();
   } else if (shownId() && /^[1-9]$/.test(event.key)) {
     const index = optionKey(event);
-    if (index !== null) document.querySelector(`.opt[data-answer="${index}"]`)?.click();
+    if (index !== null) document.querySelector(`.opts:not(.card-opts) .opt[data-answer="${index}"]`)?.click();
   } else return false;
   return true;
 }
@@ -469,6 +469,31 @@ const OptionList = memo(function OptionList({ ask, wide, locked, bound }) {
     const button = <AskOption key={i} option={option} index={i} recommended={recommended} runs={runs} sending={chosen} armed={on} off={Boolean(locked || pending)} label={on ? <ArmedLabel option={option} runs={runs} at={armed.at} /> : undefined} hint={wide ? i + 1 : null} describedBy={locked ? "answer-locked" : undefined} onPress={() => pressOption(ask, i, Boolean(locked))} />;
     return on && runs ? [button, <CommandBlock key={`${i}cmd`} ask={ask} note={bound} />] : button;
   });
+});
+
+/**
+ * The options of an ask on the Desk's next card or a task's open ask row (DESIGN.md, Desk): each arms
+ * on the first tap and sends on the second, as in the detail. A note goes through the detail.
+ */
+export const CardOptions = memo(function CardOptions({ ask }) {
+  // Offline disables the options.
+  useStore(session);
+  const { pending: held, armed: armedAny, notices } = useStore(answers);
+  const pending = held?.id === ask.id ? held : null;
+  const armed = armedOn(armedAny, ask);
+  const off = offline();
+  const notice = notices.get(ask.id);
+  return (
+    <>
+      <div className="opts card-opts" role="group" aria-label="Options">{ask.options.map((option, i) => {
+        const on = armed?.text === option;
+        return <AskOption key={i} option={option} index={i} recommended={option === ask.recommendation} sending={pending?.text === option} armed={on} off={off || Boolean(pending)} label={on ? <ArmedLabel option={option} runs={false} at={armed.at} /> : undefined} onPress={() => pressOption(ask, i, off)} />;
+      })}</div>
+      {off ? <p className="note"><Icon name="unplug" size="s15" /><span>Reconnect to answer.</span></p> : null}
+      {notice ? <p className="warnline" role="status">{notice}</p> : null}
+      <a className="ghost" href={`/asks/${encodeURIComponent(ask.id)}`}>Answer with a note…</a>
+    </>
+  );
 });
 
 const CutNote = memo(function CutNote({ ask, task }) {

@@ -415,7 +415,12 @@ The desk is the "Needs me" view. It lists, top to bottom:
    key, step and age, the question or the reason on at most three lines, then `why` in the role's text color, and an
    ask's recommendation on at most two lines. One button opens what answers it: Answer… (primary) for an ask, Open
    task (secondary) for a task's item, and See the banner for a failing intake, which scrolls to
-   the intake banner. On wide screens the card is at most 440 px wide. With no `next` it hides.
+   the intake banner. An open ask of 1 to 4 options, with no command and no plan to read first,
+   shows its options instead of Answer…: the [ask detail's](#ask-detail) option buttons, full
+   width, each armed by its first tap and sent by its second, with the same sending, refused and
+   offline states. A ghost "Answer with a note…" under them opens the ask. A command ask, a plan
+   ask and an ask of 5 or more options keep Answer… only. Number keys press only the detail's
+   options, never the card's. On wide screens the card is at most 440 px wide. With no `next` it hides.
 3. **Saved views**: Needs me, Running, Asleep, All on a phone; Queue joins them on wide screens.
 4. **Room banners** (R4.3): a `--line` edge on `--surface` with `--radius-card`, the `hard-drive` or
    `memory-stick` icon, and the daemon's sentence: what is short, by how much, since when, and
@@ -1117,7 +1122,10 @@ What starts next and why. Saved views: Waiting, Held and Last day, each with a c
   both in `--text-3`. Task and Terminal have no counter.
 - **Open asks**, before the actions: one bordered row per open ask of the task, snoozed ones too,
   oldest first. Each shows the ask tile, its title, its age and a primary "Answer…" link to
-  `/asks/<id>`, so a person who follows the Desk's "Open task" can still answer.
+  `/asks/<id>`, so a person who follows the Desk's "Open task" can still answer. An ask the
+  [next thing](#desk) card would answer in place, of 1 to 4 options with no command or plan to
+  read, shows its options under its title instead, armed then sent as on the card, and a ghost
+  "Answer with a note…".
 - The context line ends with "Answers asks itself at **high**" when the task has an `auto_answer`
   level.
 - **Answered asks** are rows of the Activity timeline (below). Each has a 16 px icon for
