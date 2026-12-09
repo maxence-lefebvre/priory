@@ -385,6 +385,7 @@ fn asks_query() -> String {
        ELSE asks.withdrawn_reason END AS withdrawn_why,
      asks.revision, asks.question, asks.options, asks.recommendation, asks.tradeoff, asks.answer,
      asks.answered AS answered_at, asks.answered_by, asks.routed AS routed_to, asks.created AS since, asks.title, asks.text,
+     (SELECT nullif(task_text.title, '') FROM task_text WHERE task_text.task = asks.task) AS task_title,
      {confidence} AS confidence, {rationale} AS rationale, {} AS autopilot_left,
      {audit} AS audit,
      (SELECT noted.why FROM autopilot_asks AS noted WHERE noted.ask = asks.id
@@ -2112,11 +2113,15 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
     let first = |rows: Value| rows.as_array().and_then(|rows| rows.first()).cloned();
     let request = first(rows(
         db,
-        "SELECT nullif(title, '') AS title, nullif(request, '') AS request
-         FROM task_text WHERE task = ?1",
+        "SELECT nullif(task_text.title, '') AS title, nullif(request, '') AS request,
+           json_extract(inbox.data, '$.issue_description') AS description,
+           CASE WHEN json_extract(inbox.data, '$.issue_description') IS NOT NULL
+             THEN json_extract(inbox.data, '$.url') END AS url
+         FROM task_text JOIN tasks ON tasks.id = task_text.task
+         LEFT JOIN inbox ON inbox.id = tasks.source WHERE task_text.task = ?1",
         [id],
     )?)
-    .unwrap_or_else(|| json!({ "title": null, "request": null }));
+    .unwrap_or_else(|| json!({ "title": null, "request": null, "description": null, "url": null }));
     let latest = |step: &str| {
         task["results"]
             .as_array()
@@ -2151,6 +2156,8 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
     task["brief"] = json!({
         "title": request["title"],
         "request": request["request"],
+        "description": request["description"],
+        "url": request["url"],
         "result": brief,
         "intent": intent,
         "noop": noop,
