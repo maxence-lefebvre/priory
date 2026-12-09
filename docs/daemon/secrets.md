@@ -152,9 +152,12 @@ it is a [`priory-person`](guard.md) verb.
 
 For each secret, it asks about each repository in its `repos`, or about every repository the
 factory names when it has none, each once. It runs `gh api --include repos/OWNER/NAME` with the
-value as `GH_TOKEN` in `gh`'s environment, never as an argument. `gh` gets an empty
-`GH_CONFIG_DIR` and no `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN` or `GITHUB_ENTERPRISE_TOKEN`, so it
-cannot fall back to the person's login. Each line names the secret and the repository, never the
+value as `GH_TOKEN` in `gh`'s environment, never as an argument. `gh` gets a new, empty
+`GH_CONFIG_DIR` that only the person can open, and no `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN` or
+`GITHUB_ENTERPRISE_TOKEN`, so it cannot fall back to the person's login. It gets no `GH_HOST`
+either, so the token goes to github.com only. A `gh` call that runs past 15 seconds, or past
+[`command_timeout`](../reference/factory.md) when that is shorter, is killed and prints
+`unknown: gh timed out`. Each line names the secret and the repository, never the
 value, and the value is replaced with `[redacted]` wherever `gh` printed it:
 
 ```text

@@ -2,11 +2,18 @@
 //! repository it serves, and prints the verdict, scopes and expiry, never the value.
 
 use priory_factory::factory::Factory;
-use std::path::Path;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+use std::time::Duration;
 
-/// The GitHub token variables `gh` would read before `GH_TOKEN`, or as a fallback.
+/// How long one `gh` call may take, unless the factory's `command_timeout` is shorter.
+const TIMEOUT: Duration = Duration::from_secs(15);
+
+/// The variables `gh` would read a token or a host from besides `GH_TOKEN`. Without `GH_HOST`, the
+/// token goes to github.com only.
 const OTHER_TOKENS: &[&str] = &[
+    "GH_HOST",
     "GITHUB_TOKEN",
     "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN",
@@ -132,7 +139,7 @@ fn repositories<'a>(factory: &'a Factory, repos: Option<&'a [String]>) -> Vec<&'
 }
 
 /// Runs `gh api --include repos/<repo>` with `token` in its environment only.
-fn ask(repo: &str, token: &str, config: &Path) -> Answer {
+fn ask(repo: &str, token: &str, config: &Path, timeout: Duration) -> Answer {
     let mut command = Command::new("gh");
     command
         .args(["api", "--include", &format!("repos/{repo}")])
@@ -142,8 +149,13 @@ fn ask(repo: &str, token: &str, config: &Path) -> Answer {
     for name in OTHER_TOKENS {
         command.env_remove(name);
     }
-    match command.output() {
-        Ok(output) => {
+    match priory_runtime::runtime::fed_within(&mut command, None, timeout) {
+        Ok(None) => Answer {
+            verdict: Verdict::NoAnswer("gh timed out".to_owned()),
+            scopes: None,
+            expires: None,
+        },
+        Ok(Some(output)) => {
             let stdout = String::from_utf8_lossy(&output.stdout);
             let mut answer = read(&stdout);
             if let Verdict::NoAnswer(why) = &mut answer.verdict {
@@ -162,6 +174,17 @@ fn ask(repo: &str, token: &str, config: &Path) -> Answer {
     }
 }
 
+/// A new folder only this user can open, for `gh`'s empty config. It never reuses a folder that
+/// exists, so no other user can plant a login there first.
+fn private_dir() -> std::io::Result<PathBuf> {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.subsec_nanos());
+    let dir = std::env::temp_dir().join(format!("priory-tokens-{}-{nanos:09}", std::process::id()));
+    std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    Ok(dir)
+}
+
 /// `priory check [DIR] --tokens`. Exits 1 when a value is missing or GitHub gave no answer.
 pub fn check(factory: &Factory) -> ExitCode {
     let secrets = factory.secrets();
@@ -169,31 +192,31 @@ pub fn check(factory: &Factory) -> ExitCode {
         println!("no secrets declared");
         return ExitCode::SUCCESS;
     }
-    let config = std::env::temp_dir().join(format!("priory-tokens-{}", std::process::id()));
-    if let Err(error) = std::fs::create_dir_all(&config) {
-        eprintln!("priory check: cannot create {}: {error}", config.display());
-        return ExitCode::FAILURE;
-    }
+    let config = match private_dir() {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("priory check: cannot create gh's empty config folder: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let timeout = TIMEOUT.min(factory.command_timeout());
     let mut failed = false;
     for (name, secret) in secrets {
-        let token = std::env::var(&secret.env).unwrap_or_default();
-        if token.is_empty() {
+        let Some(value) = priory_core::secrets::value(secret) else {
             println!("{name}: {} is not set", secret.env);
             failed = true;
             continue;
-        }
+        };
+        let token = value.expose();
         let repos = repositories(factory, secret.repos.as_deref());
         if repos.is_empty() {
             println!("{name}: no repository to ask about");
             continue;
         }
         for repo in repos {
-            let answer = ask(repo, &token, &config);
+            let answer = ask(repo, token, &config, timeout);
             failed |= matches!(answer.verdict, Verdict::NoAnswer(_));
-            println!(
-                "{}",
-                line(name, repo, &answer).replace(&token, "[redacted]")
-            );
+            println!("{}", line(name, repo, &answer).replace(token, "[redacted]"));
         }
     }
     let _ = std::fs::remove_dir_all(&config);

@@ -7,13 +7,14 @@ const REVIEW: &str = "review-token-value-1234";
 const WRITE: &str = "write-token-value-5678";
 
 /// Logs its arguments and the `GH_TOKEN` it got, then prints `answers/<owner>_<name>`. With
-/// `fail`, it prints an error that holds the token and exits 1.
+/// `fail`, it prints an error that holds the token and exits 1. An answer of `hang` sleeps.
 const GH: &str = r#"#!/bin/sh
 echo "$*" >> "$FAKE_DIR/argv"
 echo "$GH_TOKEN" >> "$FAKE_DIR/tokens"
-[ -z "${GITHUB_TOKEN:-}" ] || echo leaked >> "$FAKE_DIR/tokens"
+[ -z "${GITHUB_TOKEN:-}${GH_HOST:-}" ] || echo leaked >> "$FAKE_DIR/tokens"
 if [ -e "$FAKE_DIR/fail" ]; then echo "error connecting with token $GH_TOKEN" >&2; exit 1; fi
 answer="$FAKE_DIR/answers/$(echo "${3#repos/}" | tr / _)"
+if [ "$(cat "$answer")" = hang ]; then sleep 30; fi
 sed "s/@TOKEN@/$GH_TOKEN/" "$answer"
 "#;
 
@@ -68,7 +69,8 @@ fn tokens(name: &str, settings: &str, answers: &[(&str, &str)], fail: bool, unse
         .env("PATH", path)
         .env("FAKE_DIR", &fake)
         .env("FAKE_WRITE_TOKEN", WRITE)
-        .env("GITHUB_TOKEN", "the-person-own-token");
+        .env("GITHUB_TOKEN", "the-person-own-token")
+        .env("GH_HOST", "example.com");
     if unset {
         command.env_remove("FAKE_REVIEW_TOKEN");
     } else {
@@ -116,7 +118,7 @@ fn tokens_print_each_verdict_with_its_scopes_and_expiry() {
     assert_eq!(
         fs::read_to_string(run.fake.join("tokens")).unwrap(),
         format!("{REVIEW}\n{REVIEW}\n"),
-        "gh gets the secret as GH_TOKEN, and not the person's GITHUB_TOKEN"
+        "gh gets the secret as GH_TOKEN, and neither the person's GITHUB_TOKEN nor GH_HOST"
     );
 }
 
@@ -171,8 +173,8 @@ fn tokens_name_a_refused_token_a_repository_it_cannot_read_and_a_server_error() 
         (
             1,
             "review owner/one: refused: GitHub does not accept the token; scopes: none listed; expires: none listed\n\
-             review owner/two: no access: the token cannot read the repository; scopes: none listed; expires: none listed\n\
-             review owner/three: unknown: GitHub answered 500; scopes: none listed; expires: none listed\n"
+             review owner/three: unknown: GitHub answered 500; scopes: none listed; expires: none listed\n\
+             review owner/two: no access: the token cannot read the repository; scopes: none listed; expires: none listed\n"
         )
     );
 }
@@ -250,4 +252,29 @@ fn tokens_ask_each_repository_once_without_case() {
     let run = tokens("once", &settings, &[("owner/one", NO_PUSH)], false, false);
 
     assert_eq!(run.argv(), "api --include repos/owner/one\n");
+}
+
+#[test]
+fn tokens_give_up_on_a_gh_that_hangs() {
+    let settings = SETTINGS
+        .replace(
+            "name = \"demo\"\n",
+            "name = \"demo\"\ncommand_timeout = \"1s\"\n",
+        )
+        .replace(
+            "as = \"GH_TOKEN\"\n",
+            "as = \"GH_TOKEN\"\nrepos = [\"owner/one\"]\n",
+        );
+    let started = std::time::Instant::now();
+
+    let run = tokens("hang", &settings, &[("owner/one", "hang")], false, false);
+
+    assert_eq!(
+        (run.outcome.code, run.outcome.stdout.as_str()),
+        (
+            1,
+            "review owner/one: unknown: gh timed out; scopes: none listed; expires: none listed\n"
+        )
+    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(20));
 }
