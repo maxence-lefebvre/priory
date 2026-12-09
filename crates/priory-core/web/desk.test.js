@@ -178,14 +178,13 @@ test("a wide Desk opens its oldest ask on arrival, and stays empty once that dra
   assert.equal(arrivalAsk({ from: null, list: "desk", view: "needs", asks: [] }), null);
 });
 
-test("the desk's banners say why runs wait: the pause first, then room, intake, reclaim and each cap reached", () => {
+test("the desk's banners say why runs wait: the pause first, then intake, reclaim and each cap reached", () => {
   const cap = "spend cap reached: factory spent $50.10 of its day cap of $50.00; its new runs wait for the next day";
   const lane = "spend cap reached: lane core/intake spent $12.40 of its day cap of $10.00; its new runs wait for the next day";
   const reclaim = "reclaimed 14.2 GB of build output from 2 folders in the last 24 hours, last at 2026-11-23T19:00:00Z";
   const ago = () => "1 h ago";
   assert.deepEqual(deskBanners({ paused: "paused since 2026-11-22T21:40:00Z: freeze", banner: "waits for room", intake: "the intake fails", reclaim, caps: [cap, lane] }, ago), [
     { text: "paused 1 h ago: freeze", icon: "pause", intake: false },
-    { text: "waits for room", icon: "hard-drive", intake: false },
     { text: "the intake fails", icon: "unplug", intake: true },
     { text: reclaim, icon: "hard-drive", intake: false },
     { text: cap, icon: "hourglass", intake: false },
@@ -199,21 +198,31 @@ test("the desk's banners say why runs wait: the pause first, then room, intake, 
   ]);
   for (const keep_busy of [{ green: "person", lines: [] }, { green: null, lines: [] }, null]) assert.deepEqual(deskBanners({ keep_busy }, ago), []);
   // A desk cached before the fields existed has neither.
-  assert.deepEqual(deskBanners({ banner: "waits for room" }, ago), [{ text: "waits for room", icon: "hard-drive", intake: false }]);
+  assert.deepEqual(deskBanners({ intake: "the intake fails" }, ago), [{ text: "the intake fails", icon: "unplug", intake: true }]);
 });
 
-test("the stall and pause banners say when in the page's relative words, not a raw time", () => {
+test("the pause banner says when in the page's relative words, not a raw time", () => {
   const ago = (/** @type {string} */ iso) => ({ "2026-11-22T14:34:03Z": "12 min ago", "2026-11-20T08:00:00Z": "on Nov 20, 08:00" })[iso];
   const desk = {
     paused: "paused since 2026-11-20T08:00:00Z: freeze since 2026-11-19T00:00:00Z",
-    banner: "stalled since 2026-11-22T14:34:03Z: short of memory by 2 GB; task 4 waits for room",
   };
   assert.deepEqual(deskBanners(desk, ago).map((banner) => banner.text), [
     "paused on Nov 20, 08:00: freeze since 2026-11-19T00:00:00Z",
-    "stalled 12 min ago: short of memory by 2 GB; task 4 waits for room",
   ]);
   // A pause without a reason ends at its time.
   assert.equal(deskBanners({ paused: "paused since 2026-11-22T14:34:03Z" }, ago)[0].text, "paused 12 min ago");
+});
+
+test("a stalled queue shows once on the Desk, as its stall row, with no stall banner", async () => {
+  const { deskModel } = await import("./desk.js");
+  const stall = { kind: "stall", id: 3, what: "short of memory by 2 GB; task 4 waits for room", since: "2026-11-22T14:34:03Z" };
+  const desk = {
+    items: [stall], ranked: [stall], next: null, counts: { asleep: 0 }, paused: null, intake: null,
+    banner: "stalled since 2026-11-22T14:34:03Z: short of memory by 2 GB; task 4 waits for room",
+  };
+  const model = deskModel({ desk, asks: [], queue: { asleep: [], running: [], waiting: [], up_next: [] }, tasks: [] }, () => "12 min ago");
+  assert.deepEqual(model.banners, []);
+  assert.deepEqual(model.other, [stall]);
 });
 
 test("a count names its noun in the singular for one, else in the plural", () => {

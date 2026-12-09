@@ -417,14 +417,14 @@ The desk is the "Needs me" view. It lists, top to bottom:
    task (secondary) for a task's item, and See the banner for a failing intake, which scrolls to
    the intake banner. On wide screens the card is at most 440 px wide. With no `next` it hides.
 3. **Saved views**: Needs me, Running, Asleep, All on a phone; Queue joins them on wide screens.
-4. **Room banners** (R4.3): a `--line` edge on `--surface` with `--radius-card`, the `hard-drive` or
-   `memory-stick` icon, and the daemon's sentence: what is short, by how much, since when, and
-   the waiting task. The intake banner looks the same with the `unplug` icon: which source fails
-   to poll, since when and why, or since when the intake has not polled. So do the pause banner,
-   with the `pause` icon and the desk's `paused` line, and one banner per day or week spend cap
-   reached, with the `hourglass` icon and its line of `caps`. While `keep_busy.green` is `any`, one
+4. **Banners**: a `--line` edge on `--surface` with `--radius-card`, an icon, and the daemon's
+   sentence. The intake banner has the `unplug` icon: which source fails to poll, since when and
+   why, or since when the intake has not polled. The pause banner has the `pause` icon and the
+   desk's `paused` line, and one banner per day or week spend cap reached has the `hourglass` icon
+   and its line of `caps`. A stalled queue (R4.3) has no banner: its `stall` row in Later says
+   what is short, by how much, and the waiting task. While `keep_busy.green` is `any`, one
    banner with the `shield` icon says "Green labels are trusted from any setter." The order is
-   autopilot, pause, room, intake, the caps, then the green trust. The autopilot banner, with the
+   autopilot, pause, intake, the caps, then the green trust. The autopilot banner, with the
    `bot` icon in `--text`, says "Autopilot is on until 08:00 (high, every lane). It answered 3 and
    left 1." over Turn off in `.btn secondary`.
    A tap reads "Turning off" until the reply, and the banner goes once off. When no other runner was
@@ -1755,7 +1755,7 @@ The calm count, then the one next thing, then the explorer list.
    ask in the Asks panel, so a person answers in one place. Open task opens the [Task](#task)
    panel; Attach opens the live run's terminal.
 3. **Saved views**: Needs me, Running, Asleep, Snoozed and All.
-4. The pause, room, intake and spend cap banners, then Asks, Stopped, To-dos and Later, as on the
+4. The pause, intake and spend cap banners, then Asks, Stopped, To-dos and Later, as on the
    web desk. The memories row's detail
    lists each candidate as on the web's [memory candidates](#memory-candidates) page, with a Current
    text button instead of the disclosure, and an armed Accept that reads "Press again to accept".
