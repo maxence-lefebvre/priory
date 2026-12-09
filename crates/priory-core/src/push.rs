@@ -136,7 +136,7 @@ impl Kind {
     fn queued(kind: &str, state: Option<&str>) -> Option<Kind> {
         match (kind, state.unwrap_or_default()) {
             ("ask", _) => Some(Kind::Ask),
-            (_, "blocked" | "failed") => Some(Kind::Stopped),
+            (_, "blocked" | "failed" | "delivery") => Some(Kind::Stopped),
             (_, "report") => Some(Kind::Intake),
             (_, "prompt" | "command") => Some(Kind::Uncertain),
             (_, "cap") => Some(Kind::Cap),
@@ -706,9 +706,26 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
         )
         .optional()?
         .map(|title| (title, "/queue".to_owned()))
+    } else if state.as_deref() == Some("delivery") {
+        // Only the ask's latest delivery stands on the desk, under the ask's name.
+        let name = db
+            .query_row(
+                "SELECT asks.name FROM deliveries JOIN asks ON asks.id = deliveries.ask
+                 WHERE deliveries.id = ?1 AND deliveries.id =
+                   (SELECT max(id) FROM deliveries AS later WHERE later.ask = deliveries.ask)",
+                [item],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten();
+        match name {
+            Some(name) => crate::listing::alarm(db, "delivery", &serde_json::json!(name))?
+                .map(|(title, _)| (title, ask_page(&name))),
+            None => None,
+        }
     } else if let Some(state @ ("report" | "landed" | "prompt" | "command")) = state.as_deref() {
         let kind = if state == "landed" { "report" } else { state };
-        crate::listing::alarm(db, kind, item)?.map(|(title, task)| {
+        crate::listing::alarm(db, kind, &serde_json::json!(item))?.map(|(title, task)| {
             let url = task.map_or_else(|| "/".to_owned(), task_page);
             (title, url)
         })
@@ -1033,6 +1050,7 @@ mod tests {
             .map(Result::unwrap)
             .collect();
         sources.push(include_str!("spend.rs").to_owned());
+        sources.push(include_str!("deliver.rs").to_owned());
         let mut states = Vec::new();
         for source in sources {
             for queued in source.split("'alarm', ").skip(1) {
@@ -1060,7 +1078,8 @@ mod tests {
         assert_eq!(
             states,
             [
-                "blocked", "cap", "command", "failed", "landed", "prompt", "report", "stall"
+                "blocked", "cap", "command", "delivery", "failed", "landed", "prompt", "report",
+                "stall"
             ]
         );
         for state in &states {
@@ -1096,14 +1115,14 @@ mod tests {
     #[test]
     fn each_kind_takes_its_own_rows_and_a_kind_not_chosen_takes_its_default() {
         let today = [
-            "ask", "blocked", "cap", "command", "failed", "prompt", "report",
+            "ask", "blocked", "cap", "command", "delivery", "failed", "prompt", "report",
         ];
         assert_eq!(gets(None), today);
         assert_eq!(gets(Some("{}")), today);
         assert_eq!(gets(Some(r#"{"ask":false}"#)), today[1..]);
         for (only, rows) in [
             (Kind::Ask, &["ask"][..]),
-            (Kind::Stopped, &["blocked", "failed"]),
+            (Kind::Stopped, &["blocked", "delivery", "failed"]),
             (Kind::Intake, &["report"]),
             (Kind::Uncertain, &["command", "prompt"]),
             (Kind::Cap, &["cap"]),
@@ -1468,6 +1487,33 @@ mod tests {
         let tasks = crate::listing::tasks(&db, None, None, &[], false).unwrap();
         let id = &tasks["tasks"][0]["id"];
         assert_eq!(read(&db, 1)["url"], format!("/tasks/{id}"));
+        priory_runtime::runtime::remove_sealed(&home);
+    }
+
+    #[test]
+    fn a_failed_delivery_notifies_as_a_stopped_task_until_it_is_tried_again() {
+        let (home, db) = setup("delivery", 0);
+        db.execute_batch(
+            "INSERT INTO asks (id, kind, question, options, name, session, answer, answered)
+               VALUES (7, 'outside', 'Go on?', '[]', 'notify.go', 'sess', 'yes', '2026-11-17T10:00:00Z');
+             INSERT INTO deliveries (id, ask, revision, session, answer, state, tries, ended)
+               VALUES (3, 7, 1, 'sess', 'yes', 'failed', 2, '2026-11-17T10:03:00Z');
+             INSERT INTO push_queue (kind, item, state) VALUES ('alarm', 3, 'delivery');",
+        )
+        .unwrap();
+
+        assert_eq!(Kind::queued("alarm", Some("delivery")), Some(Kind::Stopped));
+        let sent = read(&db, 1);
+        assert_eq!(
+            (&sent["title"], &sent["url"]),
+            (
+                &serde_json::json!("an answer did not reach its session"),
+                &serde_json::json!("/asks/notify.go")
+            )
+        );
+        db.execute("UPDATE deliveries SET state = 'queued' WHERE id = 3", [])
+            .unwrap();
+        assert_eq!(notice(&db, 1).unwrap(), None);
         priory_runtime::runtime::remove_sealed(&home);
     }
 

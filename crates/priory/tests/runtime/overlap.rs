@@ -118,6 +118,21 @@ fn a_task_on_other_files_than_an_earlier_task_is_not_held() {
 }
 
 #[test]
+fn a_task_overlapping_only_on_ignored_files_is_not_held() {
+    let setup = overlapping(
+        "overlap-ignored",
+        "shared.txt",
+        "name = \"demo\"\n\n[queue]\noverlap_ignore = [\"shared.txt\"]\n",
+    );
+
+    setup.until("tasks", |rows| {
+        rows.iter().any(|row| row[0] == "2" && row[4] == "running")
+    });
+
+    assert_eq!(state_of(&setup, "2").0, "running");
+}
+
+#[test]
 fn a_factory_with_overlap_off_holds_no_task() {
     let setup = overlapping(
         "overlap-off",

@@ -90,27 +90,20 @@ fn risk_estimates(db: &Connection, asks: &mut [Value]) {
     }
 }
 
-/// A desk item's group in the ranking (see `RANKS`), null for the queue.
-fn urgency() -> String {
+/// An open ask's order inside the warnings (see `ASKS`), null for every other item.
+fn ask_order() -> String {
     format!(
-        "CASE WHEN desk.part = 1 OR desk.kind = 'batch' THEN NULL
-           WHEN desk.kind IN ('blocked', 'failed', 'prompt', 'command', 'base')
-             OR desk.kind = 'report' AND (desk.what LIKE 'intake: %'
-               OR desk.what LIKE 'priory: landed wrong: %' OR desk.what LIKE 'stall: %')
-             THEN 'alarm'
-           WHEN desk.kind = 'ask' THEN (SELECT CASE WHEN {IRREVERSIBLE} THEN 'irreversible'
+        "CASE WHEN desk.kind = 'ask' THEN (SELECT CASE WHEN {IRREVERSIBLE} THEN 'irreversible'
                WHEN tasks.key GLOB '*:review:*' THEN 'review'
                WHEN asks.kind = 'step' THEN 'plan' ELSE 'ask' END
              FROM asks LEFT JOIN tasks ON tasks.id = asks.task
              WHERE {ASK_ID} = desk.id
-               AND asks.answer IS NULL AND asks.withdrawn IS NULL)
-           WHEN desk.kind = 'todo' THEN 'todo'
-           ELSE 'rest' END AS urgency"
+               AND asks.answer IS NULL AND asks.withdrawn IS NULL) END AS ask_order"
     )
 }
 
 /// A desk item's priority in the desk alerts model (`docs/design/desk-alerts.md`), from its kind
-/// alone. It does not rank: `urgency` does.
+/// alone. The desk ranks by it (see `rank`).
 const PRIORITY: &str = "CASE
        WHEN desk.kind IN ('blocked', 'failed', 'prompt', 'command', 'delivery', 'base')
          OR desk.kind = 'report' AND (desk.what LIKE 'intake: %'
@@ -135,6 +128,7 @@ const DESK_TITLE: &str = concat!(
          WHEN desk.kind = 'memories' THEN 'memory candidates wait for a person'
          WHEN desk.kind = 'pattern' THEN 'tasks stopped for one reason'
          WHEN desk.kind = 'base' THEN 'a base branch is red'
+         WHEN desk.kind = 'delivery' THEN 'an answer did not reach its session'
          WHEN desk.task IS NOT NULL THEN 'task '
            || (SELECT key FROM tasks WHERE tasks.id = desk.task) || ' ' || desk.kind
          WHEN desk.kind = 'report' AND desk.what LIKE 'intake: %' THEN 'the intake fails to poll '
@@ -147,24 +141,36 @@ const DESK_TITLE: &str = concat!(
          ELSE desk.kind || ' ' || desk.id END AS title"
 );
 
+/// Which occurrence of a desk item this is: its `since`, for an ask also its revision, and for a
+/// blocked or failed task also its count of state changes, as `since` has one-second resolution.
+/// An acknowledgement holds only for its occurrence.
+const MARK: &str = "coalesce(desk.since, '') || CASE WHEN desk.kind = 'ask'
+       THEN ' r' || (SELECT revision FROM asks WHERE coalesce(asks.name, asks.id) = desk.id)
+       WHEN desk.kind IN ('blocked', 'failed') THEN coalesce(' s' ||
+         (SELECT changes FROM task_state_changes WHERE task_state_changes.task = desk.id), '')
+       ELSE '' END";
+
 /// Asks, blocked tasks and uncertain prompts oldest first, then the queue in start order, each with
-/// its snooze, its group in the ranking and its title.
-fn desk_items() -> String {
+/// its snooze, its acknowledgement, its priority, an ask's order inside the warnings and its title.
+pub(crate) fn desk_items() -> String {
     format!(
         "{} SELECT desk.since, desk.kind, desk.id, desk.task,
            (SELECT key FROM tasks WHERE tasks.id = desk.task) AS key,
            (SELECT step FROM tasks WHERE tasks.id = desk.task) AS step, desk.lane, desk.what,
            (SELECT generation FROM tasks WHERE tasks.id = desk.task) AS generation, {},
+           acks.by AS acknowledged_by, acks.at AS acknowledged_at, {MARK} AS mark,
            {}, {PRIORITY}, {DESK_TITLE}
          FROM ({DESK}) AS desk
          LEFT JOIN snoozes ON snoozes.item = CASE WHEN typeof(desk.id) = 'integer' THEN desk.id
              WHEN desk.kind = 'ask' THEN (SELECT id FROM asks WHERE asks.name = desk.id) END
            AND snoozes.kind =
            CASE WHEN desk.kind IN ('blocked', 'failed') THEN 'task' ELSE desk.kind END
+         LEFT JOIN acks ON acks.kind = desk.kind AND acks.item = CAST(desk.id AS TEXT)
+           AND acks.mark = {MARK}
          ORDER BY desk.part, CASE WHEN desk.part = 0 THEN desk.since END, desk.kind, desk.id",
         places(),
         snooze::FIELDS,
-        urgency()
+        ask_order()
     )
 }
 
@@ -1667,61 +1673,84 @@ fn since_you_looked(db: &Connection, person: &str) -> rusqlite::Result<Value> {
 }
 
 /// Why an alarm ranks first.
-pub(crate) const ALARM: &str = "work stopped and waits on a person";
+const ALARM: &str = "work stopped and waits on a person";
 
-/// The ranking's groups, first to last, each with why its items rank where they do. Irreversible
-/// and review asks share a group.
-const RANKS: [(&str, usize, &str); 7] = [
-    ("alarm", 0, ALARM),
+/// The priorities, first to last.
+const PRIORITIES: [&str; 4] = ["alarm", "warning", "caution", "info"];
+
+/// Why an item ranks where it does when nothing more specific says so.
+const WAITS: &str = "it waits on a person";
+
+/// An open ask's order inside the warnings, first to last, each with why it ranks there.
+/// Irreversible and review asks share a place, and every other warning ranks after the asks.
+const ASKS: [(&str, usize, &str); 4] = [
     (
         "irreversible",
-        1,
+        0,
         "its answer lets an irreversible step run",
     ),
-    ("review", 1, "it reviews a pull request"),
-    ("plan", 2, "it approves a plan"),
-    ("ask", 3, "it waits on a person"),
-    ("todo", 4, "a to-do of yours"),
-    ("rest", 5, "it waits on a person"),
+    ("review", 0, "it reviews a pull request"),
+    ("plan", 1, "it approves a plan"),
+    ("ask", 2, WAITS),
 ];
 
-/// What waits on a person, best first: by group in `RANKS`, then oldest first. The queue and
+/// Whether an item ranks: the queue and batch rows never do.
+fn ranks(item: &Value) -> bool {
+    !matches!(item["kind"].as_str(), Some("queue" | "batch"))
+}
+
+/// Whether a ranked item can be the desk's `next`: an alarm, a warning or a to-do.
+fn can_be_next(item: &Value) -> bool {
+    matches!(item["priority"].as_str(), Some("alarm" | "warning")) || item["kind"] == "todo"
+}
+
+/// What waits on a person, best first: by priority, unacknowledged first inside each priority,
+/// asks first inside the warnings in `ASKS` order, then oldest first. The queue, batches and
 /// snoozed items never rank. Each item gains `why` and keeps its `title`.
 fn rank(items: &[Value]) -> Vec<Value> {
-    let mut ranked: Vec<(usize, Value)> = items
+    let mut ranked: Vec<((usize, bool, usize), Value)> = items
         .iter()
-        .filter(|item| item["snoozed_until"].is_null())
-        .filter_map(|item| {
-            let (_, group, why) = RANKS
+        .filter(|item| ranks(item) && item["snoozed_until"].is_null())
+        .map(|item| {
+            let priority = PRIORITIES
                 .iter()
-                .find(|(urgency, ..)| item["urgency"] == *urgency)?;
+                .position(|priority| item["priority"] == *priority)
+                .unwrap_or(PRIORITIES.len());
+            let (order, why) = match ASKS.iter().find(|(order, ..)| item["ask_order"] == *order) {
+                Some((_, order, why)) => (*order, *why),
+                None if item["priority"] == "alarm" => (0, ALARM),
+                None if item["kind"] == "todo" => (ASKS.len(), "a to-do of yours"),
+                None => (ASKS.len(), WAITS),
+            };
+            let acknowledged = !item["acknowledged_by"].is_null();
             let mut item = item.clone();
             let object = item.as_object_mut().expect("rows are objects");
-            object.remove("urgency");
+            object.remove("ask_order");
+            object.remove("mark");
             let acts = object.remove("acts").filter(|acts| !acts.is_null());
             object.insert("why".to_owned(), acts.unwrap_or(json!(why)));
-            Some((*group, item))
+            ((priority, acknowledged, order), item)
         })
         .collect();
     ranked.sort_by(|(a, x), (b, y)| (a, x["since"].as_str()).cmp(&(b, y["since"].as_str())));
     ranked.into_iter().map(|(_, item)| item).collect()
 }
 
-/// The desk's `next`: what ranks first, if anything waits on a person.
+/// The desk's `next`: the first ranked alarm, warning or to-do, if any waits on a person.
 pub(crate) fn next(db: &Connection) -> rusqlite::Result<Option<Value>> {
     let mut items = rows(db, &desk_items(), [])?;
     let items = items.as_array_mut().expect("rows are an array");
     routed_to(db, items)?;
     acts(db, items)?;
-    Ok(rank(items).into_iter().next())
+    Ok(rank(items).into_iter().find(can_be_next))
 }
 
-/// The title and task of the desk's `kind` item `id` while it ranks as an alarm and no one snoozed
-/// it, for a push.
+/// The title and task of the desk's `kind` item `id` while it is an alarm and no one snoozed it,
+/// for a push.
 pub(crate) fn alarm(
     db: &Connection,
     kind: &str,
-    id: i64,
+    id: &Value,
 ) -> rusqlite::Result<Option<(String, Option<i64>)>> {
     let items = rows(db, &desk_items(), [])?;
     Ok(items
@@ -1730,8 +1759,8 @@ pub(crate) fn alarm(
         .iter()
         .find(|item| {
             item["kind"] == kind
-                && item["id"] == id
-                && item["urgency"] == "alarm"
+                && item["id"] == *id
+                && item["priority"] == "alarm"
                 && item["snoozed_until"].is_null()
         })
         .map(|item| {
@@ -1837,10 +1866,7 @@ pub fn desk(
         }
         // Another runner's asks join what waits on a person, before the queue, oldest first.
         let remote = crate::runners::remote_desk_items(db)?;
-        let waiting = list
-            .iter()
-            .take_while(|item| !item["urgency"].is_null())
-            .count();
+        let waiting = list.iter().take_while(|item| ranks(item)).count();
         let added = remote.len();
         list.splice(waiting..waiting, remote);
         list[..waiting + added].sort_by(|a, b| a["since"].as_str().cmp(&b["since"].as_str()));
@@ -1851,9 +1877,10 @@ pub fn desk(
     let ranked = rank(list);
     for item in list.iter_mut() {
         let item = item.as_object_mut().expect("rows are objects");
-        item.remove("urgency");
+        item.remove("ask_order");
         item.remove("acts");
         item.remove("title");
+        item.remove("mark");
     }
     list.retain(|item| all || item["snoozed_until"].is_null());
     let pause = crate::suppress::pause(db, list)?;
@@ -1864,6 +1891,7 @@ pub fn desk(
             "since": null, "priority": "info", "kind": "worktree", "id": path, "task": task, "key": null,
             "step": null, "lane": null, "what": reason, "generation": null,
             "snoozed_until": null, "snoozed_at": null, "back_early": null,
+            "acknowledged_by": null, "acknowledged_at": null,
         }));
     }
     let asleep: i64 = db.query_row(
@@ -1921,7 +1949,7 @@ pub fn desk(
             "dropped": dropped, "outsider": outsider,
         },
         "items": items,
-        "next": ranked.first(),
+        "next": ranked.iter().find(|item| can_be_next(item)),
         "ranked": ranked,
         "last_visit": visit(db, person)?,
         "since_you_looked": since_you_looked(db, person)?,
@@ -2360,7 +2388,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(prompts(), Vec::<String>::new());
-        assert_eq!(alarm(&db, "prompt", 1).unwrap(), None);
+        assert_eq!(alarm(&db, "prompt", &json!(1)).unwrap(), None);
 
         db.execute_batch("UPDATE outbox SET state = 'queued' WHERE id = 2")
             .unwrap();

@@ -12,7 +12,7 @@ task, the [keep busy](runs.md#keep-busy)
 lines while pooled items wait and the picker requests nothing, and one per pool that is skipped,
 off or down, the stall banner while the queue is stalled, and the
 [intake banner](#intake-banner). Then it lists what waits on a person, oldest
-first: since, [priority](#priority), kind, id, task, lane, what and the task's generation.
+first: since, [priority](#the-next-thing), kind, id, task, lane, what and the task's generation.
 [serve.md](../reference/serve.md#desk) lists the fields of `priory desk --json`.
 
 | Kind | Id | What | Since |
@@ -69,43 +69,37 @@ is an alarm, and nothing ranks for them. `priory inbox --unrouted` shows them al
 ## The next thing
 
 The desk ranks what waits on a person, so a client can show one next thing. `priory desk --json`
-and `/api/desk` carry the ranked items as `ranked` and the first as `next`. The ranking has six
-groups, first to last:
-
-| Group | Items | `why` |
-| ----- | ----- | ----- |
-| Alarms | `blocked`, `failed`, an `uncertain` `prompt` or `command`, a `base` row: a red base branch that tasks wait on, an unread `intake` report: a source that fails to poll, an unread `landed wrong` report: a task's merge that is red on its base branch or was reverted, and an unread `stall` report: a run that stalled or sat behind a Claude Code panel (see [health.md](health.md#stalls-and-the-handler)) | `work stopped and waits on a person` |
-| Asks that open a door | an ask whose answer lets an irreversible step run (its risk is `irreversible`), and an ask of a task that reviews a pull request, whose key ends in `:review:<login>` | ``it runs `<argv[0]>` in <target>`` for an ask that runs a command (see [tools.md](../reference/tools.md#commands-an-answer-runs)), ``it lets step `<step>` run`` for another ask that approves an irreversible step, or `it reviews a pull request` |
-| Plans | another ask at a human step, such as `approve-plan` | `it approves a plan` |
-| Other asks | every other ask, such as an agent's or an outside one | `it waits on a person` |
-| To-dos | each open to-do | `a to-do of yours` |
-| The rest | every other item: deliveries, holds, sweeps, memory waits, failure patterns, reports and retired tasks | `it waits on a person` |
-
-Each group lists its items oldest first. The queue, the worktrees that stay and a snoozed item never
-rank, even with `--all`. Each ranked item also carries `title`, the line a notification carries
-(see [serve.md](serve.md#desktop-notifications)).
-
-## Priority
+and `/api/desk` carry the ranked items as `ranked`, and the first one that can be next as `next`.
 
 Each item carries a `priority`, one of `alarm`, `warning`, `caution` and `info`, from the model in
 [desk-alerts.md](../design/desk-alerts.md#the-model). It names how much the item needs a person.
-It does not rank yet: [The next thing](#the-next-thing) still orders the items by its groups.
+The desk ranks alarms first, then warnings, cautions and info. Inside each priority, the items no
+one [acknowledged](#acknowledge) come first, then the acknowledged ones. Inside each of these two
+parts, asks come first among the warnings, in three groups, then every other warning, and each
+group lists its items oldest first.
 
-| Priority | Items |
-| -------- | ----- |
-| `alarm` | `blocked`, `failed`, `prompt`, `command`, `delivery`, `base`, and an unread `intake`, `landed wrong` or `stall` report |
-| `warning` | every `ask`, a `pattern`, and a `memory` row for a grant held past an hour while others wait |
-| `caution` | `held`, `retired`, and a `memory` row for a grant that waits for room |
-| `info` | `todo`, `memories`, every other `report`, `sweep`, `batch`, `queue` and `worktree` |
+| Priority | Items, in order | Can be `next` | `why` |
+| -------- | --------------- | ------------- | ----- |
+| `alarm` | `blocked`, `failed`, an `uncertain` `prompt` or `command`, a `delivery`: an answer that did not reach its session, a `base` row: a red base branch that tasks wait on, an unread `intake` report: a source that fails to poll, an unread `landed wrong` report: a task's merge that is red on its base branch or was reverted, and an unread `stall` report: a run that stalled or sat behind a Claude Code panel (see [health.md](health.md#stalls-and-the-handler)) | yes | `work stopped and waits on a person` |
+| `warning` | 1. Asks that open a door: an ask whose answer lets an irreversible step run (its risk is `irreversible`), and an ask of a task that reviews a pull request, whose key ends in `:review:<login>`. 2. Plans: another ask at a human step, such as `approve-plan`. 3. Every other ask, such as an agent's or an outside one. 4. A `pattern`, and a `memory` row for a grant held past an hour while others wait | yes | ``it runs `<argv[0]>` in <target>`` for an ask that runs a command (see [tools.md](../reference/tools.md#commands-an-answer-runs)), ``it lets step `<step>` run`` for another ask that approves an irreversible step, `it reviews a pull request`, `it approves a plan`, or `it waits on a person` |
+| `caution` | `held`, `retired`, and a `memory` row for a grant that waits for room | no | `it waits on a person` |
+| `info` | `todo`, `memories`, every other `report`, and `sweep` | only a `todo` | `a to-do of yours` for a to-do, else `it waits on a person` |
+
+A caution clears by itself, and an info item waits until a person chooses to read it, so neither is
+ever `next` and neither notifies. A to-do is the one exception: a person wrote it to be done.
+
+The queue, the worktrees that stay, a `batch` row and a snoozed item never rank, even with `--all`.
+They carry the priority `info`. Each ranked item also carries `title`, the line a notification
+carries (see [serve.md](serve.md#desktop-notifications)).
 
 ## To-dos
 
 A to-do is an item a person owns on the desk, with no task or agent attached. `priory todo add`
 adds one, with an optional band and due time, and `priory todo done` marks it done, so it leaves the
 desk ([cli.md](../reference/cli.md)). Both go to the daemon over its socket, as `priory answer`
-does. An open to-do ranks after every ask, before the rest, and sends no notification. The CLI and
-the JSON keep the due time in UTC; the web and Herdr Desks show it in the viewer's local time, such
-as `due tomorrow 09:00`.
+does. An open to-do ranks with the info items and sends no notification, but it can be the next
+thing. The CLI and the JSON keep the due time in UTC; the web and Herdr Desks show it in the
+viewer's local time, such as `due tomorrow 09:00`.
 
 ## Sign-in to-dos
 
@@ -122,7 +116,7 @@ does not clear it. If the connector still needs a sign-in, the next denial adds 
 While any memory candidate waits for a person, the desk shows one `memories` row for all of them,
 so reviewing memories costs one look a day, not one per memory. In `priory desk --json` and
 `/api/desk`, the item carries `candidates`, as [memories.md](../reference/memories.md) lists them.
-It ranks with the rest. A person accepts or drops each with `priory memories accept ID` or `drop
+It ranks as info and is never the next thing. A person accepts or drops each with `priory memories accept ID` or `drop
 ID`, and the row leaves once none waits. See [skills.md](skills.md#memories-agents-write).
 
 ## Reports
@@ -340,6 +334,34 @@ revision, so a view waiting on it reads the item back (see
 `factory.task.snoozed`, each `--clear` as `factory.task.unsnoozed`, and each end by time or by a
 change as `factory.task.snooze_ended`. The desk's rows carry the snooze's fields
 ([serve.md](../reference/serve.md#snooze)).
+
+## Acknowledge
+
+`priory ack KIND ID` records that a person saw an alarm or a warning, without resolving it. `ID` is
+the id the desk lists, a number or a name such as an outside ask's. `--person NAME` names who saw
+it, `me` by default, the same person `priory seen` takes. `POST /api/ack` does the same
+([serve.md](../reference/serve.md#writes)).
+
+The item stays on the desk and keeps its priority. It sorts after the unacknowledged items of that
+priority, so an item no one has seen comes first (see [The next thing](#the-next-thing)). Its rows
+in `priory desk --json` and `/api/desk` carry `acknowledged_by` and `acknowledged_at`, and
+`priory desk` prints the person in its `acknowledged_by` column.
+
+Each acknowledgement holds one item at a time. The daemon refuses an item the desk does not list,
+and a caution or an info item, which needs none. It also refuses another runner's ask, with an id
+such as `server:7`: remote asks cannot be acknowledged yet. A second acknowledgement of the same
+item changes nothing and says who acknowledged it first. The trace records each acknowledgement as
+`factory.desk.acknowledged` ([trace-schema.md](../trace-schema.md#factorydeskacknowledged)).
+
+An item that ends and comes back is unacknowledged again. The acknowledgement keeps the time the
+item started waiting, its `since`, for an ask also its revision, and for a blocked or failed task
+also how many times its state changed. It holds only while the desk lists the item with those same
+values. So:
+
+- a task that is revived and fails again has changed state twice more, even inside one second;
+- an ask asked again, or given back by a lead, has a new revision;
+- a blocked task that fails is a new `failed` item;
+- a `pattern` with a new match, and a new failed `delivery`, have a new `since`.
 
 ## Since you looked
 

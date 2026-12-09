@@ -6,8 +6,8 @@ desk: many systems raise conditions, and one tired person must see the urgent on
 trust that nothing else was lost. The page builds nothing. It holds the model, the slices that would
 build it, and the open questions with a recommendation for each.
 
-Status: slice 1 is built: each desk item carries its `priority`, and nothing ranks by it yet. No
-command acknowledges an item.
+Status: slices 1 to 4 are built: each desk item carries its `priority`, the desk ranks by it, only
+alarms, warnings and to-dos can be `next`, and `priory ack` acknowledges one item at a time.
 
 An **alert** in this page is a desk item, a banner or a desk line, seen as a condition that needs a
 person. The page keeps Priory's own words for each item, and uses "alert" only for the model.
@@ -32,9 +32,13 @@ person. The page keeps Priory's own words for each item, and uses "alert" only f
 
 ### How the desk ranks them
 
-`urgency` (`crates/priory-core/src/listing.rs:94`) gives each row a group, and `RANKS`
-(`listing.rs:1637`) orders the groups. `rank` (`listing.rs:1653`) sorts by group, then oldest
-first, and drops snoozed items. The first ranked item is the desk's `next` (`listing.rs:1674`).
+When this note was written, `urgency` gave each row a group, and `RANKS` ordered the groups.
+`rank` sorted by group, then oldest first, and dropped snoozed items. The first ranked item was
+the desk's `next`.
+
+Slices 2 and 3 replaced this ranking. In `crates/priory-core/src/listing.rs`, `PRIORITY` now gives
+each item its priority, and `ASKS` orders the asks inside the warnings. `rank` sorts by priority,
+then by that order, then oldest first.
 
 | Group | Kinds in it today |
 | ----- | ----------------- |
@@ -311,8 +315,9 @@ web view's Appearance screen and Herdr each come in their own slice.
 ## What stays as it is
 
 - One desk for every runner, oldest first inside a group, and one `next`.
-- The ranking's order: alarms first, then the asks that open a door, plans, other asks and to-dos.
-  The model names these groups and adds caution and info below them.
+- The ranking's order inside the warnings: the asks that open a door, then plans, then other asks.
+  The model ranks alarms above the warnings, and cautions and info below them. The to-dos rank
+  with the info items, last.
 - Snooze, with every early return.
 - Notifications carry a title only, never the question.
 - Priory makes no sound. A phone or desktop sounds as its owner set it.
@@ -344,16 +349,17 @@ Claude Design artifact that a person reviewed, before any code.
    `/api/desk`, with the priority the model gives its kind. `priory desk` prints the priority
    before the kind. The reference pages list it. Ranking, `next` and notifications stay as today,
    so `delivery`, `pattern` and a long `memory` grant still rank with the rest for now.
-2. Not built. Rank by priority: alarms, then warnings, cautions and info. This changes `next`:
+2. Built. Rank by priority: alarms, then warnings, cautions and info. This changes `next`:
    `delivery` ranks as an alarm and can come before an ask, and like every alarm it now sends a
    Web Push and, as `next`, a desktop notification. `pattern` and a long `memory` grant rank as
    warnings, after the asks.
-3. Not built. Only alarms, warnings and to-dos can be `next`. Today any ranked item can be `next`
+3. Built. Only alarms, warnings and to-dos can be `next`. Today any ranked item can be `next`
    when nothing ranks above it, including `held`, `retired`, `memories` and `sweep`. After this
    slice they stay on the desk but are never `next`, so they never notify.
-4. Not built. Acknowledge: `priory ack KIND ID` and `POST /api/ack`, one item at a time, storing
+4. Built. Acknowledge: `priory ack KIND ID` and `POST /api/ack`, one item at a time, storing
    who and when, with `acknowledged_by` and `acknowledged_at` on the item and a trace record.
-   Unacknowledged items sort first inside their priority.
+   Unacknowledged items sort first inside their priority. An item that ends and comes back, with
+   a new `since` or, for an ask, a new revision, is unacknowledged again.
 5. Not built. Repeats: `[desk] repeat` in `factory.toml`, 30 minutes by default. The notifier
    sends again for an unacknowledged alarm, and once for an ask.
 6. Not built. Quiet: `priory quiet --for DURATION` silences every repeat and notification until

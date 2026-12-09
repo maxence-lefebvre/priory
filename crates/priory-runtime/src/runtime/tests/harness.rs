@@ -83,6 +83,13 @@ proptest! {
         let full = matches!(commit.len(), 40 | 64) && name == "HEAD";
         prop_assert_eq!(head_of(&line), full.then_some(commit.as_str()));
     }
+
+    #[test]
+    fn a_remotes_symref_names_a_branch_or_none(refs in ".{0,200}", branch in "[a-z/]{0,20}") {
+        prop_assert!(branch_of(&refs).is_none_or(|branch| !branch.is_empty()));
+        let line = format!("ref: refs/heads/{branch}\tHEAD\n");
+        prop_assert_eq!(branch_of(&line), (!branch.is_empty()).then_some(branch.as_str()));
+    }
 }
 
 #[test]
@@ -90,6 +97,10 @@ fn a_remotes_head_is_found_among_its_refs() {
     let commit = "0123456789".repeat(4);
     let refs = format!("{commit}\tHEAD\nffff\trefs/remotes/origin/HEAD\n");
     assert_eq!(head_of(&refs), Some(commit.as_str()));
+
+    let symref = format!("ref: refs/heads/trunk\tHEAD\n{commit}\tHEAD\n");
+    assert_eq!(head_of(&symref), Some(commit.as_str()));
+    assert_eq!(branch_of(&symref), Some("trunk"));
 }
 
 #[test]
@@ -213,6 +224,7 @@ fn launch_of<'a>(home: &'a Path, servers: &'a Servers, tools: crate::mcp::Tools)
         jail: None,
         trust: false,
         direnv: None,
+        confined: false,
     }
 }
 
