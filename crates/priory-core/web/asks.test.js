@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ASK_VIEWS, answerComments, lostComments, answeredBy, askGroups, commentsNote, lineAnchor, partComments, pickLine, writeComment, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planElsewhere, planParts, planName, planUnread, planWait, plansFirst, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX } from "./asks.js";
+import { ASK_VIEWS, answerComments, lostComments, answeredBy, askGroups, commentsNote, lineAnchor, partComments, pickLine, writeComment, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planElsewhere, planParts, planName, planUnread, planWait, plansFirst, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX, cardOptions, CARD_MAX } from "./asks.js";
 
 const now = Date.parse("2026-11-20T12:00:00Z");
 const ask = (id, fields) => ({ id, state: "open", snoozed_until: null, ...fields });
@@ -470,4 +470,21 @@ test("a comment whose write dropped is sent again with the same call id, and a n
   assert.equal(calls[0], calls[1]);
   assert.equal(calls[1], calls[2]);
   assert.notEqual(calls[2], calls[3]);
+});
+
+test("the next card and a task row draw an open ask's options only for 1 to 4 options, with no command or plan to read", () => {
+  const options = (n) => Array.from({ length: n }, (_, at) => `option ${at + 1}`);
+  assert.equal(CARD_MAX, 4);
+  assert.equal(cardOptions(ask(1, { options: options(1) })), true);
+  assert.equal(cardOptions(ask(1, { options: options(4) })), true);
+  assert.equal(cardOptions(ask(1, { options: options(0) })), false, "no option leaves Answer… only");
+  assert.equal(cardOptions(ask(1, {})), false, "an ask with no options list leaves Answer… only");
+  assert.equal(cardOptions(ask(1, { options: options(5) })), false, "5 options do not fit the card");
+  assert.equal(cardOptions(ask(1, { options: options(2), command: { argv: ["make", "deploy"], runs: ["option 1"] } })), false, "a command needs reading");
+  assert.equal(cardOptions(ask(1, { options: options(2), command: "make deploy" })), false, "an outside ask's command too");
+  assert.equal(cardOptions(ask(1, { options: options(2), approves_plan: true })), false, "a plan must be read first");
+  assert.equal(cardOptions(ask(1, { key: "batch:2026-11-25-1", options: options(2) })), false, "a batch's plan too");
+  assert.equal(cardOptions(ask(1, { state: "answered", options: options(2) })), false, "an answered ask has nothing to answer");
+  assert.equal(cardOptions({ id: 1, options: options(2) }), true, "a desk ask with no state is open");
+  assert.equal(cardOptions(null), false);
 });

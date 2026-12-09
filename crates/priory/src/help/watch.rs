@@ -161,6 +161,19 @@ pub const COMMANDS: &[Command] = &[
         flags: &[("--person NAME", "who saw it, me by default")],
     },
     Command {
+        verb: "quiet",
+        summary: "Silences every notification for a time",
+        usage: &["priory quiet --for DURATION", "priory quiet --off"],
+        about: "Sends no notification and no repeat until DURATION ends, and acknowledges nothing. Each unacknowledged alarm notifies again once when it ends. A second quiet replaces the end.",
+        flags: &[
+            (
+                "--for DURATION",
+                "how long it lasts, such as 1h, at most 7 days",
+            ),
+            ("--off", "ends the quiet now"),
+        ],
+    },
+    Command {
         verb: "todo",
         summary: "Keeps your own to-dos on the desk",
         usage: &[

@@ -3,7 +3,7 @@
 import { memo, useEffect, useMemo } from "react";
 import { ENDED, acts, draft, writeTask } from "../acts.js";
 import { activityOf, queuedPrompts } from "../activity.js";
-import { answeredAsks, askHeading, openAsksOf } from "../asks.js";
+import { answeredAsks, askHeading, cardOptions, openAsksOf } from "../asks.js";
 import { Activity } from "../components/Activity.jsx";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
@@ -21,14 +21,16 @@ import { post } from "../session.js";
 import { shown } from "../shown.js";
 import { checkState, checkSum } from "../stack.js";
 import { taskLabel, workStep } from "../tasks.js";
+import { CardOptions } from "./Asks.jsx";
 import { listClass, usePlace } from "./place.js";
 
-// The task's open asks, each with a way to answer it.
+// The task's open asks, each with a way to answer it: its options when they fit, else Answer….
 const OpenAsks = memo(function OpenAsks({ asks }) {
   if (!asks.length) return null;
   return (
     <ul className="taskasks" id="asks" aria-label="Open asks">{asks.map((ask) => (
-      <li key={ask.id}><Tile state="ask" size="sm" /><span>{askHeading(ask)}<span className="age"><Time iso={ask.since} /></span></span><a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>Answer…</a></li>
+      <li key={ask.id} className={cardOptions(ask) ? "with-opts" : undefined}><Tile state="ask" size="sm" /><span>{askHeading(ask)}<span className="age"><Time iso={ask.since} /></span></span>
+        {cardOptions(ask) ? <div className="row-opts"><CardOptions ask={ask} label={`Options for ${askHeading(ask)}`} /></div> : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>Answer…</a>}</li>
     ))}</ul>
   );
 });
