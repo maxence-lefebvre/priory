@@ -3755,8 +3755,19 @@ pub fn read_only() -> Result<Connection, String> {
 /// The desk line of a Linear view whose filter changed.
 fn refiltered(data: &serde_json::Value) -> String {
     let count = |field: &str| data[field].as_array().map_or(0, Vec::len);
+    let pools: Vec<&str> = data["pools"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|pool| pool.as_str())
+        .collect();
+    let fed = match pools.as_slice() {
+        [] => "with no task requested".to_string(),
+        [pool] => format!("fed to pool {pool}"),
+        pools => format!("fed to pools {}", pools.join(", ")),
+    };
     format!(
-        "view {} changed its filter: {} entered and {} left, with no task requested",
+        "view {} changed its filter: {} entered and {} left, {fed}",
         data["view"].as_str().unwrap_or_default(),
         priory_factory::plural(count("entered"), "issue", "issues"),
         count("left")
