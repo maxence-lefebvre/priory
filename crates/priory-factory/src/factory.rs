@@ -1337,6 +1337,10 @@ pub struct Queue {
     /// Whether a task waits for an earlier active task that changes the same files; true when unset.
     #[serde(default = "on")]
     pub overlap: bool,
+    /// Path globs of generated files, such as lockfiles, that never count toward an overlap;
+    /// none when unset.
+    #[serde(default)]
+    pub overlap_ignore: Vec<String>,
     /// The bands whose waiting head may stop a run of a lower band at the end of its turn; none
     /// when unset.
     #[serde(default)]
@@ -1371,6 +1375,7 @@ impl Default for Queue {
     fn default() -> Self {
         Queue {
             overlap: true,
+            overlap_ignore: Vec::new(),
             preempt: Vec::new(),
             review_limit: None,
             age: None,
@@ -3639,6 +3644,13 @@ impl Factory {
         self.settings
             .as_ref()
             .is_none_or(|settings| settings.value.queue.overlap)
+    }
+
+    /// The path globs of files that never count toward an overlap.
+    pub fn overlap_ignore(&self) -> &[String] {
+        self.settings.as_ref().map_or(&[], |settings| {
+            settings.value.queue.overlap_ignore.as_slice()
+        })
     }
 
     /// What the queue takes turns between inside a band.

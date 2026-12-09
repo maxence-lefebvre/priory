@@ -551,6 +551,12 @@ its branch and the pull request's branch are in one line: either holds every com
 The daemon checks this only when it would place a hold, and never releases a hold already placed. A
 stacked batch entry never waits on a task it is stacked on (see [batches.md](batches.md)).
 
+A file that matches a glob of [`[queue] overlap_ignore`](../reference/factory.md#queue) never
+counts. List the generated files a rebase regenerates, such as `pnpm-lock.yaml` or
+`**/Cargo.lock`: two tasks that change only such a file place no hold, and a hold on other files
+names only those. A glob starts at the repository root, so `pnpm-lock.yaml` matches only the root
+file. Do not list a file that people edit by hand: its conflicts would go unseen.
+
 [`[queue] overlap = false`](../reference/factory.md#queue) turns the check off. A workflow's own
 [`overlap = false`](../reference/workflows.md#top-level-keys) keeps its tasks from being held, though
 they can still hold later tasks. Use it for a task that regenerates shared files on every run, such
