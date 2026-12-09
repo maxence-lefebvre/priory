@@ -37,12 +37,24 @@ pub fn desk(db: &Connection) -> rusqlite::Result<Value> {
             "keep busy: {items} {items_wait} in {pools} {in_pools}; idle: {idle}"
         ));
     }
+    crate::suppress::pools(&mut data);
     for pool in data["skipped_pools"].as_array().into_iter().flatten() {
-        lines.push(format!(
+        let line = format!(
             "keep busy: pool {} is {}",
             pool["name"].as_str().unwrap_or_default(),
             pool["reason"].as_str().unwrap_or_default()
-        ));
+        );
+        let folded: i64 = pool["folded"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry["items"].as_i64())
+            .sum();
+        lines.push(match folded {
+            0 => line,
+            1 => format!("{line}; 1 item waits in it"),
+            n => format!("{line}; {n} items wait in it"),
+        });
     }
     if lines.is_empty() && data["green"] != Trust::Any.as_str() {
         return Ok(Value::Null);

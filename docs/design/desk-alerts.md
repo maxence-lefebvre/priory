@@ -87,7 +87,8 @@ one step for one reason ([patterns.md](../daemon/patterns.md)). Nothing groups a
 
 Before slices 8 and 9, nothing suppressed an item that a known cause explains: while the factory
 was paused or a spend cap was reached, its line showed, and each queue row it held also showed its
-own `waits: ` reason. A runner cut off from the log shows its banner line, and the
+own `waits: ` reason. Before slice 10, a pool off or down showed its line, and its waiting items
+counted on no desk line. A runner cut off from the log shows its banner line, and the
 desk ties no other item to it.
 
 ### Palettes
@@ -375,7 +376,7 @@ Claude Design artifact that a person reviewed, before any code.
    the pause line, with a test that they return when the pause ends.
 9. Built. Suppression by a spend cap: tasks that wait on a reached cap fold under it, with a
    test that they return when the cap clears.
-10. Not built. Suppression by a pool: keep busy lines of a pool that is skipped, off or down fold
+10. Built. Suppression by a pool: keep busy lines of a pool that is skipped, off or down fold
     under its pool line, with a test that they return when the pool comes back.
 11. Not built. Suppression by a runner cut off from the log: stalls of that runner's runs, and its
     tasks that wait on the log, fold under its banner line, with a test that they return when the
