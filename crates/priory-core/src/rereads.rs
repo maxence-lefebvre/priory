@@ -3,6 +3,11 @@
 
 use std::time::Duration;
 
+use herdr_bus::Message;
+use priory_intake::intake::PR_CLOSED;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Value, json};
+
 /// How long a wait ages after its last read before the daemon reads it again, in seconds.
 pub(crate) const AFTER: i64 = 30 * 60;
 
@@ -37,6 +42,74 @@ pub(crate) fn due(reads: &[Read]) -> Vec<i64> {
         .take(PER_SWEEP)
         .map(|read| read.wait)
         .collect()
+}
+
+/// The close of the pull request of the daemon's open checks gate `gate`, which the intake lost,
+/// when `state`, its read on GitHub, is `MERGED` or `CLOSED`. The daemon records it as the intake's
+/// own close, so the gate's judge decides from it, stacks included. Its branches and head come
+/// from the newest event on the pull request, and its id from the gate, so a second read adds
+/// nothing.
+pub(crate) fn close(db: &Connection, gate: i64, state: &str) -> rusqlite::Result<Option<Message>> {
+    let merged = match state {
+        "MERGED" => true,
+        "CLOSED" => false,
+        _ => return Ok(None),
+    };
+    let resource: Option<String> = db
+        .query_row(
+            "SELECT resource FROM waits WHERE id = ?1 AND daemon
+               AND fired IS NULL AND withdrawn IS NULL",
+            [gate],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some((repo, number)) = resource.as_deref().and_then(|resource| {
+        let (repo, number) = resource.strip_prefix("github:")?.rsplit_once('#')?;
+        Some((repo.to_owned(), number.parse::<u64>().ok()?))
+    }) else {
+        return Ok(None);
+    };
+    let newest: Value = db
+        .query_row(
+            "SELECT data FROM inbox WHERE type LIKE 'github.pull_request%'
+               AND json_extract(data, '$.repo') = ?1 AND json_extract(data, '$.pull_request') = ?2
+               AND json_extract(data, '$.head_branch') IS NOT NULL
+             ORDER BY seq DESC LIMIT 1",
+            params![repo, number as i64],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+        .and_then(|data| serde_json::from_str(&data).ok())
+        .unwrap_or_default();
+    let mut data = json!({
+        "repo": repo,
+        "pull_request": number,
+        "url": format!("https://github.com/{repo}/pull/{number}"),
+        "title": newest["title"].as_str().unwrap_or_default(),
+        "body": "",
+        "merged": merged,
+        "merge_commit": null,
+        "actor": null,
+        "github_id": null,
+        "reread": true,
+        "time": jiff::Timestamp::now().strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
+        "baseline": false,
+        "triggers": [],
+    });
+    for field in ["head_branch", "head_sha", "head_repo", "base_branch"] {
+        if let Some(value) = newest.get(field) {
+            data[field] = value.clone();
+        }
+    }
+    let id = uuid::Uuid::new_v5(
+        &uuid::Uuid::NAMESPACE_OID,
+        format!("priory reread {gate} {state}").as_bytes(),
+    );
+    Ok(Some(
+        Message::new(PR_CLOSED, data)
+            .id(id)
+            .subject(format!("{repo}#{number}")),
+    ))
 }
 
 #[cfg(test)]

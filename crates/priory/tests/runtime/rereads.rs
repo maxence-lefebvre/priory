@@ -84,3 +84,58 @@ fn one_sweep_reads_at_most_five_stale_waits() {
     setup.until_views(12, 120);
     assert_eq!(setup.rows("waits").len(), 6);
 }
+
+#[test]
+fn a_green_gate_whose_merge_was_lost_enters_the_step_after_the_merge() {
+    let mut setup = Setup::with_workflow("reread-gate-merged", AFTER_MERGE);
+    setup.calls(&[
+        wait(on_pull_7("review")),
+        passed_at("abc0000000000000000000000000000000000000"),
+        json!({ "name": "result", "arguments": { "outcome": "quiet", "summary": "all quiet" } }),
+    ]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+    setup.publish(&reviewed());
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] != "-");
+    setup.publish(&check(1, 0));
+    stays_asleep_after(&setup, 2);
+
+    fs::write(setup.dir.join("fake/pr-state"), "MERGED\n").unwrap();
+    setup.age_waits();
+
+    setup.within(120, "tasks", |rows| rows[0][4] == "done");
+    let runs = setup.rows("runs");
+    assert_eq!(runs.len(), 3, "{runs:?}");
+    assert_eq!(runs[2][2], "watch");
+}
+
+#[test]
+fn a_gate_whose_close_was_lost_wakes_the_agent() {
+    let setup = gated("reread-gate-closed");
+    setup.publish(&check(1, 1));
+    stays_asleep_after(&setup, 2);
+
+    fs::write(setup.dir.join("fake/pr-state"), "CLOSED\n").unwrap();
+    setup.age_waits();
+
+    setup.within(120, "outbox", |rows| with(rows, 3, "confirmed") >= 3);
+    let typed = setup.typed();
+    assert!(
+        typed[2].starts_with("wait 2 fired: github:owner/repo#7 closed without a merge\n"),
+        "{typed:?}"
+    );
+}
+
+#[test]
+fn a_gate_on_an_open_pull_request_is_read_again_and_stays_open() {
+    let setup = gated("reread-gate-open");
+    setup.publish(&check(1, 1));
+    stays_asleep_after(&setup, 2);
+    let views = setup.views();
+
+    setup.age_waits();
+
+    setup.until_views(views + 1, 120);
+    stays_asleep_after(&setup, 2);
+}

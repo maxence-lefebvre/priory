@@ -251,6 +251,11 @@ pub struct PullRequestClosed {
     /// GitHub does not sign it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delivery: Option<String>,
+    /// True when the daemon recorded the close itself, after a read of its checks gate found the
+    /// pull request merged or closed; absent otherwise. Its `merge_commit`, `actor` and `github_id`
+    /// are null then, and its `body` is empty.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reread: Option<bool>,
     #[serde(flatten)]
     pub source: Source,
 }

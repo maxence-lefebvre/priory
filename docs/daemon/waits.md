@@ -209,9 +209,15 @@ dropped webhook or a poll gap. So once a minute the daemon also reads again each
 first, and none whose read still runs. A merged or closed pull request fires the wait as the read
 at store time does; an open one leaves it open until the next 30 minutes pass. The intake
 normally delivers a close within minutes, so 30 minutes means the event was lost rather than late,
-and a wait then costs 2 `gh` calls an hour. The daemon's own checks gate (see
-[Done and checks](#done-and-checks)) is not read again. `ci_timeout` bounds it, except a gate
-open on green checks while its task waits for the merge.
+and a wait then costs 2 `gh` calls an hour.
+
+The daemon's own checks gate (see [Done and checks](#done-and-checks)) is read the same way, 30
+minutes after it was stored and every 30 minutes after that, within the same 5 a minute. It is not
+read when it is stored, since the gate's judge reads the inbox then. A merged or closed pull request
+does not fire the gate directly: the daemon records the close the intake lost as a
+`github.pull_request.closed` event with `reread` true, and the gate's judge decides from it as from
+the intake's own close, stacks included. So a gate open on green checks while its task waits for
+the merge ends within about 31 minutes of a lost merge event.
 
 A wait that fires queues one prompt ahead of the task's other queued prompts: the event's line, or
 a line such as `wait <id> fired: task <id> is <state>`, then a line for each event the task kept
