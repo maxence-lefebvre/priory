@@ -181,6 +181,7 @@ fn main() -> ExitCode {
             None,
             false,
         ),
+        Some("quiet") => quiet(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("pause") => pause(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("autopilot") => {
             autopilot(args.map(|arg| arg.to_string_lossy().into_owned()).collect())
@@ -1781,6 +1782,71 @@ fn report_intake(args: Vec<String>) -> ExitCode {
     exit("report", printed)
 }
 
+/// Prints `priory report consults [--since <window>] [--json]`.
+fn report_consults(args: Vec<String>) -> ExitCode {
+    let (mut since, mut json) = (report::SINCE.to_owned(), false);
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--json" => json = true,
+            "--since" => match args.next() {
+                Some(window) => since = window,
+                None => return usage(),
+            },
+            _ => return usage(),
+        }
+    }
+    let printed = intake::now().and_then(|now| {
+        let db = state::open()?;
+        let start = report::start(&db, &since, &now.to_string())?;
+        let rows = report::consults::consults(&db, &start)?;
+        match json {
+            true => state::emit(&report::consults::json(&start, &rows).to_string()),
+            false => report::consults::print(&rows),
+        }
+        Ok(())
+    });
+    exit("report", printed)
+}
+
+/// Prints `priory report debates [DIR] [--since <window>] [--json]`. It reads the factory for its
+/// prices.
+fn report_debates(args: Vec<String>) -> ExitCode {
+    let (mut since, mut json) = (report::SINCE.to_owned(), false);
+    let mut dirs = Vec::new();
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--json" => json = true,
+            "--since" => match args.next() {
+                Some(window) => since = window,
+                None => return usage(),
+            },
+            _ if arg.starts_with("--") => return usage(),
+            _ => dirs.push(arg),
+        }
+    }
+    let dir = match &dirs[..] {
+        [] => factory::folder(None),
+        [dir] => PathBuf::from(dir),
+        _ => return usage(),
+    };
+    let Some(factory) = load(&dir) else {
+        return ExitCode::FAILURE;
+    };
+    let printed = intake::now().and_then(|now| {
+        let db = state::open()?;
+        let start = report::start(&db, &since, &now.to_string())?;
+        let rows = report::debates::debates(&db, &factory.prices, &start)?;
+        match json {
+            true => state::emit(&report::debates::json(&start, &rows).to_string()),
+            false => report::debates::print(&rows),
+        }
+        Ok(())
+    });
+    exit("report", printed)
+}
+
 /// Prints `priory report risk [DIR] [--workflow <name>] [--since <window>] [--by lane] [--json]`.
 /// It reads the factory for each irreversible step and the human steps that approve it.
 fn report_risk(args: Vec<String>) -> ExitCode {
@@ -1848,7 +1914,9 @@ fn report(args: Vec<String>) -> ExitCode {
         Some("attention") => return report_attention(args[1..].to_vec()),
         Some("asks") => return report_asks(args[1..].to_vec()),
         Some("intake") => return report_intake(args[1..].to_vec()),
+        Some("consults") => return report_consults(args[1..].to_vec()),
         Some("risk") => return report_risk(args[1..].to_vec()),
+        Some("debates") => return report_debates(args[1..].to_vec()),
         Some(verb @ ("comment" | "reply" | "resolve" | "reopen")) => {
             return report_comment(verb, &args[1..]);
         }
@@ -2339,6 +2407,38 @@ fn ack(args: Vec<String>) -> ExitCode {
     send("ack", &line)
 }
 
+/// `priory quiet --for DURATION`: no notification or repeat goes out for DURATION, such as `1h`.
+/// `priory quiet --off` ends it early.
+fn quiet(args: Vec<String>) -> ExitCode {
+    if let [flag] = &args[..]
+        && flag == "--off"
+    {
+        let ended = (|| {
+            let db = state::open()?;
+            priory_core::quiet::off(&db, intake::now()?).map_err(|error| error.to_string())
+        })();
+        return exit("quiet", ended.map(|text| println!("{text}")));
+    }
+    let [flag, span] = &args[..] else {
+        return usage();
+    };
+    if flag != "--for" {
+        return usage();
+    }
+    let quieted = (|| {
+        let end = autopilot::until(
+            Some(span),
+            None,
+            intake::now()?,
+            jiff::tz::TimeZone::system(),
+        )?;
+        let db = state::open()?;
+        priory_core::quiet::set(&db, &end.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
+            .map_err(|error| error.to_string())
+    })();
+    exit("quiet", quieted.map(|text| println!("{text}")))
+}
+
 /// `priory pause [REASON] [--until TIME | --for DURATION]`: TIME is the next `HH:MM` on this
 /// machine's clock or an RFC 3339 instant, and DURATION a span such as `2h`.
 fn pause(args: Vec<String>) -> ExitCode {
@@ -2690,6 +2790,9 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
             "desk" => {
                 if let Some(paused) = value["paused"].as_str() {
                     state::emit(&with_folded(paused, &value["pause"]));
+                }
+                if let Some(until) = value["quiet_until"].as_str() {
+                    state::emit(&format!("notifications are quiet until {until}"));
                 }
                 if let Some(line) = autopilot::line(&value["autopilot"]) {
                     state::emit(&line);

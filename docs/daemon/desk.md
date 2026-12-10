@@ -365,6 +365,18 @@ values. So:
 - a blocked task that fails is a new `failed` item;
 - a `pattern` with a new match, and a new failed `delivery`, have a new `since`.
 
+## Quiet
+
+`priory quiet --for DURATION` stops every notification and [repeat](serve.md#repeats) for
+`DURATION`, such as `1h`, at most 7 days. It acknowledges nothing and hides nothing: the desk
+still lists and ranks each item. `priory desk` prints `notifications are quiet until TIME`, and
+`priory desk --json` and `/api/desk` carry `quiet_until`. A second quiet replaces the end, and
+`priory quiet --off` ends it now. Only a person runs `priory quiet`: an agent's run cannot silence
+the desk.
+
+When the quiet ends, each alarm still unacknowledged notifies again once, so an alarm raised in the
+night is not lost.
+
 ## Since you looked
 
 `priory seen` records a person's visit to the desk, now or at `--at TIME`, for `--person NAME`, `me`

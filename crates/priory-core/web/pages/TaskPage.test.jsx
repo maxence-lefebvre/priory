@@ -13,6 +13,7 @@ Object.assign(globalThis, {
 const { acts, draft, pressTask, disarmTask } = await import("../acts.js");
 const { client } = await import("../queries.js");
 const { TaskBody, TaskHead, taskTabs } = await import("./TaskPage.jsx");
+const { answers } = await import("./Asks.jsx");
 
 const TASK = { id: 7, revision: 281, key: "ENG-7", state: "blocked", lane: "web", band: "now", tldr: "Fix <b>it</b>", reason: "waits on #3", repo: "acme/shop", asks: [], runs: [], inbox: [] };
 
@@ -168,4 +169,24 @@ test("a bare task draws no section", (t) => {
 
 test("a task body with no revision keeps its actions off", (t) => {
   assert.equal(draw(t, { revision: undefined }).match(/class="btn secondary act " aria-disabled="true"/g).length, 2);
+});
+
+const OPEN = { id: 4, task: 7, key: "ENG-7", state: "open", revision: 1, since: "2026-11-25T10:00:00Z", question: "Which cluster?", options: ["staging", "prod"], recommendation: "staging" };
+const askRows = (html) => html.match(/<ul class="taskasks" id="asks" aria-label="Open asks">.*?<\/ul>/)?.[0] ?? null;
+
+test("an open ask's row draws its options, armed by a first press, and a link to answer with a note", (t) => {
+  const rows = askRows(draw(t, {}, { asks: [OPEN] }));
+  assert.match(rows, /^<ul class="taskasks" id="asks" aria-label="Open asks"><li class="with-opts">.*Which cluster\?.*<div class="row-opts"><div class="opts card-opts" role="group" aria-label="Options for Which cluster\?"><button type="button" class="opt rec-opt  " data-option="0" data-answer="0"><span>staging<small>Recommended<\/small><\/span><\/button><button type="button" class="opt   " data-option="1" data-answer="1"><span>prod<\/span><\/button><\/div><a class="ghost" href="\/asks\/4">Answer with a note…<\/a><\/div><\/li><\/ul>$/);
+  t.after(() => answers.set({ ...answers.get(), armed: null }));
+  answers.set({ ...answers.get(), armed: { id: 4, revision: 1, text: "prod", at: 0 } });
+  assert.match(askRows(draw(t, {}, { asks: [OPEN] })), /class="opt   armed" data-option="1" data-answer="1"><span><small>Tap again to send<\/small>Confirm: prod/);
+});
+
+test("an open ask's row keeps Answer… for a command or more than 4 options, and a task with no open ask draws no rows", (t) => {
+  const command = { ...OPEN, command: { argv: ["make", "deploy"], runs: ["prod"] } };
+  const many = { ...OPEN, id: 5, since: "2026-11-25T11:00:00Z", options: ["a", "b", "c", "d", "e"] };
+  const rows = askRows(draw(t, {}, { asks: [command, many] }));
+  assert.equal([...rows.matchAll(/<a class="btn primary" href="\/asks\/(\d)">Answer…<\/a>/g)].map(([, id]) => id).join(), "4,5");
+  assert.doesNotMatch(rows, /card-opts/);
+  assert.equal(askRows(draw(t, {}, { asks: [{ ...OPEN, state: "answered" }] })), null);
 });

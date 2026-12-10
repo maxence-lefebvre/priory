@@ -237,6 +237,10 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory ack KIND ID [--person NAME]`: records that `NAME`, `me` by default, saw a desk alarm or
   warning, without resolving it. `ID` is the id the desk lists. It refuses an item the desk does
   not list, a caution or an info item, and another runner's ask. See [desk.md](../daemon/desk.md#acknowledge).
+- `priory quiet --for DURATION`: sends no notification and no repeat for `DURATION`, such as `1h`,
+  at most 7 days, and acknowledges nothing. A second quiet replaces the end. `priory quiet --off`
+  ends it now. Only a person runs it: it refuses inside a run. It refuses any other argument. See
+  [desk.md](../daemon/desk.md#quiet).
 - `priory todo add TEXT [--band B] [--due TIME]`, `priory todo done ID`, `priory todo list [--json]`:
   adds a to-do of your own to the desk, marks it done, or lists them. See
   [desk.md](../daemon/desk.md#to-dos).
@@ -404,6 +408,12 @@ See [Columns](#columns).
 - `priory report intake [--since <instant-or-duration>] [--json]`: prints, per trigger, the
   events it matched and how many of their requests its `pre` script dropped, changed or failed on,
   each beside its share. See [trace.md](../daemon/trace.md#intake).
+- `priory report consults [--since <instant-or-duration>] [--json]`: prints, per investigator, the
+  consults that ended, the share it could not answer beside its counts, their mean time and their
+  cost. See [trace.md](../daemon/trace.md#consults).
+- `priory report debates [DIR] [--since <instant-or-duration>] [--json]`: prints, per workflow
+  step, the debates that ended, the shares that agreed at the opening, agreed later or went to a
+  person, and their cost. See [debates.md](../daemon/debates.md#measuring-debates).
 - `priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane] [--json]`:
   prints the cost per day and split by one dimension, then each spend cap with what it spent. See
   [trace.md](../daemon/trace.md#costs) and [spend.md](../daemon/spend.md).
