@@ -98,6 +98,7 @@ mod queue;
 mod red_base;
 mod remote_tasks;
 mod reports;
+mod rereads;
 mod resume;
 mod retire;
 mod review_requests;

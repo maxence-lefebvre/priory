@@ -75,6 +75,7 @@ pub mod reload;
 mod repeat;
 pub mod replay;
 pub mod report;
+mod rereads;
 pub mod review;
 pub mod risk;
 mod room;
