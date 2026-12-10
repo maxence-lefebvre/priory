@@ -202,6 +202,16 @@ wait ends, and starts no new read of a wait while one still runs. It reads each 
 once per start. A disk wait is checked at the next tick, and each tick
 measures the disk, `df` on `PRIORY_HOME`, only while a disk wait is open.
 
+A merge or close event can still be lost while the daemon runs, through an intake outage, a
+dropped webhook or a poll gap. So once a minute the daemon also reads again each `pull_request`,
+`checks` or `review` wait that aged 30 minutes since its last read, at most 5 per minute, stalest
+first, and none whose read still runs. A merged or closed pull request fires the wait as the read
+at store time does; an open one leaves it open until the next 30 minutes pass. The intake
+normally delivers a close within minutes, so 30 minutes means the event was lost rather than late,
+and a wait then costs 2 `gh` calls an hour. The daemon's own checks gate (see
+[Done and checks](#done-and-checks)) is not read again. `ci_timeout` bounds it, except a gate
+open on green checks while its task waits for the merge.
+
 A wait that fires queues one prompt ahead of the task's other queued prompts: the event's line, or
 a line such as `wait <id> fired: task <id> is <state>`, then a line for each event the task kept
 while it slept. A wait fires in any active state. An asleep task becomes `ready`, and its next run

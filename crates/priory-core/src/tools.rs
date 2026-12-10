@@ -1664,15 +1664,19 @@ fn conditions(arguments: &Value) -> Result<&[Value], String> {
 
 /// The open waits whose current state the daemon can read: a Linear state, as `linear:<issue>`,
 /// and a pull request of a pull request, checks or review wait, as `github:<owner/name>#<number>`.
-/// Each comes with its id and kind.
-pub(crate) fn readable(db: &Connection) -> rusqlite::Result<Vec<(i64, String, String)>> {
+/// Each comes with its id, kind and age in seconds.
+pub(crate) fn readable(db: &Connection) -> rusqlite::Result<Vec<(i64, String, String, i64)>> {
     db.prepare(
-        "SELECT waits.id, waits.kind, waits.resource FROM waits JOIN tasks ON tasks.id = waits.task
+        "SELECT waits.id, waits.kind, waits.resource,
+           CAST((julianday('now') - julianday(waits.created)) * 86400 AS INTEGER)
+         FROM waits JOIN tasks ON tasks.id = waits.task
          WHERE waits.fired IS NULL AND waits.withdrawn IS NULL AND NOT waits.daemon
          AND waits.kind IN ('linear_state', 'pull_request', 'checks', 'review')
          AND tasks.state NOT IN ('done', 'failed', 'dropped') ORDER BY waits.id",
     )?
-    .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+    .query_map([], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    })?
     .collect()
 }
 
