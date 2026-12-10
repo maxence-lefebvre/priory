@@ -774,7 +774,7 @@ impl Setup {
         db.execute(
             "INSERT INTO asks (task, step, kind, question, options, title, text, command)
              VALUES (1, 'implement', 'agent', 'Merge it?', '[\"yes\",\"no\"]', ?1,
-                     'the brief: private plan', 'rm -rf /tmp/x')",
+                     'the brief: private plan', '{\"argv\":[\"rm\",\"-rf\",\"/tmp/x\"]}')",
             [title],
         )
         .unwrap();

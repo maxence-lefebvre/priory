@@ -70,6 +70,24 @@ records, and the step's `factory.step.ended` record carries only its `debate` fi
 transcript ([trace.md](trace.md)) and arrive when a turn ends, so a debate can pass its cap by one
 turn.
 
+## Measuring debates
+
+`priory report debates [DIR] [--since <instant-or-duration>]` prints one row per workflow step that
+ran a debate, over the debates that ended in the window, 7 days by default. A debate still running
+is left out, since it has no outcome yet. Each row counts:
+
+| Column | The debates that |
+| ------ | ---------------- |
+| `debates` | ended in the window |
+| `opening` | ended with the verdict both openings named |
+| `later` | ended with a verdict both agents named after one round or more |
+| `person` | went to a person, answered or not, including an agreement refused because the branch moved |
+
+Each count has its share of `debates` beside it, so the three shares sum to 100%. `cost` sums the
+debates' turn records, each priced at its own model from the factory's current `prices.toml`, so a
+changed price changes past rows too. A turn whose model has no price adds nothing. `--json` prints
+the same rows, each share as a fraction.
+
 Known limits:
 
 - The task page and `priory task ID --json` show a debate's positions only once its result is

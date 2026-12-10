@@ -134,7 +134,11 @@ impl Kind {
 
     /// The kind of a `push_queue` row, from its `kind` and `state`.
     fn queued(kind: &str, state: Option<&str>) -> Option<Kind> {
-        match (kind, state.unwrap_or_default()) {
+        let state = state.unwrap_or_default();
+        if let Some(again) = state.strip_prefix("again:") {
+            return serde_json::from_value(serde_json::Value::from(again)).ok();
+        }
+        match (kind, state) {
             ("ask", _) => Some(Kind::Ask),
             (_, "blocked" | "failed" | "delivery") => Some(Kind::Stopped),
             (_, "report") => Some(Kind::Intake),
@@ -432,8 +436,12 @@ fn send(
         .into_iter()
         .partition(|retry| retry.due <= now);
     sending.retries = waiting;
+    let quiet = crate::quiet::until(db, crate::stall::clock())?.is_some();
     for retry in due {
         ended.push(retry.row);
+        if quiet {
+            continue;
+        }
         // The item may have closed, or the subscription gone or narrowed, while the retry waited.
         let Some(to) = targets(db, retry.row)?
             .into_iter()
@@ -457,6 +465,14 @@ fn send(
 
     finish(db, sending, ended)?;
 
+    if quiet {
+        // Quiet drops what is queued unsent: an alarm repeats when it ends, an ask after `repeat`.
+        let mut statement = db.prepare("SELECT id FROM push_queue")?;
+        let rows = statement
+            .query_map([], |row| row.get::<_, i64>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        return finish(db, sending, rows);
+    }
     if sending.requests.is_empty()
         && let Some(row) = next(db, sending)?
     {
@@ -640,7 +656,12 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
     let Some((kind, item, revision, state, created)) = queued else {
         return Ok(None);
     };
-    let notice = if kind == "ask" && state.as_deref() == Some("remote") {
+    let notice = if state
+        .as_deref()
+        .is_some_and(|state| state.starts_with("again:"))
+    {
+        repeated(db, item, revision, now)?
+    } else if kind == "ask" && state.as_deref() == Some("remote") {
         // Another runner's ask, as its last post listed it: the snooze is that runner's.
         db.query_row(
             "SELECT coalesce(data ->> '$.title',
@@ -748,6 +769,47 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
         let title: String = title.chars().take(TITLE).collect();
         let id = format!("{created}/{row}");
         serde_json::json!({ "id": id, "title": title, "url": url }).to_string()
+    }))
+}
+
+/// The repeat that `repeats` row `row` queued as its `count`th: none once the item repeated
+/// again, came back as a new occurrence, or left the desk, or a person acknowledged or snoozed it.
+fn repeated(
+    db: &Connection,
+    row: i64,
+    count: Option<i64>,
+    now: jiff::Timestamp,
+) -> rusqlite::Result<Option<(String, String)>> {
+    let queued = db
+        .query_row(
+            "SELECT kind, item, mark FROM repeats WHERE rowid = ?1 AND count IS ?2",
+            params![row, count],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((kind, id, mark)) = queued else {
+        return Ok(None);
+    };
+    if kind == "ask" && diocese_pushes(db)? {
+        return Ok(None);
+    }
+    let item = crate::listing::unseen(db, now)?.into_iter().find(|item| {
+        item["kind"] == *kind && crate::repeat::text(&item["id"]) == id && item["mark"] == *mark
+    });
+    Ok(item.map(|item| {
+        let url = match (kind.as_str(), item["task"].as_i64()) {
+            ("ask", _) => ask_page(&id),
+            ("stall", _) => "/queue".to_owned(),
+            (_, Some(task)) => task_page(task),
+            _ => "/".to_owned(),
+        };
+        (crate::repeat::title(&item), url)
     }))
 }
 
@@ -1486,6 +1548,49 @@ mod tests {
         assert_eq!(read(&db, rows[0])["url"], listed(&db, "which way?"));
         assert_eq!(read(&db, rows[1])["url"], "/asks/gate-1-1");
         assert_eq!(read(&db, rows[1])["url"], listed(&db, "grade again?"));
+        priory_runtime::runtime::remove_sealed(&home);
+    }
+
+    #[test]
+    fn a_repeat_says_again_and_sends_nothing_once_acknowledged() {
+        let (home, db) = setup("again", 0);
+        let now = crate::stall::clock();
+        let every = Duration::from_secs(60);
+        crate::repeat::tick(&db, every, now).unwrap();
+        let later = jiff::Timestamp::from_second(now.as_second() + 60).unwrap();
+        crate::repeat::tick(&db, every, later).unwrap();
+        let row = queued(&db)[0];
+
+        let notice = read(&db, row);
+        db.execute(
+            "INSERT INTO acks (kind, item, mark, by, at) SELECT kind, item, mark, 'me', 'now' FROM repeats",
+            [],
+        )
+        .unwrap();
+
+        assert_eq!(notice["title"], "again: task cli:a blocked");
+        assert_eq!(notice["url"], "/tasks/1");
+        assert_eq!(targets(&db, row).unwrap().len(), 1);
+        assert_eq!(super::notice(&db, row).unwrap(), None);
+        priory_runtime::runtime::remove_sealed(&home);
+    }
+
+    #[test]
+    fn quiet_drops_what_is_queued_unsent() {
+        let (home, db) = setup("quiet", 2);
+        crate::quiet::set(&db, "2999-01-01T00:00:00Z").unwrap();
+        let service = Service::new(&[]);
+
+        settle(
+            &db,
+            &home,
+            &mut Sending::default(),
+            Instant::now(),
+            &service,
+        );
+
+        assert_eq!(*service.posts.borrow(), 0);
+        assert!(queued(&db).is_empty());
         priory_runtime::runtime::remove_sealed(&home);
     }
 
