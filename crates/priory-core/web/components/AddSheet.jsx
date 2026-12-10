@@ -2,7 +2,7 @@
 // The draft lives in localStorage until the daemon takes it, so a reload or a dropped connection keeps it.
 import { memo, useEffect } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { addBody, addOutcome, swapLine, withDefaults } from "../add.js";
+import { addBody, addOutcome, swapLine, unclaimedLine, withDefaults } from "../add.js";
 import { cache, refresh } from "../data.js";
 import { useStore } from "../hooks/useData.js";
 import { keyOf, newest } from "../queries.js";
@@ -73,7 +73,7 @@ async function submitAdd(event) {
     return signOut("The daemon refused this token. Paste the current one.");
   }
   if (outcome.state === "added") {
-    changeAdd({ draft: { text: "" }, swapped: null, task: { key: outcome.key, id: outcome.id, body: null } });
+    changeAdd({ draft: { text: "" }, swapped: null, task: { key: outcome.key, id: outcome.id, reason: outcome.reason, body: null } });
     localStorage.removeItem(DRAFT_KEY);
     if (outcome.id !== null) api(`/api/tasks/${outcome.id}`).then((task) => { if (adding.get().task?.id === outcome.id) changeAdd({ task: { ...adding.get().task, body: task } }); }, () => {});
     refresh();
@@ -108,14 +108,14 @@ const Chip = ({ name, label, value, values, none }) => {
   );
 };
 
-const Added = ({ task: { key, id, body } }) => {
+const Added = ({ task: { key, id, reason, body } }) => {
   const task = body || { key, state: "queued" };
   return (
     <div className="added" role="status">
       <p className="line">Added. The task waits in the queue for its turn.</p>
       <div className="row"><Tile state={task.state} />
         <span className="l1"><span className="mono">{taskLabel(task.key)}</span><span>{workStep(task)}</span><span className="age">{task.state}</span></span>
-        <span className="l2">{task.brief?.request || task.brief?.title || (id === null ? "No task took this key yet. It shows on the Desk once one does." : "")}</span>
+        <span className="l2">{task.brief?.request || task.brief?.title || (id === null ? unclaimedLine(reason) : "")}</span>
         <span className="l3">{[task.band, task.lane].filter(Boolean).join(", ")}</span></div>
       <div className="acts"><button type="button" className="btn secondary" data-action="add-another" onClick={another}>Add another</button><button type="button" className="btn primary" data-action="add-done" onClick={() => sheet().close()}>Close</button></div></div>
   );

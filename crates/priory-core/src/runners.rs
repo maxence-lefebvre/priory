@@ -916,9 +916,26 @@ pub(crate) fn refusal(
     ))
 }
 
+/// Whether a runner's filters accept a key whose requests carry `requests`' labels at `at`.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Accepting {
+    Now,
+    /// Why it waits: `no runner accepts it until 18:00`, at the first time one of them does.
+    Later(String),
+    Never,
+}
+
 /// Why no runner claims a key whose requests carry `requests`' labels at `at`: `no runner accepts it
 /// until 18:00`, at the first time one of them does.
 fn unaccepted(factory: &Factory, requests: &[Labels], at: Timestamp) -> String {
+    match accepting(factory, requests, at) {
+        Accepting::Now => "waits for a runner to claim it".to_owned(),
+        Accepting::Later(why) => why,
+        Accepting::Never => "no runner accepts it".to_owned(),
+    }
+}
+
+pub(crate) fn accepting(factory: &Factory, requests: &[Labels], at: Timestamp) -> Accepting {
     let lifts = factory.runners.values().flat_map(|file| {
         let filters = &file.value.filters;
         requests.iter().filter_map(move |labels| {
@@ -930,14 +947,12 @@ fn unaccepted(factory: &Factory, requests: &[Labels], at: Timestamp) -> String {
         })
     });
     match lifts.min_by_key(|(until, _)| *until) {
-        Some((until, zone)) if until > at => {
-            format!(
-                "no runner accepts it until {}",
-                filters::when(until, at, &zone)
-            )
-        }
-        Some(_) => "waits for a runner to claim it".to_owned(),
-        None => "no runner accepts it".to_owned(),
+        Some((until, zone)) if until > at => Accepting::Later(format!(
+            "no runner accepts it until {}",
+            filters::when(until, at, &zone)
+        )),
+        Some(_) => Accepting::Now,
+        None => Accepting::Never,
     }
 }
 
@@ -2635,6 +2650,44 @@ mod tests {
         fn backlog(&self, _: &str) -> priory_intake::log::Result<Vec<(String, u64)>> {
             unimplemented!()
         }
+    }
+
+    #[test]
+    fn a_request_is_accepted_now_later_or_never_by_the_runners_filters() {
+        let dir = std::env::temp_dir().join(format!("priory-accepting-{}", Uuid::new_v4()));
+        let runner = "platform = { os = \"linux\" }\n\n[[filters]]\nmatch = \"!project=oss\"\n\n\
+            [[filters]]\nmatch = \"!tier=day\"\nwhen = { hours = \"08:00-18:00\", timezone = \"UTC\" }\n";
+        for (path, text) in [
+            ("factory.toml", "name = \"accepting\"\n"),
+            ("runners/a.toml", runner),
+            ("runners/b.toml", runner),
+        ] {
+            let file = dir.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        let (factory, problems) = priory_factory::factory::load(&dir);
+        assert!(problems.is_empty(), "{problems:?}");
+        let noon: Timestamp = "2026-11-20T12:00:00Z".parse().unwrap();
+        let labels = |pairs: &[(&str, &str)]| -> Vec<Labels> {
+            vec![
+                pairs
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+            ]
+        };
+
+        assert_eq!(accepting(&factory, &labels(&[]), noon), Accepting::Now);
+        assert_eq!(
+            accepting(&factory, &labels(&[("tier", "day")]), noon),
+            Accepting::Later("no runner accepts it until 18:00".to_owned())
+        );
+        assert_eq!(
+            accepting(&factory, &labels(&[("project", "oss")]), noon),
+            Accepting::Never
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
