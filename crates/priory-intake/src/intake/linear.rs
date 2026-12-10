@@ -28,7 +28,7 @@ const FIRST: u64 = 50;
 /// How many characters of a changed description `linear.issue.updated` carries.
 const EXCERPT: usize = 200;
 
-const ISSUE: &str = "fragment issue on Issue { id identifier title description url createdAt updatedAt \
+const ISSUE: &str = "fragment issue on Issue { id identifier title url createdAt updatedAt \
     team { key } project { id name } state { name } creator { displayName } }";
 /// An issue's labels, up to Linear's default page of 50.
 const LABELS: &str = "labels { nodes { name } }";
@@ -242,6 +242,26 @@ impl<'a> Linear<'a> {
         self.membership(stream, source, marker, issues.iter(), filter, now)
     }
 
+    /// The descriptions of the issues `ids`, by id. Only the issues that entered a view or project
+    /// need one, so the member queries leave them out.
+    fn descriptions(&self, ids: &[&str]) -> Result<BTreeMap<String, Value>, String> {
+        let mut descriptions = BTreeMap::new();
+        for ids in ids.chunks(50) {
+            let query = format!(
+                "query Described($ids: [ID!], $first: Int!) {{ \
+                 issues(filter: {{ id: {{ in: $ids }} }}, first: $first) {{ \
+                 nodes {{ id description }} {PAGE} }} }}"
+            );
+            let found = self.nodes(&query, json!({ "ids": ids, "first": 50 }), "/issues", false)?;
+            descriptions.extend(
+                found
+                    .into_iter()
+                    .map(|issue| (text(&issue["id"]).to_owned(), issue["description"].clone())),
+            );
+        }
+        Ok(descriptions)
+    }
+
     /// The issues that entered and left `stream` since its last marker, which holds its members.
     /// `source` is the field that says which stream an event is from.
     fn membership<'i>(
@@ -253,18 +273,8 @@ impl<'a> Linear<'a> {
         filter: Value,
         now: Timestamp,
     ) -> Result<Polled, String> {
-        // Descriptions stay out of the marker, which keeps every member of the stream.
-        let mut descriptions = BTreeMap::new();
         let members: BTreeMap<String, Value> = issues
-            .map(|issue| {
-                let id = text(&issue["id"]).to_string();
-                let mut member = member(issue);
-                let fields = member.as_object_mut().expect("an object");
-                if let Some(description) = fields.remove("issue_description") {
-                    descriptions.insert(id.clone(), description);
-                }
-                (id, member)
-            })
+            .map(|issue| (text(&issue["id"]).to_string(), member(issue)))
             .collect();
         let before: BTreeMap<String, Value> = marker
             .and_then(|marker| marker["members"].as_array())
@@ -300,6 +310,11 @@ impl<'a> Linear<'a> {
         let events = if refiltered {
             vec![view_changed(stream, version, now, &entered, &left)]
         } else {
+            let ids: Vec<&str> = entered
+                .iter()
+                .map(|member| text(&member["linear_id"]))
+                .collect();
+            let descriptions = self.descriptions(&ids)?;
             let entered = entered.into_iter().map(|member| (ENTERED, member));
             let left = left.into_iter().map(|member| (LEFT, member));
             entered
@@ -307,7 +322,7 @@ impl<'a> Linear<'a> {
                 .map(|(kind, member)| {
                     let mut data = member.clone();
                     if let Some(description) = descriptions.get(text(&member["linear_id"])) {
-                        data["issue_description"] = description.clone();
+                        super::description::set(&mut data, description);
                     }
                     data[source.0] = source.1.clone();
                     data["time"] = json!(now.to_string());
@@ -343,7 +358,7 @@ impl<'a> Linear<'a> {
             "query Issues($filter: IssueFilter, $first: Int!, $after: String) {{ \
              issues(filter: $filter, first: $first, after: $after, orderBy: updatedAt, \
              includeArchived: true) {{ nodes {{ \
-             ...issue {LABELS} history(first: 50, orderBy: createdAt) {{ nodes {{ id createdAt \
+             ...issue {LABELS} description history(first: 50, orderBy: createdAt) {{ nodes {{ id createdAt \
              fromState {{ name }} toState {{ name type }} fromTeam {{ key }} toTeam {{ key }} \
              actor {{ displayName }} {EDITS} }} }} previousIdentifiers \
              {fragment} relations(first: 20) {{ nodes {{ type relatedIssue {{ id identifier }} }} }} }} {PAGE} }} }} {ISSUE}"
@@ -449,7 +464,7 @@ impl<'a> Linear<'a> {
             let query = format!(
                 "query Blocked($ids: [ID!], $first: Int!) {{ \
                  issues(filter: {{ id: {{ in: $ids }} }}, first: $first) {{ nodes {{ \
-                 ...issue {LABELS} {fragment} }} {PAGE} }} }} {ISSUE}"
+                 ...issue {LABELS} description {fragment} }} {PAGE} }} }} {ISSUE}"
             );
             let found = self.nodes(&query, json!({ "ids": ids, "first": 50 }), "/issues", false)?;
             blocked.extend(
@@ -864,7 +879,7 @@ fn issue_filter(filter: &Value) -> Value {
 /// The fields of an issue of a view or project: those every event carries, and its place in its
 /// project, null without one.
 fn member(issue: &Value) -> Value {
-    let mut member = described(issue);
+    let mut member = fields(issue);
     let milestone = &issue["projectMilestone"];
     member["order"] = match issue["project"]["id"].is_string() {
         false => Value::Null,

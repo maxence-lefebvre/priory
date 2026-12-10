@@ -471,13 +471,15 @@ impl Setup {
             "#!/bin/sh\necho \"$*\" >> '{dir}/curl-args'\ncat >> '{dir}/curl-stdin'\n\
              case \"$*\" in\n  *'query View'*) cat '{view}' ;;\n  *'query Issues'*) cat '{issues}' ;;\n\
              *'query Comments'*) cat '{comments}' ;;\n  *'query Blocked'*) cat '{blocked}' ;;\n\
-             *'query Released'*) cat '{released}' ;;\n  *) echo 'unexpected query' >&2; exit 2 ;;\nesac\n",
+             *'query Released'*) cat '{released}' ;;\n\
+             *'query Described'*) cat '{described}' ;;\n  *) echo 'unexpected query' >&2; exit 2 ;;\nesac\n",
             dir = self.dir.display(),
             view = page("customView", "customView", &linear.view),
             issues = page("issues", "issues", &linear.issues),
             comments = page("comments", "comments", &linear.comments),
             blocked = page("blocked", "issues", &linear.blocked),
             released = page("released", "issues", &linear.released),
+            described = page("described", "issues", &linear.view),
         );
         let curl = self.dir.join("bin/curl");
         write(&curl, &script);
