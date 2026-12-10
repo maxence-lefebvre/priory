@@ -1754,6 +1754,35 @@ pub(crate) fn next(db: &Connection, now: Timestamp) -> rusqlite::Result<Option<V
     Ok(rank(items).into_iter().find(can_be_next))
 }
 
+/// The alarms, and the asks no lead holds, that no person acknowledged or snoozed at `now`, each
+/// with its `mark`: what the daemon tells again.
+pub(crate) fn unseen(db: &Connection, now: Timestamp) -> rusqlite::Result<Vec<Value>> {
+    let mut items = rows(db, &desk_items(), [])?;
+    let items = items.as_array_mut().expect("rows are an array");
+    stall::escalate(items, now);
+    let mut routed = db.prepare(
+        "SELECT routed IS NOT NULL FROM asks
+         WHERE id = ?1 AND name IS NULL OR name = ?2",
+    )?;
+    let mut unseen = Vec::new();
+    for item in items.drain(..) {
+        if !item["snoozed_until"].is_null() || !item["acknowledged_by"].is_null() {
+            continue;
+        }
+        let ask = item["kind"] == "ask"
+            && !routed
+                .query_row(params![item["id"].as_i64(), item["id"].as_str()], |row| {
+                    row.get(0)
+                })
+                .optional()?
+                .unwrap_or(false);
+        if item["priority"] == "alarm" || ask {
+            unseen.push(item);
+        }
+    }
+    Ok(unseen)
+}
+
 /// The title and task of the desk's `kind` item `id` while it is an alarm at `now` and no one
 /// snoozed it, for a push.
 pub(crate) fn alarm(
@@ -1947,6 +1976,8 @@ pub fn desk(
         "paused": paused,
         "paused_until": paused_until.flatten(),
         "pause": pause,
+        "quiet_until": crate::quiet::until(db, now)?
+            .map(|until| until.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()),
         "autopilot": crate::autopilot::status(db)?,
         "caps": caps,
         "spend_caps": spend_caps,

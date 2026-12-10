@@ -310,6 +310,14 @@ See [serve.md](../daemon/serve.md#desktop-notifications).
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `desktop` | boolean | no | `false` | Whether the daemon runs `notify-send` with the title of each new next item on the desk that is an ask or an alarm | `true` |
 
+## `[desk]`
+
+See [serve.md](../daemon/serve.md#repeats).
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `repeat` | duration | no | `"30m"` | How long an unacknowledged alarm waits before it notifies again, each time, and an unacknowledged ask before its one repeat. At least `"1m"` | `"1h"` |
+
 ## `[attention]`
 
 See [trace.md](../daemon/trace.md#attention-notices).

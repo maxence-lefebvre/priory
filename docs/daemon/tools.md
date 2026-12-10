@@ -276,7 +276,9 @@ a task one of whose consults passed its cap makes no more.
 
 A cancel, a revive or a drop of the asking task withdraws its open consult and drops the
 investigator's task. A consult's cost counts in the asking task's lane. The trace holds
-[`factory.consult.asked` and `factory.consult.reported`](../trace-schema.md#factoryconsultasked-and-factoryconsultreported).
+[`factory.consult.asked` and `factory.consult.reported`](../trace-schema.md#factoryconsultasked-and-factoryconsultreported),
+and [`priory report consults`](trace.md#consults) counts each investigator's consults, its
+`unknown` share, their time and their cost.
 
 ### A consult from a person
 

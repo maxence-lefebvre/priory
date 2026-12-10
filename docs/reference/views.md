@@ -28,7 +28,9 @@ The panels are `desk`, `asks`, `inbox`, `queue`, `tasks`, `runs`, `terminal`, `w
 ## What each panel shows
 
 The web view's Desk shows the same desk. It opens on the next thing: the alarm or ask that ranks
-first, with why it ranks there. Under the list, Since you looked shows what happened since your last
+first, with why it ranks there. An ask of up to 4 options, with no command and no plan to read,
+shows its options on that card: the first tap arms one and the second sends it. A task page's open
+asks show their options the same way. Any other ask keeps Answer…, which opens it. Under the list, Since you looked shows what happened since your last
 visit, and opening the Desk records the visit as `priory seen` does. `priory desk` prints the same
 events after its list.
 
