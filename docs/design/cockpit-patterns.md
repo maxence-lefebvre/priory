@@ -8,12 +8,14 @@ note checks each of its ideas against the web view, ranks them, designs the firs
 page, and splits the kept ones into slices. It takes interaction and information patterns only.
 The look stays Graphite, and [DESIGN.md](../../DESIGN.md) wins where they differ.
 
-Status: slices 1, 10, 11, 12 and 22 are built: the read-only Runbooks page and `GET /api/runbooks`
-([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)); the `g n`
-chord ([DESIGN.md](../../DESIGN.md#accessibility)); the options of an ask on the Desk's next card
-and on the task page's open asks ([DESIGN.md, Desk](../../DESIGN.md#desk)); and the Say box's list
-of queued prompts ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)). The other slices are
-not built.
+Status: slice 1 is built: the read-only Runbooks page and `GET /api/runbooks`
+([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)). Slice
+10 is built: the `g n` chord ([DESIGN.md](../../DESIGN.md#accessibility)). Slices 11 and 12 are
+built: the options of an ask on the Desk's next card and on the task page's open asks
+([DESIGN.md, Desk](../../DESIGN.md#desk)). Slice 18 is built: `GET /api/usage`, which the rail
+meters will read ([serve.md](../reference/serve.md#usage)). Slice 22 is built: the Say box lists
+the queued prompts ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)). The other slices
+are not built.
 
 The source is two pages: [desktop.html](https://quaresc.github.io/cockpit/desktop.html), the app,
 and [terminal.html](https://quaresc.github.io/cockpit/terminal.html), the terminal plugin. Their
@@ -388,7 +390,7 @@ reviews the boards. Smallest first within each change; change 1 first.
 16. Not built. Keyboard, change 6: the palette over tasks, asks, runbooks and panels, on `Ctrl+P`.
 17. Not built. Keyboard, change 6: Add and the confirming actions in the palette, once open question 7 is
     settled.
-18. Not built. Rail, change 7: `GET /api/usage`: each account's windows with the reading, its time, `resets_at`,
+18. Built ([serve.md](../reference/serve.md#usage)). Rail, change 7: `GET /api/usage`: each account's windows with the reading, its time, `resets_at`,
     the cap's ceiling and `when`, the pace, and the state (fresh, stale, none, api).
 19. Not built. Rail, change 7: the meters at the top of the rail, with their four colors and the stale and
     missing states.
