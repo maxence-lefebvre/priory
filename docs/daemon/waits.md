@@ -198,8 +198,9 @@ already met fires as `wait <id> fired: <issue> is already <state>`, `<pull reque
 `<pull request> is already closed`, so a Linear blocker already Done wakes the task within seconds.
 A read that fails leaves the wait open and logs `cannot read the current state of wait <id>`. The
 daemon reads that wait again 30 seconds after the failed read started, until a read succeeds or the
-wait ends, and starts no new read of a wait while one still runs. It reads each other open wait
-once per start. A disk wait is checked at the next tick, and each tick
+wait ends, and starts no new read of a wait while one still runs. It reads each other open
+`linear_state` wait once per start; a pull request wait is read again as the next paragraph says.
+A disk wait is checked at the next tick, and each tick
 measures the disk, `df` on `PRIORY_HOME`, only while a disk wait is open.
 
 A merge or close event can still be lost while the daemon runs, through an intake outage, a
