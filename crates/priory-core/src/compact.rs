@@ -73,7 +73,7 @@ pub fn compact(factory: &Factory, dry_run: bool) -> Result<String, String> {
 /// `priory log retire`: removes `consumer`'s cursor on `output`, the factory's when `None`, so
 /// compaction no longer waits for a reader that will never return. It refuses a consumer the
 /// factory configures, the intake's and the gateway's, and that of a daemon or a view-only daemon
-/// running on `home`.
+/// of `home`, whose start waits until it returns.
 pub fn retire(
     factory: &Factory,
     home: &std::path::Path,
@@ -92,21 +92,26 @@ pub fn retire(
             "{consumer} is the intake's or the gateway's consumer, which every factory keeps"
         ));
     }
-    if priory_runtime::slice::alive(home) {
-        let db = crate::state::open()?;
-        let (local, viewing) =
-            crate::runners::local_consumer(&db).map_err(|error| error.to_string())?;
-        if local == consumer {
-            let daemon = if viewing {
-                "view-only daemon"
-            } else {
-                "daemon"
-            };
-            return Err(format!(
-                "the {daemon} running on this machine reads the log as {consumer}: stop it first"
-            ));
+    // Held until the cursor is gone, so a daemon cannot start between this check and the delete.
+    let _stopped = match priory_runtime::slice::daemon(home) {
+        priory_runtime::slice::Daemon::Stopped(lock) => lock,
+        priory_runtime::slice::Daemon::Running => {
+            let db = crate::state::open()?;
+            let (local, viewing) =
+                crate::runners::local_consumer(&db).map_err(|error| error.to_string())?;
+            if local == consumer {
+                let daemon = if viewing {
+                    "view-only daemon"
+                } else {
+                    "daemon"
+                };
+                return Err(format!(
+                    "the {daemon} of this PRIORY_HOME reads the log as {consumer}: stop it first"
+                ));
+            }
+            None
         }
-    }
+    };
     let text = |error: log::Error| error.to_string();
     let store = log::open_compact(factory.log()).map_err(text)?;
     let cursors = store.cursors(output).map_err(text)?;
