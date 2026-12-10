@@ -1309,7 +1309,17 @@ fn check_cases(factory: &Factory, scorer: &Loaded<Scorer>, problems: &mut Vec<Pr
 
 /// The warnings `priory check` prints and does not refuse: a judge whose model is also an agent's,
 /// since a model tends to prefer its own work.
-pub fn warnings(factory: &Factory, host: Option<&str>) -> Vec<Problem> {
+pub fn warnings(factory: &Factory, host: Option<&str>) -> Vec<crate::warning::Warning> {
+    let mut warnings: Vec<crate::warning::Warning> = problem_warnings(factory, host)
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    warnings.extend(crate::keep_busy::warnings(factory));
+    warnings
+}
+
+/// The warnings with no code, which a factory cannot acknowledge.
+fn problem_warnings(factory: &Factory, host: Option<&str>) -> Vec<Problem> {
     let mut warnings = Vec::new();
     for scorer in factory.scorers.values() {
         let Some(model) = scorer.value.model.as_deref() else {
@@ -1347,7 +1357,6 @@ pub fn warnings(factory: &Factory, host: Option<&str>) -> Vec<Problem> {
     warnings.extend(usage_warnings(factory));
     warnings.extend(cloud_warnings(factory));
     warnings.extend(crate::secrets::warnings(factory));
-    warnings.extend(crate::keep_busy::warnings(factory));
     warnings.extend(keep_warnings(factory));
     if let Some(settings) = &factory.settings
         && factory.intake_elsewhere(host).is_none()

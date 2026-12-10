@@ -76,13 +76,15 @@ hands-off task.
 
 ### Zone keys
 
-`[zones.green]` and `[zones.yellow]` take these keys, and `[zones.green]` also takes `trust`:
+`[zones.green]` and `[zones.yellow]` take these keys, and `[zones.green]` also takes `trust` and
+`acknowledge`:
 
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `intervention` | `plan` or `hands-off` | no | `hands-off` for green, `plan` for yellow | Who answers the picked task's asks. A `hands-off` task's lead is its pool trigger's [`lead`](triggers.md#intervention-and-lead) | `"plan"` |
 | `workflow` | string | no | the pool trigger's `workflow` | The workflow of the picked task | `"implement-green"` |
 | `trust` | `person` or `any` | no | `person` | Whose green label makes an item green: a person other than the factory's own login, or any setter, with no read. `[zones.green]` only | `"any"` |
+| `acknowledge` | table of warning code to string | no | none | The warnings of `priory check` about `[zones.green]` the factory keeps on purpose, each with its reason. A plain check prints none of them. The only code is `green-trusts-any`. `[zones.green]` only | `{ green-trusts-any = "a person reviews every pull request" }` |
 
 A zone changes no approval. An irreversible step still waits for a person unless its workflow
 marks it `autonomous`.
@@ -160,9 +162,12 @@ pool = "backlog"               # fill the pool instead of requesting a task at o
 - a `trust` other than `person` or `any`, or a `trust` in `[zones.yellow]`;
 - `from = "field"` without `field`, or with `prefix`, and `field` without `from = "field"`;
 - a `hands-off` zone while a pool trigger has no `lead`;
+- an `acknowledge` code other than `green-trusts-any`, or an empty reason;
 - a key this page does not list.
 
 It warns of a pool that no trigger fills, and of a pool trigger with `staged = true`, whose picked
 tasks stop before writing. With `trust = "any"` and a `hands-off` green, it warns of each
 irreversible step marked `autonomous` in a workflow a green task runs: an item whose green label no
-person set can reach it with no person.
+person set can reach it with no person. That warning has the code `green-trusts-any`. With
+`acknowledge = { green-trusts-any = "..." }` in `[zones.green]`, a plain check prints it no more, and
+`priory check --verbose` prints it with its reason.
