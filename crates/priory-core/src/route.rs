@@ -273,7 +273,8 @@ pub(crate) fn route(message: &Message, owner: Option<&Task>, factory: &Factory) 
 }
 
 /// Whether an event satisfies a resource wait. `wanted` is a checks wait's head, which needs no
-/// check run still pending, or a Linear state wait's state.
+/// check run still pending, or a Linear state wait's state. A pull request's close, merged or not,
+/// satisfies each wait on it, since no check or review follows it.
 pub(crate) fn satisfies(
     wait: &str,
     resource: &str,
@@ -308,6 +309,9 @@ pub(crate) fn satisfies(
         ),
         _ => return false,
     };
+    if kind == "github.pull_request.closed" && ["checks", "review"].contains(&wait) {
+        return names;
+    }
     let checked = match wait {
         "checks" => {
             data["pending"].as_u64() == Some(0)

@@ -206,7 +206,9 @@ fn a_woken_run_that_asks_again_withdraws_the_ask_it_took_over() {
 #[test]
 fn a_woken_run_that_waits_on_another_condition_is_caught_up_on_the_events_of_its_turn() {
     let mut setup = support_day("tick-rewait");
-    setup.calls(&[wait(on_pull_7("review")), wait(on_pull_7("pull_request"))]);
+    // The first wait is on another pull request, so the close of #7 fires none of the task's waits.
+    let review_8 = json!({ "type": "review", "repo": "owner/repo", "pull_request": 8 });
+    setup.calls(&[wait(review_8), wait(on_pull_7("pull_request"))]);
     setup.publish(&tick("2026-11-19T08:00:00Z"));
     setup.start();
     setup.until("tasks", |rows| {

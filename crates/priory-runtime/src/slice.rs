@@ -216,10 +216,38 @@ fn foreign(run: &Path, bus: &str, uid: u32) -> bool {
 }
 
 /// Whether a daemon runs on `home`: it holds the lock `listen` takes.
-pub fn alive(home: &Path) -> bool {
+fn alive(home: &Path) -> bool {
     match fs::File::open(home.join("daemon.lock")) {
         Ok(lock) => lock.try_lock_shared().is_err(),
         Err(error) => !matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory),
+    }
+}
+
+/// Whether a daemon runs on `home`, which holds the lock `runtime::lock` takes.
+pub enum Daemon {
+    Running,
+    /// No daemon runs. The shared lock it holds, if `home` exists, makes a daemon that starts
+    /// there wait until it drops.
+    Stopped(Option<fs::File>),
+}
+
+/// Whether a daemon runs on `home`, and else a shared hold on its lock.
+pub fn daemon(home: &Path) -> Daemon {
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(home.join("daemon.lock"));
+    match lock {
+        Ok(lock) => match lock.try_lock_shared() {
+            Ok(()) => Daemon::Stopped(Some(lock)),
+            Err(_) => Daemon::Running,
+        },
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            Daemon::Stopped(None)
+        }
+        Err(_) => Daemon::Running,
     }
 }
 

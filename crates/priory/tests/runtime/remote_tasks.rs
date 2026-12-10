@@ -761,3 +761,84 @@ fn a_say_by_key_that_no_runner_holds_names_the_key() {
         "priory say: no task has key github:owner/repo#9 on any runner, and no runner is named github\n"
     );
 }
+
+#[test]
+fn a_view_only_machine_refuses_to_retire_its_own_consumer() {
+    let (_a, laptop, ask, address) = asked_on_a_viewed("view-only-retire");
+    until_ask(&address, &format!("a:{ask}"), |ask| ask["state"] == "open");
+    let consumer = "priory.view.laptop";
+    assert_eq!(cursors_of(&laptop, consumer), 1);
+
+    let factory = laptop.dir.join("factory");
+    let retired = laptop.priory(&["log", "retire", factory.to_str().unwrap(), consumer]);
+
+    assert!(!retired.status.success(), "{retired:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&retired.stderr),
+        format!(
+            "priory log retire: the view-only daemon of this PRIORY_HOME reads the log as \
+             {consumer}: stop it first\n"
+        )
+    );
+    assert_eq!(cursors_of(&laptop, consumer), 1);
+}
+
+/// How many cursors `consumer` has on `setup`'s log.
+fn cursors_of(setup: &Setup, consumer: &str) -> usize {
+    setup
+        .bus()
+        .connections()
+        .unwrap()
+        .into_iter()
+        .filter(|connection| connection.consumer.starts_with(&format!("{consumer}@")))
+        .count()
+}
+
+#[test]
+fn a_running_daemon_refuses_to_retire_its_own_consumer() {
+    let (a, _laptop, _ask, _address) = asked_on_a_viewed("daemon-retire");
+    // A copy of the factory without `a`'s runner file, so only the running daemon claims `priory.a`.
+    let factory = a.dir.join("without-a");
+    let copied = harness::command("cp")
+        .arg("-r")
+        .arg(a.dir.join("factory"))
+        .arg(&factory)
+        .status()
+        .unwrap();
+    assert!(copied.success());
+    fs::remove_file(factory.join("runners/a.toml")).unwrap();
+    assert_eq!(cursors_of(&a, "priory.a"), 1);
+
+    let retired = a.priory(&["log", "retire", factory.to_str().unwrap(), "priory.a"]);
+
+    assert!(!retired.status.success(), "{retired:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&retired.stderr),
+        "priory log retire: the daemon of this PRIORY_HOME reads the log as priory.a: stop it \
+         first\n"
+    );
+    assert_eq!(cursors_of(&a, "priory.a"), 1);
+}
+
+#[test]
+fn a_stopped_view_only_daemons_consumer_can_be_retired() {
+    let (_a, mut laptop, ask, address) = asked_on_a_viewed("stopped-view-retire");
+    until_ask(&address, &format!("a:{ask}"), |ask| ask["state"] == "open");
+    laptop.crash();
+    assert_eq!(cursors_of(&laptop, "priory.view.laptop"), 1);
+
+    let factory = laptop.dir.join("factory");
+    let retired = laptop.priory(&[
+        "log",
+        "retire",
+        factory.to_str().unwrap(),
+        "priory.view.laptop",
+    ]);
+
+    assert!(retired.status.success(), "{retired:?}");
+    assert!(
+        String::from_utf8_lossy(&retired.stdout).starts_with("retired priory.view.laptop on"),
+        "{retired:?}"
+    );
+    assert_eq!(cursors_of(&laptop, "priory.view.laptop"), 0);
+}
