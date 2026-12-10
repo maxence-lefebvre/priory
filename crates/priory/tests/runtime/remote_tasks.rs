@@ -535,6 +535,38 @@ fn a_task_added_on_a_view_only_machine_is_claimed_and_run_by_a_runner() {
 }
 
 #[test]
+fn a_task_added_with_the_outside_add_tool_on_a_view_only_machine_is_claimed_by_a_runner() {
+    let test = "view-only-outside-add";
+    let mut a = runner(test, "a", None);
+    let mut laptop = runner(test, "laptop", Some(&a));
+    with_serve(&laptop);
+    let address = laptop.start_viewing(T0);
+    a.start_with(
+        Path::new(env!("CARGO_BIN_EXE_priory")),
+        &[("PRIORY_NOW", T0)],
+    );
+
+    let (text, failed) = laptop.outside_call(
+        &[],
+        "add",
+        json!({"text": "Fix the flaky test", "workflow": "approve", "repo": "owner/repo"}),
+    );
+
+    assert!(!failed, "{text}");
+    let added: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(added["outcome"], "published", "{added}");
+    assert_eq!(added["id"], json!(null), "{added}");
+    let key = added["key"].as_str().unwrap().to_owned();
+    logged(
+        &a,
+        "priory.task.claimed",
+        json!({ "key": key, "runner": "a" }),
+    );
+    a.until("tasks", |rows| rows.iter().any(|row| row[1] == key));
+    until_task(&address, &key, "a", |task| task.is_some());
+}
+
+#[test]
 fn a_view_only_machine_refuses_a_task_no_runner_accepts_and_publishes_nothing() {
     let test = "view-only-add-refused";
     let a = runner(test, "a", None);
