@@ -7,6 +7,14 @@
       "additionalProperties": false,
       "description": "`[zones.green]`: how a green item's task runs, and whose green label the picker trusts.",
       "properties": {
+        "acknowledge": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "The warnings of `priory check` about this table the factory keeps on purpose: each code,\nsuch as `green-trusts-any`, with the reason. A plain check prints none of them.",
+          "type": "object"
+        },
         "intervention": {
           "anyOf": [
             {
