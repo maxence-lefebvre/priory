@@ -4,8 +4,10 @@ use super::*;
 fn an_issue_entering_a_view_publishes_the_event_and_one_task_request() {
     let setup = Setup::linear("linear-entered", &[("agent-ready", VIEW_TRIGGER)]);
     succeeded(&setup.intake());
+    let mut issue = linear_issue(7);
+    issue["description"] = json!("Steps to reproduce");
     setup.answer_linear(&Linear {
-        view: vec![linear_issue(7)],
+        view: vec![issue],
         ..Linear::default()
     });
 
@@ -31,6 +33,7 @@ fn an_issue_entering_a_view_publishes_the_event_and_one_task_request() {
             "project_id": null,
             "state": "Todo",
             "labels": ["agent"],
+            "issue_description": "Steps to reproduce",
             "order": null,
             "baseline": false,
             "triggers": ["agent-ready"]
@@ -221,9 +224,11 @@ fn a_state_change_that_matches_a_filter_requests_a_task_once() {
         ..Linear::default()
     });
     succeeded(&setup.intake());
+    let mut started = moved(7, "history-7", "In Progress", "2026-11-17T11:00:00.000Z");
+    started["description"] = json!("x".repeat(25_000));
     setup.answer_linear(&Linear {
         issues: vec![
-            moved(7, "history-7", "In Progress", "2026-11-17T11:00:00.000Z"),
+            started,
             moved(8, "history-8", "Done", "2026-11-17T11:30:00.000Z"),
         ],
         ..Linear::default()
@@ -256,6 +261,7 @@ fn a_state_change_that_matches_a_filter_requests_a_task_once() {
             "project_id": null,
             "state": "In Progress",
             "labels": ["agent"],
+            "issue_description": format!("{}\n\n(Cut at 20,000 characters.)", "x".repeat(20_000)),
             "blockers": [],
             "from": "Todo",
             "to": "In Progress",

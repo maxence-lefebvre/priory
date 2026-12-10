@@ -163,7 +163,7 @@ impl Github {
         let pull = &payload["pull_request"];
         let sender = &payload["sender"]["login"];
         let on_issue = |time: &Value, actor: &Value, github_id: &Value| {
-            json!({
+            let mut data = json!({
                 "repo": repo,
                 "issue": issue["number"],
                 "title": issue["title"],
@@ -171,7 +171,9 @@ impl Github {
                 "actor": actor,
                 "time": time,
                 "github_id": github_id,
-            })
+            });
+            super::description::set(&mut data, &issue["body"]);
+            data
         };
         let on_pull = |url: &Value, time: &Value, actor: &Value| {
             let mut data = json!({

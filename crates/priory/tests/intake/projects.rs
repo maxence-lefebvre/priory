@@ -581,7 +581,7 @@ fn a_view_linear_refuses_stops_only_its_own_stream() {
 }
 
 #[test]
-fn a_page_of_a_view_or_project_reads_few_labels_per_issue() {
+fn a_page_of_a_view_or_project_reads_few_labels_per_issue_and_no_description() {
     let setup = Setup::linear(
         "membership-labels",
         &[("joined", PROJECT_TRIGGER), ("agent-ready", VIEW_TRIGGER)],
@@ -599,6 +599,12 @@ fn a_page_of_a_view_or_project_reads_few_labels_per_issue() {
         let line = sent.lines().find(|line| line.contains(query)).unwrap();
         assert!(line.contains(labels), "{line}");
         assert_eq!(line.matches("labels").count(), 1, "{line}");
+        // A view or project reads descriptions only for the issues that entered it.
+        assert_eq!(
+            line.contains("description"),
+            query == "query Issues",
+            "{line}"
+        );
     }
 }
 

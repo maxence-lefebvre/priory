@@ -553,6 +553,7 @@ export default class PrioryAsks extends View {
       .when(Boolean(detail.riskLine), (el) => el.child(h_flex().gap(S["space-2"]).items_start().text_size(TYPE.caption[0]).text_color(t["text-2"])
         .child(svg(ICON("lock")).size(14).flex_none().mt(1)).child(div().flex_1().min_w_0().whitespace_normal().child(selectable(`risk-${ask.id}`, detail.riskLine ?? "")))))
       .child(div().whitespace_normal().font_family(this.font.display).font_weight(700).text_size(TYPE.question[0]).line_height(TYPE.question[1]).child(selectable(`question-${ask.id}`, detail.questionSpans)))
+      .when(Boolean(detail.issueTitle), (el) => el.child(div().whitespace_normal().text_size(TYPE.small[0]).line_height(TYPE.small[1]).text_color(t["text-2"]).child(selectable(`issue-${ask.id}`, detail.issueTitle ?? ""))))
       .when(Boolean(detail.routed), (el) => el.child(div().whitespace_normal().text_size(TYPE.small[0]).text_color(t["action-text"]).child(selectable(`routed-${ask.id}`, detail.routed ?? ""))))
       .when(Boolean(detail.sent) && !notice, (el) => el.child(div().whitespace_normal().text_size(TYPE.small[0]).text_color(detail.sent?.refused ? t["warn-text"] : t["action-text"])
         .child(selectable(`sent-${ask.id}`, detail.sent?.refused ? `${detail.sent.text}.` : `${detail.sent?.text}. It applies when ${ask.runner} reads the log.`))))
