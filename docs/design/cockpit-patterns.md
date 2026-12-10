@@ -9,12 +9,13 @@ page, and splits the kept ones into slices. It takes interaction and information
 The look stays Graphite, and [DESIGN.md](../../DESIGN.md) wins where they differ.
 
 Status: slice 1 is built: the read-only Runbooks page and `GET /api/runbooks`
-([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)). Slices
-11 and 12 are built: the options of an ask on the Desk's next card and on the task page's open asks
+([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)). Slice
+10 is built: the `g n` chord ([DESIGN.md](../../DESIGN.md#accessibility)). Slices 11 and 12 are
+built: the options of an ask on the Desk's next card and on the task page's open asks
 ([DESIGN.md, Desk](../../DESIGN.md#desk)). Slice 18 is built: `GET /api/usage`, which the rail
 meters will read ([serve.md](../reference/serve.md#usage)). Slice 22 is built: the Say box lists
-the queued prompts
-([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)). The other slices are not built.
+the queued prompts ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)). The other slices
+are not built.
 
 The source is two pages: [desktop.html](https://quaresc.github.io/cockpit/desktop.html), the app,
 and [terminal.html](https://quaresc.github.io/cockpit/terminal.html), the terminal plugin. Their
@@ -377,7 +378,8 @@ reviews the boards. Smallest first within each change; change 1 first.
 8. Not built. Runbooks, change 1: the keys and the key hint bar, the `g b` chord, and the Runbook group in the
    `?` sheet.
 9. Not built. Runbooks, change 1: Every runbook and Refresh, which polls the runbook's pull requests at once.
-10. Not built. Keyboard, change 3: the `g n` chord to the ask that ranks first, in the `?` sheet.
+10. Built, see [DESIGN.md](../../DESIGN.md#accessibility). Keyboard, change 3: the `g n` chord to
+    the ask that ranks first, in the `?` sheet.
 11. Built ([DESIGN.md, Desk](../../DESIGN.md#desk), [views.md](../reference/views.md#what-each-panel-shows)).
     Desk, change 2: the next card's options, arm then send, for a non-command ask of up to 4 options.
 12. Built ([DESIGN.md, Task detail](../../DESIGN.md#task-detail-and-workflow-grid)). Task page, change 2:
