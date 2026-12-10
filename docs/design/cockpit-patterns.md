@@ -12,7 +12,8 @@ Status: slice 1 is built: the read-only Runbooks page and `GET /api/runbooks`
 ([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)). Slice
 10 is built: the `g n` chord ([DESIGN.md](../../DESIGN.md#accessibility)). Slices 11 and 12 are
 built: the options of an ask on the Desk's next card and on the task page's open asks
-([DESIGN.md, Desk](../../DESIGN.md#desk)). Slice 18 is built: `GET /api/usage`, which the rail
+([DESIGN.md, Desk](../../DESIGN.md#desk)). Slice 13 is built: the desk listing's `since_tasks`
+([serve.md](../reference/serve.md#desk)). Slice 18 is built: `GET /api/usage`, which the rail
 meters will read ([serve.md](../reference/serve.md#usage)). Slice 22 is built: the Say box lists
 the queued prompts ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)). The other slices
 are not built.
@@ -384,7 +385,8 @@ reviews the boards. Smallest first within each change; change 1 first.
     Desk, change 2: the next card's options, arm then send, for a non-command ask of up to 4 options.
 12. Built ([DESIGN.md, Task detail](../../DESIGN.md#task-detail-and-workflow-grid)). Task page, change 2:
     the same options on each open ask's row.
-13. Not built. Desk, change 4: the desk listing carries each task's latest progress change and wait.
+13. Built. Desk, change 4: the desk listing carries each task's latest progress change and wait, as
+    `since_tasks` ([serve.md](../reference/serve.md#desk), [desk.md](../daemon/desk.md#since-you-looked)).
 14. Not built. Desk, change 4: the group head and the folded events in Since you looked.
 15. Not built. Frame, change 5: the Needs you column on wide screens.
 16. Not built. Keyboard, change 6: the palette over tasks, asks, runbooks and panels, on `Ctrl+P`.

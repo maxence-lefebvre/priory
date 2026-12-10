@@ -394,6 +394,13 @@ line. An ask answered without a person says by whom: `by auto (<confidence>): <r
 [tools.md](tools.md#answers-from-the-session)). A task request an outside session added ends with
 `, added by session <session>` (see [tools.md](tools.md#the-outside-server)).
 
+Beside the events, `since_tasks` holds one entry per task they name, the task with the newest event
+first. Each carries the task's state, the latest change its agent published with the
+[`progress`](../reference/tools.md#progressgoal-acceptancecriteria-latestchange-nextaction) tool,
+and what it waits on: its oldest open ask, else its oldest open wait, else null. An open ask comes
+first, since it waits on a person. The latest change is the agent's own words: Priory generates no
+summary.
+
 Reading the desk records no visit, so a client calls `priory seen`, or `POST /api/seen`, once the
 person has read the events. The web Desk sends it once per page load, after it draws Since you
 looked, with the time its first read began, so an event that arrived during that read shows again
