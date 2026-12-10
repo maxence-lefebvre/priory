@@ -403,6 +403,19 @@
       },
       "type": "object"
     },
+    "Desk": {
+      "additionalProperties": false,
+      "description": "How the desk tells a person again about what still waits on them.",
+      "properties": {
+        "repeat": {
+          "default": null,
+          "description": "How long an unacknowledged alarm waits before it notifies again, and an unacknowledged ask\nbefore its one repeat; 30 minutes when unset, and at least 1 minute.",
+          "pattern": "^0*[1-9][0-9]*[smhd]$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "EventLog": {
       "additionalProperties": false,
       "description": "Where the event log lives: herdr-bus's file on this machine, or a Postgres database that\nseveral machines share.",
@@ -1733,6 +1746,9 @@
         }
       ],
       "description": "A decision model for each decision point that names one."
+    },
+    "desk": {
+      "$ref": "#/definitions/Desk"
     },
     "gate": {
       "description": "The project's gate: the command `priory gate` runs with `sh -c` in a task's worktree.",

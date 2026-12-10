@@ -347,3 +347,93 @@ fn a_sweep_removes_the_worktree_of_a_squash_merged_pull_request_and_git_keeps_th
     setup.removed(1);
     assert!(setup.branches().contains("priory/1"));
 }
+
+/// Where the numbered list of "Which reason wins" in `docs/daemon/sweep.md` names each of `reasons`.
+fn documented_order(reasons: &[&str]) -> Vec<usize> {
+    let page = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/daemon/sweep.md"),
+    )
+    .unwrap();
+    let section = page
+        .split_once("\n## Which reason wins\n")
+        .map(|(_, rest)| rest.split("\n## ").next().unwrap())
+        .expect("docs/daemon/sweep.md has no section \"Which reason wins\"");
+    let list = section
+        .split_once("\n1. ")
+        .map(|(_, list)| list)
+        .expect("\"Which reason wins\" has no numbered list");
+    reasons
+        .iter()
+        .map(|reason| {
+            list.find(&format!("`{reason}`"))
+                .unwrap_or_else(|| panic!("\"Which reason wins\" does not name `{reason}`"))
+        })
+        .collect()
+}
+
+/// A child process killed when dropped, so a failed assert leaves no `sleep` behind.
+struct Killed(std::process::Child);
+
+impl Drop for Killed {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn a_sweep_shows_the_first_reason_in_the_documented_order_until_each_goes() {
+    let mut setup = Setup::ended("sweep-order", 2);
+    fs::write(
+        setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[sweep]\nevery = \"1s\"\n",
+    )
+    .unwrap();
+    setup.work_on(2);
+    fs::write(setup.worktree(2).join("notes.txt"), "x\n").unwrap();
+    fs::write(setup.worktree(2).join("README.md"), "changed\n").unwrap();
+    let process = Killed(
+        harness::command("sleep")
+            .arg("60")
+            .current_dir(setup.worktree(2))
+            .spawn()
+            .unwrap(),
+    );
+    setup.swept();
+
+    let wait = |want: &str| {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let stays = setup.stays(2);
+            if stays.as_deref() == Some(want) {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "wants {want}, desk says {stays:?}"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let order = [
+        "uncommitted changes",
+        "untracked files",
+        "a process runs in it",
+        "unpushed commits",
+    ];
+    wait(order[0]);
+    setup.git(&setup.worktree(2), &["checkout", "--", "README.md"]);
+    wait(order[1]);
+    fs::remove_file(setup.worktree(2).join("notes.txt")).unwrap();
+    wait(order[2]);
+    drop(process);
+    wait(order[3]);
+    setup.push(2);
+    setup.removed(2);
+
+    let documented = documented_order(&order);
+    assert!(
+        documented.is_sorted(),
+        "\"Which reason wins\" lists {order:?} out of order: {documented:?}"
+    );
+}
