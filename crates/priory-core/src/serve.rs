@@ -475,6 +475,8 @@ struct Served {
     prices: BTreeMap<String, Price>,
     /// The spend caps and what prices them, for `GET /api/costs`.
     book: crate::spend::Book,
+    /// The usage caps, for `GET /api/usage`.
+    usage: BTreeMap<priory_factory::usage::PlanWindow, priory_factory::usage::UsageCap>,
     terminal: Terminal,
     /// The secret values the terminal hides, read when the server starts.
     secrets: Vec<String>,
@@ -512,6 +514,7 @@ impl Served {
             .to_string(),
             prices: factory.prices.clone(),
             book: crate::spend::Book::new(factory),
+            usage: crate::plan_usage::caps(factory),
             terminal,
             secrets: screen::secrets(&factory.secret_envs()),
             snapshots,
@@ -608,6 +611,15 @@ fn route(
     }
     match path {
         "/api/views" => return Reply::json(200, served.views.clone()),
+        "/api/usage" => {
+            return match intake::now() {
+                Ok(now) => {
+                    let usage = crate::plan_usage::meters::read(home, &served.usage, now);
+                    Reply::json(200, usage.to_string())
+                }
+                Err(error) => Reply::error(500, &error),
+            };
+        }
         "/api/links" => return Reply::json(200, served.links.clone()),
         "/api/flows" => {
             let risk = db.as_ref().ok().and_then(|db| {

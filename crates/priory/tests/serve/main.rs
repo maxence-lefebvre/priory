@@ -145,12 +145,15 @@ impl Setup {
 
     /// Starts `priory <args>` and returns the address it prints once it listens.
     fn start(&mut self, args: &[&str]) -> String {
-        let mut child = self
-            .command()
-            .args(args)
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut command = self.command();
+        command.args(args);
+        self.listen(command)
+    }
+
+    /// Starts `command` and returns the address it prints once it listens.
+    fn listen(&mut self, mut command: Command) -> String {
+        let args: Vec<_> = command.get_args().map(|arg| arg.to_owned()).collect();
+        let mut child = command.stderr(Stdio::piped()).spawn().unwrap();
         let mut stderr = BufReader::new(child.stderr.take().unwrap());
         self.server = Some(child);
         let mut said = String::new();
@@ -771,7 +774,7 @@ impl Setup {
         db.execute(
             "INSERT INTO asks (task, step, kind, question, options, title, text, command)
              VALUES (1, 'implement', 'agent', 'Merge it?', '[\"yes\",\"no\"]', ?1,
-                     'the brief: private plan', 'rm -rf /tmp/x')",
+                     'the brief: private plan', '{\"argv\":[\"rm\",\"-rf\",\"/tmp/x\"]}')",
             [title],
         )
         .unwrap();
@@ -920,6 +923,7 @@ mod sentry;
 mod startup;
 mod tasks;
 mod unrouted;
+mod usage;
 mod views;
 mod web;
 mod writes;

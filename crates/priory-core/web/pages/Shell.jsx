@@ -12,6 +12,7 @@ import { pageTitle } from "../pages.js";
 import { placeAt, replace } from "../router.js";
 import { session, signIn } from "../session.js";
 import { refresh } from "../data.js";
+import { firstAsk } from "../desk.js";
 import { taskLabel } from "../tasks.js";
 import { Icon } from "../components/Icon.jsx";
 import { Place } from "./place.js";
@@ -61,7 +62,7 @@ const Signed = memo(function Signed() {
   const task = useKeptTask(at.task);
   const tasks = useKeptTasks();
   useAnnounce(desk);
-  useShortcuts(at, place.trail.listUrl);
+  useShortcuts(at, place.trail.listUrl, firstAsk(desk));
   useEffect(() => {
     if (place.replace) replace(place.replace);
   }, [place]);

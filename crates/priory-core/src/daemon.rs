@@ -777,9 +777,10 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         deliver::tick(&db, factory, &home, &mut deliveries)?;
         crate::attach::tick(&mut db, &trace, &mut attaching)?;
         stall::alarm(&db, stall::clock())?;
+        let again = crate::repeat::tick(&db, factory.desk_repeat(), stall::clock())?;
         push::tick(&db, &home, &mut pushing)?;
         if let Some(desktop) = &mut desktop {
-            notify::tick(&db, desktop)?;
+            notify::tick(&db, desktop, &again)?;
         }
         lines.people(&mut db, &trace)?;
         snooze::tick(&mut db, &trace)?;
@@ -1300,7 +1301,8 @@ fn report_stalls(
 
 /// Sends the trace records past the endpoint's cursor as OTLP spans, one request at a time. The
 /// cursor moves only once `curl` reports success, so a failed send is retried after `EXPORT_RETRY`.
-/// A batch whose sends started `otlp::UNSEEN` times without this daemon seeing them end is skipped.
+/// A batch whose sends started `otlp::UNSEEN` times without this daemon seeing them end is skipped,
+/// with a report on the desk.
 fn send_spans(
     db: &Connection,
     trace: &Trace,
@@ -1362,7 +1364,7 @@ fn send_spans(
                 "priory daemon: gave up on spans to {endpoint} after {} sends with no end seen",
                 otlp::UNSEEN
             );
-            return Ok(otlp::sent(db, endpoint, cursor)?);
+            return Ok(otlp::skipped(db, endpoint, cursor)?);
         }
     };
     otlp::sending(db, endpoint, cursor)?;

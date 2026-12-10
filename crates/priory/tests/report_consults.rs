@@ -1,0 +1,172 @@
+//! `priory report consults`: per investigator, the consults that ended, the share it could not
+//! answer beside its counts, their mean time and their cost, over a seeded state file.
+
+#[allow(dead_code)]
+mod harness;
+
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+const NOW: &str = "2026-11-17T11:00:00Z";
+
+struct Setup {
+    dir: PathBuf,
+}
+
+impl Setup {
+    fn new(name: &str) -> Self {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join("report-consults")
+            .join(name);
+        priory_runtime::runtime::remove_sealed(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let setup = Setup { dir };
+        succeeded(&setup.priory(&["tasks"]));
+        setup
+    }
+
+    fn priory(&self, args: &[&str]) -> Output {
+        harness::priory()
+            .env("PRIORY_DB", self.dir.join("priory.db"))
+            .env("PRIORY_HOME", self.dir.join("home"))
+            .env("TZ", "UTC")
+            .env("PRIORY_NOW", NOW)
+            .args(args)
+            .output()
+            .unwrap()
+    }
+
+    /// Adds a person's consult of `investigator`, asked at `asked` and ended `seconds` later as
+    /// `outcome` with `cost`, or still open when `outcome` is none.
+    fn consult(
+        &self,
+        investigator: &str,
+        asked: &str,
+        seconds: i64,
+        outcome: Option<&str>,
+        cost: Option<f64>,
+    ) {
+        rusqlite::Connection::open(self.dir.join("priory.db"))
+            .unwrap()
+            .execute(
+                "INSERT INTO consults (agent, investigator, question, asked, deadline, cap,
+                   outcome, reported, cost)
+                 VALUES ('person', ?1, 'Which release?', ?2, ?2, 0.5, ?3,
+                   CASE WHEN ?3 IS NOT NULL
+                     THEN strftime('%Y-%m-%dT%H:%M:%fZ', ?2, '+' || ?4 || ' seconds') END, ?5)",
+                rusqlite::params![investigator, asked, outcome, seconds, cost],
+            )
+            .unwrap();
+    }
+
+    fn report(&self, args: &[&str]) -> String {
+        let output = self.priory(&[&["report", "consults"][..], args].concat());
+        succeeded(&output);
+        String::from_utf8(output.stdout).unwrap()
+    }
+}
+
+fn succeeded(output: &Output) {
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+const RECENT: &str = "2026-11-16T10:00:00Z";
+const HEADER: &str = "investigator\tconsults\treported\tunknown\tshare\tno report\tseconds\tcost\n";
+
+#[test]
+fn each_investigator_shows_its_unknown_share_beside_its_counts_time_and_cost() {
+    let setup = Setup::new("rows");
+    setup.consult("sentry", RECENT, 60, Some("reported"), Some(0.25));
+    setup.consult("sentry", RECENT, 120, Some("reported"), Some(0.25));
+    setup.consult("sentry", RECENT, 300, Some("unknown"), Some(0.1));
+    setup.consult("sentry", RECENT, 900, Some("deadline"), None);
+    setup.consult("honeycomb", RECENT, 40, Some("cap"), Some(0.5));
+    setup.consult("honeycomb", RECENT, 20, Some("withdrawn"), None);
+
+    let text = setup.report(&[]);
+    let json: Value = serde_json::from_str(&setup.report(&["--json"])).unwrap();
+
+    assert_eq!(
+        text,
+        format!(
+            "{HEADER}honeycomb\t2\t0\t0\t-\t2\t30\t$0.50\n\
+             sentry\t4\t2\t1\t33%\t1\t345\t$0.60\n"
+        )
+    );
+    assert_eq!(
+        json["rows"],
+        json!([
+            {
+                "investigator": "honeycomb", "consults": 2, "reported": 0, "unknown": 0,
+                "unknown_share": null, "no_report": 2, "seconds": 30.0, "cost_usd": 0.5,
+            },
+            {
+                "investigator": "sentry", "consults": 4, "reported": 2, "unknown": 1,
+                "unknown_share": 1.0 / 3.0, "no_report": 1, "seconds": 345.0, "cost_usd": 0.6,
+            },
+        ])
+    );
+}
+
+#[test]
+fn no_consults_prints_the_header_alone_and_empty_rows() {
+    let setup = Setup::new("empty");
+
+    let text = setup.report(&[]);
+    let json: Value = serde_json::from_str(&setup.report(&["--json"])).unwrap();
+
+    assert_eq!(text, HEADER);
+    assert_eq!(json["rows"], json!([]), "{json}");
+}
+
+#[test]
+fn a_consult_that_ended_before_the_window_or_is_open_is_not_counted() {
+    let setup = Setup::new("window");
+    setup.consult(
+        "sentry",
+        "2026-11-01T10:00:00Z",
+        60,
+        Some("reported"),
+        Some(1.0),
+    );
+    setup.consult("sentry", RECENT, 60, None, None);
+    setup.consult("sentry", RECENT, 60, Some("unknown"), Some(0.2));
+
+    let json: Value =
+        serde_json::from_str(&setup.report(&["--since", "7 days", "--json"])).unwrap();
+
+    assert_eq!(json["rows"][0]["consults"], 1, "{json}");
+    assert_eq!(json["rows"][0]["cost_usd"], 0.2, "{json}");
+}
+
+#[test]
+fn an_unknown_flag_prints_the_usage() {
+    let setup = Setup::new("usage");
+
+    let output = setup.priory(&["report", "consults", "--by", "lane"]);
+
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("priory report consults"),
+        "{output:?}"
+    );
+}
+
+#[test]
+fn a_since_that_is_no_window_is_refused_with_its_reason() {
+    let setup = Setup::new("since");
+
+    let output = setup.priory(&["report", "consults", "--since", "lately"]);
+
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("--since \"lately\" is neither an RFC 3339 instant nor a duration"),
+        "{output:?}"
+    );
+}

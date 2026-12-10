@@ -27,9 +27,16 @@ test("G then a letter opens its panel, and G then any other key acts as that key
   }
   later();
   assert.deepEqual([press("g"), (later(200), press("x")), (later(200), press("t"))], [[], [], []]);
-  for (const [key, done] of [["Escape", ["/?view=needs"]], ["Enter", ["/asks/2"]], ["n", ["prevented", "add"]], ["j", ["/asks/3"]]]) {
+  for (const [key, done] of [["Escape", ["/?view=needs"]], ["Enter", ["/asks/2"]], ["N", ["prevented", "add"]], ["j", ["/asks/3"]]]) {
     later();
     assert.deepEqual([press("g"), (later(200), press(key))], [[], done], key);
+  }
+});
+
+test("G then N opens the ask that ranks first, or the Asks panel with no open ask", () => {
+  for (const [next, href] of [["laptop:4", "/asks/laptop:4"], [7, "/asks/7"], [null, "/asks"], [undefined, "/asks"]]) {
+    later();
+    assert.deepEqual([press("g", { next }), (later(200), press("n", { next }))], [[], ["prevented", href]], String(next));
   }
 });
 
@@ -46,6 +53,7 @@ test("with single-key shortcuts off, no character key acts, and Enter and Esc st
   }
   later();
   assert.deepEqual([press("g", off), (later(200), press("t", off))], [[], []]);
+  assert.deepEqual([press("g", { ...off, next: 7 }), (later(200), press("n", { ...off, next: 7 }))], [[], []]);
   assert.deepEqual([press("Escape", { on: false }), press("Enter", { on: false })], [["/?view=needs"], ["/asks/2"]]);
 });
 
@@ -65,8 +73,9 @@ test("Esc goes back to the list the ask came from, and does nothing without one"
   assert.deepEqual(press("Escape", { at: { ask: null, listUrl: "/" } }), []);
 });
 
-test("N adds, and a page's own keys come before the moves", () => {
-  assert.deepEqual([press("n"), press("N")], [["prevented", "add"], ["prevented", "add"]]);
+test("N adds, also with an open ask, and a page's own keys come before the moves", () => {
+  later();
+  assert.deepEqual([press("n", { next: 7 }), press("N")], [["prevented", "add"], ["prevented", "add"]]);
   assert.deepEqual(press("Escape", { keys: () => true }), []);
 });
 

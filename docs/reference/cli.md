@@ -108,10 +108,12 @@ does and the page that describes it.
   `priory log compact` no longer waits for a reader that will never return. `--output` names the
   output, `factory.intake` by default. It refuses a consumer the factory still configures (each
   runner's `priory.RUNNER`, or `priory` in a factory of one runner), `priory.intake` and
-  `priory.gateway`, the consumer of a daemon running on this machine, a consumer with no cursor
-  there, and a herdr-bus tap. It prints the cursor it removed and the lowest cursor left. A reader
-  that comes back reads the log from its start, as a new runner does. On Postgres it needs the
-  log's owner role: the compaction role cannot delete a cursor. A run's shell cannot run it. See
+  `priory.gateway`, the consumer of a daemon running with this `PRIORY_HOME` (`priory.view.HOST` for
+  `priory daemon --view-only`), a consumer with no cursor there, and a herdr-bus tap. A daemon with
+  another `PRIORY_HOME` is not seen. While it runs, a daemon that starts with this `PRIORY_HOME`
+  waits for it. It prints the cursor it removed and the lowest cursor left. A reader that comes back
+  reads the log from its start, as a new runner does. On Postgres it needs the log's owner role: the
+  compaction role cannot delete a cursor. A run's shell cannot run it. See
   [journals.md](../journals.md#retire-a-reader-that-holds-compaction-back).
 - `priory gateway grant [DIR] --for DURATION`: makes a run grant that lasts `DURATION`, such as
   `30m`, from when the log takes it. It publishes `priory.run.granted` with the token's SHA-256, and
@@ -237,6 +239,10 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory ack KIND ID [--person NAME]`: records that `NAME`, `me` by default, saw a desk alarm or
   warning, without resolving it. `ID` is the id the desk lists. It refuses an item the desk does
   not list, a caution or an info item, and another runner's ask. See [desk.md](../daemon/desk.md#acknowledge).
+- `priory quiet --for DURATION`: sends no notification and no repeat for `DURATION`, such as `1h`,
+  at most 7 days, and acknowledges nothing. A second quiet replaces the end. `priory quiet --off`
+  ends it now. Only a person runs it: it refuses inside a run. It refuses any other argument. See
+  [desk.md](../daemon/desk.md#quiet).
 - `priory todo add TEXT [--band B] [--due TIME]`, `priory todo done ID`, `priory todo list [--json]`:
   adds a to-do of your own to the desk, marks it done, or lists them. See
   [desk.md](../daemon/desk.md#to-dos).
@@ -404,6 +410,12 @@ See [Columns](#columns).
 - `priory report intake [--since <instant-or-duration>] [--json]`: prints, per trigger, the
   events it matched and how many of their requests its `pre` script dropped, changed or failed on,
   each beside its share. See [trace.md](../daemon/trace.md#intake).
+- `priory report consults [--since <instant-or-duration>] [--json]`: prints, per investigator, the
+  consults that ended, the share it could not answer beside its counts, their mean time and their
+  cost. See [trace.md](../daemon/trace.md#consults).
+- `priory report debates [DIR] [--since <instant-or-duration>] [--json]`: prints, per workflow
+  step, the debates that ended, the shares that agreed at the opening, agreed later or went to a
+  person, and their cost. See [debates.md](../daemon/debates.md#measuring-debates).
 - `priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane] [--json]`:
   prints the cost per day and split by one dimension, then each spend cap with what it spent. See
   [trace.md](../daemon/trace.md#costs) and [spend.md](../daemon/spend.md).

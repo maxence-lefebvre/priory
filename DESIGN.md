@@ -415,16 +415,21 @@ The desk is the "Needs me" view. It lists, top to bottom:
    key, step and age, the question or the reason on at most three lines, then `why` in the role's text color, and an
    ask's recommendation on at most two lines. One button opens what answers it: Answer… (primary) for an ask, Open
    task (secondary) for a task's item, and See the banner for a failing intake, which scrolls to
-   the intake banner. On wide screens the card is at most 440 px wide. With no `next` it hides.
+   the intake banner. An open ask of 1 to 4 options, with no command and no plan to read first,
+   shows its options instead of Answer…: the [ask detail's](#ask-detail) option buttons, full
+   width, each armed by its first tap and sent by its second, with the same sending, refused and
+   offline states. A ghost "Answer with a note…" under them opens the ask. A command ask, a plan
+   ask and an ask of 5 or more options keep Answer… only. Number keys press only the detail's
+   options, never the card's. Leaving the card disarms its option, so the ask never opens armed. On wide screens the card is at most 440 px wide. With no `next` it hides.
 3. **Saved views**: Needs me, Running, Asleep, All on a phone; Queue joins them on wide screens.
-4. **Room banners** (R4.3): a `--line` edge on `--surface` with `--radius-card`, the `hard-drive` or
-   `memory-stick` icon, and the daemon's sentence: what is short, by how much, since when, and
-   the waiting task. The intake banner looks the same with the `unplug` icon: which source fails
-   to poll, since when and why, or since when the intake has not polled. So do the pause banner,
-   with the `pause` icon and the desk's `paused` line, and one banner per day or week spend cap
-   reached, with the `hourglass` icon and its line of `caps`. While `keep_busy.green` is `any`, one
+4. **Banners**: a `--line` edge on `--surface` with `--radius-card`, an icon, and the daemon's
+   sentence. The intake banner has the `unplug` icon: which source fails to poll, since when and
+   why, or since when the intake has not polled. The pause banner has the `pause` icon and the
+   desk's `paused` line, and one banner per day or week spend cap reached has the `hourglass` icon
+   and its line of `caps`. A stalled queue (R4.3) has no banner: its `stall` row in Also waiting says
+   what is short, by how much, and the waiting task. While `keep_busy.green` is `any`, one
    banner with the `shield` icon says "Green labels are trusted from any setter." The order is
-   autopilot, pause, room, intake, the caps, then the green trust. The autopilot banner, with the
+   autopilot, pause, intake, the caps, then the green trust. The autopilot banner, with the
    `bot` icon in `--text`, says "Autopilot is on until 08:00 (high, every lane). It answered 3 and
    left 1." over Turn off in `.btn secondary`.
    A tap reads "Turning off" until the reply, and the banner goes once off. When no other runner was
@@ -1117,7 +1122,10 @@ What starts next and why. Saved views: Waiting, Held and Last day, each with a c
   both in `--text-3`. Task and Terminal have no counter.
 - **Open asks**, before the actions: one bordered row per open ask of the task, snoozed ones too,
   oldest first. Each shows the ask tile, its title, its age and a primary "Answer…" link to
-  `/asks/<id>`, so a person who follows the Desk's "Open task" can still answer.
+  `/asks/<id>`, so a person who follows the Desk's "Open task" can still answer. An ask the
+  [next thing](#desk) card would answer in place, of 1 to 4 options with no command or plan to
+  read, shows its options under its title instead, armed then sent as on the card, and a ghost
+  "Answer with a note…". A screen reader hears each group as "Options for" and the ask's heading.
 - The context line ends with "Answers asks itself at **high**" when the task has an `auto_answer`
   level.
 - **Answered asks** are rows of the Activity timeline (below). Each has a 16 px icon for
@@ -1621,11 +1629,12 @@ run.
   `9` pick an option of the open ask (twice for a command), `n` adds a task, `Esc` closes. `s`
   snoozes the open ask for 1 h when it is open, not snoozed, belongs to a task on this runner, and
   the page is online with no answer sending. `t` opens the open ask's task. `/` searches the list. `g` then a letter opens a
-  panel: `d` Desk, `a` Asks, `t` Tasks, `r` Runs, `i` Inbox, `q` Queue. The chord waits 1.5 s for
-  its letter. Any other key ends the chord and acts as itself, so `g` then `Esc` still closes. Single-key shortcuts never fire inside an input or an open sheet.
+  panel: `d` Desk, `a` Asks, `t` Tasks, `r` Runs, `i` Inbox, `q` Queue. `g` then `n` opens the
+  next ask: the open ask that ranks first, the one the Answer capsule opens. With no open ask it
+  opens Asks, which says so. The chord waits 1.5 s for its letter. Any other key ends the chord and acts as itself, so `g` then `Esc` still closes. Single-key shortcuts never fire inside an input or an open sheet.
 - **Shortcuts sheet.** `?` opens it at any width. It is a modal `dialog` over `--scrim`, like Add's:
   the title "Keyboard shortcuts", a Close button, then three groups of name and `kbd` rows: Go to,
-  This list, An open ask. The groups sit in two columns at 600 px and wider, one below. Its last
+  This list, An open ask. Go to ends with Next ask, `g n`. The groups sit in two columns at 600 px and wider, one below. Its last
   row is the checkbox "Single-key shortcuts on this device", on by default and kept in this
   browser. Off, no letter, digit or symbol key acts (WCAG 2.2, 2.1.4); `Enter` and `Esc` still
   do.
@@ -1758,7 +1767,7 @@ The calm count, then the one next thing, then the explorer list.
    ask in the Asks panel, so a person answers in one place. Open task opens the [Task](#task)
    panel; Attach opens the live run's terminal.
 3. **Saved views**: Needs me, Running, Asleep, Snoozed and All.
-4. The pause, room, intake and spend cap banners, then Asks, Stopped, To-dos and Later, as on the
+4. The pause, intake and spend cap banners, then Asks, Stopped, To-dos and Later, as on the
    web desk. The memories row's detail
    lists each candidate as on the web's [memory candidates](#memory-candidates) page, with a Current
    text button instead of the disclosure, and an armed Accept that reads "Press again to accept".

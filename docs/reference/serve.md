@@ -40,6 +40,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/reports` | `priory report list --json` | `reports`: each task's report as `task`, `date`, `greeting` and `put`, newest first |
 | `/api/reports/latest` | `priory report show --json` | the [report](#report) written last. With no report yet it answers `200` with `report` set to `null` and the state's `revision`, where `priory report show` fails; the web view draws an empty Reports panel |
 | `/api/reports/{task}` | `priory report show TASK --json` | the task's [report](#report) |
+| `/api/usage` | | `accounts`: the daemon's Claude account with its plan windows against the factory's usage caps. See [Usage](#usage) |
 | `/api/costs?since=WINDOW&by=SPLIT` | `priory costs --json --since WINDOW --by SPLIT` | an object: [Costs](#costs) |
 | `/api/grades?since=WINDOW` | `priory grades --json --since WINDOW` | an object: [Grades](#grades) |
 | `/api/attention?since=WINDOW&by=SPLIT` | `priory report attention --json --since WINDOW --by SPLIT` | an object: [Attention](#attention) |
@@ -406,13 +407,14 @@ conversation that lacks its `id` or `created_at`, gets `400`.
 | ----- | ---- | ------- |
 | `paused` | string or null | `paused since <time>: <reason>` while admissions are paused, or `paused since <time> until <end>: <reason>` for a pause with an end |
 | `paused_until` | string or null | The pause's end, an RFC 3339 UTC time, while a pause with an end holds |
+| `quiet_until` | string or null | The end of [`priory quiet`](../daemon/desk.md#quiet), an RFC 3339 UTC time, while it holds |
 | `pause` | object or null | While a pause holds: `line`, the same text as `paused`; `until`, the same time as `paused_until`; and `folded`, the `queue` items of the tasks whose reason is `waits: priory is paused`, which then leave `items`. Null while no pause holds. See [desk.md](../daemon/desk.md#pause) |
 | `autopilot` | object or null | While [autopilot](../daemon/waits.md#autopilot) is on: `window`, `since`, `until`, `level`, `lanes`, and how many asks it `answered` and `left` here |
 | `caps` | array of strings | One line per spend cap reached whose new runs wait, such as `spend cap reached: lane core/intake spent $12.40 of its day cap of $10.00; its new runs wait for the next day` (see [spend.md](../daemon/spend.md)), then one line per lane or trigger whose `max_running` holds a task, such as `lane core/intake at max_running: 2 of 2 running; 3 tasks wait` (see [runs.md](../daemon/runs.md#at-most-so-many-running)) |
 | `spend_caps` | array of objects | One per day or week spend cap reached: `cap`, its id, such as `lane:core/intake.day`; `line`, the same text as its line in `caps`; and `folded`, the `queue` items of the tasks that wait on it, which then leave `items`. See [spend.md](../daemon/spend.md#new-runs-wait) |
 | `reviews` | array of strings | One line per lane or batch whose review limit holds a queued task, such as `review limit reached: lane core/intake has 5 pull requests waiting for a person, at the limit of 5; its new runs wait` (see [runs.md](../daemon/runs.md#review-limit)), then one per batch whose rollout window holds one, such as `rollout window reached: batch 4 opened 3 pull requests in the last day, at the window of 3; its new runs wait` (see [runs.md](../daemon/runs.md#rollout-window)) |
 | `keep_busy` | object or null | The picker's last pass, from the last 5 minutes: `items` and `pools`, the items that wait in the pools that are on and how many pools hold them; `idle`, why the picker requested nothing, or null; `skipped_pools`, each pool off or down as `name`, `reason` and `folded`, where a down pool's source has failed its polls for longer than `[intake] alarm_after` and `folded` holds that pool's `waiting` entry; `waiting`, one entry per pool in the walk that holds items, as `pool` and `items`; `green`, who `[zones.green]` trusts, `person` or `any`, or null without `[zones.green]`; and `lines`, what `priory desk` prints, such as `keep busy: 14 items wait in 2 pools; idle: priory is paused`. Null without `keep-busy.toml`, or while no line applies and green does not trust `any`. See [runs.md](../daemon/runs.md#keep-busy) |
-| `banner` | string or null | `stalled since <time>: short of <resource> by <missing>; task <task> waits for room` while the queue is stalled, else null. `priory desk` no longer prints it: the `stall` item in `items` stands for the stall. The web view and Herdr still read it |
+| `banner` | string or null | `stalled since <time>: short of <resource> by <missing>; task <task> waits for room` while the queue is stalled, else null. The `stall` item in `items` stands for the stall: `priory desk`, the web Desk and the Herdr Desk show that row and not this line. The Herdr Queue reads it to say why the waiting task waits |
 | `reclaim` | string or null | `reclaimed <n> GB of build output from <n> folders in the last 24 hours, last at <time>` when the sweep deleted build output in the 24 hours before now (`PRIORY_NOW` when set), else null. See [sweep.md](../daemon/sweep.md#reclaiming-build-output) |
 | `intake` | string or null | The intake banner: `the intake has not polled since <time>: ...` when no source polled in the last 5 minutes, else `the intake on <host> fails to poll <source> since <time>: <error>` for each source that reported, or `the intake on <host> retries <source> since <time>: <error>` for one that has failed for less than `[intake] alarm_after`, joined by `; `. It also carries, joined by `; `, the log's, the kit's and the memories repository's fetch failures, clones that fail to fetch, the agents slice's limits, what a stop of the daemon's unit would kill, a removal that moved files, and the last long tick. Null while none applies. See [desk.md](../daemon/desk.md#intake-banner) |
 | `counts.asleep` | integer | Tasks asleep on a wait |
@@ -426,6 +428,7 @@ conversation that lacks its `id` or `created_at`, gets `400`.
 | `ranked` | array | What waits on a person, best first, without the snoozed items: each a desk item with `why`, why it ranks there, and `title`, the line a notification carries. See [desk.md](../daemon/desk.md#the-next-thing) |
 | `last_visit` | string or null | The person's last visit, which `priory seen` and `POST /api/seen` record |
 | `since_you_looked` | array | The events from the second of `last_visit` on, newest first, at most 50: each with `time`, `task`, `key` and `what`. See [desk.md](../daemon/desk.md#since-you-looked) |
+| `since_tasks` | array | One entry per task `since_you_looked` names, the task with the newest event first: `task`, `key`, `state`, `latest_change`, the `latestChange` of the task's [`progress`](#tasks) or null, and `waits`, what the task waits on or null. `waits` is the task's oldest open ask, as `kind` `ask`, `ask` its id, `on` its title or question cut to 120 characters, and `since`; else its oldest open wait, as `kind`, `on` and `since`, as the Asleep view shows it. See [desk.md](../daemon/desk.md#since-you-looked) |
 
 `/api/desk?person=NAME` reads the visit of `NAME`, percent-encoded, as `priory desk --json --person
 NAME` does. Without it, the person is `me`. Any other parameter, or a broken escape, gets `400`.
@@ -900,6 +903,34 @@ one of `workflow` (the default), `agent`, `model`, `machine`, `repo` and `lane`.
 | `tokens` | Every counted token: `input`, `output`, `cache_read` and `cache_write` |
 | `unpriced` | Each model with no price: `model` and its `tokens` |
 | `unknown` | The records with no `tokens`: model steps, handler calls and summarizer calls |
+
+## Usage
+
+`/api/usage` shows the Claude plan's windows of the daemon's account, the one its runs use, against
+the factory's [usage caps](../daemon/spend.md#usage-caps). Each window's reading is the newest of
+the account's kept reading and the snapshot file, as the cap reads it. The body names no token or
+other secret of the account. It takes no parameter, and a `POST` gets `405`.
+
+`accounts` is empty when the account has no reading and the factory has no usage cap. Otherwise it
+holds one account:
+
+| Field | Value |
+| ----- | ----- |
+| `account` | The account's `oauthAccount.accountUuid`, or `default`. See [Where the reading comes from](../daemon/spend.md#where-the-reading-comes-from) |
+| `api` | `true` when the newest reading of every window says the account is billed by use: it has no plan windows, and `windows` is empty |
+| `windows` | One [window](#usage-window) per window that has a reading or a cap, `five_hour` first |
+
+### Usage window
+
+| Field | Value |
+| ----- | ----- |
+| `window` | `five_hour` or `seven_day` |
+| `used` | The reading, in percent of the window. Null with no reading |
+| `at` | When the reading was taken, RFC 3339. Null with no reading |
+| `resets_at` | When the window resets, RFC 3339. Null when the reading has none |
+| `pace` | Where the reading would be now had the window been spent evenly since its last reset, in percent to one decimal. Null with no `resets_at`, or once it has passed |
+| `cap` | The window's usage cap: `ceiling` in percent, `when`, such as `mon-fri 08:00-18:00 Europe/Paris` or null for always, and `applies`, whether `when` holds now. Null with no cap |
+| `state` | `fresh`; `stale`, when the reading is older than the cap's `max_age` (10 minutes with no cap), past `resets_at`, or dated more than a minute ahead of the clock; or `none`, with no reading |
 
 ## Grades
 

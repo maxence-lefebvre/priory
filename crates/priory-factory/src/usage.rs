@@ -32,6 +32,9 @@ impl fmt::Display for PlanWindow {
     }
 }
 
+/// How old a reading may be before it is stale, when a cap sets no `max_age`.
+pub const MAX_AGE: Duration = Duration::from_secs(600);
+
 /// One usage cap: new runs wait while the window's reading is at its ceiling or above, or stale.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -50,7 +53,7 @@ pub struct UsageCap {
 
 impl UsageCap {
     pub fn max_age(&self) -> Duration {
-        self.max_age.unwrap_or(Duration::from_secs(600))
+        self.max_age.unwrap_or(MAX_AGE)
     }
 
     /// Whether the cap holds at `at`, as its `when` reads it.

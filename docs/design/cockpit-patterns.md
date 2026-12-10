@@ -10,8 +10,13 @@ The look stays Graphite, and [DESIGN.md](../../DESIGN.md) wins where they differ
 
 Status: slice 1 is built: the read-only Runbooks page and `GET /api/runbooks`
 ([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)). Slice
-22 is built: the Say box lists the queued prompts
-([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)). The other slices are not built.
+10 is built: the `g n` chord ([DESIGN.md](../../DESIGN.md#accessibility)). Slices 11 and 12 are
+built: the options of an ask on the Desk's next card and on the task page's open asks
+([DESIGN.md, Desk](../../DESIGN.md#desk)). Slice 13 is built: the desk listing's `since_tasks`
+([serve.md](../reference/serve.md#desk)). Slice 18 is built: `GET /api/usage`, which the rail
+meters will read ([serve.md](../reference/serve.md#usage)). Slice 22 is built: the Say box lists
+the queued prompts ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)). The other slices
+are not built.
 
 The source is two pages: [desktop.html](https://quaresc.github.io/cockpit/desktop.html), the app,
 and [terminal.html](https://quaresc.github.io/cockpit/terminal.html), the terminal plugin. Their
@@ -24,7 +29,7 @@ Read from the web view's code and DESIGN.md on `main`:
 | Question | Today |
 | -------- | ----- |
 | Places that walk a project's stacks and the steps between them | None. A [batch page](../../DESIGN.md#batch-page-and-lane-graph) draws a batch's entries and their edges, and each task page has its own pull request. Which stack to review next, and a migration or an apply between two stacks, live in the person's head. |
-| Taps from the Desk to an answer | 3: the next card's Answer… or the phone's Answer capsule, then arm, then send. |
+| Taps from the Desk to an answer | 3: the next card's Answer… or the phone's Answer capsule, then arm, then send. Since slice 11, 2 for an ask of up to 4 options with no command or plan: arm, then send on the card. |
 | Keys from any page to the next ask | 4: `g a`, `j`, `Enter`. No key opens the ask that ranks first. |
 | Panels a key reaches | 6 of 13 through `g` chords: Desk, Asks, Tasks, Runs, Inbox and Queue. |
 | What a returning person reads per task | Since you looked lists every event, one line each, under the task's key. What the task did and what it waits for sit on its page, one tap per task. |
@@ -374,16 +379,20 @@ reviews the boards. Smallest first within each change; change 1 first.
 8. Not built. Runbooks, change 1: the keys and the key hint bar, the `g b` chord, and the Runbook group in the
    `?` sheet.
 9. Not built. Runbooks, change 1: Every runbook and Refresh, which polls the runbook's pull requests at once.
-10. Not built. Keyboard, change 3: the `g n` chord to the ask that ranks first, in the `?` sheet.
-11. Not built. Desk, change 2: the next card's options, arm then send, for a non-command ask of up to 4 options.
-12. Not built. Task page, change 2: the same options on each open ask's row.
-13. Not built. Desk, change 4: the desk listing carries each task's latest progress change and wait.
+10. Built, see [DESIGN.md](../../DESIGN.md#accessibility). Keyboard, change 3: the `g n` chord to
+    the ask that ranks first, in the `?` sheet.
+11. Built ([DESIGN.md, Desk](../../DESIGN.md#desk), [views.md](../reference/views.md#what-each-panel-shows)).
+    Desk, change 2: the next card's options, arm then send, for a non-command ask of up to 4 options.
+12. Built ([DESIGN.md, Task detail](../../DESIGN.md#task-detail-and-workflow-grid)). Task page, change 2:
+    the same options on each open ask's row.
+13. Built. Desk, change 4: the desk listing carries each task's latest progress change and wait, as
+    `since_tasks` ([serve.md](../reference/serve.md#desk), [desk.md](../daemon/desk.md#since-you-looked)).
 14. Not built. Desk, change 4: the group head and the folded events in Since you looked.
 15. Not built. Frame, change 5: the Needs you column on wide screens.
 16. Not built. Keyboard, change 6: the palette over tasks, asks, runbooks and panels, on `Ctrl+P`.
 17. Not built. Keyboard, change 6: Add and the confirming actions in the palette, once open question 7 is
     settled.
-18. Not built. Rail, change 7: `GET /api/usage`: each account's windows with the reading, its time, `resets_at`,
+18. Built ([serve.md](../reference/serve.md#usage)). Rail, change 7: `GET /api/usage`: each account's windows with the reading, its time, `resets_at`,
     the cap's ceiling and `when`, the pace, and the state (fresh, stale, none, api).
 19. Not built. Rail, change 7: the meters at the top of the rail, with their four colors and the stale and
     missing states.

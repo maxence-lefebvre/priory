@@ -16,12 +16,27 @@ pub(crate) struct Desktop {
     missing: bool,
 }
 
-/// Runs `notify-send` once for the desk's next item, when it is an ask or an alarm not told yet.
-pub(crate) fn tick(db: &Connection, desktop: &mut Desktop) -> rusqlite::Result<()> {
+/// Runs `notify-send` once for the desk's next item, when it is an ask or an alarm not told yet,
+/// and once for each repeat in `again`. While quiet holds, the next item counts as told and
+/// nothing runs.
+pub(crate) fn tick(
+    db: &Connection,
+    desktop: &mut Desktop,
+    again: &[String],
+) -> rusqlite::Result<()> {
     desktop
         .running
         .retain_mut(|child| matches!(child.try_wait(), Ok(None)));
-    let Some(next) = listing::next(db, crate::stall::clock())? else {
+    let now = crate::stall::clock();
+    let quiet = crate::quiet::until(db, now)?.is_some();
+    if !quiet {
+        for title in again {
+            if let Err(error) = send(desktop, title) {
+                log(desktop, &error);
+            }
+        }
+    }
+    let Some(next) = listing::next(db, now)? else {
         return Ok(());
     };
     if next["kind"] != "ask" && next["priority"] != "alarm" {
@@ -31,37 +46,36 @@ pub(crate) fn tick(db: &Connection, desktop: &mut Desktop) -> rusqlite::Result<(
         "INSERT OR IGNORE INTO notified (kind, item) VALUES (?1, ?2)",
         [next["kind"].to_string(), told_as(db, &next)?],
     )?;
-    if told == 0 {
+    if told == 0 || quiet {
         return Ok(());
     }
-    let title: String = next["title"]
-        .as_str()
-        .unwrap_or_default()
-        .chars()
-        .take(TITLE)
-        .collect();
+    if let Err(error) = send(desktop, next["title"].as_str().unwrap_or_default()) {
+        // A launch that failed told nobody: forget the item so a fixed `notify-send` tells it.
+        forget(db, &next)?;
+        log(desktop, &error);
+    }
+    Ok(())
+}
+
+fn send(desktop: &mut Desktop, title: &str) -> std::io::Result<()> {
+    let title: String = title.chars().take(TITLE).collect();
     // `--` keeps a title that starts with `-` from reading as an option.
-    let run = Command::new("notify-send")
+    let child = Command::new("notify-send")
         .args(["--", &title])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn();
-    match run {
-        Ok(child) => desktop.running.push(child),
-        Err(error) => {
-            // A launch that failed told nobody: forget the item so a fixed `notify-send` tells it.
-            forget(db, &next)?;
-            if error.kind() != ErrorKind::NotFound {
-                eprintln!("priory daemon: notify-send: {error}");
-            } else if !std::mem::replace(&mut desktop.missing, true) {
-                eprintln!(
-                    "priory daemon: desktop notifications are off: notify-send is not on PATH"
-                );
-            }
-        }
-    }
+        .spawn()?;
+    desktop.running.push(child);
     Ok(())
+}
+
+fn log(desktop: &mut Desktop, error: &std::io::Error) {
+    if error.kind() != ErrorKind::NotFound {
+        eprintln!("priory daemon: notify-send: {error}");
+    } else if !std::mem::replace(&mut desktop.missing, true) {
+        eprintln!("priory daemon: desktop notifications are off: notify-send is not on PATH");
+    }
 }
 
 fn forget(db: &Connection, next: &serde_json::Value) -> rusqlite::Result<()> {

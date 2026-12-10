@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 177;
+pub(crate) const VERSION: i64 = 178;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3142,6 +3142,29 @@ INSERT INTO stall_alarms (stall, at, row)
 "
 );
 
+// Each desk item the daemon would tell again: the occurrence it saw, how often it repeated and
+// when it last told or first saw it. And the end of the person's quiet, kept after it passes so
+// each unacknowledged alarm repeats once when it ends.
+const SCHEMA_178: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS repeats (
+  kind  TEXT NOT NULL,
+  item  TEXT NOT NULL,
+  mark  TEXT NOT NULL,
+  count INTEGER NOT NULL,
+  at    TEXT NOT NULL,
+  PRIMARY KEY (kind, item)
+);
+CREATE TABLE IF NOT EXISTS quiet (
+  id    INTEGER PRIMARY KEY CHECK (id = 1),
+  since TEXT NOT NULL,
+  until TEXT NOT NULL
+);
+",
+    bumps!("quiet"),
+    "PRAGMA user_version = 178;
+"
+);
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -3166,6 +3189,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
     SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176, SCHEMA_177,
+    SCHEMA_178,
 ];
 
 /// What a migration does to the releases before it.
@@ -3291,6 +3315,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 177 only adds `stall_alarms`. This release drops the row queued at a stall's start unsent,
     // so a release before it sends a stall's push only from a start row still in the queue: a
     // stall this release already saw may push nothing after a downgrade.
+    Kind::Additive,
+    // 178 only adds `repeats` and `quiet`: a release before it repeats nothing and ignores quiet.
     Kind::Additive,
 ];
 
@@ -3755,8 +3781,19 @@ pub fn read_only() -> Result<Connection, String> {
 /// The desk line of a Linear view whose filter changed.
 fn refiltered(data: &serde_json::Value) -> String {
     let count = |field: &str| data[field].as_array().map_or(0, Vec::len);
+    let pools: Vec<&str> = data["pools"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|pool| pool.as_str())
+        .collect();
+    let fed = match pools.as_slice() {
+        [] => "with no task requested".to_string(),
+        [pool] => format!("fed to pool {pool}"),
+        pools => format!("fed to pools {}", pools.join(", ")),
+    };
     format!(
-        "view {} changed its filter: {} entered and {} left, with no task requested",
+        "view {} changed its filter: {} entered and {} left, {fed}",
         data["view"].as_str().unwrap_or_default(),
         priory_factory::plural(count("entered"), "issue", "issues"),
         count("left")

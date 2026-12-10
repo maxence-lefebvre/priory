@@ -72,6 +72,20 @@ pub(crate) fn view_consumer(viewer: &str) -> String {
     format!("priory.view.{viewer}")
 }
 
+/// The consumer the daemon of this state file reads the log as: a view-only daemon's own, or its
+/// runner's.
+pub(crate) fn local_consumer(db: &Connection) -> rusqlite::Result<(String, bool)> {
+    let me = me(db)?;
+    let viewing = db
+        .query_row("SELECT 1 FROM view_only", [], |_| Ok(()))
+        .optional()?
+        .is_some();
+    Ok(match (me, viewing) {
+        (Some(viewer), true) => (view_consumer(&viewer), true),
+        (me, _) => (consumer(me.as_deref()), false),
+    })
+}
+
 /// Records `message` on a view-only machine named `viewer`: it keeps the runners' claims, holds,
 /// leases, posts, submissions and memory candidates as a runner does, and claims, routes and
 /// applies nothing. A task
