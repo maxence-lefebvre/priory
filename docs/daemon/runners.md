@@ -289,6 +289,11 @@ unclaimed request with `priory cancel`, accept or drop [memory candidates](skill
 `priory seen`, and notify a browser of every runner's asks. Each write it sends names the runner
 that applies it, or names none, as a memory verdict or a request drop does.
 
+A task added from its web view, or with the `add` tool of `priory mcp --outside`, goes to the log
+as `priory add` sends it, and the runner whose filters accept it claims and runs it. The machine
+first checks every runner's filters: when none ever accepts the request, it refuses it and
+publishes nothing. When none accepts it yet, the reply's `reason` says until when.
+
 It claims no task, starts no run and publishes no alive, hold, claim or post message, so no lease
 depends on it. It records a task request as `unaccepted` until a runner's claim wins its key, then
 as `elsewhere`. Its socket refuses every other write, such as `priory resume` or a snooze, with

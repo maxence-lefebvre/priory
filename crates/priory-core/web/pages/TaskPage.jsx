@@ -8,7 +8,7 @@ import { Activity } from "../components/Activity.jsx";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { TaskActs } from "../components/TaskActs.jsx";
-import { Section, TaskSections, sectionsOf } from "../components/TaskSections.jsx";
+import { IssueTitle, Section, TaskSections, sectionsOf } from "../components/TaskSections.jsx";
 import { Linked, Time } from "../components/Text.jsx";
 import { useAsks, useStore, useTask, useTasks } from "../hooks/useData.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
@@ -88,6 +88,7 @@ export function taskTabs(task, tasks, open, wide) {
   const activity = activityOf(task).length;
   return [
     ["task", "Task"],
+    task.brief?.description && ["issue", "Issue"],
     (open || answeredAsks(task.asks || [], task.id).length) && ["asks", "Asks", open || null, "t-wait"],
     pr && ["pr", pr[1], ran.length ? `${passed}/${ran.length}` : null, sum && `t-${STATES[sum.state][0]}`, ran.length ? `${pr[1]}, ${passed} of ${ran.length} checks passed` : null],
     activity > 0 && ["activity", "Activity", activity, "t-dim"],
@@ -96,13 +97,16 @@ export function taskTabs(task, tasks, open, wide) {
   ].filter(Boolean);
 }
 
+const taskHeading = (task) => task.tldr || task.brief?.title || task.brief?.request?.split("\n")[0] || taskLabel(task.key);
+
 // The pinned head: state, key, step and title, then the tabs, which are in-page links.
 export const TaskHead = memo(function TaskHead({ task, tabs, lit }) {
   return (
     <div className="pinned taskhead">
       <div className="ask task">
         <p className="ctx"><Tile state={task.state} size="sm" /><span className="mono">{taskLabel(task.key)}</span><span>{task.state}</span><span>{workStep(task)}</span><span>{task.lane || ""}</span><span>{task.band || ""}</span>{task.batch == null ? null : <a href={`/batches/${task.batch}`}>{`batch ${task.batch}`}</a>}{task.auto_answer ? <span>Answers asks itself at <b>{task.auto_answer}</b></span> : null}</p>
-        <h1 className="question"><Linked text={task.tldr || task.brief?.title || task.brief?.request?.split("\n")[0] || taskLabel(task.key)} repo={task.repo} /></h1>
+        <h1 className="question"><Linked text={taskHeading(task)} repo={task.repo} /></h1>
+        <IssueTitle title={task.brief?.title} heading={taskHeading(task)} />
       </div>
       <nav className="jump" aria-label="Task sections">{tabs.map(([key, label, count, tone, name]) => (
         <a key={key} href={`#${key}`} aria-label={name || undefined} aria-current={(lit ?? "task") === key ? "true" : "false"}>{label}{count == null ? null : <span className={`num ${tone}`}>{count}</span>}</a>
@@ -112,7 +116,7 @@ export const TaskHead = memo(function TaskHead({ task, tabs, lit }) {
 });
 
 // The task page draws its inbox and runs in the Activity timeline; the ask detail keeps them apart.
-const PARTS = ["brief", "progress", "plan", "pr"];
+const PARTS = ["issue", "brief", "progress", "plan", "pr"];
 
 export const TaskBody = memo(function TaskBody({ task, asks, tasks }) {
   const open = openAsksOf(asks, task);

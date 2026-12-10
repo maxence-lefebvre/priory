@@ -58,6 +58,13 @@ Their fields and examples are in [events.md](../reference/events.md#github).
 
 Each is published once, with a link to the issue.
 
+## Descriptions
+
+The `github.issues.opened`, `.labeled` and `.closed` events carry `issue_description`, the issue's
+Markdown body, trimmed and cut at 20,000 characters with a note. It is absent when the body is
+empty, and on a pull request's events. The web view shows it on the task's Issue tab. It is
+untrusted text.
+
 ## Keys and ids
 
 | What | Value |

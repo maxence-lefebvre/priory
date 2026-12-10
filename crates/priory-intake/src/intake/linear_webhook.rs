@@ -241,7 +241,7 @@ fn issue_fields(data: &Value, url: &Value) -> Value {
         .flatten()
         .map(|label| &label["name"])
         .collect();
-    json!({
+    let mut fields = json!({
         "issue": identifier,
         "linear_id": data["id"],
         "title": data["title"],
@@ -251,7 +251,9 @@ fn issue_fields(data: &Value, url: &Value) -> Value {
         "project_id": data["projectId"],
         "state": data["state"]["name"],
         "labels": labels,
-    })
+    });
+    super::description::set(&mut fields, &data["description"]);
+    fields
 }
 
 /// A `Comment` payload names the issue by its page: `.../issue/ENG-7/slug#comment-id`. Its title,

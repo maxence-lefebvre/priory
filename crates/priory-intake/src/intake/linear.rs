@@ -242,6 +242,26 @@ impl<'a> Linear<'a> {
         self.membership(stream, source, marker, issues.iter(), filter, now)
     }
 
+    /// The descriptions of the issues `ids`, by id. Only the issues that entered a view or project
+    /// need one, so the member queries leave them out.
+    fn descriptions(&self, ids: &[&str]) -> Result<BTreeMap<String, Value>, String> {
+        let mut descriptions = BTreeMap::new();
+        for ids in ids.chunks(50) {
+            let query = format!(
+                "query Described($ids: [ID!], $first: Int!) {{ \
+                 issues(filter: {{ id: {{ in: $ids }} }}, first: $first) {{ \
+                 nodes {{ id description }} {PAGE} }} }}"
+            );
+            let found = self.nodes(&query, json!({ "ids": ids, "first": 50 }), "/issues", false)?;
+            descriptions.extend(
+                found
+                    .into_iter()
+                    .map(|issue| (text(&issue["id"]).to_owned(), issue["description"].clone())),
+            );
+        }
+        Ok(descriptions)
+    }
+
     /// The issues that entered and left `stream` since its last marker, which holds its members.
     /// `source` is the field that says which stream an event is from.
     fn membership<'i>(
@@ -301,13 +321,25 @@ impl<'a> Linear<'a> {
                 .collect(),
             false => self.triggers.clone(),
         };
+        let publishes = !refiltered || !refill.is_empty();
+        let ids: Vec<&str> = match publishes {
+            true => entered
+                .iter()
+                .map(|member| text(&member["linear_id"]))
+                .collect(),
+            false => Vec::new(),
+        };
+        let descriptions = self.descriptions(&ids)?;
         let moved = entered
             .iter()
             .map(|member| (ENTERED, *member))
             .chain(left.iter().map(|member| (LEFT, *member)))
-            .filter(|_| !refiltered || !refill.is_empty())
+            .filter(|_| publishes)
             .map(|(kind, member)| {
                 let mut data = member.clone();
+                if let Some(description) = descriptions.get(text(&member["linear_id"])) {
+                    super::description::set(&mut data, description);
+                }
                 data[source.0] = source.1.clone();
                 data["time"] = json!(now.to_string());
                 let name = format!("{stream}:{version}:{}:{kind}", text(&member["linear_id"]));
@@ -357,7 +389,7 @@ impl<'a> Linear<'a> {
         let mut events = Vec::new();
         for issue in &issues {
             if after(since, &issue["createdAt"]) {
-                let mut data = fields(issue);
+                let mut data = described(issue);
                 data["actor"] = issue["creator"]["displayName"].clone();
                 set_blockers(&mut data, issue, self.closes);
                 data["time"] = issue["createdAt"].clone();
@@ -370,7 +402,7 @@ impl<'a> Linear<'a> {
                     && change["toState"].is_object()
                     && after(since, &change["createdAt"])
             }) {
-                let mut data = fields(issue);
+                let mut data = described(issue);
                 data["linear_id"] = change["id"].clone();
                 data["from"] = change["fromState"]["name"].clone();
                 data["to"] = change["toState"]["name"].clone();
@@ -454,7 +486,7 @@ impl<'a> Linear<'a> {
             let query = format!(
                 "query Blocked($ids: [ID!], $first: Int!) {{ \
                  issues(filter: {{ id: {{ in: $ids }} }}, first: $first) {{ nodes {{ \
-                 ...issue {LABELS} {fragment} }} {PAGE} }} }} {ISSUE}"
+                 ...issue {LABELS} description {fragment} }} {PAGE} }} }} {ISSUE}"
             );
             let found = self.nodes(&query, json!({ "ids": ids, "first": 50 }), "/issues", false)?;
             blocked.extend(
@@ -467,7 +499,7 @@ impl<'a> Linear<'a> {
             let Some(issue) = blocked.get(&id) else {
                 continue;
             };
-            let mut data = fields(issue);
+            let mut data = described(issue);
             set_blockers(&mut data, issue, self.closes);
             data["blocker"] = blocker["identifier"].clone();
             data["time"] = time;
@@ -782,7 +814,14 @@ fn recover(marker: &Value, events: &[Message]) -> Value {
         {
             let mut member = event.data.clone();
             let fields = member.as_object_mut().expect("an object");
-            for field in ["view", "stream", "time", "baseline", "triggers"] {
+            for field in [
+                "view",
+                "stream",
+                "time",
+                "baseline",
+                "triggers",
+                "issue_description",
+            ] {
                 fields.remove(field);
             }
             let id = text(&member["linear_id"]).to_string();
@@ -903,6 +942,14 @@ fn fields(issue: &Value) -> Value {
         "state": issue["state"]["name"],
         "labels": labels,
     })
+}
+
+/// `fields` and the issue's description, for the events that can start a task. An edit or a
+/// comment wakes a task that already has it.
+fn described(issue: &Value) -> Value {
+    let mut fields = fields(issue);
+    super::description::set(&mut fields, &issue["description"]);
+    fields
 }
 
 /// The issue fields the history entry `change` edits, of title, description, labels, assignee and
