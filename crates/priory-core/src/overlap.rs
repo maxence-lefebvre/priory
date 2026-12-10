@@ -22,7 +22,7 @@ pub(crate) fn tick(db: &mut Connection, factory: &Factory, home: &Path) -> rusql
     record(db, home)?;
     forget_closed(db)?;
     let mut fresh = BTreeSet::new();
-    for (task, _) in overlaps(db, factory)? {
+    for (task, _, _) in overlaps(db, factory)? {
         // Unknown is not a no: a wrong hold is never judged again, so git is asked on the next tick.
         if works_on_open(db, home, task)? == Some(false) {
             fresh.insert(task);
@@ -33,19 +33,37 @@ pub(crate) fn tick(db: &mut Connection, factory: &Factory, home: &Path) -> rusql
     }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     // Read again: the state may have moved while git ran.
-    for (task, held) in overlaps(&tx, factory)? {
+    for (task, other, held) in overlaps(&tx, factory)? {
         if fresh.contains(&task) {
-            hold::hold(&tx, task, &held, factory)?
-                .map(drop)
-                .unwrap_or_default();
+            place(&tx, task, other, &held, factory)?;
         }
     }
     tx.commit()
 }
 
+/// Holds `task` with `held`, and marks its conditions as the overlap check's, waiting on `other`.
+fn place(
+    tx: &rusqlite::Transaction,
+    task: i64,
+    other: i64,
+    held: &Hold,
+    factory: &Factory,
+) -> rusqlite::Result<()> {
+    if hold::hold(tx, task, held, factory)?.is_err() {
+        return Ok(());
+    }
+    tx.execute(
+        "INSERT INTO overlap_holds (hold, other) SELECT id, ?2 FROM holds
+         WHERE task = ?1 AND released IS NULL",
+        params![task, other],
+    )?;
+    Ok(())
+}
+
 /// The hold each queued or ready task with no pull request of its own, in a workflow that keeps
-/// the check, would get, by task. A hold only targets a lower id, so placing one changes no other.
-fn overlaps(db: &Connection, factory: &Factory) -> rusqlite::Result<Vec<(i64, Hold)>> {
+/// the check, would get, by task, with the earlier task it waits on. A hold only targets a lower
+/// id, so placing one changes no other.
+fn overlaps(db: &Connection, factory: &Factory) -> rusqlite::Result<Vec<(i64, i64, Hold)>> {
     let waiting: Vec<(i64, Vec<String>)> = db
         .prepare(
             "SELECT id, files, workflow FROM tasks WHERE state IN ('queued', 'ready')
@@ -129,33 +147,28 @@ fn overlaps(db: &Connection, factory: &Factory) -> rusqlite::Result<Vec<(i64, Ho
                 merge: wait.merge.into_iter().collect(),
                 ..Hold::default()
             };
-            holds.push((task, held));
+            holds.push((task, other, held));
             break;
         }
     }
     Ok(holds)
 }
 
-/// Meets each open condition of an overlap hold whose held task, or the task it names, has every
+/// Meets each open condition the overlap check placed whose held task, or the task it names, has every
 /// pull request merged, or whose named task changed no file: none of them can conflict at merge.
 fn release_stale(db: &mut Connection) -> rusqlite::Result<()> {
-    let open: Vec<(i64, i64, String)> = db
+    let open: Vec<(i64, i64, i64)> = db
         .prepare(
-            "SELECT holds.id, holds.task, holds.reason FROM holds JOIN tasks ON tasks.id = holds.task
+            "SELECT holds.id, holds.task, overlap_holds.other FROM holds
+             JOIN overlap_holds ON overlap_holds.hold = holds.id
+             JOIN tasks ON tasks.id = holds.task
              WHERE holds.released IS NULL AND holds.met IS NULL AND tasks.state = 'held'
-             AND holds.reason LIKE 'overlaps task % on %' ORDER BY holds.id",
+             ORDER BY holds.id",
         )?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
         .collect::<rusqlite::Result<_>>()?;
     let mut stale = Vec::new();
-    for (id, task, reason) in open {
-        let Some(other) = reason
-            .strip_prefix("overlaps task ")
-            .and_then(|rest| rest.split_once(' '))
-            .and_then(|(other, _)| other.parse::<i64>().ok())
-        else {
-            continue;
-        };
+    for (id, task, other) in open {
         let how = if crate::tools::all_merged(db, other)? {
             format!("task {other} merged")
         } else if crate::tools::all_merged(db, task)? {
@@ -357,7 +370,7 @@ mod tests {
         overlaps(&db, &Factory::default())
             .unwrap()
             .into_iter()
-            .map(|(task, hold)| (task, hold.reason))
+            .map(|(task, _, hold)| (task, hold.reason))
             .collect()
     }
 
@@ -408,7 +421,7 @@ mod tests {
         overlaps(&db, &factory)
             .unwrap()
             .into_iter()
-            .map(|(task, hold)| (task, hold.reason))
+            .map(|(task, _, hold)| (task, hold.reason))
             .collect()
     }
 
@@ -470,7 +483,7 @@ mod tests {
         overlaps(db, &Factory::default())
             .unwrap()
             .into_iter()
-            .map(|(task, hold)| (task, hold.reason))
+            .map(|(task, _, hold)| (task, hold.reason))
             .collect()
     }
 
@@ -512,46 +525,127 @@ mod tests {
             [],
         )
         .unwrap();
-        let tx = db.transaction().unwrap();
         for (task, target) in [(2, 1), (3, 1), (4, 3)] {
-            let held = Hold {
-                reason: format!("overlaps task {target} on shared.txt"),
-                after: vec![After::Task(target)],
-                ..Hold::default()
-            };
-            hold::hold(&tx, task, &held, &Factory::default())
-                .unwrap()
-                .unwrap();
+            held_on(&mut db, task, target, true);
         }
-        tx.commit().unwrap();
 
         release_stale(&mut db).unwrap();
 
-        let states: Vec<(i64, String)> = db
-            .prepare("SELECT id, state FROM tasks WHERE id > 1 ORDER BY id")
-            .unwrap()
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-            .unwrap()
-            .collect::<rusqlite::Result<_>>()
-            .unwrap();
         assert_eq!(
-            states,
+            states(&db),
             [
+                (1, "held".to_owned()),
                 (2, "queued".to_owned()),
                 (3, "queued".to_owned()),
                 (4, "queued".to_owned())
             ]
         );
-        let met: Vec<String> = db
-            .prepare("SELECT met_as FROM holds ORDER BY id")
+        assert_eq!(
+            met(&db),
+            [
+                Some("task 1 merged".to_owned()),
+                Some("task 1 merged".to_owned()),
+                Some("task 3 changed no file".to_owned())
+            ]
+        );
+    }
+
+    /// Holds `task` until `other` ends, with the overlap check's reason, as the check places it
+    /// when `by_check`, else as a person or an agent would.
+    fn held_on(db: &mut Connection, task: i64, other: i64, by_check: bool) {
+        let tx = db.transaction().unwrap();
+        let held = Hold {
+            reason: format!("overlaps task {other} on shared.txt"),
+            after: vec![After::Task(other)],
+            ..Hold::default()
+        };
+        if by_check {
+            place(&tx, task, other, &held, &Factory::default()).unwrap();
+        } else {
+            hold::hold(&tx, task, &held, &Factory::default())
+                .unwrap()
+                .unwrap();
+        }
+        tx.commit().unwrap();
+    }
+
+    fn states(db: &Connection) -> Vec<(i64, String)> {
+        db.prepare("SELECT id, state FROM tasks ORDER BY id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    fn met(db: &Connection) -> Vec<Option<String>> {
+        db.prepare("SELECT met_as FROM holds ORDER BY id")
             .unwrap()
             .query_map([], |row| row.get(0))
             .unwrap()
             .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn an_overlap_hold_releases_once_the_held_task_itself_merged() {
+        let mut db = chain(["running", "queued", "done"]);
+        held_on(&mut db, 2, 1, true);
+        merged(&db, 2);
+
+        release_stale(&mut db).unwrap();
+
+        assert_eq!(states(&db)[1], (2, "queued".to_owned()));
+        assert_eq!(met(&db), [Some("task 2 merged".to_owned())]);
+    }
+
+    #[test]
+    fn a_persons_hold_with_an_overlap_reason_survives_the_release() {
+        let mut db = chain(["held", "queued", "done"]);
+        merged(&db, 1);
+        held_on(&mut db, 2, 1, false);
+
+        release_stale(&mut db).unwrap();
+
+        assert_eq!(states(&db)[1], (2, "held".to_owned()));
+        assert_eq!(met(&db), [None]);
+    }
+
+    #[test]
+    fn a_stack_with_a_pull_request_closed_unmerged_still_holds_and_is_held() {
+        let db = chain(["running", "ready", "done"]);
+        for (task, resource, branch, base, state) in [
+            (1, "#11", "priory/1-a", "main", "merged"),
+            (1, "#12", "priory/1", "priory/1-a", "closed"),
+            (2, "#21", "priory/2-a", "main", "merged"),
+            (2, "#22", "priory/2", "priory/2-a", "closed"),
+        ] {
+            db.execute(
+                "INSERT INTO pull_requests (task, resource, branch, base, state)
+                 VALUES (?1, 'github:owner/repo' || ?2, ?3, ?4, ?5)",
+                params![task, resource, branch, base, state],
+            )
             .unwrap();
+        }
+
         assert_eq!(
-            met,
-            ["task 1 merged", "task 1 merged", "task 3 changed no file"]
+            reasons(&db),
+            [(2, "overlaps task 1 on shared.txt".to_owned())]
         );
+    }
+
+    #[test]
+    fn a_task_whose_only_pull_request_merged_by_its_close_event_is_not_held() {
+        let db = chain(["running", "queued", "done"]);
+        db.execute_batch(
+            "UPDATE tasks SET branch = 'priory/2' WHERE id = 2;
+             INSERT INTO inbox (id, type, time, data, links, task, outcome)
+             VALUES ('m1', 'github.pull_request.closed', '2026-01-01T00:00:00Z',
+               '{\"repo\": \"owner/repo\", \"pull_request\": 9, \"head_branch\": \"priory/2\", \"merged\": true}',
+               '[]', 2, 'kept');",
+        )
+        .unwrap();
+
+        assert_eq!(reasons(&db), []);
     }
 }

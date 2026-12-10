@@ -553,7 +553,8 @@ already on the default branch. Such a task can be queued again, as when a merge 
 wait (see [waits.md](waits.md#waits)). A task that changed no file holds no task either, even
 while it is `held`. On each tick, from the first after a start, the daemon releases an open overlap
 hold when the earlier task or the held task now has every pull request merged, or when the earlier
-task changed no file. It does so even with the check turned off.
+task changed no file. It does so even with the check turned off. It releases only holds the check
+placed, never a hold a person or an agent placed, whatever its reason says.
 
 The check keeps new work from starting beside open work. A task that already has work on an open
 pull request of its repository, such as a review or CI fix, is never held. It has such work when the
