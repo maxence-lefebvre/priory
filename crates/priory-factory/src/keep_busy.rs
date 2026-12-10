@@ -2,9 +2,10 @@
 //! `docs/reference/keep-busy.md`.
 
 use crate::factory::{Factory, Intervention, Loaded, Problem};
+use crate::warning::{Warning, WarningCode};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 use std::time::Duration;
 
@@ -81,7 +82,14 @@ pub struct GreenRule {
     /// login, or `any` setter, read from nowhere; `person` when unset.
     #[serde(default)]
     pub trust: Trust,
+    /// The warnings of `priory check` about this table the factory keeps on purpose: each code,
+    /// such as `green-trusts-any`, with the reason. A plain check prints none of them.
+    #[serde(default)]
+    pub acknowledge: BTreeMap<String, String>,
 }
+
+/// The warning codes `[zones.green]` may acknowledge.
+const GREEN_CODES: [WarningCode; 1] = [WarningCode::GreenTrustsAny];
 
 /// Whose green label the picker trusts.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -398,6 +406,18 @@ fn check_zones(factory: &Factory, keep_busy: &Loaded<KeepBusy>, problems: &mut V
         }
         _ => {}
     }
+    for (code, reason) in zones.green.iter().flat_map(|green| &green.acknowledge) {
+        if !GREEN_CODES.iter().any(|known| known.as_str() == code) {
+            refuse(format!(
+                "`[zones.green]` acknowledges `{code}`, which is no warning code of `[zones.green]`: it takes {}",
+                GREEN_CODES.map(|known| format!("`{known}`")).join(", ")
+            ));
+        } else if reason.trim().is_empty() {
+            refuse(format!(
+                "`[zones.green]` acknowledges `{code}` with an empty reason: say why the factory keeps it"
+            ));
+        }
+    }
     for (name, workflow) in zones.workflows() {
         if !factory.workflows.contains_key(workflow) {
             refuse(format!(
@@ -421,20 +441,24 @@ fn check_zones(factory: &Factory, keep_busy: &Loaded<KeepBusy>, problems: &mut V
     }
 }
 
-/// What `priory check` warns of: a pool no trigger fills, and a pool trigger whose tasks are staged.
-pub fn warnings(factory: &Factory) -> Vec<Problem> {
+/// What `priory check` warns of: a pool no trigger fills, a pool trigger whose tasks are staged,
+/// and a green any setter can start that reaches an autonomous irreversible step.
+pub fn warnings(factory: &Factory) -> Vec<Warning> {
     let mut warnings = Vec::new();
     for (name, trigger) in &factory.triggers {
         if let Some(pool) = &trigger.value.pool
             && trigger.value.staged == Some(true)
         {
-            warnings.push(problem(
-                trigger,
-                trigger.lines.field("staged"),
-                format!(
-                    "trigger `{name}` fills pool `{pool}` with `staged = true`: its picked tasks stop before writing"
-                ),
-            ));
+            warnings.push(
+                problem(
+                    trigger,
+                    trigger.lines.field("staged"),
+                    format!(
+                        "trigger `{name}` fills pool `{pool}` with `staged = true`: its picked tasks stop before writing"
+                    ),
+                )
+                .into(),
+            );
         }
     }
     let Some(keep_busy) = &factory.keep_busy else {
@@ -447,14 +471,17 @@ pub fn warnings(factory: &Factory) -> Vec<Problem> {
             .values()
             .any(|trigger| trigger.value.pool.as_deref() == Some(pool.name.as_str()));
         if !filled {
-            warnings.push(problem(
-                keep_busy,
-                keep_busy.lines.field("pools"),
-                format!(
-                    "no trigger fills pool `{}`: give a trigger `pool = \"{}\"`",
-                    pool.name, pool.name
-                ),
-            ));
+            warnings.push(
+                problem(
+                    keep_busy,
+                    keep_busy.lines.field("pools"),
+                    format!(
+                        "no trigger fills pool `{}`: give a trigger `pool = \"{}\"`",
+                        pool.name, pool.name
+                    ),
+                )
+                .into(),
+            );
         }
     }
     warnings
@@ -465,7 +492,7 @@ pub fn warnings(factory: &Factory) -> Vec<Problem> {
 fn warn_trusted_green(
     factory: &Factory,
     keep_busy: &Loaded<KeepBusy>,
-    warnings: &mut Vec<Problem>,
+    warnings: &mut Vec<Warning>,
 ) {
     let zones = &keep_busy.value.zones;
     let Some(run) = zones.run(Zone::Green) else {
@@ -474,6 +501,12 @@ fn warn_trusted_green(
     if zones.green_trust() != Some(Trust::Any) || run.intervention != Intervention::HandsOff {
         return;
     }
+    let code = WarningCode::GreenTrustsAny;
+    let acknowledged = zones
+        .green
+        .as_ref()
+        .and_then(|green| green.acknowledge.get(code.as_str()))
+        .cloned();
     let names: BTreeSet<&str> = match run.workflow {
         Some(workflow) => BTreeSet::from([workflow]),
         None => factory
@@ -491,14 +524,18 @@ fn warn_trusted_green(
             step.effect == crate::factory::Effect::Irreversible && step.autonomous.is_some()
         });
         for step in autonomous {
-            warnings.push(problem(
-                keep_busy,
-                keep_busy.lines.field("zones"),
-                format!(
-                    "`[zones.green]` has `trust = \"any\"` and workflow `{name}` runs irreversible step `{}` autonomously: an item whose green label no person set can reach it with no person",
-                    step.id
+            warnings.push(Warning {
+                problem: problem(
+                    keep_busy,
+                    keep_busy.lines.field("zones"),
+                    format!(
+                        "`[zones.green]` has `trust = \"any\"` and workflow `{name}` runs irreversible step `{}` autonomously: an item whose green label no person set can reach it with no person",
+                        step.id
+                    ),
                 ),
-            ));
+                code: Some(code),
+                acknowledged: acknowledged.clone(),
+            });
         }
     }
 }
