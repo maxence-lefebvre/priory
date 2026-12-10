@@ -23,6 +23,7 @@ struct Issue {
     id: u64,
     number: u64,
     title: String,
+    body: Option<String>,
     html_url: String,
     user: Option<Login>,
     created_at: String,
@@ -83,6 +84,7 @@ pub(super) fn fetch_repo(
         let number = issue.number;
         if issue.pull_request.is_none() {
             data["issue"] = json!(number);
+            super::description::set(&mut data, &json!(issue.body));
         } else {
             let pull = pulls.get(&number);
             data["pull_request"] = json!(number);

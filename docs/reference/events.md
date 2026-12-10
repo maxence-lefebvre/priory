@@ -89,6 +89,7 @@ One message per label added to an issue.
 | `issue` | integer | The issue number |
 | `title` | string | The issue title when the intake saw the event |
 | `url` | string | The issue's page |
+| `issue_description` | string, absent | The issue's Markdown body, trimmed and cut at 20,000 characters with a note; absent when it is empty. Untrusted text |
 | `label` | string or null | The label added |
 | `actor` | string or null | Who added it; null for a deleted user |
 | `github_id` | integer or null | GitHub's issue event id; null from a webhook |
@@ -126,6 +127,7 @@ One message per issue opened.
 | `issue` | integer | The issue number |
 | `title` | string | The title when the intake polled, which may differ from the title it opened with |
 | `url` | string | The issue's page |
+| `issue_description` | string, absent | The issue's Markdown body, trimmed and cut at 20,000 characters with a note; absent when it is empty. Untrusted text |
 | `actor` | string or null | Who opened it |
 | `github_id` | integer | GitHub's issue id |
 
@@ -152,6 +154,7 @@ One message per issue closed, read from the issue events. A closed pull request 
 | `issue` | integer | The issue number |
 | `title` | string | The title when the intake polled |
 | `url` | string | The issue's page |
+| `issue_description` | string, absent | The issue's Markdown body, trimmed and cut at 20,000 characters with a note; absent when it is empty. Untrusted text |
 | `actor` | string or null | Who closed it |
 | `github_id` | integer | GitHub's issue event id |
 
@@ -525,6 +528,7 @@ the issue's fields, as the intake saw them:
 | `project_id` | string or null | Linear's id of the project; null without one |
 | `state` | string | The state name |
 | `labels` | array of strings | The label names |
+| `issue_description` | string, absent | The issue's Markdown description, trimmed and cut at 20,000 characters with a note; absent when it has none, when the issue left a view or project, and from `linear.issue.updated` and `linear.comment.created`, which wake a task that already has it. Untrusted text |
 
 `linear.issue.entered` and `linear.issue.left` also carry:
 

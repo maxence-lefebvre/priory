@@ -62,6 +62,10 @@ pub struct IssueLabeled {
     pub title: String,
     /// The issue's page on GitHub.
     pub url: String,
+    /// The issue's description in Markdown, trimmed and cut at 20,000 characters with a note;
+    /// absent when it has none. Untrusted text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issue_description: Option<String>,
     /// The label added.
     pub label: Option<String>,
     /// The GitHub login who added the label; null for a deleted user.
@@ -88,6 +92,10 @@ pub struct IssueOpened {
     pub title: String,
     /// The issue's page on GitHub.
     pub url: String,
+    /// The issue's description in Markdown, trimmed and cut at 20,000 characters with a note;
+    /// absent when it has none. Untrusted text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issue_description: Option<String>,
     /// The GitHub login who opened it; null for a deleted user.
     pub actor: Option<String>,
     /// GitHub's issue id.
@@ -112,6 +120,10 @@ pub struct IssueClosed {
     pub title: String,
     /// The issue's page on GitHub.
     pub url: String,
+    /// The issue's description in Markdown, trimmed and cut at 20,000 characters with a note;
+    /// absent when it has none. Untrusted text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issue_description: Option<String>,
     /// The GitHub login who closed it; null for a deleted user.
     pub actor: Option<String>,
     /// GitHub's issue event id.
@@ -541,6 +553,11 @@ pub struct LinearIssue {
     pub state: String,
     /// The issue's label names.
     pub labels: Vec<String>,
+    /// The issue's description in Markdown, trimmed and cut at 20,000 characters with a note;
+    /// absent when it has none, when the issue left a view, and from `linear.issue.updated` and
+    /// `linear.comment.created`, which wake a task that already has it. Untrusted text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issue_description: Option<String>,
 }
 
 /// Where a Linear issue stands in its project, as the intake saw it.

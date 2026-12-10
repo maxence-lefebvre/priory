@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addBody, addOutcome, swapLine, withDefaults } from "./add.js";
+import { addBody, addOutcome, swapLine, unclaimedLine, withDefaults } from "./add.js";
 
 test("the swap line names the default, or asks for a pick without one", () => {
   assert.equal(swapLine("sweep", "implement"), "Workflow sweep is not requestable, so this starts the default, implement.");
@@ -27,4 +27,11 @@ test("a reply becomes the sheet's state: the new task, a refusal, or an unsure s
   assert.deepEqual(addOutcome(0, {}), { state: "unsure" });
   assert.deepEqual(addOutcome(504, {}), { state: "unsure" });
   assert.deepEqual(addOutcome(401, {}), { state: "signed-out" });
+});
+
+test("a view-only machine's add says why no runner claims it yet, when the reply says", () => {
+  const outcome = addOutcome(200, { key: "cli:2026-12-09-1", id: null, outcome: "published", reason: "no runner accepts it until 18:00" });
+  assert.deepEqual(outcome, { state: "added", key: "cli:2026-12-09-1", id: null, reason: "no runner accepts it until 18:00" });
+  assert.equal(unclaimedLine(outcome.reason), "Published for a runner to claim, but no runner accepts it until 18:00.");
+  assert.equal(unclaimedLine(undefined), "No task took this key yet. It shows on the Desk once one does.");
 });

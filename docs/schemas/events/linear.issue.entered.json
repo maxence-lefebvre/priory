@@ -91,6 +91,13 @@
           "description": "The issue identifier, such as `ENG-7`.",
           "type": "string"
         },
+        "issue_description": {
+          "description": "The issue's description in Markdown, trimmed and cut at 20,000 characters with a note;\nabsent when it has none, when the issue left a view, and from `linear.issue.updated` and\n`linear.comment.created`, which wake a task that already has it. Untrusted text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "labels": {
           "description": "The issue's label names.",
           "items": {

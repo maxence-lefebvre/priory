@@ -85,12 +85,13 @@ fn an_edit_of_a_linear_tasks_issue_wakes_it_with_the_changed_fields() {
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     let typed = setup.typed();
+    let edit = typed[1].lines().next().unwrap();
     assert!(
-        typed[1].starts_with("linear.issue.updated ENG-7 {")
-            && typed[1].contains(r#""changed":["title","description","priority"]"#)
-            && typed[1].contains(r#""title":"Export fails on an empty project""#)
-            && typed[1].contains(r#""description":"The export crashes. "#)
-            && !typed[1].contains("Steps follow."),
+        edit.starts_with("linear.issue.updated ENG-7 {")
+            && edit.contains(r#""changed":["title","description","priority"]"#)
+            && edit.contains(r#""title":"Export fails on an empty project""#)
+            && edit.contains(r#""description":"The export crashes. "#)
+            && !edit.contains("Steps follow."),
         "{typed:?}"
     );
     let updated: Vec<String> = setup

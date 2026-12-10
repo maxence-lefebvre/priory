@@ -500,7 +500,86 @@ fn a_view_only_machine_notifies_its_subscriber_for_another_runners_ask() {
 
 const VIEW_ONLY: &str = "this machine is view-only: it runs no task and changes none here. Answer \
      or dismiss an ask as <runner>:<ask>, or act on a task as <runner>:<key>, which goes to its \
-     runner through the log";
+     runner through the log. An added task goes there too, for a runner to claim";
+
+#[test]
+fn a_task_added_on_a_view_only_machine_is_claimed_and_run_by_a_runner() {
+    let test = "view-only-add";
+    let mut a = runner(test, "a", None);
+    let mut laptop = runner(test, "laptop", Some(&a));
+    with_serve(&laptop);
+    let address = laptop.start_viewing(T0);
+    a.start_with(
+        Path::new(env!("CARGO_BIN_EXE_priory")),
+        &[("PRIORY_NOW", T0)],
+    );
+
+    let (status, added) = runner_http(
+        &address,
+        "POST",
+        "/api/request",
+        r#"{"text": "Fix the flaky test", "workflow": "approve", "repo": "owner/repo"}"#,
+    );
+
+    assert_eq!(status, 200, "{added}");
+    assert_eq!(added["outcome"], "published", "{added}");
+    assert_eq!(added["id"], json!(null), "{added}");
+    let key = added["key"].as_str().unwrap().to_owned();
+    logged(
+        &a,
+        "priory.task.claimed",
+        json!({ "key": key, "runner": "a" }),
+    );
+    a.until("tasks", |rows| rows.iter().any(|row| row[1] == key));
+    until_task(&address, &key, "a", |task| task.is_some());
+}
+
+#[test]
+fn a_view_only_machine_refuses_a_task_no_runner_accepts_and_publishes_nothing() {
+    let test = "view-only-add-refused";
+    let a = runner(test, "a", None);
+    let mut laptop = runner(test, "laptop", Some(&a));
+    with_serve(&laptop);
+    for name in ["a", "b"] {
+        fs::write(
+            laptop.dir.join(format!("factory/runners/{name}.toml")),
+            "platform = { os = \"linux\" }\n\n[[filters]]\nmatch = \"!project=oss\"\n",
+        )
+        .unwrap();
+    }
+    let address = laptop.start_viewing(T0);
+
+    let (status, refused) = runner_http(
+        &address,
+        "POST",
+        "/api/request",
+        r#"{"text": "Fix it", "workflow": "approve", "repo": "owner/repo", "labels": ["project=oss"]}"#,
+    );
+
+    assert_eq!(status, 422, "{refused}");
+    assert_eq!(
+        refused["error"], "no runner's filters accept this request, so nothing was added",
+        "{refused}"
+    );
+    let published = laptop
+        .bus()
+        .messages(&herdr_bus::MessageQuery {
+            output: Some(OUTPUT.into()),
+            limit: 1000,
+            ..herdr_bus::MessageQuery::default()
+        })
+        .unwrap();
+    assert!(
+        published
+            .iter()
+            .all(|stored| !stored.message.kind.starts_with("priory.task.requested")),
+        "{:?}",
+        published
+            .iter()
+            .map(|stored| &stored.message.kind)
+            .collect::<Vec<_>>()
+    );
+}
 
 #[test]
 fn a_cancel_sent_from_a_view_only_machine_is_applied_by_its_runner() {
@@ -760,4 +839,85 @@ fn a_say_by_key_that_no_runner_holds_names_the_key() {
         String::from_utf8_lossy(&said.stderr),
         "priory say: no task has key github:owner/repo#9 on any runner, and no runner is named github\n"
     );
+}
+
+#[test]
+fn a_view_only_machine_refuses_to_retire_its_own_consumer() {
+    let (_a, laptop, ask, address) = asked_on_a_viewed("view-only-retire");
+    until_ask(&address, &format!("a:{ask}"), |ask| ask["state"] == "open");
+    let consumer = "priory.view.laptop";
+    assert_eq!(cursors_of(&laptop, consumer), 1);
+
+    let factory = laptop.dir.join("factory");
+    let retired = laptop.priory(&["log", "retire", factory.to_str().unwrap(), consumer]);
+
+    assert!(!retired.status.success(), "{retired:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&retired.stderr),
+        format!(
+            "priory log retire: the view-only daemon of this PRIORY_HOME reads the log as \
+             {consumer}: stop it first\n"
+        )
+    );
+    assert_eq!(cursors_of(&laptop, consumer), 1);
+}
+
+/// How many cursors `consumer` has on `setup`'s log.
+fn cursors_of(setup: &Setup, consumer: &str) -> usize {
+    setup
+        .bus()
+        .connections()
+        .unwrap()
+        .into_iter()
+        .filter(|connection| connection.consumer.starts_with(&format!("{consumer}@")))
+        .count()
+}
+
+#[test]
+fn a_running_daemon_refuses_to_retire_its_own_consumer() {
+    let (a, _laptop, _ask, _address) = asked_on_a_viewed("daemon-retire");
+    // A copy of the factory without `a`'s runner file, so only the running daemon claims `priory.a`.
+    let factory = a.dir.join("without-a");
+    let copied = harness::command("cp")
+        .arg("-r")
+        .arg(a.dir.join("factory"))
+        .arg(&factory)
+        .status()
+        .unwrap();
+    assert!(copied.success());
+    fs::remove_file(factory.join("runners/a.toml")).unwrap();
+    assert_eq!(cursors_of(&a, "priory.a"), 1);
+
+    let retired = a.priory(&["log", "retire", factory.to_str().unwrap(), "priory.a"]);
+
+    assert!(!retired.status.success(), "{retired:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&retired.stderr),
+        "priory log retire: the daemon of this PRIORY_HOME reads the log as priory.a: stop it \
+         first\n"
+    );
+    assert_eq!(cursors_of(&a, "priory.a"), 1);
+}
+
+#[test]
+fn a_stopped_view_only_daemons_consumer_can_be_retired() {
+    let (_a, mut laptop, ask, address) = asked_on_a_viewed("stopped-view-retire");
+    until_ask(&address, &format!("a:{ask}"), |ask| ask["state"] == "open");
+    laptop.crash();
+    assert_eq!(cursors_of(&laptop, "priory.view.laptop"), 1);
+
+    let factory = laptop.dir.join("factory");
+    let retired = laptop.priory(&[
+        "log",
+        "retire",
+        factory.to_str().unwrap(),
+        "priory.view.laptop",
+    ]);
+
+    assert!(retired.status.success(), "{retired:?}");
+    assert!(
+        String::from_utf8_lossy(&retired.stdout).starts_with("retired priory.view.laptop on"),
+        "{retired:?}"
+    );
+    assert_eq!(cursors_of(&laptop, "priory.view.laptop"), 0);
 }

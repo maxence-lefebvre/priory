@@ -693,6 +693,8 @@ for a decision. Every ask has its own URL, such as `/asks/42`.
    no task, cut at a word to about 80 characters with an ellipsis. A long agent question never
    fills the heading, so the options stay in view. Rows, the Desk's next thing, a task's open
    asks and the Herdr panels use the same heading.
+   When the task came from an issue, the issue's title follows on the line below, in
+   `--type-small` and `--text-2`, unless the heading already says it.
 4. **Recommendation**, with no box: "Recommended: Merge." in `--text` at 600, the agent's reason
    in `--text-2`, then a `corner-down-right` line with what the agent does next after that
    answer.
@@ -709,7 +711,7 @@ for a decision. Every ask has its own URL, such as `/asks/42`.
    answer". Dismiss closes the ask with no answer and sends at once, with no undo bar, as
    `priory dismiss` does. Snooze shows only on an ask that belongs to a task.
 
-**Read** (below, in the order a doubt follows): a row of section chips (Why, Brief, Plan, PR,
+**Read** (below, in the order a doubt follows): a row of section chips (Why, Issue, Brief, Plan, PR,
 Trace, History, and Command in the drawer) jumps to each part and marks the one in view. The
 chips read as tabs: words in `--text-2`, and the one in view in `--text` over a 2 px `--text`
 underline, with no fill.
@@ -717,13 +719,15 @@ underline, with no fill.
 1. **Why**: the full question in `--type-read`, with its line breaks and links, when the heading
    does not show all of it; then what the agent says, as Markdown, with the run that asked; then "Trade-off." and
    "What waits." as two facts with the `scale` and `hourglass` icons.
-2. **Brief**: the task's brief file as Markdown, with its file name and an open link.
-3. **Plan**: the task's plan as Markdown; a checklist shows done items with `check` in
+2. **Issue**: the description of the issue the task came from, as escaped Markdown like Why, then
+   an "Open the issue" link with `external-link` to its page. It shows only with a description.
+3. **Brief**: the task's brief file as Markdown, with its file name and an open link.
+4. **Plan**: the task's plan as Markdown; a checklist shows done items with `check` in
    `--ok-text`. Each file of it has its own `.sh` line with its path.
-4. **PR**: the pull request summary (below).
-5. **Trace**: the runs that led to the ask, as a waterfall (below).
-6. **History**: the answer history (below).
-7. **Command**: for a command ask, the command and its target (below).
+5. **PR**: the pull request summary (below).
+6. **Trace**: the runs that led to the ask, as a waterfall (below).
+7. **History**: the answer history (below).
+8. **Command**: for a command ask, the command and its target (below).
 
 A section the task lacks, such as a plan, is left out with its chip.
 
@@ -1110,9 +1114,11 @@ What starts next and why. Saved views: Waiting, Held and Last day, each with a c
   in view while the page scrolls. On a phone the title clamps to two lines.
 - Context line: task key in mono, the task's state tile and word, workflow, lane, band, and
   "batch 4" linking to the batch page when the task is a batch's entry or planning task.
-- Title in `--type-task`. The task's reason, in its role's text color, opens the scroll below.
-- **Section tabs**: the ask detail's section chips, as in-page links: Task, Asks, PR, Activity, Runs
-  and Terminal. A tab jumps to its section and marks the one in view. The task keeps one address,
+- Title in `--type-task`, then the issue's title in `--type-small` and `--text-2` when the task came
+  from an issue and the title does not already say it. The task's reason, in its role's text color,
+  opens the scroll below.
+- **Section tabs**: the ask detail's section chips, as in-page links: Task, Issue, Asks, PR,
+  Activity, Runs and Terminal. A tab jumps to its section and marks the one in view. The task keeps one address,
   `/tasks/<id>`. Task always shows. Each other tab shows only when its section does, and Terminal
   only on a wide screen. Runs jumps to the newest run in the Activity timeline. With no open ask,
   Asks jumps to the newest answered ask there.
