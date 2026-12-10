@@ -292,7 +292,9 @@ that applies it, or names none, as a memory verdict or a request drop does.
 A task added from its web view, or with the `add` tool of `priory mcp --outside`, goes to the log
 as `priory add` sends it, and the runner whose filters accept it claims and runs it. The machine
 first checks every runner's filters: when none ever accepts the request, it refuses it and
-publishes nothing. When none accepts it yet, the reply's `reason` says until when.
+publishes nothing. When none accepts it yet, the reply's `reason` says until when. It checks
+`relates` against its own state, which holds no task, so it refuses a request with `relates` as
+`no task <id>`. Add that request on the runner that holds the related task.
 
 It claims no task, starts no run and publishes no alive, hold, claim or post message, so no lease
 depends on it. It records a task request as `unaccepted` until a runner's claim wins its key, then
