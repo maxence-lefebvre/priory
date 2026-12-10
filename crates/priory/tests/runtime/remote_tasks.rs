@@ -500,7 +500,86 @@ fn a_view_only_machine_notifies_its_subscriber_for_another_runners_ask() {
 
 const VIEW_ONLY: &str = "this machine is view-only: it runs no task and changes none here. Answer \
      or dismiss an ask as <runner>:<ask>, or act on a task as <runner>:<key>, which goes to its \
-     runner through the log";
+     runner through the log. An added task goes there too, for a runner to claim";
+
+#[test]
+fn a_task_added_on_a_view_only_machine_is_claimed_and_run_by_a_runner() {
+    let test = "view-only-add";
+    let mut a = runner(test, "a", None);
+    let mut laptop = runner(test, "laptop", Some(&a));
+    with_serve(&laptop);
+    let address = laptop.start_viewing(T0);
+    a.start_with(
+        Path::new(env!("CARGO_BIN_EXE_priory")),
+        &[("PRIORY_NOW", T0)],
+    );
+
+    let (status, added) = runner_http(
+        &address,
+        "POST",
+        "/api/request",
+        r#"{"text": "Fix the flaky test", "workflow": "approve", "repo": "owner/repo"}"#,
+    );
+
+    assert_eq!(status, 200, "{added}");
+    assert_eq!(added["outcome"], "published", "{added}");
+    assert_eq!(added["id"], json!(null), "{added}");
+    let key = added["key"].as_str().unwrap().to_owned();
+    logged(
+        &a,
+        "priory.task.claimed",
+        json!({ "key": key, "runner": "a" }),
+    );
+    a.until("tasks", |rows| rows.iter().any(|row| row[1] == key));
+    until_task(&address, &key, "a", |task| task.is_some());
+}
+
+#[test]
+fn a_view_only_machine_refuses_a_task_no_runner_accepts_and_publishes_nothing() {
+    let test = "view-only-add-refused";
+    let a = runner(test, "a", None);
+    let mut laptop = runner(test, "laptop", Some(&a));
+    with_serve(&laptop);
+    for name in ["a", "b"] {
+        fs::write(
+            laptop.dir.join(format!("factory/runners/{name}.toml")),
+            "platform = { os = \"linux\" }\n\n[[filters]]\nmatch = \"!project=oss\"\n",
+        )
+        .unwrap();
+    }
+    let address = laptop.start_viewing(T0);
+
+    let (status, refused) = runner_http(
+        &address,
+        "POST",
+        "/api/request",
+        r#"{"text": "Fix it", "workflow": "approve", "repo": "owner/repo", "labels": ["project=oss"]}"#,
+    );
+
+    assert_eq!(status, 422, "{refused}");
+    assert_eq!(
+        refused["error"], "no runner's filters accept this request, so nothing was added",
+        "{refused}"
+    );
+    let published = laptop
+        .bus()
+        .messages(&herdr_bus::MessageQuery {
+            output: Some(OUTPUT.into()),
+            limit: 1000,
+            ..herdr_bus::MessageQuery::default()
+        })
+        .unwrap();
+    assert!(
+        published
+            .iter()
+            .all(|stored| !stored.message.kind.starts_with("priory.task.requested")),
+        "{:?}",
+        published
+            .iter()
+            .map(|stored| &stored.message.kind)
+            .collect::<Vec<_>>()
+    );
+}
 
 #[test]
 fn a_cancel_sent_from_a_view_only_machine_is_applied_by_its_runner() {

@@ -848,7 +848,7 @@ fn task(request: &Request, key: &str, source: &Message) -> Message {
 }
 
 /// `--label key=value` flags as labels, or why one is not a label or a key is given twice.
-fn labels(flags: &[String]) -> Result<filters::Labels, String> {
+pub fn labels(flags: &[String]) -> Result<filters::Labels, String> {
     let mut labels = filters::Labels::new();
     for flag in flags {
         let (key, value) = filters::parse_label(flag)?;
