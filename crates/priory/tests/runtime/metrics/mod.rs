@@ -1216,6 +1216,13 @@ fn a_daemon_counts_the_tasks_waiting_for_room_by_what_the_head_lacks() {
     setup.memory(60);
     until_waiting(&setup, &collector, &only("disk", 2.0));
     setup.load(cpus());
+    // A tick that read the old load before this and ran `df` after the next write would start one.
+    collector.until(&setup, |requests| {
+        requests.iter().any(|request| {
+            waiting(request) == only("disk", 2.0)
+                && points(request, "priory.room.load") == [(json!({}), cpus())]
+        })
+    });
     setup.disk(500);
     until_waiting(&setup, &collector, &only("load", 2.0));
     setup.load(0.0);
