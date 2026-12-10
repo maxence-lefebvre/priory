@@ -110,6 +110,33 @@ fn a_review_a_comment_or_a_close_wakes_a_task_waiting_on_it() {
 }
 
 #[test]
+fn a_merge_or_a_close_wakes_a_task_waiting_on_the_checks_or_reviews_of_its_pull_request() {
+    let unmerged = on_pull(
+        "github.pull_request.closed",
+        json!({ "merged": false, "github_id": 401 }),
+    );
+    for (name, kind, event) in [
+        ("merged-checks", "checks", closed()),
+        ("merged-review", "review", closed()),
+        ("closed-checks", "checks", unmerged.clone()),
+        ("closed-review", "review", unmerged),
+    ] {
+        let setup = asleep_on(name, on_pull_7(kind));
+
+        setup.publish(&event.time(herdr_bus::Timestamp::now()));
+
+        setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+        let typed = setup.typed();
+        assert!(
+            typed[1].starts_with("github.pull_request.closed owner/repo#7 {"),
+            "{name}: {typed:?}"
+        );
+        assert!(setup.rows("waits").is_empty(), "{name}");
+        assert_eq!(setup.rows("tasks")[0][4], "running", "{name}");
+    }
+}
+
+#[test]
 fn a_review_that_asks_for_changes_wakes_its_wait_with_the_first_line_of_its_body() {
     let setup = asleep_on("wake-review-body", on_pull_7("review"));
     let review = on_pull(
@@ -154,8 +181,12 @@ fn an_event_on_a_key_goes_to_its_task_and_still_fires_another_owners_wait() {
     let inbox = setup.until("inbox", |rows| rows.len() == 3);
     assert_eq!(inbox[2][3..5], ["2", "kept"]);
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
-    // Task 2 keeps the close; task 1, mid-turn, waits on it next and is caught up.
-    setup.publish(&closed());
+    // Task 2 keeps a second review, which fires no checks wait; task 1, mid-turn, waits on it next
+    // and is caught up.
+    setup.publish(&on_pull(
+        "github.pull_request_review.submitted",
+        json!({ "state": "commented", "actor": "bo", "github_id": 301 }),
+    ));
     setup.until("inbox", |rows| rows.len() == 4);
     setup.release("hold-call");
     setup.until("runs", |_| setup.replies().len() == 3);
@@ -695,6 +726,34 @@ fn a_pull_request_wait_on_one_already_merged_wakes_the_task_at_once() {
         setup.typed()
     );
     assert_eq!(setup.rows("waits"), Vec::<Vec<String>>::new());
+}
+
+#[test]
+fn a_checks_or_review_wait_on_a_pull_request_already_merged_or_closed_wakes_the_task_at_once() {
+    for (name, kind, state) in [
+        ("checks-already", "checks", "merged"),
+        ("review-already", "review", "closed"),
+    ] {
+        let mut setup = Setup::new(name);
+        setup.calls(&[wait(on_pull_7(kind))]);
+        fs::write(
+            setup.dir.join("fake/pr-state"),
+            format!("{}\n", state.to_uppercase()),
+        )
+        .unwrap();
+        setup.publish(&requested(42));
+
+        setup.start();
+
+        setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+        assert!(
+            setup.typed()[1].starts_with(&format!(
+                "wait 1 fired: github:owner/repo#7 is already {state}\n"
+            )),
+            "{name}: {:?}",
+            setup.typed()
+        );
+    }
 }
 
 #[test]
