@@ -30,6 +30,16 @@ export function KeysBox({ className }) {
 const Keys = ({ keys }) => <span>{keys.map((key) => <kbd key={key}>{key}</kbd>)}</span>;
 const Row = ({ name, keys }) => <><dt>{name}</dt><dd><Keys keys={keys} /></dd></>;
 
+/** The sheet's groups of keys and its setting, under its head. */
+export const KeysMap = () => <>
+  <div className="keymap">
+    <section><h3>Go to</h3><dl>{Object.entries(GO).map(([letter, [, name]]) => <Row key={letter} name={name} keys={["g", letter]} />)}<Row name="Next ask" keys={["g", "n"]} /></dl></section>
+    <section><h3>This list</h3><dl><Row name="Next, previous" keys={["j", "k"]} /><Row name="Open" keys={["Enter"]} /><Row name="Close" keys={["Esc"]} /><Row name="Search" keys={["/"]} /><Row name="Add a task" keys={["n"]} /><Row name="This sheet" keys={["?"]} /></dl></section>
+    <section className="span"><h3>An open ask</h3><dl><dt>Arm an option, then press it again to send</dt><dd><span><kbd>1</kbd>to<kbd>9</kbd></span></dd><Row name="Snooze 1 h" keys={["s"]} /><Row name="Open its task" keys={["t"]} /></dl></section>
+  </div>
+  <KeysBox className="keyset" />
+</>;
+
 export const KeysSheet = memo(function KeysSheet() {
   // A tap on the scrim, outside the sheet's box, closes it.
   useEffect(() => {
@@ -43,12 +53,7 @@ export const KeysSheet = memo(function KeysSheet() {
   }, []);
   return createPortal(<>
     <div className="shead"><h2 id="shortcuts-title">Keyboard shortcuts</h2><button type="button" className="iconbtn" data-action="keys-close" aria-label="Close" onClick={() => sheet().close()}><Icon name="x" size="s20" /></button></div>
-    <div className="keymap">
-      <section><h3>Go to</h3><dl>{Object.entries(GO).map(([letter, [, name]]) => <Row key={letter} name={name} keys={["g", letter]} />)}</dl></section>
-      <section><h3>This list</h3><dl><Row name="Next, previous" keys={["j", "k"]} /><Row name="Open" keys={["Enter"]} /><Row name="Close" keys={["Esc"]} /><Row name="Search" keys={["/"]} /><Row name="Add a task" keys={["n"]} /><Row name="This sheet" keys={["?"]} /></dl></section>
-      <section className="span"><h3>An open ask</h3><dl><dt>Arm an option, then press it again to send</dt><dd><span><kbd>1</kbd>to<kbd>9</kbd></span></dd><Row name="Snooze 1 h" keys={["s"]} /><Row name="Open its task" keys={["t"]} /></dl></section>
-    </div>
-    <KeysBox className="keyset" />
+    <KeysMap />
   </>, sheet());
 });
 

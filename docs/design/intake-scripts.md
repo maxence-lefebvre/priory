@@ -7,7 +7,8 @@ the model, two code slices with their tests, the slices after them, and the open
 recommendation for each.
 
 Status: partly built. The first slice, `pre`, is built, as [pre.md](../intake/pre.md) describes.
-The second slice, `post`, and the later slices are not built.
+Later slice 3, `priory report intake`, is built, as [trace.md](../daemon/trace.md#intake)
+describes. The second slice, `post`, and the other later slices are not built.
 
 Both scripts are code a person wrote and merged into the factory. That is Principle 2 of the
 [PRD](../prd.md#principles): code decides what code can decide. A filter on a Sentry level needs
@@ -392,7 +393,9 @@ Tests, through the CLI:
 1. Not built. `pre` for `priory add` and `priory request`, through `triggers/cli.toml`, with the
    drop and its reason printed to the person.
 2. Not built. Declared secrets in `env`, from [agent-credentials.md](agent-credentials.md).
-3. Not built. `priory report intake`, with counts beside every rate.
+3. Built. `priory report intake`, with counts beside every rate. See
+   [trace.md](../daemon/trace.md#intake). It reads this machine's state file and takes no
+   factory folder, and a failure that `on_error = "drop"` dropped counts as dropped and as failed.
 4. Not built. A `pre` that asks: exit 3 publishes the request held, with an ask to the person. It
    would give a script a third answer between pass and drop.
 5. Not built. Scripts that run beside the poll, so one slow script does not delay other triggers.

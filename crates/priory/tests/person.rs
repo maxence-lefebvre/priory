@@ -16,6 +16,8 @@ fn a_person_verb_refuses_inside_a_run() {
         &["release", "7"],
         &["autopilot", "on", "--for", "1h"],
         &["autopilot", "off"],
+        &["quiet", "--for", "1h"],
+        &["quiet", "--off"],
         &["give", "github:owner/repo#1", "b"],
         &["eval", "prompts/review.md"],
         &["bench", "replay", "cases/eng-412", "--budget", "5"],

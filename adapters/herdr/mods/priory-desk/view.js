@@ -55,8 +55,8 @@ const memoryView = (candidate) => ({
   by: `Written by ${candidate.task}${candidate.runner ? ` on ${candidate.runner}` : ""}, candidate ${candidate.id}`,
 });
 
-/** The pause or stall sentence with when it began in relative words, as the web Desk's deskBanners. @param {string | null | undefined} text @param {number} now */
-const began = (text, now) => text?.replace(/^(paused|stalled) since (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)/, (_, what, iso) => `${what} ${ago(iso, now)}`);
+/** The pause sentence with when it began in relative words, as the web Desk's deskBanners. @param {string | null | undefined} text @param {number} now */
+const began = (text, now) => text?.replace(/^paused since (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)/, (_, iso) => `paused ${ago(iso, now)}`);
 
 /** @param {any} progress a task's published progress, or null */
 function progressLines(progress) {
@@ -71,7 +71,7 @@ function progressLines(progress) {
 }
 
 /**
- * The Desk at `now`: the count, the next thing, the room banner, the saved views and each view's
+ * The Desk at `now`: the count, the next thing, the banners, the saved views and each view's
  * sections. Agent text passes through as text, and as `autolink` spans where the web view links it.
  * @param {{ desk: any, asks: any, tasks: any, queue: any, memories?: any }} data `memories` as `priory memories DIR --json` lists them
  * @param {{ now: number, links?: { pattern: string, url: string }[] }} options `links` as `priory links` lists them
@@ -198,7 +198,8 @@ export function deskModel({ desk, asks: asksListing, tasks: tasksListing, queue,
       { id: "all", label: "All tasks", count: tasks.length },
     ],
     sections: (/** @type {string} */ view) => (views[view] ?? views.needs)().filter((section) => section.rows.length),
-    banners: [began(desk.paused, now), began(desk.banner, now), desk.intake, ...(desk.caps ?? [])].filter(Boolean),
+    // A stalled queue is its `stall` row in Later, so the desk's `banner` is not one.
+    banners: [began(desk.paused, now), desk.intake, ...(desk.caps ?? [])].filter(Boolean),
     since: {
       from: desk.last_visit ? when(desk.last_visit, now) : null,
       rows: desk.since_you_looked.map((/** @type {any} */ event) => {

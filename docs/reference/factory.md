@@ -72,7 +72,7 @@ picker fills an idle queue from, and the zones that set how each picked task run
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `overlap` | boolean | no | `true` | Whether a task waits for an earlier active task whose branch changes the same files. A workflow's own [`overlap`](workflows.md) key turns the check off for that workflow's tasks only | `false` |
-| `overlap_ignore` | list of path globs | no | `[]` | Files that never count toward an overlap, such as a lockfile a rebase regenerates. See [path globs](memories.md#path-globs) | `["pnpm-lock.yaml", "**/Cargo.lock"]` |
+| `overlap_ignore` | list of path globs | no | `[]` | Files that never count toward an overlap, such as a lockfile a rebase regenerates. A glob that matches every file, such as `**` or `**/*`, or globs that do so together, such as `*` and `*/**`, are refused: set `overlap = false` instead. `*` matches root files only and is accepted. See [path globs](memories.md#path-globs) | `["pnpm-lock.yaml", "**/Cargo.lock"]` |
 | `preempt` | list of bands | no | `[]` | The bands whose task at the head of the queue, waiting for memory or disk, may stop runs of a lower band at the end of their turn | `["blocker"]` |
 | `age` | duration | no | none: no task moves | How long a task waits in the queue for each band it moves up in start order, up to the highest band not in `preempt` | `"24h"` |
 | `review_limit` | integer, at least 1 | no | no limit | How many pull requests of a lane, or of a batch, may wait for a person before its new tasks wait to start. A lane's own [`review_limit`](lanes.md#lane-keys) replaces it for that lane. A task of the first band never waits | `5` |
@@ -309,6 +309,14 @@ See [serve.md](../daemon/serve.md#desktop-notifications).
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `desktop` | boolean | no | `false` | Whether the daemon runs `notify-send` with the title of each new next item on the desk that is an ask or an alarm | `true` |
+
+## `[desk]`
+
+See [serve.md](../daemon/serve.md#repeats).
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `repeat` | duration | no | `"30m"` | How long an unacknowledged alarm waits before it notifies again, each time, and an unacknowledged ask before its one repeat. At least `"1m"` | `"1h"` |
 
 ## `[attention]`
 
@@ -909,6 +917,8 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `preempt` names band `<band>`, which is not one of <bands> `` | `[queue] preempt` names a band the factory lacks |
 | `` `preempt` names band `<band>`, the last band, which has no band below it `` | `[queue] preempt` names the last band, which has no lower band to stop |
 | `` in `overlap_ignore`, the path glob `<glob>` <why> `` | `[queue] overlap_ignore` holds a glob that starts with `/`, holds `[`, `]` or `\`, nests braces, or has an empty, `.`, `..` or misplaced `**` part |
+| `` in `overlap_ignore`, the path glob `<glob>` matches every file, which would turn the overlap hold off: set `overlap = false` instead `` | `[queue] overlap_ignore` holds a glob such as `**`, `**/*` or `**/**` that matches a file in every folder |
+| `` in `overlap_ignore`, the path globs together match every file, which would turn the overlap hold off: set `overlap = false` instead `` | `[queue] overlap_ignore` holds globs such as `*` and `*/**` that, between them, match a file in every folder |
 | ``invalid value: integer `0`, expected a nonzero u32`` | `[queue] review_limit` is 0 |
 | `` unknown variant `<value>`, expected `lane` or `trigger` `` | `[queue] fair` is neither `lane` nor `trigger` |
 | `` `[kit]` `<key>` is empty `` | `[kit] repo` or `ref` is blank |

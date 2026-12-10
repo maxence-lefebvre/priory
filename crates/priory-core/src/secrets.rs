@@ -15,6 +15,15 @@ pub struct Resolved {
     pub given: Vec<(String, Value)>,
 }
 
+/// The value of `secret` in this process's environment, or `None` when its variable is unset or
+/// empty.
+pub fn value(secret: &priory_factory::secrets::Secret) -> Option<Value> {
+    std::env::var(&secret.env)
+        .ok()
+        .filter(|value| !value.is_empty())
+        .map(Value::new)
+}
+
 /// What `who`, such as `agent reviewer`, starts with when it names `named`, for a task in `repo`.
 pub fn resolve(
     factory: &Factory,
@@ -25,11 +34,9 @@ pub fn resolve(
     let scrub = factory.scrub(named, repo);
     let mut given = Vec::new();
     for (name, secret) in scrub.given {
-        let value = std::env::var(&secret.env)
-            .ok()
-            .filter(|value| !value.is_empty())
+        let value = value(secret)
             .ok_or_else(|| format!("{who}: secret {name}: {} is not set", secret.env))?;
-        given.push((secret.to.clone(), Value::new(value)));
+        given.push((secret.to.clone(), value));
     }
     Ok(Resolved {
         unset: scrub.unset,

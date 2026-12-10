@@ -101,8 +101,8 @@ pub(crate) fn alarm(db: &Connection, now: Timestamp) -> rusqlite::Result<()> {
     tx.commit()
 }
 
-/// The stall line `desk --json` keeps for the web view and Herdr; `priory desk` shows the
-/// `stall` row instead.
+/// The stall line `desk --json` keeps for the Herdr Queue's wait reason; `priory desk`, the web
+/// Desk and the Herdr Desk show the `stall` row instead.
 pub fn banner(db: &Connection) -> rusqlite::Result<Option<String>> {
     db.query_row(
         "SELECT 'stalled since ' || since || ': short of ' || resource || ' by ' || missing
