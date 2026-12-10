@@ -6919,20 +6919,37 @@ pub(crate) fn attempt(db: &mut Connection) -> rusqlite::Result<Option<Attempt>> 
     Ok(Some(attempt))
 }
 
-/// Whether the attempted prompt `outbox` still waits for its `UserPromptSubmit`: it is still
-/// `attempted`, its run is live, and no prompt started that run's turn since. A `/compact` stamps
-/// its turn when attempted and never fires one, so it never waits.
-pub(crate) fn unsubmitted(db: &Connection, outbox: i64) -> rusqlite::Result<bool> {
+/// Where a pasted prompt stands while the daemon waits for its `UserPromptSubmit`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Delivery {
+    /// No longer `attempted`: confirmed, withdrawn or already `uncertain`.
+    Settled,
+    /// Its run ended before a submit confirmed it.
+    Ended,
+    /// Its run is in a turn the prompt did not start, such as one Claude starts for a finished
+    /// background task. An Enter there would not submit the paste.
+    Busy,
+    /// Its run is between turns, so an Enter submits the paste.
+    Idle,
+}
+
+/// Where the attempted prompt `outbox` stands. A `/compact` stamps its turn when attempted and
+/// fires no `UserPromptSubmit`, so it reads `Busy` until it settles.
+pub(crate) fn delivery(db: &Connection, outbox: i64) -> rusqlite::Result<Delivery> {
     Ok(db
         .query_row(
-            "SELECT outbox.state = 'attempted' AND runs.ended IS NULL AND runs.turn IS NULL
-               AND NOT outbox.compact
+            "SELECT outbox.state = 'attempted', runs.ended IS NOT NULL, runs.turn IS NOT NULL
              FROM outbox JOIN runs ON runs.id = outbox.run WHERE outbox.id = ?1",
             [outbox],
-            |row| row.get(0),
+            |row| match (row.get(0)?, row.get(1)?, row.get(2)?) {
+                (false, _, _) => Ok(Delivery::Settled),
+                (true, true, _) => Ok(Delivery::Ended),
+                (true, false, true) => Ok(Delivery::Busy),
+                (true, false, false) => Ok(Delivery::Idle),
+            },
         )
         .optional()?
-        .unwrap_or(false))
+        .unwrap_or(Delivery::Settled))
 }
 
 /// Whether a person holds the keyboard of the run the prompt `outbox` was pasted into.

@@ -2485,7 +2485,7 @@ fn tend(
             .ok_or_else(|| "its pane is gone".to_owned())
             .and_then(|pane| runtime::paste(&pane, &attempt.text).map(|()| pane));
         match pasted {
-            Ok(pane) => entering.pasted(attempt.outbox, pane, attempt.compact),
+            Ok(pane) => entering.pasted(attempt.outbox, pane, attempt.text, attempt.compact),
             Err(error) => eprintln!("priory daemon: typing into {}: {error}", attempt.tmux),
         }
     }
