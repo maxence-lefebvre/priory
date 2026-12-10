@@ -1663,12 +1663,13 @@ fn conditions(arguments: &Value) -> Result<&[Value], String> {
 }
 
 /// The open waits whose current state the daemon can read: a Linear state, as `linear:<issue>`,
-/// and a pull request, as `github:<owner/name>#<number>`. Each comes with its id and kind.
+/// and a pull request of a pull request, checks or review wait, as `github:<owner/name>#<number>`.
+/// Each comes with its id and kind.
 pub(crate) fn readable(db: &Connection) -> rusqlite::Result<Vec<(i64, String, String)>> {
     db.prepare(
         "SELECT waits.id, waits.kind, waits.resource FROM waits JOIN tasks ON tasks.id = waits.task
          WHERE waits.fired IS NULL AND waits.withdrawn IS NULL AND NOT waits.daemon
-         AND waits.kind IN ('linear_state', 'pull_request')
+         AND waits.kind IN ('linear_state', 'pull_request', 'checks', 'review')
          AND tasks.state NOT IN ('done', 'failed', 'dropped') ORDER BY waits.id",
     )?
     .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
@@ -1706,7 +1707,7 @@ pub(crate) fn read(db: &mut Connection, wait: i64, current: &str) -> rusqlite::R
                 resource.trim_start_matches("linear:")
             )
         }
-        "pull_request" if current != "OPEN" => {
+        "pull_request" | "checks" | "review" if current != "OPEN" => {
             format!("{resource} is already {}", current.to_lowercase())
         }
         _ => return Ok(()),

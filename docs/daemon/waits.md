@@ -164,14 +164,18 @@ on the first that fires. Each condition fires the wait on:
 | `type`         | Fields                  | Fires on                                                                |
 | -------------- | ----------------------- | ----------------------------------------------------------------------- |
 | `pull_request` | `repo`, `pull_request`  | `github.pull_request.closed` for it, merged or not, or feedback on it (see below) |
-| `checks`       | `repo`, `pull_request`, optional `head_sha` | `github.check_run.completed` for it, with `pending` 0, on `head_sha` if given |
-| `review`       | `repo`, `pull_request`  | `github.pull_request_review.submitted` for it, or a comment on it (see below) |
+| `checks`       | `repo`, `pull_request`, optional `head_sha` | `github.check_run.completed` for it, with `pending` 0, on `head_sha` if given, or `github.pull_request.closed` for it, merged or not |
+| `review`       | `repo`, `pull_request`  | `github.pull_request_review.submitted` for it, a comment on it (see below), or `github.pull_request.closed` for it, merged or not |
 | `time`         | `until`                 | the daemon's loop, once `until` has passed                              |
 | `task`         | `task`                  | the daemon's loop, once that task is done, failed or dropped            |
 | `linear_comment` | `issue`, such as `ENG-7` | `linear.comment.created` on that issue                               |
 | `linear_state` | `issue`, `state`, such as `Done` | `linear.issue.state_changed` on that issue, with `to` equal to `state` |
 | `slack_reply`  | `channel`, `thread_ts`, the `ts` of the thread's first message | `slack.thread.replied` in that thread, which the intake never publishes for its own bot |
 | `disk`         | `gb`, a number above 0  | the daemon's loop, once the room's disk reading shows `gb` GB free (a GB is 1024³ bytes) |
+
+No check run or review follows a merge or a close, so a `checks` or `review` wait on a pull request
+fires on its close too. The task wakes with the close's line, and its agent ends with its result,
+which ends the overlap hold a later task may have on it.
 
 `until` is an RFC 3339 instant, or a duration such as `30 seconds` or `2 hours`, added to the time
 of the call. An unknown type or missing field is refused, and nothing is stored. A wait on `any`
@@ -189,8 +193,8 @@ When the wait is stored, the daemon checks the events the task kept that were no
 those another task kept since the agent's last prompt, that fired no wait. The first that satisfies
 the wait fires it at once, and the time and task conditions are checked at once too. On a thread
 of its own, the daemon also reads the current state of a `linear_state` wait, when it has
-`LINEAR_API_KEY`, and of a `pull_request` wait, with `gh pr view`. One already met fires as
-`wait <id> fired: <issue> is already <state>`, `<pull request> is already merged` or
+`LINEAR_API_KEY`, and of a `pull_request`, `checks` or `review` wait, with `gh pr view`. One
+already met fires as `wait <id> fired: <issue> is already <state>`, `<pull request> is already merged` or
 `<pull request> is already closed`, so a Linear blocker already Done wakes the task within seconds.
 A read that fails leaves the wait open and logs `cannot read the current state of wait <id>`. The
 daemon reads that wait again 30 seconds after the failed read started, until a read succeeds or the

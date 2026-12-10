@@ -107,6 +107,34 @@ fn a_task_whose_files_overlap_an_earlier_active_task_is_held_until_that_task_end
 }
 
 #[test]
+fn a_task_held_on_one_asleep_on_checks_is_released_once_that_pull_request_merges() {
+    let setup = overlapping("overlap-checks-merged", "shared.txt", "name = \"demo\"");
+    setup.until("tasks", |rows| {
+        rows.iter().any(|row| row[0] == "2" && row[4] == "held")
+    });
+    setup.calls(&[wait(on_pull_7("checks"))]);
+    assert!(
+        setup
+            .priory(&["say", "1", "Wait for the checks."])
+            .status
+            .success()
+    );
+    setup.until("tasks", |rows| {
+        rows.iter().any(|row| row[0] == "1" && row[4] == "asleep")
+    });
+    setup.calls(&[passed_at("abc0000000000000000000000000000000000000")]);
+
+    setup.publish(&closed().time(herdr_bus::Timestamp::now()));
+
+    setup.until("tasks", |rows| {
+        rows.iter().any(|row| row[0] == "1" && row[4] == "done")
+    });
+    setup.until("tasks", |rows| {
+        rows.iter().any(|row| row[0] == "2" && row[4] != "held")
+    });
+}
+
+#[test]
 fn a_task_on_other_files_than_an_earlier_task_is_not_held() {
     let setup = overlapping("overlap-disjoint", "other.txt", "name = \"demo\"");
 
