@@ -257,6 +257,16 @@ test("the Desk's model sorts its items, and an open ask the asks listing lacks k
   assert.deepEqual([model.asleep, model.asleepTasks, model.queue, model.upNext], [2, queue.asleep, queue.waiting, queue.up_next]);
 });
 
+test("the ask that ranks first is the desk's first ranked ask, else its oldest, and none with no open ask", async () => {
+  const { firstAsk } = await import("./desk.js");
+  const items = [{ kind: "blocked", id: 3 }, { kind: "ask", id: 1 }, { kind: "ask", id: "laptop:2" }];
+  assert.equal(firstAsk({ items, ranked: [{ kind: "blocked", id: 3 }, { kind: "ask", id: "laptop:2" }, { kind: "ask", id: 1 }] }), "laptop:2");
+  assert.equal(firstAsk({ items, ranked: [{ kind: "blocked", id: 3 }] }), 1);
+  assert.equal(firstAsk({ items }), 1);
+  assert.equal(firstAsk({ items: [{ kind: "todo", id: 5 }], ranked: [{ kind: "todo", id: 5 }] }), null);
+  assert.equal(firstAsk(undefined), null);
+});
+
 const PILOT = { window: 4, since: "2026-11-25T22:00:00Z", until: "2026-11-26T08:00:00Z", level: "high", lanes: [], answered: 3, left: 1 };
 const TIMES = { clock: () => "08:00", ago: () => "4 min ago" };
 const IDLE = { window: null, sending: false, untold: null };
