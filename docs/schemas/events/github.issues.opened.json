@@ -37,6 +37,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "issue_description": {
+          "description": "The issue's description in Markdown, trimmed and cut at 20,000 characters with a note;\nabsent when it has none. Untrusted text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "repo": {
           "description": "`owner/name`.",
           "type": "string"

@@ -246,6 +246,8 @@ export function askDetail(ask, { now, armed, task = null, taskError = null, link
     context: [ask.key, ask.step, ask.lane, ask.command ? "Command" : null, owner && [owner, away].filter(Boolean).join(", "), age(ask.since, now), `revision ${ask.revision}`].filter(Boolean),
     question,
     questionSpans: autolink(question, links, ask.repo ?? null),
+    // The title of the issue the task came from, under a heading that does not already say it.
+    issueTitle: ask.task_title && ask.task_title !== question ? ask.task_title : null,
     riskLine: ask.risk_estimate?.line ?? null,
     recommendation: ask.recommendation ? { text: `Recommended: ${ask.recommendation}.`, next: ask.next_action } : null,
     options: options.map((/** @type {string} */ label, /** @type {number} */ index) => ({
