@@ -181,8 +181,12 @@ fn an_event_on_a_key_goes_to_its_task_and_still_fires_another_owners_wait() {
     let inbox = setup.until("inbox", |rows| rows.len() == 3);
     assert_eq!(inbox[2][3..5], ["2", "kept"]);
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
-    // Task 2 keeps the close; task 1, mid-turn, waits on it next and is caught up.
-    setup.publish(&closed());
+    // Task 2 keeps a second review, which fires no checks wait; task 1, mid-turn, waits on it next
+    // and is caught up.
+    setup.publish(&on_pull(
+        "github.pull_request_review.submitted",
+        json!({ "state": "commented", "actor": "bo", "github_id": 301 }),
+    ));
     setup.until("inbox", |rows| rows.len() == 4);
     setup.release("hold-call");
     setup.until("runs", |_| setup.replies().len() == 3);
