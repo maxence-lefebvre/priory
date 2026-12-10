@@ -675,3 +675,36 @@ fn progress_refuses_a_bad_acceptance_criteria_shape_and_stores_nothing() {
     }
     assert_eq!(api(&address, "/api/tasks/1")["progress"], Value::Null);
 }
+
+#[test]
+fn a_task_from_an_issue_shows_its_title_description_and_link_and_its_ask_the_title() {
+    let mut setup = Setup::new("task-issue", SERVE);
+    setup.seed();
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let issue = json!({ "issue": "ENG-7", "title": "Fix the login",
+        "url": "https://linear.app/acme/issue/ENG-7", "issue_description": "Steps\n<b>bold</b>" });
+    db.execute(
+        "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+         VALUES ('issue-7', 'linear.issue.entered', 'ENG-7', '2026-11-17T11:00:00Z', ?1, '[]', 'task')",
+        [issue.to_string()],
+    )
+    .unwrap();
+    db.execute("UPDATE tasks SET source = 'issue-7' WHERE id = 1", [])
+        .unwrap();
+    let address = setup.start(&["serve", &setup.factory()]);
+
+    let task = api(&address, "/api/tasks/1");
+    let other = api(&address, "/api/tasks/2");
+    let asks = api(&address, "/api/asks");
+
+    assert_eq!(task["brief"]["title"], "Fix the login");
+    assert_eq!(task["brief"]["description"], "Steps\n<b>bold</b>");
+    assert_eq!(task["brief"]["url"], "https://linear.app/acme/issue/ENG-7");
+    assert_eq!(task["asks"][0]["task_title"], "Fix the login");
+    assert_eq!(asks["asks"][0]["task_title"], "Fix the login");
+    let brief = &other["brief"];
+    assert_eq!(
+        (&brief["title"], &brief["description"], &brief["url"]),
+        (&Value::Null, &Value::Null, &Value::Null)
+    );
+}
