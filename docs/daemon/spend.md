@@ -165,6 +165,8 @@ picked task's agent.
 - `priory costs` ends with a table of every cap, its limit and what it spent. A `task` cap shows the
   most an active task under it spent, and which task. Its `--json` also lists each task held at a
   cap (see [serve.md](../reference/serve.md#costs)).
+- `GET /api/usage` gives each plan window's reading, its cap, its pace and whether the reading is
+  fresh (see [serve.md](../reference/serve.md#usage)).
 - The Herdr adapter's [usage line](../reference/herdr-panels.md#the-usage-line) shows today's and
   this week's spend against the factory's caps, and how many tasks are held at a cap.
 
