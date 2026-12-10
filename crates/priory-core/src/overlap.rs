@@ -12,8 +12,10 @@ use std::sync::Mutex;
 /// request, or whose workflow sets `overlap = false`, is never held. A person's release of the hold stays final for that earlier task. Tasks in
 /// other repositories never overlap, a task never waits on one that waits on it, and a stacked batch
 /// entry never waits on a task it is stacked on. A file that matches `[queue] overlap_ignore` never
-/// counts.
+/// counts. A task whose pull requests all merged is never held and holds no other, and an overlap
+/// hold that now names one is released, even with the check off.
 pub(crate) fn tick(db: &mut Connection, factory: &Factory, home: &Path) -> rusqlite::Result<()> {
+    release_stale(db)?;
     if !factory.overlap() {
         return Ok(());
     }
@@ -71,6 +73,9 @@ fn overlaps(db: &Connection, factory: &Factory) -> rusqlite::Result<Vec<(i64, Ho
         .collect::<rusqlite::Result<_>>()?;
     let mut holds = Vec::new();
     for (task, files) in waiting {
+        if crate::tools::all_merged(db, task)? {
+            continue;
+        }
         let earlier: Vec<(i64, Vec<String>)> = db
             .prepare(
                 "SELECT id, files FROM tasks WHERE id < ?1 AND json_array_length(files) > 0
@@ -102,7 +107,7 @@ fn overlaps(db: &Connection, factory: &Factory) -> rusqlite::Result<Vec<(i64, Ho
                 })
                 .map(String::as_str)
                 .collect();
-            if shared.is_empty() {
+            if shared.is_empty() || crate::tools::all_merged(db, other)? {
                 continue;
             }
             let said: bool = db.query_row(
@@ -129,6 +134,59 @@ fn overlaps(db: &Connection, factory: &Factory) -> rusqlite::Result<Vec<(i64, Ho
         }
     }
     Ok(holds)
+}
+
+/// Meets each open condition of an overlap hold whose held task, or the task it names, has every
+/// pull request merged, or whose named task changed no file: none of them can conflict at merge.
+fn release_stale(db: &mut Connection) -> rusqlite::Result<()> {
+    let open: Vec<(i64, i64, String)> = db
+        .prepare(
+            "SELECT holds.id, holds.task, holds.reason FROM holds JOIN tasks ON tasks.id = holds.task
+             WHERE holds.released IS NULL AND holds.met IS NULL AND tasks.state = 'held'
+             AND holds.reason LIKE 'overlaps task % on %' ORDER BY holds.id",
+        )?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut stale = Vec::new();
+    for (id, task, reason) in open {
+        let Some(other) = reason
+            .strip_prefix("overlaps task ")
+            .and_then(|rest| rest.split_once(' '))
+            .and_then(|(other, _)| other.parse::<i64>().ok())
+        else {
+            continue;
+        };
+        let how = if crate::tools::all_merged(db, other)? {
+            format!("task {other} merged")
+        } else if crate::tools::all_merged(db, task)? {
+            format!("task {task} merged")
+        } else if changed_nothing(db, other)? {
+            format!("task {other} changed no file")
+        } else {
+            continue;
+        };
+        stale.push((id, how));
+    }
+    if stale.is_empty() {
+        return Ok(());
+    }
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    for (id, how) in stale {
+        hold::meet(&tx, id, &how)?;
+    }
+    tx.commit()
+}
+
+/// Whether `task` is gone or its latest recorded run left its branch with no changed file.
+fn changed_nothing(db: &Connection, task: i64) -> rusqlite::Result<bool> {
+    let files: Option<Option<String>> = db
+        .query_row("SELECT files FROM tasks WHERE id = ?1", [task], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    Ok(files
+        .flatten()
+        .is_none_or(|files| files_of(&files).is_empty()))
 }
 
 struct Wait {
@@ -387,6 +445,113 @@ mod tests {
         assert_eq!(
             found,
             [(2, "overlaps task 1 on web/pnpm-lock.yaml".to_owned())]
+        );
+    }
+
+    /// Tasks 1 to 3 of one repository, each with its state, all changing `shared.txt`.
+    fn chain(states: [&str; 3]) -> Connection {
+        let db = crate::state::memory();
+        for (id, state) in (1..).zip(states) {
+            task(&db, id, state, &format!("/w/owner/repo/{id}"));
+        }
+        db
+    }
+
+    fn merged(db: &Connection, task: i64) {
+        db.execute(
+            "INSERT INTO pull_requests (task, resource, branch, base, state)
+             VALUES (?1, 'github:owner/repo#' || ?1, 'priory/' || ?1, 'main', 'merged')",
+            [task],
+        )
+        .unwrap();
+    }
+
+    fn reasons(db: &Connection) -> Vec<(i64, String)> {
+        overlaps(db, &Factory::default())
+            .unwrap()
+            .into_iter()
+            .map(|(task, hold)| (task, hold.reason))
+            .collect()
+    }
+
+    #[test]
+    fn a_task_whose_pull_requests_all_merged_is_not_held() {
+        let db = chain(["running", "queued", "done"]);
+        merged(&db, 2);
+
+        assert_eq!(reasons(&db), []);
+    }
+
+    #[test]
+    fn a_merged_task_holds_no_later_task() {
+        let db = chain(["held", "ready", "done"]);
+        merged(&db, 1);
+
+        assert_eq!(reasons(&db), []);
+    }
+
+    #[test]
+    fn a_held_task_that_changed_no_file_holds_no_later_task() {
+        let db = chain(["held", "ready", "done"]);
+        db.execute("UPDATE tasks SET files = '[]' WHERE id = 1", [])
+            .unwrap();
+
+        assert_eq!(reasons(&db), []);
+    }
+
+    #[test]
+    fn overlap_holds_on_a_merged_task_release_on_the_next_tick() {
+        // Task 1 merged long ago and sits held; tasks 2 and 3 were held on it.
+        let mut db = chain(["held", "queued", "queued"]);
+        merged(&db, 1);
+        db.execute("UPDATE tasks SET files = '[]' WHERE id = 3", [])
+            .unwrap();
+        db.execute(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source, worktree, files)
+             VALUES (4, 'k4', 'implement', 'check', 'queued', 't', 's', '/w/owner/repo/4', '[\"shared.txt\"]')",
+            [],
+        )
+        .unwrap();
+        let tx = db.transaction().unwrap();
+        for (task, target) in [(2, 1), (3, 1), (4, 3)] {
+            let held = Hold {
+                reason: format!("overlaps task {target} on shared.txt"),
+                after: vec![After::Task(target)],
+                ..Hold::default()
+            };
+            hold::hold(&tx, task, &held, &Factory::default())
+                .unwrap()
+                .unwrap();
+        }
+        tx.commit().unwrap();
+
+        release_stale(&mut db).unwrap();
+
+        let states: Vec<(i64, String)> = db
+            .prepare("SELECT id, state FROM tasks WHERE id > 1 ORDER BY id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            states,
+            [
+                (2, "queued".to_owned()),
+                (3, "queued".to_owned()),
+                (4, "queued".to_owned())
+            ]
+        );
+        let met: Vec<String> = db
+            .prepare("SELECT met_as FROM holds ORDER BY id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            met,
+            ["task 1 merged", "task 1 merged", "task 3 changed no file"]
         );
     }
 }

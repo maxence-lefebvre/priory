@@ -548,6 +548,13 @@ earlier task that is done with no open pull request places no hold. A pull
 request closed without a merge releases it. After `priory release`, the daemon does not hold the task
 for that earlier task again.
 
+A task whose pull requests all merged is never held, and never holds another task: its changes are
+already on the default branch. Such a task can be queued again, as when a merge fires its `checks`
+wait (see [waits.md](waits.md#waits)). A task that changed no file holds no task either, even
+while it is `held`. On each tick, from the first after a start, the daemon releases an open overlap
+hold when the earlier task or the held task now has every pull request merged, or when the earlier
+task changed no file. It does so even with the check turned off.
+
 The check keeps new work from starting beside open work. A task that already has work on an open
 pull request of its repository, such as a review or CI fix, is never held. It has such work when the
 pull request is recorded for it, when its key names it, with or without the `cli:` prefix, or when
