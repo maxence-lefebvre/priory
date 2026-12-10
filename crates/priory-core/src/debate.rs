@@ -3,9 +3,10 @@
 
 use crate::tools::{self, Run};
 use crate::trace::{self, Trace};
-use priory_factory::factory::{Debate, Factory, Step};
+use priory_factory::factory::{Debate, Factory, Price, Step};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// The longest argument a position may carry, in characters.
@@ -289,9 +290,13 @@ pub(crate) fn position(
     ))
 }
 
-/// The debate's cost so far, priced from each turn's own record.
-fn cost(tx: &Transaction, factory: &Factory, debate: i64) -> rusqlite::Result<f64> {
-    let mut statement = tx.prepare(
+/// The debate's cost so far, priced from each turn's own record at its own model.
+pub(crate) fn cost(
+    db: &Connection,
+    prices: &BTreeMap<String, Price>,
+    debate: i64,
+) -> rusqlite::Result<f64> {
+    let mut statement = db.prepare(
         "SELECT json_extract(event, '$.data.model'),
            coalesce(json_extract(event, '$.data.tokens.input'), 0),
            coalesce(json_extract(event, '$.data.tokens.output'), 0),
@@ -308,7 +313,7 @@ fn cost(tx: &Transaction, factory: &Factory, debate: i64) -> rusqlite::Result<f6
     let mut dollars = 0.0;
     for row in rows {
         let (model, tokens) = row?;
-        if let Some(price) = model.and_then(|model| factory.prices.get(&model)) {
+        if let Some(price) = model.and_then(|model| prices.get(&model)) {
             dollars += crate::report::dollars(&tokens, price);
         }
     }
@@ -375,7 +380,7 @@ pub(crate) fn settle(
         );
         return stop(tx, trace, run, debate, &why).map(Some);
     }
-    let spent = cost(tx, factory, debate)?;
+    let spent = cost(tx, &factory.prices, debate)?;
     if spent >= table.cap {
         let why = format!(
             "the cap was reached: the debate cost {} of its {} cap",
@@ -487,7 +492,7 @@ pub(crate) fn record(
         "rounds": positions.last().map_or(0, |last| last.round),
         "openings_agreed": positions.len() >= 2 && positions[0].verdict == positions[1].verdict,
         "changed": changed,
-        "cost_usd": cost(tx, factory, debate)?,
+        "cost_usd": cost(tx, &factory.prices, debate)?,
     })))
 }
 

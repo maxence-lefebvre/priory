@@ -107,6 +107,7 @@ test("Needs me lists the asks oldest first, then the stopped tasks, then what ne
     ["asleep", "4 tasks asleep on waits"],
     ["report", "ci: 1 report to read: merges this week"],
     ["held", "held: waits for the release on Monday"],
+    ["stall", "short of disk by 4.1 GB; task 7 waits for room"],
   ]);
 });
 
@@ -141,10 +142,9 @@ test("a to-do's due time reads in the panel's local time with a relative hint", 
   }
 });
 
-test("the room and intake banners, Since you looked and Up next come from the desk and the queue", () => {
+test("the intake banner, Since you looked and Up next come from the desk and the queue", () => {
   const model = deskModel(data, { now });
   assert.deepEqual(model.banners, [
-    "stalled 58 min ago: short of disk by 4.1 GB; task 7 waits for room",
     "the intake fails to poll github since 2026-11-20T10:58:00Z: gh api repos/owner/repo/issues/events?per_page=100&page=1 failed: HTTP 401: Bad credentials",
   ]);
   assert.equal(model.since.from, "09:12");
@@ -158,19 +158,26 @@ test("the room and intake banners, Since you looked and Up next come from the de
   ]);
 });
 
-test("a reached spend cap is a banner after the room and intake banners, as on the web Desk", () => {
+test("a reached spend cap is a banner after the intake banner, as on the web Desk", () => {
   const cap = "spend cap: the factory spent $41.20 of its day cap of $40.00";
   const model = deskModel({ ...data, desk: { ...data.desk, caps: [cap] } }, { now });
-  assert.equal(model.banners.length, 3);
-  assert.equal(model.banners[2], cap);
+  assert.equal(model.banners.length, 2);
+  assert.equal(model.banners[1], cap);
 });
 
-test("the pause and stall banners say when in the web Desk's relative words, not a raw time", () => {
-  const banners = (/** @type {any} */ fields) => deskModel({ ...data, desk: { ...data.desk, ...fields } }, { now }).banners.slice(0, 2);
-  assert.deepEqual(banners({ paused: "paused since 2026-11-18T08:00:00Z: freeze since 2026-11-17T00:00:00Z", banner: "stalled since 2026-11-20T11:59:40Z" }), [
+test("the pause banner says when in the web Desk's relative words, not a raw time", () => {
+  const banners = (/** @type {any} */ fields) => deskModel({ ...data, desk: { ...data.desk, ...fields } }, { now }).banners.slice(0, 1);
+  assert.deepEqual(banners({ paused: "paused since 2026-11-18T08:00:00Z: freeze since 2026-11-17T00:00:00Z" }), [
     "paused on Nov 18, 08:00: freeze since 2026-11-17T00:00:00Z",
-    "stalled just now",
   ]);
+});
+
+test("a stalled queue shows once on the Desk, as its stall row in Later, with no stall banner", () => {
+  const model = deskModel(data, { now });
+  assert.equal(data.desk.banner, "stalled since 2026-11-20T11:02:00Z: short of disk by 4.1 GB; task 7 waits for room");
+  assert.deepEqual(model.banners.filter((text) => text.includes("waits for room")), []);
+  const rows = model.sections("needs").flatMap((section) => section.rows).filter((row) => row.kind === "stall");
+  assert.deepEqual(rows.map((row) => row.text), ["short of disk by 4.1 GB; task 7 waits for room"]);
 });
 
 test("an empty desk says nothing is queued or scheduled to run next", () => {

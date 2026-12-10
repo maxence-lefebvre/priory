@@ -84,8 +84,11 @@ Before each send starts, the daemon records the batch's upper cursors and counts
 `export_sends` table. A daemon that stops while `curl` runs never sees the send end, so its next start sends
 that same batch again, with no records that landed since. A send whose failure the daemon saw does
 not count, so ordinary failures retry for as long as they last. After 3 sends that no daemon saw
-end, the daemon logs that it gave up and skips the batch. A daemon that restarts in a loop then
-sends each batch at most 3 times, where it used to send it once per restart.
+end, the daemon logs that it gave up and skips the batch. In the same transaction it posts a
+`priory` report on the [desk](desk.md#reports) that names the endpoint and the last trace record
+skipped, since the collector now lacks those spans. While that report is unread, a later skip to
+the same endpoint posts no other, and the next batch the endpoint accepts marks it read. A daemon that restarts in a loop then sends
+each batch at most 3 times, where it used to send it once per restart.
 
 Each harness process gets `OTEL_RESOURCE_ATTRIBUTES` with `priory.task.id` and `priory.run.id`,
 after the daemon's own value when it has one. A harness that exports its own telemetry, such as
@@ -335,6 +338,55 @@ github	high	4	1	25%	2	1	50%
 `--json` prints `{"since": ..., "rows": [...]}`, each row with the counts above as
 `auto_answered`, `overturned`, `audited` and `disagreed`, and `overturned_share` and
 `disagreed_share` as fractions, or null.
+
+## Consults
+
+`priory report consults` measures how well each investigator answers
+([tools.md](tools.md#consulting-an-investigator)). It counts the consults that ended in the window,
+7 days unless `--since` names another, from a run or from a person, one row per investigator:
+
+```
+investigator	consults	reported	unknown	share	no report	seconds	cost
+sentry	4	2	1	33%	1	345	$0.60
+```
+
+- `reported` counts the consults that ended with a report, and `unknown` those the investigator
+  could not answer, a wait for a sign-in included.
+- `share` is `unknown` out of `reported` plus `unknown`, or `-` when both are 0.
+- `no report` counts the consults that got no answer: past the deadline, past the cap, a failed
+  run, or withdrawn because the asking task moved on.
+- `seconds` is the mean time from the question to the consult's end, the wait for room included.
+- `cost` sums each consult's priced tokens. A consult that ended with no tokens, or with a model
+  that has no price, counts as $0. A withdrawn consult also counts as $0, even when its
+  investigator's run spent tokens: the withdrawal records no cost.
+
+A consult still open is not counted. `--json` prints `{"since": ..., "rows": [...]}`, each row with
+`investigator`, `consults`, `reported`, `unknown`, `no_report`, `seconds` and `cost_usd`, and
+`unknown_share` as a fraction, or null.
+
+## Intake
+
+`priory report intake` measures what each trigger's `pre` script does to its requests
+([pre.md](../intake/pre.md)). It counts the `factory.task.requested` and `factory.intake.dropped`
+messages this machine's state file holds in the window, 7 days unless `--since` names another, one
+row per trigger:
+
+```
+trigger	matched	dropped	share	changed	share	failed	share
+sentry-api	5	2	40%	1	20%	2	40%
+```
+
+- `matched` counts the events the trigger matched. Each gives one request or one drop, so a
+  trigger with no `pre` script still has a row.
+- `dropped` counts the requests withheld, by an exit 1 or by `on_error = "drop"`.
+- `changed` counts the requests published with at least one field the script changed.
+- `failed` counts the runs where the script failed, whether `on_error` passed or dropped the
+  request. So a failure that `on_error = "drop"` dropped counts in `dropped` and in `failed`.
+- Each share is its count over `matched`, and `-` when `matched` is 0.
+
+`--json` prints `{"since": ..., "rows": [...]}`, each row with `trigger`, `matched`, `dropped`,
+`changed` and `failed`, and `dropped_share`, `changed_share` and `failed_share` as fractions, or
+null.
 
 ## Attention
 

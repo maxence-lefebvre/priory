@@ -1,0 +1,86 @@
+//! `priory report consults`: per investigator, how many consults ended, the share it could not
+//! answer, how long a consult took and what it cost.
+
+use rusqlite::Connection;
+use serde_json::{Value, json};
+
+/// One investigator, over the consults that ended in the window.
+pub struct Row {
+    pub investigator: String,
+    /// Consults that ended, whatever their outcome.
+    pub consults: i64,
+    /// Of those, the ones that ended with a report.
+    pub reported: i64,
+    /// Of those, the ones the investigator could not answer, a wait for a sign-in included.
+    pub unknown: i64,
+    /// Of those, the ones that got no answer: `deadline`, `cap`, `failed` or `withdrawn`.
+    pub no_report: i64,
+    /// The mean seconds from the question to the consult's end.
+    pub seconds: f64,
+    /// The summed cost in dollars, a consult with no priced tokens counted as 0.
+    pub cost: f64,
+}
+
+/// The rows of the consults that ended since `start`, one per investigator.
+pub fn consults(db: &Connection, start: &str) -> Result<Vec<Row>, String> {
+    let mut statement = db
+        .prepare(
+            "SELECT investigator, count(*), sum(outcome = 'reported'), sum(outcome = 'unknown'),
+               sum(outcome NOT IN ('reported', 'unknown')),
+               avg((julianday(reported) - julianday(asked)) * 86400), total(cost)
+             FROM consults WHERE outcome IS NOT NULL AND reported >= ?1
+             GROUP BY investigator ORDER BY investigator",
+        )
+        .map_err(|error| error.to_string())?;
+    statement
+        .query_map([start], |row| {
+            Ok(Row {
+                investigator: row.get(0)?,
+                consults: row.get(1)?,
+                reported: row.get(2)?,
+                unknown: row.get(3)?,
+                no_report: row.get(4)?,
+                seconds: row.get(5)?,
+                cost: row.get(6)?,
+            })
+        })
+        .and_then(Iterator::collect)
+        .map_err(|error| error.to_string())
+}
+
+/// The share of answered consults that were `unknown`, or none when none was answered.
+fn unknown_share(row: &Row) -> Option<f64> {
+    let answered = row.reported + row.unknown;
+    (answered > 0).then(|| row.unknown as f64 / answered as f64)
+}
+
+pub fn json(since: &str, rows: &[Row]) -> Value {
+    json!({
+        "since": since,
+        "rows": rows.iter().map(|row| json!({
+            "investigator": row.investigator, "consults": row.consults,
+            "reported": row.reported, "unknown": row.unknown,
+            "unknown_share": unknown_share(row), "no_report": row.no_report,
+            "seconds": row.seconds.round(), "cost_usd": (row.cost * 100.0).round() / 100.0,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+pub fn print(rows: &[Row]) {
+    crate::state::emit(
+        "investigator\tconsults\treported\tunknown\tshare\tno report\tseconds\tcost",
+    );
+    for row in rows {
+        crate::state::emit(&format!(
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t${:.2}",
+            row.investigator,
+            row.consults,
+            row.reported,
+            row.unknown,
+            unknown_share(row).map_or_else(|| "-".to_owned(), crate::judge::percent),
+            row.no_report,
+            row.seconds.round(),
+            row.cost
+        ));
+    }
+}

@@ -115,7 +115,8 @@ and every command is in [the command reference](../reference/cli.md).
   `done`.
 - [decisions.md](decisions.md): decision models, triage of feedback, `priory calibrate`, and the
   fallback.
-- [debates.md](debates.md): debate steps: two agents' turns, when the debate ends, and its cost.
+- [debates.md](debates.md): debate steps: two agents' turns, when the debate ends, its cost, and
+  the report that measures them.
 - [asks.md](asks.md): delivering an outside ask's answer to the session that asked.
 - [outbox.md](outbox.md): prompt states and how the daemon types a prompt.
 - [kept-runs.md](kept-runs.md): runs of a step with `keep = true`, whose agent process outlives their

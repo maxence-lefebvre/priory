@@ -14,6 +14,23 @@ export function activityOf(task) {
   return rows.sort((a, b) => (Date.parse(b.time) || 0) - (Date.parse(a.time) || 0));
 }
 
+// What each queued prompt's row says under its words.
+const WAITS = { queued: "queued: typed once the agent is idle", held: "held for the next run" };
+
+/**
+ * The prompts still waiting for the task's agent, oldest first, as rows `{ id, tile, words, note, created }`:
+ * a person's say in their own words, any other prompt by its first line.
+ */
+export function queuedPrompts(task) {
+  return (task.prompts || []).filter((prompt) => WAITS[prompt.state]).map((prompt) => ({
+    id: prompt.id,
+    tile: prompt.state === "held" ? "asleep" : "queued",
+    words: prompt.said || (prompt.text || "").split("\n").find((line) => line.trim()) || "",
+    note: WAITS[prompt.state],
+    created: prompt.created,
+  }));
+}
+
 /**
  * The rows with each stretch of more than 5 events cut to its newest 3, then a fold
  * `{ kind: "fold", key, rows }` of the rest. Only events fold: an answered ask or a run, failed

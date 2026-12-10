@@ -23,7 +23,7 @@
     },
     "ViewFilterChanged": {
       "additionalProperties": false,
-      "description": "A saved Linear view whose filter changed since the previous poll. The issues the change brought\nin or took out publish no `linear.issue.entered` or `linear.issue.left` and request no task.",
+      "description": "A saved Linear view whose filter changed since the previous poll. The issues the change brought\nin or took out publish `linear.issue.entered` and `linear.issue.left` only when a pool trigger\nwith `backfill` watches the view, and then reach only those triggers' pools.",
       "properties": {
         "baseline": {
           "description": "True when the event came from the first poll of its stream.",
@@ -38,6 +38,13 @@
         },
         "left": {
           "description": "The identifiers of the issues in the view at the previous poll that are not in it now.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "pools": {
+          "description": "The pools of the view's `backfill` pool triggers, which the change fed; empty when no\ntrigger heard it. Absent from events published before the field existed.",
           "items": {
             "type": "string"
           },
@@ -78,7 +85,7 @@
       "type": "object"
     }
   },
-  "description": "A saved Linear view whose filter changed since the previous poll. The issues the change brought\nin or took out publish no `linear.issue.entered` or `linear.issue.left` and request no task.",
+  "description": "A saved Linear view whose filter changed since the previous poll. The issues the change brought\nin or took out publish `linear.issue.entered` and `linear.issue.left` only when a pool trigger\nwith `backfill` watches the view, and then reach only those triggers' pools.",
   "properties": {
     "data": {
       "$ref": "#/definitions/ViewFilterChanged"

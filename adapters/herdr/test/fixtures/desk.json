@@ -134,6 +134,20 @@
       "step": "triage",
       "task": 7,
       "what": "now"
+    },
+    {
+      "back_early": null,
+      "generation": null,
+      "id": 1,
+      "key": null,
+      "kind": "stall",
+      "lane": null,
+      "since": "2026-11-20T11:02:00Z",
+      "snoozed_at": null,
+      "snoozed_until": null,
+      "step": null,
+      "task": 7,
+      "what": "short of disk by 4.1 GB; task 7 waits for room"
     }
   ],
   "last_visit": "2026-11-20T09:12:00Z",
