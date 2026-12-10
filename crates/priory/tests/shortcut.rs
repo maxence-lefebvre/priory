@@ -164,6 +164,20 @@ impl Slack {
         }
     }
 
+    /// Waits until `done` holds, and names the replies and the intake's stderr when it times out.
+    fn wait_for(&self, what: &str, mut done: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for {what}; replies: {:?}\nintake: {}",
+                replies(self),
+                fs::read_to_string(self.dir.join("stderr")).unwrap_or_default()
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     fn published(&self) -> Vec<Stored> {
         let Ok(bus) = Bus::open(&self.dir.join("bus.db")) else {
             return Vec::new();
@@ -290,7 +304,7 @@ fn with_no_requestable_workflow_the_shortcut_says_so_and_opens_no_form() {
 
     socket.send(envelope("e1", shortcut(ALLOWED))).unwrap();
     read(&mut socket);
-    wait_for("the reply", || replies(&slack).len() == 1);
+    slack.wait_for("the reply", || replies(&slack).len() == 1);
 
     assert!(replies(&slack)[0].contains("requestable = false"));
     assert!(!slack.calls().iter().any(|call| call.contains("views.open")));
@@ -324,14 +338,6 @@ fn replies(slack: &Slack) -> Vec<String> {
         .collect()
 }
 
-fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !done() {
-        assert!(Instant::now() < deadline, "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
 fn requests(slack: &Slack) -> Vec<Value> {
     slack
         .published()
@@ -357,12 +363,12 @@ fn an_allowed_submission_queues_the_thread_once_and_says_so() {
         ))
         .unwrap();
     read(&mut socket);
-    wait_for("the first reply", || replies(&slack).len() == 1);
+    slack.wait_for("the first reply", || replies(&slack).len() == 1);
     socket
         .send(envelope("e3", submission(&opened, ALLOWED, "Another note")))
         .unwrap();
     read(&mut socket);
-    wait_for("the second reply", || replies(&slack).len() == 2);
+    slack.wait_for("the second reply", || replies(&slack).len() == 2);
 
     let key = format!("slack:{CHANNEL}:{THREAD}");
     let requests = requests(&slack);
@@ -405,7 +411,7 @@ fn a_thread_whose_task_ended_is_queued_again() {
             .send(envelope(envelope_id, submission(&opened, ALLOWED, note)))
             .unwrap();
         read(&mut socket);
-        wait_for("the reply", || replies(&slack).len() == replied);
+        slack.wait_for("the reply", || replies(&slack).len() == replied);
     };
 
     submit("e2", "Fix the Safari login", 1);
@@ -442,7 +448,7 @@ fn a_rate_limited_connection_waits_the_retry_after_slack_sent() {
 
     // The intake says how long it waits before it sleeps, so the test never waits those 30 s.
     let stderr = || fs::read_to_string(slack.dir.join("stderr")).unwrap_or_default();
-    wait_for("the retry", || stderr().contains("retrying in"));
+    slack.wait_for("the retry", || stderr().contains("retrying in"));
 
     let stderr = stderr();
     assert!(
@@ -458,7 +464,7 @@ fn a_person_off_the_allowlist_is_refused_and_nothing_is_queued() {
     let mut socket = slack.accept();
     socket.send(envelope("e1", shortcut("U0STRANGER"))).unwrap();
     read(&mut socket);
-    wait_for("the refusal", || replies(&slack).len() == 1);
+    slack.wait_for("the refusal", || replies(&slack).len() == 1);
     let opened = json!({"view": {"callback_id": "priory_queue", "private_metadata": json!({
         "channel": CHANNEL, "thread": THREAD,
         "response_url": "https://hooks.slack.com/app-actions/T0MJR11A4/1/secret",
@@ -467,7 +473,7 @@ fn a_person_off_the_allowlist_is_refused_and_nothing_is_queued() {
         .send(envelope("e2", submission(&opened, "U0STRANGER", "sneak")))
         .unwrap();
     read(&mut socket);
-    wait_for("the second refusal", || replies(&slack).len() == 2);
+    slack.wait_for("the second refusal", || replies(&slack).len() == 2);
 
     let refusal = "You are not on this Priory's `[slack.shortcut] users`, so nothing was queued.";
     assert_eq!(replies(&slack), [refusal, refusal]);
@@ -552,7 +558,7 @@ fn a_full_queue_answers_busy() {
             .unwrap();
         read(&mut socket);
     }
-    wait_for("a busy reply", || !replies(&slack).is_empty());
+    slack.wait_for("a busy reply", || !replies(&slack).is_empty());
     fs::remove_file(slack.dir.join("hold")).unwrap();
 
     let busy = "Priory is busy with other requests; try again in a minute.";
@@ -590,7 +596,7 @@ fn a_submission_completes_a_thread_whose_source_was_published_without_its_task()
         .send(envelope("e2", submission(&opened, ALLOWED, "Fix it")))
         .unwrap();
     read(&mut socket);
-    wait_for("the reply", || replies(&slack).len() == 1);
+    slack.wait_for("the reply", || replies(&slack).len() == 1);
 
     let requests = requests(&slack);
     assert_eq!(requests.len(), 1, "{requests:?}");
@@ -610,7 +616,7 @@ fn a_reply_url_with_a_newline_cannot_add_a_curl_option() {
     read(&mut socket);
     socket.send(envelope("e2", shortcut("U0STRANGER"))).unwrap();
     read(&mut socket);
-    wait_for("the second refusal", || replies(&slack).len() == 1);
+    slack.wait_for("the second refusal", || replies(&slack).len() == 1);
 
     assert!(!slack.calls().iter().any(|call| call.contains("elsewhere")));
     let stderr = fs::read_to_string(slack.dir.join("stderr")).unwrap();

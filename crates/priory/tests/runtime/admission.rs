@@ -77,7 +77,9 @@ fn a_run_that_uses_its_promised_memory_does_not_count_it_twice() {
     // File cache is free memory already, so 8 GB of it in the scope frees no promise.
     scoped(&setup, &runs[0][3], 0);
     std::thread::sleep(Duration::from_millis(1500));
-    assert_eq!(setup.rows("tasks")[1][7], reason);
+    // The sweep fetches the first run's repository, and a fetch wait comes before the room check.
+    let tasks = setup.until("tasks", |rows| !rows[1][7].starts_with("waits to fetch "));
+    assert_eq!([&tasks[1][4], &tasks[1][7]], ["queued", reason]);
     // Its scope now holds 4 GB of its own, which the 12 GB measured free already leaves out.
     scoped(&setup, &runs[0][3], 4);
 
