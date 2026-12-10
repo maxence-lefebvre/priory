@@ -2,8 +2,9 @@
 // ? lists every key, and G then a letter opens a panel. Never inside a field or under a sheet.
 // `keys` are the entries' own, `at` the place on screen, and `rows` the asks the list draws, each
 // { href, current }, `onBody` whether no control has the focus, `find` focuses the list's search
-// box, false when it has none, `help` opens the shortcuts sheet, `on` whether single-key shortcuts
-// are on, and `now` the time of the press in ms.
+// box, false when it has none, `help` opens the shortcuts sheet, `next` the id of the open ask that
+// ranks first, null with none, `on` whether single-key shortcuts are on, and `now` the time of the
+// press in ms.
 
 /** G then one of these letters opens its panel: [address, name]. */
 export const GO = { d: ["/", "Desk"], a: ["/asks", "Asks"], t: ["/tasks", "Tasks"], r: ["/runs", "Runs"], i: ["/inbox", "Inbox"], q: ["/queue", "Queue"] };
@@ -16,7 +17,7 @@ export const rowsOf = (elements) => elements
   .filter((row) => (row.closest("tr") ?? row) === row)
   .map((row) => ({ href: row.getAttribute("href") || row.dataset.href, current: row.getAttribute("aria-current") === "true" }));
 
-export function shortcut(event, { at, rows, onBody, go, add, find, help, keys, on = true, now = Date.now() }) {
+export function shortcut(event, { at, rows, onBody, go, add, find, help, keys, next = null, on = true, now = Date.now() }) {
   if (event.target?.closest?.("input, textarea, select, [contenteditable]")) return;
   // WCAG 2.1.4: the setting turns off every character key; Enter and Esc are not character keys.
   if (!on && event.key.length === 1) return;
@@ -26,6 +27,12 @@ export function shortcut(event, { at, rows, onBody, go, add, find, help, keys, o
   if (chord && GO[event.key]) {
     event.preventDefault();
     go(GO[event.key][0]);
+    return;
+  }
+  // G then N opens the ask that ranks first, or the Asks panel, which says none is open.
+  if (chord && event.key === "n") {
+    event.preventDefault();
+    go(next === null ? "/asks" : `/asks/${next}`);
     return;
   }
   const move = (to) => to && go(to.href);
