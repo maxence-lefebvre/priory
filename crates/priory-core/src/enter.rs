@@ -1,8 +1,9 @@
 //! Submits the prompts the outbox pasted. Enter goes as its own key press, a moment after the
 //! paste, so the agent never reads it as part of the paste. When no `UserPromptSubmit` follows,
-//! Enter goes once more, and the text is never pasted again.
+//! Enter goes once more while the paste still shows in the agent's input, and the text is never
+//! pasted again. A turn the agent starts by itself defers each Enter to the turn's end.
 
-use crate::state;
+use crate::state::{self, Delivery};
 use priory_runtime::runtime;
 use rusqlite::Connection;
 use std::time::{Duration, Instant};
@@ -24,6 +25,7 @@ enum Stage {
 struct Pasted {
     outbox: i64,
     pane: String,
+    text: String,
     compact: bool,
     stage: Stage,
     at: Instant,
@@ -45,10 +47,11 @@ pub(crate) struct Entering(Vec<Pasted>);
 
 impl Entering {
     /// Notes that the text of the attempted prompt `outbox` was pasted into `pane`.
-    pub(crate) fn pasted(&mut self, outbox: i64, pane: String, compact: bool) {
+    pub(crate) fn pasted(&mut self, outbox: i64, pane: String, text: String, compact: bool) {
         self.0.push(Pasted {
             outbox,
             pane,
+            text,
             compact,
             stage: Stage::Pasted,
             at: Instant::now(),
@@ -64,9 +67,10 @@ impl Entering {
     }
 
     /// Presses Enter on each prompt pasted `GAP` ago, presses it once more on each that got no
-    /// `UserPromptSubmit` within `AGAIN`, and marks `uncertain` each still without one
-    /// `UNCONFIRMED` later. A `/compact` gets one Enter: its end is a `SessionStart`, which can take
-    /// minutes. While a person holds the run's keyboard, each wait starts over.
+    /// `UserPromptSubmit` within `AGAIN` while its paste still shows, and marks `uncertain` each
+    /// still without one `UNCONFIRMED` later, or whose run ended first. A `/compact` gets one Enter:
+    /// its end is a `SessionStart`, which can take minutes. While a person holds the run's keyboard,
+    /// or the agent is in a turn of its own, each wait starts over.
     pub(crate) fn tick(&mut self, db: &Connection) -> rusqlite::Result<()> {
         let mut kept = Vec::with_capacity(self.0.len());
         for mut pasted in std::mem::take(&mut self.0) {
@@ -79,24 +83,51 @@ impl Entering {
                 kept.push(pasted);
                 continue;
             }
-            let waits = state::unsubmitted(db, pasted.outbox)?;
-            match pasted.stage {
-                Stage::Pasted if pasted.compact || waits => {
-                    if press(&pasted) && !pasted.compact {
+            if pasted.compact {
+                press(&pasted);
+                continue;
+            }
+            match (state::delivery(db, pasted.outbox)?, pasted.stage) {
+                (Delivery::Settled, _) => {}
+                (Delivery::Ended, _) => {
+                    eprintln!(
+                        "priory daemon: prompt {} is uncertain: its run ended before it was submitted",
+                        pasted.outbox
+                    );
+                    state::unconfirmed(db, pasted.outbox)?;
+                }
+                (Delivery::Busy, _) => {
+                    pasted.at = Instant::now();
+                    kept.push(pasted);
+                }
+                (Delivery::Idle, Stage::Pasted) => {
+                    if press(&pasted) {
                         pasted.stage = Stage::Entered;
                         pasted.at = Instant::now();
                         kept.push(pasted);
                     }
                 }
-                Stage::Entered if waits => {
-                    if press(&pasted) {
+                (Delivery::Idle, Stage::Entered) => {
+                    // An empty input row means the first Enter took it, and its submit is late.
+                    if runtime::holds_paste(&pasted.pane, &pasted.text) == Some(false)
+                        || press(&pasted)
+                    {
                         pasted.stage = Stage::Again;
                         pasted.at = Instant::now();
                         kept.push(pasted);
                     }
                 }
-                Stage::Again if waits => state::unconfirmed(db, pasted.outbox)?,
-                _ => {}
+                (Delivery::Idle, Stage::Again) => {
+                    let why = match runtime::holds_paste(&pasted.pane, &pasted.text) {
+                        Some(true) => "it still sits pasted in the agent's input",
+                        _ => "no UserPromptSubmit confirmed it",
+                    };
+                    eprintln!(
+                        "priory daemon: prompt {} is uncertain after two Enters: {why}",
+                        pasted.outbox
+                    );
+                    state::unconfirmed(db, pasted.outbox)?;
+                }
             }
         }
         self.0 = kept;

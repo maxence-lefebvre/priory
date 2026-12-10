@@ -3,7 +3,9 @@
 # FAKE_DIR holds args.log, env.log (variable names), otel.log (OTEL_RESOURCE_ATTRIBUTES, if set), pid, typed.log, pending (a paste arrived), submitted (a prompt was submitted),
 # the hold files hold-submit, hold-call (after the submit, before the turn's tool call) and hold-stop,
 # drop-enter (the number of Enters after a paste to lose), burst (lose an Enter that comes within 0.2s
-# of its paste), dropped.log (one line per lost Enter),
+# of its paste), dropped.log (one line per lost Enter), self-turn (seconds of a turn of its own that
+# the next paste's Enter lands in and is lost, as when a background task finishes; it starts with a
+# UserPromptSubmit for that task's notification),
 # silent (show its content and never report a hook, as when Claude waits on its trust dialog),
 # silent-resume (the same, only when launched with --resume, as Claude 2.1.330 on some resumes), and
 # die (show its content and exit before any hook, as a harness that fails to start), and
@@ -388,6 +390,15 @@ while :; do
         [[ $line == *$'\e[201~'* ]] || continue
         ended=1
         printf '%s' "$prompt" > "$FAKE_DIR/pending"
+        if [ -e "$FAKE_DIR/self-turn" ]; then
+          own=$(cat "$FAKE_DIR/self-turn")
+          rm "$FAKE_DIR/self-turn"
+          hook UserPromptSubmit '<task-notification>a background task finished</task-notification>'
+          sleep "$own"
+          while IFS= read -r -t 0.05 _; do echo >> "$FAKE_DIR/dropped.log"; done
+          hook Stop
+          continue
+        fi
       fi
       dropped || break
     done

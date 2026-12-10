@@ -4182,5 +4182,8 @@ fn send_to(path: &Path, spool: &Path, line: &str) -> Result<(), String> {
     append(spool, &format!("{spooled}\n")).map_err(|error| format!("{}: {error}", spool.display()))
 }
 
+mod input;
+pub use input::holds_paste;
+
 #[cfg(test)]
 mod tests;

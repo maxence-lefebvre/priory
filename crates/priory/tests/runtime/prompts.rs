@@ -430,6 +430,89 @@ fn say_types_its_text_into_an_idle_run() {
     );
 }
 
+/// Says `text` to an idle run whose agent, as the say is pasted, starts a turn of its own for a
+/// finished background task, one that outlasts the daemon's second Enter.
+fn say_into_a_turn_of_its_own(name: &str, text: &str) -> Setup {
+    let mut setup = Setup::new(name);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    fs::write(setup.dir.join("fake/self-turn"), "6").unwrap();
+
+    let said = setup.priory(&["say", "1", text]);
+
+    assert!(said.status.success(), "{said:?}");
+    setup
+}
+
+fn says(setup: &Setup) -> Vec<String> {
+    setup
+        .typed()
+        .into_iter()
+        .filter(|typed| typed.starts_with("A person says:"))
+        .collect()
+}
+
+#[test]
+fn a_multi_line_say_pasted_as_the_agent_starts_a_turn_of_its_own_is_submitted_once() {
+    let setup = say_into_a_turn_of_its_own(
+        "say-own-turn",
+        "Rebase on main.\nRun the tests.\nPush the branch.",
+    );
+
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
+    assert_eq!(
+        says(&setup),
+        [
+            "A person says: Rebase on main.\nRun the tests.\nPush the branch.\nEnd this step by calling the result tool of the priory MCP server with one of these outcomes: failed, passed.\n"
+        ]
+    );
+}
+
+#[test]
+fn a_one_line_say_pasted_as_the_agent_starts_a_turn_of_its_own_is_submitted_once() {
+    let setup = say_into_a_turn_of_its_own("say-own-turn-line", "Rebase on main.");
+
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
+    assert_eq!(says(&setup).len(), 1, "{:?}", setup.typed());
+}
+
+#[test]
+fn a_say_the_agent_never_takes_after_a_turn_of_its_own_is_uncertain_on_the_desk() {
+    let setup = say_into_a_turn_of_its_own("say-own-turn-lost", "Rebase on main.\nPush.");
+    fs::write(setup.dir.join("fake/drop-enter"), "1").unwrap();
+
+    let outbox = setup.until("outbox", |rows| with(rows, 3, "uncertain") == 1);
+    assert!(says(&setup).is_empty(), "{:?}", setup.typed());
+    let uncertain: Vec<_> = outbox.iter().filter(|row| row[3] == "uncertain").collect();
+    assert!(uncertain[0][4].starts_with("A person says: Rebase on main."));
+    let items: Vec<_> = desk(&setup, &[])
+        .into_iter()
+        .map(|row| row[1].clone())
+        .collect();
+    assert_eq!(items, ["prompt"]);
+}
+
+#[test]
+fn a_say_whose_run_ends_before_its_enter_takes_is_uncertain() {
+    let setup = say_into_a_turn_of_its_own("say-run-ends", "Rebase on main.\nPush.");
+    setup.until("outbox", |rows| with(rows, 3, "attempted") == 1);
+    std::thread::sleep(Duration::from_secs(1));
+
+    assert!(
+        setup
+            .tmux(&["kill-session", "-t", "priory-1"])
+            .status
+            .success()
+    );
+
+    let outbox = setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[3] == "uncertain" && row[4].starts_with("A person says:"))
+    });
+    assert_eq!(with(&outbox, 3, "attempted"), 0, "{outbox:?}");
+}
+
 #[test]
 fn say_before_the_stop_of_a_turn_that_asked_is_typed_into_the_same_run() {
     let mut setup = Setup::with_workflow("say-before-stop", STEPS);

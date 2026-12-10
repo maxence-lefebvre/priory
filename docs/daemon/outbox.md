@@ -11,7 +11,7 @@ types one twice. `priory outbox` lists every prompt with its state.
 | `queued`    | Waits for the task's run to be idle                                              |
 | `attempted` | Recorded, with the run marked busy, in the transaction before typing             |
 | `confirmed` | Its `UserPromptSubmit` arrived                                                   |
-| `uncertain` | Typed but never confirmed: the daemon stopped, two Enters brought no submit, `hold --now` ended its run, or a send to a cloud session failed |
+| `uncertain` | Typed but never confirmed: the daemon stopped, two Enters brought no submit, its run ended first, `hold --now` ended its run, or a send to a cloud session failed |
 | `held`      | Kept for the task's next run that no debate runs, such as a person's `say` during a debate or a paired task's `message` |
 | `withdrawn` | Never typed: a person revived the task, the agent read it already as [news](routing.md#news-during-a-turn), or the pair it was about ended |
 
@@ -54,9 +54,17 @@ prompt:
 2. It pastes the buffer as one bracketed paste, so newlines do not submit it and key names stay
    literal.
 3. 0.3 seconds later, it presses Enter as a key press of its own.
-4. If no `UserPromptSubmit` arrives within 5 seconds, it presses Enter once more. It never pastes
-   the text again.
-5. If none arrives within 10 seconds of the second Enter, the prompt becomes `uncertain`.
+4. If no `UserPromptSubmit` arrives within 5 seconds, it reads Claude's input row on the pane. While
+   the row still shows the paste, as its `[Pasted text #1 +4 lines]` placeholder or its first
+   line, or when the pane shows no input row, it presses Enter once more. It never pastes the text
+   again.
+5. If none arrives within 10 seconds of the second Enter, the prompt becomes `uncertain`. The
+   daemon logs whether the paste still sat in the input.
+
+Claude can start a turn of its own right after a `Stop`, such as for a background task that just
+finished. That turn fires a `UserPromptSubmit` with other words, and an Enter pressed during it does
+not submit the paste. Each wait then starts over until the turn's `Stop`, and the Enters go after
+it. If the run ends before a submit confirms the prompt, the prompt becomes `uncertain` at once.
 
 Claude fires `SessionStart` before its input reads keys, and reads keys typed before then as one
 paste, Enter included, so the prompt would sit unsent. The wait and the separate Enter prevent
