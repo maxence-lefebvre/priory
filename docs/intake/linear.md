@@ -107,15 +107,22 @@ of its own key, and later events of the issue reach it.
 
 A view's members change when its issues change, and when a person edits its filter. Each view
 marker keeps the filter Linear reported. When a poll finds a different filter, the intake
-re-baselines the view:
+re-baselines the view, so that a filter edit does not flood the queue with task requests:
 
-- It publishes no `linear.issue.entered` or `linear.issue.left`, so the change requests no task.
-- It publishes one `linear.view.changed`, which lists the identifiers of the issues that entered
-  and left.
+- Without a trigger on the view that has both `pool` and `backfill = true`, it publishes no
+  `linear.issue.entered` or `linear.issue.left`, so the change requests no task.
+- With one or more such triggers, it publishes `linear.issue.entered` for each issue the change
+  brought in and `linear.issue.left` for each issue it took out. Each event names only those
+  triggers, so the entered issues fill their pools and no other trigger requests a task. Each
+  `linear.issue.left` runs the full leave handling: it takes its issue out of every pool, drops the
+  waiting requests of the other triggers on the view, and holds their unstarted tasks.
+- Either way it then publishes one `linear.view.changed`, which lists the identifiers of the
+  issues that entered and left, and in `pools` the pools it fed.
 - The daemon posts a report on the desk as `linear`, such as `view 6b3c2f9a1d4e changed its filter:
-  2 issues entered and 1 left, with no task requested` (see [desk.md](../daemon/desk.md#reports)).
+  2 issues entered and 1 left, with no task requested`, or `..., fed to pool backlog` (see
+  [desk.md](../daemon/desk.md#reports)).
 
-An issue that entered the view by changing during the same poll gets no task either.
+An issue that entered the view by changing during the same poll is treated the same way.
 
 A filter that changes while the intake reads the view's pages fails the view's poll, which publishes
 nothing for it. The next poll reads the view again.
@@ -128,6 +135,8 @@ members, so:
 - An edited filter starts a new stream, with its own baseline. It publishes no `linear.issue.left`
   for the old members, and requests tasks only for a `backfill` trigger. That includes an issue whose
   earlier task is done, so set `backfill = false` before you edit the filter of a running factory.
+  A `backfill` pool trigger refills its pool from the new stream's first poll, but the old members'
+  pool items stay until the picker takes them.
 - A filter put back resumes its old members, and publishes what entered and left since.
 
 ### Milestones
@@ -278,7 +287,9 @@ reads its blocker's first completed release. That takes a relation from about 3.
 - A view event's `time` is when the intake noticed the change, at most one poll late.
 - An issue that enters and leaves a view or project between two polls produces no event.
 - A crash between a `linear.view.changed` and its marker re-baselines the view again on restart.
-  An issue that entered the view meanwhile gets no task.
+  An issue that entered the view meanwhile gets no task. The `linear.issue.entered` and
+  `linear.issue.left` of a filter change come before its `linear.view.changed`, so after a crash
+  the next poll publishes only the issues not yet published, under its new position.
 - A marker published before the intake kept filters has none. The first poll after an upgrade
   records the filter and treats the view as unchanged.
 - Start-up recovery never dispatches a baseline event. A crash between a baseline event and the

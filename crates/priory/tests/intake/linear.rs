@@ -307,7 +307,7 @@ fn a_move_to_duplicate_carries_its_state_type_and_the_issue_it_duplicates() {
     );
 }
 
-fn view_with(filter: serde_json::Value, issues: &[u64]) -> Linear {
+pub(super) fn view_with(filter: serde_json::Value, issues: &[u64]) -> Linear {
     Linear {
         view: issues.iter().map(|number| linear_issue(*number)).collect(),
         filter,
@@ -339,6 +339,7 @@ fn a_view_whose_filter_changed_publishes_one_changed_event_and_no_entered_or_lef
             "view": "6b3c2f9a1d4e",
             "entered": ["ENG-8", "ENG-9"],
             "left": ["ENG-7"],
+            "pools": [],
             "baseline": false,
             "triggers": []
         })
