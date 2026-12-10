@@ -46,32 +46,39 @@ pub(crate) fn due(reads: &[Read]) -> Vec<i64> {
 
 /// The close of the pull request of the daemon's open checks gate `gate`, which the intake lost,
 /// when `state`, its read on GitHub, is `MERGED` or `CLOSED`. The daemon records it as the intake's
-/// own close, so the gate's judge decides from it, stacks included. Its branches and head come
-/// from the newest event on the pull request, and its id from the gate, so a second read adds
-/// nothing.
+/// own close, so the gate's judge decides from it, stacks included. Its branch and base come from
+/// the gate's task's stack, which a restack keeps current, else from the newest event on the pull
+/// request; its head from that event. Its id comes from the gate, so a second read adds nothing.
 pub(crate) fn close(db: &Connection, gate: i64, state: &str) -> rusqlite::Result<Option<Message>> {
     let merged = match state {
         "MERGED" => true,
         "CLOSED" => false,
         _ => return Ok(None),
     };
-    let resource: Option<String> = db
+    let found: Option<(String, Option<String>, Option<String>)> = db
         .query_row(
-            "SELECT resource FROM waits WHERE id = ?1 AND daemon
-               AND fired IS NULL AND withdrawn IS NULL",
+            "SELECT waits.resource, pull_requests.branch, pull_requests.base FROM waits
+             LEFT JOIN pull_requests
+               ON pull_requests.task = waits.task AND pull_requests.resource = waits.resource
+             WHERE waits.id = ?1 AND waits.daemon AND waits.fired IS NULL
+               AND waits.withdrawn IS NULL",
             [gate],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
-    let Some((repo, number)) = resource.as_deref().and_then(|resource| {
-        let (repo, number) = resource.strip_prefix("github:")?.rsplit_once('#')?;
-        Some((repo.to_owned(), number.parse::<u64>().ok()?))
-    }) else {
+    let Some((resource, branch, base)) = found else {
+        return Ok(None);
+    };
+    let Some((repo, number)) = resource
+        .strip_prefix("github:")
+        .and_then(|resource| resource.rsplit_once('#'))
+        .and_then(|(repo, number)| Some((repo.to_owned(), number.parse::<u64>().ok()?)))
+    else {
         return Ok(None);
     };
     let newest: Value = db
         .query_row(
-            "SELECT data FROM inbox WHERE type LIKE 'github.pull_request%'
+            "SELECT data FROM inbox WHERE type LIKE 'github.%'
                AND json_extract(data, '$.repo') = ?1 AND json_extract(data, '$.pull_request') = ?2
                AND json_extract(data, '$.head_branch') IS NOT NULL
              ORDER BY seq DESC LIMIT 1",
@@ -101,6 +108,10 @@ pub(crate) fn close(db: &Connection, gate: i64, state: &str) -> rusqlite::Result
             data[field] = value.clone();
         }
     }
+    if let (Some(branch), Some(base)) = (branch, base) {
+        data["head_branch"] = json!(branch);
+        data["base_branch"] = json!(base);
+    }
     let id = uuid::Uuid::new_v5(
         &uuid::Uuid::NAMESPACE_OID,
         format!("priory reread {gate} {state}").as_bytes(),
@@ -115,6 +126,69 @@ pub(crate) fn close(db: &Connection, gate: i64, state: &str) -> rusqlite::Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Task 1 asleep on its checks gate 1 on `github:owner/repo#7`, which a restack moved onto
+    /// `main`, while the newest intake event on it still names the deleted base `priory/0`.
+    fn restacked_gate() -> Connection {
+        let db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source, changed)
+               VALUES (1, 'cli:a', 'w', 's', 'asleep', 'cli', 'a', '2026-01-01T00:00:00Z');
+             INSERT INTO pull_requests (task, resource, branch, base)
+               VALUES (1, 'github:owner/repo#7', 'priory/1', 'main');
+             INSERT INTO runs (id, task, step, tmux, session, ended)
+               VALUES (1, 1, 's', 't', 's', '2026-01-01T00:00:00Z');
+             INSERT INTO results (run, task, step, outcome, summary, commit_sha)
+               VALUES (1, 1, 's', 'done', 'x', 'abc');
+             INSERT INTO waits (task, run, kind, resource, head_sha, daemon)
+               VALUES (1, 1, 'checks', 'github:owner/repo#7', 'abc', 1);
+             INSERT INTO inbox (id, type, subject, time, data, links, task, outcome)
+               VALUES ('m', 'github.pull_request.opened', 's', '2026-01-01T00:00:00Z',
+                 json_object('repo', 'owner/repo', 'pull_request', 7, 'head_branch', 'priory/1',
+                   'base_branch', 'priory/0', 'head_sha', 'abc'), '[]', 1, 'kept');",
+        )
+        .unwrap();
+        db
+    }
+
+    #[test]
+    fn a_recorded_close_names_the_base_a_restack_moved_the_pull_request_onto() {
+        let db = restacked_gate();
+
+        let close = close(&db, 1, "MERGED").unwrap().unwrap();
+
+        assert_eq!(close.data["base_branch"], "main");
+        assert_eq!(close.data["head_branch"], "priory/1");
+        assert_eq!(close.data["head_sha"], "abc");
+        assert_eq!(close.data["merged"], true);
+    }
+
+    #[test]
+    fn a_second_read_of_the_same_gate_records_no_second_close() {
+        let mut db = restacked_gate();
+        let factory = priory_factory::factory::Factory::default();
+        let trace = crate::trace::Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        let first = close(&db, 1, "CLOSED").unwrap().unwrap();
+        let second = close(&db, 1, "CLOSED").unwrap().unwrap();
+
+        crate::state::handle(&mut db, &first, &trace, None).unwrap();
+        crate::state::handle(&mut db, &second, &trace, None).unwrap();
+
+        let closes: i64 = db
+            .query_row(
+                "SELECT count(*) FROM inbox WHERE type = ?1",
+                [PR_CLOSED],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(closes, 1);
+    }
 
     fn read(wait: i64, age: i64, read_at: i64) -> Read {
         Read {

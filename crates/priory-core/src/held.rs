@@ -105,14 +105,15 @@ pub(crate) fn tick(db: &mut Connection, trace: &Trace, now: Timestamp) -> rusqli
 
 /// Each task whose pull requests all merged, with when the last of them merged: the merged closes
 /// of the pull requests in its stack and of those whose head branch it owns, as outcome labels
-/// find a pull request's authors.
+/// find a pull request's authors. A close the daemon recorded after a re-read has no merge time.
 fn merges(db: &Connection) -> rusqlite::Result<Vec<(i64, String)>> {
     db.prepare(
         "WITH merges AS (
            SELECT time,
              'github:' || json_extract(data, '$.repo') || '#' || json_extract(data, '$.pull_request') AS pull,
              'github:' || json_extract(data, '$.repo') || '@' || json_extract(data, '$.head_branch') AS branch
-           FROM inbox WHERE type = ?1 AND json_extract(data, '$.merged') = 1),
+           FROM inbox WHERE type = ?1 AND json_extract(data, '$.merged') = 1
+             AND json_extract(data, '$.reread') IS NOT 1),
          authored AS (
            SELECT pull_requests.task, merges.time FROM merges
              JOIN pull_requests ON pull_requests.resource = merges.pull

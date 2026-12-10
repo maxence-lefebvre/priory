@@ -262,7 +262,7 @@ and:
 | `body` | string | The description when the intake read it; empty when it has none |
 | `actor` | string or null | Who closed it |
 | `github_id` | integer or null | GitHub's issue event id; null from a webhook |
-| `reread` | boolean, absent | True when the daemon recorded the close itself, after a read of its checks gate found the pull request merged or closed (see [waits.md](../daemon/waits.md#waits)); absent otherwise. Its `merge_commit`, `actor` and `github_id` are null then, and its `body` is empty |
+| `reread` | boolean, absent | True when the daemon recorded the close itself, after a read of its checks gate found the pull request merged or closed (see [waits.md](../daemon/waits.md#waits)); absent otherwise. Its `merge_commit`, `actor` and `github_id` are null then, its `body` is empty, and its `head_branch` and `base_branch` come from the task's stack. It writes no outcome label |
 
 ```json
 {

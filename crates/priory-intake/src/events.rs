@@ -253,7 +253,8 @@ pub struct PullRequestClosed {
     pub delivery: Option<String>,
     /// True when the daemon recorded the close itself, after a read of its checks gate found the
     /// pull request merged or closed; absent otherwise. Its `merge_commit`, `actor` and `github_id`
-    /// are null then, and its `body` is empty.
+    /// are null then, its `body` is empty, and its `head_branch` and `base_branch` come from the
+    /// task's stack. It writes no outcome label.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reread: Option<bool>,
     #[serde(flatten)]

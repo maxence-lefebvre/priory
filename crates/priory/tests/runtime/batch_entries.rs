@@ -394,7 +394,7 @@ fn a_waiting_entry_whose_predecessors_branch_moved_before_its_start_waits_for_a_
 }
 
 /// `stacked_entry`, after task 3 committed `b.txt` and opened pull request 8.
-fn stacked_entry_opened(name: &str) -> Setup {
+pub(crate) fn stacked_entry_opened(name: &str) -> Setup {
     let setup = stacked_entry(name);
     let asks = setup.until("asks", |rows| rows.iter().any(|row| row[1] == "3"));
     setup.gone("priory-3");

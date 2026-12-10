@@ -139,3 +139,71 @@ fn a_gate_on_an_open_pull_request_is_read_again_and_stays_open() {
     setup.until_views(views + 1, 120);
     stays_asleep_after(&setup, 2);
 }
+
+#[test]
+fn a_stacked_merge_the_reread_recorded_restacks_once_onto_the_base_the_stack_holds() {
+    let setup = super::batch_entries::stacked_entry_opened("reread-gate-restack");
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let commit: String = db
+        .query_row(
+            "SELECT head_sha FROM waits WHERE daemon AND resource = 'github:owner/repo#7'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    // The intake's newest event on #7 names a base that a restack since moved to main.
+    setup.publish(&on_pull_2(
+        "github.check_run.completed",
+        json!({ "name": "check 9", "conclusion": "success", "github_id": 9, "pending": 1, "failing": 0, "base_branch": "priory/0", "head_sha": commit }),
+    ));
+    setup.within(60, "outbox", |_| closes(&setup) == (0, 1));
+    setup.edit("UPDATE pull_requests SET base = 'main' WHERE resource = 'github:owner/repo#7'");
+    fs::write(setup.dir.join("fake/pr-state"), "MERGED\n").unwrap();
+    setup.edit(
+        "UPDATE waits SET created = strftime('%Y-%m-%dT%H:%M:%SZ', created, '-31 minutes')
+         WHERE resource = 'github:owner/repo#7'",
+    );
+
+    let outbox = setup.within(120, "outbox", |rows| restacks(rows).len() == 1);
+    let restack = restacks(&outbox);
+    assert!(
+        restack[0].starts_with("#7 merged; rebase #8 onto main"),
+        "{restack:?}"
+    );
+    assert_eq!(closes(&setup).0, 1);
+
+    setup.publish(&on_pull_2(
+        "github.pull_request.closed",
+        json!({ "merged": true, "github_id": 400 }),
+    ));
+    setup.within(60, "outbox", |_| closes(&setup).0 == 2);
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(restacks(&setup.rows("outbox")).len(), 1);
+    let labels: Vec<_> = trace_records(&setup, "factory.step.labeled")
+        .into_iter()
+        .filter(|record| record["task"] == "2")
+        .collect();
+    assert_eq!(labels.len(), 1, "{labels:?}");
+}
+
+/// The prompts that tell task 3 to restack.
+fn restacks(outbox: &[Vec<String>]) -> Vec<String> {
+    outbox
+        .iter()
+        .filter(|row| row[1] == "3" && row[4].contains("merged; rebase"))
+        .map(|row| row[4].clone())
+        .collect()
+}
+
+/// How many closes and how many `check 9` events of #7 the inbox holds.
+fn closes(setup: &Setup) -> (i64, i64) {
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let count = |sql: &str| db.query_row(sql, [], |row| row.get(0)).unwrap();
+    (
+        count(
+            "SELECT count(*) FROM inbox WHERE type = 'github.pull_request.closed'
+             AND json_extract(data, '$.pull_request') = 7",
+        ),
+        count("SELECT count(*) FROM inbox WHERE json_extract(data, '$.name') = 'check 9'"),
+    )
+}

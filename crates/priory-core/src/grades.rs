@@ -33,9 +33,13 @@ pub(crate) const LANDED: &str = "landed wrong: ";
 const TARGET: f64 = 0.9;
 
 /// Labels the tasks that own the pull request `message` names, by what the event tells, once the
-/// inbox holds it.
+/// inbox holds it. A close the daemon recorded after a re-read labels nothing.
 pub(crate) fn label(tx: &Transaction, trace: &Trace, message: &Message) -> rusqlite::Result<()> {
     let data = &message.data;
+    // A close the daemon recorded carries the time of its read, not of the close.
+    if data["reread"] == true {
+        return Ok(());
+    }
     let (Some(repo), Some(number)) = (data["repo"].as_str(), data["pull_request"].as_u64()) else {
         return Ok(());
     };
