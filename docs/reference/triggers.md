@@ -183,7 +183,7 @@ Starts a task when an issue enters or leaves a saved Linear view. See
 | `view` | string | yes | | The saved view: its id, or the slug id ending its URL | `"6b3c2f9a1d4e"` |
 | `on` | string | yes | | `issue.entered` or `issue.left` | `"issue.entered"` |
 | `key` | string | no | the identifier | `issue.identifier`. The task key is `linear:ENG-7` | `"issue.identifier"` |
-| `backfill` | boolean | no | `false` | Whether the issues in the view at the first poll start tasks | `true` |
+| `backfill` | boolean | no | `false` | Whether the issues in the view at the first poll start tasks. With `pool`, also whether a change of the view's filter fills and empties the pool (see [Filter changes](../intake/linear.md#filter-changes)) | `true` |
 
 A `linear.view` trigger takes no `filter`: the view filters.
 

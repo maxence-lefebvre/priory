@@ -605,7 +605,8 @@ pub struct ViewChanged {
 }
 
 /// A saved Linear view whose filter changed since the previous poll. The issues the change brought
-/// in or took out publish no `linear.issue.entered` or `linear.issue.left` and request no task.
+/// in or took out publish `linear.issue.entered` and `linear.issue.left` only when a pool trigger
+/// with `backfill` watches the view, and then reach only those triggers' pools.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ViewFilterChanged {
@@ -615,6 +616,10 @@ pub struct ViewFilterChanged {
     pub entered: Vec<String>,
     /// The identifiers of the issues in the view at the previous poll that are not in it now.
     pub left: Vec<String>,
+    /// The pools of the view's `backfill` pool triggers, which the change fed; empty when no
+    /// trigger heard it. Absent from events published before the field existed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pools: Vec<String>,
     #[serde(flatten)]
     pub source: Source,
 }

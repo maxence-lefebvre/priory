@@ -307,30 +307,52 @@ impl<'a> Linear<'a> {
         let refiltered = marker
             .and_then(|marker| marker.get("filter"))
             .is_some_and(|before| *before != filter);
-        let events = if refiltered {
-            vec![view_changed(stream, version, now, &entered, &left)]
-        } else {
-            let ids: Vec<&str> = entered
+        // A filter change feeds only the view's pool triggers that backfill: a pool requests no task.
+        let refill: Vec<(&str, &Trigger)> = match refiltered {
+            true => self
+                .triggers
+                .iter()
+                .filter(|(_, trigger)| {
+                    trigger.pool.is_some()
+                        && trigger.backfill == Some(true)
+                        && trigger.view.as_ref().is_some_and(|view| source.1 == *view)
+                })
+                .copied()
+                .collect(),
+            false => self.triggers.clone(),
+        };
+        let publishes = !refiltered || !refill.is_empty();
+        let ids: Vec<&str> = match publishes {
+            true => entered
                 .iter()
                 .map(|member| text(&member["linear_id"]))
-                .collect();
-            let descriptions = self.descriptions(&ids)?;
-            let entered = entered.into_iter().map(|member| (ENTERED, member));
-            let left = left.into_iter().map(|member| (LEFT, member));
-            entered
-                .chain(left)
-                .map(|(kind, member)| {
-                    let mut data = member.clone();
-                    if let Some(description) = descriptions.get(text(&member["linear_id"])) {
-                        super::description::set(&mut data, description);
-                    }
-                    data[source.0] = source.1.clone();
-                    data["time"] = json!(now.to_string());
-                    let name = format!("{stream}:{version}:{}:{kind}", text(&member["linear_id"]));
-                    self.message(kind, &name, data, baseline)
-                })
-                .collect::<Result<_, _>>()?
+                .collect(),
+            false => Vec::new(),
         };
+        let descriptions = self.descriptions(&ids)?;
+        let moved = entered
+            .iter()
+            .map(|member| (ENTERED, *member))
+            .chain(left.iter().map(|member| (LEFT, *member)))
+            .filter(|_| publishes)
+            .map(|(kind, member)| {
+                let mut data = member.clone();
+                if let Some(description) = descriptions.get(text(&member["linear_id"])) {
+                    super::description::set(&mut data, description);
+                }
+                data[source.0] = source.1.clone();
+                data["time"] = json!(now.to_string());
+                let name = format!("{stream}:{version}:{}:{kind}", text(&member["linear_id"]));
+                event(&refill, kind, &name, data, baseline)
+            });
+        let mut events: Vec<Message> = moved.collect::<Result<_, _>>()?;
+        if refiltered {
+            let pools: BTreeSet<&str> = refill
+                .iter()
+                .filter_map(|(_, trigger)| trigger.pool.as_deref())
+                .collect();
+            events.push(view_changed(stream, version, now, &entered, &left, pools));
+        }
         let unfiltered = marker.is_some_and(|marker| marker.get("filter").is_none());
         let changed = baseline || refiltered || unfiltered || members != before;
         Ok(Polled {
@@ -734,14 +756,15 @@ fn polled(
     }
 }
 
-/// A view whose filter changed: the issues the change brought in and took out, which request no
-/// task and publish no `issue.entered` or `issue.left`.
+/// A view whose filter changed: the issues the change brought in and took out, and `pools`, those
+/// of the view's backfill pool triggers, which alone heard them as `issue.entered` and `issue.left`.
 fn view_changed(
     stream: &str,
     version: u64,
     now: Timestamp,
     entered: &[&Value],
     left: &[&Value],
+    pools: BTreeSet<&str>,
 ) -> Message {
     let view = stream.trim_start_matches("linear.view:");
     let issues = |members: &[&Value]| -> Vec<Value> {
@@ -754,6 +777,7 @@ fn view_changed(
         "view": view,
         "entered": issues(entered),
         "left": issues(left),
+        "pools": pools,
         "time": now.to_string(),
         "baseline": false,
         "triggers": [],
@@ -784,7 +808,10 @@ fn recover(marker: &Value, events: &[Message]) -> Value {
             .iter()
             .map(|member| (text(&member["linear_id"]).to_string(), member.clone()))
             .collect();
-        for event in events {
+        for event in events
+            .iter()
+            .filter(|event| [ENTERED, LEFT].contains(&event.kind.as_str()))
+        {
             let mut member = event.data.clone();
             let fields = member.as_object_mut().expect("an object");
             for field in [

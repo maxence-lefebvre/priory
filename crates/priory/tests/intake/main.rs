@@ -798,6 +798,7 @@ mod checks;
 mod comments;
 mod linear;
 mod linear_recovery;
+mod linear_refilter;
 mod own_reviews;
 mod polls;
 mod projects;

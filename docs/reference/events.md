@@ -599,19 +599,22 @@ fields come from that earlier poll.
 
 One message per poll that finds a view's filter changed since the previous poll. The issues the
 change brought in or took out publish no `linear.issue.entered` or `linear.issue.left` and request
-no task. Subject: the view. It carries no issue fields and no link.
+no task, unless a trigger with `pool` and `backfill = true` watches the view (see
+[Filter changes](../intake/linear.md#filter-changes)). Subject: the view. It carries no issue fields and no link.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `view` | string | The view, as the trigger names it |
 | `entered` | array of strings | The identifiers of the issues now in the view that were not in it at the previous poll |
 | `left` | array of strings | The identifiers of the issues in the view at the previous poll that are not in it now |
+| `pools` | array of strings | The pools of the view's `backfill` pool triggers, which the change fed; empty when none did. Absent from events published before the field existed |
 
 ```json
 {
   "view": "6b3c2f9a1d4e",
   "entered": ["ENG-12", "ENG-15"],
   "left": ["ENG-7"],
+  "pools": [],
   "time": "2026-11-17T13:05:12.340Z"
 }
 ```
