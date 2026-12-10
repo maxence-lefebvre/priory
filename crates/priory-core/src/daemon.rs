@@ -1760,6 +1760,12 @@ struct Reads {
     started: std::collections::HashMap<(Reader, i64), Instant>,
     /// The waits whose last read failed.
     failed: std::collections::HashSet<i64>,
+    /// Each wait's age in seconds when its last read started.
+    read_at: std::collections::HashMap<i64, i64>,
+    /// The reads that have not finished.
+    running: std::collections::HashSet<(Reader, i64)>,
+    /// When the last sweep for stale pull request waits ran.
+    swept: Option<Instant>,
     done: Vec<std::thread::JoinHandle<(Reader, i64, Option<Read>)>>,
 }
 
@@ -1779,15 +1785,18 @@ enum Reader {
 /// A wait condition's current state, or why it could not be read.
 type Read = Result<String, String>;
 
-/// Starts a read for each open wait the daemon has not read yet, and for each unmet issue
-/// condition of a hold once a minute, since the Linear stream misses a close before its position.
-/// Fires the waits and meets the conditions whose finished read shows they already hold.
+/// Starts a read for each open wait the daemon has not read yet, for each pull request wait gone
+/// stale since its last read (see `rereads`), and for each unmet issue condition of a hold once a
+/// minute, since the Linear stream misses a close before its position. Fires the waits and meets
+/// the conditions whose finished read shows they already hold.
 fn read_states(db: &mut Connection, reads: &mut Reads) -> Result<(), Error> {
     let holds = hold::readable(db)?.into_iter();
     let readable = tools::readable(db)?
         .into_iter()
-        .map(|(wait, kind, resource)| (Reader::Wait, wait, kind, resource))
-        .chain(holds.map(|(id, resource)| (Reader::Hold, id, "linear_state".to_owned(), resource)))
+        .map(|(wait, kind, resource, age)| (Reader::Wait, wait, kind, resource, age))
+        .chain(
+            holds.map(|(id, resource)| (Reader::Hold, id, "linear_state".to_owned(), resource, 0)),
+        )
         .collect::<Vec<_>>();
     let open: std::collections::HashSet<(Reader, i64)> = readable
         .iter()
@@ -1797,18 +1806,45 @@ fn read_states(db: &mut Connection, reads: &mut Reads) -> Result<(), Error> {
     reads
         .failed
         .retain(|id| open.contains(&(Reader::Wait, *id)));
-    for (reader, id, kind, resource) in readable {
+    reads
+        .read_at
+        .retain(|id, _| open.contains(&(Reader::Wait, *id)));
+    let stale = if reads
+        .swept
+        .is_none_or(|at| at.elapsed() >= crate::rereads::EVERY)
+    {
+        reads.swept = Some(Instant::now());
+        let read = readable.iter().filter_map(|(reader, id, kind, _, age)| {
+            let pull = ["pull_request", "checks", "review"].contains(&kind.as_str());
+            let read_at = *reads.read_at.get(id)?;
+            (*reader == Reader::Wait && pull).then(|| crate::rereads::Read {
+                wait: *id,
+                age: *age,
+                read_at,
+                running: reads.running.contains(&(Reader::Wait, *id)),
+            })
+        });
+        crate::rereads::due(&read.collect::<Vec<_>>())
+    } else {
+        Vec::new()
+    };
+    for (reader, id, kind, resource, age) in readable {
         let due = match reads.started.get(&(reader, id)) {
             None => true,
             Some(at) if reader == Reader::Hold => at.elapsed() >= HOLD_READ_EVERY,
-            Some(at) => reads.failed.contains(&id) && at.elapsed() >= WAIT_READ_AGAIN,
+            Some(at) => {
+                (reads.failed.contains(&id) && at.elapsed() >= WAIT_READ_AGAIN)
+                    || stale.contains(&id)
+            }
         };
         if !due {
             continue;
         }
         reads.started.insert((reader, id), Instant::now());
+        reads.running.insert((reader, id));
         if reader == Reader::Wait {
             reads.failed.remove(&id);
+            reads.read_at.insert(id, age);
         }
         reads.done.push(std::thread::spawn(move || {
             (reader, id, current_state(&kind, &resource))
@@ -1819,7 +1855,9 @@ fn read_states(db: &mut Connection, reads: &mut Reads) -> Result<(), Error> {
         .partition::<Vec<_>, _>(|read| read.is_finished());
     reads.done = running;
     for read in finished {
-        match read.join().expect("a state read does not panic") {
+        let (reader, id, state) = read.join().expect("a state read does not panic");
+        reads.running.remove(&(reader, id));
+        match (reader, id, state) {
             (Reader::Wait, wait, Some(Ok(state))) => {
                 reads.failed.remove(&wait);
                 tools::read(db, wait, &state)?
