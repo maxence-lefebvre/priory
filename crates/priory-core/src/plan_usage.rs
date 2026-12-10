@@ -1,6 +1,7 @@
 //! Usage caps: new runs wait while the Claude plan's usage reading is at a cap's ceiling, or
 //! stale. See `docs/daemon/spend.md#usage-caps`.
 
+pub mod meters;
 pub(crate) mod probe;
 pub mod readings;
 
@@ -133,22 +134,8 @@ pub fn verdict(
     let Some(reading) = windows.get(&window) else {
         return stale(format!("usage cap: no {window} reading"));
     };
-    if let Some(reset) = reading.resets_at.filter(|reset| *reset <= now) {
-        let since = filters::when(reset, now, zone);
-        return stale(format!(
-            "usage cap: no {window} reading since its reset at {since}"
-        ));
-    }
-    if at.duration_since(now).unsigned_abs() > SKEW && at > now {
-        let ahead = filters::when(at, now, zone);
-        return stale(format!(
-            "usage cap: no {window} reading: its time {ahead} is ahead of this machine's clock"
-        ));
-    }
-    let age = now.duration_since(at).unsigned_abs();
-    if now > at && age > cap.max_age() {
-        let since = filters::when(at, now, zone);
-        return stale(format!("usage cap: no {window} reading since {since}"));
+    if let Some(why) = too_old(window, reading, at, now, cap.max_age(), zone) {
+        return stale(why);
     }
     if reading.used < cap.ceiling {
         return Verdict::Open;
@@ -171,18 +158,53 @@ pub fn verdict(
     }
 }
 
-/// Each usage cap of the factory with its verdict now, from the newer of the reading Priory's runs
-/// or probe gave this machine's account and the snapshot in `$HOME`.
-pub fn verdicts(factory: &Factory) -> Vec<(PlanWindow, Verdict)> {
-    let Some(caps) = factory
+/// Why `reading` of `window`, taken at `at`, is not to be trusted at `now`, if it is not: its
+/// window reset since, its time is ahead of the clock, or it is older than `max_age`.
+fn too_old(
+    window: PlanWindow,
+    reading: &Reading,
+    at: Timestamp,
+    now: Timestamp,
+    max_age: Duration,
+    zone: &TimeZone,
+) -> Option<String> {
+    if let Some(reset) = reading.resets_at.filter(|reset| *reset <= now) {
+        let since = filters::when(reset, now, zone);
+        return Some(format!(
+            "usage cap: no {window} reading since its reset at {since}"
+        ));
+    }
+    if at.duration_since(now).unsigned_abs() > SKEW && at > now {
+        let ahead = filters::when(at, now, zone);
+        return Some(format!(
+            "usage cap: no {window} reading: its time {ahead} is ahead of this machine's clock"
+        ));
+    }
+    let age = now.duration_since(at).unsigned_abs();
+    if now > at && age > max_age {
+        let since = filters::when(at, now, zone);
+        return Some(format!("usage cap: no {window} reading since {since}"));
+    }
+    None
+}
+
+/// The factory's usage caps, by window.
+pub fn caps(factory: &Factory) -> BTreeMap<PlanWindow, UsageCap> {
+    factory
         .settings
         .as_ref()
         .and_then(|settings| settings.value.caps.as_ref())
-        .map(|caps| &caps.usage)
-        .filter(|usage| !usage.is_empty())
-    else {
+        .map(|caps| caps.usage.clone())
+        .unwrap_or_default()
+}
+
+/// Each usage cap of the factory with its verdict now, from the newer of the reading Priory's runs
+/// or probe gave this machine's account and the snapshot in `$HOME`.
+pub fn verdicts(factory: &Factory) -> Vec<(PlanWindow, Verdict)> {
+    let caps = caps(factory);
+    if caps.is_empty() {
         return Vec::new();
-    };
+    }
     let snapshot = read();
     let stored = readings::stored(&priory_runtime::runtime::home(), &readings::account()).map(Ok);
     let now = Timestamp::now();
