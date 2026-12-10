@@ -12,7 +12,9 @@ Status: slice 1 is built: the read-only Runbooks page and `GET /api/runbooks`
 ([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)). Slices
 11 and 12 are built: the options of an ask on the Desk's next card and on the task page's open asks
 ([DESIGN.md, Desk](../../DESIGN.md#desk)). Slice 13 is built: the desk listing's `since_tasks`
-([serve.md](../reference/serve.md#desk)). Slice 22 is built: the Say box lists the queued prompts
+([serve.md](../reference/serve.md#desk)). Slice 18 is built: `GET /api/usage`, which the rail
+meters will read ([serve.md](../reference/serve.md#usage)). Slice 22 is built: the Say box lists
+the queued prompts
 ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)). The other slices are not built.
 
 The source is two pages: [desktop.html](https://quaresc.github.io/cockpit/desktop.html), the app,
@@ -388,7 +390,7 @@ reviews the boards. Smallest first within each change; change 1 first.
 16. Not built. Keyboard, change 6: the palette over tasks, asks, runbooks and panels, on `Ctrl+P`.
 17. Not built. Keyboard, change 6: Add and the confirming actions in the palette, once open question 7 is
     settled.
-18. Not built. Rail, change 7: `GET /api/usage`: each account's windows with the reading, its time, `resets_at`,
+18. Built ([serve.md](../reference/serve.md#usage)). Rail, change 7: `GET /api/usage`: each account's windows with the reading, its time, `resets_at`,
     the cap's ceiling and `when`, the pace, and the state (fresh, stale, none, api).
 19. Not built. Rail, change 7: the meters at the top of the rail, with their four colors and the stale and
     missing states.

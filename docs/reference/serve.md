@@ -40,6 +40,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/reports` | `priory report list --json` | `reports`: each task's report as `task`, `date`, `greeting` and `put`, newest first |
 | `/api/reports/latest` | `priory report show --json` | the [report](#report) written last. With no report yet it answers `200` with `report` set to `null` and the state's `revision`, where `priory report show` fails; the web view draws an empty Reports panel |
 | `/api/reports/{task}` | `priory report show TASK --json` | the task's [report](#report) |
+| `/api/usage` | | `accounts`: the daemon's Claude account with its plan windows against the factory's usage caps. See [Usage](#usage) |
 | `/api/costs?since=WINDOW&by=SPLIT` | `priory costs --json --since WINDOW --by SPLIT` | an object: [Costs](#costs) |
 | `/api/grades?since=WINDOW` | `priory grades --json --since WINDOW` | an object: [Grades](#grades) |
 | `/api/attention?since=WINDOW&by=SPLIT` | `priory report attention --json --since WINDOW --by SPLIT` | an object: [Attention](#attention) |
@@ -901,6 +902,34 @@ one of `workflow` (the default), `agent`, `model`, `machine`, `repo` and `lane`.
 | `tokens` | Every counted token: `input`, `output`, `cache_read` and `cache_write` |
 | `unpriced` | Each model with no price: `model` and its `tokens` |
 | `unknown` | The records with no `tokens`: model steps, handler calls and summarizer calls |
+
+## Usage
+
+`/api/usage` shows the Claude plan's windows of the daemon's account, the one its runs use, against
+the factory's [usage caps](../daemon/spend.md#usage-caps). Each window's reading is the newest of
+the account's kept reading and the snapshot file, as the cap reads it. The body names no token or
+other secret of the account. It takes no parameter, and a `POST` gets `405`.
+
+`accounts` is empty when the account has no reading and the factory has no usage cap. Otherwise it
+holds one account:
+
+| Field | Value |
+| ----- | ----- |
+| `account` | The account's `oauthAccount.accountUuid`, or `default`. See [Where the reading comes from](../daemon/spend.md#where-the-reading-comes-from) |
+| `api` | `true` when the newest reading of every window says the account is billed by use: it has no plan windows, and `windows` is empty |
+| `windows` | One [window](#usage-window) per window that has a reading or a cap, `five_hour` first |
+
+### Usage window
+
+| Field | Value |
+| ----- | ----- |
+| `window` | `five_hour` or `seven_day` |
+| `used` | The reading, in percent of the window. Null with no reading |
+| `at` | When the reading was taken, RFC 3339. Null with no reading |
+| `resets_at` | When the window resets, RFC 3339. Null when the reading has none |
+| `pace` | Where the reading would be now had the window been spent evenly since its last reset, in percent to one decimal. Null with no `resets_at`, or once it has passed |
+| `cap` | The window's usage cap: `ceiling` in percent, `when`, such as `mon-fri 08:00-18:00 Europe/Paris` or null for always, and `applies`, whether `when` holds now. Null with no cap |
+| `state` | `fresh`; `stale`, when the reading is older than the cap's `max_age` (10 minutes with no cap), past `resets_at`, or dated more than a minute ahead of the clock; or `none`, with no reading |
 
 ## Grades
 
