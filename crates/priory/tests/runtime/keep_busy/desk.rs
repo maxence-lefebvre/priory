@@ -326,7 +326,12 @@ fn a_reload_with_a_bad_keep_busy_toml_posts_one_report_that_a_good_reload_marks_
 
     write_atomic(&path, &format!("{KEEP_BUSY}# fixed\n"));
     until_record(&setup, "factory.config.reloaded");
-    assert!(setup.keep_busy_reports()[0].1);
+    // The daemon marks the report read in its own transaction, just after it records the reload.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !setup.keep_busy_reports()[0].1 {
+        assert!(Instant::now() < deadline, "{:?}", setup.keep_busy_reports());
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// An `errors` pool trigger on GitHub, so its tracker fails apart from the backlog's Linear view.

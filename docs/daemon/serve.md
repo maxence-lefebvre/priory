@@ -290,6 +290,29 @@ sends the new one, with a copy of the token the page keeps in Cache Storage, sin
 read local storage. On iPhone and iPad, only a view added to the Home Screen can subscribe, and it asks only after a
 tap. Android and desktop browsers subscribe from a tab or from the installed app.
 
+### Repeats
+
+An alarm or an ask that nobody [acknowledged](desk.md#acknowledge) notifies again after
+`[desk] repeat`, 30 minutes by default ([factory.md](../reference/factory.md#desk)). An alarm
+repeats each time that span passes, until a person acknowledges or resolves it. An ask repeats
+once, and once more for each new revision. A snoozed item, an ask a lead holds and another runner's
+ask never repeat.
+
+The span counts from when the daemon first saw that occurrence of the item, so a restart or an
+upgrade sends no burst. An item that ends and comes back, such as a revived task that fails again,
+counts from its return.
+
+A repeat carries the item's title after `again: `, and goes to each browser that takes the item's
+kind. A red base branch and a stalled run have no kind of their own and repeat as `stopped`. With
+`[notify] desktop = true`, each repeat also runs `notify-send`.
+
+### Quiet
+
+`priory quiet --for DURATION` silences every notification and repeat until it ends
+([desk.md](desk.md#quiet)). The daemon drops what it queued meanwhile, unsent, and the desktop
+notifier tells nothing. When the quiet ends, each alarm still unacknowledged repeats once. An ask
+that arrived during it notifies at its one repeat.
+
 ### Desktop notifications
 
 With `[notify] desktop = true`, the daemon also runs `notify-send -- <title>` on its own machine,

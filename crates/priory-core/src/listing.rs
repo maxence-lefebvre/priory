@@ -1681,6 +1681,50 @@ fn since_you_looked(db: &Connection, person: &str) -> rusqlite::Result<Value> {
     )
 }
 
+/// One entry per task `events` lists, in the order of its newest event: its key and state, the
+/// latest change its progress reports, and what it waits on. An open ask comes before an open wait,
+/// since the ask waits on a person.
+fn since_tasks(db: &Connection, events: &Value) -> rusqlite::Result<Value> {
+    let mut ids: Vec<i64> = Vec::new();
+    for id in events
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|event| event["task"].as_i64())
+    {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    let mut found = rows(
+        db,
+        "SELECT id AS task, key, state,
+           CASE WHEN json_valid(progress) THEN json_extract(progress, '$.latestChange') END
+             AS latest_change,
+           coalesce(
+             (SELECT json_object('kind', 'ask', 'ask', asks.id,
+                'on', substr(coalesce(nullif(asks.title, ''), asks.question), 1, 120),
+                'since', asks.created)
+              FROM asks WHERE asks.task = tasks.id AND asks.answer IS NULL
+                AND asks.withdrawn IS NULL ORDER BY asks.id LIMIT 1),
+             (SELECT json_object('kind', kind, 'on', coalesce(resource, until,
+                'task ' || target, printf('%.1f GB free', bytes / 1073741824.0)),
+                'since', created)
+              FROM waits WHERE waits.task = tasks.id AND fired IS NULL
+                AND withdrawn IS NULL ORDER BY id LIMIT 1)) AS waits
+         FROM tasks WHERE id IN (SELECT value FROM json_each(?1))",
+        [Value::from(ids.clone()).to_string()],
+    )?;
+    let mut tasks = std::mem::take(found.as_array_mut().expect("rows are an array"));
+    tasks.iter_mut().for_each(parse_json);
+    // The query returns tasks by id; the desk wants them in the order of their newest event.
+    tasks.sort_by_key(|task| {
+        let id = task["task"].as_i64();
+        ids.iter().position(|&each| Some(each) == id)
+    });
+    Ok(Value::Array(tasks))
+}
+
 /// Why an alarm ranks first.
 const ALARM: &str = "work stopped and waits on a person";
 
@@ -1753,6 +1797,35 @@ pub(crate) fn next(db: &Connection, now: Timestamp) -> rusqlite::Result<Option<V
     routed_to(db, items)?;
     acts(db, items)?;
     Ok(rank(items).into_iter().find(can_be_next))
+}
+
+/// The alarms, and the asks no lead holds, that no person acknowledged or snoozed at `now`, each
+/// with its `mark`: what the daemon tells again.
+pub(crate) fn unseen(db: &Connection, now: Timestamp) -> rusqlite::Result<Vec<Value>> {
+    let mut items = rows(db, &desk_items(), [])?;
+    let items = items.as_array_mut().expect("rows are an array");
+    stall::escalate(items, now);
+    let mut routed = db.prepare(
+        "SELECT routed IS NOT NULL FROM asks
+         WHERE id = ?1 AND name IS NULL OR name = ?2",
+    )?;
+    let mut unseen = Vec::new();
+    for item in items.drain(..) {
+        if !item["snoozed_until"].is_null() || !item["acknowledged_by"].is_null() {
+            continue;
+        }
+        let ask = item["kind"] == "ask"
+            && !routed
+                .query_row(params![item["id"].as_i64(), item["id"].as_str()], |row| {
+                    row.get(0)
+                })
+                .optional()?
+                .unwrap_or(false);
+        if item["priority"] == "alarm" || ask {
+            unseen.push(item);
+        }
+    }
+    Ok(unseen)
 }
 
 /// The title and task of the desk's `kind` item `id` while it is an alarm at `now` and no one
@@ -1939,6 +2012,7 @@ pub fn desk(
         .as_array()
         .map_or(0, Vec::len);
     let (paused, paused_until) = state::pause_banner(db)?.unzip();
+    let looked = since_you_looked(db, person)?;
     let caps = [
         crate::spend::desk_lines(db)?,
         crate::starts::desk_lines(db)?,
@@ -1948,6 +2022,8 @@ pub fn desk(
         "paused": paused,
         "paused_until": paused_until.flatten(),
         "pause": pause,
+        "quiet_until": crate::quiet::until(db, now)?
+            .map(|until| until.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()),
         "autopilot": crate::autopilot::status(db)?,
         "caps": caps,
         "spend_caps": spend_caps,
@@ -1964,7 +2040,8 @@ pub fn desk(
         "next": ranked.iter().find(|item| can_be_next(item)),
         "ranked": ranked,
         "last_visit": visit(db, person)?,
-        "since_you_looked": since_you_looked(db, person)?,
+        "since_tasks": since_tasks(db, &looked)?,
+        "since_you_looked": looked,
     }))
 }
 
@@ -2044,6 +2121,13 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
              WHERE inbox.seq IN own OR heard.task IS NOT NULL
                OR inbox.seq IN (SELECT inbox FROM waits WHERE task = ?1 AND inbox IS NOT NULL)
              ORDER BY inbox.seq DESC",
+        ),
+        (
+            "prompts",
+            "SELECT outbox.id, outbox.state, outbox.created, says.said, outbox.text
+             FROM outbox LEFT JOIN says ON says.outbox = outbox.id
+             WHERE outbox.task = ?1 AND outbox.state IN ('queued', 'held')
+             ORDER BY outbox.id",
         ),
         (
             "scores",
@@ -2433,6 +2517,43 @@ mod tests {
         db.execute_batch("UPDATE tasks SET step = 'review'")
             .unwrap();
         assert_eq!(prompts(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_task_lists_its_queued_and_held_prompts_oldest_first_with_a_persons_own_words() {
+        let db = state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (key, workflow, step, state, trigger, source)
+               VALUES ('k', 'w', 'build', 'running', 't', 'e'),
+                      ('other', 'w', 'build', 'running', 't', 'f');
+             INSERT INTO runs (task, step, tmux, session) VALUES (1, 'build', 't', 's');",
+        )
+        .unwrap();
+        assert_eq!(task(&db, 1).unwrap().unwrap()["prompts"], json!([]));
+
+        db.execute_batch(
+            "INSERT INTO outbox (task, run, text, state, created) VALUES
+               (1, 1, 'Implement it.', 'confirmed', '2026-12-09T10:00:00Z'),
+               (1, 1, 'Use the cache.\nEnd this step by calling the result tool.', 'queued',
+                '2026-12-09T10:01:00Z'),
+               (1, 1, 'Typed already.', 'uncertain', '2026-12-09T10:02:00Z'),
+               (1, NULL, 'Read the plan again.', 'held', '2026-12-09T10:03:00Z'),
+               (1, NULL, 'Never sent.', 'withdrawn', '2026-12-09T10:04:00Z'),
+               (2, NULL, 'Another task.', 'queued', '2026-12-09T10:05:00Z');
+             INSERT INTO says (outbox, said) VALUES (2, 'Use the cache.');",
+        )
+        .unwrap();
+
+        assert_eq!(
+            task(&db, 1).unwrap().unwrap()["prompts"],
+            json!([
+                { "id": 2, "state": "queued", "created": "2026-12-09T10:01:00Z",
+                  "said": "Use the cache.",
+                  "text": "Use the cache.\nEnd this step by calling the result tool." },
+                { "id": 4, "state": "held", "created": "2026-12-09T10:03:00Z",
+                  "said": null, "text": "Read the plan again." },
+            ])
+        );
     }
 
     #[test]

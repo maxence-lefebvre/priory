@@ -110,11 +110,28 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
             };
             problems.push(problem(settings, settings.lines.field("queue"), message));
         }
-        for glob in factory.overlap_ignore() {
-            if let Some(why) = crate::paths::problem(glob) {
+        let ignore = factory.overlap_ignore();
+        let mut catch_all = false;
+        for glob in ignore {
+            let why = crate::paths::problem(glob).or_else(|| {
+                crate::paths::matches_every_path(&[glob]).then(|| {
+                    catch_all = true;
+                    format!(
+                        "the path glob `{glob}` matches every file, which would turn the \
+overlap hold off: set `overlap = false` instead"
+                    )
+                })
+            });
+            if let Some(why) = why {
                 let message = format!("in `overlap_ignore`, {why}");
                 problems.push(problem(settings, settings.lines.field("queue"), message));
             }
+        }
+        if !catch_all && crate::paths::matches_every_path(ignore) {
+            let message = "in `overlap_ignore`, the path globs together match every file, which \
+would turn the overlap hold off: set `overlap = false` instead"
+                .to_string();
+            problems.push(problem(settings, settings.lines.field("queue"), message));
         }
         if let Some(agent) = settings
             .value
@@ -349,6 +366,19 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
             if telemetry.metrics_cap == Some(0) {
                 refuse("`metrics_cap` is 0: it needs to be 1 or more".to_owned());
             }
+        }
+        if settings
+            .value
+            .desk
+            .repeat
+            .is_some_and(|repeat| repeat.as_secs() < 60)
+        {
+            problems.push(problem(
+                settings,
+                settings.lines.field("desk"),
+                "`[desk] repeat` is under 1 minute: it would notify a person every few seconds"
+                    .to_owned(),
+            ));
         }
         if let Some(upgrade) = &settings.value.upgrade {
             let line = settings.lines.field("upgrade");

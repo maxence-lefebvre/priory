@@ -214,6 +214,9 @@ a.facet[aria-current="true"] { background: var(--action-soft); color: var(--acti
 .taskasks { display: grid; gap: 8px; }
 .taskasks li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-card); font: 500 var(--type-small) var(--font-ui); overflow-wrap: anywhere; }
 .taskasks .age { margin-left: 8px; color: var(--text-3); font-weight: 400; }
+.taskasks .row-opts { grid-column: 1 / -1; display: grid; gap: var(--space-2); justify-items: start; }
+.row-opts .opts, .next .opts { width: 100%; }
+.next .ghost, .row-opts .ghost { padding: 0; justify-self: start; }
 .ctx b { font-weight: 600; color: var(--text-2); }
 .hist li.arow > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .hist li.arow.auto > div { gap: 6px; }

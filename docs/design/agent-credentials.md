@@ -5,11 +5,11 @@ run's environment only, and how `priory check` could prove that no review agent 
 can push. It builds nothing. It holds the model, the first code slice with its tests, the slices
 after it, and the open questions with a recommendation for each.
 
-Status: partly built. Part of the first slice, and later slices 4 and 5, are on main
+Status: partly built. Part of the first slice, and later slices 3, 4 and 5, are on main
 ([secrets.md](../daemon/secrets.md)): `[secrets.<name>]`, `secrets` on an agent and on a step, the
-check rules that need no probe, the `--explain` table, the scrub and the file handoff. `push`, the
-short list for a `push = false` agent and the token's probe are not built, since no probe is shown to
-work on real tokens yet (open question 7).
+check rules that need no probe, the `--explain` table, the scrub, the file handoff and `priory
+check --tokens`. `push`, the short list for a `push = false` agent and the token's probe at a run's
+start are not built, since no probe is shown to work on real tokens yet (open question 7).
 
 The idea comes from a read of other agent factories on 2026-11-22. [OpenHands' software factory
 guide](https://docs.openhands.dev/openhands/usage/use-cases/software-factory) gives triage,
@@ -234,9 +234,12 @@ harness. GitHub is a local HTTP server, the network's stand-in:
    ([agents-slice.md](../daemon/agents-slice.md)). An agent gains `network`, a list of hosts. The
    run reaches the network only through a local proxy that allows those hosts, and the same change
    hides the person's `~/.ssh` and `gh` login from a `push = false` run. See open question 2.
-3. Not built. `priory check --tokens`, run by a person on a runner: the same question to GitHub for
+3. Built. `priory check --tokens`, run by a person on a runner: the same question to GitHub for
    every declared secret and every repository of the factory, before any task runs. It prints each
-   secret's name and verdict, never a value, and joins the `priory-person` guard.
+   secret's name and verdict, never a value, and joins the `priory-person` guard. Its `cannot
+   push` rests on `permissions.push` being false. It says `unknown` for a fine-grained or App token
+   that GitHub says the person can push with, since open question 7 is still open. See
+   [secrets.md](../daemon/secrets.md#what-a-token-may-do).
 4. Built. Secrets for a step's `record` command and a `run` action, which start with the same
    scrub. The step names them with `secrets`, since neither command has an agent. A missing value
    fails the `run` action and the `record` command. See [secrets.md](../daemon/secrets.md).

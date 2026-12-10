@@ -2,8 +2,8 @@
 // reason, asks, actions, a box to say something to its agent, its brief, plan, pull request, activity and terminal.
 import { memo, useEffect, useMemo } from "react";
 import { ENDED, acts, draft, writeTask } from "../acts.js";
-import { activityOf } from "../activity.js";
-import { answeredAsks, askHeading, openAsksOf } from "../asks.js";
+import { activityOf, queuedPrompts } from "../activity.js";
+import { answeredAsks, askHeading, cardOptions, openAsksOf } from "../asks.js";
 import { Activity } from "../components/Activity.jsx";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
@@ -21,14 +21,16 @@ import { post } from "../session.js";
 import { shown } from "../shown.js";
 import { checkState, checkSum } from "../stack.js";
 import { taskLabel, workStep } from "../tasks.js";
+import { CardOptions } from "./Asks.jsx";
 import { listClass, usePlace } from "./place.js";
 
-// The task's open asks, each with a way to answer it.
+// The task's open asks, each with a way to answer it: its options when they fit, else Answer….
 const OpenAsks = memo(function OpenAsks({ asks }) {
   if (!asks.length) return null;
   return (
     <ul className="taskasks" id="asks" aria-label="Open asks">{asks.map((ask) => (
-      <li key={ask.id}><Tile state="ask" size="sm" /><span>{askHeading(ask)}<span className="age"><Time iso={ask.since} /></span></span><a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>Answer…</a></li>
+      <li key={ask.id} className={cardOptions(ask) ? "with-opts" : undefined}><Tile state="ask" size="sm" /><span>{askHeading(ask)}<span className="age"><Time iso={ask.since} /></span></span>
+        {cardOptions(ask) ? <div className="row-opts"><CardOptions ask={ask} label={`Options for ${askHeading(ask)}`} /></div> : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>Answer…</a>}</li>
     ))}</ul>
   );
 });
@@ -47,6 +49,17 @@ const Say = memo(function Say({ task }) {
       <textarea id="say" name="text" rows="2" placeholder="Say to the agent" value={text} onChange={(event) => draft(task, event.target.value)} />
       <button type="submit" className="btn primary" aria-disabled={busy === task ? "true" : undefined}>Say</button>
     </form>
+  );
+});
+
+// What the agent has not been typed yet, oldest first, under the Say box.
+const Queued = memo(function Queued({ task }) {
+  const rows = queuedPrompts(task);
+  if (!rows.length) return null;
+  return (
+    <ol className="hist" aria-label="Prompts waiting for the agent, oldest first">{rows.map((row) => (
+      <li key={row.id}><Tile state={row.tile} size="sm" /><span><b>{row.words}</b><span className="meta">{row.note}</span></span><Time iso={row.created} /></li>
+    ))}</ol>
   );
 });
 
@@ -113,7 +126,7 @@ export const TaskBody = memo(function TaskBody({ task, asks, tasks }) {
         {task.reason ? <p className={`text t-${role(task.state)}`}><Linked text={task.reason} repo={task.repo} /></p> : null}
         <OpenAsks asks={open} />
         <TaskActs task={task.id} state={task.state} revision={task.revision} />
-        {ENDED.includes(task.state) ? null : <Say task={task.id} />}
+        {ENDED.includes(task.state) ? null : <><Say task={task.id} /><Queued task={task} /></>}
       </div>
       <TaskSections task={task} tasks={tasks} only={PARTS} />
       <Activity task={task} tasks={tasks} askAnchor={!open.length} />

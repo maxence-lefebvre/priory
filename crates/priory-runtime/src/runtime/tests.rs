@@ -112,3 +112,23 @@ mod fetch;
 mod harness;
 mod hooks;
 mod worktrees;
+
+#[test]
+fn a_post_gives_up_on_a_connection_and_on_a_silent_answer() {
+    let command = post("http://127.0.0.1:4318/v1/traces", Path::new("body.json"));
+    let args: Vec<String> = command
+        .get_args()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let after = |flag: &str| {
+        let at = args.iter().position(|arg| arg == flag);
+        at.and_then(|at| args.get(at + 1)).cloned()
+    };
+    assert_eq!(
+        after("--connect-timeout").as_deref(),
+        Some("10"),
+        "{args:?}"
+    );
+    let max = command_timeout().as_secs().max(1).to_string();
+    assert_eq!(after("--max-time"), Some(max), "{args:?}");
+}
