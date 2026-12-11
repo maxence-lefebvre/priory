@@ -5,10 +5,10 @@ desk, add a task and ask a question through Priory, with a plugin and an MCP mod
 builds nothing. It holds the model, the first code slice with its tests, the slices after it, and
 the open questions with a recommendation for each.
 
-Status: partly built. The first slice and later slice 7 are built, with each recommendation
-taken: [claude-plugin.md](../adapters/claude-plugin.md) describes them, and
+Status: partly built. The first slice and later slices 5 and 7 are built, with each
+recommendation taken: [claude-plugin.md](../adapters/claude-plugin.md) describes them, and
 [tools.md](../daemon/tools.md#the-outside-server) holds the server and the hook. Later slices 1 to
-6 are not built. The first slice differs here:
+4 and 6 are not built. The first slice differs here:
 the `desk`, `ask` and `add` skills are also the `/priory:desk`, `/priory:ask` and `/priory:add`
 commands, since a skill is a slash command and a command file of the same name would clash, so
 `commands/` holds only `answer.md`. The server also drops a `session` the model passes to `ask`,
@@ -232,7 +232,9 @@ Tests, through the CLI as the MCP tests do for a run's server:
 4. Not built. `/priory:handoff`: turns the session's current work into a task with a brief, the
    branch and the open questions, so a run continues it. It uses `add` and a relation, and nothing
    new.
-5. Not built. A status line: the count of open asks and blocked tasks, from `priory desk --json`.
+5. Built. A status line: the count of open asks and blocked tasks, from `priory desk --json`. The
+   person turns it on in their own Claude Code settings, since a plugin cannot set one. See
+   [Show the desk in the status line](../using-priory-from-your-own-session.md#show-the-desk-in-the-status-line).
 6. Not built. `ask` with `wait`: the tool holds for up to a few minutes for an answer, for a person
    who answers at once on their phone. See open question 3.
 7. Built. `answer` and `dismiss` for the asks a lead could answer, recorded as the session's
