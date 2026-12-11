@@ -124,12 +124,18 @@ fn a_reused_report_counts_apart_from_fresh_consults_their_time_and_cost() {
     setup.consult("sentry", RECENT, 3000, Some("reported"), None);
     rusqlite::Connection::open(setup.dir.join("priory.db"))
         .unwrap()
-        .execute("UPDATE consults SET reused = 1 WHERE id IN (2, 3)", [])
+        .execute(
+            "INSERT INTO consult_reuses (consult, source) VALUES (2, 1), (3, 1)",
+            [],
+        )
         .unwrap();
     setup.consult("honeycomb", RECENT, 10, Some("reported"), None);
     rusqlite::Connection::open(setup.dir.join("priory.db"))
         .unwrap()
-        .execute("UPDATE consults SET reused = 1 WHERE id = 4", [])
+        .execute(
+            "INSERT INTO consult_reuses (consult, source) VALUES (4, 1)",
+            [],
+        )
         .unwrap();
 
     let text = setup.report(&[]);
