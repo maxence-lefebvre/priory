@@ -477,3 +477,58 @@ fn a_codex_step_that_names_one_skill_gets_an_index_of_that_skill_alone() {
         .collect();
     assert_eq!(lines, ["- b/SKILL.md: Does b."], "{instructions}");
 }
+
+/// A kept step that names skill `a`, a human step that asks, then a step that names skill `b`.
+const KEPT_THEN_ASK: &str = r#"
+start = "plan"
+
+[[steps]]
+id = "plan"
+decides = "model"
+agent = "implementer"
+prompt = "Plan the issue."
+effect = "read"
+keep = true
+skills = ["a"]
+next = { ready = "approve" }
+
+[[steps]]
+id = "approve"
+decides = "human"
+effect = "none"
+options = ["approved", "rejected"]
+next = { approved = "implement", rejected = "stop" }
+
+[[steps]]
+id = "implement"
+decides = "model"
+agent = "implementer"
+prompt = "Implement the issue."
+effect = "reversible"
+skills = ["b"]
+next = { passed = "done", failed = "stop" }
+"#;
+
+#[test]
+fn a_kept_run_that_wakes_into_a_step_with_other_skills_starts_a_new_process_with_its_skills() {
+    let mut setup = Setup::with_workflow("skills-kept-wake", KEPT_THEN_ASK);
+    setup.two_skills();
+    setup.calls(&[result("ready"), result("passed")]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("asks", |rows| rows.len() == 1);
+    let pid = fs::read_to_string(setup.dir.join("fake/pid")).unwrap();
+    let first = setup.plugin_dir(0).expect("--plugin-dir");
+
+    let answered = setup.priory(&["answer", "1", "approved", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
+    let second = setup.plugin_dir(1).expect("--plugin-dir");
+    assert_eq!(plugin_skills(&first), ["a"]);
+    assert_eq!(plugin_skills(&second), ["b"]);
+    assert!(launched(&setup).iter().any(|arg| arg == "--resume"));
+    assert_ne!(fs::read_to_string(setup.dir.join("fake/pid")).unwrap(), pid);
+}

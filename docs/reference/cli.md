@@ -30,8 +30,8 @@ does and the page that describes it.
   its usage lines, what it does and its flags, and ignores any words after it, so
   `priory help report put` prints `report`'s page. It exits 0, on stdout.
 - `priory check [DIR] [--kit KIT] [--verbose] [--explain [--json]]`: checks the factory's files and prints each
-  problem with its file and line. `--kit KIT` also loads the kit checked out in the folder `KIT`, as
-  `[kit]` places its files: a skill name neither holds is then an error, the kit's files count
+  problem with its file and line. `--kit KIT` also loads the kit checked out in the folder `KIT`, a path
+  from the current folder, as `[kit]` places its files, and fails when `KIT` is not a folder: a skill name neither holds is then an error, the kit's files count
   toward a Codex agent's limit, and each factory skill or memory that hides the kit's prints a
   warning. It needs `[kit]`. See [skills.md](../daemon/skills.md#checking-against-a-kit). A warning with a code prints as `warning[CODE]:`, and prints
   nothing once the file it is about acknowledges it. `--verbose` also prints each acknowledged
@@ -55,7 +55,8 @@ does and the page that describes it.
   [secrets.md](../daemon/secrets.md#what-a-token-may-do).
 - `priory draw [DIR] WORKFLOW`: prints a workflow as a Mermaid flowchart.
 - `priory flows [DIR] --json [--kit KIT]`: prints every workflow as the Flows panels draw it, with
-  the skills each step's runs get. `--kit KIT` adds the skills of the kit checked out in `KIT`. See
+  the skills each step's runs get. `--kit KIT` adds the skills of the kit checked out in the folder
+  `KIT`, a path from the current folder, and fails when it is not a folder. See
   [serve.md](serve.md#flows).
 - `priory views [DIR] --json`: prints the resolved views. See [views.md](views.md).
 - `priory links [DIR] [--json]`: prints the factory's link rules. See [factory.md](factory.md#links).
