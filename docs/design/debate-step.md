@@ -260,7 +260,8 @@ Tests, through the CLI with the fake harness the daemon tests use, scripted to c
 
 1. Partly built. Positions listed in `priory task ID --json` as they arrive, before the result
    exists: built, as the task's `debates` field
-   ([serve.md](../reference/serve.md#task-in-detail)). On the task page: not built, and it needs a
+   ([serve.md](../reference/serve.md#task-in-detail)). It withholds the first opening until the
+   second is stored, so the openings stay blind. On the task page: not built, and it needs a
    reviewed design.
 2. Built. `priory report debates`: per step, the debates run, the share that agreed at the
    opening, the share that converged later, the share that went to a person, and the cost, with

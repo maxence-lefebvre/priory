@@ -608,7 +608,7 @@ fn a_restart_between_two_turns_resumes_at_the_next_speaker_and_asks_no_position_
 }
 
 #[test]
-fn task_json_lists_each_position_while_the_debate_runs_and_after_it_ends() {
+fn task_json_withholds_the_first_opening_until_both_are_stored_then_lists_every_position() {
     let mut setup = debating("debate-listed", &debate_workflow(1, "$5.00", "15m"));
     setup.calls(&[
         position("process", "Isolate."),
@@ -637,12 +637,16 @@ fn task_json_lists_each_position_while_the_debate_runs_and_after_it_ends() {
     let positions = debates[0]["positions"].as_array().unwrap();
     assert_eq!(positions.len(), 1, "{running}");
     assert_eq!(positions[0]["round"], 0);
-    assert_eq!(positions[0]["agent"], "architect");
-    assert_eq!(positions[0]["harness"], "claude-code");
-    assert_eq!(positions[0]["model"], "claude-fake-5");
-    assert_eq!(positions[0]["verdict"], "process");
-    assert_eq!(positions[0]["argument"], "Isolate.");
-    assert_eq!(positions[0]["concedes"], json!(null));
+    assert_eq!(positions[0]["withheld"], true);
+    assert!(positions[0]["run"].is_i64(), "{running}");
+    for field in [
+        "agent", "harness", "model", "verdict", "argument", "concedes",
+    ] {
+        assert_eq!(positions[0][field], json!(null), "{field}: {running}");
+    }
+    let listed = debates[0].to_string();
+    assert!(!listed.contains("Isolate."), "{listed}");
+    assert!(!listed.contains("process"), "{listed}");
 
     setup.release("hold-stop");
     until_state(&setup, "dropped");
@@ -677,6 +681,12 @@ fn task_json_lists_each_position_while_the_debate_runs_and_after_it_ends() {
         debate["positions"][3]["concedes"],
         "A crash stops every task."
     );
+    for position in debate["positions"].as_array().unwrap() {
+        assert_eq!(position["withheld"], false, "{position}");
+        assert_eq!(position["harness"], "claude-code", "{position}");
+    }
+    assert_eq!(debate["positions"][0]["verdict"], "process");
+    assert_eq!(debate["positions"][1]["verdict"], "daemon");
 }
 
 const IRREVERSIBLE_AFTER: &str = r#"
