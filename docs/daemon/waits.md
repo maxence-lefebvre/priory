@@ -174,8 +174,9 @@ on the first that fires. Each condition fires the wait on:
 | `disk`         | `gb`, a number above 0  | the daemon's loop, once the room's disk reading shows `gb` GB free (a GB is 1024³ bytes) |
 
 No check run or review follows a merge or a close, so a `checks` or `review` wait on a pull request
-fires on its close too. The task wakes with the close's line, and its agent ends with its result,
-which ends the overlap hold a later task may have on it.
+fires on its close too. The task wakes with the close's line, and its agent ends with its result.
+A merge also releases the overlap hold a later task may have on it, and the woken task is never held
+on an earlier one (see [runs.md](runs.md#overlapping-files)).
 
 `until` is an RFC 3339 instant, or a duration such as `30 seconds` or `2 hours`, added to the time
 of the call. An unknown type or missing field is refused, and nothing is stored. A wait on `any`

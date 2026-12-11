@@ -122,7 +122,9 @@ fn a_task_held_on_one_asleep_on_checks_is_released_once_that_pull_request_merges
     setup.until("tasks", |rows| {
         rows.iter().any(|row| row[0] == "1" && row[4] == "asleep")
     });
-    setup.calls(&[passed_at("abc0000000000000000000000000000000000000")]);
+    // The merge releases task 2 at once, so either task may take either call.
+    let passed = passed_at("abc0000000000000000000000000000000000000");
+    setup.calls(&[passed.clone(), passed]);
 
     setup.publish(&closed().time(herdr_bus::Timestamp::now()));
 
@@ -132,6 +134,50 @@ fn a_task_held_on_one_asleep_on_checks_is_released_once_that_pull_request_merges
     setup.until("tasks", |rows| {
         rows.iter().any(|row| row[0] == "2" && row[4] != "held")
     });
+}
+
+#[test]
+fn a_task_asleep_on_checks_is_not_held_on_an_earlier_task_once_its_pull_request_merges() {
+    let setup = overlapping_after(
+        "overlap-own-merged",
+        "shared.txt",
+        "name = \"demo\"",
+        |setup| {
+            records_pull_requests(setup, "(2, 'github:owner/repo#7', 'priory/2', 'main')");
+        },
+    );
+    // Task 2's silent check turn gets its nudge, so the next call is the one `say` asks for.
+    setup.until("outbox", |rows| {
+        rows.iter().any(|row| {
+            row[2] == "4" && row[3] == "confirmed" && row[4].starts_with("Your last turn ended")
+        })
+    });
+    setup.calls(&[wait(on_pull_7("checks"))]);
+    assert!(
+        setup
+            .priory(&["say", "2", "Wait for the checks."])
+            .status
+            .success()
+    );
+    setup.until("tasks", |rows| {
+        rows.iter().any(|row| row[0] == "2" && row[4] == "asleep")
+    });
+    setup.calls(&[passed_at("abc0000000000000000000000000000000000000")]);
+
+    let merged = json!({ "merged": true, "github_id": 400, "head_branch": "priory/2" });
+    setup.publish(&on_pull("github.pull_request.closed", merged).time(herdr_bus::Timestamp::now()));
+
+    setup.until("tasks", |rows| {
+        rows.iter()
+            .any(|row| row[0] == "2" && (row[4] == "done" || row[4] == "held"))
+    });
+    assert_eq!(
+        state_of(&setup, "2").0,
+        "done",
+        "{:?}",
+        state_of(&setup, "2")
+    );
+    assert_eq!(state_of(&setup, "1").0, "running");
 }
 
 #[test]

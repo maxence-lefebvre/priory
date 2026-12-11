@@ -262,3 +262,31 @@ fn an_additive_migration_holds_the_write_lock_briefly_on_a_large_inbox() {
         let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
     }
 }
+
+#[test]
+fn the_overlap_backfill_takes_only_holds_in_the_shape_the_overlap_check_writes() {
+    let db = at(178);
+    db.execute_batch(
+        "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+           SELECT value, 'k' || value, 'w', 's', 'held', 't', 's' FROM json_each('[1, 2, 3, 4]');
+         INSERT INTO holds (task, reason, kind, target, resume)
+           VALUES (2, 'overlaps task 1 on a.rs', 'task', 1, 'queued');
+         INSERT INTO holds (task, reason, kind, until, resume)
+           VALUES (3, 'overlaps task 1 on a.rs', 'time', '2030-01-01T00:00:00Z', 'queued');
+         INSERT INTO holds (task, reason, kind, target, resume)
+           VALUES (4, 'overlaps task 1 on a.rs', 'task', 2, 'queued');",
+    )
+    .unwrap();
+
+    db.execute_batch(MIGRATIONS[178]).unwrap();
+    db.execute_batch(MIGRATIONS[178]).unwrap();
+
+    let taken: Vec<(i64, i64)> = db
+        .prepare("SELECT holds.task, other FROM overlap_holds JOIN holds ON holds.id = hold")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(taken, [(2, 1)]);
+}
