@@ -218,7 +218,9 @@ read when it is stored, since the gate's judge reads the inbox then. A merged or
 does not fire the gate directly: the daemon records the close the intake lost as a
 `github.pull_request.closed` event with `reread` true, and the gate's judge decides from it as from
 the intake's own close, stacks included. The event takes its branch and base from the task's stack,
-which a restack keeps current, so a stacked task above is told to rebase onto the right branch. So
+which a restack keeps current, so a stacked task above is told to rebase onto the right branch. With
+no stack, it takes them, its head and its title from the newest pull request event, since a check
+run event has no title and can name an old head after a late re-run. So
 a gate open on green checks while its task waits for the merge ends within about 31 minutes of a
 lost merge event.
 

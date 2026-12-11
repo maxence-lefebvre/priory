@@ -151,10 +151,10 @@ fn a_stacked_merge_the_reread_recorded_restacks_once_onto_the_base_the_stack_hol
             |row| row.get(0),
         )
         .unwrap();
-    // The intake's newest event on #7 names a base that a restack since moved to main.
+    // The intake's newest pull request event on #7 names a base that a restack since moved to main.
     setup.publish(&on_pull_2(
-        "github.check_run.completed",
-        json!({ "name": "check 9", "conclusion": "success", "github_id": 9, "pending": 1, "failing": 0, "base_branch": "priory/0", "head_sha": commit }),
+        "github.pull_request.labeled",
+        json!({ "title": "t", "label": "docs", "github_id": 9, "base_branch": "priory/0", "head_sha": commit }),
     ));
     setup.within(60, "outbox", |_| closes(&setup) == (0, 1));
     setup.edit("UPDATE pull_requests SET base = 'main' WHERE resource = 'github:owner/repo#7'");
@@ -195,7 +195,7 @@ fn restacks(outbox: &[Vec<String>]) -> Vec<String> {
         .collect()
 }
 
-/// How many closes and how many `check 9` events of #7 the inbox holds.
+/// How many closes and how many `docs` labels of #7 the inbox holds.
 fn closes(setup: &Setup) -> (i64, i64) {
     let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
     let count = |sql: &str| db.query_row(sql, [], |row| row.get(0)).unwrap();
@@ -204,6 +204,9 @@ fn closes(setup: &Setup) -> (i64, i64) {
             "SELECT count(*) FROM inbox WHERE type = 'github.pull_request.closed'
              AND json_extract(data, '$.pull_request') = 7",
         ),
-        count("SELECT count(*) FROM inbox WHERE json_extract(data, '$.name') = 'check 9'"),
+        count(
+            "SELECT count(*) FROM inbox WHERE type = 'github.pull_request.labeled'
+             AND json_extract(data, '$.label') = 'docs'",
+        ),
     )
 }

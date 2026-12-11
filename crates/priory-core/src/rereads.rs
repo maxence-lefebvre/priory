@@ -47,8 +47,8 @@ pub(crate) fn due(reads: &[Read]) -> Vec<i64> {
 /// The close of the pull request of the daemon's open checks gate `gate`, which the intake lost,
 /// when `state`, its read on GitHub, is `MERGED` or `CLOSED`. The daemon records it as the intake's
 /// own close, so the gate's judge decides from it, stacks included. Its branch and base come from
-/// the gate's task's stack, which a restack keeps current, else from the newest event on the pull
-/// request; its head from that event. Its id comes from the gate, so a second read adds nothing.
+/// the gate's task's stack, which a restack keeps current, else from the newest pull request event
+/// on it, since a check run event lacks a title and can name an old head; its head from that event. Its id comes from the gate, so a second read adds nothing.
 pub(crate) fn close(db: &Connection, gate: i64, state: &str) -> rusqlite::Result<Option<Message>> {
     let merged = match state {
         "MERGED" => true,
@@ -78,7 +78,7 @@ pub(crate) fn close(db: &Connection, gate: i64, state: &str) -> rusqlite::Result
     };
     let newest: Value = db
         .query_row(
-            "SELECT data FROM inbox WHERE type LIKE 'github.%'
+            "SELECT data FROM inbox WHERE type LIKE 'github.pull_request%'
                AND json_extract(data, '$.repo') = ?1 AND json_extract(data, '$.pull_request') = ?2
                AND json_extract(data, '$.head_branch') IS NOT NULL
              ORDER BY seq DESC LIMIT 1",
@@ -188,6 +188,52 @@ mod tests {
             )
             .unwrap();
         assert_eq!(closes, 1);
+    }
+
+    #[test]
+    fn a_read_after_the_recorded_close_fired_the_gate_records_nothing() {
+        let mut db = restacked_gate();
+        // The pull request the task opened, which routes its close to the task.
+        db.execute(
+            "INSERT INTO owns (task, resource) VALUES (1, 'github:owner/repo#7')",
+            [],
+        )
+        .unwrap();
+        let factory = priory_factory::factory::Factory::default();
+        let trace = crate::trace::Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        let first = close(&db, 1, "CLOSED").unwrap().unwrap();
+        crate::state::handle(&mut db, &first, &trace, None).unwrap();
+        let fired: Option<String> = db
+            .query_row("SELECT fired FROM waits WHERE id = 1", [], |row| row.get(0))
+            .unwrap();
+        assert!(fired.is_some(), "the recorded close left the gate open");
+
+        assert!(close(&db, 1, "CLOSED").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_close_with_no_stack_takes_its_head_from_the_newest_pull_request_event() {
+        let db = restacked_gate();
+        // A check run re-run late on an old commit, newer than every pull request event.
+        db.execute_batch(
+            "DELETE FROM pull_requests;
+             INSERT INTO inbox (id, type, subject, time, data, links, task, outcome)
+               VALUES ('c', 'github.check_run.completed', 's', '2026-01-02T00:00:00Z',
+                 json_object('repo', 'owner/repo', 'pull_request', 7, 'head_branch', 'priory/1',
+                   'base_branch', 'main', 'head_sha', 'old'), '[]', 1, 'kept');",
+        )
+        .unwrap();
+
+        let close = close(&db, 1, "MERGED").unwrap().unwrap();
+
+        assert_eq!(close.data["head_sha"], "abc");
+        assert_eq!(close.data["base_branch"], "priory/0");
     }
 
     fn read(wait: i64, age: i64, read_at: i64) -> Read {
