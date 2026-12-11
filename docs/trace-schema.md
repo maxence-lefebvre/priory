@@ -386,6 +386,25 @@ A person acknowledged a desk alarm or warning (see [desk.md](daemon/desk.md#ackn
 { "item": { "kind": "failed", "id": "2" }, "priority": "alarm", "by": "me", "task": "2", "key": "github:example/app#42" }
 ```
 
+## `factory.desk.handed_over`
+
+A person handed an open ask to its task's lead (see
+[tools.md](daemon/tools.md#hand-an-ask-to-the-lead)). Carries `factory`, `factory_revision` and
+`machine`.
+
+| Field      | Required | Meaning |
+| ---------- | -------- | ------- |
+| `ask`      | yes      | The ask's name, or its number as a string |
+| `revision` | yes      | The ask's revision the lead answers |
+| `lead`     | yes      | The lead it went to |
+| `by`       | yes      | The person, `me` by default |
+| `task`     | yes      | The ask's task |
+| `key`      | yes      | That task's key |
+
+```json
+{ "ask": "1", "revision": 1, "lead": "lead", "by": "me", "task": "1", "key": "cli:1" }
+```
+
 ## `factory.task.progressed`
 
 A task's progress changed, through the `progress` tool or `priory progress`. Carries the task
