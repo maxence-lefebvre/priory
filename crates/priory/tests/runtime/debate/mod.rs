@@ -607,6 +607,88 @@ fn a_restart_between_two_turns_resumes_at_the_next_speaker_and_asks_no_position_
     );
 }
 
+#[test]
+fn task_json_withholds_the_first_opening_until_both_are_stored_then_lists_every_position() {
+    let mut setup = debating("debate-listed", &debate_workflow(1, "$5.00", "15m"));
+    setup.calls(&[
+        position("process", "Isolate."),
+        position("daemon", "One service."),
+        position("process", "Still isolate."),
+        conceding("process", "Agreed.", "A crash stops every task."),
+    ]);
+    setup.hold("hold-stop");
+    setup.publish(&requested(42));
+    setup.start();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while setup.replies().is_empty() {
+        assert!(
+            Instant::now() < deadline,
+            "the first position never arrived"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let running = task_json(&setup, "1");
+    assert_eq!(running["results"], json!([]), "{running}");
+    let debates = running["debates"].as_array().unwrap();
+    assert_eq!(debates.len(), 1, "{running}");
+    assert_eq!(debates[0]["step"], "debate");
+    assert_eq!(debates[0]["ended"], json!(null));
+    let positions = debates[0]["positions"].as_array().unwrap();
+    assert_eq!(positions.len(), 1, "{running}");
+    assert_eq!(positions[0]["round"], 0);
+    assert_eq!(positions[0]["withheld"], true);
+    assert!(positions[0]["run"].is_i64(), "{running}");
+    for field in [
+        "agent", "harness", "model", "verdict", "argument", "concedes",
+    ] {
+        assert_eq!(positions[0][field], json!(null), "{field}: {running}");
+    }
+    let listed = debates[0].to_string();
+    assert!(!listed.contains("Isolate."), "{listed}");
+    assert!(!listed.contains("process"), "{listed}");
+
+    setup.release("hold-stop");
+    until_state(&setup, "dropped");
+
+    let ended = task_json(&setup, "1");
+    assert_eq!(ended["results"][0]["outcome"], "process", "{ended}");
+    let debate = &ended["debates"][0];
+    assert!(debate["ended"].is_string(), "{debate}");
+    assert_eq!(debate["ended_as"], "agreed");
+    let listed: Vec<_> = debate["positions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|position| {
+            (
+                position["round"].as_i64().unwrap(),
+                position["agent"].as_str().unwrap(),
+                position["argument"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (0, "architect", "Isolate."),
+            (0, "skeptic", "One service."),
+            (1, "architect", "Still isolate."),
+            (1, "skeptic", "Agreed."),
+        ]
+    );
+    assert_eq!(
+        debate["positions"][3]["concedes"],
+        "A crash stops every task."
+    );
+    for position in debate["positions"].as_array().unwrap() {
+        assert_eq!(position["withheld"], false, "{position}");
+        assert_eq!(position["harness"], "claude-code", "{position}");
+    }
+    assert_eq!(debate["positions"][0]["verdict"], "process");
+    assert_eq!(debate["positions"][1]["verdict"], "daemon");
+}
+
 const IRREVERSIBLE_AFTER: &str = r#"
 start = "debate"
 

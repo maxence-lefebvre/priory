@@ -751,6 +751,7 @@ and these arrays, oldest first unless the table says otherwise:
 | `held_scores` | `scorer`, `verdict`, `reason`, `happened` (the moment its `after` names) and `time` (when it graded) of each grade of a `held` scorer, oldest first. See [score.md](../daemon/score.md#held-scorers) |
 | `context` | `run`, `kind` (`warned` or `compacted`), `percent`, `before`, `after`, `timed_out` and `time` of each context warning and compaction of the task's runs |
 | `consults` | `id`, `investigator`, `question`, `asked`, `outcome`, `report`, `reported`, `cost_usd`, `investigation`, `generation` and `step` of each of the task's consults |
+| `debates` | `id`, `step`, `commit_sha` (the branch head the first opening read), `started`, `ended` (null while the debate runs), `ended_as` (`agreed`, `asked` or `picked`, else null), `reason` (why it went to a person, else null) and `positions`: each position stored so far, oldest first, with `run`, `round` (0 for an opening), `agent`, `harness`, `model`, `verdict`, `argument`, `concedes`, `created` and `withheld`. A position is listed as soon as its turn calls `position`, before the debate's result exists. While a debate runs with one opening stored, that opening is `withheld: true`, with `agent`, `harness`, `model`, `verdict`, `argument` and `concedes` null, so the second opener cannot read it. Both openings show once both are stored, and every other position has `withheld: false`. See [debates.md](../daemon/debates.md) |
 
 And these objects:
 
