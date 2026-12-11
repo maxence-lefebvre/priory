@@ -28,8 +28,9 @@ fn normalized(question: &str) -> String {
 }
 
 /// The newest fresh report `investigator` gave, within the hour, to `question` asked about the
-/// subject of `task`: a consult of a task with the same key. A reuse is never a source, so a report
-/// is never passed on past its hour.
+/// subject of `task`: a consult of a task with the same key and repository, a null repository
+/// matching only a null one. A reuse is never a source, so a report is never passed on past its
+/// hour.
 pub(super) fn source(
     tx: &Transaction,
     task: i64,
@@ -42,6 +43,7 @@ pub(super) fn source(
            (julianday('now') - julianday(consults.reported)) * 86400
          FROM consults JOIN tasks ON tasks.id = consults.task
          WHERE tasks.key = (SELECT key FROM tasks WHERE id = ?1)
+           AND tasks.repo IS (SELECT repo FROM tasks WHERE id = ?1)
            AND consults.investigator = ?2 AND consults.outcome = 'reported'
            AND consults.reused IS NULL AND consults.report IS NOT NULL
            AND julianday(consults.reported) >= julianday('now', '-' || ?3 || ' seconds')
@@ -280,7 +282,7 @@ mod tests {
     }
 
     #[test]
-    fn the_same_key_reuses_a_report_only_from_the_same_repository() {
+    fn the_same_key_in_another_repository_or_none_gets_a_fresh_run() {
         let mut db = asking();
         db.execute("UPDATE tasks SET repo = 'owner/a' WHERE id = 1", [])
             .unwrap();
@@ -290,12 +292,19 @@ mod tests {
         let (_, reused, investigations, _) = consult(&mut db, QUESTION);
 
         assert_eq!((reused, investigations), (None, 1));
+    }
 
+    #[test]
+    fn the_same_key_in_the_same_repository_reuses_the_report() {
+        let mut db = asking();
+        db.execute("UPDATE tasks SET repo = 'owner/a' WHERE id = 1", [])
+            .unwrap();
+        asked_before(&db, Some("cli:a"), Some("owner/b"), QUESTION, "reported", 5);
         asked_before(&db, Some("cli:a"), Some("owner/a"), QUESTION, "reported", 5);
 
         let (_, reused, investigations, _) = consult(&mut db, QUESTION);
 
-        assert_eq!((reused, investigations), (Some(4), 1));
+        assert_eq!((reused, investigations), (Some(2), 0));
     }
 
     #[test]
