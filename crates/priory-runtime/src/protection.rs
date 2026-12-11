@@ -14,13 +14,26 @@ pub struct Required {
     pub checks: Vec<String>,
 }
 
-/// Reads the required checks of the default branch of the GitHub repository whose checkout is
-/// `dir`: those of its branch rulesets, then those of its classic branch protection. Every call is
-/// a read.
-pub fn required_checks(dir: &Path) -> Result<Required, String> {
+/// The GitHub repository whose checkout is `dir`, as gh resolves it from the git remotes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Repository {
+    /// Its `owner/name`.
+    pub name: String,
+    pub branch: String,
+}
+
+/// Names the GitHub repository whose checkout is `dir`, and its default branch. It is a read.
+pub fn repository(dir: &Path) -> Result<Repository, String> {
     // gh fills `{owner}` and `{repo}` from the checkout's git remote.
     let view = gh(dir, "repos/{owner}/{repo}")?;
-    let (repo, branch) = repo_and_branch(&view)?;
+    let (name, branch) = repo_and_branch(&view)?;
+    Ok(Repository { name, branch })
+}
+
+/// Reads the required checks of the default branch of `repository`, checked out at `dir`: those of
+/// its branch rulesets, then those of its classic branch protection. Every call is a read.
+pub fn required_checks(dir: &Path, repository: &Repository) -> Result<Required, String> {
+    let Repository { name: repo, branch } = repository.clone();
     let path = branch
         .replace('%', "%25")
         .replace('#', "%23")
