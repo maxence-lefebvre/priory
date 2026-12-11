@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 179;
+pub(crate) const VERSION: i64 = 180;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3184,6 +3184,13 @@ WHERE holds.released IS NULL AND holds.reason LIKE 'overlaps task % on %'
 PRAGMA user_version = 179;
 ";
 
+// The fresh consult whose report a consult reused, asked again within the hour about the same
+// subject (docs/daemon/tools.md#a-report-asked-again).
+const SCHEMA_180: &str = "
+ALTER TABLE consults ADD COLUMN reused INTEGER REFERENCES consults (id);
+PRAGMA user_version = 180;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -3208,7 +3215,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
     SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176, SCHEMA_177,
-    SCHEMA_178, SCHEMA_179,
+    SCHEMA_178, SCHEMA_179, SCHEMA_180,
 ];
 
 /// What a migration does to the releases before it.
@@ -3339,6 +3346,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 179 only adds `overlap_holds`: a release before it places overlap holds without a row there,
     // and this release's sweep leaves such a later hold alone.
+    Kind::Additive,
+    // 180 only adds `consults.reused`: a release before it counts a reuse as a fresh report.
     Kind::Additive,
 ];
 
