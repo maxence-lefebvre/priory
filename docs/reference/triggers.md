@@ -432,8 +432,9 @@ workflow = "implement"
 | `max_running` | Always: it caps the live runs of every `cli` task |
 | `caps` | Always: they count toward every `cli` task |
 | `staged` | Always: every `cli` task blocks at its first irreversible step, which writes nothing |
+| `pre` | Always, for `priory request` and `priory add` only: its script can change or drop the request before it is published (see [cli.md](../intake/cli.md#the-pre-script)) |
 
-A request ignores `source`, `workflow`, `key`, `lane`, `labels`, `hold` and `pre`: its labels are its `--label` flags. Like every trigger's
+A request ignores `source`, `workflow`, `key`, `lane`, `labels` and `hold`: its labels are its `--label` flags. Like every trigger's
 `repo`, that repository is polled for GitHub events.
 
 <!-- example: factory/triggers/cli.toml -->
@@ -519,8 +520,10 @@ auto_answer = "high"
 
 `[pre]` names a script of the factory that runs on each event the trigger matches, before the
 request is published. What the script does with the request is in
-[pre.md](../intake/pre.md). Every source takes it, except `triggers/cli.toml`, where `priory check`
-refuses it.
+[pre.md](../intake/pre.md). Every source takes it. On `triggers/cli.toml`, `priory request` and
+`priory add` run it, as [cli.md](../intake/cli.md#the-pre-script) describes. `POST /api/request`,
+the MCP `add` tool, the web and Herdr Add controls, report picks, the Slack shortcut and
+`priory batch add` publish a `cli` request without it.
 
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |
@@ -679,7 +682,6 @@ reads = ["daily-report"]
 | `` `auto_answer = "low"` would answer every ask an agent makes: use `high` or `medium`, or leave it unset `` | `auto_answer = "low"` |
 | `` lead `<agent>` does not exist `` | `lead` names no file under `agents/` |
 | `` lead `<agent>` needs harness = "claude-code" and session = "shared" `` | A `lead` that is a Codex agent or has a `per-task` session |
-| `` `[pre]` runs on every source except `triggers/cli.toml`: priory add and priory request never run it `` | A `[pre]` table on the `cli` trigger |
 | `` `[pre] argv`: <program> leaves the factory folder `` | An absolute `argv[0]`, one with `..`, or a symbolic link that resolves outside the factory folder |
 | `` `[pre] argv`: <program> is not a file in the factory folder `` | `argv[0]` names no file |
 | `` `[pre] argv`: <program> is not executable: chmod +x it `` | `argv[0]` is a file without an execute bit |
