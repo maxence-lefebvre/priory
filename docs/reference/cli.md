@@ -143,7 +143,8 @@ does and the page that describes it.
 - `priory intake pre [DIR] TRIGGER < EVENT.json`: runs the trigger's `pre` script on one source
   event, read on stdin as the log holds it, and prints `{ "outcome", "failed", "message" }`:
   `published` or `dropped`, how the script failed or null, and the message the intake would
-  publish. It publishes nothing and posts no report. It fails for a trigger without `[pre]`. See
+  publish. It publishes nothing and posts no report. It fails for a trigger without `[pre]`, and
+  for the `cli` trigger, whose requests' flags are not in their source events. See
   [pre.md](../intake/pre.md).
 - `priory daemon [DIR] [--once]`: routes events to tasks and runs agents. `--once` routes what is
   pending, grades the tasks a `held` scorer is due to grade, posts the

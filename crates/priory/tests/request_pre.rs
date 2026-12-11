@@ -260,3 +260,61 @@ fn a_failing_script_passes_the_request_with_a_warning_or_drops_it_with_on_error_
     );
     assert!(setup.published().is_empty());
 }
+
+#[test]
+fn two_adds_on_one_day_give_the_script_different_event_ids() {
+    let setup = Setup::new(
+        "ids",
+        Some((
+            "argv = [\"scripts/pre\"]\n",
+            "#!/bin/sh\ncat > \"$PRIORY_FACTORY/../stdin-$$.json\"\n",
+        )),
+    );
+
+    let first = setup.add("Fix the docs");
+    succeeded(&first);
+    let second = setup.add("Fix the docs");
+    succeeded(&second);
+    assert_ne!(first.stdout, second.stdout);
+
+    let mut ids: Vec<String> = fs::read_dir(&setup.dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.to_string_lossy().contains("stdin-"))
+        .map(|path| {
+            let stdin: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+            stdin["event"]["id"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    assert_eq!(ids.len(), 2);
+    ids.dedup();
+    assert_eq!(ids.len(), 2, "{ids:?}");
+}
+
+#[test]
+fn the_dry_run_refuses_the_cli_trigger() {
+    let setup = Setup::new(
+        "dry-run",
+        Some(("argv = [\"scripts/pre\"]\n", "#!/bin/sh\ncat >/dev/null\n")),
+    );
+
+    let output = harness::priory()
+        .args([
+            "intake",
+            "pre",
+            setup.dir.join("factory").to_str().unwrap(),
+            "cli",
+        ])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        stderr(&output),
+        "priory intake pre: trigger cli has no events to replay: priory add and priory request \
+         run its pre script on their own flags; pipe {\"event\": ..., \"request\": ...} to the \
+         script to try it\n"
+    );
+}

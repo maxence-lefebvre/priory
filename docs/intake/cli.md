@@ -76,10 +76,19 @@ It differs from the script of other sources in these ways:
 - A drop publishes nothing: no source event and no `factory.intake.dropped` record. So
   `priory inbox` and `priory report intake` do not count it.
 - A failure posts no report on the desk. The person who ran the command reads the warning.
-- `priory add` makes up its key after the script ran, so the script reads `cli:<YYYY-MM-DD>-1` as
-  the request's key. A `key` the script prints, `cli:<key>`, replaces the made-up key.
+- A `priory add` whose text links no single issue makes up its key after the script ran. So the
+  script reads `cli:<YYYY-MM-DD>-1` as the event's `subject` and the request's `key` on every add of
+  the day. A `key` the script prints, `cli:<key>`, replaces the made-up key.
+- On that path, the event's `id` is new on every add, so a script that drops repeats by `event.id`
+  drops none of them. It is not the id of the source event the command publishes, which names the
+  key the command claims. On every other path, the script reads the published source event's id
+  and key. A `priory request --key github:owner/name#1` keeps its own key, `github:owner/name#1`.
+- The names in `env` are copied from the shell that ran the command, not from the daemon's
+  environment.
 - Only these two commands run the script. `POST /api/request`, the MCP `add` tool, the web and
   Herdr Add controls, report picks, the Slack shortcut and `priory batch add` publish without it.
+- `priory intake pre cli` refuses the trigger: a request's flags are not in its source event, so no
+  event rebuilds the request the script reads.
 
 ## `priory add`
 

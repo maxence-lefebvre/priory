@@ -528,6 +528,15 @@ fn intake_pre(args: Vec<String>) -> ExitCode {
             .get(name)
             .map(|trigger| &trigger.value)
             .ok_or_else(|| format!("no trigger {name}"))?;
+        // A cli request's flags, such as its workflow and band, are not in its source event, so
+        // no event rebuilds the request its script reads.
+        if name == request::TRIGGER {
+            return Err(format!(
+                "trigger {name} has no events to replay: priory add and priory request run its pre \
+                 script on their own flags; pipe {{\"event\": ..., \"request\": ...}} to the script \
+                 to try it"
+            ));
+        }
         let pre = trigger
             .pre
             .as_ref()

@@ -9,7 +9,8 @@ recommendation for each.
 Status: partly built. The first slice, `pre`, is built, as [pre.md](../intake/pre.md) describes.
 Later slice 1, `pre` for `priory add` and `priory request`, is built, as
 [cli.md](../intake/cli.md#the-pre-script) describes. Later slice 3, `priory report intake`, is
-built, as [trace.md](../daemon/trace.md#intake) describes. The second slice, `post`, and the other later slices are not built.
+built, as [trace.md](../daemon/trace.md#intake) describes. The second slice, `post`, and the other
+later slices are not built.
 
 Both scripts are code a person wrote and merged into the factory. That is Principle 2 of the
 [PRD](../prd.md#principles): code decides what code can decide. A filter on a Sentry level needs

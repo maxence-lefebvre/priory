@@ -135,6 +135,9 @@ script dropped, changed or failed on, each beside its share (see
 | Webhook deliveries: GitHub, Linear, Sentry, CloudWatch, Honeycomb, Figma, Intercom | the server that took the delivery |
 | `priory request` and `priory add`, through `triggers/cli.toml` | the command itself, before it publishes anything (see [cli.md](cli.md#the-pre-script)) |
 
+`POST /api/request`, the MCP `add` tool, the web and Herdr Add controls, report picks, the Slack
+shortcut and `priory batch add` publish a `cli` request without running the script.
+
 Each runs the script from its own machine's checkout of the factory. Every request is published
 once for the whole factory, so `pre` runs once per event, not once per runner.
 

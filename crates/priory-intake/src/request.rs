@@ -10,7 +10,7 @@ use serde_json::json;
 use std::path::PathBuf;
 
 pub const REQUESTED: &str = "priory.task.requested.cli";
-const TRIGGER: &str = "cli";
+pub const TRIGGER: &str = "cli";
 
 /// How a task can relate to another: it builds on it, fixes what it merged, takes it up after it
 /// was dropped or failed, or only relates to it.
@@ -360,7 +360,14 @@ fn claim_daily(
 ) -> Result<Published, Refused> {
     let today = intake::now()?.to_zoned(jiff::tz::TimeZone::system()).date();
     let first = format!("{prefix}:{today}-1");
-    let probe = source(request, &first, &format!("{REQUESTED}:add:{first}"));
+    // The script reads the key before one is claimed, so it reads the day's first. Its id names
+    // this add's time and text, so each add differs from every other one and from the claimed
+    // source, whose id names its key.
+    let probe = source(request, &first, "");
+    let probe = probe.clone().id(intake::id(&format!(
+        "{REQUESTED}:add:{prefix}:{}:{}",
+        probe.time, request.text
+    )));
     let (decided, failed) = screen(factory, screened, &probe, task(request, &first, &probe))?;
     if let Some(printed) = decided.subject.clone().filter(|key| *key != first) {
         if !claim(bus, request, &printed, &decided)? {

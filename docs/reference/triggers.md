@@ -521,7 +521,9 @@ auto_answer = "high"
 `[pre]` names a script of the factory that runs on each event the trigger matches, before the
 request is published. What the script does with the request is in
 [pre.md](../intake/pre.md). Every source takes it. On `triggers/cli.toml`, `priory request` and
-`priory add` run it, as [cli.md](../intake/cli.md#the-pre-script) describes.
+`priory add` run it, as [cli.md](../intake/cli.md#the-pre-script) describes. `POST /api/request`,
+the MCP `add` tool, the web and Herdr Add controls, report picks, the Slack shortcut and
+`priory batch add` publish a `cli` request without it.
 
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |
