@@ -334,7 +334,7 @@
           "description": "The context's length in characters before and after; null for none."
         },
         "failed": {
-          "description": "How it failed, such as `exit 2: <stderr tail>`. The request is the one the trigger built.",
+          "description": "How it failed, such as `exit 2: <stderr tail>`. The request is the one the trigger built,\nheld on an ask when the script exited 3.",
           "type": [
             "string",
             "null"

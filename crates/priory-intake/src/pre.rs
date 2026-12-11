@@ -184,14 +184,28 @@ fn judge(
     let script = pre.argv.first().cloned().unwrap_or_default();
     let seconds = (ran.seconds * 1000.0).round() / 1000.0;
     let outcome = match &ran.ended {
-        Ended::Exit(0) => read(&ran.stdout)
-            .and_then(|changes| check(bands, changes))
-            .map(|changes| (changes, None)),
-        Ended::Exit(3) => asking(&ran.stdout).and_then(|(reason, changes)| {
+        Ended::Exit(0) => read(&ran.stdout).and_then(|changes| check(bands, changes)),
+        // An ask holds the request whatever else the script printed: a rewrite that fails is dropped.
+        Ended::Exit(3) => {
+            let (reason, changes) = asking(&ran.stdout);
             let question =
                 reason.unwrap_or_else(|| format!("{script} asks whether to start this task"));
-            Ok((check(bands, changes)?, Some(question)))
-        }),
+            let (changes, failed) = match changes.and_then(|changes| check(bands, changes)) {
+                Ok(changes) => (changes, None),
+                Err(why) => (Changes::new(), Some(with_stderr(why, &ran.stderr))),
+            };
+            let mut pre = changed(&mut request, source, &script, changes, seconds);
+            pre["asked"] = json!(question);
+            pre["seconds"] = json!(seconds);
+            if let Some(failed) = &failed {
+                pre["failed"] = json!(failed);
+            }
+            request.data["pre"] = pre;
+            return Decided {
+                message: request,
+                failure: failed.map(|failed| format!("pre of trigger {name}: {failed}")),
+            };
+        }
         Ended::Exit(1) => {
             let reason = first_line(&String::from_utf8_lossy(&ran.stdout));
             return Decided {
@@ -211,23 +225,15 @@ fn judge(
         ended => Err(ended.to_string()),
     };
     match outcome {
-        Ok((changes, asked)) => {
-            let mut pre = changed(&mut request, source, &script, changes, seconds);
-            if let Some(question) = asked {
-                pre["asked"] = json!(question);
-                pre["seconds"] = json!(seconds);
-            }
-            request.data["pre"] = pre;
+        Ok(changes) => {
+            request.data["pre"] = changed(&mut request, source, &script, changes, seconds);
             Decided {
                 message: request,
                 failure: None,
             }
         }
         Err(why) => {
-            let failed = match ran.stderr.as_str() {
-                "" => why,
-                tail => format!("{why}: {tail}"),
-            };
+            let failed = with_stderr(why, &ran.stderr);
             let report = format!("pre of trigger {name}: {failed}");
             let exit = match ran.ended {
                 Ended::Exit(code) => Some(code),
@@ -281,31 +287,98 @@ pub fn read(stdout: &[u8]) -> Result<Changes, String> {
 }
 
 /// What a script that exits 3 printed: the question it asks, from a JSON object's `reason` or the
-/// first line of other text, and the fields the object also sets.
-pub fn asking(stdout: &[u8]) -> Result<(Option<String>, Changes), String> {
-    let text = std::str::from_utf8(stdout).map_err(|_| "stdout is not UTF-8".to_owned())?;
+/// first line of other text, and the fields the object also sets, or why they are refused. Text
+/// that starts with `{` but is not JSON gives its first line as the question.
+pub fn asking(stdout: &[u8]) -> (Option<String>, Result<Changes, String>) {
+    let Ok(text) = std::str::from_utf8(stdout) else {
+        return (None, Err("stdout is not UTF-8".to_owned()));
+    };
     if !text.trim_start().starts_with('{') {
-        return Ok((first_line(text), Changes::new()));
+        return (first_line(text), Ok(Changes::new()));
     }
-    let value: Value =
-        serde_json::from_str(text).map_err(|error| format!("stdout is not JSON: {error}"))?;
-    let Value::Object(mut changes) = value else {
-        return Err("stdout is not a JSON object".to_owned());
+    let mut changes = match serde_json::from_str(text) {
+        Ok(Value::Object(changes)) => changes,
+        Ok(_) => {
+            return (
+                first_line(text),
+                Err("stdout is not a JSON object".to_owned()),
+            );
+        }
+        Err(error) => {
+            return (
+                first_line(text),
+                Err(format!("stdout is not JSON: {error}")),
+            );
+        }
     };
-    let reason = match changes.remove("reason") {
-        None => None,
-        Some(Value::String(reason)) => first_line(&reason),
-        Some(_) => return Err("`reason` is not a string".to_owned()),
-    };
-    Ok((reason, fields(changes)?))
+    match changes.remove("reason") {
+        None => (None, fields(changes)),
+        Some(Value::String(reason)) => (first_line(&reason), fields(changes)),
+        Some(_) => (None, Err("`reason` is not a string".to_owned())),
+    }
 }
 
-/// The first line of `text`, trimmed and cut to `REASON_MAX` characters; none when it is empty.
+/// `why`, followed by the script's stderr tail when it printed one.
+fn with_stderr(why: String, stderr: &str) -> String {
+    match stderr {
+        "" => why,
+        tail => format!("{why}: {tail}"),
+    }
+}
+
+/// The first line of `text`, without control characters, trimmed and cut to `REASON_MAX`
+/// characters; none when it is empty.
 fn first_line(text: &str) -> Option<String> {
     text.lines()
         .next()
-        .map(|line| line.trim().chars().take(REASON_MAX).collect::<String>())
+        .map(|line| {
+            printable(line)
+                .trim()
+                .chars()
+                .take(REASON_MAX)
+                .collect::<String>()
+        })
         .filter(|line| !line.is_empty())
+}
+
+/// `text` without control characters and the terminal escape sequences they start, a tab as a
+/// space, so a script's line cannot restyle or rewrite a terminal or the desk.
+fn printable(text: &str) -> String {
+    let mut kept = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\t' => kept.push(' '),
+            // CSI: parameters up to a final byte.
+            '\u{1b}' if chars.peek() == Some(&'[') => {
+                chars.next();
+                chars.find(|c| ('\u{40}'..='\u{7e}').contains(c));
+            }
+            '\u{9b}' => {
+                chars.find(|c| ('\u{40}'..='\u{7e}').contains(c));
+            }
+            // OSC, DCS, SOS, PM and APC: a string up to BEL or ESC `\`.
+            '\u{1b}' if matches!(chars.peek(), Some(']' | 'P' | 'X' | '^' | '_')) => {
+                chars.next();
+                while let Some(c) = chars.next() {
+                    if c == '\u{7}' || c == '\u{9c}' {
+                        break;
+                    }
+                    if c == '\u{1b}' {
+                        chars.next_if_eq(&'\\');
+                        break;
+                    }
+                }
+            }
+            // Any other escape: ESC and the one character it takes.
+            '\u{1b}' => {
+                chars.next();
+            }
+            c if c.is_control() => {}
+            c => kept.push(c),
+        }
+    }
+    kept
 }
 
 /// `changes`, refused when it names a field a script cannot set or holds a value that is not a
@@ -487,15 +560,106 @@ mod tests {
 
     #[test]
     fn an_asking_script_s_plain_text_gives_its_first_line_as_the_question() {
-        let (reason, changes) = asking(b"  Is this a duplicate of #12?  \nmore\n").unwrap();
+        let (reason, changes) = asking(b"  Is this a duplicate of #12?  \nmore\n");
         assert_eq!(reason.as_deref(), Some("Is this a duplicate of #12?"));
-        assert!(changes.is_empty());
-        assert_eq!(asking(b"").unwrap().0, None);
-        let (reason, changes) = asking(br#"{"reason": "Start it?", "band": "today"}"#).unwrap();
+        assert!(changes.unwrap().is_empty());
+        assert_eq!(asking(b"").0, None);
+        let (reason, changes) = asking(br#"{"reason": "Start it?", "band": "today"}"#);
         assert_eq!(reason.as_deref(), Some("Start it?"));
-        assert_eq!(changes.keys().collect::<Vec<_>>(), ["band"]);
-        assert!(asking(br#"{"reason": 3}"#).is_err());
-        assert!(asking(br#"{"reason": "x", "workflow": "y"}"#).is_err());
+        assert_eq!(changes.unwrap().keys().collect::<Vec<_>>(), ["band"]);
+        let (reason, changes) = asking(br#"{"reason": "x", "workflow": "y"}"#);
+        assert_eq!(reason.as_deref(), Some("x"));
+        assert!(changes.is_err());
+    }
+
+    /// What `pre` decides for a script that ended as `ended` and printed `stdout`, with `on_error`
+    /// `pass`, for a request in the band `today`.
+    fn judged(ended: Ended, stdout: &[u8]) -> Decided {
+        let pre: Pre = serde_json::from_value(json!({ "argv": ["scripts/pre"] })).unwrap();
+        let source = Message::new("github.issues.labeled", json!({ "title": "T" }));
+        let request = Message::new(
+            "factory.task.requested",
+            json!({ "key": "github:owner/repo#1", "band": "today" }),
+        );
+        let ran = Bounded {
+            ended,
+            stdout: stdout.to_vec(),
+            stderr: String::new(),
+            seconds: 0.1,
+        };
+        judge(
+            &["today".into(), "later".into()],
+            "t",
+            &pre,
+            &source,
+            request,
+            &ran,
+        )
+    }
+
+    #[test]
+    fn an_ask_whose_line_starts_with_a_brace_but_is_not_json_still_holds_on_that_line() {
+        let decided = judged(
+            Ended::Exit(3),
+            b"{bug} Crash on start: is it a duplicate?\n",
+        );
+
+        assert!(!decided.dropped());
+        assert_eq!(
+            decided.asked(),
+            Some("{bug} Crash on start: is it a duplicate?")
+        );
+        let failed = decided.message.data["pre"]["failed"].as_str().unwrap();
+        assert!(failed.starts_with("stdout is not JSON"), "{failed}");
+        assert!(decided.failure.is_some());
+    }
+
+    #[test]
+    fn an_ask_with_a_band_the_factory_lacks_holds_with_its_reason_and_changes_nothing() {
+        let decided = judged(
+            Ended::Exit(3),
+            br#"{"reason": "Start it?", "band": "tomorow", "title": "New"}"#,
+        );
+
+        assert_eq!(decided.asked(), Some("Start it?"));
+        assert_eq!(decided.message.data["band"], "today");
+        assert_eq!(decided.message.data["title"], Value::Null);
+        assert_eq!(decided.message.data["pre"]["changed"], Value::Null);
+        assert_eq!(
+            decided.message.data["pre"]["failed"],
+            "band `tomorow` is not one of the factory's: today, later"
+        );
+    }
+
+    #[test]
+    fn an_ask_whose_reason_is_not_a_string_holds_on_the_default_question() {
+        let decided = judged(Ended::Exit(3), br#"{"reason": 3, "band": "later"}"#);
+
+        assert_eq!(
+            decided.asked(),
+            Some("scripts/pre asks whether to start this task")
+        );
+        assert_eq!(decided.message.data["band"], "today");
+        assert_eq!(
+            decided.message.data["pre"]["failed"],
+            "`reason` is not a string"
+        );
+    }
+
+    #[test]
+    fn a_question_and_a_drop_reason_lose_their_escape_sequences_and_control_characters() {
+        let asked = judged(
+            Ended::Exit(3),
+            b"\x1b[31mDuplicate?\x1b[0m\x07 \x1b]8;;https://x\x1b\\see\x1b]8;;\x1b\\\tnow\r\n",
+        );
+        assert_eq!(asked.asked(), Some("Duplicate? see now"));
+
+        let reason = br#"{"reason": "\u001b[2J\u001b[HWipe\u0000d?"}"#;
+        assert_eq!(judged(Ended::Exit(3), reason).asked(), Some("Wiped?"));
+
+        let dropped = judged(Ended::Exit(1), b"\x1b[1mnot for us\x1b[m\x08\n");
+        assert!(dropped.dropped());
+        assert_eq!(dropped.message.data["reason"], "not for us");
     }
 
     #[test]
@@ -519,6 +683,20 @@ mod tests {
             mutated.truncate(mutated.len().saturating_sub(cut));
             mutated.extend(noise);
             let _ = read(&mutated).and_then(|changes| check(&["today".into()], changes));
+        }
+
+        #[test]
+        fn an_ask_never_panics_and_its_question_has_no_control_character(
+            text in "(\\PC|\\pC|\u{1b}\\[[0-9;]{0,4}[A-Za-z]?){0,40}",
+            noise in proptest::collection::vec(any::<u8>(), 0..32),
+        ) {
+            for stdout in [text.as_bytes().to_vec(), [text.as_bytes(), &noise].concat()] {
+                let (reason, _) = asking(&stdout);
+                let reason = reason.unwrap_or_default();
+                prop_assert!(!reason.chars().any(char::is_control), "{reason:?}");
+                let line = first_line(&String::from_utf8_lossy(&stdout)).unwrap_or_default();
+                prop_assert!(!line.chars().any(char::is_control), "{line:?}");
+            }
         }
 
         #[test]

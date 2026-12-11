@@ -79,8 +79,12 @@ cannot decide alone. Its stdout is either a JSON object or plain text:
 
 - A JSON object may hold `reason`, the ask's question, beside any field of the table above. Those
   fields apply as they do on exit 0, and are checked the same way.
-- Other text gives its first line as the question, as exit 1 does.
+- Other text gives its first line as the question, as exit 1 does. A line that starts with `{` but
+  is not JSON, such as an echoed issue title, is still the question.
 - With no question, the ask reads `<argv[0]> asks whether to start this task`.
+
+Priory removes control characters and terminal escape sequences from the question, and from exit
+1's reason, before they reach stderr, the desk or an ask.
 
 The request carries the question as `pre.asked` (see
 [events.md](../reference/events.md#factorytaskrequested)). The task it creates is held on one
@@ -94,8 +98,16 @@ person condition beside any hold the trigger files, with the reason `asked by <a
 
 These are the options of every hold's ask, such as one for a pull request closed without a merge
 (see [runs.md](../daemon/runs.md#holds)). Auto answers and a `hands-off` lead leave the ask to the
-person. An event whose key already has an active task asks nothing: it reaches that task, as a
-passed request would.
+person.
+
+A pull request comment trigger's request also holds the task it would start:
+
+- A done task that the comment would reopen is reopened by the request, not by the comment, once
+  the script decided. Exit 3 reopens it held on the ask, and exit 1 reopens nothing.
+- A task parked until the trigger fires stays held on the ask when the park is met.
+
+An event whose key already has a task that is not parked and not done asks nothing: it reaches
+that task, as a passed request would.
 
 ```sh
 #!/bin/sh
@@ -129,6 +141,11 @@ A script that fails did not decide. `on_error` says what happens to the request:
 
 The default loses nothing: a script with a typo lets the alerts through as tasks, and the desk says
 so.
+
+A script that exits 3 always holds its request on an ask, whatever `on_error` says. When its output
+breaks a rule, such as a band the factory lacks, a `reason` that is not a string or an unknown
+field, Priory applies none of its fields and sets `pre.failed` to the rule it broke. The ask keeps
+a valid `reason`, else it reads `<argv[0]> asks whether to start this task`.
 
 Either way, the process that ran the script posts one report from `intake`,
 `pre of trigger <name>: <how it failed>`, which the desk shows as an alarm (see

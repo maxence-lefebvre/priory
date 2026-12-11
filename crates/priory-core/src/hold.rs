@@ -644,8 +644,14 @@ fn parked_condition(
 }
 
 /// Releases `task` when it is parked, as the trigger request `trigger` for its pull request
-/// arrived, and returns whether it was.
-pub(crate) fn unpark(tx: &Transaction, task: i64, trigger: &str) -> rusqlite::Result<bool> {
+/// arrived, and returns whether it was. A request whose `pre` script asked, as `ask`'s script and
+/// question, holds it on that ask instead.
+pub(crate) fn unpark(
+    tx: &Transaction,
+    task: i64,
+    trigger: &str,
+    ask: Option<(&str, &str)>,
+) -> rusqlite::Result<bool> {
     let parked: Option<i64> = tx
         .query_row(
             "SELECT holds.id FROM holds JOIN tasks ON tasks.id = holds.task
@@ -658,6 +664,10 @@ pub(crate) fn unpark(tx: &Transaction, task: i64, trigger: &str) -> rusqlite::Re
     let Some(id) = parked else {
         return Ok(false);
     };
+    // Filed before the park is met, so the task never leaves `held` unanswered.
+    if let Some((script, question)) = ask {
+        asked(tx, task, script, question)?;
+    }
     meet(tx, id, &format!("trigger {trigger} fired"))?;
     Ok(true)
 }

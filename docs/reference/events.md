@@ -1072,7 +1072,7 @@ Otherwise it adds:
 | `band`, `lane`, `key` | object | `{ "from", "to" }`: the value before and after, for each of these it changed |
 | `title`, `text`, `context` | object | `{ "from", "to" }`: the length in characters before and after, null for none, for each of these it changed |
 | `seconds` | number | How long the script ran |
-| `failed` | string | How the script failed, such as `exit 2: <stderr tail>` or `timed out`. The request is then the one the trigger built |
+| `failed` | string | How the script failed, such as `exit 2: <stderr tail>` or `timed out`. The request is then the one the trigger built, held on an ask when the script exited 3 |
 | `asked` | string | The question the script asks a person, when it exited 3. The task is created held on an ask with `release` and `drop`. See [pre.md](../intake/pre.md#asking-a-person) |
 
 ```json

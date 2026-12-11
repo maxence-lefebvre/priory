@@ -373,3 +373,87 @@ fn a_cli_request_whose_script_exits_3_is_held_on_an_ask_that_releases_or_drops_i
         "dropped by a person after its pre script asked"
     );
 }
+
+/// `priory intake pre agent-label` on an issue labeled `agent`, with `scripts/pre` printing `out`
+/// and exiting 3.
+fn tried(setup: &Setup, out: &str) -> Value {
+    let script = setup.dir.join("factory/scripts/pre");
+    write(&setup.dir.join("out"), out);
+    write(
+        &script,
+        &format!(
+            "#!/bin/sh\ncat >/dev/null\ncat '{}'\nexit 3\n",
+            setup.dir.join("out").display()
+        ),
+    );
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let event = json!({
+        "id": "0196f2a8-0000-7000-8000-000000000042",
+        "type": "github.issues.labeled",
+        "subject": "owner/repo#42",
+        "time": "2026-11-17T10:00:00Z",
+        "data": { "repo": "owner/repo", "issue": 42, "title": "Fix the thing", "label": "agent",
+                  "actor": "sam", "triggers": ["agent-label"] }
+    });
+    let mut child = setup
+        .command()
+        .args(["intake", "pre", &setup.factory(), "agent-label"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(
+        &mut child.stdin.take().unwrap(),
+        event.to_string().as_bytes(),
+    )
+    .unwrap();
+    let output = child.wait_with_output().unwrap();
+    succeeded(&output);
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn priory_intake_pre_shows_a_script_that_exits_3_asking_even_when_its_output_fails_a_check() {
+    let setup = Setup::new("tried");
+    let default = "scripts/pre asks whether to start this task";
+    for (out, question, failed) in [
+        (
+            r#"{"reason": "Start it?", "band": "tomorow"}"#,
+            "Start it?",
+            "band `tomorow` is not one of the factory's: blocker, now, today, later",
+        ),
+        (
+            r#"{"reason": ["Start it?"]}"#,
+            default,
+            "`reason` is not a string",
+        ),
+        (
+            "{bug} Crash on start: a duplicate?\n",
+            "{bug} Crash on start: a duplicate?",
+            "stdout is not JSON: key must be a string at line 1 column 2",
+        ),
+        (
+            "\u{1b}[31mDuplicate of #12?\u{1b}[0m\u{7}\n",
+            "Duplicate of #12?",
+            "",
+        ),
+    ] {
+        let printed = tried(&setup, out);
+
+        assert_eq!(printed["outcome"], "asked", "{out}");
+        let pre = &printed["message"]["data"]["pre"];
+        assert_eq!(pre["asked"], question, "{out}");
+        assert_eq!(printed["message"]["data"]["band"], "today", "{out}");
+        match failed {
+            "" => assert_eq!(printed["failed"], Value::Null),
+            failed => {
+                assert_eq!(pre["failed"], failed);
+                assert_eq!(
+                    printed["failed"],
+                    format!("pre of trigger agent-label: {failed}")
+                );
+            }
+        }
+    }
+}
