@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 178;
+pub(crate) const VERSION: i64 = 179;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3165,6 +3165,25 @@ CREATE TABLE IF NOT EXISTS quiet (
 "
 );
 
+// The hold conditions the overlap check placed, with the earlier task each one waits on, so its
+// sweep never touches a hold a person or an agent placed. A side table, so the upgrade tests can
+// migrate it again. Open holds from before it are taken only in the exact shape the check writes.
+const SCHEMA_179: &str = "
+CREATE TABLE IF NOT EXISTS overlap_holds (
+  hold  INTEGER PRIMARY KEY,
+  other INTEGER NOT NULL
+);
+INSERT INTO overlap_holds (hold, other)
+SELECT holds.id, tasks.id FROM holds JOIN tasks
+  ON tasks.id = CAST(substr(holds.reason, 15, instr(substr(holds.reason, 15), ' ') - 1) AS INTEGER)
+WHERE holds.released IS NULL AND holds.reason LIKE 'overlaps task % on %'
+  AND holds.until IS NULL AND holds.ask IS NULL
+  AND ((holds.kind = 'task' AND holds.target = tasks.id)
+    OR (holds.kind = 'merge' AND holds.if_closed = 'release'))
+  AND holds.id NOT IN (SELECT hold FROM overlap_holds);
+PRAGMA user_version = 179;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -3189,7 +3208,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
     SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176, SCHEMA_177,
-    SCHEMA_178,
+    SCHEMA_178, SCHEMA_179,
 ];
 
 /// What a migration does to the releases before it.
@@ -3317,6 +3336,9 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // stall this release already saw may push nothing after a downgrade.
     Kind::Additive,
     // 178 only adds `repeats` and `quiet`: a release before it repeats nothing and ignores quiet.
+    Kind::Additive,
+    // 179 only adds `overlap_holds`: a release before it places overlap holds without a row there,
+    // and this release's sweep leaves such a later hold alone.
     Kind::Additive,
 ];
 
