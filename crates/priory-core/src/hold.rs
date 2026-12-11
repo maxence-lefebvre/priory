@@ -1195,36 +1195,82 @@ pub(crate) fn left(tx: &Transaction, resource: &str, origin: &str) -> rusqlite::
         .collect::<rusqlite::Result<_>>()?;
     let issue = resource.trim_start_matches("linear:");
     for (task, held) in tasks {
-        let reason = format!("left {origin}");
-        tx.execute(
-            "INSERT INTO holds (task, reason, kind, resume)
-             VALUES (?1, ?2, 'person', coalesce((SELECT resume FROM holds
-               WHERE task = ?1 AND released IS NULL LIMIT 1),
-               (SELECT state FROM tasks WHERE id = ?1)))",
-            params![task, reason],
-        )?;
-        let id = tx.last_insert_rowid();
-        let waits = "until a person answers whether to keep it";
-        let reason = match held.as_str() {
-            "held" => format!(" and {waits}"),
-            _ => format!("held: {reason}, {waits}"),
-        };
-        tx.execute(
-            "UPDATE tasks SET state = 'held',
-               reason = iif(state = 'held', coalesce(reason, '') || ?2, ?2) WHERE id = ?1",
-            params![task, reason],
-        )?;
-        tx.execute(
-            "INSERT INTO asks (task, step, kind, question, options)
-             SELECT id, step, 'agent', ?2, '[\"drop\",\"keep\"]' FROM tasks WHERE id = ?1",
-            params![task, format!("{issue} left {origin}. Drop the task?")],
-        )?;
-        tx.execute(
-            "UPDATE holds SET ask = ?2 WHERE id = ?1",
-            params![id, tx.last_insert_rowid()],
+        held_on_ask(
+            tx,
+            task,
+            &held,
+            &format!("left {origin}"),
+            "until a person answers whether to keep it",
+            &format!("{issue} left {origin}. Drop the task?"),
+            r#"["drop","keep"]"#,
         )?;
     }
     Ok(())
+}
+
+/// What the reason of a hold on a `pre` script's ask starts with.
+const ASKED_BY: &str = "asked by ";
+
+/// Holds the new `task` until a person answers the question its request's `pre` script asked:
+/// `release` starts it and `drop` drops it. Any hold its request filed stays beside it.
+pub(crate) fn asked(
+    tx: &Transaction,
+    task: i64,
+    script: &str,
+    question: &str,
+) -> rusqlite::Result<()> {
+    let state: String = tx.query_row("SELECT state FROM tasks WHERE id = ?1", [task], |row| {
+        row.get(0)
+    })?;
+    held_on_ask(
+        tx,
+        task,
+        &state,
+        &format!("{ASKED_BY}{script}: {question}"),
+        "until a person answers whether to start it",
+        question,
+        r#"["release","drop"]"#,
+    )
+}
+
+/// Holds `task`, now in `state`, on a person condition with `reason` and an ask of `question` with
+/// `options`, beside any open hold, and adds `waits` to its reason.
+fn held_on_ask(
+    tx: &Transaction,
+    task: i64,
+    state: &str,
+    reason: &str,
+    waits: &str,
+    question: &str,
+    options: &str,
+) -> rusqlite::Result<()> {
+    tx.execute(
+        "INSERT INTO holds (task, reason, kind, resume)
+         VALUES (?1, ?2, 'person', coalesce((SELECT resume FROM holds
+           WHERE task = ?1 AND released IS NULL LIMIT 1),
+           (SELECT state FROM tasks WHERE id = ?1)))",
+        params![task, reason],
+    )?;
+    let id = tx.last_insert_rowid();
+    let reason = match state {
+        "held" => format!(" and {waits}"),
+        _ => format!("held: {reason}, {waits}"),
+    };
+    tx.execute(
+        "UPDATE tasks SET state = 'held',
+           reason = iif(state = 'held', coalesce(reason, '') || ?2, ?2) WHERE id = ?1",
+        params![task, reason],
+    )?;
+    tx.execute(
+        "INSERT INTO asks (task, step, kind, question, options)
+         SELECT id, step, 'agent', ?2, ?3 FROM tasks WHERE id = ?1",
+        params![task, question, options],
+    )?;
+    tx.execute(
+        "UPDATE holds SET ask = ?2 WHERE id = ?1",
+        params![id, tx.last_insert_rowid()],
+    )
+    .map(drop)
 }
 
 /// The view or the project a membership event is from, as a hold names it.
@@ -1582,6 +1628,9 @@ pub(crate) fn answered(tx: &Transaction, id: i64, answer: &str) -> rusqlite::Res
         }
         "person" if reason.starts_with("left the project") => {
             "dropped by a person after its issue left the project"
+        }
+        "person" if reason.starts_with(ASKED_BY) => {
+            "dropped by a person after its pre script asked"
         }
         "person" if reason.starts_with("task ") => {
             "dropped by a person after the branch it stacks on moved"

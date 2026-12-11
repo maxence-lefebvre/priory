@@ -1062,7 +1062,8 @@ keep-busy picker takes from a pool. Only this message creates a task. Subject: t
 | `runner` | string, optional | The runner whose pool the picker took the item from, in a factory of several runners. Only that runner claims the task. Picked requests only |
 | `pool_item` | UUID string, optional | The `id` of the trigger's request that put the item in its pool. Every runner of a shared pool takes the item out when it reads the pick, and puts it back from this request when a [`priory.pool.released`](#priorypoolreleased) releases the pick. Picked requests only |
 
-`pre` holds `script`, the trigger's `argv[0]`, and nothing else when the script changed nothing.
+`pre` holds `script`, the trigger's `argv[0]`, and nothing else when the script changed nothing and
+asked nothing.
 Otherwise it adds:
 
 | Field | Type | Meaning |
@@ -1072,6 +1073,7 @@ Otherwise it adds:
 | `title`, `text`, `context` | object | `{ "from", "to" }`: the length in characters before and after, null for none, for each of these it changed |
 | `seconds` | number | How long the script ran |
 | `failed` | string | How the script failed, such as `exit 2: <stderr tail>` or `timed out`. The request is then the one the trigger built |
+| `asked` | string | The question the script asks a person, when it exited 3. The task is created held on an ask with `release` and `drop`. See [pre.md](../intake/pre.md#asking-a-person) |
 
 ```json
 {

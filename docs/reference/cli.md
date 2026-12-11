@@ -142,7 +142,7 @@ does and the page that describes it.
   machine's intake, such as its priory-intake unit`. See [the intake](../intake/README.md).
 - `priory intake pre [DIR] TRIGGER < EVENT.json`: runs the trigger's `pre` script on one source
   event, read on stdin as the log holds it, and prints `{ "outcome", "failed", "message" }`:
-  `published` or `dropped`, how the script failed or null, and the message the intake would
+  `published`, `asked` or `dropped`, how the script failed or null, and the message the intake would
   publish. It publishes nothing and posts no report. It fails for a trigger without `[pre]`, and
   for the `cli` trigger, whose requests' flags are not in their source events. See
   [pre.md](../intake/pre.md).

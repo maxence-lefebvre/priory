@@ -1,5 +1,5 @@
 //! A trigger's `pre` script: it runs on each matching event before the intake publishes the task
-//! request, and passes, changes or drops it. See `docs/design/intake-scripts.md`.
+//! request, and passes, changes, holds with an ask or drops it. See `docs/design/intake-scripts.md`.
 
 use herdr_bus::Message;
 use priory_factory::factory::{OnError, Pre, Trigger};
@@ -63,6 +63,12 @@ pub struct Decided {
 impl Decided {
     pub fn dropped(&self) -> bool {
         self.message.kind == DROPPED
+    }
+
+    /// The question the script asks a person, when it exited 3: the request is published held
+    /// until they answer.
+    pub fn asked(&self) -> Option<&str> {
+        self.message.data["pre"]["asked"].as_str()
     }
 }
 
@@ -178,13 +184,16 @@ fn judge(
     let script = pre.argv.first().cloned().unwrap_or_default();
     let seconds = (ran.seconds * 1000.0).round() / 1000.0;
     let outcome = match &ran.ended {
-        Ended::Exit(0) => read(&ran.stdout).and_then(|changes| check(bands, changes)),
+        Ended::Exit(0) => read(&ran.stdout)
+            .and_then(|changes| check(bands, changes))
+            .map(|changes| (changes, None)),
+        Ended::Exit(3) => asking(&ran.stdout).and_then(|(reason, changes)| {
+            let question =
+                reason.unwrap_or_else(|| format!("{script} asks whether to start this task"));
+            Ok((check(bands, changes)?, Some(question)))
+        }),
         Ended::Exit(1) => {
-            let reason = String::from_utf8_lossy(&ran.stdout)
-                .lines()
-                .next()
-                .map(|line| line.trim().chars().take(REASON_MAX).collect::<String>())
-                .filter(|line| !line.is_empty());
+            let reason = first_line(&String::from_utf8_lossy(&ran.stdout));
             return Decided {
                 message: dropped(
                     name,
@@ -202,8 +211,12 @@ fn judge(
         ended => Err(ended.to_string()),
     };
     match outcome {
-        Ok(changes) => {
-            let pre = changed(&mut request, source, &script, changes, seconds);
+        Ok((changes, asked)) => {
+            let mut pre = changed(&mut request, source, &script, changes, seconds);
+            if let Some(question) = asked {
+                pre["asked"] = json!(question);
+                pre["seconds"] = json!(seconds);
+            }
             request.data["pre"] = pre;
             Decided {
                 message: request,
@@ -264,6 +277,40 @@ pub fn read(stdout: &[u8]) -> Result<Changes, String> {
     let Value::Object(changes) = value else {
         return Err("stdout is not a JSON object".to_owned());
     };
+    fields(changes)
+}
+
+/// What a script that exits 3 printed: the question it asks, from a JSON object's `reason` or the
+/// first line of other text, and the fields the object also sets.
+pub fn asking(stdout: &[u8]) -> Result<(Option<String>, Changes), String> {
+    let text = std::str::from_utf8(stdout).map_err(|_| "stdout is not UTF-8".to_owned())?;
+    if !text.trim_start().starts_with('{') {
+        return Ok((first_line(text), Changes::new()));
+    }
+    let value: Value =
+        serde_json::from_str(text).map_err(|error| format!("stdout is not JSON: {error}"))?;
+    let Value::Object(mut changes) = value else {
+        return Err("stdout is not a JSON object".to_owned());
+    };
+    let reason = match changes.remove("reason") {
+        None => None,
+        Some(Value::String(reason)) => first_line(&reason),
+        Some(_) => return Err("`reason` is not a string".to_owned()),
+    };
+    Ok((reason, fields(changes)?))
+}
+
+/// The first line of `text`, trimmed and cut to `REASON_MAX` characters; none when it is empty.
+fn first_line(text: &str) -> Option<String> {
+    text.lines()
+        .next()
+        .map(|line| line.trim().chars().take(REASON_MAX).collect::<String>())
+        .filter(|line| !line.is_empty())
+}
+
+/// `changes`, refused when it names a field a script cannot set or holds a value that is not a
+/// string.
+fn fields(changes: Changes) -> Result<Changes, String> {
     if let Some(unknown) = changes.keys().find(|key| !FIELDS.contains(&key.as_str())) {
         return Err(format!(
             "stdout names `{unknown}`, which a pre script cannot set"
@@ -436,6 +483,27 @@ mod tests {
                 String::from_utf8_lossy(refused)
             );
         }
+    }
+
+    #[test]
+    fn an_asking_script_s_plain_text_gives_its_first_line_as_the_question() {
+        let (reason, changes) = asking(b"  Is this a duplicate of #12?  \nmore\n").unwrap();
+        assert_eq!(reason.as_deref(), Some("Is this a duplicate of #12?"));
+        assert!(changes.is_empty());
+        assert_eq!(asking(b"").unwrap().0, None);
+        let (reason, changes) = asking(br#"{"reason": "Start it?", "band": "today"}"#).unwrap();
+        assert_eq!(reason.as_deref(), Some("Start it?"));
+        assert_eq!(changes.keys().collect::<Vec<_>>(), ["band"]);
+        assert!(asking(br#"{"reason": 3}"#).is_err());
+        assert!(asking(br#"{"reason": "x", "workflow": "y"}"#).is_err());
+    }
+
+    #[test]
+    fn a_reason_is_refused_from_a_script_that_exits_0() {
+        assert_eq!(
+            read(br#"{"reason": "Start it?"}"#).unwrap_err(),
+            "stdout names `reason`, which a pre script cannot set"
+        );
     }
 
     proptest! {

@@ -9,8 +9,9 @@ recommendation for each.
 Status: partly built. The first slice, `pre`, is built, as [pre.md](../intake/pre.md) describes.
 Later slice 1, `pre` for `priory add` and `priory request`, is built, as
 [cli.md](../intake/cli.md#the-pre-script) describes. Later slice 3, `priory report intake`, is
-built, as [trace.md](../daemon/trace.md#intake) describes. The second slice, `post`, and the other
-later slices are not built.
+built, as [trace.md](../daemon/trace.md#intake) describes. Later slice 4, a `pre` that asks, is
+built, as [pre.md](../intake/pre.md#asking-a-person) describes. The second slice, `post`, and the
+other later slices are not built.
 
 Both scripts are code a person wrote and merged into the factory. That is Principle 2 of the
 [PRD](../prd.md#principles): code decides what code can decide. A filter on a Sentry level needs
@@ -400,8 +401,10 @@ Tests, through the CLI:
 3. Built. `priory report intake`, with counts beside every rate. See
    [trace.md](../daemon/trace.md#intake). It reads this machine's state file and takes no
    factory folder, and a failure that `on_error = "drop"` dropped counts as dropped and as failed.
-4. Not built. A `pre` that asks: exit 3 publishes the request held, with an ask to the person. It
-   would give a script a third answer between pass and drop.
+4. Built. A `pre` that asks: exit 3 publishes the request held, with an ask to the person. See
+   [pre.md](../intake/pre.md#asking-a-person). The question is the JSON object's `reason` or the
+   first line of other text, and the answers are `release` and `drop`, the options of every hold's
+   ask.
 5. Not built. Scripts that run beside the poll, so one slow script does not delay other triggers.
 
 ## Open questions

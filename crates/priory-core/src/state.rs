@@ -4123,6 +4123,11 @@ pub(crate) fn route_in(
             if let Some(hold) = &new.hold {
                 crate::hold::filed(tx, id, hold, factory)?;
             }
+            if let Some(pre) = &new.pre
+                && let Some(question) = &pre.asked
+            {
+                crate::hold::asked(tx, id, &pre.script, question)?;
+            }
             crate::relate::created(tx, id, &new.key, &new.relates)?;
             if let Some(batch) = &new.batch {
                 crate::batch::created(tx, id, &new.key, batch)?;

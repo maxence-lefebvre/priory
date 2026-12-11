@@ -77,6 +77,9 @@ pub(crate) struct NewTask {
 #[derive(Debug, PartialEq, Deserialize)]
 pub(crate) struct PreScript {
     pub script: String,
+    /// The question the script asked a person by exiting 3.
+    #[serde(default)]
+    pub asked: Option<String>,
 }
 
 /// The resources a message names, which a task may own: a task request's key, a CLI request's

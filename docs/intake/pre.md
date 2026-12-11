@@ -1,7 +1,8 @@
 # `pre` scripts
 
 A trigger's `pre` script runs on each event the trigger matches, before the task request is
-published. It can let the request through, change some of its fields, or drop it. The script is
+published. It can let the request through, change some of its fields, hold it until a person
+answers, or drop it. The script is
 code a person wrote and merged into the factory, so a filter that code can decide needs no model.
 Its keys are in [triggers.md](../reference/triggers.md#pre). To write one, follow
 [How to filter and enrich events with a script](../filtering-and-enriching-events.md).
@@ -38,6 +39,7 @@ variables `env` names. A variable the process lacks is left out.
 | exits 0 and prints nothing | is published unchanged |
 | exits 0 and prints a JSON object | is published with the object's fields applied |
 | exits 1 | is dropped. Its first line on stdout, if any, is the reason |
+| exits 3 | is published held, with an ask to a person. See [Asking a person](#asking-a-person) |
 | exits with another code, is killed, runs past its timeout, cannot start, or prints what the rules below refuse | failed: see [When it fails](#when-it-fails) |
 
 A drop withholds the task request only. The source event is still published, so an event about an
@@ -70,6 +72,41 @@ A task reads `title` and `text` in place of its source event's: its first prompt
 event with them, and `priory search` and the task's title use them. `context` follows the source
 event in the first prompt, under `Context from the trigger's pre script <argv[0]>:`.
 
+## Asking a person
+
+A script that exits 3 lets the request through held, with an ask to a person, for the events code
+cannot decide alone. Its stdout is either a JSON object or plain text:
+
+- A JSON object may hold `reason`, the ask's question, beside any field of the table above. Those
+  fields apply as they do on exit 0, and are checked the same way.
+- Other text gives its first line as the question, as exit 1 does.
+- With no question, the ask reads `<argv[0]> asks whether to start this task`.
+
+The request carries the question as `pre.asked` (see
+[events.md](../reference/events.md#factorytaskrequested)). The task it creates is held on one
+person condition beside any hold the trigger files, with the reason `asked by <argv[0]>:
+<question>`. Its ask has two options:
+
+| Answer | The task |
+| ------ | -------- |
+| `release` | meets the condition, and starts once the trigger's own hold conditions are met too |
+| `drop` | is dropped with `dropped by a person after its pre script asked` |
+
+These are the options of every hold's ask, such as one for a pull request closed without a merge
+(see [runs.md](../daemon/runs.md#holds)). Auto answers and a `hands-off` lead leave the ask to the
+person. An event whose key already has an active task asks nothing: it reaches that task, as a
+passed request would.
+
+```sh
+#!/bin/sh
+# Ask before starting work on an issue that mentions a duplicate.
+input=$(cat)
+if printf '%s' "$input" | grep -qi duplicate; then
+  printf '%s\n' '{"reason": "The issue mentions a duplicate. Start it?", "band": "later"}'
+  exit 3
+fi
+```
+
 ## Limits
 
 - **Time.** `timeout` counts from the start, the writing of stdin included, so a script that never
@@ -96,7 +133,7 @@ so.
 Either way, the process that ran the script posts one report from `intake`,
 `pre of trigger <name>: <how it failed>`, which the desk shows as an alarm (see
 [desk.md](../daemon/desk.md#intake-banner)). It posts again only when the text changes. The
-trigger's next run that exits 0 or 1 marks the report read, whether or not it changed anything.
+trigger's next run that exits 0, 1 or 3 marks the report read, whether or not it changed anything.
 
 ## One decision per event
 
@@ -160,5 +197,5 @@ priory intake pre [DIR] TRIGGER < event.json
 ```
 
 It runs the trigger's script on one source event, as the log holds it, and prints the message the
-intake would publish, with `outcome` (`published` or `dropped`) and `failed`. It publishes
+intake would publish, with `outcome` (`published`, `asked` or `dropped`) and `failed`. It publishes
 nothing and posts no report. See [cli.md](../reference/cli.md).
