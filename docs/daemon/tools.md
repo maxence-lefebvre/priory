@@ -290,8 +290,10 @@ consult 4's report, and the task's next prompt has the shape of a fresh report, 
 consult 5 reported by sentry, a report from 12 minutes ago:
 ```
 
-- The subject is the asking task's key, such as `github:owner/repo#42`. A later task on that issue,
-  or the same task revived, shares it.
+- The subject is the asking task's key, such as `github:owner/repo#42`, and its repository. A later
+  task on that issue, or the same task revived, shares both.
+- A task with no repository matches only another task with none. Two hand-made requests with the
+  same `--key` on different repositories never share a report.
 - The question matches after it is trimmed, each run of spaces and line breaks becomes one space,
   and case is ignored. Any other change of wording gets a fresh run: a wrong report costs more
   than a run.

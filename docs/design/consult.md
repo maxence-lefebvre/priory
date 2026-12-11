@@ -373,9 +373,9 @@ Tests, through the CLI with the fake harness the daemon tests use:
    investigator. Slice 2 dropped the investigator's worktree, so it needs no repository.
 5. Built. A report kept for reuse: the same question about the same issue within an hour returns
    the stored report, marked with its age ([tools.md](../daemon/tools.md#a-report-asked-again)).
-   Where it differs: the issue is the asking task's key, and the question matches exactly after
-   trimming, collapsing whitespace and ignoring case, with no fuzzy match, since a wrong report
-   costs more than a run. Only a fresh report is reused, so its age is real, and a reuse counts
+   Where it differs: the issue is the asking task's key and repository, and the question matches
+   exactly after trimming, collapsing whitespace and ignoring case, with no fuzzy match, since a
+   wrong report costs more than a run. Only a fresh report is reused, so its age is real, and a reuse counts
    toward `per_task`. A person's consult has no task, so it neither reuses nor is reused.
    `priory report consults` counts reuses in their own column.
 6. Not built. Codex investigators, once a Codex run can be limited to named MCP tools.

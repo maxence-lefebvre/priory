@@ -131,11 +131,12 @@ mod tests {
 
     const QUESTION: &str = "Which release introduced WEB-41?";
 
-    /// Adds a done task with `key` whose consult of sentry asked `question` and ended as `outcome`
-    /// `minutes` ago, or a person's consult when `key` is none.
+    /// Adds a done task with `key` on `repo` whose consult of sentry asked `question` and ended as
+    /// `outcome` `minutes` ago, or a person's consult when `key` is none.
     fn asked_before(
         db: &Connection,
         key: Option<&str>,
+        repo: Option<&str>,
         question: &str,
         outcome: &str,
         minutes: i64,
@@ -143,10 +144,11 @@ mod tests {
         let task = key.map(|key| {
             db.execute(
                 "INSERT INTO tasks
-                   (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered)
-                 VALUES (?1, 'build', 'implement', 'done', 'now', 'cli', 0, 'cli', ?1,
+                   (key, workflow, step, state, band, lane, lane_derived, trigger, source, repo,
+                    entered)
+                 VALUES (?1, 'build', 'implement', 'done', 'now', 'cli', 0, 'cli', ?1, ?2,
                    strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
-                [key],
+                params![key, repo],
             )
             .unwrap();
             db.last_insert_rowid()
@@ -217,7 +219,7 @@ mod tests {
     #[test]
     fn the_same_question_about_the_same_subject_within_the_hour_reuses_the_report() {
         let mut db = asking();
-        asked_before(&db, Some("cli:a"), QUESTION, "reported", 12);
+        asked_before(&db, Some("cli:a"), None, QUESTION, "reported", 12);
 
         let (reply, reused, investigations, prompts) =
             consult(&mut db, "  which release\nintroduced   web-41? ");
@@ -248,7 +250,7 @@ mod tests {
     #[test]
     fn a_report_older_than_an_hour_gets_a_fresh_run() {
         let mut db = asking();
-        asked_before(&db, Some("cli:a"), QUESTION, "reported", 61);
+        asked_before(&db, Some("cli:a"), None, QUESTION, "reported", 61);
 
         let (reply, reused, investigations, prompts) = consult(&mut db, QUESTION);
 
@@ -260,7 +262,7 @@ mod tests {
     #[test]
     fn a_different_question_gets_a_fresh_run() {
         let mut db = asking();
-        asked_before(&db, Some("cli:a"), QUESTION, "reported", 5);
+        asked_before(&db, Some("cli:a"), None, QUESTION, "reported", 5);
 
         let (_, reused, investigations, _) = consult(&mut db, "Which commit introduced WEB-41?");
 
@@ -270,7 +272,7 @@ mod tests {
     #[test]
     fn a_different_subject_gets_a_fresh_run() {
         let mut db = asking();
-        asked_before(&db, Some("cli:b"), QUESTION, "reported", 5);
+        asked_before(&db, Some("cli:b"), None, QUESTION, "reported", 5);
 
         let (_, reused, investigations, _) = consult(&mut db, QUESTION);
 
@@ -278,9 +280,28 @@ mod tests {
     }
 
     #[test]
+    fn the_same_key_reuses_a_report_only_from_the_same_repository() {
+        let mut db = asking();
+        db.execute("UPDATE tasks SET repo = 'owner/a' WHERE id = 1", [])
+            .unwrap();
+        asked_before(&db, Some("cli:a"), Some("owner/b"), QUESTION, "reported", 5);
+        asked_before(&db, Some("cli:a"), None, QUESTION, "reported", 5);
+
+        let (_, reused, investigations, _) = consult(&mut db, QUESTION);
+
+        assert_eq!((reused, investigations), (None, 1));
+
+        asked_before(&db, Some("cli:a"), Some("owner/a"), QUESTION, "reported", 5);
+
+        let (_, reused, investigations, _) = consult(&mut db, QUESTION);
+
+        assert_eq!((reused, investigations), (Some(4), 1));
+    }
+
+    #[test]
     fn a_persons_consult_is_never_reused() {
         let mut db = asking();
-        asked_before(&db, None, QUESTION, "reported", 5);
+        asked_before(&db, None, None, QUESTION, "reported", 5);
 
         let (_, reused, investigations, _) = consult(&mut db, QUESTION);
 
@@ -290,7 +311,7 @@ mod tests {
     #[test]
     fn a_consult_the_investigator_could_not_answer_is_never_reused() {
         let mut db = asking();
-        asked_before(&db, Some("cli:a"), QUESTION, "unknown", 5);
+        asked_before(&db, Some("cli:a"), None, QUESTION, "unknown", 5);
 
         let (_, reused, investigations, _) = consult(&mut db, QUESTION);
 
@@ -300,7 +321,7 @@ mod tests {
     #[test]
     fn a_reuse_is_never_reused_in_turn() {
         let mut db = asking();
-        asked_before(&db, Some("cli:a"), QUESTION, "reported", 5);
+        asked_before(&db, Some("cli:a"), None, QUESTION, "reported", 5);
         db.execute("UPDATE consults SET reused = 1 WHERE id = 1", [])
             .unwrap();
 
