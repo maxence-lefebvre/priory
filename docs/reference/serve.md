@@ -54,6 +54,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/push/key` | | `{"key": "<base64url>"}`, the daemon's VAPID public key. See [Notifications](#notifications) |
 | `POST /api/asks/{id}/answer` | `priory answer ID TEXT --revision N` | `{"ok": "<what the CLI prints>"}`. See [Writes](#writes) |
 | `POST /api/asks/{id}/dismiss` | `priory dismiss --expected N ID` | as above |
+| `POST /api/asks/{id}/handover` | `priory handover --revision N ID [--person NAME]` | as above |
 | `POST /api/asks/{id}/comments` | | as above. See [Comments on a plan](../daemon/asks.md#comments-on-a-plan) |
 | `POST /api/asks/{id}/comments/{comment}/delete` | | as above |
 | `POST /api/snooze` | `priory snooze KIND ID (--for D \| --until T \| --clear)` | as above |
@@ -208,6 +209,7 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 | -------- | ---- |
 | `POST /api/asks/{id}/answer` | `revision`, an integer, and one of `option` or `text`, a string. Both become the answer: a human step's ask and a `plan` task's approval take one of their options, `OPTION: NOTE` or a written answer, and a score gate's ask takes one of its options or a written answer (see [waits.md](../daemon/waits.md#asks-and-answers)). `run`, a boolean, default `false`: `true` confirms an answer that runs the ask's command, as `priory answer --run` does. Without it, that answer gets `422`. `call`, optional, as below |
 | `POST /api/asks/{id}/dismiss` | `revision`, an integer, and optionally `call` |
+| `POST /api/asks/{id}/handover` | `revision`, an integer, and optionally `person`, a string, `me` by default. A refusal gets `422`, and an ask whose revision moved or that closed `409`. See [tools.md](../daemon/tools.md#hand-an-ask-to-the-lead) |
 | `POST /api/asks/{id}/comments` | `revision`, an integer; `file`, the path of a part of `plan_file`, or null for the result's summary; `first` and `last`, its 1-based line range; `quote`, the text of those lines joined by newlines, of at most 4 KB; and `body`, a string that is not blank, of at most 4 KB. `call`, optional, as below |
 | `POST /api/asks/{id}/comments/{comment}/delete` | `revision`, an integer, and optionally `call` |
 | `POST /api/snooze` | `kind` (`ask`, `blocked`, `failed` or `prompt`) and `id`, an integer, or for an ask also its name, such as `review-7`, then one of: `for`, a duration such as `1h`; `until`, an RFC 3339 time; or `"clear": true` |
