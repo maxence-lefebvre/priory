@@ -6,10 +6,11 @@ agent is: "harness, model, effort, MCP servers, skills, prompt, session". It bui
 holds the model, the first code slice with its tests, the slices after it, and the open questions
 with a recommendation for each.
 
-Status: partly built. The first slice is built, with each open question's recommendation taken:
-[skills.md](../daemon/skills.md#skills-per-agent) describes it. It differs from its section in one
-detail: without a kit commit yet, the daemon's log says the runner has none rather than naming a
-commit. The later slices are not built.
+Status: built, but for the web view. The first slice is built, with each open question's
+recommendation taken: [skills.md](../daemon/skills.md#skills-per-agent) describes it. It differs
+from its section in one detail: without a kit commit yet, the daemon's log says the runner has none
+rather than naming a commit. Later slices 1, 2 and 3 are built too, without the web view's part of
+slice 3. Each says below which choice it took where this note left one open.
 
 ## What existed when this note was written
 
@@ -205,13 +206,33 @@ read a run's arguments:
 
 ## Later slices
 
-1. Not built. Kit names in `priory check`: `priory check --kit DIR` loads a kit checkout beside the
-   factory, so a name nobody holds is an error before a run, and a kit skill counts toward the Codex
-   limit. It would lift two known limits of [skills.md](../daemon/skills.md#known-limits) at once.
-2. Not built. `skills` on a workflow step, which narrows the agent's list for that step. See open
-   question 3.
-3. Not built. What each agent gets, in a listing: the skills, by name and source, in
-   `priory flows --json` and on the web's Flows panel, from a design a person reviewed.
+1. Built: [skills.md](../daemon/skills.md#checking-against-a-kit). Kit names in `priory check`:
+   `priory check --kit DIR` loads a kit checkout beside the factory, so a name nobody holds is an
+   error before a run, and a kit skill counts toward the Codex limit. It lifts two known limits of
+   [skills.md](../daemon/skills.md#known-limits) at once. Choices taken: the flag needs `[kit]`,
+   which names the paths to read; the kit's instructions and memories count toward the limit too,
+   as a run gets them; and it warns of each factory skill or memory that hides the kit's, as the
+   daemon logs it.
+2. Built: [skills.md](../daemon/skills.md#skills-per-step). `skills` on a workflow step, which
+   narrows the agent's list for that step. See open question 3. Choices taken: a step's list may
+   name only skills of its agent's list, when the agent has one; a process carries into the next
+   step only when both steps have the same `skills`, so a change starts a new process on the same
+   session; and `priory check` refuses the key on a step whose agent shares its session or runs in
+   the cloud, since their digest, idle compaction and setup script follow the agent's list.
+3. Built in part: [serve.md](../reference/serve.md#flows). What each agent gets, in a listing: the
+   skills, by name and source, in `priory flows --json`, on each step with an `agent`. Choices
+   taken: `source` is `factory`, `kit` or `null` for a name no loaded source holds; `priory flows
+   --kit DIR` adds the kit's skills; and `GET /api/flows` carries the same fields without the kit.
+   The web's Flows panel is not built: it needs a design a person reviewed.
+
+### Follow-ups
+
+- The web view's and the Herdr adapter's Flows panels: show each step's skills, from a design a
+  person reviewed.
+- `GET /api/flows` with the runner's kit commit, so its sources name the kit's skills.
+- Debate steps in the listing: each debater's skills.
+- `priory check` counting each step's narrower list toward a Codex agent's limit. It counts the
+  agent's, which can refuse an agent whose every step narrows its list.
 
 ## Open questions
 
@@ -229,7 +250,9 @@ read a run's arguments:
 3. **Per step as well?** One agent can serve a plan step and an implement step, which want
    different skills. A step-level list changes the plugin folder between two steps that share a
    process, and the process cannot reload its plugins. Recommendation: not yet. Two agents with two
-   lists do the same today, at the cost of one more session.
+   lists do the same today, at the cost of one more session. Taken otherwise in later slice 2: a
+   step whose `skills` differ from the last step's starts a new process, which resumes the same
+   session with its own plugin folder, so the steps keep one session.
 4. **Should memories filter the same way?** Recommendation: no. A memory is one index line, and the
    agent reads the file only when its description fits. The cost that justifies a filter is not
    there, and a memory that matters to every agent would have to be named in every list.

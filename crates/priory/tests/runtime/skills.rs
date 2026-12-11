@@ -390,3 +390,90 @@ fn an_idle_shared_session_whose_agent_names_its_skills_compacts_with_its_runs_pl
         Some(plugin.display().to_string())
     );
 }
+
+/// `workflow` with `skills = <list>` on its step `step`.
+fn with_step_skills(workflow: &str, step: &str, list: &str) -> String {
+    let anchor = format!("id = \"{step}\"\n");
+    workflow.replacen(&anchor, &format!("{anchor}skills = {list}\n"), 1)
+}
+
+/// Each run's `ended_as` and `kit_hash`, in order.
+fn ended_and_hashes(setup: &Setup) -> Vec<(String, Option<String>)> {
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.prepare("SELECT ended_as, kit_hash FROM runs ORDER BY id")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+#[test]
+fn a_step_that_names_other_skills_than_the_last_starts_a_new_process_with_only_its_skills() {
+    let workflow = with_step_skills(STEPS, "implement", "[\"a\"]");
+    let mut setup = Setup::with_workflow("skills-step", &workflow);
+    setup.two_skills();
+    setup.calls(&[result("ready"), result("passed")]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let first = setup.plugin_dir(0).expect("--plugin-dir");
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
+    let args = launched(&setup);
+    assert!(args.iter().any(|arg| arg == "--resume"), "{args:?}");
+    let second = PathBuf::from(arg(&args, "--plugin-dir").expect("--plugin-dir"));
+    assert_eq!(plugin_skills(&first), ["a", "b"]);
+    assert_eq!(plugin_skills(&second), ["a"]);
+    let runs = ended_and_hashes(&setup);
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    assert_ne!(runs[0].1, runs[1].1, "{runs:?}");
+}
+
+#[test]
+fn steps_that_name_the_same_skills_in_any_order_carry_one_process_on() {
+    let workflow = with_step_skills(STEPS, "plan", "[\"b\", \"a\"]");
+    let workflow = with_step_skills(&workflow, "implement", "[\"a\", \"b\"]");
+    let mut setup = Setup::with_workflow("skills-step-same", &workflow);
+    setup.two_skills();
+    setup.agent_line("implementer", "skills = [\"a\", \"b\"]");
+    setup.calls(&[result("ready"), result("passed")]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
+    let args = launched(&setup);
+    assert!(!args.iter().any(|arg| arg == "--resume"), "{args:?}");
+    let runs = ended_and_hashes(&setup);
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    assert_eq!(runs[0].0, "moved");
+    assert_eq!(runs[0].1, runs[1].1, "{runs:?}");
+}
+
+#[test]
+fn a_codex_step_that_names_one_skill_gets_an_index_of_that_skill_alone() {
+    let workflow = with_step_skills(TWO_AGENTS, "review", "[\"b\"]");
+    let mut setup = Setup::with_workflow("skills-step-codex", &workflow);
+    fs::write(setup.dir.join("factory/agents/reviewer/agent.md"), CODEX).unwrap();
+    setup.two_skills();
+    setup.calls(&[result("passed"), result("approved")]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
+    let config = codex_config(&setup);
+    let instructions = config["developer_instructions"].as_str().unwrap();
+    let lines: Vec<&str> = instructions
+        .lines()
+        .filter(|line| line.starts_with("- "))
+        .collect();
+    assert_eq!(lines, ["- b/SKILL.md: Does b."], "{instructions}");
+}

@@ -1,12 +1,14 @@
 use crate::factory::{
     ASK_SHAPE, Agent, Backend, Benchmark, CODEX_PROMPT_LIMIT, Caps, Checkout, Confidence, Debate,
     Decider, Effect, Factory, FilterValue, HELD_SIGNALS, Harness, INSTRUCTIONS, Intervention,
-    Loaded, Moment, OPEN_MEMORIES_PR, OnChange, PermissionMode, Problem, Proof, Recipe, ScoreKind,
-    ScoreOn, Scorer, Session, Step, Terminal, Trigger, Until, Workflow, join_instructions,
+    KitFiles, Loaded, Moment, OPEN_MEMORIES_PR, OnChange, PermissionMode, Problem, Proof, Recipe,
+    ScoreKind, ScoreOn, Scorer, Session, Step, Terminal, Trigger, Until, Workflow,
+    join_instructions,
 };
 use crate::guard::{NEED_APPROVAL, OUTSIDE, PERSON, SIGN_IN, UNREADABLE};
 use crate::labels;
 use crate::lanes::{self, Lanes};
+use crate::skills::Known;
 use priory_runtime::servers;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -45,7 +47,45 @@ fn check_give_up<T>(
     }
 }
 
+/// Loads the factory in `dir` and the kit checked out in `kit`, as `[kit]` places its files, and
+/// checks both: a skill name nobody holds is then an error, and the kit's files count toward a
+/// Codex agent's limit.
+pub fn validated_with_kit(dir: &Path, kit: &Path) -> Result<(Factory, KitFiles), Vec<Problem>> {
+    let (factory, problems) = crate::factory::load(dir);
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    let Some(settings) = factory.settings.as_ref().and_then(|s| s.value.kit.as_ref()) else {
+        return Err(vec![Problem {
+            file: PathBuf::from("factory.toml"),
+            at: None,
+            message: "`--kit` needs `[kit]`, which names the paths of the kit to read".into(),
+        }]);
+    };
+    let (files, problems) = crate::factory::load_kit(kit, settings);
+    if !problems.is_empty() {
+        return Err(problems
+            .into_iter()
+            .map(|problem| Problem {
+                file: kit.join(problem.file),
+                ..problem
+            })
+            .collect());
+    }
+    let problems = check_with(&factory, Some(&files));
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    Ok((factory, files))
+}
+
 pub fn check(factory: &Factory) -> Vec<Problem> {
+    check_with(factory, None)
+}
+
+/// The problems of `factory`, with the files of a kit checkout when one is loaded.
+fn check_with(factory: &Factory, kit: Option<&KitFiles>) -> Vec<Problem> {
+    let known = Known::new(factory, kit);
     let mut problems = Vec::new();
     // Each machine shows when the others' windows lift, so none may mean its own local zone.
     for runner in factory
@@ -831,15 +871,16 @@ would turn the overlap hold off: set `overlap = false` instead"
         check_investigator(factory, name, agent, &mut problems);
     }
     for agent in factory.agents.values() {
-        check_codex(factory, agent, &mut problems);
+        check_codex(known, agent, &mut problems);
         check_shared(agent, &mut problems);
         check_gauge(agent, &mut problems);
         check_cloud(agent, &mut problems);
-        check_skills(factory, agent, &mut problems);
+        check_skills(known, agent, &mut problems);
         check_connectors(agent, &mut problems);
     }
     problems.extend(crate::secrets::problems(factory));
     for workflow in factory.workflows.values() {
+        check_step_skills(known, workflow, &mut problems);
         check_band(
             workflow,
             "band",
@@ -1650,37 +1691,93 @@ fn check_band<T>(
     }
 }
 
-/// Refuses an empty or repeated name in an agent's `skills`, and, without a kit, a name that is no
-/// skill of the factory.
-fn check_skills(factory: &Factory, agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
+/// Refuses an empty or repeated name in an agent's `skills`, and a name nobody holds, unless the
+/// factory has `[kit]` and no checkout of it is loaded.
+fn check_skills(known: Known, agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
     let Some(skills) = &agent.value.skills else {
         return;
     };
     let line = agent.lines.field("skills");
-    let kit = factory
-        .settings
-        .as_ref()
-        .is_some_and(|settings| settings.value.kit.is_some());
+    for message in skill_names(known, skills, None) {
+        problems.push(problem(agent, line, message));
+    }
+}
+
+/// Refuses `skills` on a step with no agent, or whose agent shares its session or runs in the
+/// cloud, since those get their skills per agent; and in a step's list, what an agent's list
+/// refuses, and a name outside its agent's own list.
+fn check_step_skills(known: Known, workflow: &Loaded<Workflow>, problems: &mut Vec<Problem>) {
+    for (index, step) in workflow.value.steps.iter().enumerate() {
+        let Some(skills) = &step.skills else {
+            continue;
+        };
+        let mut report = |message: String| {
+            problems.push(problem(
+                workflow,
+                workflow.lines.step(index),
+                format!("step `{}`: {message}", step.id),
+            ))
+        };
+        let Some(agent) = step
+            .agent
+            .as_ref()
+            .and_then(|name| known.factory.agents.get(name))
+        else {
+            report("only a model step with an `agent` has `skills`".into());
+            continue;
+        };
+        if matches!(agent.value.session, Session::Shared) {
+            report("a step whose agent shares its session cannot have `skills`: the session's digest and its idle compaction follow the agent's list".into());
+            continue;
+        }
+        if matches!(agent.value.harness, Harness::ClaudeCloud) {
+            report("a cloud step cannot have `skills`: its environment's setup script writes the agent's skills".into());
+            continue;
+        }
+        for message in skill_names(known, skills, agent.value.skills.as_deref()) {
+            report(message);
+        }
+    }
+}
+
+/// The problems of the `skills` list `names`, which may name only skills of `within` when set.
+fn skill_names(known: Known, names: &[String], within: Option<&[String]>) -> Vec<String> {
+    let mut messages = Vec::new();
     let mut seen = BTreeSet::new();
-    for name in skills {
+    for name in names {
         let message = if name.is_empty() {
             "`skills` holds an empty name".to_owned()
         } else if !seen.insert(name) {
             format!("`skills` names `{name}` twice")
-        } else if !kit && !factory.skills.contains_key(name) {
-            let known: Vec<&str> = factory.skills.keys().map(String::as_str).collect();
+        } else if let Some(within) = within.filter(|within| !within.contains(name)) {
             format!(
-                "`skills` names `{name}`, which is not a skill of this factory: {}",
-                if known.is_empty() {
-                    "it has none".to_owned()
-                } else {
-                    known.join(", ")
-                }
+                "`skills` names `{name}`, which its agent's `skills` lacks: {}",
+                list_or_none(within.iter().map(String::as_str))
+            )
+        } else if known.kit_unseen() || known.source(name).is_some() {
+            continue;
+        } else if known.kit.is_some() {
+            format!(
+                "`skills` names `{name}`, which neither this factory nor the kit holds: {}",
+                list_or_none(known.names().into_iter())
             )
         } else {
-            continue;
+            format!(
+                "`skills` names `{name}`, which is not a skill of this factory: {}",
+                list_or_none(known.names().into_iter())
+            )
         };
-        problems.push(problem(agent, line, message));
+        messages.push(message);
+    }
+    messages
+}
+
+fn list_or_none<'a>(names: impl Iterator<Item = &'a str>) -> String {
+    let names: Vec<&str> = names.collect();
+    if names.is_empty() {
+        "it has none".to_owned()
+    } else {
+        names.join(", ")
     }
 }
 
@@ -1765,27 +1862,30 @@ fn check_shared(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
 }
 
 /// Refuses the Claude Code permissions a Codex run cannot apply.
-fn check_codex(factory: &Factory, agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
+fn check_codex(known: Known, agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
+    let factory = known.factory;
     let value = &agent.value;
     if !matches!(value.harness, Harness::Codex) {
         return;
     }
     // What a Codex run gets as `developer_instructions`, as the daemon joins it.
     let name = file_name_of(agent);
+    let named = value.skills.as_deref();
     let instructions = join_instructions(
-        &factory.codex_instructions(value),
+        &known.codex_instructions(named),
         &factory.consult_index(&name),
     );
     let size = join_instructions(&instructions, &factory.prompt(value)).len();
     if size > CODEX_PROMPT_LIMIT {
         let mut parts = Vec::new();
-        if !factory.instructions().is_empty() {
+        let (instructions, memories, skills) = known.parts(named);
+        if instructions {
             parts.push(INSTRUCTIONS);
         }
-        if !factory.memories.is_empty() {
+        if memories {
             parts.push("the memory index");
         }
-        if factory.skills.keys().any(|name| value.gets_skill(name)) {
+        if skills {
             parts.push("the skill index");
         }
         if !factory.consult_index(&name).is_empty() {

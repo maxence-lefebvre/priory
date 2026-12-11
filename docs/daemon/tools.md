@@ -212,8 +212,8 @@ When the run's turn ends, its `Stop` moves the task by its result to `next[outco
 
 | Target     | Task                                                 | Run                       |
 | ---------- | ---------------------------------------------------- | ------------------------- |
-| model step, same agent | at that step, `running`, with its prompt queued | `moved`, into a new run |
-| model step, other agent or irreversible | at that step, `ready`, with its prompt queued | `moved` |
+| model step, same agent and `skills` | at that step, `running`, with its prompt queued | `moved`, into a new run |
+| model step, other agent, other `skills` or irreversible | at that step, `ready`, with its prompt queued | `moved` |
 | debate step | at that step, `ready`: each turn's run types its own prompt ([debates.md](debates.md)) | `moved` |
 | human step | at that step, `asleep`, with an ask of its `options` | `asleep`                  |
 | code step  | at that step, `ready` ([Code steps](#code-steps))    | `moved`                   |

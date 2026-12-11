@@ -461,7 +461,7 @@ fn verbose_with_tokens_is_refused_with_the_usage() {
         outcome.stderr.starts_with("usage: ")
             && outcome
                 .stderr
-                .contains("priory check [DIR] [--verbose] [--explain [--json]]"),
+                .contains("priory check [DIR] [--kit KIT] [--verbose] [--explain [--json]]"),
         "{}",
         outcome.stderr
     );

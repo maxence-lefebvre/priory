@@ -105,6 +105,28 @@ fn a_daemon_start_keeps_a_kept_process_and_stops_one_that_started_with_another_k
 }
 
 #[test]
+fn a_daemon_start_keeps_a_kept_process_whose_step_names_its_skills() {
+    let workflow = kept_workflow().replacen("keep = true\n", "keep = true\nskills = [\"a\"]\n", 1);
+    let mut setup = Setup::with_workflow("kept-step-skills", &workflow);
+    for name in ["a", "b"] {
+        let folder = setup.dir.join("factory/skills").join(name);
+        fs::create_dir_all(&folder).unwrap();
+        let skill = format!("---\nname: {name}\ndescription: Does {name}.\n---\nDo {name}.\n");
+        fs::write(folder.join("SKILL.md"), skill).unwrap();
+    }
+    setup.calls(&[hour()]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+    setup.crash();
+
+    setup.start();
+
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(alive(&setup, "priory-1"));
+}
+
+#[test]
 fn attach_watches_a_kept_run_and_refuses_to_type_into_it() {
     let setup = kept("kept-attach", "name = \"demo\"", 1, hour());
 

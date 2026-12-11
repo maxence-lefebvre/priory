@@ -175,6 +175,7 @@ mod agents;
 mod caps;
 mod cloud;
 mod files;
+mod kit_skills;
 mod machines;
 mod options;
 mod sandbox;

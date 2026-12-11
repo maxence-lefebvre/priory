@@ -4,8 +4,9 @@ use crate::memory::{grant_age, grant_long};
 use crate::{post, snooze, stall, state, sweep};
 use jiff::Timestamp;
 use priory_factory::explain;
-use priory_factory::factory::{Factory, Trigger};
+use priory_factory::factory::{Factory, KitFiles, Trigger};
 use priory_factory::lanes::Lane;
+use priory_factory::skills::Known;
 use priory_intake::intake::{CHECKED, schedule};
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OptionalExtension, Params, params};
@@ -1380,8 +1381,11 @@ pub fn with_risk_estimates(flows: &mut Value, risk: Option<&crate::risk::Risk>) 
 
 /// What `priory check --explain --json` prints and `GET /api/flows` serves, before
 /// `with_risk_estimates`: the irreversible steps with their gates, the paths to one with no human
-/// decision, the tools reached, and, for the drawing, each workflow's steps and edges.
-pub fn flows(factory: &Factory) -> Value {
+/// decision, the tools reached, and, for the drawing, each workflow's steps and edges, with the
+/// skills each step's runs get. `kit` is the folder of a kit checkout and its files, whose skills
+/// the listing then includes.
+pub fn flows(factory: &Factory, kit: Option<(&Path, &KitFiles)>) -> Value {
+    let known = Known::new(factory, kit.map(|(_, files)| files));
     let mut irreversible = Vec::new();
     let mut paths = Vec::new();
     let mut proofs = Vec::new();
@@ -1446,6 +1450,18 @@ pub fn flows(factory: &Factory) -> Value {
                 if let Some(gate) = gates.iter().find(|gate| gate.step == step.id) {
                     value["approved_by"] = json!(gate.approved_by);
                 }
+                let agent = step
+                    .agent
+                    .as_ref()
+                    .and_then(|name| factory.agents.get(name));
+                if let Some(agent) = agent {
+                    let skills: Vec<_> = known
+                        .gets(step.named_skills(&agent.value))
+                        .into_iter()
+                        .map(|(name, source)| json!({ "name": name, "source": source }))
+                        .collect();
+                    value["skills"] = json!(skills);
+                }
                 value
             })
             .collect();
@@ -1468,6 +1484,7 @@ pub fn flows(factory: &Factory) -> Value {
         "tools": tools,
         "proofs": proofs,
         "workflows": workflows,
+        "kit": kit.map(|(dir, _)| dir.display().to_string()),
     })
 }
 

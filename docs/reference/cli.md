@@ -29,8 +29,11 @@ does and the page that describes it.
 - `priory help [COMMAND]`: prints the commands grouped by job, one line each. With `COMMAND`, prints
   its usage lines, what it does and its flags, and ignores any words after it, so
   `priory help report put` prints `report`'s page. It exits 0, on stdout.
-- `priory check [DIR] [--verbose] [--explain [--json]]`: checks the factory's files and prints each
-  problem with its file and line. A warning with a code prints as `warning[CODE]:`, and prints
+- `priory check [DIR] [--kit KIT] [--verbose] [--explain [--json]]`: checks the factory's files and prints each
+  problem with its file and line. `--kit KIT` also loads the kit checked out in the folder `KIT`, as
+  `[kit]` places its files: a skill name neither holds is then an error, the kit's files count
+  toward a Codex agent's limit, and each factory skill or memory that hides the kit's prints a
+  warning. It needs `[kit]`. See [skills.md](../daemon/skills.md#checking-against-a-kit). A warning with a code prints as `warning[CODE]:`, and prints
   nothing once the file it is about acknowledges it. `--verbose` also prints each acknowledged
   warning with its reason, and each acknowledgement whose warning no longer fires, as stale. It
   refuses `--tokens`. See [keep-busy.md](keep-busy.md#zone-keys). `--explain` lists each irreversible step with what approves it, and the
@@ -51,7 +54,8 @@ does and the page that describes it.
   unset or GitHub gives no answer within 15 seconds. Only a person runs it. See
   [secrets.md](../daemon/secrets.md#what-a-token-may-do).
 - `priory draw [DIR] WORKFLOW`: prints a workflow as a Mermaid flowchart.
-- `priory flows [DIR] --json`: prints every workflow as the Flows panels draw it. See
+- `priory flows [DIR] --json [--kit KIT]`: prints every workflow as the Flows panels draw it, with
+  the skills each step's runs get. `--kit KIT` adds the skills of the kit checked out in `KIT`. See
   [serve.md](serve.md#flows).
 - `priory views [DIR] --json`: prints the resolved views. See [views.md](views.md).
 - `priory links [DIR] [--json]`: prints the factory's link rules. See [factory.md](factory.md#links).

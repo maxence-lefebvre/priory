@@ -14,6 +14,7 @@ pub mod publish;
 pub mod readiness;
 pub mod rules;
 pub mod secrets;
+pub mod skills;
 pub mod staged;
 pub mod usage;
 pub mod warning;

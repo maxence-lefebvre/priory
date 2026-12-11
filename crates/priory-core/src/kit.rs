@@ -1,7 +1,7 @@
 //! The factory's skills, instructions and memories, and those of its kit repository and memories
 //! repository, as each run gets them (R11.1).
 
-use priory_factory::factory::{self, Agent, Factory, KitFiles, Memory, Skill};
+use priory_factory::factory::{self, Factory, KitFiles, Memory, Skill};
 use priory_factory::paths::Scoped;
 use priory_runtime::runtime;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -62,7 +62,7 @@ pub(crate) struct Current<'a> {
 
 /// What a run gets: the kit's skills, instructions and memories, then the memories repository's
 /// memories, then the factory's own, a later one winning on a name two hold, then the memory
-/// candidates the run sees, in order. The skills are those its agent names, or every one.
+/// candidates the run sees, in order. The skills are those its list names, or every one.
 pub(crate) struct Sources<'a> {
     skills: BTreeMap<&'a str, &'a Skill>,
     /// The skills the agent names that neither the factory nor the kit holds.
@@ -81,7 +81,7 @@ pub(crate) fn sources<'a>(
     factory: &'a Factory,
     current: Current<'a>,
     candidates: &'a [(String, Option<Memory>)],
-    agent: Option<&'a Agent>,
+    named: Option<&'a [String]>,
 ) -> Sources<'a> {
     let mut skills = BTreeMap::new();
     let mut memories = BTreeMap::new();
@@ -101,7 +101,7 @@ pub(crate) fn sources<'a>(
     }
     skills.extend(factory.skills.iter().map(|(n, s)| (n.as_str(), &s.value)));
     let mut missing = Vec::new();
-    if let Some(named) = agent.and_then(|agent| agent.skills.as_ref()) {
+    if let Some(named) = named {
         skills.retain(|name, _| named.iter().any(|skill| skill == name));
         missing.extend(
             named

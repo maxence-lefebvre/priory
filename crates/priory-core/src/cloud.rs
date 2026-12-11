@@ -1334,7 +1334,12 @@ pub fn setup_script(
     let fetchers =
         crate::kit::Fetchers::new(db, factory, home).map_err(|error| error.to_string())?;
     let current = fetchers.current();
-    let sources = crate::kit::sources(factory, current, &[], agent);
+    let sources = crate::kit::sources(
+        factory,
+        current,
+        &[],
+        agent.and_then(|agent| agent.skills.as_deref()),
+    );
     let mut setups = Vec::new();
     let repos = factory
         .settings
