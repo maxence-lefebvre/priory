@@ -30,6 +30,9 @@ No debater reads what arrives for the task during the debate. An event the task 
 and a person's `say` is held ([desk.md](desk.md#say)). The first run after the debate reads them
 all with the next step's prompt.
 
+Each position is stored when its turn calls `position`, and `priory task ID --json` lists it at
+once under `debates`, before the debate ends ([serve.md](../reference/serve.md#task-in-detail)).
+
 The first opening records the debate with the head of the task's branch. A restarted daemon counts
 the positions stored, so it starts the next speaker and never asks for a position twice.
 

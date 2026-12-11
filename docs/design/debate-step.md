@@ -5,10 +5,10 @@ number of rounds, keep the transcript as the step's evidence, take their joint v
 step's result, and ask a person when they do not converge. It holds the model, the first code
 slice with its tests, the slices after it, and the open questions with a recommendation for each.
 
-Status: partly built. The first slice, the report of later slice 2 and the roles of later slice 3
-are on main ([debates.md](../daemon/debates.md)). The other later slices are not built. The
-maintainer approved every open question's recommendation on 2026-11-22, and the first slice
-follows them.
+Status: partly built. The first slice, the CLI half of later slice 1, the report of later slice 2
+and the roles of later slice 3 are on main ([debates.md](../daemon/debates.md)). The other later
+slices are not built. The maintainer approved every open question's recommendation on 2026-11-22,
+and the first slice follows them.
 
 The two agents should differ, ideally by harness: a Claude Code agent and a Codex agent. Two
 models that fail in different ways catch more than one model asked twice.
@@ -258,8 +258,10 @@ Tests, through the CLI with the fake harness the daemon tests use, scripted to c
 
 ## Later slices
 
-1. Not built. Positions listed on the task page and in `priory task ID --json` as they arrive,
-   before the result exists.
+1. Partly built. Positions listed in `priory task ID --json` as they arrive, before the result
+   exists: built, as the task's `debates` field
+   ([serve.md](../reference/serve.md#task-in-detail)). On the task page: not built, and it needs a
+   reviewed design.
 2. Built. `priory report debates`: per step, the debates run, the share that agreed at the
    opening, the share that converged later, the share that went to a person, and the cost, with
    counts beside every rate ([debates.md](../daemon/debates.md#measuring-debates)).

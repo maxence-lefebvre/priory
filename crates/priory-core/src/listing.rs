@@ -2195,6 +2195,7 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
     )?;
     task["asks"] = asks_of(db, Some(id), None, None)?;
     task["consults"] = Value::from(crate::consult::of_task(db, id)?);
+    task["debates"] = debates(db, id)?;
     task["stack"] = crate::stack::json(db, id)?;
     task["relations"] = crate::relate::json(db, id)?;
     for run in task["runs"].as_array_mut().expect("rows are an array") {
@@ -2268,6 +2269,26 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
     task["pull_request"] = pull_request(db, id)?.unwrap_or(Value::Null);
     parse_json(&mut task);
     Ok(Some(task))
+}
+
+/// The task's debates, oldest first, each with the positions stored so far, so a debate still
+/// running lists the positions its agents took before its result exists.
+fn debates(db: &Connection, task: i64) -> rusqlite::Result<Value> {
+    let mut debates = rows(
+        db,
+        "SELECT id, step, commit_sha, started, ended, ended_as, reason
+         FROM debates WHERE task = ?1 ORDER BY id",
+        [task],
+    )?;
+    for debate in debates.as_array_mut().expect("rows are an array") {
+        debate["positions"] = rows(
+            db,
+            "SELECT run, round, agent, harness, model, verdict, argument, concedes, created
+             FROM positions WHERE debate = ?1 ORDER BY id",
+            [debate["id"].as_i64().expect("a debate has an id")],
+        )?;
+    }
+    Ok(debates)
 }
 
 /// The plan the task's latest approval ask shows, as that ask's revision snapshotted it. An
