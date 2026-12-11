@@ -346,10 +346,14 @@ github	high	4	1	25%	2	1	50%
 7 days unless `--since` names another, from a run or from a person, one row per investigator:
 
 ```
-investigator	consults	reported	unknown	share	no report	seconds	cost
-sentry	4	2	1	33%	1	345	$0.60
+investigator	consults	reported	unknown	share	no report	seconds	cost	reused
+sentry	4	2	1	33%	1	345	$0.60	2
 ```
 
+- `consults` and the columns after it, up to `cost`, count fresh consults only, the ones an
+  investigator's run answered.
+- `reused` counts the consults that got a report asked again within the hour, with no run
+  ([tools.md](tools.md#a-report-asked-again)).
 - `reported` counts the consults that ended with a report, and `unknown` those the investigator
   could not answer, a wait for a sign-in included.
 - `share` is `unknown` out of `reported` plus `unknown`, or `-` when both are 0.
@@ -361,7 +365,7 @@ sentry	4	2	1	33%	1	345	$0.60
   investigator's run spent tokens: the withdrawal records no cost.
 
 A consult still open is not counted. `--json` prints `{"since": ..., "rows": [...]}`, each row with
-`investigator`, `consults`, `reported`, `unknown`, `no_report`, `seconds` and `cost_usd`, and
+`investigator`, `consults`, `reported`, `unknown`, `no_report`, `seconds`, `cost_usd` and `reused`, and
 `unknown_share` as a fraction, or null.
 
 ## Intake

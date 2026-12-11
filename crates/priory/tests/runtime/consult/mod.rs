@@ -5,6 +5,7 @@ use super::*;
 
 mod folder;
 mod person;
+mod reuse;
 
 /// A factory whose implementer may consult sentry, and nobody else; honeycomb is an investigator
 /// nobody may consult. `consult` holds the lines `[consult]` gets beside `allow`.
