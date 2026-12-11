@@ -501,20 +501,32 @@ fn step_spans(row: &Row) -> Vec<Value> {
 }
 
 /// A span under the step's span for each consult its step asked in this visit, from the question
-/// to the report. The step's `result` waits for its consult, so each has ended by now.
+/// to the report. The step's `result` waits for its consult, so each has ended by now. A task that
+/// stays at its step after a record, as a blocked one does, keeps `entered`, so a second record
+/// of the visit would cover the first one's consults too: each goes with the first record after
+/// its question, so it is sent once.
 fn consult_spans(db: &Connection, row: &Row, step: &Value) -> rusqlite::Result<Vec<Value>> {
     let data = &row.event["data"];
     let source = row.event["source"].as_str().unwrap_or_default();
     let (Some(started), Some(time)) = (row.started, row.time) else {
         return Ok(Vec::new());
     };
-    let mut statement = db.prepare(
+    // The `+` and `max` keep the lookup of the visit's earlier records on `trace_by_day`, from
+    // the visit's start: on `trace_by_type` or the key, it would read every earlier record.
+    let mut statement = db.prepare_cached(
         "SELECT id, investigator, outcome, investigation, cost,
          CAST(round(unixepoch(asked, 'subsec') * 1000) AS INTEGER),
          CAST(round(unixepoch(reported, 'subsec') * 1000) AS INTEGER)
          FROM consults
          WHERE task = ?1 AND generation = ?2 AND step = ?3 AND reported IS NOT NULL
            AND unixepoch(asked, 'subsec') * 1000 BETWEEN ?4 AND ?5
+           AND unixepoch(asked, 'subsec') * 1000 > coalesce((
+             SELECT round(max(unixepoch(trace.time, 'subsec')) * 1000) FROM trace
+             WHERE julianday(trace.time) >= julianday(?6) AND +trace.seq < ?7
+               AND +trace.type = 'factory.step.ended'
+               AND json_extract(trace.event, '$.data.task') = CAST(?1 AS TEXT)
+               AND json_extract(trace.event, '$.data.generation') = ?2
+               AND json_extract(trace.event, '$.data.step') = ?3), -1)
          ORDER BY id",
     )?;
     let task = data["task"]
@@ -526,7 +538,9 @@ fn consult_spans(db: &Connection, row: &Row, step: &Value) -> rusqlite::Result<V
             data["generation"].as_i64(),
             data["step"].as_str(),
             started,
-            time
+            time,
+            data["started"].as_str(),
+            row.seq
         ],
         |row| {
             Ok((
@@ -957,6 +971,66 @@ mod tests {
             attribute("priory.cost_usd"),
             Some(json!({"doubleValue": 0.04}))
         );
+    }
+
+    /// Two records of one visit share `started`, as when a task stays at its step after the
+    /// first, such as a graded plan waiting for its approval or a blocked step.
+    #[test]
+    fn a_consult_of_a_step_ended_twice_in_one_visit_is_one_span_under_the_first_record() {
+        let db = crate::state::memory();
+        let factory = priory_factory::factory::Factory::default();
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        db.execute(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+             VALUES (7, 'k', 'w', 'plan', 'done', 't', 's')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO consults (task, generation, step, agent, investigator, question,
+               asked, deadline, cap, outcome, reported)
+             VALUES (7, 1, 'plan', 'planner', 'sentry', 'q', '2026-12-01T10:01:00.000Z',
+               '2026-12-01T10:01:00.000Z', 0.5, 'reported', '2026-12-01T10:02:00.000Z')",
+            [],
+        )
+        .unwrap();
+        for (id, time, duration) in [
+            ("e1", "2026-12-01T10:05:00.000Z", 300_000),
+            ("e2", "2026-12-01T10:20:00.000Z", 1_200_000),
+        ] {
+            let event = json!({"type": "factory.step.ended", "id": id, "source": "factory://demo",
+                "data": {"task": "7", "step": "plan", "generation": 1,
+                  "started": "2026-12-01T10:00:00.000Z", "duration_ms": duration}});
+            db.execute(
+                "INSERT INTO trace (id, type, time, event) VALUES (?1, 'factory.step.ended', ?2, ?3)",
+                params![id, time, event.to_string()],
+            )
+            .unwrap();
+        }
+
+        let Some(Pending::Batch(_, request)) = pending(&db, "e", &trace).unwrap() else {
+            panic!("a batch is pending");
+        };
+
+        let spans = request["resourceSpans"][0]["scopeSpans"][0]["spans"]
+            .as_array()
+            .unwrap();
+        let first = spans
+            .iter()
+            .find(|span| span["name"] == "plan" && span["endTimeUnixNano"] == "1796119500000000000")
+            .unwrap();
+        let consults: Vec<_> = spans
+            .iter()
+            .filter(|span| span["name"] == "consult sentry")
+            .map(|span| &span["parentSpanId"])
+            .collect();
+        assert_eq!(consults, [&first["spanId"]], "{spans:?}");
     }
 
     #[test]

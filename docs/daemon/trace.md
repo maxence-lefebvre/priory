@@ -61,7 +61,9 @@ that ended with no step is a span under the root, with `priory.run.ended_as` nam
 A [consult](tools.md#consulting-an-investigator) is a span named `consult <investigator>` under the
 span of the step that asked, from the question to the report. It is sent with that step's span:
 the step cannot end while its consult is open, so the consult has ended by then. A step visited
-twice gets only the consults asked during its own visit.
+twice gets only the consults asked during its own visit. A step that ends twice in one visit, as a
+blocked task that stays at its step can, sends each consult once, under the first record after it
+was asked.
 An OTLP span is immutable once sent, so the root span, and the spans of runs that ended no step,
 are sent when the task reaches `done`, `failed` or `dropped`. The ids derive from the record's
 `source` and the task, run or record id, so sending a record again gives the same ids. Each
