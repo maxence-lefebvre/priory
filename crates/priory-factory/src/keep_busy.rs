@@ -2,7 +2,7 @@
 //! `docs/reference/keep-busy.md`.
 
 use crate::factory::{Factory, Intervention, Loaded, Problem};
-use crate::warning::{Warning, WarningCode};
+use crate::warning::{Acknowledgement, Warning, WarningCode};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -85,7 +85,19 @@ pub struct GreenRule {
     /// The warnings of `priory check` about this table the factory keeps on purpose: each code,
     /// such as `green-trusts-any`, with the reason. A plain check prints none of them.
     #[serde(default)]
+    #[schemars(schema_with = "acknowledge_schema")]
     pub acknowledge: BTreeMap<String, String>,
+}
+
+/// Lists the codes `[zones.green]` may acknowledge and refuses an empty reason, so an editor
+/// flags a typo.
+fn acknowledge_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    let codes: Vec<&str> = GREEN_CODES.iter().map(|code| code.as_str()).collect();
+    schemars::json_schema!({
+        "type": "object",
+        "propertyNames": { "enum": codes },
+        "additionalProperties": { "type": "string", "minLength": 1 },
+    })
 }
 
 /// The warning codes `[zones.green]` may acknowledge.
@@ -465,6 +477,7 @@ pub fn warnings(factory: &Factory) -> Vec<Warning> {
         return warnings;
     };
     warn_trusted_green(factory, keep_busy, &mut warnings);
+    warn_stale_acknowledgements(keep_busy, &mut warnings);
     for pool in &keep_busy.value.pools {
         let filled = factory
             .triggers
@@ -502,11 +515,14 @@ fn warn_trusted_green(
         return;
     }
     let code = WarningCode::GreenTrustsAny;
-    let acknowledged = zones
+    let acknowledgement = match zones
         .green
         .as_ref()
         .and_then(|green| green.acknowledge.get(code.as_str()))
-        .cloned();
+    {
+        Some(reason) => Acknowledgement::Kept(reason.clone()),
+        None => Acknowledgement::Open,
+    };
     let names: BTreeSet<&str> = match run.workflow {
         Some(workflow) => BTreeSet::from([workflow]),
         None => factory
@@ -534,9 +550,34 @@ fn warn_trusted_green(
                     ),
                 ),
                 code: Some(code),
-                acknowledged: acknowledged.clone(),
+                acknowledgement: acknowledgement.clone(),
             });
         }
+    }
+}
+
+/// An acknowledgement in `[zones.green]` whose warning no longer fires, such as after `trust`
+/// went back to `person`.
+fn warn_stale_acknowledgements(keep_busy: &Loaded<KeepBusy>, warnings: &mut Vec<Warning>) {
+    let Some(green) = &keep_busy.value.zones.green else {
+        return;
+    };
+    for code in GREEN_CODES {
+        let fired = warnings.iter().any(|warning| warning.code == Some(code));
+        if fired || !green.acknowledge.contains_key(code.as_str()) {
+            continue;
+        }
+        warnings.push(Warning {
+            problem: problem(
+                keep_busy,
+                keep_busy.lines.field("zones"),
+                format!(
+                    "`[zones.green]` acknowledges `{code}`, which no longer fires: remove the key"
+                ),
+            ),
+            code: Some(code),
+            acknowledgement: Acknowledgement::Stale,
+        });
     }
 }
 

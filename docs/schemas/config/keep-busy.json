@@ -9,10 +9,16 @@
       "properties": {
         "acknowledge": {
           "additionalProperties": {
+            "minLength": 1,
             "type": "string"
           },
           "default": {},
           "description": "The warnings of `priory check` about this table the factory keeps on purpose: each code,\nsuch as `green-trusts-any`, with the reason. A plain check prints none of them.",
+          "propertyNames": {
+            "enum": [
+              "green-trusts-any"
+            ]
+          },
           "type": "object"
         },
         "intervention": {

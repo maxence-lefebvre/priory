@@ -24,13 +24,32 @@ impl fmt::Display for WarningCode {
     }
 }
 
-/// A warning of `priory check`: its problem, its code when it has one, and the reason a factory
-/// gave when it acknowledged it.
+/// Whether the factory acknowledged a warning.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Acknowledgement {
+    /// Not acknowledged: every check prints it.
+    Open,
+    /// Acknowledged with this reason: only `--verbose` prints it.
+    Kept(String),
+    /// An acknowledgement whose warning no longer fires: only `--verbose` prints it, so the owner
+    /// can remove the key.
+    Stale,
+}
+
+/// A warning of `priory check`: its problem, its code when it has one, and whether the factory
+/// acknowledged it.
 #[derive(Debug)]
 pub struct Warning {
     pub problem: Problem,
     pub code: Option<WarningCode>,
-    pub acknowledged: Option<String>,
+    pub acknowledgement: Acknowledgement,
+}
+
+impl Warning {
+    /// Whether only `priory check --verbose` prints it.
+    pub fn quiet(&self) -> bool {
+        self.acknowledgement != Acknowledgement::Open
+    }
 }
 
 impl From<Problem> for Warning {
@@ -38,7 +57,7 @@ impl From<Problem> for Warning {
         Warning {
             problem,
             code: None,
-            acknowledged: None,
+            acknowledgement: Acknowledgement::Open,
         }
     }
 }
@@ -49,9 +68,9 @@ impl fmt::Display for Warning {
             Some(code) => write!(f, "warning[{code}]: {}", self.problem)?,
             None => write!(f, "warning: {}", self.problem)?,
         }
-        match &self.acknowledged {
-            Some(reason) => write!(f, " (acknowledged: {reason})"),
-            None => Ok(()),
+        match &self.acknowledgement {
+            Acknowledgement::Kept(reason) => write!(f, " (acknowledged: {reason})"),
+            Acknowledgement::Open | Acknowledgement::Stale => Ok(()),
         }
     }
 }
