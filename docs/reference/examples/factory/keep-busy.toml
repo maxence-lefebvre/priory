@@ -5,7 +5,6 @@ depth = 1                      # picked tasks that have not started, at most
 name = "backlog"               # the name a trigger's `pool` gives
 band = "later"                 # the band of its picked tasks; the default
 cooldown = "7d"                # a failed item waits this long; the default
-settle = "30m"                 # an issue changed this recently waits; the default
 runner = "laptop"              # the one runner that fills and picks it; every runner when unset
 
 [zones]

@@ -68,7 +68,7 @@ fn a_pool_check_refuses_each_rule_of_slice_one_with_its_line() {
             "pool-unknown-key",
             POOL_TRIGGER.to_owned(),
             format!("{KEEP_BUSY}size = 2\n"),
-            "keep-busy.toml:6:1: unknown field `size`, expected one of `name`, `band`, `runner`, `weight`, `share`, `cooldown`, `settle`\n",
+            "keep-busy.toml:6:1: unknown field `size`, expected one of `name`, `band`, `runner`, `weight`, `share`, `cooldown`\n",
         ),
     ];
     for (name, trigger, keep_busy, refused) in cases {

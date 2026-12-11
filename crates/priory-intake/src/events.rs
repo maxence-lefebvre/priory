@@ -559,13 +559,6 @@ pub struct LinearIssue {
     pub state: String,
     /// The issue's label names.
     pub labels: Vec<String>,
-    /// When the issue was created, Linear's `createdAt`; absent from a webhook's event and from
-    /// events published before the field existed.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub created: Option<String>,
-    /// When the issue last changed, Linear's `updatedAt`; absent as `created` is.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub updated: Option<String>,
     /// The issue's description in Markdown, trimmed and cut at 20,000 characters with a note;
     /// absent when it has none, when the issue left a view, and from `linear.issue.updated` and
     /// `linear.comment.created`, which wake a task that already has it. Untrusted text.

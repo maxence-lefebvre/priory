@@ -355,9 +355,6 @@ when:
   `ENG-6` is named by `fix/eng-6-login`, not by `eng-60`. A found
   pull request keeps the item out for an hour, and a failed look ends the walk and keeps the item
   out for an hour;
-- its issue was created or changed within the pool's `settle`, 30 minutes by default, so a person
-  who just filed or started it can finish. The item stays in its pool and is picked once the
-  settle ends. Only sources that send the issue's times, such as Linear, settle;
 - a task with its key failed within the pool's `cooldown`, 7 days by default;
 - a person dropped a task with its key, with `priory cancel` or a hold's drop, until
   `priory pools unskip KEY`, or until the item's zone differs from the one it was picked in,

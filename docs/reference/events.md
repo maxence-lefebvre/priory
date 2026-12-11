@@ -529,8 +529,6 @@ the issue's fields, as the intake saw them:
 | `project_id` | string or null | Linear's id of the project; null without one |
 | `state` | string | The state name |
 | `labels` | array of strings | The label names |
-| `created` | string, absent | When the issue was created, Linear's `createdAt`; absent from a webhook's event |
-| `updated` | string, absent | When the issue last changed, Linear's `updatedAt`; absent from a webhook's event |
 | `issue_description` | string, absent | The issue's Markdown description, trimmed and cut at 20,000 characters with a note; absent when it has none, when the issue left a view or project, and from `linear.issue.updated` and `linear.comment.created`, which wake a task that already has it. Untrusted text |
 
 `linear.issue.entered` and `linear.issue.left` also carry:

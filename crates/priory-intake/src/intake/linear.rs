@@ -273,12 +273,8 @@ impl<'a> Linear<'a> {
         filter: Value,
         now: Timestamp,
     ) -> Result<Polled, String> {
-        let issues: BTreeMap<String, &Value> = issues
-            .map(|issue| (text(&issue["id"]).to_string(), issue))
-            .collect();
         let members: BTreeMap<String, Value> = issues
-            .iter()
-            .map(|(id, issue)| (id.clone(), member(issue)))
+            .map(|issue| (text(&issue["id"]).to_string(), member(issue)))
             .collect();
         let before: BTreeMap<String, Value> = marker
             .and_then(|marker| marker["members"].as_array())
@@ -341,9 +337,6 @@ impl<'a> Linear<'a> {
             .filter(|_| publishes)
             .map(|(kind, member)| {
                 let mut data = member.clone();
-                if let Some(issue) = issues.get(text(&member["linear_id"])) {
-                    stamp(&mut data, issue);
-                }
                 if let Some(description) = descriptions.get(text(&member["linear_id"])) {
                     super::description::set(&mut data, description);
                 }
@@ -914,11 +907,6 @@ fn issue_filter(filter: &Value) -> Value {
 /// project, null without one.
 fn member(issue: &Value) -> Value {
     let mut member = fields(issue);
-    // A marker keeps its members unchanged while only their times move.
-    if let Some(member) = member.as_object_mut() {
-        member.remove("created");
-        member.remove("updated");
-    }
     let milestone = &issue["projectMilestone"];
     member["order"] = match issue["project"]["id"].is_string() {
         false => Value::Null,
@@ -943,7 +931,7 @@ fn fields(issue: &Value) -> Value {
         .flatten()
         .map(|label| &label["name"])
         .collect();
-    let mut fields = json!({
+    json!({
         "issue": issue["identifier"],
         "linear_id": issue["id"],
         "title": issue["title"],
@@ -953,19 +941,7 @@ fn fields(issue: &Value) -> Value {
         "project_id": issue["project"]["id"],
         "state": issue["state"]["name"],
         "labels": labels,
-    });
-    stamp(&mut fields, issue);
-    fields
-}
-
-/// Copies the issue's `createdAt` and `updatedAt` into `data` as `created` and `updated`, when
-/// Linear sent them.
-fn stamp(data: &mut Value, issue: &Value) {
-    for (field, from) in [("created", "createdAt"), ("updated", "updatedAt")] {
-        if let Some(at) = issue[from].as_str() {
-            data[field] = json!(at);
-        }
-    }
+    })
 }
 
 /// `fields` and the issue's description, for the events that can start a task. An edit or a
