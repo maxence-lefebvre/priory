@@ -891,6 +891,7 @@ enum Write<'a> {
     // The ask's id, percent-decoded: a web view encodes the `:` of `<runner>:<ask>`.
     Answer(String),
     Dismiss(String),
+    Handover(String),
     /// A comment on the plan an ask shows, and the removal of one, by its id.
     PlanComment(String),
     PlanUncomment(String, &'a str),
@@ -987,6 +988,7 @@ impl<'a> Write<'a> {
         match path.strip_prefix("/api/asks/")?.split_once('/')? {
             (ask, "answer") => Some(Write::Answer(decode(ask)?)),
             (ask, "dismiss") => Some(Write::Dismiss(decode(ask)?)),
+            (ask, "handover") => Some(Write::Handover(decode(ask)?)),
             (ask, "comments") => Some(Write::PlanComment(decode(ask)?)),
             (ask, rest) => {
                 let comment = rest.strip_prefix("comments/")?.strip_suffix("/delete")?;
@@ -1027,6 +1029,13 @@ struct PlanCommentBody {
 struct DismissBody {
     revision: i64,
     call: Option<uuid::Uuid>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HandoverBody {
+    revision: i64,
+    person: Option<String>,
 }
 
 /// What a desk action takes: `say` its text, `revive` an optional step and `cancel` the optional
@@ -1644,6 +1653,16 @@ fn write_line(
                 call: body.call,
             };
             Ok((line(&dismiss), Sent::Ask(ask, body.revision)))
+        }
+        Write::Handover(ask) => {
+            let body: HandoverBody = serde_json::from_slice(body).map_err(bad)?;
+            let ask = ask_id(db, ask)?;
+            let handover = crate::handover::Handover {
+                handover: ask,
+                revision: Some(body.revision),
+                person: body.person.unwrap_or_else(|| listing::ME.to_owned()),
+            };
+            Ok((line(&handover), Sent::Ask(ask, body.revision)))
         }
         Write::PlanComment(ask) => {
             let body: PlanCommentBody = serde_json::from_slice(body).map_err(bad)?;

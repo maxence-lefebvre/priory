@@ -226,6 +226,10 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory dismiss [--revision N | --expected N] [DIR] [RUNNER:]ASK`: closes an ask with no answer.
   `RUNNER:ASK` needs a revision too, and exits 2 without it, as `answer` does, with the command to
   run when this machine's mirror holds the ask open.
+- `priory handover [--revision N] ASK [--person NAME]`: hands this machine's open ask to the lead
+  its task's trigger names, which answers it in the person's place. `--person NAME` names who
+  handed it over, `me` by default. It refuses an ask that the `hands-off` rules keep for a person,
+  naming the rule. See [tools.md](../daemon/tools.md#hand-an-ask-to-the-lead).
 - `priory deliver ASK (--retry | --clear)`: sends a failed answer delivery again, or clears it from
   the desk. See [asks.md](../daemon/asks.md).
 - `priory ask ID JSON`: stores an ask from a session Priory did not start. See

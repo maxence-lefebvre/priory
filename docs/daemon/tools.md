@@ -380,6 +380,26 @@ reason, such as `Which database? (lead did not answer: its task is done)`. A rou
 revision while it waits, from a comment or a `say`, returns to the person too, with `(<lead> did not
 answer: the ask changed while it waited)`.
 
+### Hand an ask to the lead
+
+`priory handover ASK` lets a person hand one open ask to the lead its task's trigger names, as
+`hands-off` routes a new ask. `POST /api/asks/{id}/handover` does the same. The task need not be
+`hands-off`, but its trigger must name a `lead`. The daemon marks the ask as with the lead, queues
+the lead task as above, and records `factory.desk.handed_over`
+([trace-schema.md](../trace-schema.md#factorydeskhanded_over)). From then on the ask behaves as a
+routed one: a person can still answer first, and a lead that does not answer gives it back.
+
+The daemon refuses, naming the rule:
+
+- an ask that is closed or already with a lead;
+- an outside ask, and an ask whose task's trigger names no lead or a lead no trigger names any more;
+- every ask the list above keeps for a person, and those a person's own session may not decide:
+  Priory's own asks, an audit sample, a graded plan's approval and a debate's pick;
+- an ask stated at `low` confidence.
+
+Only a person runs `handover`: a run's shell is refused. Another runner's ask is refused too, since
+only that runner routes it.
+
 Known limits:
 
 - Each lead task gets its own worktree, although the lead only answers.
