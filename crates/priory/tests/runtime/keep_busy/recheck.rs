@@ -231,6 +231,8 @@ fn a_persons_own_request_with_a_pool_label_is_not_read_again() {
         "linear:ENG-5",
         "--label",
         "pool=backlog",
+        "--repo",
+        "owner/repo",
         "Implement ENG-5.",
     ]);
     assert!(requested.status.success(), "{requested:?}");

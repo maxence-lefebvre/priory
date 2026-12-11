@@ -3188,7 +3188,8 @@ PRAGMA user_version = 179;
 // may carry a `pool` label. Tasks picked before it come from `pool_picks`.
 const SCHEMA_180: &str = "
 CREATE TABLE IF NOT EXISTS picked_tasks (task INTEGER PRIMARY KEY);
-INSERT OR IGNORE INTO picked_tasks (task) SELECT task FROM pool_picks WHERE task IS NOT NULL;
+INSERT INTO picked_tasks (task) SELECT DISTINCT task FROM pool_picks
+WHERE task IS NOT NULL AND task NOT IN (SELECT task FROM picked_tasks);
 PRAGMA user_version = 180;
 ";
 
