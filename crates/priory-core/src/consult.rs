@@ -276,9 +276,12 @@ fn record_asked(
 
 /// The fresh consult whose report consult `id` reused, if any.
 fn reused_of(tx: &Transaction, id: i64) -> rusqlite::Result<Option<i64>> {
-    tx.query_row("SELECT reused FROM consults WHERE id = ?1", [id], |row| {
-        row.get(0)
-    })
+    tx.query_row(
+        "SELECT source FROM consult_reuses WHERE consult = ?1",
+        [id],
+        |row| row.get(0),
+    )
+    .optional()
 }
 
 /// The name a person's consult records as its asking agent.
@@ -731,8 +734,9 @@ fn over_cap(
 pub fn of_task(db: &Connection, task: i64) -> rusqlite::Result<Vec<Value>> {
     db.prepare(
         "SELECT id, investigator, question, asked, outcome, report, reported, cost, investigation,
-           generation, step, reused
-         FROM consults WHERE task = ?1 ORDER BY id",
+           generation, step, consult_reuses.source
+         FROM consults LEFT JOIN consult_reuses ON consult_reuses.consult = consults.id
+         WHERE task = ?1 ORDER BY id",
     )?
     .query_map([task], |row| {
         Ok(clean(json!({

@@ -43,7 +43,8 @@ pub(super) fn source(
          FROM consults JOIN tasks ON tasks.id = consults.task
          WHERE tasks.key = (SELECT key FROM tasks WHERE id = ?1)
            AND consults.investigator = ?2 AND consults.outcome = 'reported'
-           AND consults.reused IS NULL AND consults.report IS NOT NULL
+           AND consults.id NOT IN (SELECT consult FROM consult_reuses)
+           AND consults.report IS NOT NULL
            AND julianday(consults.reported) >= julianday('now', '-' || ?3 || ' seconds')
          ORDER BY consults.reported DESC, consults.id DESC",
     )?;
@@ -88,9 +89,9 @@ pub(super) fn store(
 ) -> rusqlite::Result<i64> {
     tx.execute(
         "INSERT INTO consults (task, run, generation, step, agent, investigator, question, asked,
-           deadline, cap, reused)
+           deadline, cap)
          VALUES (?1, ?2, (SELECT generation FROM tasks WHERE id = ?1), ?3, ?4, ?5, ?6,
-           strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?7, ?8)",
+           strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?7)",
         params![
             asker.task,
             asker.run,
@@ -98,11 +99,14 @@ pub(super) fn store(
             asker.agent.unwrap_or_default(),
             investigator,
             question,
-            consult.cap(),
-            source.id
+            consult.cap()
         ],
     )?;
     let id = tx.last_insert_rowid();
+    tx.execute(
+        "INSERT INTO consult_reuses (consult, source) VALUES (?1, ?2)",
+        [id, source.id],
+    )?;
     record_asked(
         tx,
         trace,
@@ -192,7 +196,8 @@ mod tests {
         tx.commit().unwrap();
         let reused = db
             .query_row(
-                "SELECT reused FROM consults WHERE task = 1 ORDER BY id DESC LIMIT 1",
+                "SELECT source FROM consults LEFT JOIN consult_reuses ON consult = consults.id
+                 WHERE task = 1 ORDER BY id DESC LIMIT 1",
                 [],
                 |row| row.get(0),
             )
@@ -301,8 +306,11 @@ mod tests {
     fn a_reuse_is_never_reused_in_turn() {
         let mut db = asking();
         asked_before(&db, Some("cli:a"), QUESTION, "reported", 5);
-        db.execute("UPDATE consults SET reused = 1 WHERE id = 1", [])
-            .unwrap();
+        db.execute(
+            "INSERT INTO consult_reuses (consult, source) VALUES (1, 1)",
+            [],
+        )
+        .unwrap();
 
         let (_, reused, investigations, _) = consult(&mut db, QUESTION);
 

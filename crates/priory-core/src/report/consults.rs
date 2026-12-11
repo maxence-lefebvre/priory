@@ -28,13 +28,14 @@ pub struct Row {
 pub fn consults(db: &Connection, start: &str) -> Result<Vec<Row>, String> {
     let mut statement = db
         .prepare(
-            "SELECT investigator, count(*) - count(reused), sum(reused IS NULL AND outcome = 'reported'),
-               sum(reused IS NULL AND outcome = 'unknown'),
-               sum(reused IS NULL AND outcome NOT IN ('reported', 'unknown')),
-               coalesce(avg(CASE WHEN reused IS NULL
+            "SELECT investigator, count(*) - count(source), sum(source IS NULL AND outcome = 'reported'),
+               sum(source IS NULL AND outcome = 'unknown'),
+               sum(source IS NULL AND outcome NOT IN ('reported', 'unknown')),
+               coalesce(avg(CASE WHEN source IS NULL
                  THEN (julianday(reported) - julianday(asked)) * 86400 END), 0),
-               total(CASE WHEN reused IS NULL THEN cost END), count(reused)
-             FROM consults WHERE outcome IS NOT NULL AND reported >= ?1
+               total(CASE WHEN source IS NULL THEN cost END), count(source)
+             FROM consults LEFT JOIN consult_reuses ON consult_reuses.consult = consults.id
+             WHERE outcome IS NOT NULL AND reported >= ?1
              GROUP BY investigator ORDER BY investigator",
         )
         .map_err(|error| error.to_string())?;

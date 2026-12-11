@@ -3185,9 +3185,13 @@ PRAGMA user_version = 179;
 ";
 
 // The fresh consult whose report a consult reused, asked again within the hour about the same
-// subject (docs/daemon/tools.md#a-report-asked-again).
+// subject (docs/daemon/tools.md#a-report-asked-again). A side table, so the upgrade tests can
+// migrate it again.
 const SCHEMA_180: &str = "
-ALTER TABLE consults ADD COLUMN reused INTEGER REFERENCES consults (id);
+CREATE TABLE IF NOT EXISTS consult_reuses (
+  consult INTEGER PRIMARY KEY,
+  source  INTEGER NOT NULL
+);
 PRAGMA user_version = 180;
 ";
 
@@ -3347,7 +3351,7 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 179 only adds `overlap_holds`: a release before it places overlap holds without a row there,
     // and this release's sweep leaves such a later hold alone.
     Kind::Additive,
-    // 180 only adds `consults.reused`: a release before it counts a reuse as a fresh report.
+    // 180 only adds `consult_reuses`: a release before it counts a reuse as a fresh report.
     Kind::Additive,
 ];
 
