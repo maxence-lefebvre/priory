@@ -324,8 +324,9 @@ start. The task is not blocked, since a failed kit fetch never blocks runs eithe
 
 ### Checking against a kit
 
-`priory check --kit KIT` loads the kit checked out in the folder `KIT` beside the factory, with the
-paths `[kit]` names, and checks the kit's files as a runner does a fetched commit. With it:
+`priory check --kit KIT` loads the kit checked out in the folder `KIT`, a path from the current
+folder, with the paths `[kit]` names, and checks the kit's files as a runner does a fetched commit.
+A `KIT` that is not a folder fails the check with its path. With it:
 
 - A name in `skills` that neither the factory nor the kit holds is an error, with the agent's file
   and line, before any run starts.
