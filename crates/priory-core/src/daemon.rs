@@ -1590,7 +1590,9 @@ struct Lines<'a> {
 }
 
 impl Lines<'_> {
-    /// Applies the answers, dismisses and desk actions that arrived, in order.
+    /// Applies a person's writes that arrived, in order: answers, dismisses, desk actions and the
+    /// writes that change only the state file, which `Person` and `docs/daemon/serve.md` list.
+    /// Queues every other line for the tick's `signals` phase.
     fn people(&mut self, db: &mut Connection, trace: &Trace) -> Result<(), Error> {
         while let Ok(line) = self.socket.try_recv() {
             let (call, text) = calls::parts(&line.text);
@@ -1615,6 +1617,8 @@ impl Lines<'_> {
 /// What arrives on the socket: a hook's signal, a run's tool call, a person's answer, desk action,
 /// snooze or acknowledgement, a pick or a comment on a report, a task's progress, a memory gate
 /// message, a quick request, a browser that turns notifications on or off, a visit to the desk, or a report read.
+/// A person's writes, which `Person` lists, apply between two steps of a tick; the others wait for
+/// its `signals` phase.
 #[derive(serde::Deserialize)]
 #[serde(untagged)]
 enum Input {
@@ -4856,6 +4860,7 @@ mod tests {
                 send(r#"{"act":"cancel","task":7}"#);
                 send(r#"{"ask":1,"text":"yes","revision":1,"by":"serve"}"#);
                 send(r#"{"dismiss":1,"revision":1}"#);
+                send(r#"{"keyboard":{"run":1,"label":"l","hash":"h"}}"#);
                 send(r#"{"read":9}"#);
             }
             lines.people(db, &trace)?;
@@ -4868,6 +4873,12 @@ mod tests {
                 let replied = reply.try_recv().expect("the answer waited for the drain");
                 assert_eq!(replied, r#"{"Ok":"ask o answered"}"#);
                 assert!(reply.try_recv().unwrap().contains("Err"));
+                let read = reply.try_recv().expect("the read waited for the drain");
+                assert_eq!(read, r#"{"Err":"9 is not a report"}"#);
+                assert!(
+                    reply.try_recv().is_err(),
+                    "the keyboard line waits for the tick"
+                );
             }
             Ok(())
         });
@@ -4875,7 +4886,13 @@ mod tests {
         assert!(drained.unwrap());
         assert_eq!(passes, 3);
         let waiting: Vec<_> = lines.waiting.iter().map(|line| &line.text).collect();
-        assert_eq!(waiting, [r#"{"version":true}"#, r#"{"read":9}"#]);
+        assert_eq!(
+            waiting,
+            [
+                r#"{"version":true}"#,
+                r#"{"keyboard":{"run":1,"label":"l","hash":"h"}}"#
+            ]
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
