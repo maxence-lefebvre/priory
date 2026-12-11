@@ -127,6 +127,31 @@ fn check_with_a_kit_needs_kit_settings_and_reports_the_kits_own_problems_under_i
     );
 }
 
+#[test]
+fn check_and_flows_refuse_a_kit_folder_that_does_not_exist() {
+    let dir = kit_factory("kit-missing", "claude-code", "skills = [\"a\"]", true);
+    let missing = dir.join("no-such-kit");
+    let error = format!(
+        "{}: is not a folder, so `--kit` has no kit to read\n",
+        missing.display()
+    );
+
+    let check = check_args(&dir, &[&missing]);
+    let flows = harness::priory()
+        .arg("flows")
+        .arg(&dir)
+        .arg("--json")
+        .arg("--kit")
+        .arg(&missing)
+        .output()
+        .unwrap();
+
+    assert_eq!(check.code, 1);
+    assert_eq!(check.stderr, error);
+    assert_eq!(flows.status.code(), Some(1));
+    assert_eq!(String::from_utf8(flows.stderr).unwrap(), error);
+}
+
 /// The factory of `kit_factory` without a kit, its agent on `harness` with the frontmatter line `line`, with
 /// `skills = <list>` added to the workflow's step `step`.
 fn step_skills(name: &str, harness: &str, line: &str, step: &str, list: &str) -> Outcome {

@@ -62,6 +62,13 @@ pub fn validated_with_kit(dir: &Path, kit: &Path) -> Result<(Factory, KitFiles),
             message: "`--kit` needs `[kit]`, which names the paths of the kit to read".into(),
         }]);
     };
+    if !kit.is_dir() {
+        return Err(vec![Problem {
+            file: kit.to_path_buf(),
+            at: None,
+            message: "is not a folder, so `--kit` has no kit to read".into(),
+        }]);
+    }
     let (files, problems) = crate::factory::load_kit(kit, settings);
     if !problems.is_empty() {
         return Err(problems
