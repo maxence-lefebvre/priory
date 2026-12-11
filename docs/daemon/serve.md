@@ -49,11 +49,15 @@ person's draft. An answer or a dismiss may also carry a `call`, an id the client
 press. The daemon stores it in the transaction that applies the write, and answers a resend with
 the first reply for 7 days, so a lost reply never answers twice.
 
-The daemon applies a person's answers, dismisses and desk actions between two phases of a tick,
-between two events of the log and between two task starts, in the order they arrived and ahead of
-the other lines on its socket. So a cancel sent before an answer still applies first. A single
-step, such as a `git fetch`, is not cut. A runner applies none while it reads the log, since a
-task may have moved.
+The daemon applies a person's writes between two phases of a tick, between two events of the log
+and between two task starts, in the order they arrived and ahead of the other lines on its socket.
+These are answers, dismisses and desk actions, and the writes that change only the state file:
+autopilot off, desk visits, report reads, snoozes, acks, report picks and comments, plan comments,
+push and task subscriptions, to-dos, labels, batch edits and moves. So a cancel sent before an
+answer still applies first, and a write right after the daemon starts does not wait for its first
+tick. A single step, such as a `git fetch`, is not cut. A runner applies none while it reads the
+log, since a task may have moved. A new request and a line that types into a run wait for the end
+of the tick.
 
 A browser cannot be made to write from another site. The token travels only in the
 `Authorization` header, never in a cookie, so a form or script on another page has nothing to

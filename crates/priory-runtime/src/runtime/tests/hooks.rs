@@ -312,3 +312,27 @@ fn a_command_that_answers_more_than_a_pipe_holds_while_it_reads_still_ends() {
     assert!(output.status.success());
     assert!(output.stdout == input);
 }
+
+#[test]
+fn a_daemon_that_never_replies_is_named_by_the_wait() {
+    let dir = std::env::temp_dir().join(format!("priory-silent-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("silent.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    let daemon = std::thread::spawn(move || listener.accept().unwrap());
+
+    let reply = call_at(
+        &path,
+        "hello",
+        Duration::from_millis(200),
+        Duration::ZERO,
+        false,
+    );
+
+    assert_eq!(
+        reply,
+        Err("the daemon did not reply within 200ms".to_owned())
+    );
+    drop(daemon.join().unwrap());
+    fs::remove_dir_all(&dir).unwrap();
+}
