@@ -1478,14 +1478,31 @@ fn apply(
     Ok(())
 }
 
-/// A person's answer, dismiss or desk action, which waits for no tick. Desk actions share the path,
-/// so a cancel or a hold sent before an answer still applies first.
+/// A person's answer, dismiss, desk action or other write from the desk or a CLI verb, which waits
+/// for no tick. They share the path, so a cancel or a hold sent before an answer still applies first.
+/// Each of the writes after `LaneAct` changes only the state file.
 enum Person {
     Answer(Called<Answer>),
     Dismiss(Called<Dismiss>),
     Act(Act),
     Overturn(crate::overturn::Line),
     LaneAct(crate::bulk::LaneLine),
+    AutopilotOff,
+    Seen(state::SeenLine),
+    Read(crate::post::ReadLine),
+    Snooze(Snooze),
+    Ack(crate::ack::Ack),
+    Choice(sections::Choice),
+    Comment(sections::Comment),
+    PlanComment(Called<crate::plan::CommentLine>),
+    PlanUncomment(Called<crate::plan::UncommentLine>),
+    Push(push::Line),
+    Subscribe(subscribe::Line),
+    Unsubscribe(subscribe::EndLine),
+    Todo(crate::todo::Line),
+    Label(crate::label::Line),
+    BatchEdit(crate::batch::EditLine),
+    Move(state::MoveLine),
 }
 
 impl Person {
@@ -1497,24 +1514,70 @@ impl Person {
             Input::Act(act) => Some(Person::Act(act)),
             Input::Overturn(line) => Some(Person::Overturn(line)),
             Input::LaneAct(line) => Some(Person::LaneAct(line)),
+            Input::AutopilotOff(_) => Some(Person::AutopilotOff),
+            Input::Seen(line) => Some(Person::Seen(line)),
+            Input::Read(line) => Some(Person::Read(line)),
+            Input::Snooze(snooze) => Some(Person::Snooze(snooze)),
+            Input::Ack(ack) => Some(Person::Ack(ack)),
+            Input::Choice(choice) => Some(Person::Choice(choice)),
+            Input::Comment(comment) => Some(Person::Comment(comment)),
+            Input::PlanComment(line) => Some(Person::PlanComment(line)),
+            Input::PlanUncomment(line) => Some(Person::PlanUncomment(line)),
+            Input::Push(line) => Some(Person::Push(line)),
+            Input::Subscribe(line) => Some(Person::Subscribe(line)),
+            Input::Unsubscribe(line) => Some(Person::Unsubscribe(line)),
+            Input::Todo(line) => Some(Person::Todo(line)),
+            Input::Label(line) => Some(Person::Label(line)),
+            Input::BatchEdit(line) => Some(Person::BatchEdit(line)),
+            Input::Move(line) => Some(Person::Move(line)),
             _ => None,
         }
     }
 
     /// The reply, and a tmux session to kill.
     fn apply(
-        &self,
+        self,
         db: &mut Connection,
         trace: &Trace,
     ) -> Result<(Result<String, String>, Option<String>), Error> {
         let head =
             |worktree: &Path, branch: &str| runtime::kept_head(&runtime::home(), worktree, branch);
         Ok(match self {
-            Person::Answer(answer) => (tools::answer(db, answer, trace, &head)?, None),
-            Person::Dismiss(dismiss) => (tools::dismiss(db, dismiss, trace.factory)?, None),
-            Person::Act(act) => tools::act(db, act, trace)?,
-            Person::Overturn(line) => crate::overturn::apply(db, line, trace)?,
+            Person::Answer(answer) => (tools::answer(db, &answer, trace, &head)?, None),
+            Person::Dismiss(dismiss) => (tools::dismiss(db, &dismiss, trace.factory)?, None),
+            Person::Act(act) => tools::act(db, &act, trace)?,
+            Person::Overturn(line) => crate::overturn::apply(db, &line, trace)?,
             Person::LaneAct(line) => (crate::bulk::apply(db, &line.lane_act, trace.factory)?, None),
+            Person::AutopilotOff => (
+                autopilot_off(db, trace.factory, trace.machine.as_deref()),
+                None,
+            ),
+            Person::Seen(line) => (Ok(state::seen(db, &line.seen)?), None),
+            Person::Read(line) => (
+                crate::post::read(db, line.read).map(|()| format!("{} read", line.read)),
+                None,
+            ),
+            Person::Snooze(snooze) => (snooze::snooze(db, &snooze, trace)?, None),
+            Person::Ack(ack) => (crate::ack::ack(db, &ack, trace)?, None),
+            Person::Choice(choice) => (sections::pick(db, &choice, trace)?, None),
+            Person::Comment(comment) => (sections::comment(db, &comment, trace.factory)?, None),
+            Person::PlanComment(line) => (crate::plan::comment(db, &line)?, None),
+            Person::PlanUncomment(line) => (crate::plan::uncomment(db, &line)?, None),
+            Person::Push(line) => (push::change(db, &line)?, None),
+            Person::Subscribe(line) => (subscribe::apply(db, &line.subscribe)?, None),
+            Person::Unsubscribe(line) => {
+                let end = &line.unsubscribe;
+                (subscribe::unsubscribe(db, end.task, &end.resource)?, None)
+            }
+            Person::Todo(line) => (crate::todo::change(db, &line, trace.factory)?, None),
+            Person::Label(line) => {
+                let now = intake::now();
+                let labeled =
+                    now.and_then(|now| crate::label::apply(db, trace.factory, &line.label, now));
+                (labeled, None)
+            }
+            Person::BatchEdit(line) => (crate::batch::apply(db, &line.batch_edit), None),
+            Person::Move(line) => (state::move_line(db, line.r#move), None),
         })
     }
 }
@@ -1985,6 +2048,10 @@ fn take_line(
     let replied = |result: Result<String, String>| {
         serde_json::to_string(&result).expect("a result serializes")
     };
+    let person = |db: &mut Connection, person: Person| {
+        let (reply, kill) = person.apply(db, trace)?;
+        Ok((replied(reply), kill))
+    };
     match serde_json::from_str::<Input>(line) {
         Ok(Input::Version(line)) => Ok((replied(version(&line)), None)),
         Ok(Input::Guard(line)) => {
@@ -2021,27 +2088,12 @@ fn take_line(
             Ok((replied(crate::gauge::warned(db, &line.gauge, trace)?), None))
         }
         Ok(Input::Budget(line)) => Ok((replied(crate::notice::taken(db, &line.budget)?), None)),
-        Ok(Input::Todo(line)) => Ok((
-            replied(crate::todo::change(db, &line, trace.factory)?),
-            None,
-        )),
-        Ok(Input::Subscribe(line)) => Ok((replied(subscribe::apply(db, &line.subscribe)?), None)),
-        Ok(Input::Unsubscribe(line)) => {
-            let end = &line.unsubscribe;
-            Ok((
-                replied(subscribe::unsubscribe(db, end.task, &end.resource)?),
-                None,
-            ))
-        }
-        Ok(Input::Label(line)) => {
-            let labeled = intake::now()
-                .and_then(|now| crate::label::apply(db, trace.factory, &line.label, now));
-            Ok((replied(labeled), None))
-        }
-        Ok(Input::BatchEdit(line)) => {
-            Ok((replied(crate::batch::apply(db, &line.batch_edit)), None))
-        }
-        Ok(Input::Move(line)) => Ok((replied(state::move_line(db, line.r#move)), None)),
+        Ok(Input::Todo(line)) => person(db, Person::Todo(line)),
+        Ok(Input::Subscribe(line)) => person(db, Person::Subscribe(line)),
+        Ok(Input::Unsubscribe(line)) => person(db, Person::Unsubscribe(line)),
+        Ok(Input::Label(line)) => person(db, Person::Label(line)),
+        Ok(Input::BatchEdit(line)) => person(db, Person::BatchEdit(line)),
+        Ok(Input::Move(line)) => person(db, Person::Move(line)),
         Ok(Input::Keyboard(line)) => Ok((
             replied(crate::keyboard::take(db, &line.keyboard, trace)?),
             None,
@@ -2154,46 +2206,22 @@ fn take_line(
             )?),
             None,
         )),
-        Ok(Input::Answer(answer)) => {
-            let (reply, kill) = Person::Answer(answer).apply(db, trace)?;
-            Ok((replied(reply), kill))
-        }
-        Ok(Input::Dismiss(dismiss)) => {
-            let (reply, kill) = Person::Dismiss(dismiss).apply(db, trace)?;
-            Ok((replied(reply), kill))
-        }
-        Ok(Input::Act(act)) => {
-            let (reply, kill) = Person::Act(act).apply(db, trace)?;
-            Ok((replied(reply), kill))
-        }
-        Ok(Input::Overturn(line)) => {
-            let (reply, kill) = Person::Overturn(line).apply(db, trace)?;
-            Ok((replied(reply), kill))
-        }
-        Ok(Input::LaneAct(line)) => {
-            let (reply, kill) = Person::LaneAct(line).apply(db, trace)?;
-            Ok((replied(reply), kill))
-        }
-        Ok(Input::Snooze(snooze)) => Ok((replied(snooze::snooze(db, &snooze, trace)?), None)),
-        Ok(Input::Ack(ack)) => Ok((replied(crate::ack::ack(db, &ack, trace)?), None)),
-        Ok(Input::Choice(choice)) => Ok((replied(sections::pick(db, &choice, trace)?), None)),
-        Ok(Input::Comment(comment)) => Ok((
-            replied(sections::comment(db, &comment, trace.factory)?),
-            None,
-        )),
-        Ok(Input::PlanComment(line)) => Ok((replied(crate::plan::comment(db, &line)?), None)),
-        Ok(Input::PlanUncomment(line)) => Ok((replied(crate::plan::uncomment(db, &line)?), None)),
+        Ok(Input::Answer(answer)) => person(db, Person::Answer(answer)),
+        Ok(Input::Dismiss(dismiss)) => person(db, Person::Dismiss(dismiss)),
+        Ok(Input::Act(act)) => person(db, Person::Act(act)),
+        Ok(Input::Overturn(line)) => person(db, Person::Overturn(line)),
+        Ok(Input::LaneAct(line)) => person(db, Person::LaneAct(line)),
+        Ok(Input::Snooze(snooze)) => person(db, Person::Snooze(snooze)),
+        Ok(Input::Ack(ack)) => person(db, Person::Ack(ack)),
+        Ok(Input::Choice(choice)) => person(db, Person::Choice(choice)),
+        Ok(Input::Comment(comment)) => person(db, Person::Comment(comment)),
+        Ok(Input::PlanComment(line)) => person(db, Person::PlanComment(line)),
+        Ok(Input::PlanUncomment(line)) => person(db, Person::PlanUncomment(line)),
         Ok(Input::Progress(put)) => Ok((replied(progress::put(db, &put, trace)?), None)),
-        Ok(Input::Push(line)) => Ok((replied(push::change(db, &line)?), None)),
-        Ok(Input::Read(line)) => Ok((
-            replied(crate::post::read(db, line.read).map(|()| format!("{} read", line.read))),
-            None,
-        )),
-        Ok(Input::Seen(line)) => Ok((replied(Ok(state::seen(db, &line.seen)?)), None)),
-        Ok(Input::AutopilotOff(_)) => Ok((
-            replied(autopilot_off(db, trace.factory, trace.machine.as_deref())),
-            None,
-        )),
+        Ok(Input::Push(line)) => person(db, Person::Push(line)),
+        Ok(Input::Read(line)) => person(db, Person::Read(line)),
+        Ok(Input::Seen(line)) => person(db, Person::Seen(line)),
+        Ok(Input::AutopilotOff(_)) => person(db, Person::AutopilotOff),
         Ok(Input::Gate(gate)) => {
             let share = Share::of(trace.factory, trace.machine.as_deref());
             let room = || room::measure(&runtime::home());
@@ -5048,6 +5076,60 @@ mod tests {
             .query_row("SELECT count(*) FROM replies", [], |row| row.get(0))
             .unwrap();
         assert_eq!(answers, 2);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_desk_write_applies_between_two_steps_ahead_of_a_hook_signal() {
+        let dir = std::env::temp_dir().join(format!("priory-desk-write-{}", std::process::id()));
+        fs::create_dir_all(dir.join("workflows")).unwrap();
+        fs::write(dir.join("factory.toml"), "name = \"t\"\n").unwrap();
+        fs::write(dir.join("workflows/w.toml"), workflow(&["a"])).unwrap();
+        let factory = priory_factory::rules::validated(&dir).unwrap();
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        let mut db = state::memory();
+        let (sender, socket) = std::sync::mpsc::channel();
+        let (applied, reply) = std::sync::mpsc::channel();
+        let send = |text: String| {
+            let applied = applied.clone();
+            sender.send(Line { text, applied }).unwrap();
+        };
+        let mut lines = Lines {
+            socket: &socket,
+            waiting: VecDeque::new(),
+        };
+        let visit = state::SeenLine {
+            seen: state::Visit {
+                person: "me".to_owned(),
+                at: "2026-01-02T03:04:05Z".parse().unwrap(),
+                task: None,
+            },
+        };
+        send(r#"{"session":"s","event":"Stop"}"#.to_owned());
+        send(serde_json::json!({ "call": "o1", "line": r#"{"autopilot":"off"}"# }).to_string());
+        send(serde_json::to_string(&visit).unwrap());
+
+        lines.people(&mut db, &trace).unwrap();
+
+        let off: Result<String, String> = serde_json::from_str(&reply.try_recv().unwrap()).unwrap();
+        let off: serde_json::Value = serde_json::from_str(&off.unwrap()).unwrap();
+        assert_eq!(off["ok"], "autopilot was not on");
+        assert_eq!(
+            reply.try_recv().unwrap(),
+            r#"{"Ok":"me looked at 2026-01-02T03:04:05Z"}"#
+        );
+        assert!(reply.try_recv().is_err(), "the hook signal was answered");
+        assert_eq!(
+            lines.waiting.len(),
+            1,
+            "only the hook signal waits for the tick"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
