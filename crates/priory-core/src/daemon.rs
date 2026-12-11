@@ -785,7 +785,7 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         lines.people(&mut db, &trace)?;
         snooze::tick(&mut db, &trace)?;
         state::age_queue(&db, &mut aged)?;
-        read_states(&mut db, &mut reads)?;
+        read_states(&mut db, &mut reads, &trace)?;
         let head = |worktree: &Path, branch: &str| runtime::kept_head(&home, worktree, branch);
         for tmux in crate::gates::tick(&mut db, &trace, &home, &mut grading, &head)? {
             runtime::kill(&tmux);
@@ -1775,25 +1775,30 @@ const HOLD_READ_EVERY: Duration = Duration::from_secs(60);
 /// How long after a failed read the daemon reads a wait's state again.
 const WAIT_READ_AGAIN: Duration = Duration::from_secs(30);
 
-/// Whose condition a read is for: a wait's or a hold's.
+/// Whose condition a read is for: an agent's wait, the daemon's checks gate, or a hold.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Reader {
     Wait,
+    Gate,
     Hold,
 }
 
 /// A wait condition's current state, or why it could not be read.
 type Read = Result<String, String>;
 
-/// Starts a read for each open wait the daemon has not read yet, for each pull request wait gone
-/// stale since its last read (see `rereads`), and for each unmet issue condition of a hold once a
-/// minute, since the Linear stream misses a close before its position. Fires the waits and meets
-/// the conditions whose finished read shows they already hold.
-fn read_states(db: &mut Connection, reads: &mut Reads) -> Result<(), Error> {
+/// Starts a read for each open agent wait the daemon has not read yet, for each pull request wait
+/// or checks gate gone stale since its last read (see `rereads`), and for each unmet issue
+/// condition of a hold once a minute, since the Linear stream misses a close before its position.
+/// Fires the waits and meets the conditions whose finished read shows they already hold, and
+/// records the close of a gate's pull request that the intake lost.
+fn read_states(db: &mut Connection, reads: &mut Reads, trace: &Trace) -> Result<(), Error> {
     let holds = hold::readable(db)?.into_iter();
     let readable = tools::readable(db)?
         .into_iter()
-        .map(|(wait, kind, resource, age)| (Reader::Wait, wait, kind, resource, age))
+        .map(|(wait, kind, resource, age, gate)| {
+            let reader = if gate { Reader::Gate } else { Reader::Wait };
+            (reader, wait, kind, resource, age)
+        })
         .chain(
             holds.map(|(id, resource)| (Reader::Hold, id, "linear_state".to_owned(), resource, 0)),
         )
@@ -1803,12 +1808,17 @@ fn read_states(db: &mut Connection, reads: &mut Reads) -> Result<(), Error> {
         .map(|(reader, id, ..)| (*reader, *id))
         .collect();
     reads.started.retain(|key, _| open.contains(key));
-    reads
-        .failed
-        .retain(|id| open.contains(&(Reader::Wait, *id)));
-    reads
-        .read_at
-        .retain(|id, _| open.contains(&(Reader::Wait, *id)));
+    let waits =
+        |id: &i64| open.contains(&(Reader::Wait, *id)) || open.contains(&(Reader::Gate, *id));
+    reads.failed.retain(waits);
+    reads.read_at.retain(|id, _| waits(id));
+    // The judge read the gate's events when it stored the gate, so its first read waits `AFTER`.
+    for (_, id, ..) in readable
+        .iter()
+        .filter(|(reader, ..)| *reader == Reader::Gate)
+    {
+        reads.read_at.entry(*id).or_insert(0);
+    }
     let stale = if reads
         .swept
         .is_none_or(|at| at.elapsed() >= crate::rereads::EVERY)
@@ -1817,11 +1827,11 @@ fn read_states(db: &mut Connection, reads: &mut Reads) -> Result<(), Error> {
         let read = readable.iter().filter_map(|(reader, id, kind, _, age)| {
             let pull = ["pull_request", "checks", "review"].contains(&kind.as_str());
             let read_at = *reads.read_at.get(id)?;
-            (*reader == Reader::Wait && pull).then(|| crate::rereads::Read {
+            (*reader != Reader::Hold && pull).then(|| crate::rereads::Read {
                 wait: *id,
                 age: *age,
                 read_at,
-                running: reads.running.contains(&(Reader::Wait, *id)),
+                running: reads.running.contains(&(*reader, *id)),
             })
         });
         crate::rereads::due(&read.collect::<Vec<_>>())
@@ -1830,7 +1840,7 @@ fn read_states(db: &mut Connection, reads: &mut Reads) -> Result<(), Error> {
     };
     for (reader, id, kind, resource, age) in readable {
         let due = match reads.started.get(&(reader, id)) {
-            None => true,
+            None => reader != Reader::Gate || stale.contains(&id),
             Some(at) if reader == Reader::Hold => at.elapsed() >= HOLD_READ_EVERY,
             Some(at) => {
                 (reads.failed.contains(&id) && at.elapsed() >= WAIT_READ_AGAIN)
@@ -1842,7 +1852,7 @@ fn read_states(db: &mut Connection, reads: &mut Reads) -> Result<(), Error> {
         }
         reads.started.insert((reader, id), Instant::now());
         reads.running.insert((reader, id));
-        if reader == Reader::Wait {
+        if reader != Reader::Hold {
             reads.failed.remove(&id);
             reads.read_at.insert(id, age);
         }
@@ -1862,8 +1872,16 @@ fn read_states(db: &mut Connection, reads: &mut Reads) -> Result<(), Error> {
                 reads.failed.remove(&wait);
                 tools::read(db, wait, &state)?
             }
+            (Reader::Gate, gate, Some(Ok(state))) => {
+                reads.failed.remove(&gate);
+                if let Some(close) = crate::rereads::close(db, gate, &state)? {
+                    for tmux in state::handle(db, &close, trace, None)? {
+                        runtime::kill(&tmux);
+                    }
+                }
+            }
             (Reader::Hold, id, Some(Ok(state))) => hold::read(db, id, &state)?,
-            (Reader::Wait, id, Some(Err(error))) => {
+            (Reader::Wait | Reader::Gate, id, Some(Err(error))) => {
                 reads.failed.insert(id);
                 eprintln!("priory daemon: cannot read the current state of wait {id}: {error}")
             }

@@ -1662,20 +1662,24 @@ fn conditions(arguments: &Value) -> Result<&[Value], String> {
     }
 }
 
+/// An open wait's id, kind, resource, age in seconds, and whether it is the daemon's checks gate.
+pub(crate) type Readable = (i64, String, String, i64, bool);
+
 /// The open waits whose current state the daemon can read: a Linear state, as `linear:<issue>`,
-/// and a pull request of a pull request, checks or review wait, as `github:<owner/name>#<number>`.
-/// Each comes with its id, kind and age in seconds.
-pub(crate) fn readable(db: &Connection) -> rusqlite::Result<Vec<(i64, String, String, i64)>> {
+/// and a pull request of a pull request, checks or review wait, or of the daemon's checks gate, as
+/// `github:<owner/name>#<number>`.
+pub(crate) fn readable(db: &Connection) -> rusqlite::Result<Vec<Readable>> {
     db.prepare(
         "SELECT waits.id, waits.kind, waits.resource,
-           CAST((julianday('now') - julianday(waits.created)) * 86400 AS INTEGER)
+           CAST((julianday('now') - julianday(waits.created)) * 86400 AS INTEGER), waits.daemon
          FROM waits JOIN tasks ON tasks.id = waits.task
-         WHERE waits.fired IS NULL AND waits.withdrawn IS NULL AND NOT waits.daemon
-         AND waits.kind IN ('linear_state', 'pull_request', 'checks', 'review')
+         WHERE waits.fired IS NULL AND waits.withdrawn IS NULL
+         AND (waits.kind IN ('linear_state', 'pull_request', 'checks', 'review') AND NOT waits.daemon
+           OR waits.kind = 'checks' AND waits.daemon)
          AND tasks.state NOT IN ('done', 'failed', 'dropped') ORDER BY waits.id",
     )?
     .query_map([], |row| {
-        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
     })?
     .collect()
 }

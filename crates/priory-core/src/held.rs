@@ -105,14 +105,15 @@ pub(crate) fn tick(db: &mut Connection, trace: &Trace, now: Timestamp) -> rusqli
 
 /// Each task whose pull requests all merged, with when the last of them merged: the merged closes
 /// of the pull requests in its stack and of those whose head branch it owns, as outcome labels
-/// find a pull request's authors.
+/// find a pull request's authors. A close the daemon recorded after a re-read has no merge time.
 fn merges(db: &Connection) -> rusqlite::Result<Vec<(i64, String)>> {
     db.prepare(
         "WITH merges AS (
            SELECT time,
              'github:' || json_extract(data, '$.repo') || '#' || json_extract(data, '$.pull_request') AS pull,
              'github:' || json_extract(data, '$.repo') || '@' || json_extract(data, '$.head_branch') AS branch
-           FROM inbox WHERE type = ?1 AND json_extract(data, '$.merged') = 1),
+           FROM inbox WHERE type = ?1 AND json_extract(data, '$.merged') = 1
+             AND json_extract(data, '$.reread') IS NOT 1),
          authored AS (
            SELECT pull_requests.task, merges.time FROM merges
              JOIN pull_requests ON pull_requests.resource = merges.pull
@@ -265,6 +266,39 @@ mod tests {
         assert_eq!(tick(&mut db, &trace, now), Ok(0));
         writer.execute_batch("ROLLBACK").unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_reread_close_sets_no_merge_time_and_the_later_real_close_does() {
+        let db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source, changed)
+               VALUES (1, 'cli:a', 'w', 's', 'done', 'cli', 'a', '2026-11-01T00:00:00Z');
+             INSERT INTO pull_requests (task, resource, branch, base, state)
+               VALUES (1, 'github:owner/repo#7', 'priory/1', 'main', 'merged');",
+        )
+        .unwrap();
+        let closed = |id: &str, time: &str, reread: bool| {
+            let data = serde_json::json!({
+                "repo": "owner/repo", "pull_request": 7, "head_branch": "priory/1",
+                "merged": true, "reread": reread,
+            });
+            db.execute(
+                "INSERT INTO inbox (id, type, time, data, links, outcome)
+                 VALUES (?1, ?2, ?3, ?4, '[]', 'noted')",
+                rusqlite::params![id, PR_CLOSED, time, data.to_string()],
+            )
+            .unwrap();
+        };
+
+        closed("reread", "2026-11-03T00:00:00Z", true);
+        assert_eq!(merges(&db), Ok(vec![]));
+
+        closed("real", "2026-11-02T00:00:00Z", false);
+        assert_eq!(
+            merges(&db),
+            Ok(vec![(1, "2026-11-02T00:00:00Z".to_owned())])
+        );
     }
 
     #[test]
