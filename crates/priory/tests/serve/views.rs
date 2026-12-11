@@ -122,7 +122,7 @@ fn the_flows_endpoint_serves_check_explains_json_and_each_graph_as_priory_flows_
         implement["steps"][0],
         json!({
             "id": "implement", "decides": "model", "effect": "reversible", "agent": "implementer",
-            "kind": "reversible", "edges": [
+            "kind": "reversible", "skills": [], "edges": [
                 { "outcome": "failed", "to": "stop", "by": "model" },
                 { "outcome": "passed", "to": "done", "by": "model" },
             ],
