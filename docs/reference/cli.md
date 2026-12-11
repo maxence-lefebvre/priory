@@ -271,7 +271,9 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory tasks --graph [TASK] [--mermaid]`: draws how tasks relate, as a tree or a Mermaid
   flowchart. See [relations.md](../daemon/relations.md).
 - `priory task TASK [--json]`: prints one task with the events routed to it. `--json` adds its
-  brief, plan, pull request, runs, asks and consults. See [routing.md](../daemon/routing.md#the-tasks-inbox).
+  brief, plan, pull request, runs, asks, consults and debates, with each debate's positions as
+  they arrive. See [routing.md](../daemon/routing.md#the-tasks-inbox) and
+  [serve.md](serve.md#task-in-detail).
 - `priory queue [DIR] [--json]`: prints the waiting tasks in start order, then the held ones. See
   [runs.md](../daemon/runs.md#queue).
 - `priory pools [DIR] [--json]`: prints each pool's items in pick order, with each item's zone
