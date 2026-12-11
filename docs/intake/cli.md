@@ -57,6 +57,30 @@ holds only GitHub's characters: an owner of letters, digits and `-`, a name of l
 `_` and `.`. Neither part starts with `-`, and the name is not `.` or `..`. `triggers/cli.toml` is described in
 [triggers.md](../reference/triggers.md#task-requests-triggersclitoml-and-hold).
 
+## The `pre` script
+
+When `triggers/cli.toml` has a [`[pre]`](../reference/triggers.md#pre) table, `priory request` and
+`priory add` run its script on the request before they publish anything. The script reads the
+source event and the request on stdin, as [pre.md](pre.md#what-the-script-gets) describes, with
+`cli` as the trigger's name. It may change the fields it may change for every source.
+
+| The script | The command |
+| ---------- | ----------- |
+| exits 0 | publishes the request, with the fields the script printed |
+| exits 1 | prints `dropped by <argv[0]>: <reason>` to stderr, exits 1 and publishes nothing |
+| fails, with `on_error = "pass"` | publishes the request unchanged, with `pre.failed`, and prints `warning: pre of trigger cli: <how it failed>` to stderr |
+| fails, with `on_error = "drop"` | prints `dropped by <argv[0]>, which failed: <how it failed>` to stderr, exits 1 and publishes nothing |
+
+It differs from the script of other sources in these ways:
+
+- A drop publishes nothing: no source event and no `factory.intake.dropped` record. So
+  `priory inbox` and `priory report intake` do not count it.
+- A failure posts no report on the desk. The person who ran the command reads the warning.
+- `priory add` makes up its key after the script ran, so the script reads `cli:<YYYY-MM-DD>-1` as
+  the request's key. A `key` the script prints, `cli:<key>`, replaces the made-up key.
+- Only these two commands run the script. `POST /api/request`, the MCP `add` tool, the web and
+  Herdr Add controls, report picks, the Slack shortcut and `priory batch add` publish without it.
+
 ## `priory add`
 
 `priory add` is the quick form of `priory request`. It takes the workflow and band from the
@@ -114,6 +138,7 @@ It refuses what `priory request` refuses, and also:
 | ------- | ------- |
 | Neither `--workflow` nor `[request]` | `the request names no workflow; pass --workflow, or set workflow in factory.toml's [request] table` |
 | The same text again for the same linked issue | `<key> already got this exact request, so nothing was added; reword the text to send it again` |
+| A `key` the `pre` script printed that another request owns | `<key> is taken, so nothing was added` |
 
 The second refusal holds after the task ended too: the bus keeps the first request's id.
 

@@ -1,5 +1,6 @@
 use crate::intake::{self, OUTPUT, TASK_REQUESTED};
 use crate::log::{self, Log};
+use crate::pre;
 use herdr_bus::{Message, Timestamp};
 use priory_factory::factory::{
     self, Confidence, Factory, FilterValue, Hold, Intervention, Trigger,
@@ -302,6 +303,22 @@ impl std::fmt::Display for Refused {
 /// Publishes `add` as a request, with the factory's defaults for what it leaves unset, under the
 /// next free key of the day, `cli:<YYYY-MM-DD>-<n>`, and returns that key.
 pub fn add(factory: &Factory, add: &Add) -> Result<String, Refused> {
+    added(factory, add, false).map(|published| published.key)
+}
+
+/// As `add`, once the `pre` script of `triggers/cli.toml`, if any, let the request through.
+pub fn add_screened(factory: &Factory, add: &Add) -> Result<Published, Refused> {
+    added(factory, add, true)
+}
+
+/// What a screened request published: its key, and how its `pre` script failed when the request
+/// went through anyway.
+pub struct Published {
+    pub key: String,
+    pub failed: Option<String>,
+}
+
+fn added(factory: &Factory, add: &Add, screened: bool) -> Result<Published, Refused> {
     let (keys, repos) = linked(factory, &add.text);
     let repo = match &repos[..] {
         [first, rest @ ..] if rest.iter().all(|repo| repo == first) => Some(first.clone()),
@@ -315,29 +332,49 @@ pub fn add(factory: &Factory, add: &Add) -> Result<String, Refused> {
             key,
             &format!("{REQUESTED}:{}:{key}:{}", key.len(), add.text),
         );
+        let (task, failed) = screen(factory, screened, &source, task(&request, key, &source))?;
         // Both ids derive from the text, so the bus keeps the first of each. A task request that
         // takes this call's time is new: an earlier add stopped before it, and this one completes it.
         publish(&*bus, &source)?;
-        let task = task(&request, key, &source);
         let seq = bus
             .publish(OUTPUT, &task)
             .map_err(|error| format!("publish on {OUTPUT}: {error}"))?;
         let stored = bus.message(seq).map_err(|error| error.to_string())?;
+        let key = task.subject.clone().unwrap_or_else(|| key.clone());
         if stored.message.time != task.time {
-            return Err(Refused::Repeated(key.clone()));
+            return Err(Refused::Repeated(key));
         }
-        return Ok(key.clone());
+        return Ok(Published { key, failed });
     }
-    claim_daily(&*bus, &request, "cli")
+    claim_daily(factory, &*bus, &request, "cli", screened)
 }
 
-/// Publishes `request` under the next free key of the day, `<prefix>:<YYYY-MM-DD>-<n>`.
-fn claim_daily(bus: &dyn Log, request: &Request, prefix: &str) -> Result<String, Refused> {
+/// Publishes `request` under the next free key of the day, `<prefix>:<YYYY-MM-DD>-<n>`, or under
+/// the key its `pre` script printed, once.
+fn claim_daily(
+    factory: &Factory,
+    bus: &dyn Log,
+    request: &Request,
+    prefix: &str,
+    screened: bool,
+) -> Result<Published, Refused> {
     let today = intake::now()?.to_zoned(jiff::tz::TimeZone::system()).date();
+    let first = format!("{prefix}:{today}-1");
+    let probe = source(request, &first, &format!("{REQUESTED}:add:{first}"));
+    let (decided, failed) = screen(factory, screened, &probe, task(request, &first, &probe))?;
+    if let Some(printed) = decided.subject.clone().filter(|key| *key != first) {
+        if !claim(bus, request, &printed, &decided)? {
+            return Err(format!("{printed} is taken, so nothing was added").into());
+        }
+        return Ok(Published {
+            key: printed,
+            failed,
+        });
+    }
     for n in 1.. {
         let key = format!("{prefix}:{today}-{n}");
-        if claim(bus, request, &key)? {
-            return Ok(key);
+        if claim(bus, request, &key, &decided)? {
+            return Ok(Published { key, failed });
         }
     }
     unreachable!("a day has a free key")
@@ -449,7 +486,7 @@ pub fn add_batch(factory: &Factory, batch: &Batch) -> Result<String, Refused> {
         issues: keys,
         entries,
     });
-    claim_daily(&*open(factory)?, &request, "batch")
+    claim_daily(factory, &*open(factory)?, &request, "batch", false).map(|published| published.key)
 }
 
 /// The task key of `issue`, `ENG-7`, `owner/name#42` or a GitHub or Linear URL, and the
@@ -553,9 +590,10 @@ fn quick(factory: &Factory, add: &Add, repo: Option<String>) -> Result<Request, 
     Ok(request)
 }
 
-/// Publishes `request` under `key` unless another request owns the key: the key alone names the
-/// source event, so the first to publish it owns the key.
-fn claim(bus: &dyn Log, request: &Request, key: &str) -> Result<bool, String> {
+/// Publishes `request` under `key` unless another request owns the key, with the task request
+/// `decided` moved to that key: the key alone names the source event, so the first to publish it
+/// owns the key.
+fn claim(bus: &dyn Log, request: &Request, key: &str, decided: &Message) -> Result<bool, String> {
     let source = source(request, key, &format!("{REQUESTED}:add:{key}"));
     let seq = bus
         .publish(OUTPUT, &source)
@@ -564,8 +602,43 @@ fn claim(bus: &dyn Log, request: &Request, key: &str) -> Result<bool, String> {
     if stored.message.data != source.data {
         return Ok(false);
     }
-    publish(bus, &task(request, key, &source))?;
+    let mut task = decided.clone();
+    task.data["key"] = json!(key);
+    task.data["source"] = json!(source.id.to_string());
+    let task = task.id(task_id(&source)).subject(key).time(source.time);
+    publish(bus, &task)?;
     Ok(true)
+}
+
+/// The task request `task` once the `pre` script of `triggers/cli.toml` ran on it, when
+/// `screened`, and how the script failed if it let the request through anyway. Refuses a request
+/// the script dropped, before anything is published.
+fn screen(
+    factory: &Factory,
+    screened: bool,
+    source: &Message,
+    task: Message,
+) -> Result<(Message, Option<String>), String> {
+    let pre = factory
+        .triggers
+        .get(TRIGGER)
+        .and_then(|trigger| trigger.value.pre.as_ref())
+        .filter(|_| screened);
+    let Some(pre) = pre else {
+        return Ok((task, None));
+    };
+    let bands: Vec<String> = factory.bands().into_iter().map(str::to_owned).collect();
+    let decided = pre::decide(&factory.dir, &bands, TRIGGER, pre, source, task);
+    if !decided.dropped() {
+        return Ok((decided.message, decided.failure));
+    }
+    let data = &decided.message.data;
+    let script = data["script"].as_str().unwrap_or_default();
+    Err(match (data["reason"].as_str(), data["failed"].as_str()) {
+        (_, Some(failed)) => format!("dropped by {script}, which failed: {failed}"),
+        (Some(reason), None) => format!("dropped by {script}: {reason}"),
+        (None, None) => format!("dropped by {script}"),
+    })
 }
 
 /// The issues and pull requests that GitHub and Linear URLs in `text` name, as task keys, and the
@@ -764,6 +837,20 @@ pub fn adopt(
 /// Publishes `request`. A `nonce`, such as a report pick's id, makes its ids differ from those of
 /// the same request without it or with another nonce.
 pub fn run(factory: &Factory, request: &Request, nonce: Option<&str>) -> Result<(), String> {
+    requested(factory, request, nonce, false).map(|_| ())
+}
+
+/// As `run`, once the `pre` script of `triggers/cli.toml`, if any, let the request through.
+pub fn run_screened(factory: &Factory, request: &Request) -> Result<Published, String> {
+    requested(factory, request, None, true)
+}
+
+fn requested(
+    factory: &Factory,
+    request: &Request,
+    nonce: Option<&str>,
+    screened: bool,
+) -> Result<Published, String> {
     check(factory, request)?;
     let key = request.task_key();
     let name = match nonce {
@@ -776,12 +863,13 @@ pub fn run(factory: &Factory, request: &Request, nonce: Option<&str>) -> Result<
         ),
     };
     let source = source(request, &key, &name);
-    let task = task(request, &key, &source);
+    let (task, failed) = screen(factory, screened, &source, task(request, &key, &source))?;
+    let key = task.subject.clone().unwrap_or(key);
     let bus = open(factory)?;
     for message in [source, task] {
         publish(&*bus, &message)?;
     }
-    Ok(())
+    Ok(Published { key, failed })
 }
 
 /// The source event of `request` under `key`, its id named by `name`.
@@ -839,12 +927,14 @@ fn task(request: &Request, key: &str, source: &Message) -> Message {
         data["session"] = json!(session);
     }
     Message::new(TASK_REQUESTED, data)
-        .id(intake::id(&format!(
-            "{TASK_REQUESTED}:{TRIGGER}:{}",
-            source.id
-        )))
+        .id(task_id(source))
         .subject(key)
         .time(source.time)
+}
+
+/// The id of the task request that follows `source`.
+fn task_id(source: &Message) -> herdr_bus::Uuid {
+    intake::id(&format!("{TASK_REQUESTED}:{TRIGGER}:{}", source.id))
 }
 
 /// `--label key=value` flags as labels, or why one is not a label or a key is given twice.

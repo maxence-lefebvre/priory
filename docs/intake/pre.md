@@ -133,6 +133,7 @@ script dropped, changed or failed on, each beside its share (see
 | Polled sources: GitHub, Linear, Slack | the intake |
 | Schedules | the intake, once per firing, and again for the latest firing at the intake's start |
 | Webhook deliveries: GitHub, Linear, Sentry, CloudWatch, Honeycomb, Figma, Intercom | the server that took the delivery |
+| `priory request` and `priory add`, through `triggers/cli.toml` | the command itself, before it publishes anything (see [cli.md](cli.md#the-pre-script)) |
 
 Each runs the script from its own machine's checkout of the factory. Every request is published
 once for the whole factory, so `pre` runs once per event, not once per runner.

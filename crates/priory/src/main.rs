@@ -3293,8 +3293,13 @@ fn request(args: Vec<String>) -> ExitCode {
         eprintln!("priory request: {error}");
         return ExitCode::FAILURE;
     }
-    match request::run(&factory, &request, None) {
-        Ok(()) => ExitCode::SUCCESS,
+    match request::run_screened(&factory, &request) {
+        Ok(published) => {
+            if let Some(failed) = published.failed {
+                eprintln!("priory request: warning: {failed}");
+            }
+            ExitCode::SUCCESS
+        }
         Err(error) => {
             eprintln!("priory request: {error}");
             ExitCode::FAILURE
@@ -3450,9 +3455,12 @@ fn add(args: Vec<String>) -> ExitCode {
         eprintln!("priory add: {error}");
         return ExitCode::FAILURE;
     }
-    match request::add(&factory, &add) {
-        Ok(key) => {
-            println!("{key}");
+    match request::add_screened(&factory, &add) {
+        Ok(published) => {
+            if let Some(failed) = published.failed {
+                eprintln!("priory add: warning: {failed}");
+            }
+            println!("{}", published.key);
             ExitCode::SUCCESS
         }
         Err(error) => {
