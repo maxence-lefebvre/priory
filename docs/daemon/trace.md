@@ -58,6 +58,10 @@ end, and a revive or a reopen starts the next root span in the same trace. A mod
 span named `invoke_agent <agent>` under the root, from the run's start to the step's end, and the
 step is a span under it. A human or code step has no run, so its span is a child of the root. A run
 that ended with no step is a span under the root, with `priory.run.ended_as` naming how it ended.
+A [consult](tools.md#consulting-an-investigator) is a span named `consult <investigator>` under the
+span of the step that asked, from the question to the report. It is sent with that step's span:
+the step cannot end while its consult is open, so the consult has ended by then. A step visited
+twice gets only the consults asked during its own visit.
 An OTLP span is immutable once sent, so the root span, and the spans of runs that ended no step,
 are sent when the task reaches `done`, `failed` or `dropped`. The ids derive from the record's
 `source` and the task, run or record id, so sending a record again gives the same ids. Each
@@ -69,6 +73,7 @@ alone in a trace of its own, at the record's time.
 | root | `priory.task.id`, `priory.key`, `priory.workflow`, `priory.lane`, `priory.band`, `priory.grade`, `priory.state` (the final state) and `priory.generation`, as they stand when it is sent |
 | run | `priory.task.id`, `priory.run.id`, `priory.step`, `priory.lane`, `gen_ai.operation.name` (`invoke_agent`), `gen_ai.agent.name` and `gen_ai.request.model`; `priory.run.ended_as` (`cancelled`, `lost` or `blocked`) instead of the model for a run of no step |
 | step | `priory.task.id`, `priory.run.id`, `priory.step`, `priory.lane`, `priory.outcome`, `priory.grade`, `priory.workflow`, `priory.key`, `priory.generation`, `priory.decider`, `priory.effect` and `priory.harness`, the record's fields of the same name; `gen_ai.request.model`; `gen_ai.usage.input_tokens` (`input`, `cache_read` and `cache_write` together), `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens` |
+| consult | `priory.task.id`, `priory.run.id` and `priory.step` of the step that asked; `priory.consult.id`, `priory.consult.investigator`, `priory.consult.outcome`, `priory.consult.investigation` (the investigator's task id), `priory.consult.reused` (always `false`, since no stored report answers a consult yet) and `priory.cost_usd` when the consult has a cost |
 | reload | `priory.factory.revision`, `priory.reload.restart_only` and `priory.reload.problems`, one item per line, absent when empty |
 | resource | `service.name` (`priory`), `priory.factory` and `host.name` |
 
@@ -100,7 +105,9 @@ Known limits: a daemon that stops after `curl` succeeded but before its next tic
 again, with the same ids, up to 3 times in all. A daemon that stops 3 times after it recorded a
 send but before `curl` started skips a batch it never sent. A 2xx whose body names rejected spans
 counts as accepted.
-`factory.task.repaired` and `factory.handler.called` records are not exported. An active task's
+`factory.task.repaired` and `factory.handler.called` records are not exported. A consult whose
+asking step never writes `factory.step.ended`, such as one withdrawn when its task was cancelled,
+makes no span, and neither does a person's consult, which has no asking step. An active task's
 spans name a root that arrives later. A root span's id uses the daemon's current factory name and
 host name, so renaming either during a task leaves the root with another id than its children name.
 
@@ -348,6 +355,10 @@ github	high	4	1	25%	2	1	50%
 ```
 investigator	consults	reported	unknown	share	no report	seconds	cost
 sentry	4	2	1	33%	1	345	$0.60
+
+workflow	step	consults
+-	-	1
+feature	build	3
 ```
 
 - `reported` counts the consults that ended with a report, and `unknown` those the investigator
@@ -360,9 +371,13 @@ sentry	4	2	1	33%	1	345	$0.60
   that has no price, counts as $0. A withdrawn consult also counts as $0, even when its
   investigator's run spent tokens: the withdrawal records no cost.
 
-A consult still open is not counted. `--json` prints `{"since": ..., "rows": [...]}`, each row with
-`investigator`, `consults`, `reported`, `unknown`, `no_report`, `seconds` and `cost_usd`, and
-`unknown_share` as a fraction, or null.
+The second table counts the same consults per workflow step that asked. The workflow is the asking
+task's workflow as it stands now. A person's consults have no step, and count on the row `-`.
+
+A consult still open is not counted. `--json` prints `{"since": ..., "rows": [...], "steps": [...]}`.
+Each row has `investigator`, `consults`, `reported`, `unknown`, `no_report`, `seconds` and
+`cost_usd`, and `unknown_share` as a fraction, or null. Each step has `workflow`, `step` and
+`consults`, with null workflow and step for a person's consults.
 
 ## Intake
 

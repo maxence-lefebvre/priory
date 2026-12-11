@@ -388,8 +388,13 @@ Tests, through the CLI with the fake harness the daemon tests use:
    (`crates/priory/tests/runtime/mcp_servers.rs`), and one that `dontAsk` denies an investigator a
    `Bash` rule of the person's or the repository's settings
    (`crates/priory/tests/runtime/consult/mod.rs`).
-9. Not built. The consult as a span under the step that asked in a task's exported trace, and
-   consults per step in `priory report`.
+9. Built. The consult as a span under the step that asked in a task's exported trace, and
+   consults per step in `priory report consults`
+   ([trace.md](../daemon/trace.md#opentelemetry-export)). Where it differs: the span is sent with
+   the asking step's `factory.step.ended`, since the step span's id derives from that record, which
+   the woken run writes after the report. A consult whose step never ends and a person's consult
+   make no span. `priory.consult.reused` is always `false` until slice 5 stores reports for reuse.
+   The per-step counts read the state's consults, grouped by the asking task's current workflow.
 
 ## Open questions
 
