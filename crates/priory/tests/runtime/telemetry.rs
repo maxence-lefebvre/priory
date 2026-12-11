@@ -322,7 +322,7 @@ fn each_reload_and_each_refused_reload_sends_a_span_of_its_own() {
 fn a_restarted_daemon_resends_no_span() {
     let (mut setup, _) = exported("otlp-restart", "http://127.0.0.1:4318");
     // The cursor moves on the tick after curl ends; a crash before it resends, with the same ids.
-    std::thread::sleep(Duration::from_millis(1500));
+    until_exported(&setup, "http://127.0.0.1:4318");
     let posts = setup.posts().len();
 
     setup.crash();
@@ -332,6 +332,35 @@ fn a_restarted_daemon_resends_no_span() {
 
     assert_eq!(setup.posts().len(), posts, "{:?}", setup.posts());
     assert_eq!(spans(&setup.posts()).len(), 5);
+}
+
+/// Waits until `endpoint`'s cursor is past every trace record and task end, with no send in flight.
+fn until_exported(setup: &Setup, endpoint: &str) {
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let state: (bool, bool) = db
+            .query_row(
+                "SELECT
+                   coalesce((SELECT seq >= (SELECT coalesce(max(seq), 0) FROM trace)
+                     AND ended >= (SELECT coalesce(max(seq), 0) FROM task_ends)
+                     FROM exports WHERE endpoint = ?1), 0),
+                   EXISTS (SELECT 1 FROM export_sends WHERE endpoint = ?1)",
+                [endpoint],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        if state == (true, false) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the cursor never passed every record: {state:?}\ndaemon: {}",
+            fs::read_to_string(setup.dir.join("daemon.log")).unwrap_or_default()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// Waits until the fake `curl` holds `count` sends it never ended, and returns them.
