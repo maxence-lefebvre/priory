@@ -100,6 +100,9 @@ task's recipe is killed. A restarted daemon kills a recipe its predecessor left 
 `factory.toml` without a restart (see [reload.md](reload.md)), so `priory resume <task>` after a fix
 to the recipe runs the fixed recipe.
 
+[`priory check --repo`](../reference/readiness.md#setup-files) counts a repository's setup recipe
+as meeting its `setup` criterion.
+
 A recipe has no decider or effect of its own: it works in the task's worktree, which is reversible,
 and the factory's pull request is the person's approval of what it runs. So `priory check` refuses a
 recipe whose command the [tool guard](guard.md) holds irreversible, such as `gh pr merge`.
