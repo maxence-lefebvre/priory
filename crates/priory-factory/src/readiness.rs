@@ -64,8 +64,25 @@ pub enum Gate<'a> {
     Set(&'a str),
 }
 
+/// The factory's setup recipe for the repository, as far as `priory check` could look it up.
+#[derive(Debug, Clone, Copy)]
+pub enum Recipe<'a> {
+    NoFactory,
+    /// The factory sets a setup recipe, and gh could not name the repository to match it.
+    Unnamed,
+    /// No setup recipe for the repository, named when gh named it.
+    Unset(Option<&'a str>),
+    /// A setup recipe in `[repos."<owner/name>"]`.
+    Set(&'a str),
+}
+
 /// Scores `repo` on every criterion. `required` is what `gh` read of the default branch.
-pub fn assess(repo: &Path, gate: Gate, required: Result<Required, String>) -> Report {
+pub fn assess(
+    repo: &Path,
+    gate: Gate,
+    recipe: Recipe,
+    required: Result<Required, String>,
+) -> Report {
     let workflows = workflows(repo);
     let test = test_command(repo);
     let criteria = vec![
@@ -84,13 +101,7 @@ pub fn assess(repo: &Path, gate: Gate, required: Result<Required, String>) -> Re
             "Add a linter's config file, or run a linter in CI, such as `cargo clippy` or `eslint`.",
             FixedBy::PullRequest,
         ),
-        criterion(
-            "setup",
-            first_file(repo, SETUP_FILES),
-            "no file pins the toolchain or sets up the machine",
-            "Pin the toolchain in a file, such as rust-toolchain.toml, .tool-versions or .nvmrc, or add a dev container.",
-            FixedBy::PullRequest,
-        ),
+        setup_criterion(repo, recipe),
         criterion(
             "ci",
             ci(&workflows),
@@ -128,6 +139,54 @@ fn criterion(
         detail,
         fix: fix.to_owned(),
         by,
+    }
+}
+
+/// Met by a setup file or by the factory's setup recipe for the repository.
+fn setup_criterion(repo: &Path, recipe: Recipe) -> Criterion {
+    let file = first_file(repo, SETUP_FILES);
+    let mut fix = "Pin the toolchain in a file, such as rust-toolchain.toml, .tool-versions or .nvmrc, or add a dev container.".to_owned();
+    let table = match recipe {
+        Recipe::Set(name) | Recipe::Unset(Some(name)) => format!("[repos.\"{name}\"]"),
+        _ => "[repos.\"owner/name\"]".to_owned(),
+    };
+    if !matches!(recipe, Recipe::NoFactory) {
+        fix.push_str(&format!(
+            " Or set a `setup` recipe in {table} of factory.toml."
+        ));
+    }
+    let found: Vec<String> = file
+        .into_iter()
+        .chain(matches!(recipe, Recipe::Set(_)).then(|| format!("setup recipe in {table}")))
+        .collect();
+    let (status, detail) = if !found.is_empty() {
+        (Status::Met, found.join(", "))
+    } else {
+        match recipe {
+            Recipe::Unnamed => (
+                Status::Unknown,
+                "no file pins the toolchain, and gh could not name the repository to find its setup recipe".to_owned(),
+            ),
+            Recipe::Unset(Some(name)) => (
+                Status::Missing,
+                format!("no file pins the toolchain or sets up the machine, and factory.toml sets no setup recipe for {name}"),
+            ),
+            Recipe::Unset(None) => (
+                Status::Missing,
+                "no file pins the toolchain or sets up the machine, and factory.toml sets no setup recipe".to_owned(),
+            ),
+            _ => (
+                Status::Missing,
+                "no file pins the toolchain or sets up the machine".to_owned(),
+            ),
+        }
+    };
+    Criterion {
+        id: "setup",
+        status,
+        detail,
+        fix,
+        by: FixedBy::PullRequest,
     }
 }
 

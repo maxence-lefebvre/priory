@@ -6045,8 +6045,35 @@ fn check_repo(args: Vec<OsString>) -> ExitCode {
             None => readiness::Gate::Unset,
         },
     };
-    let required = priory_runtime::protection::required_checks(&repo);
-    let report = readiness::assess(&repo, gate, required);
+    let repository = priory_runtime::protection::repository(&repo);
+    let recipe = match (&factory, &repository) {
+        (None, _) => readiness::Recipe::NoFactory,
+        (Some(factory), Ok(repository)) => {
+            match factory.recipe(&repository.name, factory::Moment::Setup) {
+                Some(_) => readiness::Recipe::Set(&repository.name),
+                None => readiness::Recipe::Unset(Some(&repository.name)),
+            }
+        }
+        (Some(factory), Err(_)) => {
+            let any = factory.settings.as_ref().is_some_and(|settings| {
+                settings
+                    .value
+                    .repos
+                    .values()
+                    .any(|repo| repo.setup.is_some())
+            });
+            if any {
+                readiness::Recipe::Unnamed
+            } else {
+                readiness::Recipe::Unset(None)
+            }
+        }
+    };
+    let required = repository
+        .as_ref()
+        .map_err(Clone::clone)
+        .and_then(|repository| priory_runtime::protection::required_checks(&repo, repository));
+    let report = readiness::assess(&repo, gate, recipe, required);
     if json {
         println!("{}", serde_json::to_string_pretty(&report).unwrap());
         return ExitCode::SUCCESS;

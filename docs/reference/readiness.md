@@ -18,7 +18,7 @@ They come in this order.
 | `agents-file` | `AGENTS.md` or `CLAUDE.md` is a file at the root | `pull-request` | Add `AGENTS.md`: how to build, test and lint, and the rules a change must follow |
 | `test-command` | One command runs the tests. See [Test commands](#test-commands) | `pull-request` | Add a `test` script to `package.json` or a `test` target to a Makefile |
 | `linter` | A linter's config file is at the root, `Cargo.toml` has `[lints]` or `[workspace.lints]`, `pyproject.toml` has `[tool.ruff]`, `[tool.pylint]` or `[tool.flake8]`, or a CI workflow runs a linter. See [Linters](#linters) | `pull-request` | Add a linter's config file, or run a linter in CI |
-| `setup` | A file pins the toolchain or sets up the machine. See [Setup files](#setup-files) | `pull-request` | Pin the toolchain, or add a dev container |
+| `setup` | A file pins the toolchain or sets up the machine, or the factory sets a setup recipe for the repository. See [Setup files](#setup-files) | `pull-request` | Pin the toolchain, or add a dev container. With a factory, setting a `setup` recipe also meets it |
 | `ci` | A file under `.github/workflows/` ending in `.yml` or `.yaml` contains `pull_request` | `pull-request` | Add a workflow that runs the tests on `pull_request` |
 | `gate` | The factory in `DIR` sets [`gate`](factory.md#top-level-keys) | `factory` | Set `gate` to the test command found, such as `gate = "cargo test"`, before the first table of `factory.toml`. With no test command found, give the tests one first |
 | `required-checks` | The default branch requires at least one check, by a branch ruleset or by classic branch protection | `person` | In the repository's settings, add a branch ruleset on the default branch that requires the CI checks |
@@ -67,12 +67,25 @@ At the root: `rust-toolchain.toml`, `rust-toolchain`, `.tool-versions`, `mise.to
 `.nvmrc`, `.node-version`, `.python-version`, `.ruby-version`, `.go-version`, `flake.nix`,
 `shell.nix`, `devbox.json`, `.devcontainer.json` and `.devcontainer/devcontainer.json`.
 
+A [setup recipe](../daemon/runs.md#recipes) counts too: `setup` in the factory's
+[`[repos."owner/name"]`](factory.md#repos), where `owner/name` is the repository gh names in step 1
+of [Required checks](#required-checks). `detail` lists what was found, such as
+`.nvmrc, setup recipe in [repos."owner/name"]`.
+
+With no setup file, `setup` is:
+
+| Case | `status` |
+| ---- | -------- |
+| No factory | `missing` |
+| The factory sets no setup recipe, or none for this repository | `missing` |
+| The factory sets a setup recipe, and gh could not name the repository | `unknown` |
+
 ### Required checks
 
 `priory check` runs these, in `PATH`:
 
 1. `gh api repos/{owner}/{repo}`: gh fills the repository from the checkout's git remote. It gives
-   the default branch.
+   the repository's `owner/name`, which the `setup` criterion also reads, and its default branch.
 2. `gh api repos/<owner>/<name>/rules/branches/<branch>`: the contexts of each
    `required_status_checks` rule of the rulesets on the branch.
 3. When the rulesets require none, `gh api repos/<owner>/<name>/branches/<branch>`: the

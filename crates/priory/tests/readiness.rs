@@ -388,3 +388,66 @@ fn the_gate_fix_names_no_command_when_the_repository_has_none() {
     assert!(!fix.contains("cargo test"), "{fix}");
     assert!(fix.contains("test-command"), "{fix}");
 }
+
+const RECIPE: &str = "name = \"demo\"\n\n[repos.\"owner/repo\"]\nsetup = { shell = \"npm ci\" }\n";
+
+#[test]
+fn a_setup_recipe_for_the_repository_meets_setup() {
+    let repo = Repo::new("setup-recipe");
+    repo.write_factory(RECIPE);
+    repo.on_github();
+    let report = repo.json(&["check", &repo.factory(), "--repo", &repo.repo(), "--json"]);
+    let setup = criterion(&report, "setup");
+    assert_eq!(setup["status"], "met", "{setup}");
+    assert_eq!(setup["detail"], "setup recipe in [repos.\"owner/repo\"]");
+    conform::matches("readiness.json", &report);
+}
+
+#[test]
+fn a_setup_recipe_for_another_repository_leaves_setup_missing() {
+    let repo = Repo::new("setup-recipe-other");
+    repo.write_factory(&RECIPE.replace("owner/repo", "owner/other"));
+    repo.on_github();
+    let report = repo.json(&["check", &repo.factory(), "--repo", &repo.repo(), "--json"]);
+    let setup = criterion(&report, "setup");
+    assert_eq!(setup["status"], "missing", "{setup}");
+    assert_eq!(
+        setup["detail"],
+        "no file pins the toolchain or sets up the machine, and factory.toml sets no setup recipe for owner/repo"
+    );
+    assert!(
+        setup["fix"]
+            .as_str()
+            .unwrap()
+            .ends_with("Or set a `setup` recipe in [repos.\"owner/repo\"] of factory.toml."),
+        "{setup}"
+    );
+}
+
+#[test]
+fn a_setup_recipe_is_unknown_when_gh_cannot_name_the_repository() {
+    let repo = Repo::new("setup-recipe-unnamed");
+    repo.write_factory(RECIPE);
+    let report = repo.json(&["check", &repo.factory(), "--repo", &repo.repo(), "--json"]);
+    let setup = criterion(&report, "setup");
+    assert_eq!(setup["status"], "unknown", "{setup}");
+    assert_eq!(
+        setup["detail"],
+        "no file pins the toolchain, and gh could not name the repository to find its setup recipe"
+    );
+}
+
+#[test]
+fn a_setup_file_and_a_setup_recipe_are_both_listed() {
+    let repo = Repo::new("setup-recipe-and-file");
+    repo.write("repo/.nvmrc", "22\n");
+    repo.write_factory(RECIPE);
+    repo.on_github();
+    let report = repo.json(&["check", &repo.factory(), "--repo", &repo.repo(), "--json"]);
+    let setup = criterion(&report, "setup");
+    assert_eq!(setup["status"], "met", "{setup}");
+    assert_eq!(
+        setup["detail"],
+        ".nvmrc, setup recipe in [repos.\"owner/repo\"]"
+    );
+}
