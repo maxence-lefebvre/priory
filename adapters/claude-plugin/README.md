@@ -14,4 +14,7 @@ To install it, follow
 - `hooks/hooks.json`: runs `priory hook PreToolUse --outside` before each Bash call.
 - `skills/`: the `desk`, `ask` and `add` skills, also `/priory:desk`, `/priory:ask` and `/priory:add`.
 - `commands/answer.md`: `/priory:answer ASK`, which only you can run.
+- `statusline.mjs`: a status line with the count of open asks and blocked tasks. Claude Code
+  does not take a status line from a plugin, so turn it on in your own settings, as the guide's
+  "Show the desk in the status line" section says.
 - `test/`: `node --test` tests for the files above.
