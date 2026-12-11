@@ -3187,13 +3187,16 @@ PRAGMA user_version = 179;
 // The fresh consult whose report a consult reused, asked again within the hour about the same
 // subject (docs/daemon/tools.md#a-report-asked-again). A side table, so the upgrade tests can
 // migrate it again.
-const SCHEMA_180: &str = "
-CREATE TABLE IF NOT EXISTS consult_reuses (
+const SCHEMA_180: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS consult_reuses (
   consult INTEGER PRIMARY KEY,
   source  INTEGER NOT NULL
 );
-PRAGMA user_version = 180;
-";
+",
+    bumps!("consult_reuses"),
+    "PRAGMA user_version = 180;
+"
+);
 
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
