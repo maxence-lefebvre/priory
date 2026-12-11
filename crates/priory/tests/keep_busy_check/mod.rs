@@ -306,34 +306,104 @@ fn a_pool_check_takes_a_weight_from_1_to_10_on_any_pool_and_refuses_a_share_or_a
     }
 }
 
-#[test]
-fn a_green_that_trusts_any_setter_warns_of_each_autonomous_irreversible_step_it_reaches() {
+const WARNING: &str = "keep-busy.toml:7: `[zones.green]` has `trust = \"any\"` and workflow `implement` runs irreversible step `open-pr` autonomously: an item whose green label no person set can reach it with no person";
+
+/// A factory whose green trusts any setter, with `green` added to `[zones.green]`, and whose
+/// workflow runs `open-pr` autonomously when `autonomous` is set.
+fn trusted_green(name: &str, green: &str, autonomous: bool) -> PathBuf {
     let trigger = format!("{POOL_TRIGGER}lead = \"lead\"\n");
     let lead = AGENT.replace("session = \"per-task\"", "session = \"shared\"");
-    let keep_busy = format!("{KEEP_BUSY}\n[zones.green]\ntrust = \"any\"\n");
-    let autonomous = WORKFLOW.replace("approves = [\"open-pr\"]\n", "").replace(
-        "effect = \"irreversible\"",
-        "effect = \"irreversible\"\nautonomous = \"a person reviews the pull request\"",
-    );
-    let check_with = |name: &str, workflow: &str| {
-        let mut files: Vec<(&str, &str)> = valid();
-        files.retain(|(path, _)| *path != "workflows/implement.toml");
-        files.push(("workflows/implement.toml", workflow));
-        files.push(("triggers/backlog.toml", &trigger));
-        files.push(("keep-busy.toml", &keep_busy));
-        files.push(("agents/lead/agent.md", &lead));
-        check(&factory(name, &files))
+    let keep_busy = format!("{KEEP_BUSY}\n[zones.green]\ntrust = \"any\"\n{green}");
+    let workflow = match autonomous {
+        true => WORKFLOW.replace("approves = [\"open-pr\"]\n", "").replace(
+            "effect = \"irreversible\"",
+            "effect = \"irreversible\"\nautonomous = \"a person reviews the pull request\"",
+        ),
+        false => WORKFLOW.to_owned(),
     };
+    let mut files: Vec<(&str, &str)> = valid();
+    files.retain(|(path, _)| *path != "workflows/implement.toml");
+    files.push(("workflows/implement.toml", &workflow));
+    files.push(("triggers/backlog.toml", &trigger));
+    files.push(("keep-busy.toml", &keep_busy));
+    files.push(("agents/lead/agent.md", &lead));
+    factory(name, &files)
+}
 
-    let warned = check_with("zones-trust-autonomous", &autonomous);
-    let quiet = check_with("zones-trust-approved", WORKFLOW);
+fn check_verbose(dir: &Path) -> Outcome {
+    let output = harness::priory()
+        .args(["check", "--verbose"])
+        .arg(dir)
+        .env(
+            "HERDR_APP_HOME",
+            Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-herdr"),
+        )
+        .output()
+        .unwrap();
+    Outcome {
+        code: output.status.code().unwrap(),
+        stdout: String::from_utf8(output.stdout).unwrap(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
+#[test]
+fn a_green_that_trusts_any_setter_warns_of_each_autonomous_irreversible_step_it_reaches() {
+    let warned = check(&trusted_green("zones-trust-autonomous", "", true));
+    let quiet = check(&trusted_green("zones-trust-approved", "", false));
 
     assert_eq!(
-        (warned.code, warned.stderr.as_str()),
-        (
-            0,
-            "warning: keep-busy.toml:7: `[zones.green]` has `trust = \"any\"` and workflow `implement` runs irreversible step `open-pr` autonomously: an item whose green label no person set can reach it with no person\n"
-        )
+        (warned.code, warned.stderr),
+        (0, format!("warning[green-trusts-any]: {WARNING}\n"))
     );
     assert_eq!((quiet.code, quiet.stderr.as_str()), (0, ""));
+}
+
+#[test]
+fn a_green_that_acknowledges_green_trusts_any_is_silent_and_verbose_shows_the_reason() {
+    let dir = trusted_green(
+        "zones-trust-acknowledged",
+        "acknowledge = { green-trusts-any = \"a person reviews every pull request\" }\n",
+        true,
+    );
+
+    let plain = check(&dir);
+    let verbose = check_verbose(&dir);
+
+    assert_eq!((plain.code, plain.stderr.as_str()), (0, ""));
+    assert_eq!(
+        (verbose.code, verbose.stderr),
+        (
+            0,
+            format!(
+                "warning[green-trusts-any]: {WARNING} (acknowledged: a person reviews every pull request)\n"
+            )
+        )
+    );
+    assert_eq!(plain.stdout, verbose.stdout);
+}
+
+#[test]
+fn a_green_that_acknowledges_an_unknown_code_or_with_no_reason_is_refused() {
+    let cases = [
+        (
+            "zones-acknowledge-unknown",
+            "acknowledge = { trusts-any = \"decided\" }\n",
+            "keep-busy.toml:7: `[zones.green]` acknowledges `trusts-any`, which is no warning code of `[zones.green]`: it takes `green-trusts-any`\n",
+        ),
+        (
+            "zones-acknowledge-empty",
+            "acknowledge = { green-trusts-any = \" \" }\n",
+            "keep-busy.toml:7: `[zones.green]` acknowledges `green-trusts-any` with an empty reason: say why the factory keeps it\n",
+        ),
+    ];
+    for (name, green, refused) in cases {
+        let outcome = check(&trusted_green(name, green, true));
+
+        assert_eq!(
+            (outcome.code, outcome.stderr.as_str()),
+            (1, refused),
+            "{name}"
+        );
+    }
 }

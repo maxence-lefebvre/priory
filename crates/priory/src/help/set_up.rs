@@ -19,11 +19,11 @@ pub const COMMANDS: &[Command] = &[
         verb: "check",
         summary: "Checks the factory's files, or a repository's readiness",
         usage: &[
-            "priory check [DIR] [--explain [--json]]",
+            "priory check [DIR] [--verbose] [--explain [--json]]",
             "priory check [DIR] --tokens",
             "priory check [DIR] --repo PATH [--json]",
         ],
-        about: "Checks the factory's files and prints each problem with its file and line. With --repo, scores what an unattended agent needs from the repository at PATH and prints each missing criterion with its fix; it only reads. With --tokens, asks GitHub with each declared secret what it may do in each repository it serves, and prints its verdict, scopes and expiry, never its value.",
+        about: "Checks the factory's files and prints each problem with its file and line. A warning with a code, such as warning[green-trusts-any], prints nothing once the file it is about acknowledges it. With --repo, scores what an unattended agent needs from the repository at PATH and prints each missing criterion with its fix; it only reads. With --tokens, asks GitHub with each declared secret what it may do in each repository it serves, and prints its verdict, scopes and expiry, never its value.",
         flags: &[
             (
                 "--explain",
@@ -31,6 +31,10 @@ pub const COMMANDS: &[Command] = &[
             ),
             ("--json", "prints the explanation or the score as JSON"),
             ("--repo PATH", "scores the repository at PATH instead"),
+            (
+                "--verbose",
+                "also prints each warning the factory acknowledged, with its reason",
+            ),
             (
                 "--tokens",
                 "asks GitHub what each declared secret may do; only a person runs it",

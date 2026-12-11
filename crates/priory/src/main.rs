@@ -5861,7 +5861,7 @@ fn send(verb: &str, line: &str) -> ExitCode {
     }
 }
 
-/// `priory check [DIR] [--explain [--json] | --tokens]`.
+/// `priory check [DIR] [--verbose] [--explain [--json]]` or `priory check [DIR] --tokens`.
 fn check(args: Vec<OsString>) -> ExitCode {
     if args.iter().any(|arg| arg == "--repo") {
         return check_repo(args);
@@ -5869,12 +5869,14 @@ fn check(args: Vec<OsString>) -> ExitCode {
     let (flags, dirs): (Vec<_>, Vec<_>) = args
         .iter()
         .partition(|arg| arg.to_str().is_some_and(|arg| arg.starts_with("--")));
-    let flags: Vec<_> = flags.iter().filter_map(|flag| flag.to_str()).collect();
+    let mut flags: Vec<_> = flags.iter().filter_map(|flag| flag.to_str()).collect();
+    let verbose = flags.contains(&"--verbose");
+    flags.retain(|flag| *flag != "--verbose");
     let (explain, json, ask_tokens) = match flags[..] {
         [] => (false, false, false),
         ["--explain"] => (true, false, false),
         ["--explain", "--json"] | ["--json", "--explain"] => (true, true, false),
-        ["--tokens"] => (false, false, true),
+        ["--tokens"] if !verbose => (false, false, true),
         _ => return usage(),
     };
     let dir = match &dirs[..] {
@@ -5913,7 +5915,9 @@ fn check(args: Vec<OsString>) -> ExitCode {
     warn_of_stale_herdr_layout(&factory, &dir);
     let host = priory_runtime::room::hostname();
     for warning in priory_factory::rules::warnings(&factory, host.as_deref()) {
-        eprintln!("warning: {warning}");
+        if verbose || warning.acknowledged.is_none() {
+            eprintln!("{warning}");
+        }
     }
     if explain {
         print_explanation(&factory, json);
