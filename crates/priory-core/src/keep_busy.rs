@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 mod controls;
 mod pass;
+mod recheck;
 mod views;
 
 pub(crate) use controls::reloaded;
@@ -21,6 +22,7 @@ pub use controls::{skip, switch, unskip};
 use pass::walk;
 #[cfg(test)]
 pub(crate) use pass::window;
+pub(crate) use recheck::recheck;
 pub use views::{desk, listing};
 
 /// The outcome the inbox records for a request a pool keeps.
@@ -119,8 +121,29 @@ fn keep(
             source["url"].as_str(),
             zone.as_str()
         ],
+    )?;
+    let Some(changed) = changed(&source) else {
+        return Ok(());
+    };
+    // A released item keeps the later time an update of its issue gave it.
+    tx.execute(
+        "INSERT INTO pool_settles (pool, key, id, changed) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (pool, key) DO UPDATE SET id = excluded.id, changed = CASE
+           WHEN id = excluded.id THEN max(changed, excluded.changed) ELSE excluded.changed END
+         WHERE (SELECT id FROM pool_items WHERE pool = ?1 AND key = ?2) = excluded.id",
+        params![pool, key, message.id.to_string(), changed],
     )
     .map(drop)
+}
+
+/// When the issue of a source event last changed: the later of its source's own `created` and
+/// `updated`. None for a source that sends neither, whose items do not settle.
+fn changed(source: &Value) -> Option<String> {
+    ["created", "updated"]
+        .iter()
+        .filter_map(|field| source[field].as_str()?.parse::<jiff::Timestamp>().ok())
+        .max()
+        .map(|at| at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
 }
 
 /// The pool a trigger fills, when `keep-busy.toml` has it.
@@ -296,6 +319,7 @@ pub(crate) fn released(
 /// back either.
 pub(crate) fn left(tx: &Transaction, resource: &str) -> rusqlite::Result<()> {
     tx.execute("DELETE FROM pool_reads WHERE key = ?1", [resource])?;
+    tx.execute("DELETE FROM pool_settles WHERE key = ?1", [resource])?;
     tx.execute(
         "UPDATE pool_claims SET released = 1 WHERE key = ?1 AND landed = 0",
         [resource],
@@ -315,6 +339,16 @@ pub(crate) fn updated(
     let Some(keep_busy) = &factory.keep_busy else {
         return Ok(());
     };
+    if let (true, Some(issue), Some(changed)) = (
+        message.kind.starts_with("linear."),
+        message.data["issue"].as_str(),
+        changed(&json!({ "updated": message.data["updated"] })),
+    ) {
+        tx.execute(
+            "UPDATE pool_settles SET changed = ?2 WHERE key = ?1 AND changed < ?2",
+            params![format!("linear:{issue}"), changed],
+        )?;
+    }
     let zones = &keep_busy.value.zones;
     // An update carries no custom field, so a zone from a field keeps the one it entered with.
     if message.kind != "linear.issue.updated" || zones.from != ZoneFrom::Label {
@@ -396,7 +430,8 @@ fn items(db: &Connection, pool: &str) -> rusqlite::Result<Vec<Item>> {
 
 /// Why the picker passes over an item.
 enum Skip {
-    /// A failed task of its key waits out the pool's cooldown, which ends by itself.
+    /// A failed task of its key waits out the pool's cooldown, or its issue waits out the pool's
+    /// settle: either ends by itself.
     Cooldown(String),
     Other(String),
 }
@@ -486,6 +521,26 @@ fn skipped(
             )));
         }
         None => {}
+    }
+    let settles: Option<String> = db
+        .query_row(
+            "SELECT strftime('%Y-%m-%dT%H:%M:%SZ', changed, ?4) FROM pool_settles
+             WHERE pool = ?1 AND key = ?2 AND id = ?3
+               AND changed > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?5)",
+            params![
+                item.pool,
+                item.key,
+                item.id,
+                format!("+{} seconds", pool.settle().as_secs()),
+                format!("-{} seconds", pool.settle().as_secs())
+            ],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(until) = settles {
+        return Ok(Some(Skip::Cooldown(format!(
+            "its issue changed within the pool's settle: it waits until {until}"
+        ))));
     }
     let failed: Option<(i64, String)> = db
         .query_row(

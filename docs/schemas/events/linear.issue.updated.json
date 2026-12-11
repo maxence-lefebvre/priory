@@ -25,6 +25,13 @@
           },
           "type": "array"
         },
+        "created": {
+          "description": "When the issue was created, Linear's `createdAt`; absent from a webhook's event and from\nevents published before the field existed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "description": {
           "description": "The first 200 characters of the issue's description when the entry changed it, as the\nintake read it, not as the entry left it: Linear records no description text in history.\nNull otherwise.",
           "type": [
@@ -105,6 +112,13 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "updated": {
+          "description": "When the issue last changed, Linear's `updatedAt`; absent as `created` is.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "url": {
           "description": "The issue's page, or the comment's for a comment.",

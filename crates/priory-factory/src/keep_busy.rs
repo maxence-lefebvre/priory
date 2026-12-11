@@ -12,6 +12,10 @@ use std::time::Duration;
 /// How long a pool's item waits after its task failed, when the pool sets no `cooldown`.
 const COOLDOWN: Duration = Duration::from_secs(7 * 24 * 3600);
 
+/// How long an item waits after its issue was created or last changed, when the pool sets no
+/// `settle`.
+const SETTLE: Duration = Duration::from_secs(30 * 60);
+
 /// The shortest `cooldown` `priory check` accepts.
 const MIN_COOLDOWN: Duration = Duration::from_secs(3600);
 
@@ -221,6 +225,11 @@ pub struct Pool {
     #[serde(default, deserialize_with = "crate::factory::duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub cooldown: Option<Duration>,
+    /// How long an item waits after its issue was created or last changed, so that a person who
+    /// just filed or started it can finish; 30 minutes when unset.
+    #[serde(default, deserialize_with = "crate::factory::duration")]
+    #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
+    pub settle: Option<Duration>,
 }
 
 impl Pool {
@@ -232,6 +241,11 @@ impl Pool {
     /// How long an item waits after a task with its key failed.
     pub fn cooldown(&self) -> Duration {
         self.cooldown.unwrap_or(COOLDOWN)
+    }
+
+    /// How long an item waits after its issue was created or last changed.
+    pub fn settle(&self) -> Duration {
+        self.settle.unwrap_or(SETTLE)
     }
 }
 
@@ -653,6 +667,14 @@ mod tests {
         let value = |name: &str| (name == "zone").then_some("yellow");
         assert_eq!(field.of(["zone:green"], value), Zone::Yellow);
         assert_eq!(field.of(["zone:green"], |_| None), Zone::Red);
+    }
+
+    #[test]
+    fn a_pool_settles_for_30_minutes_unless_it_sets_settle() {
+        let pool: Pool = toml::from_str("name = \"backlog\"\n").unwrap();
+        assert_eq!(pool.settle(), Duration::from_secs(1800));
+        let pool: Pool = toml::from_str("name = \"backlog\"\nsettle = \"2h\"\n").unwrap();
+        assert_eq!(pool.settle(), Duration::from_secs(7200));
     }
 
     #[test]

@@ -28,6 +28,13 @@
             "null"
           ]
         },
+        "created": {
+          "description": "When the issue was created, Linear's `createdAt`; absent from a webhook's event and from\nevents published before the field existed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "delivery": {
           "description": "The `Linear-Delivery` of the webhook delivery that reported it; absent when a poll did.\nLinear does not sign it.",
           "type": [
@@ -109,6 +116,13 @@
           },
           "type": [
             "array",
+            "null"
+          ]
+        },
+        "updated": {
+          "description": "When the issue last changed, Linear's `updatedAt`; absent as `created` is.",
+          "type": [
+            "string",
             "null"
           ]
         },

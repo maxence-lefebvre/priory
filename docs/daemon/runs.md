@@ -355,6 +355,9 @@ when:
   `ENG-6` is named by `fix/eng-6-login`, not by `eng-60`. A found
   pull request keeps the item out for an hour, and a failed look ends the walk and keeps the item
   out for an hour;
+- its issue was created or changed within the pool's `settle`, 30 minutes by default, so a person
+  who just filed or started it can finish. The item stays in its pool and is picked once the
+  settle ends. Only sources that send the issue's times, such as Linear, settle;
 - a task with its key failed within the pool's `cooldown`, 7 days by default;
 - a person dropped a task with its key, with `priory cancel` or a hold's drop, until
   `priory pools unskip KEY`, or until the item's zone differs from the one it was picked in,
@@ -380,6 +383,24 @@ default, and its pool trigger's `lead` answers its asks. The task keeps the zone
 even when the issue's zone changes later. Its item leaves the pool and comes back only when its
 issue enters the view again. `priory pools` lists each item, why the picker passes over it, and the
 next pick.
+
+Before each step of a picked task starts, a run or a code step's action, the daemon reads its Linear
+issue again with `LINEAR_API_KEY`. It ends the task as a duplicate, with no ask, when:
+
+- the issue is in a started state that a user other than the task put it in, with the reason
+  `duplicate: a person moved ENG-7 to In Progress`;
+- a GitHub pull request that the task did not open is linked to the issue, with the reason
+  `duplicate: pull request github:owner/name#12 is linked to ENG-7`.
+
+The task tells its own changes apart this way. A pull request is its own when the task's
+`pull_requests` rows hold it. A move is its own when the factory's own login made it, or when it
+happened during a run of a task with the issue's key, or within a minute after one ended: an agent
+can move its issue as the person's own login, and does so only in a run. A move with no user, such
+as Linear's GitHub integration reacting to a pull request, is ignored, since the pull request check
+covers it. So a person's move made while the task's run is live counts as the task's own, and only
+their linked pull request ends the task. A failed read, or a daemon without `LINEAR_API_KEY`, lets
+the step start. The task's item already left its pool at the pick, and its reason is no person's
+drop, so the issue can enter its pool again.
 
 #### Several runners and one pool
 

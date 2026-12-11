@@ -76,6 +76,13 @@ The daemon hands a change to `canceled` or `completed` to the running task that 
 during its turn (see [News during a turn](../daemon/routing.md#news-during-a-turn)). A change to
 any other type, such as In Review, waits for the end of the turn.
 
+### Times
+
+Every polled Linear event carries `created` and `updated`, the issue's `createdAt` and `updatedAt`.
+Keep busy's [`settle`](../reference/keep-busy.md#pool-keys) counts from the later of the two. A
+webhook delivery carries neither. A view or project marker keeps neither, so a member whose times
+alone changed publishes nothing.
+
 ### Descriptions
 
 The Linear events that can start a task carry `issue_description`, the issue's Markdown

@@ -183,6 +183,7 @@ factory acts on.
 A webhook message differs from the poll's:
 
 - `delivery` holds the `Linear-Delivery` UUID, which Linear does not sign.
+- `created` and `updated`, the issue's times, are absent.
 - `blockers` is null: the payload cannot read the issue's relations. Null means unknown, so a hold
   on blockers waits for a poll's event.
 - `from` of a state change is null and its `linear_id` is the issue's: the payload names the

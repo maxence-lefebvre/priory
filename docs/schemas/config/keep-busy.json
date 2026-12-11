@@ -93,6 +93,12 @@
             "null"
           ]
         },
+        "settle": {
+          "default": null,
+          "description": "How long an item waits after its issue was created or last changed, so that a person who\njust filed or started it can finish; 30 minutes when unset.",
+          "pattern": "^0*[1-9][0-9]*[smhd]$",
+          "type": "string"
+        },
         "weight": {
           "description": "The pool's part of recent picks, relative to the other weights, 1 to 10: the weighted pools\nsplit the last 20 picks of the weighted pools the runner picks in proportion to their\nweights. Without it, the pool waits for the pools above it.",
           "format": "uint32",

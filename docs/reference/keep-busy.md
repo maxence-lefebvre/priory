@@ -26,6 +26,7 @@ Schema: [`config/keep-busy.json`](../schemas/config/keep-busy.json).
 | `name` | string | yes | | The name a trigger's `pool` gives | `"backlog"` |
 | `band` | string | no | `"later"` | The band of the tasks the picker requests from the pool | `"today"` |
 | `cooldown` | duration | no | `"7d"` | How long an item waits after a task with its key failed, `1h` or more. A duration is a whole number with `s`, `m`, `h` or `d` | `"2d"` |
+| `settle` | duration | no | `"30m"` | How long an item waits after its issue was created or last changed, so that a person who just filed or started it can finish. It counts from the later of the source event's `created` and `updated`, which Linear events carry; an item from a source that sends neither does not settle. A later Linear event of the issue moves it on. `1s` or more | `"2h"` |
 | `runner` | string | no | every runner | The one runner that fills and picks the pool. On every other runner, the pool trigger's requests are recorded as `pooled elsewhere` and make no task. Without it, in a factory of several runners, every runner fills the pool and picks from it, and the first pick of an item in the log wins ([runs.md](../daemon/runs.md#several-runners-and-one-pool)) | `"server"` |
 | `weight` | integer | no | none: the pool waits for the pools above it | The pool's part of the picks, relative to the other weighted pools, from 1 to 10. The weighted pools split the last 20 picks of the weighted pools the runner picks, and take the place of the first one. A pool without weight cannot sit between two weighted pools ([Order and starvation](../design/keep-busy.md#order-and-starvation)) | `3` |
 
@@ -100,6 +101,7 @@ depth = 1                      # picked tasks that have not started, at most
 name = "backlog"               # the name a trigger's `pool` gives
 band = "later"                 # the band of its picked tasks; the default
 cooldown = "7d"                # a failed item waits this long; the default
+settle = "30m"                 # an issue changed this recently waits; the default
 runner = "laptop"              # the one runner that fills and picks it; every runner when unset
 
 [zones]
