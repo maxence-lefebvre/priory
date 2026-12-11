@@ -34,6 +34,7 @@ the session's and never as the person's:
 | `skills/ask/SKILL.md` | When the work is blocked on the person's decision, calls `ask` with a question, options, a recommendation and a trade-off, then goes on |
 | `skills/add/SKILL.md` | Turns a follow-up from the conversation into a task with one line of text |
 | `commands/answer.md` | `/priory:answer ASK`: shows the ask and prints the line that answers it |
+| `statusline.mjs` | A status line with the count of open asks and blocked tasks, from `priory desk --json`. The person turns it on in their own settings (see [the guide](../using-priory-from-your-own-session.md#show-the-desk-in-the-status-line)) |
 
 A skill is also a slash command, so the three skills are `/priory:desk`, `/priory:ask` and
 `/priory:add`. Claude Code's docs say a command or skill takes the same frontmatter, and that

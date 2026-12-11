@@ -68,6 +68,28 @@ then tells you to answer it in the desk.
 
 The model replies with the new task's key and id. The task records that your session added it.
 
+## Show the desk in the status line
+
+The plugin's `statusline.mjs` shows how many asks and blocked tasks wait on you, such as
+`priory: 2 asks, 1 blocked`. It needs `node` on your `PATH`. Claude Code takes a status line only
+from your settings, not from a plugin, so add it to `~/.claude/settings.json` with the path to the
+plugin folder:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "node ~/src/priory/adapters/claude-plugin/statusline.mjs"
+  }
+}
+```
+
+The setting holds one command, so it replaces a status line you already have.
+
+The script runs `priory desk --json` each time Claude Code redraws the status line, with the
+`PRIORY_HOME` and `PRIORY_DB` of step 1. It prints nothing when no ask and no blocked task wait,
+and nothing when the call fails or takes more than 2 seconds, as it can on a large desk.
+
 ## Let the model ask you
 
 When the model is blocked on your decision, it uses the `ask` skill on its own. Its reply says
