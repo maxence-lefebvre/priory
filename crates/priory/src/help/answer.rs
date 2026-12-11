@@ -43,6 +43,16 @@ pub const COMMANDS: &[Command] = &[
         ],
     },
     Command {
+        verb: "handover",
+        summary: "Hands an ask to its task's lead",
+        usage: &["priory handover [--revision N] ASK [--person NAME]"],
+        about: "Hands this machine's open ask ASK to the lead its task's trigger names, which answers it in your place as under hands-off. You can still answer first. It refuses an ask that hands-off keeps for a person, and says which rule.",
+        flags: &[
+            ("--revision N", "the ask's revision that priory asks prints"),
+            ("--person NAME", "who handed it over, me by default"),
+        ],
+    },
+    Command {
         verb: "overturn",
         summary: "Says an auto answer was wrong",
         usage: &["priory overturn ASK TEXT"],
