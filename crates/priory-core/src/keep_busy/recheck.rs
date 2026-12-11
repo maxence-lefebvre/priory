@@ -1,14 +1,14 @@
 use super::*;
 
-/// Reads the issue of picked `task` again before its next step starts, and ends the task as a
-/// duplicate when someone else took the issue: a person moved it to a started state, or a pull
-/// request the task did not open is linked to it. True when it ended the task. A failed read lets
-/// the step start.
+/// Reads the issue of `task`, when keep-busy picked it, again before its next step starts, and ends
+/// the task as a duplicate when someone else took the issue: an open pull request that no task of
+/// its key opened is linked to it, or, before the task holds a pull request, a person moved it to a
+/// started state. True when it ended the task. A failed read lets the step start.
 pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> {
     let key: Option<String> = db
         .query_row(
             "SELECT key FROM tasks WHERE id = ?1 AND key GLOB 'linear:*'
-               AND json_extract(labels, '$.pool') IS NOT NULL",
+               AND EXISTS (SELECT 1 FROM picked_tasks WHERE picked_tasks.task = tasks.id)",
             [task],
             |row| row.get(0),
         )
@@ -24,15 +24,21 @@ pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> 
         }
         Some(Ok(claims)) => claims,
     };
-    let own: Vec<String> = db
-        .prepare("SELECT lower(resource) FROM pull_requests WHERE task = ?1")?
-        .query_map([task], |row| row.get(0))?
+    let own: Vec<(i64, String)> = db
+        .prepare(
+            "SELECT pull_requests.task, lower(pull_requests.resource) FROM pull_requests
+             JOIN tasks ON tasks.id = pull_requests.task WHERE tasks.key = ?1",
+        )?
+        .query_map([key.as_deref()], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
+    let holds_one = own.iter().any(|(of, _)| *of == task);
     let foreign = claims
         .pull_requests
         .iter()
-        .find(|pull| !own.contains(&pull.to_lowercase()));
+        .find(|pull| !own.iter().any(|(_, own)| *own == pull.to_lowercase()));
+    // A person moves the issue to review once the task's own pull request is up.
     let started = match claims.started {
+        Some(_) if holds_one => None,
         Some(started) if !during_a_run(db, key.as_deref().unwrap_or_default(), &started)? => {
             Some(started.state)
         }

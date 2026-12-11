@@ -382,22 +382,25 @@ issue enters the view again. `priory pools` lists each item, why the picker pass
 next pick.
 
 Before each step of a picked task starts, a run or a code step's action, the daemon reads its Linear
-issue again with `LINEAR_API_KEY`. It ends the task as a duplicate, with no ask, when:
+issue again with `LINEAR_API_KEY`. Only tasks the picker created are read: a person's own
+`priory request --label pool=NAME` is not. The daemon ends the task as a duplicate, with no ask, when:
 
-- the issue is in a started state that a user other than the task put it in, with the reason
-  `duplicate: a person moved ENG-7 to In Progress`;
-- a GitHub pull request that the task did not open is linked to the issue, with the reason
-  `duplicate: pull request github:owner/name#12 is linked to ENG-7`.
+- the issue is in a started state that a user other than the task put it in, while the task holds
+  no pull request yet, with the reason `duplicate: a person moved ENG-7 to In Progress`;
+- an open GitHub pull request that no task with the issue's key opened is linked to the issue, with
+  the reason `duplicate: pull request github:owner/name#12 is linked to ENG-7`.
 
-The task tells its own changes apart this way. A pull request is its own when the task's
-`pull_requests` rows hold it. A move is its own when the factory's own login made it, or when it
-happened during a run of a task with the issue's key, or within a minute after one ended: an agent
-can move its issue as the person's own login, and does so only in a run. A move with no user, such
-as Linear's GitHub integration reacting to a pull request, is ignored, since the pull request check
-covers it. So a person's move made while the task's run is live counts as the task's own, and only
-their linked pull request ends the task. A failed read, or a daemon without `LINEAR_API_KEY`, lets
-the step start. The task's item already left its pool at the pick, and its reason is no person's
-drop, so the issue can enter its pool again.
+The task tells its own changes apart this way. A pull request is its own when the `pull_requests`
+rows of any task with the issue's key hold it. Linear keeps closed and merged pull requests linked,
+and they are ignored. Once the task holds a pull request, moves stop counting: a person who reviews
+it moves the issue to a state such as In Review. A move is its own when the factory's own login made
+it, or when it happened during a run of a task with the issue's key, or within a minute after one
+ended: an agent can move its issue as the person's own login, and does so only in a run. A move with
+no user, such as Linear's GitHub integration reacting to a pull request, is ignored, since the pull
+request check covers it. So a person's move made while the task's run is live counts as the task's
+own, and only their linked pull request ends the task. A failed read, a read that takes more than 5
+seconds, or a daemon without `LINEAR_API_KEY` lets the step start. The task's item already left its
+pool at the pick, and its reason is no person's drop, so the issue can enter its pool again.
 
 #### Several runners and one pool
 

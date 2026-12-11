@@ -1,15 +1,18 @@
-//! Who else works on an issue a keep-busy task holds: a person who started it, and the pull
+//! Who else works on an issue a keep-busy task holds: a person who started it, and the open pull
 //! requests linked to it. See `docs/daemon/runs.md#keep-busy`.
 
-use super::linear::{KEY, graphql};
+use super::linear::{KEY, graphql_within};
 use serde_json::{Value, json};
 
 /// The history entries read: an issue with more, created in its state before them, has no known
 /// mover.
 const ENTRIES: usize = 50;
 
+/// How long the read may take in all: it runs on the daemon's tick, before a step starts.
+const SECONDS: u64 = 5;
+
 const QUERY: &str = "query Claims($id: String!) { viewer { id } issue(id: $id) { \
-    createdAt creator { id } state { name type } attachments(first: 50) { nodes { url } } \
+    createdAt creator { id } state { name type } attachments(first: 50) { nodes { url metadata } } \
     history(first: 50, orderBy: createdAt) { nodes { createdAt actor { id } toState { type } } } } }";
 
 /// What a Linear issue says about who else works on it.
@@ -18,7 +21,8 @@ pub struct Claims {
     /// The move that put the issue in its started state, when a user other than the API key's own
     /// moved it there, or created it there.
     pub started: Option<Started>,
-    /// The GitHub pull requests linked to it, as `github:owner/name#number`.
+    /// The GitHub pull requests linked to it that are not closed or merged, as
+    /// `github:owner/name#number`.
     pub pull_requests: Vec<String>,
 }
 
@@ -34,12 +38,13 @@ pub struct Started {
 /// What Linear issue `issue`, such as ENG-7, says about who else works on it; none without a key.
 pub fn claims(issue: &str) -> Option<Result<Claims, String>> {
     let key = std::env::var(KEY).ok().filter(|key| !key.is_empty())?;
-    Some(graphql(&key, QUERY, &json!({ "id": issue })).map(|data| read(&data)))
+    Some(graphql_within(&key, QUERY, &json!({ "id": issue }), SECONDS).map(|data| read(&data)))
 }
 
 fn read(data: &Value) -> Claims {
     let issue = &data["issue"];
     let pull_requests = nodes(&issue["attachments"])
+        .filter(|node| !ended(&node["metadata"]))
         .filter_map(|node| pull_request(node["url"].as_str()?))
         .collect();
     Claims {
@@ -77,6 +82,14 @@ fn started_by_a_person(data: &Value) -> Option<Started> {
             .to_owned(),
         at: at.as_str().map(str::to_owned),
     })
+}
+
+/// Whether the metadata Linear keeps of a linked pull request says it was closed or merged. Linear
+/// keeps such a link on the issue, and an earlier task's closed pull request is no one's work now.
+fn ended(metadata: &Value) -> bool {
+    ["closed", "merged"].contains(&metadata["status"].as_str().unwrap_or_default())
+        || metadata["closedAt"].is_string()
+        || metadata["mergedAt"].is_string()
 }
 
 /// `github:owner/name#number` for a GitHub pull request URL.
@@ -185,6 +198,32 @@ mod tests {
                 started: None,
                 pull_requests: vec!["github:acme/app#12".into(), "github:acme/app#13".into()],
             }
+        );
+    }
+
+    #[test]
+    fn closed_and_merged_pull_requests_are_no_claim() {
+        let link = |number: u32, metadata: Value| json!({ "url": format!("https://github.com/acme/app/pull/{number}"), "metadata": metadata });
+        let claims = read(&answer(
+            "unstarted",
+            json!([]),
+            json!([
+                link(1, json!({ "status": "closed" })),
+                link(2, json!({ "status": "merged" })),
+                link(3, json!({ "closedAt": "2026-01-02T00:00:00Z" })),
+                link(4, json!({ "mergedAt": "2026-01-02T00:00:00Z" })),
+                link(5, json!({ "status": "open", "closedAt": null })),
+                link(6, json!({ "status": "draft" })),
+                link(7, json!(null)),
+            ]),
+        ));
+        assert_eq!(
+            claims.pull_requests,
+            [
+                "github:acme/app#5",
+                "github:acme/app#6",
+                "github:acme/app#7"
+            ]
         );
     }
 

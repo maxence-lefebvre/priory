@@ -31,6 +31,26 @@ fn until_ended(setup: &Setup) -> Vec<(String, String)> {
     }
 }
 
+/// When each run started, in run order, once `count` runs started.
+fn until_runs(setup: &Setup, count: usize) -> Vec<String> {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let starts = run_starts(setup);
+        if starts.len() >= count {
+            return starts;
+        }
+        assert!(Instant::now() < deadline, "{:?}", ends(setup));
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Whether the daemon read an issue's claims from Linear.
+fn read_claims(setup: &Setup) -> bool {
+    fs::read_to_string(setup.dir.join("fake/linear.log"))
+        .unwrap_or_default()
+        .contains("query Claims")
+}
+
 /// When each run started, in run order.
 fn run_starts(setup: &Setup) -> Vec<String> {
     let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
@@ -46,6 +66,17 @@ fn run_starts(setup: &Setup) -> Vec<String> {
 /// Linear's answer to the re-check of an issue: its state, the history entry that moved it there,
 /// and the URLs linked to it.
 fn claims(setup: &Setup, state: &str, moved: serde_json::Value, links: &[&str]) {
+    let links = links.iter().map(|url| json!({ "url": url })).collect();
+    claims_linking(setup, state, moved, links);
+}
+
+/// [`claims`], with each linked attachment given whole, as `{url, metadata}`.
+fn claims_linking(
+    setup: &Setup,
+    state: &str,
+    moved: serde_json::Value,
+    links: Vec<serde_json::Value>,
+) {
     let answer = json!({ "data": {
         "viewer": { "id": "factory" },
         "issue": {
@@ -53,7 +84,7 @@ fn claims(setup: &Setup, state: &str, moved: serde_json::Value, links: &[&str]) 
             "creator": { "id": "person" },
             "state": { "name": "In Progress", "type": state },
             "history": { "nodes": [moved] },
-            "attachments": { "nodes": links.iter().map(|url| json!({ "url": url })).collect::<Vec<_>>() },
+            "attachments": { "nodes": links },
         },
     } });
     fs::write(setup.dir.join("fake/linear"), answer.to_string()).unwrap();
@@ -180,4 +211,116 @@ fn the_tasks_own_move_and_own_pull_request_leave_its_next_step_to_start() {
             .unwrap()
             .contains("query Claims")
     );
+}
+
+#[test]
+fn a_persons_own_request_with_a_pool_label_is_not_read_again() {
+    let mut setup = Setup::pooled("pool-hand-label");
+    claims(
+        &setup,
+        "started",
+        moved_by("person", "2026-01-02T00:00:00Z"),
+        &["https://github.com/acme/app/pull/12"],
+    );
+    let requested = setup.priory(&[
+        "request",
+        setup.dir.join("factory").to_str().unwrap(),
+        "--workflow",
+        "implement",
+        "--key",
+        "linear:ENG-5",
+        "--label",
+        "pool=backlog",
+        "Implement ENG-5.",
+    ]);
+    assert!(requested.status.success(), "{requested:?}");
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+
+    until_runs(&setup, 1);
+    assert_eq!(ends(&setup)[0].0, "running");
+    assert!(!read_claims(&setup));
+}
+
+#[test]
+fn a_closed_or_merged_pull_request_linked_to_the_issue_leaves_the_step_to_start() {
+    let mut setup = Setup::pooled("pool-closed-pull");
+    claims_linking(
+        &setup,
+        "unstarted",
+        json!(null),
+        vec![
+            json!({ "url": "https://github.com/acme/app/pull/12", "metadata": { "status": "closed" } }),
+            json!({ "url": "https://github.com/acme/app/pull/13", "metadata": { "status": "merged" } }),
+        ],
+    );
+    setup.enter("ENG-5", &["zone:yellow"], json!({}));
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+
+    until_runs(&setup, 1);
+    assert_eq!(ends(&setup)[0].0, "running");
+    assert!(read_claims(&setup));
+}
+
+#[test]
+fn a_move_to_in_review_after_the_task_opened_its_pull_request_leaves_its_next_step_to_start() {
+    let mut setup = Setup::pooled("pool-in-review");
+    fs::write(
+        setup.dir.join("factory/workflows/implement.toml"),
+        OPEN_THEN_REVIEW,
+    )
+    .unwrap();
+    setup.calls(&[passed_with_evidence()]);
+    setup.enter("ENG-5", &["zone:yellow"], json!({}));
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+    setup.until("asks", |rows| rows.len() == 1);
+
+    // A person reviews the pull request and moves the issue, long after any run of the task.
+    claims(
+        &setup,
+        "started",
+        moved_by("person", "2099-01-01T00:00:00Z"),
+        &["https://github.com/owner/repo/pull/7"],
+    );
+    let answered = setup.priory(&["answer", "1", "go", "--revision", "1"]);
+    assert!(answered.status.success(), "{answered:?}");
+
+    until_runs(&setup, 2);
+    assert_eq!(ends(&setup)[0].0, "running");
+    assert!(read_claims(&setup));
+}
+
+#[test]
+fn a_failed_read_leaves_the_step_to_start() {
+    let mut setup = Setup::pooled("pool-failed-read");
+    fs::write(
+        setup.dir.join("fake/linear"),
+        json!({ "errors": [{ "message": "rate limited" }] }).to_string(),
+    )
+    .unwrap();
+    setup.enter("ENG-5", &["zone:yellow"], json!({}));
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+
+    until_runs(&setup, 1);
+    assert_eq!(ends(&setup)[0].0, "running");
+    assert!(read_claims(&setup));
+}
+
+#[test]
+fn without_a_linear_key_the_step_starts_unread() {
+    let mut setup = Setup::pooled("pool-no-key");
+    claims(
+        &setup,
+        "started",
+        moved_by("person", "2026-01-02T00:00:00Z"),
+        &[],
+    );
+    setup.enter("ENG-5", &["zone:yellow"], json!({}));
+    setup.start_with(
+        Path::new(env!("CARGO_BIN_EXE_priory")),
+        &[("LINEAR_API_KEY", "")],
+    );
+
+    until_runs(&setup, 1);
+    assert_eq!(ends(&setup)[0].0, "running");
+    assert!(!read_claims(&setup));
 }

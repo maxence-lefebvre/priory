@@ -1062,6 +1062,16 @@ pub fn state(issue: &str) -> Option<Result<String, String>> {
 /// One query to Linear's GraphQL API. The key goes to `curl` on its standard input, so that it
 /// never shows in a process list, and `--disable` keeps a `.curlrc` from tracing it.
 pub(super) fn graphql(key: &str, query: &str, variables: &Value) -> Result<Value, String> {
+    graphql_within(key, query, variables, 60)
+}
+
+/// [`graphql`], given up after `seconds` in all.
+pub(super) fn graphql_within(
+    key: &str,
+    query: &str,
+    variables: &Value,
+    seconds: u64,
+) -> Result<Value, String> {
     let operation = query.split(['(', ' ']).nth(1).unwrap_or("query");
     let body = json!({ "query": query, "variables": variables }).to_string();
     let child = Command::new("curl")
@@ -1070,9 +1080,9 @@ pub(super) fn graphql(key: &str, query: &str, variables: &Value) -> Result<Value
             "--silent",
             "--show-error",
             "--connect-timeout",
-            "10",
+            &seconds.min(10).to_string(),
             "--max-time",
-            "60",
+            &seconds.to_string(),
             "--fail-with-body",
             "--config",
             "-",

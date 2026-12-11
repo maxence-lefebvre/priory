@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 179;
+pub(crate) const VERSION: i64 = 180;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3184,6 +3184,14 @@ WHERE holds.released IS NULL AND holds.reason LIKE 'overlaps task % on %'
 PRAGMA user_version = 179;
 ";
 
+// The tasks keep-busy picked, which alone it re-reads before each step: a person's own request
+// may carry a `pool` label. Tasks picked before it come from `pool_picks`.
+const SCHEMA_180: &str = "
+CREATE TABLE IF NOT EXISTS picked_tasks (task INTEGER PRIMARY KEY);
+INSERT OR IGNORE INTO picked_tasks (task) SELECT task FROM pool_picks WHERE task IS NOT NULL;
+PRAGMA user_version = 180;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -3208,7 +3216,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
     SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176, SCHEMA_177,
-    SCHEMA_178, SCHEMA_179,
+    SCHEMA_178, SCHEMA_179, SCHEMA_180,
 ];
 
 /// What a migration does to the releases before it.
@@ -3339,6 +3347,9 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 179 only adds `overlap_holds`: a release before it places overlap holds without a row there,
     // and this release's sweep leaves such a later hold alone.
+    Kind::Additive,
+    // 180 only adds `picked_tasks`: a release before it marks no pick, so this release does not
+    // re-read the issue of a task that release picked.
     Kind::Additive,
 ];
 
@@ -4101,6 +4112,9 @@ pub(crate) fn route_in(
             let id = tx.last_insert_rowid();
             if new.staged {
                 tx.execute("INSERT INTO staged_tasks (task) VALUES (?1)", [id])?;
+            }
+            if message.data["picked"] == true {
+                tx.execute("INSERT INTO picked_tasks (task) VALUES (?1)", [id])?;
             }
             tx.execute(
                 "INSERT INTO owns (task, resource) VALUES (?1, ?2)",
