@@ -143,7 +143,8 @@ does and the page that describes it.
 - `priory intake pre [DIR] TRIGGER < EVENT.json`: runs the trigger's `pre` script on one source
   event, read on stdin as the log holds it, and prints `{ "outcome", "failed", "message" }`:
   `published` or `dropped`, how the script failed or null, and the message the intake would
-  publish. It publishes nothing and posts no report. It fails for a trigger without `[pre]`. See
+  publish. It publishes nothing and posts no report. It fails for a trigger without `[pre]`, and
+  for the `cli` trigger, whose requests' flags are not in their source events. See
   [pre.md](../intake/pre.md).
 - `priory daemon [DIR] [--once]`: routes events to tasks and runs agents. `--once` routes what is
   pending, grades the tasks a `held` scorer is due to grade, posts the
@@ -166,10 +167,11 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 ## Asking for work
 
 - `priory add [DIR] [--workflow <name>] [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... <text>`:
-  asks for a task from one line of text and prints its key. See [cli.md](../intake/cli.md).
+  asks for a task from one line of text and prints its key. Runs the `pre` script of
+  `triggers/cli.toml` first, if it has one. See [cli.md](../intake/cli.md).
 - `priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--hold <reason> [CONDITION]...] <text>`:
-  asks for a task with a key of your own, and every field as a flag. See
-  [cli.md](../intake/cli.md).
+  asks for a task with a key of your own, and every field as a flag. Runs the `pre` script of
+  `triggers/cli.toml` first, if it has one. See [cli.md](../intake/cli.md).
 - `priory adopt [DIR] TRIGGER [PR...]`: parks a task on each open pull request of a comment or
   review trigger's `author` that no task owns in any state and whose head branch no active
   task owns, or on the ones named as `42`, `owner/name#42` or a URL. Prints `adopted <key>` or

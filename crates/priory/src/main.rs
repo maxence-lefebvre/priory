@@ -529,6 +529,15 @@ fn intake_pre(args: Vec<String>) -> ExitCode {
             .get(name)
             .map(|trigger| &trigger.value)
             .ok_or_else(|| format!("no trigger {name}"))?;
+        // A cli request's flags, such as its workflow and band, are not in its source event, so
+        // no event rebuilds the request its script reads.
+        if name == request::TRIGGER {
+            return Err(format!(
+                "trigger {name} has no events to replay: priory add and priory request run its pre \
+                 script on their own flags; pipe {{\"event\": ..., \"request\": ...}} to the script \
+                 to try it"
+            ));
+        }
         let pre = trigger
             .pre
             .as_ref()
@@ -3295,8 +3304,13 @@ fn request(args: Vec<String>) -> ExitCode {
         eprintln!("priory request: {error}");
         return ExitCode::FAILURE;
     }
-    match request::run(&factory, &request, None) {
-        Ok(()) => ExitCode::SUCCESS,
+    match request::run_screened(&factory, &request) {
+        Ok(published) => {
+            if let Some(failed) = published.failed {
+                eprintln!("priory request: warning: {failed}");
+            }
+            ExitCode::SUCCESS
+        }
         Err(error) => {
             eprintln!("priory request: {error}");
             ExitCode::FAILURE
@@ -3452,9 +3466,12 @@ fn add(args: Vec<String>) -> ExitCode {
         eprintln!("priory add: {error}");
         return ExitCode::FAILURE;
     }
-    match request::add(&factory, &add) {
-        Ok(key) => {
-            println!("{key}");
+    match request::add_screened(&factory, &add) {
+        Ok(published) => {
+            if let Some(failed) = published.failed {
+                eprintln!("priory add: warning: {failed}");
+            }
+            println!("{}", published.key);
             ExitCode::SUCCESS
         }
         Err(error) => {
