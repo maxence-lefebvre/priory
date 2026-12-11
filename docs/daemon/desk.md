@@ -17,7 +17,7 @@ first: since, [priority](#the-next-thing), kind, id, task, lane, what and the ta
 
 | Kind | Id | What | Since |
 | ---- | -- | ---- | ----- |
-| `ask` | the ask | its question, then its options; `routed to <lead>: ` first for an ask a lead answers (see [tools.md](tools.md#hands-off)) | it was asked |
+| `ask` | the ask | its question, then its options; `routed to <lead>: ` first for an ask a lead answers, by `hands-off` or `priory handover` (see [tools.md](tools.md#hands-off)) | it was asked |
 | `delivery` | the outside ask | `the answer did not reach <session> after <N> tries: <error>`, with `1 try` when N is 1 and N the tries that ran, until the ask is asked again, or `priory deliver` clears or retries it (see [asks.md](asks.md)) | its last try ended |
 | `blocked` | the task | its reason | the task last changed state |
 | `failed` | the task | its reason, then `revive: priory revive <task>` | the task last changed state |

@@ -1647,6 +1647,7 @@ enum Input {
     Act(Act),
     Snooze(Snooze),
     Ack(crate::ack::Ack),
+    Handover(crate::handover::Handover),
     Choice(sections::Choice),
     Comment(sections::Comment),
     PlanComment(Called<crate::plan::CommentLine>),
@@ -2217,6 +2218,10 @@ fn take_line(
         Ok(Input::LaneAct(line)) => person(db, Person::LaneAct(line)),
         Ok(Input::Snooze(snooze)) => person(db, Person::Snooze(snooze)),
         Ok(Input::Ack(ack)) => person(db, Person::Ack(ack)),
+        Ok(Input::Handover(handover)) => Ok((
+            replied(crate::handover::handover(db, &handover, trace)?),
+            None,
+        )),
         Ok(Input::Choice(choice)) => person(db, Person::Choice(choice)),
         Ok(Input::Comment(comment)) => person(db, Person::Comment(comment)),
         Ok(Input::PlanComment(line)) => person(db, Person::PlanComment(line)),

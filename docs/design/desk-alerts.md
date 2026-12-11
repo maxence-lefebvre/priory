@@ -10,6 +10,7 @@ Status: slices 1 to 10 are built: each desk item carries its `priority`, the des
 only alarms, warnings and to-dos can be `next`, `priory ack` acknowledges one item at a time, an
 unacknowledged alarm or ask notifies again, `priory quiet` silences every notification for a time,
 a stalled queue is a desk row, and the pause, the spend caps and the pools fold what they hold.
+Slice 14 is built too: `priory handover` hands one ask to its task's lead.
 
 An **alert** in this page is a desk item, a banner or a desk line, seen as a condition that needs a
 person. The page keeps Priory's own words for each item, and uses "alert" only for the model.
@@ -72,10 +73,10 @@ twelve kinds of row share the last one. The banners and lines sit outside the ra
 - **Snooze it.** `priory snooze` hides an `ask`, `blocked`, `failed` or `prompt` item until a time,
   or until something meaningful changes (`crates/priory-core/src/snooze.rs:75`,
   [desk.md](../daemon/desk.md#snooze)). A snoozed item neither ranks nor notifies.
-- **Hand it over.** No person can. A `hands-off` task routes its asks to a lead agent before the
+- **Hand it over.** No person could. A `hands-off` task routes its asks to a lead agent before the
   person, by a fixed rule ([tools.md](../daemon/tools.md#hands-off)). The routed ask stays on the
   desk with a routed mark and sends no notification. A lead that does not answer gives the ask back
-  as its next revision, which notifies.
+  as its next revision, which notifies. Slice 14 added `priory handover`.
 
 No action means "I have seen this and own it" while the condition stays. Snooze hides the item;
 every other action ends it.
@@ -388,7 +389,9 @@ Claude Design artifact that a person reviewed, before any code.
 12. Not built. Suppression by an intake source: waits on a failing source's events fold under its
     `intake` report, with a test that they return when the source polls again.
 13. Not built. An aggregate of the asks at one human step, with one notification per new member.
-14. Not built. Hand to lead: `priory handover ASK` and its endpoint, under the `hands-off` rules.
+14. Built. Hand to lead: `priory handover ASK` and `POST /api/asks/{id}/handover`, under the
+    `hands-off` rules. See [tools.md](../daemon/tools.md#hand-an-ask-to-the-lead). A routed ask
+    can still be `next`, as under `hands-off`.
 15. Not built. The web Desk shows each row's priority. Needs a reviewed design first.
 16. Not built. The web Desk's Acknowledge action, after slice 4. Needs a reviewed design first.
 17. Not built. The web Desk's Quiet for an hour action, after slice 6. Needs a reviewed design
