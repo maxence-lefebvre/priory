@@ -3580,7 +3580,15 @@ fn kept_kit(
         .as_ref()
         .and_then(|name| factory.agents.get(name));
     let candidates = crate::memories::layer(db, Some(held.task))?;
-    let sources = crate::kit::sources(factory, kit, &candidates, agent.map(|agent| &agent.value));
+    let step = factory
+        .workflows
+        .get(&held.workflow)
+        .and_then(|workflow| workflow.value.step(&held.step));
+    let named = agent.and_then(|agent| match step {
+        Some(step) => step.named_skills(&agent.value),
+        None => agent.value.skills.as_deref(),
+    });
+    let sources = crate::kit::sources(factory, kit, &candidates, named);
     Ok(sources.hash() == held.kit_hash)
 }
 
@@ -3638,7 +3646,8 @@ fn start(
         return Ok(Err(format!("step {} names no known agent", step.id)));
     };
     let candidates = crate::memories::layer(db, Some(admission.task))?;
-    let sources = crate::kit::sources(factory, kit, &candidates, Some(&agent.value));
+    let named = step.named_skills(&agent.value);
+    let sources = crate::kit::sources(factory, kit, &candidates, named);
     for skill in &sources.missing {
         let held = match sources.commit {
             Some(commit) => format!(
@@ -4400,7 +4409,8 @@ fn compact_idle(
         let Some(due) = idle::due(db, name)? else {
             continue;
         };
-        let sources = crate::kit::sources(trace.factory, kit, &candidates, Some(&agent.value));
+        let named = agent.value.skills.as_deref();
+        let sources = crate::kit::sources(trace.factory, kit, &candidates, named);
         let tmux = format!("priory-idle-{name}");
         let id = idle::begin(db, name, &due.session, &tmux)?;
         let dir = Path::new(&due.worktree);

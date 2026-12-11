@@ -4,7 +4,8 @@ A run is one task step worked by one agent's harness process. Each second, the d
 for each `queued` or `ready` task whose step decides `model`, in [queue](#queue) order, if it fits
 in the [room](room.md), so a factory never runs more agents than its machines can take. A model step
 that leads to another model step with the same agent carries the process on into a new run, so each
-run has at most one result. A step with another agent gets a new run and a new process (see
+run has at most one result. A step with another agent, or with other
+[`skills`](skills.md#skills-per-step), gets a new run and a new process (see
 [tools.md](tools.md#moving-on)).
 
 Before it starts runs, each tick checks every `queued` and `ready` task's step. A step its workflow

@@ -332,6 +332,42 @@ fn load(dir: &Path) -> Option<factory::Factory> {
         .ok()
 }
 
+/// The factory in `dir`, and the files of the kit checkout `kit` when given, once both load and
+/// check with no problems.
+fn load_with_kit(
+    dir: &Path,
+    kit: Option<&Path>,
+) -> Option<(factory::Factory, Option<factory::KitFiles>)> {
+    let Some(kit) = kit else {
+        return load(dir).map(|factory| (factory, None));
+    };
+    rules::validated_with_kit(dir, kit)
+        .inspect_err(|problems| {
+            for problem in problems {
+                eprintln!("{problem}");
+            }
+        })
+        .ok()
+        .map(|(factory, files)| (factory, Some(files)))
+}
+
+/// Removes `flag` and the value after it from `args`: none without the flag, an error when it has
+/// no value or comes twice.
+fn take_value(args: &mut Vec<OsString>, flag: &str) -> Result<Option<OsString>, ()> {
+    let Some(at) = args.iter().position(|arg| arg == flag) else {
+        return Ok(None);
+    };
+    if at + 1 >= args.len() {
+        return Err(());
+    }
+    let value = args.remove(at + 1);
+    args.remove(at);
+    if args.iter().any(|arg| arg == flag) {
+        return Err(());
+    }
+    Ok(Some(value))
+}
+
 /// Runs `run` on the factory in `dir`, once it loads with no problems.
 /// This runner's name and the open waits the intake polls for, read from `PRIORY_DB`; none when the
 /// intake runs without a state file.
@@ -3030,20 +3066,26 @@ fn links(mut args: Vec<String>) -> ExitCode {
 
 /// Prints what `GET /api/flows` serves: `priory flows [DIR] --json`. `priory check --explain`
 /// prints the same facts as text.
-fn flows(mut args: Vec<String>) -> ExitCode {
+fn flows(args: Vec<String>) -> ExitCode {
+    let mut args: Vec<OsString> = args.into_iter().map(OsString::from).collect();
     let Some(at) = args.iter().position(|arg| arg == "--json") else {
         return usage();
     };
     args.remove(at);
+    let kit = match take_value(&mut args, "--kit") {
+        Ok(kit) => kit.map(PathBuf::from),
+        Err(()) => return usage(),
+    };
     let dir = match &args[..] {
         [] => factory::folder(None),
-        [dir] if !dir.starts_with("--") => PathBuf::from(dir),
+        [dir] if !dir.to_string_lossy().starts_with("--") => PathBuf::from(dir),
         _ => return usage(),
     };
-    let Some(factory) = load(&dir) else {
+    let Some((factory, files)) = load_with_kit(&dir, kit.as_deref()) else {
         return ExitCode::FAILURE;
     };
-    let mut flows = listing::flows(&factory);
+    let loaded = kit.as_deref().zip(files.as_ref());
+    let mut flows = listing::flows(&factory, loaded);
     listing::with_risk_estimates(&mut flows, history(&factory).as_ref());
     println!("{flows}");
     ExitCode::SUCCESS
@@ -5861,11 +5903,15 @@ fn send(verb: &str, line: &str) -> ExitCode {
     }
 }
 
-/// `priory check [DIR] [--verbose] [--explain [--json]]` or `priory check [DIR] --tokens`.
-fn check(args: Vec<OsString>) -> ExitCode {
+/// `priory check [DIR] [--kit KIT] [--verbose] [--explain [--json]]` or `priory check [DIR] --tokens`.
+fn check(mut args: Vec<OsString>) -> ExitCode {
     if args.iter().any(|arg| arg == "--repo") {
         return check_repo(args);
     }
+    let kit = match take_value(&mut args, "--kit") {
+        Ok(kit) => kit.map(PathBuf::from),
+        Err(()) => return usage(),
+    };
     let (flags, dirs): (Vec<_>, Vec<_>) = args
         .iter()
         .partition(|arg| arg.to_str().is_some_and(|arg| arg.starts_with("--")));
@@ -5876,7 +5922,7 @@ fn check(args: Vec<OsString>) -> ExitCode {
         [] => (false, false, false),
         ["--explain"] => (true, false, false),
         ["--explain", "--json"] | ["--json", "--explain"] => (true, true, false),
-        ["--tokens"] if !verbose => (false, false, true),
+        ["--tokens"] if !verbose && kit.is_none() => (false, false, true),
         _ => return usage(),
     };
     let dir = match &dirs[..] {
@@ -5884,9 +5930,10 @@ fn check(args: Vec<OsString>) -> ExitCode {
         [dir] => PathBuf::from(dir),
         _ => return usage(),
     };
-    let Some(factory) = load(&dir) else {
+    let Some((factory, kit)) = load_with_kit(&dir, kit.as_deref()) else {
         return ExitCode::FAILURE;
     };
+    let known = priory_factory::skills::Known::new(&factory, kit.as_ref());
     if ask_tokens {
         return tokens::check(&factory);
     }
@@ -5918,6 +5965,9 @@ fn check(args: Vec<OsString>) -> ExitCode {
         if verbose || !warning.quiet() {
             eprintln!("{warning}");
         }
+    }
+    for hidden in known.hides() {
+        eprintln!("warning: {hidden}");
     }
     if explain {
         print_explanation(&factory, json);
@@ -6066,10 +6116,11 @@ fn warn_of_stale_herdr_layout(factory: &factory::Factory, dir: &Path) {
 fn print_explanation(factory: &factory::Factory, json: bool) {
     let risk = history(factory);
     if json {
-        let mut flows = listing::flows(factory);
+        let mut flows = listing::flows(factory, None);
         listing::with_risk_estimates(&mut flows, risk.as_ref());
         if let Some(flows) = flows.as_object_mut() {
             flows.remove("workflows");
+            flows.remove("kit");
             let investigators: Vec<_> = explain::investigators(factory)
                 .into_iter()
                 .map(|investigator| {

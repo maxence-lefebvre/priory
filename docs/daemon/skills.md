@@ -322,6 +322,43 @@ In a factory without `[kit]`, `priory check` refuses a name that is no skill of 
 factory nor the runner's kit commit holds gives no skill, and the daemon's log names it once per run
 start. The task is not blocked, since a failed kit fetch never blocks runs either.
 
+### Checking against a kit
+
+`priory check --kit KIT` loads the kit checked out in the folder `KIT` beside the factory, with the
+paths `[kit]` names, and checks the kit's files as a runner does a fetched commit. With it:
+
+- A name in `skills` that neither the factory nor the kit holds is an error, with the agent's file
+  and line, before any run starts.
+- A Codex agent's 8192-byte limit counts the kit's instructions, its memories and its skills the
+  agent gets, merged with the factory's as a run gets them.
+- Each factory skill or memory that hides the kit's prints a warning, as the daemon logs it:
+  `warning: the factory's skill release-notes hides the kit's`.
+
+`KIT` is any checkout of the kit repository, such as a clone at the `ref` runners fetch. `priory
+check` does not fetch it, so it checks the commit you have. A factory without `[kit]` refuses the
+flag. `priory flows --kit KIT` lists the kit's skills the same way (see
+[serve.md](../reference/serve.md#flows)).
+
+### Skills per step
+
+A model step can narrow its agent's list for its own runs, with `skills` on the step (see
+[workflows.md](../reference/workflows.md#step-keys)). One agent can then serve a plan step and an
+implement step with different skills, in one session. Unset, the step's runs get the agent's list.
+The step's list may name only skills its agent's list holds, when the agent has one, and follows
+the agent's rules for a name nobody holds.
+
+A process cannot reload its plugins. So a run carries its process into the next step of the same
+agent only when both steps have the same `skills`, equal as sets, both unset counting as equal.
+Otherwise the run ends `moved`, and the next step starts a new process that resumes the same session
+with its own plugin folder, or its own skill index on Codex. A kept run wakes in its process only on
+the same condition (see [kept-runs.md](kept-runs.md#a-wake)).
+
+`priory check` refuses `skills` on a step with no `agent`, which includes a debate step, and on a
+step whose agent has `session = "shared"` or runs in the cloud. A shared session's digest and its
+idle compaction follow the agent's list, and a cloud environment's setup script writes the agent's
+skills, so none of them can follow a step's list. A Codex agent's limit still counts the agent's
+list, not each step's.
+
 The list narrows only what Priory adds. A run still reads the person's own `~/.claude` or `~/.codex`
 and the skills of the repository it works in, and every run gets the instructions and the memory
 index. The list is not a permission: a run with a shell can read any plugin folder under Priory home.
@@ -348,9 +385,10 @@ change to the agent's prompt (see [sessions.md](sessions.md#when-the-agent-chang
 - Priory never removes an old plugin folder, memory snapshot, kit or memories repository checkout,
   or `.system.md` file. They are small. Since they are read-only, run
   `chmod -R u+w $PRIORY_HOME/kit` before you remove them yourself.
-- `priory check` cannot see a kit's files, so it neither warns about a factory skill that hides a
-  kit skill nor counts the kit's instructions or skills toward a Codex agent's 8192-byte limit. A
-  Codex run whose merged instructions pass tmux's limit fails to start.
+- Without `--kit`, `priory check` cannot see a kit's files, so it neither warns about a factory
+  skill that hides a kit skill nor counts the kit's instructions or skills toward a Codex agent's
+  8192-byte limit (see [Checking against a kit](#checking-against-a-kit)). A Codex run whose merged
+  instructions pass tmux's limit fails to start.
 - No test runs a real Claude Code or Codex: that a Claude run lists and uses `priory:<name>`, and
   that a Codex run reads a skill through its index, is checked by hand.
 - Nothing keeps the runners' factory checkouts at one commit: a person pulls each one. The kit is

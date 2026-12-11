@@ -497,7 +497,7 @@ impl Served {
         Served {
             views: listing::views(factory).to_string(),
             links: listing::links(factory).to_string(),
-            flows: listing::flows(factory),
+            flows: listing::flows(factory, None),
             gates: crate::risk::Gates::of(factory),
             schedules: listing::schedule_triggers(factory),
             workflows: factory.requestable(),

@@ -2596,6 +2596,9 @@ pub struct Step {
     /// head of the task's branch, which nothing pushes from, removed when the run ends.
     #[serde(default)]
     pub checkout: Checkout,
+    /// Steps with an `agent` only: the skills this step's runs get, by name, in place of the
+    /// agent's `skills`. `[]` gives none.
+    pub skills: Option<Vec<String>>,
 }
 
 /// Where a model step's agent runs.
@@ -2610,6 +2613,11 @@ pub enum Checkout {
 }
 
 impl Step {
+    /// The skills list a run of this step by `agent` follows: the step's, else the agent's.
+    pub fn named_skills<'a>(&'a self, agent: &'a Agent) -> Option<&'a [String]> {
+        self.skills.as_deref().or(agent.skills.as_deref())
+    }
+
     /// The step's `budget` in dollars, or `None` when it has none or it is not an amount above
     /// zero, which `priory check` refuses.
     pub fn budget(&self) -> Option<f64> {
@@ -3766,34 +3774,6 @@ impl Factory {
     /// `instructions.md` without its surrounding blank lines, or nothing.
     pub fn instructions(&self) -> &str {
         self.instructions.as_deref().unwrap_or("").trim()
-    }
-
-    /// The index of the factory's memories, whose files are in `folder`, or nothing without any.
-    pub fn memory_index(&self, folder: &str) -> String {
-        memory_index(
-            folder,
-            self.memories
-                .iter()
-                .map(|(name, memory)| (name.as_str(), &memory.value)),
-        )
-    }
-
-    /// The instructions, then the index of the memories in `folder`, as every run gets them.
-    pub fn run_instructions(&self, folder: &str) -> String {
-        join_instructions(self.instructions(), &self.memory_index(folder))
-    }
-
-    /// `run_instructions`, then the index of the skills `agent` gets, as a Codex run gets them.
-    pub fn codex_instructions(&self, agent: &Agent) -> String {
-        let skills = self
-            .skills
-            .iter()
-            .filter(|(name, _)| agent.gets_skill(name))
-            .map(|(n, s)| (n.as_str(), &s.value));
-        join_instructions(
-            &self.run_instructions(MEMORY_FOLDER),
-            &skill_index(SKILL_FOLDER, skills),
-        )
     }
 
     /// The factory's `[consult]` table, if it has one.

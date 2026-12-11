@@ -58,7 +58,8 @@ pub(crate) fn of(db: &Connection, task: i64) -> rusqlite::Result<Option<Kept>> {
 }
 
 /// Whether a run of `step` can start in the process of `kept`, as a carried run does: the same
-/// agent, a step that is not irreversible and no debate, both in the task's worktree.
+/// agent, a step that is not irreversible and no debate, both in the task's worktree, and the
+/// same skills.
 pub(crate) fn carries(factory: &Factory, kept: &Kept, step: &Step) -> bool {
     let in_task = |step: Option<&Step>| step.is_none_or(|step| step.checkout == Checkout::Task);
     let from = factory
@@ -71,6 +72,17 @@ pub(crate) fn carries(factory: &Factory, kept: &Kept, step: &Step) -> bool {
         && step.debate.is_none()
         && in_task(Some(step))
         && in_task(from)
+        && same_skills(from, step)
+}
+
+/// Whether a run of `to` gets the skills a run of `from` got: their `skills`, equal as sets.
+/// A process cannot reload its plugins, so a change starts a new one.
+pub(crate) fn same_skills(from: Option<&Step>, to: &Step) -> bool {
+    fn set(step: Option<&Step>) -> Option<std::collections::BTreeSet<&String>> {
+        step.and_then(|step| step.skills.as_ref())
+            .map(|skills| skills.iter().collect())
+    }
+    set(from) == set(Some(to))
 }
 
 /// Starts the run of `task` at `step` in its kept process, as a carried run starts: a new run row
@@ -165,13 +177,16 @@ pub(crate) struct Held {
     pub session: String,
     pub agent: Option<String>,
     pub kit_hash: Option<String>,
+    pub workflow: String,
+    pub step: String,
 }
 
 /// Every kept run.
 pub(crate) fn all(db: &Connection) -> rusqlite::Result<Vec<Held>> {
     db.prepare(
-        "SELECT kept_runs.task, runs.tmux, runs.session, runs.agent, runs.kit_hash FROM kept_runs
-         JOIN runs ON runs.id = kept_runs.run ORDER BY kept_runs.task",
+        "SELECT kept_runs.task, runs.tmux, runs.session, runs.agent, runs.kit_hash, tasks.workflow,
+           runs.step FROM kept_runs JOIN runs ON runs.id = kept_runs.run
+         JOIN tasks ON tasks.id = kept_runs.task ORDER BY kept_runs.task",
     )?
     .query_map([], |row| {
         Ok(Held {
@@ -180,6 +195,8 @@ pub(crate) fn all(db: &Connection) -> rusqlite::Result<Vec<Held>> {
             session: row.get(2)?,
             agent: row.get(3)?,
             kit_hash: row.get(4)?,
+            workflow: row.get(5)?,
+            step: row.get(6)?,
         })
     })?
     .collect()

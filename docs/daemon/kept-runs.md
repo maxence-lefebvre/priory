@@ -36,7 +36,8 @@ process when the task's step can carry on there:
 
 - the same agent as the kept run's,
 - not an irreversible step, and no debate,
-- both steps in the task's worktree, with no `checkout = "detached"`.
+- both steps in the task's worktree, with no `checkout = "detached"`,
+- both steps with the same [`skills`](skills.md#skills-per-step).
 
 The new run is a new row of `runs`, on the kept run's tmux and harness sessions, as a run carried into
 the next step is ([tools.md](tools.md)). The [outbox](outbox.md) types the wake's prompt, with every

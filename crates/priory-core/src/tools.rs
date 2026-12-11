@@ -4914,7 +4914,7 @@ fn step_in(
             queue_first(tx, task, &entry_prompt(tx, task, step)?)?;
             // An irreversible step starts a new run, whose start checks its approval. A debater's
             // process never carries into the next step, nor a process into or out of a detached
-            // checkout, which runs elsewhere.
+            // checkout, which runs elsewhere, nor into a step with other skills.
             let task_checkout =
                 |step: Option<&Step>| step.is_none_or(|step| step.checkout == Checkout::Task);
             let carry = |run: &&Run| {
@@ -4923,6 +4923,7 @@ fn step_in(
                     && run.debate.is_none()
                     && task_checkout(Some(step))
                     && task_checkout(self::step(workflows, workflow, &run.step))
+                    && crate::kept::same_skills(self::step(workflows, workflow, &run.step), step)
             };
             // A cloud run has no process to carry on: each step starts its own session.
             let cloud = match from {

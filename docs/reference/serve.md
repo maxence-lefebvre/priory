@@ -1044,10 +1044,15 @@ web view's Flows panel. The server reads the factory when it starts and on each
 | `tools` | array of objects | Each guarded call an agent can make with no human decision: `agent`, `guard`, `workflow` and `why` |
 | `proofs` | array of objects | Each outcome the daemon verifies before it accepts it: `workflow`, `step`, `outcome` and `proof` |
 | `workflows` | array of objects | Each workflow by name: `name`, `start` and `steps` |
+| `kit` | string or `null` | The kit folder whose skills `skills` includes: `priory flows --kit KIT`'s `KIT`. `null` from the server and without `--kit` |
 
 A step has `id`, `decides`, `effect`, `kind`, `edges` and, when the step sets them, `agent`,
 `options`, `approves` and `autonomous`, and, on an irreversible step, `approved_by`: the human steps
-that approve it, as in `irreversible`. `kind` is how a drawing shows the step:
+that approve it, as in `irreversible`. A step with an `agent` also has `skills`: the skills its runs
+get, in name order, each with `name` and `source`, `factory` or `kit`, or `null` for a name no loaded
+source holds. The list is the step's `skills`, else its agent's, else every skill (see
+[skills.md](../daemon/skills.md#skills-per-agent)). With `kit` `null` in a factory with `[kit]`, a
+`null` source may be the kit's, and a step without a list shows only the factory's skills. `kind` is how a drawing shows the step:
 
 | `kind` | The step |
 | ------ | -------- |

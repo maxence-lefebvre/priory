@@ -19,7 +19,7 @@ pub const COMMANDS: &[Command] = &[
         verb: "check",
         summary: "Checks the factory's files, or a repository's readiness",
         usage: &[
-            "priory check [DIR] [--verbose] [--explain [--json]]",
+            "priory check [DIR] [--kit KIT] [--verbose] [--explain [--json]]",
             "priory check [DIR] --tokens",
             "priory check [DIR] --repo PATH [--json]",
         ],
@@ -30,6 +30,10 @@ pub const COMMANDS: &[Command] = &[
                 "lists each irreversible step with what approves it, and the outcomes the daemon verifies",
             ),
             ("--json", "prints the explanation or the score as JSON"),
+            (
+                "--kit KIT",
+                "also checks the kit checked out in KIT: a skill name nobody holds fails, and its files count toward a Codex agent's limit",
+            ),
             ("--repo PATH", "scores the repository at PATH instead"),
             (
                 "--verbose",
@@ -65,9 +69,15 @@ pub const COMMANDS: &[Command] = &[
     Command {
         verb: "flows",
         summary: "Prints every workflow as the Flows panels draw it",
-        usage: &["priory flows [DIR] --json"],
-        about: "Prints every workflow as the web view's Flows panels draw it.",
-        flags: &[("--json", "prints JSON, the only form")],
+        usage: &["priory flows [DIR] --json [--kit KIT]"],
+        about: "Prints every workflow as the web view's Flows panels draw it, with the skills each step's runs get.",
+        flags: &[
+            ("--json", "prints JSON, the only form"),
+            (
+                "--kit KIT",
+                "also lists the skills of the kit checked out in KIT",
+            ),
+        ],
     },
     Command {
         verb: "views",
