@@ -267,6 +267,7 @@ fn main() -> ExitCode {
             )
         }
         Some("dismiss") => dismiss(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
+        Some("handover") => handover(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("consult") => consult(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("ask") => match (args.next(), args.next(), args.next()) {
             (Some(name), Some(fields), None) => ask(&name.to_string_lossy(), &fields.to_string_lossy()),
@@ -4932,6 +4933,39 @@ fn dismiss(args: Vec<String>) -> ExitCode {
     let line =
         serde_json::to_string(&tools::Dismiss { dismiss, revision }).expect("a dismiss serializes");
     send("dismiss", &line)
+}
+
+/// Sends `priory handover [--revision N] ASK [--person NAME]` to the daemon: `NAME`, `me` by
+/// default, hands this machine's open ask ASK to the lead its task's trigger names.
+fn handover(args: Vec<String>) -> ExitCode {
+    let Some((revision, rest)) = revised(args) else {
+        return usage();
+    };
+    let (ask, person) = match &rest[..] {
+        [ask] => (ask, listing::ME),
+        [ask, flag, person] if flag == "--person" => (ask, person.as_str()),
+        _ => return usage(),
+    };
+    let local = ask_id(ask);
+    if remote_id(ask, &local).is_some() {
+        return exit(
+            "handover",
+            Err(format!(
+                "ask {ask} is another runner's: only that runner hands it to a lead"
+            )),
+        );
+    }
+    let handover = match local {
+        Ok(handover) => handover,
+        Err(error) => return exit("handover", Err(error)),
+    };
+    let line = serde_json::to_string(&priory_core::handover::Handover {
+        handover,
+        revision,
+        person: person.to_owned(),
+    })
+    .expect("a handover serializes");
+    send("handover", &line)
 }
 
 /// Refuses an `answer` or `dismiss` of `ask` that lacks the ask's revision, as an argument error.
