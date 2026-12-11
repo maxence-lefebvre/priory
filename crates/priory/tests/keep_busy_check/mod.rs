@@ -331,8 +331,13 @@ fn trusted_green(name: &str, green: &str, autonomous: bool) -> PathBuf {
 }
 
 fn check_verbose(dir: &Path) -> Outcome {
+    check_flags(dir, &["--verbose"])
+}
+
+fn check_flags(dir: &Path, flags: &[&str]) -> Outcome {
     let output = harness::priory()
-        .args(["check", "--verbose"])
+        .arg("check")
+        .args(flags)
         .arg(dir)
         .env(
             "HERDR_APP_HOME",
@@ -406,4 +411,122 @@ fn a_green_that_acknowledges_an_unknown_code_or_with_no_reason_is_refused() {
             "{name}"
         );
     }
+}
+
+const ACKNOWLEDGED: &str =
+    "acknowledge = { green-trusts-any = \"a person reviews every pull request\" }\n";
+
+#[test]
+fn an_acknowledged_warning_leaves_another_warning_of_the_factory_printing() {
+    let dir = trusted_green("zones-trust-acknowledged-staged", ACKNOWLEDGED, true);
+    let trigger = format!("{POOL_TRIGGER}lead = \"lead\"\nstaged = true\n");
+    fs::write(dir.join("triggers/backlog.toml"), trigger).unwrap();
+
+    let outcome = check(&dir);
+
+    assert_eq!(
+        (outcome.code, outcome.stderr.as_str()),
+        (
+            0,
+            "warning: triggers/backlog.toml:9: trigger `backlog` fills pool `backlog` with `staged = true`: its picked tasks stop before writing\n"
+        )
+    );
+}
+
+#[test]
+fn an_acknowledgement_whose_warning_no_longer_fires_shows_as_stale_only_under_verbose() {
+    let dir = trusted_green("zones-trust-acknowledged-approved", ACKNOWLEDGED, false);
+
+    let plain = check(&dir);
+    let verbose = check_verbose(&dir);
+
+    assert_eq!((plain.code, plain.stderr.as_str()), (0, ""));
+    assert_eq!(
+        (verbose.code, verbose.stderr.as_str()),
+        (
+            0,
+            "warning[green-trusts-any]: keep-busy.toml:7: `[zones.green]` acknowledges `green-trusts-any`, which no longer fires: remove the key\n"
+        )
+    );
+}
+
+#[test]
+fn verbose_with_tokens_is_refused_with_the_usage() {
+    let dir = trusted_green("zones-trust-verbose-tokens", ACKNOWLEDGED, true);
+
+    let outcome = check_flags(&dir, &["--verbose", "--tokens"]);
+
+    assert_eq!(outcome.code, 2);
+    assert!(
+        outcome.stderr.starts_with("usage: ")
+            && outcome
+                .stderr
+                .contains("priory check [DIR] [--verbose] [--explain [--json]]"),
+        "{}",
+        outcome.stderr
+    );
+    assert_eq!(outcome.stdout, "");
+}
+
+#[test]
+fn verbose_with_explain_prints_the_acknowledged_warning_and_the_same_explanation() {
+    let dir = trusted_green("zones-trust-verbose-explain", ACKNOWLEDGED, true);
+    let acknowledged = format!(
+        "warning[green-trusts-any]: {WARNING} (acknowledged: a person reviews every pull request)\n"
+    );
+
+    for json in [false, true] {
+        let flags: &[&str] = if json {
+            &["--explain", "--json"]
+        } else {
+            &["--explain"]
+        };
+        let plain = check_flags(&dir, flags);
+        let verbose = check_flags(&dir, &[&["--verbose"], flags].concat());
+
+        assert_eq!((plain.code, plain.stderr.as_str()), (0, ""), "json {json}");
+        assert_eq!(
+            (verbose.code, &verbose.stderr),
+            (0, &acknowledged),
+            "json {json}"
+        );
+        assert_eq!(verbose.stdout, plain.stdout, "json {json}");
+        if json {
+            serde_json::from_str::<serde_json::Value>(&verbose.stdout).unwrap();
+        }
+    }
+}
+
+#[test]
+fn keep_busy_warnings_print_before_the_kept_run_warnings() {
+    let dir = trusted_green("zones-trust-before-keep", "", true);
+    fs::write(
+        dir.join("factory.toml"),
+        "name = \"demo\"\n\n[runs]\nattach = \"bin/attach\"\n",
+    )
+    .unwrap();
+    fs::create_dir_all(dir.join("bin")).unwrap();
+    fs::write(dir.join("bin/attach"), "#!/bin/sh\nexit 0\n").unwrap();
+    let runnable = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    fs::set_permissions(dir.join("bin/attach"), runnable).unwrap();
+    let workflow = fs::read_to_string(dir.join("workflows/implement.toml"))
+        .unwrap()
+        .replace(
+            "prompt = \"Implement the issue.\"\n",
+            "prompt = \"Implement the issue.\"\nkeep = true\nattach = true\n",
+        );
+    fs::write(dir.join("workflows/implement.toml"), workflow).unwrap();
+
+    let outcome = check(&dir);
+
+    assert_eq!(
+        (outcome.code, outcome.stderr),
+        (
+            0,
+            format!(
+                "warning[green-trusts-any]: {WARNING}\n\
+                 warning: workflows/implement.toml:4: step `implement` has `keep = true` and `attach = true`, and `[serve] terminal` is not \"type\": no one can take the keyboard of its kept run, so people only watch it\n"
+            )
+        )
+    );
 }

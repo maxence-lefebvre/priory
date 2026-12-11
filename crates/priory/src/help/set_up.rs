@@ -33,7 +33,7 @@ pub const COMMANDS: &[Command] = &[
             ("--repo PATH", "scores the repository at PATH instead"),
             (
                 "--verbose",
-                "also prints each warning the factory acknowledged, with its reason",
+                "also prints each warning the factory acknowledged, with its reason, and each stale acknowledgement",
             ),
             (
                 "--tokens",

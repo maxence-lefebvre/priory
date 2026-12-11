@@ -5915,7 +5915,7 @@ fn check(args: Vec<OsString>) -> ExitCode {
     warn_of_stale_herdr_layout(&factory, &dir);
     let host = priory_runtime::room::hostname();
     for warning in priory_factory::rules::warnings(&factory, host.as_deref()) {
-        if verbose || warning.acknowledged.is_none() {
+        if verbose || !warning.quiet() {
             eprintln!("{warning}");
         }
     }

@@ -32,7 +32,8 @@ does and the page that describes it.
 - `priory check [DIR] [--verbose] [--explain [--json]]`: checks the factory's files and prints each
   problem with its file and line. A warning with a code prints as `warning[CODE]:`, and prints
   nothing once the file it is about acknowledges it. `--verbose` also prints each acknowledged
-  warning with its reason. See [keep-busy.md](keep-busy.md#zone-keys). `--explain` lists each irreversible step with what approves it, and the
+  warning with its reason, and each acknowledgement whose warning no longer fires, as stale. It
+  refuses `--tokens`. See [keep-busy.md](keep-busy.md#zone-keys). `--explain` lists each irreversible step with what approves it, and the
   outcomes the daemon verifies. See [workflows.md](workflows.md#irreversible-steps-and-their-gates).
   A factory with a debate step gets a last table, each debate's worst case. See
   [workflows.md](workflows.md#debate-steps). A factory with `[sandboxes]` gets a table of each

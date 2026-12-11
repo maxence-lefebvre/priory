@@ -170,4 +170,6 @@ tasks stop before writing. With `trust = "any"` and a `hands-off` green, it warn
 irreversible step marked `autonomous` in a workflow a green task runs: an item whose green label no
 person set can reach it with no person. That warning has the code `green-trusts-any`. With
 `acknowledge = { green-trusts-any = "..." }` in `[zones.green]`, a plain check prints it no more, and
-`priory check --verbose` prints it with its reason.
+`priory check --verbose` prints it with its reason. When the warning no longer fires, for example
+after `trust` went back to `person`, `--verbose` prints the acknowledgement as stale so you can
+remove the key, and a plain check prints nothing.
