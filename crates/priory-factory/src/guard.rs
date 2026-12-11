@@ -142,6 +142,7 @@ pub const UNREADABLE: &str = "unreadable";
 pub const PERSON_VERBS: &[&str] = &[
     "answer",
     "dismiss",
+    "handover",
     "deliver",
     "resume",
     "revive",
