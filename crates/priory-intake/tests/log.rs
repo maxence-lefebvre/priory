@@ -624,6 +624,68 @@ fn postgres_gives_up_on_a_frozen_link_after_its_timeout_and_waits_on_one_call_at
 
 #[cfg(feature = "postgres")]
 #[test]
+fn postgres_frees_the_publish_lock_of_a_link_frozen_mid_publish_after_its_timeout() {
+    let Some(store) = Postgres::new("frozen_lock") else {
+        return;
+    };
+    // Short, so the lock this test holds delays the other tests on the database by under a second.
+    let held = std::time::Duration::from_millis(600);
+    let proxy = proxy::Proxy::new(&store.url);
+    let frozen =
+        priory_intake::log::postgres::Postgres::connect(&store.url(&proxy.url), held, false)
+            .unwrap();
+    let mut admin = ::postgres::Client::connect(&store.url(&store.url), ::postgres::NoTls).unwrap();
+    admin
+        .batch_execute(
+            r#"CREATE FUNCTION slow() RETURNS trigger AS $$ BEGIN
+                 IF NEW.message LIKE '%"n":1%' THEN PERFORM pg_sleep(0.4); END IF;
+                 RETURN NEW;
+               END $$ LANGUAGE plpgsql;
+               CREATE TRIGGER slow BEFORE INSERT ON priory_log_messages
+                 FOR EACH ROW EXECUTE FUNCTION slow()"#,
+        )
+        .unwrap();
+    // The link freezes while the insert sleeps: the server holds the publish lock, idle in
+    // transaction, waiting on a commit that never comes.
+    let _publishing = std::thread::spawn(move || frozen.publish(OUTPUT, &event(1)).is_ok());
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    proxy.set(proxy::Link::Frozen);
+    let waiting = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    while admin
+        .query_one(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE application_name = $1 AND state = 'idle in transaction'",
+            &[&store.schema],
+        )
+        .unwrap()
+        .get::<_, i64>(0)
+        == 0
+    {
+        assert!(
+            std::time::Instant::now() < waiting,
+            "the frozen publish never held its transaction open"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+
+    let other =
+        priory_intake::log::postgres::Postgres::connect(&store.url(&store.url), TIMEOUT, false)
+            .unwrap();
+    let deadline = std::time::Instant::now() + TIMEOUT * 3;
+    loop {
+        match other.publish(OUTPUT, &event(2)) {
+            Ok(_) => break,
+            Err(error) if log::unreachable(&*error) && std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(error) => panic!("the frozen session still holds the publish lock: {error}"),
+        }
+    }
+    assert_eq!(numbers(&other, "daemon"), [2]);
+}
+
+#[cfg(feature = "postgres")]
+#[test]
 fn postgres_opens_while_its_link_is_cut_and_connects_once_it_is_back() {
     let Some(store) = Postgres::new("open_cut") else {
         return;
