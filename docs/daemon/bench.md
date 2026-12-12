@@ -140,7 +140,11 @@ benchmark file, its cases and its scorers come from `--head` for both.
    whose factory fails `priory check`.
 2. It reads each `judge` scorer's calibration from this machine's trace, as `priory score` does
    ([score.md](score.md#judges)). A judge that is not calibrated is left out on both sides, and
-   the table names it. A primary scorer that is such a judge stops the comparison.
+   the table names it. A primary scorer that is such a judge stops the comparison. It reads each
+   `decision` scorer's calibration and today's calls the same way. A decision scorer that is not
+   calibrated stays in and gives no score on both sides, and the header says why. Its calls in a
+   comparison count toward its `daily_calls` there, but no record of them reaches this machine's
+   trace.
 3. It prints an estimate: each case's recorded steps priced for each side's models, plus one judge
    call per recorded model step at what a call cost when the judge was calibrated, times `--runs`.
    It refuses to start when the estimate is over the budget, and names the `--runs` that fits.
@@ -207,7 +211,9 @@ up would find one by chance.
 
 The header also says when the diff between the two commits touches `scorers/` or `benchmarks/`,
 since the change then moved the ruler too, and names the cases whose capture left gaps. Each judge
-gets one line above the table with its agreement, or why it was left out.
+gets one line above the table with its agreement, or why it was left out. Each decision scorer gets
+one too: `decision <name>: <model>, agreed on <n>/<m> labeled cases`, or
+`no score on both sides: <name>: <why>`.
 
 ### Compare errors
 

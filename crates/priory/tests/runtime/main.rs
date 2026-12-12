@@ -55,6 +55,8 @@ mod compact;
 mod crashes;
 mod daemon;
 mod daemon_secrets;
+mod decision_gate;
+mod decision_scorer;
 mod deliveries;
 mod detached;
 mod direnv;

@@ -30,7 +30,7 @@ fn question(state: Value) -> Value {
     })
 }
 
-fn asks_point(factory: &Factory) -> Result<Point<'_>, String> {
+fn asks_point(factory: &Factory) -> Result<(Point<'_>, &Decision), String> {
     point(factory, ASKS, factory.asks(), &question(Value::Null))
 }
 
@@ -401,8 +401,7 @@ impl Calibrated {
 /// `priory calibrate asks`: asks the decision model each labeled ask and, when every call answered
 /// with one model, appends a `factory.decision.calibrated` record.
 pub fn calibrate(db: &mut Connection, factory: &Factory) -> Result<Calibrated, String> {
-    let point = asks_point(factory)?;
-    let decision = point.decision;
+    let (point, decision) = asks_point(factory)?;
     let path = factory.dir.join(&decision.evaluation);
     let cases = labels::load_asks(&path).map_err(|why| format!("{}: {why}", path.display()))?;
     let rows: Vec<Row> = cases

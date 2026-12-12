@@ -35,6 +35,11 @@
           "const": "intent",
           "description": "Asks the decision model `run` yes or no questions drawn from the trigger's intent and\nno-op cases.",
           "type": "string"
+        },
+        {
+          "const": "decision",
+          "description": "Asks the decision model `run` whether the change does what was asked, once its calibration\nagrees with a person's labels.",
+          "type": "string"
         }
       ]
     },
@@ -75,7 +80,7 @@
       ]
     },
     "agreement": {
-      "description": "For `judge` and `intent`, the least share of labeled cases it must get right before its\nverdict counts; 0.8 when unset.",
+      "description": "For `judge`, `intent` and `decision`, the least share of labeled cases it must get right\nbefore its verdict counts; 0.8 when unset.",
       "format": "double",
       "maximum": 1.0,
       "minimum": 0.0,
@@ -84,12 +89,21 @@
         "null"
       ]
     },
+    "daily_calls": {
+      "description": "For `decision`, the most calls the scorer makes in a local day; 200 when unset.",
+      "format": "uint32",
+      "minimum": 1,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
     "description": {
       "description": "What the scorer checks, in one line.",
       "type": "string"
     },
     "evaluation": {
-      "description": "For `judge`, the file beside the scorer that holds its labeled cases, named `*.eval.toml`.\nFor `intent`, the same, which its verdicts need before they count in the attention report.",
+      "description": "For `judge`, the file beside the scorer that holds its labeled cases, named `*.eval.toml`.\nFor `intent`, the same, which its verdicts need before they count in the attention report.\nFor `decision`, the same, in the judge's shape: it may name a judge's own file.",
       "type": [
         "string",
         "null"
@@ -112,7 +126,7 @@
       "type": "array"
     },
     "key_env": {
-      "description": "For `intent`, the environment variable that holds the decision model's key, never the key\nitself. `run` sees it, `PATH` and `HOME`, and no other variable.",
+      "description": "For `intent` and `decision`, the environment variable that holds the decision model's key,\nnever the key itself. `run` sees it, `PATH` and `HOME`, and no other variable.",
       "type": [
         "string",
         "null"
@@ -124,7 +138,7 @@
           "$ref": "#/definitions/ScoreKind"
         }
       ],
-      "description": "How it answers: `outcome`, `command`, `ask-shape`, `judge`, `held` or `intent`."
+      "description": "How it answers: `outcome`, `command`, `ask-shape`, `judge`, `held`, `intent` or `decision`."
     },
     "model": {
       "description": "For `judge`, the model that grades, such as `opus`.",
@@ -149,15 +163,25 @@
       ]
     },
     "run": {
-      "description": "For `command`, an executable in the factory folder: exit 0 passes, 1 fails, any other\nending is an error. For `intent`, a decision model in the factory folder: it reads the\nquestions as JSON on stdin and prints the answers as JSON.",
+      "description": "For `command`, an executable in the factory folder: exit 0 passes, 1 fails, any other\nending is an error. For `intent` and `decision`, a decision model in the factory folder: it\nreads the questions as JSON on stdin and prints the answers as JSON.",
       "type": [
         "string",
         "null"
       ]
     },
+    "threshold": {
+      "description": "For `decision`, the least probability of `yes` that passes; at or under one minus it\nfails, and between is no score. 0.9 when unset.",
+      "format": "double",
+      "maximum": 1.0,
+      "minimum": 0.5,
+      "type": [
+        "number",
+        "null"
+      ]
+    },
     "timeout": {
       "default": null,
-      "description": "For `command` and `intent`, how long it may run before Priory kills it; 20 minutes for\n`command` and 30 seconds for `intent` when unset.",
+      "description": "For `command`, `intent` and `decision`, how long it may run before Priory kills it; 20\nminutes for `command`, 30 seconds for `intent` and 5 seconds for `decision` when unset.",
       "pattern": "^0*[1-9][0-9]*[smhd]$",
       "type": "string"
     }

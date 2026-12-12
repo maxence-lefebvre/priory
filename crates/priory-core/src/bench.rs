@@ -650,7 +650,8 @@ pub fn compare(
             scorers.push(scorer.clone());
         }
     }
-    let calibrations = score::Judging::new(db, heads, None).calibrations;
+    let read = score::Judging::new(db, heads, None);
+    let (calibrations, decisions, mut calls) = (read.calibrations, read.decisions, read.calls);
     let mut judges = Vec::new();
     // A judge that is not calibrated is left out whole, on both sides.
     for (name, calibration) in &calibrations {
@@ -674,6 +675,21 @@ pub fn compare(
                 calibration.shown()
             )),
         }
+    }
+    // A decision scorer that is not calibrated stays in and gives no score on both sides.
+    for (name, decision) in &decisions {
+        if !scorers.contains(name) {
+            continue;
+        }
+        judges.push(match decision {
+            Ok((model, calibration)) => {
+                format!(
+                    "decision {name}: {model}, agreed on {}",
+                    calibration.shown()
+                )
+            }
+            Err(why) => format!("no score on both sides: {name}: {why}"),
+        });
     }
     let scorers: Vec<(String, ScoreOn)> = scorers
         .into_iter()
@@ -830,6 +846,8 @@ pub fn compare(
                 let mut judging = score::Judging {
                     calibrations: calibrations.clone(),
                     intents: Default::default(),
+                    decisions: decisions.clone(),
+                    calls: calls.clone(),
                     budget: Some(options.budget - spent),
                     spent: 0.0,
                     env: crate::secrets::daemon_env(heads),
@@ -845,6 +863,7 @@ pub fn compare(
                             .unwrap_or_default()
                     },
                 )?;
+                calls = judging.calls.clone();
                 let cost = replayed.spent + judging.spent;
                 spent += cost;
                 say(&format!(
@@ -1086,6 +1105,8 @@ mod tests {
             cost: 0.0,
             judged: None,
             intent: None,
+            decision: None,
+            held: None,
         }
     }
 

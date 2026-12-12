@@ -13,6 +13,9 @@ such as TypeSafe's Jev. The daemon asks one at three points:
   person would pick the recommendation, and answers only when the model is sure they would. A
   factory names the model in [`[decisions.asks]`](../reference/factory.md#decisionsasks).
 
+A [`decision` scorer](score.md#a-decision-scorer) asks one too, about a change, with the same
+calibration, `daily_calls` and fallback, as the point `scorer`. Its scorer file names the model.
+
 [The design note](../design/deciders.md) explains the choices behind both.
 
 ## Triage

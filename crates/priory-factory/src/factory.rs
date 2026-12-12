@@ -1836,23 +1836,23 @@ pub struct Scorer {
     pub description: String,
     /// What it reads: `result`, `diff`, `ask` or `merge`.
     pub on: ScoreOn,
-    /// How it answers: `outcome`, `command`, `ask-shape`, `judge`, `held` or `intent`.
+    /// How it answers: `outcome`, `command`, `ask-shape`, `judge`, `held`, `intent` or `decision`.
     pub kind: ScoreKind,
     /// For `outcome`, the outcomes that pass. For `ask-shape`, what every ask must show: `short`,
     /// `whatWaits` and `nextAction`.
     #[serde(default)]
     pub expect: Vec<String>,
     /// For `command`, an executable in the factory folder: exit 0 passes, 1 fails, any other
-    /// ending is an error. For `intent`, a decision model in the factory folder: it reads the
-    /// questions as JSON on stdin and prints the answers as JSON.
+    /// ending is an error. For `intent` and `decision`, a decision model in the factory folder: it
+    /// reads the questions as JSON on stdin and prints the answers as JSON.
     pub run: Option<PathBuf>,
-    /// For `command` and `intent`, how long it may run before Priory kills it; 20 minutes for
-    /// `command` and 30 seconds for `intent` when unset.
+    /// For `command`, `intent` and `decision`, how long it may run before Priory kills it; 20
+    /// minutes for `command`, 30 seconds for `intent` and 5 seconds for `decision` when unset.
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub timeout: Option<Duration>,
-    /// For `intent`, the environment variable that holds the decision model's key, never the key
-    /// itself. `run` sees it, `PATH` and `HOME`, and no other variable.
+    /// For `intent` and `decision`, the environment variable that holds the decision model's key,
+    /// never the key itself. `run` sees it, `PATH` and `HOME`, and no other variable.
     pub key_env: Option<String>,
     /// For `judge`, the model that grades, such as `opus`.
     pub model: Option<String>,
@@ -1860,9 +1860,10 @@ pub struct Scorer {
     pub prompt: Option<PathBuf>,
     /// For `judge`, the file beside the scorer that holds its labeled cases, named `*.eval.toml`.
     /// For `intent`, the same, which its verdicts need before they count in the attention report.
+    /// For `decision`, the same, in the judge's shape: it may name a judge's own file.
     pub evaluation: Option<PathBuf>,
-    /// For `judge` and `intent`, the least share of labeled cases it must get right before its
-    /// verdict counts; 0.8 when unset.
+    /// For `judge`, `intent` and `decision`, the least share of labeled cases it must get right
+    /// before its verdict counts; 0.8 when unset.
     #[schemars(range(min = 0.0, max = 1.0))]
     pub agreement: Option<f64>,
     /// For `held`, when the daemon grades the task: `merged + <n>` with a unit of `m`, `h` or
@@ -1877,6 +1878,13 @@ pub struct Scorer {
     /// `changes-requested`, `red-after-merge`, `reverted`, `marked-wrong` or `fixed`.
     #[serde(default)]
     pub fails: Vec<String>,
+    /// For `decision`, the least probability of `yes` that passes; at or under one minus it
+    /// fails, and between is no score. 0.9 when unset.
+    #[schemars(range(min = 0.5, max = 1.0))]
+    pub threshold: Option<f64>,
+    /// For `decision`, the most calls the scorer makes in a local day; 200 when unset.
+    #[schemars(range(min = 1))]
+    pub daily_calls: Option<u32>,
 }
 
 /// What a `held` scorer may name in `fails`: the outcome labels that can follow a merge, and
@@ -1937,9 +1945,18 @@ impl Scorer {
     pub fn timeout(&self) -> Duration {
         let default = match self.kind {
             ScoreKind::Intent => 30,
+            ScoreKind::Decision => 5,
             _ => 20 * 60,
         };
         self.timeout.unwrap_or(Duration::from_secs(default))
+    }
+
+    pub fn threshold(&self) -> f64 {
+        self.threshold.unwrap_or(0.9)
+    }
+
+    pub fn daily_calls(&self) -> u32 {
+        self.daily_calls.unwrap_or(200)
     }
 
     pub fn agreement(&self) -> f64 {
@@ -1989,6 +2006,9 @@ pub enum ScoreKind {
     /// Asks the decision model `run` yes or no questions drawn from the trigger's intent and
     /// no-op cases.
     Intent,
+    /// Asks the decision model `run` whether the change does what was asked, once its calibration
+    /// agrees with a person's labels.
+    Decision,
 }
 
 impl ScoreKind {
@@ -2000,6 +2020,7 @@ impl ScoreKind {
             ScoreKind::Judge => "judge",
             ScoreKind::Held => "held",
             ScoreKind::Intent => "intent",
+            ScoreKind::Decision => "decision",
         }
     }
 }
