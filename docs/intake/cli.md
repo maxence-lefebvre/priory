@@ -68,6 +68,7 @@ source event and the request on stdin, as [pre.md](pre.md#what-the-script-gets) 
 | ---------- | ----------- |
 | exits 0 | publishes the request, with the fields the script printed |
 | exits 1 | prints `dropped by <argv[0]>: <reason>` to stderr, exits 1 and publishes nothing |
+| exits 3 | publishes the request held, with an ask to a person, and prints `held by <argv[0]>: <question>` to stderr (see [pre.md](pre.md#asking-a-person)) |
 | fails, with `on_error = "pass"` | publishes the request unchanged, with `pre.failed`, and prints `warning: pre of trigger cli: <how it failed>` to stderr |
 | fails, with `on_error = "drop"` | prints `dropped by <argv[0]>, which failed: <how it failed>` to stderr, exits 1 and publishes nothing |
 

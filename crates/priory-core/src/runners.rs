@@ -735,7 +735,7 @@ fn requested(
         Some(owner) if owner.hold != Hold::Ended => Ok(Some("elsewhere")),
         // A comment on a pull request a task owns goes to that task, on whichever runner holds it.
         _ if crate::route::feedback(message, trace.factory)
-            && crate::state::joins(tx, message)? =>
+            && crate::state::joins(tx, message, trace.factory)? =>
         {
             Ok(None)
         }
@@ -3259,16 +3259,26 @@ mod tests {
 
     impl Pair {
         fn new() -> Pair {
+            Pair::with("")
+        }
+
+        /// A pair whose comment trigger runs a `pre` script.
+        fn screened() -> Pair {
+            Pair::with("\n[pre]\nargv = [\"scripts/pre\"]\n")
+        }
+
+        /// A pair whose comment trigger ends with `extra`.
+        fn with(extra: &str) -> Pair {
             let dir = std::env::temp_dir().join(format!("priory-feedback-{}", Uuid::new_v4()));
+            let trigger = format!(
+                "source = \"github\"\nrepo = \"owner/name\"\non = \"pull_request.comment\"\n\
+                 filter = {{ author = \"sam\" }}\nworkflow = \"implement\"\n{extra}"
+            );
             for (path, text) in [
                 ("factory.toml", "name = \"feedback\"\n"),
                 ("runners/a.toml", "platform = { os = \"linux\" }\n"),
                 ("runners/b.toml", "platform = { os = \"linux\" }\n"),
-                (
-                    "triggers/feedback.toml",
-                    "source = \"github\"\nrepo = \"owner/name\"\non = \"pull_request.comment\"\n\
-                     filter = { author = \"sam\" }\nworkflow = \"implement\"\n",
-                ),
+                ("triggers/feedback.toml", trigger.as_str()),
             ] {
                 let file = dir.join(path);
                 std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -3405,6 +3415,56 @@ mod tests {
             keyed[first] = 1;
             assert_eq!(pair.keyed(PULL_REQUEST), keyed);
         }
+    }
+
+    #[test]
+    fn a_screened_comment_reopens_the_done_task_on_its_own_runner_instead_of_claiming() {
+        let mut pair = Pair::screened();
+        pair.dbs[1]
+            .execute_batch(&format!(
+                "INSERT INTO tasks (id, key, workflow, step, state, trigger, source, changed)
+                   VALUES (1, '{PULL_REQUEST}', 'implement', 's', 'done', 'feedback', 'github',
+                     '2026-01-01T00:00:00Z');
+                 INSERT INTO owns (task, resource) VALUES (1, '{PULL_REQUEST}');"
+            ))
+            .unwrap();
+        for db in &pair.dbs {
+            db.execute(
+                "INSERT INTO claims (key, runner, request, hold) VALUES (?1, 'b', 'r', 'ended')",
+                [PULL_REQUEST],
+            )
+            .unwrap();
+        }
+        let data = json!({
+            "repo": "owner/name", "pull_request": 3, "head_branch": "fix", "open": true,
+            "author": "sam", "commenter": "sam", "url": "https://github.com/owner/name/pull/3#c1",
+            "triggers": ["feedback"],
+        });
+        let comment = Message::new(COMMENTED, data).subject(PULL_REQUEST);
+        let source = comment.id.to_string();
+        // `a`, with no fresh posting from `b`, flushes its claim first.
+        pair.publish(comment, 0);
+        let request = json!({ "workflow": "implement", "key": PULL_REQUEST, "trigger": "feedback",
+            "source": source, "pre": { "script": "scripts/pre" } });
+        pair.publish(
+            Message::new(TASK_REQUESTED, request).subject(PULL_REQUEST),
+            0,
+        );
+
+        let state: String = pair.dbs[1]
+            .query_row("SELECT state FROM tasks WHERE id = 1", [], |row| row.get(0))
+            .unwrap();
+        assert_ne!(state, "done");
+        let [_, (on_b, task)] = pair.requested();
+        assert_eq!((on_b.as_str(), task), ("reopened", Some(1)));
+        let claims: i64 = pair.dbs[1]
+            .query_row(
+                "SELECT count(*) FROM inbox WHERE type = ?1 AND json_extract(data, '$.runner') = 'b'",
+                [CLAIMED],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(claims, 0, "b claimed the pull request its done task owns");
     }
 
     use proptest::prelude::*;

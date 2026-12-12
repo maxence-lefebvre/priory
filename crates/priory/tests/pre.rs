@@ -803,11 +803,11 @@ fn a_failure_posts_one_report_and_a_run_that_exits_0_or_1_marks_it_read() {
     succeeded(&setup.intake());
     assert!(setup.desk_reports().is_empty());
 
-    setup.script("#!/bin/sh\ncat >/dev/null\nexit 3\n");
+    setup.script("#!/bin/sh\ncat >/dev/null\nexit 4\n");
     succeeded(&setup.intake());
     assert_eq!(
         setup.desk_reports(),
-        ["intake: pre of trigger agent-label: exit 3"]
+        ["intake: pre of trigger agent-label: exit 4"]
     );
     setup.script("#!/bin/sh\ncat >/dev/null\nexit 1\n");
     succeeded(&setup.intake());

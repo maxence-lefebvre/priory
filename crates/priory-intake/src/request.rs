@@ -311,11 +311,22 @@ pub fn add_screened(factory: &Factory, add: &Add) -> Result<Published, Refused> 
     added(factory, add, true)
 }
 
-/// What a screened request published: its key, and how its `pre` script failed when the request
-/// went through anyway.
+/// What a screened request published: its key, how its `pre` script failed when the request went
+/// through anyway, and `held by <script>: <question>` when the script asked a person first.
 pub struct Published {
     pub key: String,
     pub failed: Option<String>,
+    pub held: Option<String>,
+}
+
+/// `held by <script>: <question>` for a task request whose `pre` script asked a person first.
+fn held(task: &Message) -> Option<String> {
+    let pre = &task.data["pre"];
+    let question = pre["asked"].as_str()?;
+    Some(format!(
+        "held by {}: {question}",
+        pre["script"].as_str().unwrap_or_default()
+    ))
 }
 
 fn added(factory: &Factory, add: &Add, screened: bool) -> Result<Published, Refused> {
@@ -344,7 +355,8 @@ fn added(factory: &Factory, add: &Add, screened: bool) -> Result<Published, Refu
         if stored.message.time != task.time {
             return Err(Refused::Repeated(key));
         }
-        return Ok(Published { key, failed });
+        let held = held(&task);
+        return Ok(Published { key, failed, held });
     }
     claim_daily(factory, &*bus, &request, "cli", screened)
 }
@@ -376,12 +388,17 @@ fn claim_daily(
         return Ok(Published {
             key: printed,
             failed,
+            held: held(&decided),
         });
     }
     for n in 1.. {
         let key = format!("{prefix}:{today}-{n}");
         if claim(bus, request, &key, &decided)? {
-            return Ok(Published { key, failed });
+            return Ok(Published {
+                key,
+                failed,
+                held: held(&decided),
+            });
         }
     }
     unreachable!("a day has a free key")
@@ -872,11 +889,12 @@ fn requested(
     let source = source(request, &key, &name);
     let (task, failed) = screen(factory, screened, &source, task(request, &key, &source))?;
     let key = task.subject.clone().unwrap_or(key);
+    let held = held(&task);
     let bus = open(factory)?;
     for message in [source, task] {
         publish(&*bus, &message)?;
     }
-    Ok(Published { key, failed })
+    Ok(Published { key, failed, held })
 }
 
 /// The source event of `request` under `key`, its id named by `name`.
