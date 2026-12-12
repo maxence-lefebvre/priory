@@ -2639,36 +2639,18 @@ fn with_folded(line: &str, cause: &serde_json::Value) -> String {
     }
 }
 
-/// The intake banner, with the count of the stall reports and queued tasks folded under its log
-/// line while this runner is cut off from the log.
+/// The intake banner, with the count of the queued tasks folded under its log line while this
+/// runner is cut off from the log.
 fn with_log_folded(intake: &str, log: &serde_json::Value) -> String {
     let (Some(line), Some(folded)) = (log["line"].as_str(), log["folded"].as_array()) else {
         return intake.to_owned();
     };
-    let count = |kind: &str, one: &str, many: &str| match folded
-        .iter()
-        .filter(|item| item["kind"] == kind)
-        .count()
-    {
-        0 => None,
-        1 => Some(format!("1 {one}")),
-        n => Some(format!("{n} {many}")),
+    let tasks = match folded.len() {
+        0 => return intake.to_owned(),
+        1 => "1 queued task".to_owned(),
+        n => format!("{n} queued tasks"),
     };
-    let parts: Vec<String> = [
-        count("report", "stall report", "stall reports"),
-        count("queue", "queued task", "queued tasks"),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    if parts.is_empty() {
-        return intake.to_owned();
-    }
-    intake.replacen(
-        line,
-        &format!("{line}; it folds {}", parts.join(" and ")),
-        1,
-    )
+    intake.replacen(line, &format!("{line}; it folds {tasks}"), 1)
 }
 
 /// Prints `priory inbox|tasks|asks|desk|queue`, as a table or, with `--json`, as the JSON that

@@ -1825,7 +1825,6 @@ pub(crate) fn next(db: &Connection, now: Timestamp) -> rusqlite::Result<Option<V
     let mut items = rows(db, &desk_items(), [])?;
     let items = items.as_array_mut().expect("rows are an array");
     stall::escalate(items, now);
-    crate::suppress::cut_off(db, items)?;
     routed_to(db, items)?;
     acts(db, items)?;
     Ok(rank(items).into_iter().find(can_be_next))
@@ -1837,7 +1836,6 @@ pub(crate) fn unseen(db: &Connection, now: Timestamp) -> rusqlite::Result<Vec<Va
     let mut items = rows(db, &desk_items(), [])?;
     let items = items.as_array_mut().expect("rows are an array");
     stall::escalate(items, now);
-    crate::suppress::cut_off(db, items)?;
     let mut routed = db.prepare(
         "SELECT routed IS NOT NULL FROM asks
          WHERE id = ?1 AND name IS NULL OR name = ?2",
@@ -1872,7 +1870,6 @@ pub(crate) fn alarm(
     let mut items = rows(db, &desk_items(), [])?;
     let items = items.as_array_mut().expect("rows are an array");
     stall::escalate(items, now);
-    crate::suppress::cut_off(db, items)?;
     Ok(items
         .iter()
         .find(|item| {

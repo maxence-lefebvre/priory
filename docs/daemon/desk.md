@@ -191,22 +191,19 @@ The banner also carries the daemon's own troubles, joined by `; `:
 
 ### The log's fold
 
-While this runner cannot reach its log, the desk folds two kinds of row under the log's line:
+While this runner cannot reach its log, the desk folds the `queue` row of each task whose reason is
+`waits for its claim to reach the log` under the log's line. It matches each task's stored reason,
+never the row's text. `priory desk` adds the count to the line, such as
+`the log is unreachable since <time>: <error>; it folds 2 queued tasks`. `priory desk --json` and
+`/api/desk` carry the rows as `log.folded`.
 
-- each unread report from `stall`, posted for a run of this runner that sent no hook event;
-- the `queue` row of each task whose reason is `waits for its claim to reach the log`.
+Nothing else folds. A run that started goes on during the cut and its hook events reach this
+daemon (see [runners.md](runners.md#a-runner-cut-off-from-the-log)), so a `stall` report then is
+almost always a real hang: it stays a ranked alarm and can be the next thing. An ask never folds,
+and neither does another runner's row, even while that runner is quiet. The `stall` row of a
+stalled queue waits for room, not for the log, so it stays.
 
-It matches each row's stored source or reason, never its text. `priory desk` adds the count to the
-line, such as `the log is unreachable since <time>: <error>; it folds 1 stall report and 2 queued
-tasks`. `priory desk --json` and `/api/desk` carry the rows as `log.folded`. A folded report is never
-the next thing, and sends no notification and no repeat.
-
-Only this runner's own cut folds anything. An ask never folds, and neither does another runner's
-row, even while that runner is quiet. The `stall` row of a stalled queue waits for room, not for
-the log, so it stays.
-
-Once the log answers again, each folded row shows as its own row again. Each stall report still
-unread and unacknowledged sends one Web Push, so a run that stalled behind the cut alerts once.
+Once the log answers again, each folded row shows as its own row again.
 
 A source that starts failing, or recovers, moves the state's revision, so a client that waits on
 `/api/events` redraws the banner at once. The stopped banner, and the lines read from Priory home,

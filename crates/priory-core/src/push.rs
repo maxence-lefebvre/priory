@@ -140,7 +140,7 @@ impl Kind {
         }
         match (kind, state) {
             ("ask", _) => Some(Kind::Ask),
-            (_, "blocked" | "failed" | "delivery" | "returned") => Some(Kind::Stopped),
+            (_, "blocked" | "failed" | "delivery") => Some(Kind::Stopped),
             (_, "report") => Some(Kind::Intake),
             (_, "prompt" | "command") => Some(Kind::Uncertain),
             (_, "cap") => Some(Kind::Cap),
@@ -630,7 +630,7 @@ fn next(db: &Connection, sending: &Sending) -> rusqlite::Result<Option<i64>> {
 /// starts its rows at 1 again. The notification is `None` once the row left the queue, the ask
 /// closed or was asked again, the task left the state that queued it, or a person snoozed the
 /// item: those send nothing.
-pub(crate) fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
+fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
     let now = crate::stall::clock();
     let snoozed = |kind: &str, item: &str| {
         format!(
@@ -746,15 +746,8 @@ pub(crate) fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<Strin
                 .map(|(title, _)| (title, ask_page(&name))),
             None => None,
         }
-    } else if let Some(state @ ("report" | "landed" | "returned" | "prompt" | "command")) =
-        state.as_deref()
-    {
-        // A stall report that a cut from the log folded comes back as a report.
-        let kind = if matches!(state, "landed" | "returned") {
-            "report"
-        } else {
-            state
-        };
+    } else if let Some(state @ ("report" | "landed" | "prompt" | "command")) = state.as_deref() {
+        let kind = if state == "landed" { "report" } else { state };
         crate::listing::alarm(db, kind, &serde_json::json!(item), now)?.map(|(title, task)| {
             let url = task.map_or_else(|| "/".to_owned(), task_page);
             (title, url)
@@ -1122,7 +1115,6 @@ mod tests {
             .collect();
         sources.push(include_str!("spend.rs").to_owned());
         sources.push(include_str!("deliver.rs").to_owned());
-        sources.push(include_str!("suppress.rs").to_owned());
         let mut states = Vec::new();
         for source in sources {
             for queued in source.split("'alarm', ").skip(1) {
@@ -1151,7 +1143,7 @@ mod tests {
             states,
             [
                 "blocked", "cap", "command", "delivery", "failed", "landed", "prompt", "report",
-                "returned", "stall"
+                "stall"
             ]
         );
         for state in &states {
@@ -1188,17 +1180,13 @@ mod tests {
     fn each_kind_takes_its_own_rows_and_a_kind_not_chosen_takes_its_default() {
         let today = [
             "ask", "blocked", "cap", "command", "delivery", "failed", "prompt", "report",
-            "returned",
         ];
         assert_eq!(gets(None), today);
         assert_eq!(gets(Some("{}")), today);
         assert_eq!(gets(Some(r#"{"ask":false}"#)), today[1..]);
         for (only, rows) in [
             (Kind::Ask, &["ask"][..]),
-            (
-                Kind::Stopped,
-                &["blocked", "delivery", "failed", "returned"],
-            ),
+            (Kind::Stopped, &["blocked", "delivery", "failed"]),
             (Kind::Intake, &["report"]),
             (Kind::Uncertain, &["command", "prompt"]),
             (Kind::Cap, &["cap"]),

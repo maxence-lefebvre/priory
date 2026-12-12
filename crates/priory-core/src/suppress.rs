@@ -48,62 +48,25 @@ pub(crate) fn caps(db: &Connection, items: &mut Vec<Value>) -> rusqlite::Result<
 }
 
 /// The desk's `log`: null while this runner reaches its log, else its banner `line`, its `since`
-/// and the items the cut explains, which leave `items`: the unread `stall` reports of its runs and
-/// the `queue` items of its tasks that wait on the log. An item folds by its stored source or
-/// reason, never by the row's text. Only this runner's own cut is recorded, so another runner's
-/// items never fold.
+/// and the `queue` items of its tasks that wait for their claim to reach the log, which leave
+/// `items`. A task folds by its stored reason, never by the row's text. A `stall` report never
+/// folds: a started run goes on during the cut and its hook events reach this daemon, so a stall
+/// then is a real hang.
 pub(crate) fn log(db: &Connection, items: &mut Vec<Value>) -> rusqlite::Result<Value> {
     let Some(line) = crate::link::banner(db)? else {
         return Ok(Value::Null);
     };
     let since: String = db.query_row("SELECT since FROM log_link", [], |row| row.get(0))?;
-    let folded = cut_off(db, items)?;
-    Ok(json!({ "line": line, "since": since, "folded": folded }))
-}
-
-/// Takes the items a cut from the log explains out of `items`, and returns them. Nothing while this
-/// runner reaches its log.
-pub(crate) fn cut_off(db: &Connection, items: &mut Vec<Value>) -> rusqlite::Result<Vec<Value>> {
-    let cut: bool = db.query_row("SELECT EXISTS (SELECT 1 FROM log_link)", [], |row| {
-        row.get(0)
-    })?;
-    if !cut {
-        return Ok(Vec::new());
-    }
-    let waiting = db
+    let held = db
         .prepare(
             "SELECT id FROM tasks
              WHERE state IN ('queued', 'ready') AND substr(reason, 1, length(?1)) = ?1",
         )?
         .query_map([crate::runners::CLAIMING], |row| row.get(0))?
         .collect::<rusqlite::Result<HashSet<i64>>>()?;
-    let stalls = db
-        .prepare("SELECT seq FROM inbox WHERE type = ?1 AND subject = ?2 AND read IS NULL")?
-        .query_map([crate::post::REPORT, crate::handler::STALL], |row| {
-            row.get(0)
-        })?
-        .collect::<rusqlite::Result<HashSet<i64>>>()?;
-    let (folded, kept) = std::mem::take(items).into_iter().partition(|item| {
-        let id = |key: &str| item[key].as_i64();
-        (item["kind"] == "queue" && id("task").is_some_and(|task| waiting.contains(&task)))
-            || (item["kind"] == "report" && id("id").is_some_and(|seq| stalls.contains(&seq)))
-    });
+    let (folded, kept) = fold(std::mem::take(items), &held);
     *items = kept;
-    Ok(folded)
-}
-
-/// Queues one push, once this runner reaches its log again, for each unread `stall` report the cut
-/// folded that no person acknowledged, so a fault hidden behind the cut alerts once.
-pub(crate) fn returned(db: &Connection) -> rusqlite::Result<usize> {
-    db.execute(
-        "INSERT INTO push_queue (kind, item, state)
-         SELECT 'alarm', seq, 'returned' FROM inbox
-         WHERE type = ?1 AND subject = ?2 AND read IS NULL
-           AND NOT EXISTS (SELECT 1 FROM acks WHERE acks.kind = 'report'
-             AND acks.item = CAST(inbox.seq AS TEXT) AND acks.mark = inbox.time)
-           AND EXISTS (SELECT 1 FROM push_subscriptions)",
-        [crate::post::REPORT, crate::handler::STALL],
-    )
+    Ok(json!({ "line": line, "since": since, "folded": folded }))
 }
 
 /// Folds the keep busy `waiting` entries of each pool off or down under that pool in
@@ -203,35 +166,29 @@ mod tests {
         shown
     }
 
-    fn returned_pushes(db: &Connection) -> i64 {
-        db.query_row(
-            "SELECT count(*) FROM push_queue WHERE state = 'returned'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap()
+    fn pushes(db: &Connection) -> i64 {
+        db.query_row("SELECT count(*) FROM push_queue", [], |row| row.get(0))
+            .unwrap()
     }
 
     const STALLED: &str =
         "stall: run 7 of task 1 sent no hook event and its screen did not change for 10m";
 
+    fn claiming() -> (String, String) {
+        (
+            "queue".to_owned(),
+            format!("-: {}", crate::runners::CLAIMING),
+        )
+    }
+
     #[test]
-    fn a_cut_off_runner_folds_its_stall_reports_and_log_waits_and_nothing_else() {
+    fn a_cut_off_runner_folds_only_its_log_waits_and_its_stall_report_stays_next() {
         let db = crate::state::memory();
         runner(&db);
         tried(&db, false);
 
         let desk = desk(&db);
-        assert_eq!(
-            shown(&desk["log"]["folded"]),
-            [
-                (
-                    "queue".to_owned(),
-                    format!("-: {}", crate::runners::CLAIMING)
-                ),
-                ("report".to_owned(), STALLED.to_owned()),
-            ]
-        );
+        assert_eq!(shown(&desk["log"]["folded"]), [claiming()]);
         assert!(
             desk["log"]["line"]
                 .as_str()
@@ -239,37 +196,34 @@ mod tests {
                 .starts_with("the log is unreachable since "),
             "{desk}"
         );
+        let stall = desk["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["what"] == STALLED)
+            .unwrap_or_else(|| panic!("{desk}"));
+        assert_eq!(stall["priority"], "alarm", "{stall}");
         let kept = shown(&desk["items"]);
-        assert!(
-            kept.contains(&(
-                "report".to_owned(),
-                "intake: github on a desktop: 504".to_owned()
-            )),
-            "{kept:?}"
-        );
-        assert!(
-            kept.contains(&(
-                "queue".to_owned(),
-                "-: waits: lane core runs 2 of max_running 2".to_owned()
-            )),
-            "{kept:?}"
-        );
+        for row in [
+            ("report", "intake: github on a desktop: 504"),
+            ("queue", "-: waits: lane core runs 2 of max_running 2"),
+        ] {
+            assert!(
+                kept.contains(&(row.0.to_owned(), row.1.to_owned())),
+                "{kept:?}"
+            );
+        }
         assert!(
             kept.iter()
                 .any(|(kind, what)| kind == "ask" && what.starts_with("Ship it?")),
             "{kept:?}"
         );
-        assert!(!kept.contains(&("report".to_owned(), STALLED.to_owned())));
-        // A folded alarm is never next and never repeats.
-        let now = NOW.parse().unwrap();
-        let next = crate::listing::next(&db, now).unwrap().unwrap();
-        assert_eq!(next["what"], "intake: github on a desktop: 504");
-        let unseen = crate::listing::unseen(&db, now).unwrap();
-        assert!(
-            unseen.iter().all(|item| item["what"] != STALLED),
-            "{unseen:?}"
-        );
-        assert_eq!(returned_pushes(&db), 0);
+        assert!(!kept.contains(&claiming()), "{kept:?}");
+        // A stall during the cut is a real hang: it stays next.
+        let next = crate::listing::next(&db, NOW.parse().unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(next["what"], STALLED);
     }
 
     #[test]
@@ -285,66 +239,24 @@ mod tests {
             kept.contains(&("report".to_owned(), STALLED.to_owned())),
             "{kept:?}"
         );
-        assert!(
-            kept.contains(&(
-                "queue".to_owned(),
-                format!("-: {}", crate::runners::CLAIMING)
-            )),
-            "{kept:?}"
-        );
+        assert!(kept.contains(&claiming()), "{kept:?}");
         assert!(kept.iter().any(|(kind, _)| kind == "ask"), "{kept:?}");
-        assert_eq!(returned_pushes(&db), 0);
     }
 
     #[test]
-    fn a_reconnect_returns_the_folded_rows_and_pushes_each_stall_still_unread_once() {
+    fn a_reconnect_returns_the_log_waits_and_queues_no_push() {
         let db = crate::state::memory();
         runner(&db);
-        crate::post::report(
-            &db,
-            crate::handler::STALL,
-            "run 8 of task 1 sent no hook event",
-        )
-        .unwrap();
         tried(&db, false);
-        let folded = desk(&db)["log"]["folded"].as_array().unwrap().len();
-        assert_eq!(folded, 3);
-        db.execute(
-            "UPDATE inbox SET read = '2026-11-17T09:00:00Z' WHERE data ->> '$.line' LIKE 'run 8 %'",
-            [],
-        )
-        .unwrap();
+        assert_eq!(shown(&desk(&db)["log"]["folded"]), [claiming()]);
+        let before = pushes(&db);
 
         tried(&db, true);
 
         let desk = desk(&db);
         assert_eq!(desk["log"], Value::Null);
-        let kept = shown(&desk["items"]);
-        assert!(
-            kept.contains(&("report".to_owned(), STALLED.to_owned())),
-            "{kept:?}"
-        );
-        assert!(
-            kept.contains(&(
-                "queue".to_owned(),
-                format!("-: {}", crate::runners::CLAIMING)
-            )),
-            "{kept:?}"
-        );
-        assert_eq!(returned_pushes(&db), 1);
-        let row: i64 = db
-            .query_row(
-                "SELECT id FROM push_queue WHERE state = 'returned'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let notice: Value =
-            serde_json::from_str(&crate::push::notice(&db, row).unwrap().unwrap()).unwrap();
-        assert_eq!(notice["title"], "a run stalled", "{notice}");
-        // A second good try is no reconnect.
-        tried(&db, true);
-        assert_eq!(returned_pushes(&db), 1);
+        assert!(shown(&desk["items"]).contains(&claiming()), "{desk}");
+        assert_eq!(pushes(&db), before);
     }
 
     #[test]
