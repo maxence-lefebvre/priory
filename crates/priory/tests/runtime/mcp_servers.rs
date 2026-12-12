@@ -32,7 +32,7 @@ fn with_servers(agent: &str, servers: &str) -> String {
     agent.replacen("+++\n", &format!("+++\nmcpServers = {servers}\n"), 1)
 }
 
-fn assert_no_token(setup: &Setup, files: &[&str]) {
+pub(crate) fn assert_no_token(setup: &Setup, files: &[&str]) {
     for file in files {
         let text = fs::read_to_string(setup.dir.join(file)).unwrap_or_default();
         assert!(!text.contains(TOKEN), "{file} holds the token: {text}");

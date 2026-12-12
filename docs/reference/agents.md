@@ -102,11 +102,24 @@ connector of their account. So a run whose agent names a connector also gets:
 
 | Limit | What it covers |
 | ----- | -------------- |
-| A deny rule `mcp__<server>` in its `--settings` for each server it does not name | The `mcpServers` and each project's `mcpServers` of the person's Claude Code config, the worktree's `.mcp.json`, the machine's `managed-mcp.json`, and the connectors listed under `claudeAiMcpEverConnected` in the config: those that once connected on this machine |
-| The tool guard's denial of any other MCP tool (see [guard.md](../daemon/guard.md#servers-a-connector-run-does-not-name)) | A connector Priory cannot list, and a plugin's server |
+| A deny rule `mcp__<server>` in its `--settings` for each server it does not name | The `mcpServers` and each project's `mcpServers` of the person's Claude Code config, the worktree's `.mcp.json`, the machine's `managed-mcp.json`, the connectors listed under `claudeAiMcpEverConnected` in the config (those that once connected on this machine), and the servers of each plugin the person's or the worktree's Claude Code settings enable |
+| The tool guard's denial of any other MCP tool (see [guard.md](../daemon/guard.md#servers-a-connector-run-does-not-name)) | A connector Priory cannot list, and a server of a plugin whose files Priory cannot read |
 
 A server it does not name still starts, since Claude Code has no flag that keeps one out once strict
 mode is off. Its tools are denied.
+
+Priory finds a plugin's servers in its files and never runs the plugin. A plugin is enabled when
+`enabledPlugins` sets it to `true` in `settings.json` of the person's Claude Code folder
+(`$CLAUDE_CONFIG_DIR`, else `~/.claude`), or in the worktree's `.claude/settings.json` or
+`.claude/settings.local.json`; a later file's `false` turns it off. Its folder comes from
+`plugins/installed_plugins.json`, and from the marketplace's folder for a local marketplace. Its
+servers are those of its `.mcp.json` and of its manifest's `mcpServers`, and Claude Code names each
+`plugin:<name>:<server>`, `<name>` being the manifest's `name`. So the rule is
+`mcp__plugin_<name>_<server>`. Priory reads only regular files of at most 1 MiB, and only inside
+the plugin's folder: it refuses a manifest path that is absolute, holds `..` or resolves through a
+symlink to outside the folder. A file Priory cannot read or parse adds a line
+`priory daemon: agent <agent>: skipped "<file>": ...` to `daemon.log`, with names and paths quoted
+and escaped, and the run starts without its rules: the guard still denies those tools.
 
 `priory check` refuses a name it can tell is wrong. Whether the person's account has the connector,
 only the runner can tell: before the run starts, the daemon runs `claude mcp get "claude.ai <name>"`

@@ -10,7 +10,7 @@ so a run needs the person's connectors. Priory starts every Claude Code run with
 run gets the connectors its agent names, and no other.
 
 Status: partly built. The first slice is on main: the agent key `connectors`, its denials and its
-check ([agents.md](../reference/agents.md#connectors)). None of the later slices is built.
+check ([agents.md](../reference/agents.md#connectors)). Of the later slices, the second is built.
 
 ## What Claude Code does
 
@@ -39,8 +39,9 @@ Built. See [agents.md](../reference/agents.md#connectors).
    prefixed name, two names that give one tool prefix, and the key on a Codex agent.
 2. A run whose agent names a connector starts without `--strict-mcp-config`. Its `--settings` deny
    each other server Priory can list: the person's user and local scopes, the worktree's `.mcp.json`,
-   the machine's `managed-mcp.json` and `claudeAiMcpEverConnected`. A property test checks that the
-   denials cover every one of them and none the run names.
+   the machine's `managed-mcp.json`, `claudeAiMcpEverConnected` and, since the second later slice,
+   each enabled plugin's servers. A property test checks that the denials cover every one of them
+   and none the run names.
 3. The tool guard denies a tool of any server the run does not name, from `PRIORY_MCP_SERVERS`, so
    a connector Priory cannot list and a plugin's server are denied too.
 4. Before the run starts, the daemon checks each connector with `claude mcp get` in the background,
@@ -56,6 +57,18 @@ No schema change.
 
 1. Not built. Keep the servers a connector run does not name from starting, once Claude Code has a
    flag or setting that does it. Today they start and only their tools are denied.
-2. Not built. Read a plugin's servers from the person's enabled plugins, so a deny rule hides their
-   tools from the model as well as the guard.
+2. Built. Read a plugin's servers from the person's enabled plugins, so a deny rule hides their
+   tools from the model as well as the guard. Measured with Claude Code 2.1.346 and a plugin of a
+   local marketplace:
+   - `enabledPlugins` of a settings file names it `<plugin>@<marketplace>`, and
+     `plugins/installed_plugins.json` under the Claude Code folder holds its `installPath`. For a
+     local marketplace, Claude Code reads the plugin in the marketplace's folder, not the copy.
+   - Its servers are `plugin:<name>:<server>`, `<name>` being the manifest's `name`, so the tools
+     are `mcp__plugin_<name>_<server>__<tool>`.
+   - Its `.mcp.json`, wrapped in `mcpServers` or not, replaces the manifest's `mcpServers` (an
+     object, a path or a list of them) when both exist. Priory reads both, since denying a
+     server that never loads costs nothing.
+   - A malformed manifest loads none of the plugin's servers. Priory skips such a file with a line
+     in `daemon.log` and starts the run; the guard keeps denying the plugin's tools.
+   - Plugins that managed settings enable are not read.
 3. Not built. Show each connector's last check on the runner's health page.

@@ -81,6 +81,7 @@ mod kept;
 mod keys;
 mod kit;
 mod lessons;
+mod mcp_plugins;
 mod mcp_servers;
 mod mcp_tools;
 mod memories;
