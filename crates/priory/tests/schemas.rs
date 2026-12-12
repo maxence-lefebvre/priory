@@ -107,6 +107,8 @@ fn generated() -> Vec<(String, Value)> {
         event::<TaskClaimed>("priory.task.claimed"),
         event::<TaskHeld>("priory.task.held"),
         event::<PoolReleased>("priory.pool.released"),
+        event::<KeyClaimed>("priory.key.claimed"),
+        event::<KeyReleased>("priory.key.released"),
         event::<RunnerAlive>("priory.runner.alive"),
         event::<RunGranted>("priory.run.granted"),
         event::<RunRevoked>("priory.run.revoked"),

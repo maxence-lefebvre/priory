@@ -27,7 +27,7 @@ embedder's 30 second timeout. A hook spools its signal instead ([signals.md](sig
 
 `priory mcp --outside` is the MCP server of a session Priory did not start, such as a person's own
 Claude Code session, which the [Claude Code plugin](../adapters/claude-plugin.md) starts. It serves
-seven tools, and none that ends a step or acts on a task:
+eight tools, and none that ends a step or acts on a task:
 [Tools of `priory mcp --outside`](../reference/tools.md#tools-of-priory-mcp---outside) lists them.
 
 A call to any other tool is a JSON-RPC error, `unknown tool <name>`, and stores nothing. The server
@@ -54,6 +54,12 @@ blocks, and its reply says whether the answer will reach the session ([asks.md](
 An `add` takes the same request as [`POST /api/request`](../reference/serve.md#writes). The task
 records the session as `added_by`, or `outside` without an hc terminal, and the desk's Since you
 looked ends the request's line with `, added by session <session>`.
+
+A `claim` holds a task key for the person, as `priory claim` does (see [runs.md](runs.md#a-persons-claim)).
+It names the session as `session:<session>`, and names it by its Claude session alone without an hc
+terminal. The daemon queues the claim for the log, as it queues its other messages. The plugin's
+`SessionEnd` hook, `priory hook SessionEnd --outside`, asks the daemon to release each key the
+session claimed. A session that claimed none releases nothing.
 
 ### Answers from the session
 

@@ -2865,7 +2865,8 @@ fn act(
 ) -> Result<bool, Error> {
     // A code step's action is a start like a run's: this runner's filters hold it as they hold a run,
     // and it waits until the log says this runner keeps it.
-    if let Some(reason) = state::filtered(db, trace.factory, trace.runner.as_deref(), due.task)? {
+    let filtered = state::filtered(db, trace.factory, trace.runner.as_deref(), due.task)?;
+    if let Some(reason) = filtered.or(crate::person_claims::waits(db, due.task)?) {
         db.execute(
             "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
             rusqlite::params![due.task, reason],
@@ -3794,8 +3795,10 @@ fn start(
             }
         }
         crate::cloud::checked(admission.task);
-        // Preparing the worktree takes time, in which a filter's window can open.
-        if state::filtered(db, factory, runner, admission.task)?.is_some() {
+        // Preparing the worktree takes time, in which a filter's window can open or a person claim the key.
+        if state::filtered(db, factory, runner, admission.task)?.is_some()
+            || crate::person_claims::waits(db, admission.task)?.is_some()
+        {
             return Ok(Ok(()));
         }
         let session = uuid::Uuid::new_v4().to_string();
@@ -3920,8 +3923,10 @@ fn start(
             crate::connectors::Before::Blocked(reason) => return Ok(Err(reason)),
         }
     }
-    // Preparing the worktree takes time, in which a filter's window can open.
-    if state::filtered(db, factory, runner, admission.task)?.is_some() {
+    // Preparing the worktree takes time, in which a filter's window can open or a person claim the key.
+    if state::filtered(db, factory, runner, admission.task)?.is_some()
+        || crate::person_claims::waits(db, admission.task)?.is_some()
+    {
         return Ok(Ok(()));
     }
     let detached = step.checkout == factory::Checkout::Detached;

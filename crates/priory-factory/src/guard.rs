@@ -163,6 +163,7 @@ pub const PERSON_VERBS: &[&str] = &[
     "resume",
     "revive",
     "cancel",
+    "claim",
     "release",
     "hold",
     "move",

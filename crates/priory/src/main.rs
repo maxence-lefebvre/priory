@@ -15,6 +15,7 @@ use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 
 mod bulk;
+mod claim;
 mod follow;
 mod help;
 mod tokens;
@@ -248,6 +249,7 @@ fn main() -> ExitCode {
             }
             _ => usage(),
         },
+        Some("claim") => claim::run(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("give") => {
             let mut args: Vec<String> = args.map(|arg| arg.to_string_lossy().into_owned()).collect();
             let before = args.len();
@@ -311,6 +313,9 @@ fn main() -> ExitCode {
             (Some(event), None, None) => hook(&event.to_string_lossy()),
             (Some(event), Some(flag), None) if event == "PreToolUse" && flag == "--outside" => {
                 outside_hook()
+            }
+            (Some(event), Some(flag), None) if event == "SessionEnd" && flag == "--outside" => {
+                claim::session_ended()
             }
             _ => usage(),
         },

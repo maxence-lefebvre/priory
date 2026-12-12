@@ -29,7 +29,9 @@ fn the_outside_server_lists_its_tools_only_and_a_person_verb_is_an_unknown_tool(
         .collect();
     assert_eq!(
         names,
-        ["desk", "asks", "task", "ask", "add", "answer", "dismiss"]
+        [
+            "desk", "asks", "task", "ask", "add", "claim", "answer", "dismiss"
+        ]
     );
     for (reply, tool) in replies[1..]
         .iter()

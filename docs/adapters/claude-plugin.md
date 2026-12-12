@@ -19,6 +19,7 @@ the session's and never as the person's:
 | --- | ------------- | --- |
 | Read the desk, the asks, a task | the model and the person | the `desk`, `asks` and `task` tools, `/priory:desk` |
 | Add a task | the model and the person | the `add` tool, `/priory:add` |
+| Claim the key of the issue the session works on | the person, through the model | `/priory:claim`, which calls the `claim` tool |
 | Ask the person a question that outlives the session | the model | the `ask` tool, `/priory:ask` |
 | Answer or dismiss an ask a lead could answer | the model, as the session, and the person | the `answer` and `dismiss` tools; the desk, or a line the person runs |
 | Answer or dismiss any other ask, or any other person verb | the person only | the desk, or a line the person runs |
@@ -28,12 +29,13 @@ the session's and never as the person's:
 | File | What it does |
 | ---- | ------------ |
 | `.claude-plugin/plugin.json` | The manifest. The plugin is named `priory`, so its skills and command are `/priory:...` |
-| `.mcp.json` | Starts [`priory mcp --outside`](../daemon/tools.md#the-outside-server), which serves `desk`, `asks`, `task`, `ask`, `add`, `answer` and `dismiss` |
-| `hooks/hooks.json` | Runs [`priory hook PreToolUse --outside`](../daemon/tools.md#the-outside-hook) before each Bash call |
+| `.mcp.json` | Starts [`priory mcp --outside`](../daemon/tools.md#the-outside-server), which serves `desk`, `asks`, `task`, `ask`, `add`, `claim`, `answer` and `dismiss` |
+| `hooks/hooks.json` | Runs [`priory hook PreToolUse --outside`](../daemon/tools.md#the-outside-hook) before each Bash call, and [`priory hook SessionEnd --outside`](../reference/cli.md#commands-a-run-calls) when the session ends, which releases the keys the session claimed and does nothing when it claimed none |
 | `skills/desk/SKILL.md` | Reads the desk and says what needs the person, most urgent first |
 | `skills/ask/SKILL.md` | When the work is blocked on the person's decision, calls `ask` with a question, options, a recommendation and a trade-off, then goes on |
 | `skills/add/SKILL.md` | Turns a follow-up from the conversation into a task with one line of text |
 | `commands/answer.md` | `/priory:answer ASK`: shows the ask and prints the line that answers it |
+| `commands/claim.md` | `/priory:claim [KEY] [DURATION \| release]`: finds the key of the issue the session works on and claims it with the `claim` tool. Only the person runs it, so a claim is opt-in |
 | `statusline.mjs` | A status line with the count of open asks and blocked tasks, from `priory desk --json`. The person turns it on in their own settings (see [the guide](../using-priory-from-your-own-session.md#show-the-desk-in-the-status-line)) |
 
 A skill is also a slash command, so the three skills are `/priory:desk`, `/priory:ask` and

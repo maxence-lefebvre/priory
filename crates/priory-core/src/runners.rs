@@ -115,6 +115,7 @@ pub(crate) fn view(
         } else if crate::memories::handle(&tx, message)?.is_some()
             || crate::journals::handle(&tx, message)?.is_some()
             || crate::autopilot::handle(&tx, message, true)?.is_some()
+            || crate::person_claims::handle(&tx, message)?.is_some()
             || crate::post::heard(&tx, message, trace.factory)?
             || handle(&tx, message, viewer, trace, None)?.is_some()
         {
