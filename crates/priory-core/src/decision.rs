@@ -19,7 +19,7 @@ const TRIAGE: &str = "triage";
 /// The most bytes of state Priory sends in one call.
 const STATE_LIMIT: usize = 16 * 1024;
 
-/// The key Priory marks a feedback item with when a calibrated model sorted it `nothing-to-do`.
+/// The key Priory marks a feedback item with when a calibrated model sorted it and Priory acted.
 pub(crate) const DECIDED: &str = "decided";
 
 /// What a decision model answered one choice question.
@@ -394,9 +394,10 @@ fn calibrated(db: &Connection, factory: &Factory) -> Result<String, String> {
     Ok(model)
 }
 
-/// Whether the feedback item in `data` was sorted `nothing-to-do` by a calibrated decision model.
+/// Whether a calibrated decision model sorted the feedback item in `data`: as `nothing-to-do`, or
+/// as `persons-call` with the person asked. Either way it wakes no one.
 pub(crate) fn settled(data: &Value) -> bool {
-    data[DECIDED]["class"] == Class::NothingToDo.name()
+    class(data).is_some()
 }
 
 /// The class a calibrated decision model gave the feedback item in `data`, if it gave one.
@@ -406,7 +407,8 @@ pub(crate) fn class(data: &Value) -> Option<&str> {
 
 /// Before the daemon routes `message`: removes a mark it arrived with, then, when it is a feedback
 /// item a task holds and the factory has a calibrated triage model, asks the model and marks the
-/// item when the model sorts it `nothing-to-do` at the threshold. Every outcome but "no model" and
+/// item when the model sorts it `nothing-to-do` at the threshold, or `persons-call` at the
+/// threshold for an asleep task, which also asks the person. Every outcome but "no model" and
 /// "not an item" appends a `factory.decision.answered` record.
 pub(crate) fn triage(
     db: &mut Connection,
@@ -448,11 +450,14 @@ pub(crate) fn triage(
                 ))
             } else if answer.probability < decision.threshold() {
                 Some(format!("under the threshold {}", decision.threshold()))
-            } else if answer.choice != Class::NothingToDo.name() {
-                Some(format!(
-                    "Priory acts on nothing-to-do only, not {}",
-                    answer.choice
-                ))
+            } else if answer.choice == Class::Trivial.name() {
+                Some("Priory leaves trivial to the agent".to_owned())
+            } else if answer.choice == Class::PersonsCall.name() {
+                let state: String =
+                    db.query_row("SELECT state FROM tasks WHERE id = ?1", [task], |row| {
+                        row.get(0)
+                    })?;
+                (state != "asleep").then(|| format!("the task is {state}: its agent asks"))
             } else {
                 None
             };
@@ -473,8 +478,48 @@ pub(crate) fn triage(
         fields.retain(|_, value| !value.is_null());
     }
     let tx = db.transaction()?;
+    if class(&message.data) == Some(Class::PersonsCall.name()) {
+        let threshold = decision.threshold();
+        record["ask"] = json!(persons_call(&tx, message, task, &item, threshold)?);
+    }
     trace::record(&tx, trace, "factory.decision.answered", record)?;
     tx.commit()
+}
+
+/// Asks the person about the feedback item `item` that `message` holds, which a calibrated model
+/// sorted `persons-call` at `threshold` or above, on the asleep `task`, and returns the ask's id.
+/// The ask is named after the message, so a redelivered message raises no second one.
+fn persons_call(
+    tx: &rusqlite::Transaction,
+    message: &Message,
+    task: i64,
+    item: &str,
+    threshold: f64,
+) -> rusqlite::Result<i64> {
+    let data = &message.data;
+    let author = data["actor"].as_str().unwrap_or("someone");
+    let body: String = data["body"]
+        .as_str()
+        .unwrap_or_default()
+        .chars()
+        .take(400)
+        .collect();
+    let probability = data[DECIDED]["probability"].as_f64().unwrap_or_default();
+    let question = format!(
+        "{author} wrote on {item}: {body:?}. The triage model sorted it persons-call at \
+         {probability}, at or above the threshold {threshold}, so no run started for it. What \
+         should the agent do? Write the answer, or dismiss the ask to let the agent go on without one."
+    );
+    let name = format!("triage-{}", message.id);
+    tx.execute(
+        "INSERT INTO asks (task, step, kind, name, question, options, title)
+         SELECT id, step, 'agent', ?2, ?3, '[]', ?4 FROM tasks WHERE id = ?1
+         ON CONFLICT (name) DO NOTHING",
+        params![task, name, question, format!("persons-call: {item}")],
+    )?;
+    tx.query_row("SELECT id FROM asks WHERE name = ?1", [name], |row| {
+        row.get(0)
+    })
 }
 
 /// Why a feedback item got no answer: Priory made no call, or the call failed.

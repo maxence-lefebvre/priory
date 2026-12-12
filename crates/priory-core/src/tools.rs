@@ -2130,8 +2130,8 @@ pub(crate) fn after_close(kind: &str, data: &Value) -> Option<String> {
     ))
 }
 
-/// Whether `data` asks the agent for nothing: an approval, a dismissal, or an item a calibrated
-/// decision model sorted `nothing-to-do`.
+/// Whether `data` wakes no one: an approval, a dismissal, or an item a calibrated decision model
+/// sorted, which asks the agent for nothing or asks the person.
 fn settles(kind: &str, data: &Value) -> bool {
     (kind == REVIEWED && matches!(data["state"].as_str(), Some("approved" | "dismissed")))
         || crate::decision::settled(data)

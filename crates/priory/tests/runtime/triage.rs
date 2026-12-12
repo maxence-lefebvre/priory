@@ -495,7 +495,7 @@ fn a_thanks_under_the_threshold_wakes_the_task_as_today() {
 fn an_item_sorted_trivial_wakes_the_task_as_today() {
     let answers = "Thanks\ttrivial\t0.97\tjev-1.14.0\n";
     let setup = asleep_with_decisions("decision-trivial", answers, true);
-    wakes_as_today(&setup, "Priory acts on nothing-to-do only, not trivial");
+    wakes_as_today(&setup, "Priory leaves trivial to the agent");
 }
 
 #[test]
@@ -748,4 +748,87 @@ fn a_settled_comment_on_a_subscribed_issue_wakes_no_one() {
     setup.until_decided(1);
     stays_asleep(&setup);
     assert_eq!(setup.decided()[0]["acted"], true);
+}
+
+const QUESTION_URL: &str = "https://github.com/owner/repo/pull/7#issuecomment-701";
+
+/// Task 1, asleep, after a question its calibrated model sorts `persons-call` at 0.9, the
+/// threshold. Returns the daemon's ask about it, as `asks --json` lists it.
+fn asked_about_a_persons_call(name: &str) -> (Setup, serde_json::Value) {
+    let setup = asleep_with_decisions(name, ANSWERS, true);
+
+    setup.publish(&pull_comment("Should we drop the cache?"));
+
+    setup.until_decided(1);
+    stays_asleep(&setup);
+    let listed: serde_json::Value =
+        serde_json::from_slice(&setup.priory(&["asks", "--json"]).stdout).unwrap();
+    let asks = listed["asks"].as_array().unwrap().clone();
+    assert_eq!(asks.len(), 1, "{listed}");
+    (setup, asks[0].clone())
+}
+
+/// Asserts the next run's prompt carries `line` and the question, and that a result with no
+/// `feedback` records the question as a persons-call.
+fn goes_on_with(setup: &Setup, line: &str) {
+    setup.until("runs", |rows| rows.len() == 2);
+    let woken = setup.typed_with(line);
+    assert!(woken.contains("Should we drop the cache?"), "{woken}");
+    assert!(!woken.contains("sort each item by its URL"), "{woken}");
+    let (text, error) = result_sorting(setup, serde_json::Value::Null);
+    assert!(!error, "{text}");
+    let triage = &task_json(setup, "1")["triage"];
+    assert_eq!(triage[0]["item"], QUESTION_URL, "{triage}");
+    assert_eq!(triage[0]["class"], "persons-call", "{triage}");
+}
+
+#[test]
+fn a_persons_call_at_the_threshold_asks_the_person_and_starts_no_run() {
+    let (setup, ask) = asked_about_a_persons_call("decision-persons-call");
+
+    let decided = setup.decided();
+    assert_eq!(decided[0]["choice"], "persons-call");
+    assert_eq!(decided[0]["acted"], true, "{decided:?}");
+    assert!(decided[0]["ask"].is_i64(), "{decided:?}");
+    let question = ask["question"].as_str().unwrap();
+    assert!(question.contains(QUESTION_URL), "{question}");
+    assert!(question.contains("Should we drop the cache?"), "{question}");
+    assert!(
+        question.contains("at 0.9, at or above the threshold 0.9"),
+        "{question}"
+    );
+    assert_eq!(setup.rows("runs").len(), 1);
+}
+
+#[test]
+fn answering_the_persons_call_ask_wakes_the_task_with_the_answer_and_the_item() {
+    let (setup, _) = asked_about_a_persons_call("decision-persons-call-answered");
+    let id = setup.decided()[0]["ask"].to_string();
+
+    let answered = setup.priory(&["answer", &id, "Keep the cache", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    goes_on_with(
+        &setup,
+        &format!("Answer to ask {id} (revision 1): Keep the cache"),
+    );
+}
+
+#[test]
+fn dismissing_the_persons_call_ask_wakes_the_task_with_the_item() {
+    let (setup, _) = asked_about_a_persons_call("decision-persons-call-dismissed");
+    let id = setup.decided()[0]["ask"].to_string();
+
+    let dismissed = setup.priory(&["dismiss", &id]);
+
+    assert!(dismissed.status.success(), "{dismissed:?}");
+    goes_on_with(&setup, "without an answer. Continue your task.");
+}
+
+#[test]
+fn a_persons_call_under_the_threshold_wakes_the_task_as_today() {
+    let answers = "Thanks\tpersons-call\t0.6\tjev-1.14.0\n";
+    let setup = asleep_with_decisions("decision-persons-call-under", answers, true);
+    wakes_as_today(&setup, "under the threshold 0.9");
+    assert!(setup.rows("asks").is_empty());
 }
