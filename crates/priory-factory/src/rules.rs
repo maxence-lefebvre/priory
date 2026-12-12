@@ -681,6 +681,35 @@ would turn the overlap hold off: set `overlap = false` instead"
             };
             problems.push(problem(settings, settings.lines.field("guard"), message));
         }
+        let guard = &settings.value.guard;
+        let known = guard.names();
+        let granted: Vec<&String> = factory
+            .workflows
+            .values()
+            .flat_map(|flow| {
+                let steps = flow.value.steps.iter().flat_map(|step| &step.guard.allow);
+                flow.value.guard.allow.iter().chain(steps)
+            })
+            .collect();
+        for (name, cap) in &guard.caps {
+            let why = if !known.contains(name) {
+                UNKNOWN_GUARD
+            } else if name == PERSON || name == OUTSIDE {
+                PERSON_ONLY
+            } else if name == UNREADABLE {
+                UNREAD
+            } else if name == SIGN_IN {
+                SIGN_IN_ONLY
+            } else if !granted.contains(&name) {
+                "which no workflow's or step's `guard.allow` names, so nothing grants it"
+            } else if cap.max_per_task.is_none() && cap.max_per_day.is_none() {
+                "and caps nothing: set `max_per_task` or `max_per_day`"
+            } else {
+                continue;
+            };
+            let message = format!("`[guard.caps]` names `{name}`, {why}");
+            problems.push(problem(settings, settings.lines.field("guard"), message));
+        }
     }
     check_caps(factory, &mut problems);
     for (name, trigger) in &factory.triggers {
