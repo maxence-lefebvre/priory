@@ -270,7 +270,8 @@ impl Setup {
     fn answers(&self) -> bool {
         // A dismissal of no ask needs a daemon to refuse it.
         let output = self.priory(&["dismiss", "999"]);
-        !String::from_utf8_lossy(&output.stderr).contains("no priory daemon")
+        let said = String::from_utf8_lossy(&output.stderr);
+        !said.contains("no priory daemon") && !said.contains("stopped listening on")
     }
 
     fn wait(&self, what: &str, mut done: impl FnMut() -> bool) {
