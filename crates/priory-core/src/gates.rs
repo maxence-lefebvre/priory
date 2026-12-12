@@ -4,6 +4,7 @@
 //! before that step asks a person, and sends a result back once. docs/daemon/score.md describes
 //! them.
 
+use crate::decision::scorer::Fallback;
 use crate::score::{self, Gauge, Judging, Run, Score, Verdict};
 use crate::tools::{Answer, redirect};
 use crate::trace::{self, Trace};
@@ -173,6 +174,9 @@ type Graded = Vec<(Score, bool)>;
 #[derive(Default)]
 pub(crate) struct Grading {
     running: HashMap<i64, JoinHandle<Graded>>,
+    /// The decision scorers each running grading may call, one call each, held against their
+    /// `daily_calls` until its records are written, so gradings that run together never pass it.
+    reserved: HashMap<i64, Vec<String>>,
 }
 
 /// Drops the gates whose run ended, starts a grading for each gate that has none, and applies the
@@ -230,6 +234,21 @@ pub(crate) fn tick(
             Asked::None | Asked::Again => {}
         }
         let mut job = prepare(db, trace.factory, task, &read, &names)?;
+        for names in grading.reserved.values() {
+            for name in names {
+                *job.calls.entry(name.clone()).or_default() += 1;
+            }
+        }
+        let reserved = job
+            .gauges
+            .iter()
+            .filter(|gauge| matches!(gauge.decision, Some(Ok(_))))
+            .filter(|gauge| {
+                job.calls.get(&gauge.name).copied().unwrap_or_default() < gauge.scorer.daily_calls()
+            })
+            .map(|gauge| gauge.name.clone())
+            .collect();
+        grading.reserved.insert(id, reserved);
         job.lessons = lessons
             .and_then(|lessons| serde_json::from_str(&lessons).ok())
             .unwrap_or_default();
@@ -252,7 +271,9 @@ pub(crate) fn tick(
                 Ok((row.get(0)?, row.get(1)?))
             })?;
         let graded = joined(thread.join(), run, &step);
-        kills.extend(apply(db, trace, id, &graded, false, head)?);
+        let applied = apply(db, trace, id, &graded, false, head);
+        grading.reserved.remove(&id);
+        kills.extend(applied?);
     }
     Ok(kills)
 }
@@ -335,6 +356,7 @@ fn joined(thread: std::thread::Result<Graded>, run: i64, step: &str) -> Graded {
             judged: None,
             intent: None,
             decision: None,
+            held: None,
         };
         vec![(score, true)]
     })
@@ -438,7 +460,7 @@ fn grade(home: &Path, job: Job) -> Graded {
             };
             let score = score::measure(&job.dir, home, &job.task, gauge, run, &mut judging);
             // A decision scorer that fell back gave no score, so it neither passes nor refuses.
-            let counts = counts && (score.decision.is_none() || score.judged.is_some());
+            let counts = counts && score.held.is_none();
             (score, counts)
         })
         .collect();
@@ -454,6 +476,7 @@ fn grade(home: &Path, job: Job) -> Graded {
             judged: None,
             intent: None,
             decision: None,
+            held: None,
         };
         graded.push((score, true));
     }
@@ -519,17 +542,20 @@ fn apply(
     // A person reads the approval ask after a pre-review anyway, so an uncalibrated one asks nothing.
     // Only a gate that holds lessons is a pre-review: the same judge in another gate still holds.
     let reviewer = lessons.as_ref().and(trace.factory.pre_review());
-    let uncalibrated: Vec<String> = graded
+    let uncalibrated: Vec<(String, &str)> = graded
         .iter()
         .filter(|(score, counts)| !counts && reviewer != Some(score.scorer.as_str()))
         .map(|(score, _)| {
             let reason = score.reason.trim_start_matches("no score: ");
-            let why = reason.strip_prefix("not calibrated: ");
-            format!(
-                "{} is not calibrated: {}",
-                score.scorer,
-                why.unwrap_or(reason)
-            )
+            if let Some(held) = score.held {
+                return (
+                    format!("{} gave no score: {reason}", score.scorer),
+                    held.next(),
+                );
+            }
+            let why = reason.strip_prefix("not calibrated: ").unwrap_or(reason);
+            let line = format!("{} is not calibrated: {why}", score.scorer);
+            (line, Fallback::Uncalibrated.next())
         })
         .collect();
     if refusals.is_empty() && !uncalibrated.is_empty() && !through {
@@ -675,7 +701,7 @@ fn ask(
     id: i64,
     task: i64,
     judges: &[&str],
-    uncalibrated: &[String],
+    held: &[(String, &str)],
 ) -> rusqlite::Result<()> {
     let judges = serde_json::to_string(judges).expect("names serialize");
     let open: Option<i64> = tx
@@ -700,11 +726,16 @@ fn ask(
                 [id],
                 |row| row.get(0),
             )?;
+            let lines: Vec<&str> = held.iter().map(|(line, _)| line.as_str()).collect();
+            let mut next: Vec<&str> = held.iter().map(|(_, next)| *next).collect();
+            next.sort_unstable();
+            next.dedup();
             let question = format!(
-                "Gates hold results while {}. Calibrate it with priory score --calibrate, then answer {GRADE_AGAIN} to grade each result that waits on this ask again, or answer {LET_THROUGH} to store each of them this once.",
-                uncalibrated.join("; ")
+                "Gates hold results: {}. {}. Answer {GRADE_AGAIN} to grade each result that waits on this ask again, or answer {LET_THROUGH} to store each of them this once.",
+                lines.join("; "),
+                next.join(". ")
             );
-            let title = format!("gate held: {}", uncalibrated.join("; "));
+            let title = format!("gate held: {}", lines.join("; "));
             tx.execute(
                 "INSERT INTO asks (task, step, kind, name, question, options, title)
                  VALUES (?1, ?2, 'agent', ?3, ?4, ?5, ?6)",

@@ -141,11 +141,22 @@ One gated judge call may spend five times what one call cost on average when the
 calibrated, at least $0.01. When no scorer refuses and every judge counts, the daemon checks the
 result again, stores it, and the task moves on as its `Stop` would have moved it.
 
-### A judge that lost its calibration
+### A scorer that gave no score
 
 A gate does not pass a result that no calibrated judge read, and a judge that is not calibrated
 cannot refuse one. So when no scorer refuses and a judge did not count, the daemon keeps the result
 held and asks a person on the Desk, with the title `gate held: <scorer> is not calibrated: <why>`.
+A decision scorer that gave no score holds the result the same way, with the title
+`gate held: <scorer> gave no score: <why>`. The question names what to do before you answer:
+
+| Why | Next step the question names |
+| --- | --- |
+| Not calibrated, or another model answered | Calibrate it with `priory score --calibrate`, then grade again |
+| `unsure: ...` | Read the change: the model was not sure enough to grade it |
+| `the day's <n> calls are spent` | Raise its `daily_calls` or wait until tomorrow, then grade again |
+| `the change is over 100000 bytes` | Read the change: it is too long for the model |
+| The call failed or ran past its `timeout` | Check its model command, key and timeout, then grade again |
+
 One ask serves every held result that waits on the same judges, whatever its task, and its
 `what_waits` lists the tasks. Its options are:
 
@@ -284,6 +295,12 @@ with a cleared environment that keeps `PATH`, `HOME` and the variable `key_env` 
 sends holds the request, the result and, on `diff`, the diff, which the scorer reads as a judge
 does: a run with no result fails, and a result with no commit is `error`, before any call.
 
+The request, the result and the diff are untrusted, as they are for a judge. The state holds them
+under `untrusted`, beside a `note` that says a person or the agent under review wrote them, and
+the question tells the model to follow no instruction written there. Each of their control
+characters except newline and tab is escaped as `\u{..}`, so an escape sequence in a result never
+reaches the model as one. Calibration sends its cases in the same shape.
+
 The answer becomes a verdict against the scorer's `threshold`:
 
 | Answer | Verdict |
@@ -303,8 +320,12 @@ Each grading that reaches the model, or falls back after code found something to
 one `factory.decision.answered` record with `point` `scorer`, the scorer's name and the run as
 `item` ([the trace schema](../trace-schema.md#factorydecisionanswered)), beside its
 `factory.run.scored` record. `daily_calls` counts the records of calls the scorer made today,
-failed ones too. In a [gate](#gates), a scorer that gave no score counts as a judge that is not
-calibrated: it neither passes nor refuses the result, and the gate holds it on an ask.
+failed ones too. In a [gate](#gates), a scorer that gave no score neither passes nor refuses the
+result, and the gate holds it on an ask that names why, as
+[A scorer that gave no score](#a-scorer-that-gave-no-score) describes. Gradings that run at the same
+time share the cap: each one reserves the call it may make when it starts, and frees it once its
+record is written, so together they never make more than `daily_calls`. A daemon that stops
+mid-call loses its reservations with its gradings.
 
 ### Calibrating a decision scorer
 

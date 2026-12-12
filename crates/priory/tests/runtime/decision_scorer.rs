@@ -133,7 +133,10 @@ fn a_calibrated_decision_scorer_passes_or_fails_a_change_by_its_answer_and_an_un
             .unwrap();
     assert_eq!(asked["questions"]["does"]["type"], "noul");
     assert!(
-        asked["state"]["diff"].as_str().unwrap().contains("a.txt"),
+        asked["state"]["untrusted"]["diff"]
+            .as_str()
+            .unwrap()
+            .contains("a.txt"),
         "{asked}"
     );
     let records = answered(&setup);

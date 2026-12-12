@@ -48,6 +48,8 @@ pub struct Score {
     pub intent: Option<Value>,
     /// For a decision scorer, its `factory.decision.answered` record: the call, or why it made none.
     pub decision: Option<Value>,
+    /// For a decision scorer that gave no score, why, which names what a person can do.
+    pub held: Option<crate::decision::scorer::Fallback>,
 }
 
 /// The model and calibration behind a judge's verdict.
@@ -469,7 +471,7 @@ pub fn measure(
     run: &Run,
     judging: &mut Judging,
 ) -> Score {
-    let (mut cost, mut judged, mut intent, mut decision) = (0.0, None, None, None);
+    let (mut cost, mut judged, mut intent, mut decision, mut held) = (0.0, None, None, None, None);
     let (verdict, reason) = match gauge.scorer.kind {
         ScoreKind::Outcome => outcome(&gauge.scorer, run),
         ScoreKind::AskShape => run.asks.clone().map_or_else(
@@ -493,6 +495,7 @@ pub fn measure(
         ScoreKind::Decision => {
             let graded = crate::decision::scorer::grade(dir, home, task, gauge, run, judging);
             decision = graded.answered;
+            held = graded.held;
             judged = graded.judged;
             (graded.verdict, graded.reason)
         }
@@ -508,6 +511,7 @@ pub fn measure(
         judged,
         intent,
         decision,
+        held,
     }
 }
 

@@ -49,7 +49,7 @@ What an answer does depends on who asked:
   task back to its grading step, as [tools.md](tools.md#plan) says.
 - A score gate's ask takes a person's written answer too, which redirects every task the ask
   holds. The daemon drops each held result and sends its task back to the gated step, as
-  [score.md](score.md#a-judge-that-lost-its-calibration) says. A written answer never lets a
+  [score.md](score.md#a-scorer-that-gave-no-score) says. A written answer never lets a
   result through: only `let it through` does.
 - A hold's ask takes a written answer too. The hold and its ask stay open, and the text,
   `A person wrote on ask <id>: <text>`, waits as the prompt of the task's first run after the
