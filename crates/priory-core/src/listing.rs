@@ -110,7 +110,7 @@ const PRIORITY: &str = "CASE
          OR desk.kind = 'report' AND (desk.what LIKE 'intake: %'
            OR desk.what LIKE 'priory: landed wrong: %' OR desk.what LIKE 'stall: %')
          THEN 'alarm'
-       WHEN desk.kind IN ('ask', 'pattern', 'stall')
+       WHEN desk.kind IN ('ask', 'pattern', 'stall', 'review')
          OR desk.kind = 'memory' AND desk.what LIKE 'holds %'
          THEN 'warning'
        WHEN desk.kind IN ('held', 'retired', 'memory') THEN 'caution'
@@ -133,6 +133,9 @@ const DESK_TITLE: &str = concat!(
          WHEN desk.kind = 'delivery' THEN 'an answer did not reach its session'
          WHEN desk.kind = 'stall' THEN (SELECT 'the queue is stalled: short of ' || resource
            FROM stalls WHERE stalls.id = desk.id)
+         WHEN desk.kind = 'review' THEN (SELECT scope || CASE WHEN lane IS NULL AND batch IS NULL
+             THEN ' stay at their' ELSE ' stays at its' END || ' review limit'
+           FROM review_limits WHERE review_limits.id = desk.id)
          WHEN desk.task IS NOT NULL THEN 'task '
            || (SELECT key FROM tasks WHERE tasks.id = desk.task) || ' ' || desk.kind
          WHEN desk.kind = 'report' AND desk.what LIKE 'intake: %' THEN 'the intake fails to poll '
@@ -270,6 +273,17 @@ const DESK: &str = concat!(
                  'short of ' || stalls.resource || ' by ' || stalls.missing || '; task '
                    || stalls.task || ' waits for room'
                FROM stalls LEFT JOIN tasks ON tasks.id = stalls.task WHERE stalls.ended IS NULL
+               UNION ALL
+               SELECT 0, reached, 'review', id, NULL, lane,
+                 scope || ' stayed at ' || their || ' review limit since ' || reached || ': '
+                   || their || ' pull requests wait for a person'
+                   || CASE WHEN batch IS NULL OR EXISTS (SELECT 1 FROM tasks
+                       WHERE tasks.batch = limits.batch
+                       AND tasks.state NOT IN ('done', 'failed', 'dropped'))
+                     THEN ' and ' || their || ' new tasks wait to start' ELSE '' END
+               FROM (SELECT *, CASE WHEN lane IS NULL AND batch IS NULL THEN 'their' ELSE 'its'
+                   END AS their FROM review_limits WHERE noticed IS NOT NULL AND dropped IS NULL)
+                 AS limits
                UNION ALL
                SELECT 0, started, 'sweep', id, NULL, NULL,
                  script || ': ' || coalesce(status

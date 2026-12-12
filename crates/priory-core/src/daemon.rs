@@ -777,6 +777,7 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         deliver::tick(&db, factory, &home, &mut deliveries)?;
         crate::attach::tick(&mut db, &trace, &mut attaching)?;
         stall::alarm(&db, stall::clock())?;
+        crate::review::record(&db, factory, stall::clock())?;
         let again = crate::repeat::tick(&db, factory.desk_repeat(), stall::clock())?;
         push::tick(&db, &home, &mut pushing)?;
         if let Some(desktop) = &mut desktop {

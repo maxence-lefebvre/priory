@@ -276,6 +276,18 @@ run: a woken, resumed, revived or stopped task works on a pull request that alre
 desk` prints one line per lane or batch whose limit holds a task: `review limit reached: lane
 core/intake has 5 pull requests waiting for a person, at the limit of 5; its new runs wait`.
 
+#### A limit held too long
+
+Each tick, the daemon also counts the waiting pull requests of every lane and batch that has a limit,
+whether or not a task waits on it. It records when a count reaches its limit and when it drops below
+it, and writes nothing on a tick that changes neither. A factory with no limit counts nothing. A
+count that stays at the limit for
+[`[queue] review_limit_notice`](../reference/factory.md#queue), one day by default, puts one `review`
+row on the [desk](desk.md): `lane core/intake stayed at its review limit since
+2026-12-01T10:00:00Z: its pull requests wait for a person and its new tasks wait to start`. The row
+is a `warning`. For a batch whose every entry ended, the row leaves out its new tasks. It stays one
+row however many ticks pass, and leaves the desk on the tick the count drops. A count that reaches the limit again starts a new row and a new wait.
+
 Known limits:
 
 - The count reads only the pull requests a task opened or claimed, not one a person opened by hand.
