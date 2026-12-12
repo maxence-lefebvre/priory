@@ -278,7 +278,31 @@ A cancel, a revive or a drop of the asking task withdraws its open consult and d
 investigator's task. A consult's cost counts in the asking task's lane. The trace holds
 [`factory.consult.asked` and `factory.consult.reported`](../trace-schema.md#factoryconsultasked-and-factoryconsultreported),
 and [`priory report consults`](trace.md#consults) counts each investigator's consults, its
-`unknown` share, their time and their cost.
+`unknown` share, their time, their cost and its reuses.
+
+### A report asked again
+
+A consult that asks the same investigator the same question about the same subject within an hour
+of a report gets that report, and no investigator runs. The tool replies that consult 5 reuses
+consult 4's report, and the task's next prompt has the shape of a fresh report, with its age:
+
+```text
+consult 5 reported by sentry, a report from 12 minutes ago:
+```
+
+- The subject is the asking task's key, such as `github:owner/repo#42`. A later task on that issue,
+  or the same task revived, shares it.
+- The question matches after it is trimmed, each run of spaces and line breaks becomes one space,
+  and case is ignored. Any other change of wording gets a fresh run: a wrong report costs more
+  than a run.
+- Only a report an investigator's run gave counts, never a reuse, so a report's age is always
+  its real age and no report is passed on after its hour. An `unknown` answer or a consult that
+  got no report is never reused.
+- A reuse still counts toward `per_task`.
+- A consult from a person has no task, so it neither reuses a report nor gives one.
+
+A reuse is stored as a consult with outcome `reported`, the id of the consult it reused, and no
+cost. Its trace records carry [`reused`](../trace-schema.md#factoryconsultasked-and-factoryconsultreported).
 
 ### A consult from a person
 

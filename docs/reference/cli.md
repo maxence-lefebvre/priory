@@ -427,8 +427,9 @@ See [Columns](#columns).
   events it matched and how many of their requests its `pre` script dropped, changed or failed on,
   each beside its share. See [trace.md](../daemon/trace.md#intake).
 - `priory report consults [--since <instant-or-duration>] [--json]`: prints, per investigator, the
-  consults that ended, the share it could not answer beside its counts, their mean time and their
-  cost, then the count per workflow step that asked. See [trace.md](../daemon/trace.md#consults).
+  consults that ended, the share it could not answer beside its counts, their mean time, their
+  cost and the reports it reused with no run, then the count per workflow step that asked. See
+  [trace.md](../daemon/trace.md#consults).
 - `priory report debates [DIR] [--since <instant-or-duration>] [--json]`: prints, per workflow
   step, the debates that ended, the shares that agreed at the opening, agreed later or went to a
   person, and their cost. See [debates.md](../daemon/debates.md#measuring-debates).

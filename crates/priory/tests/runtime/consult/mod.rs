@@ -5,6 +5,7 @@ use super::*;
 
 mod folder;
 mod person;
+mod reuse;
 mod telemetry;
 
 /// A factory whose implementer may consult sentry, and nobody else; honeycomb is an investigator
@@ -874,7 +875,10 @@ fn a_revived_task_may_consult_again_up_to_per_task() {
     });
     assert!(setup.priory(&["cancel", "1"]).status.success());
     setup.until("tasks", |rows| task_row(rows, "1")[4] == "dropped");
-    setup.calls(&[consult("sentry")]);
+    // Another question, since the same one within the hour would reuse the report.
+    setup.calls(&[json!({ "name": "consult", "arguments": {
+        "agent": "sentry", "question": "Which commit introduced WEB-41?",
+    } })]);
     assert!(setup.priory(&["revive", "1"]).status.success());
 
     let replies = setup.replied(3);

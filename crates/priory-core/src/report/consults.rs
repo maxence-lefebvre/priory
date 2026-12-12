@@ -4,10 +4,11 @@
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
-/// One investigator, over the consults that ended in the window.
+/// One investigator, over the consults that ended in the window. Every count but `reused`, the time
+/// and the cost cover fresh consults only, the ones an investigator's run answered.
 pub struct Row {
     pub investigator: String,
-    /// Consults that ended, whatever their outcome.
+    /// Fresh consults that ended, whatever their outcome.
     pub consults: i64,
     /// Of those, the ones that ended with a report.
     pub reported: i64,
@@ -19,16 +20,22 @@ pub struct Row {
     pub seconds: f64,
     /// The summed cost in dollars, a consult with no priced tokens counted as 0.
     pub cost: f64,
+    /// Consults that got a fresh report asked again within the hour, with no run.
+    pub reused: i64,
 }
 
 /// The rows of the consults that ended since `start`, one per investigator.
 pub fn consults(db: &Connection, start: &str) -> Result<Vec<Row>, String> {
     let mut statement = db
         .prepare(
-            "SELECT investigator, count(*), sum(outcome = 'reported'), sum(outcome = 'unknown'),
-               sum(outcome NOT IN ('reported', 'unknown')),
-               avg((julianday(reported) - julianday(asked)) * 86400), total(cost)
-             FROM consults WHERE outcome IS NOT NULL AND reported >= ?1
+            "SELECT investigator, count(*) - count(source), sum(source IS NULL AND outcome = 'reported'),
+               sum(source IS NULL AND outcome = 'unknown'),
+               sum(source IS NULL AND outcome NOT IN ('reported', 'unknown')),
+               coalesce(avg(CASE WHEN source IS NULL
+                 THEN (julianday(reported) - julianday(asked)) * 86400 END), 0),
+               total(CASE WHEN source IS NULL THEN cost END), count(source)
+             FROM consults LEFT JOIN consult_reuses ON consult_reuses.consult = consults.id
+             WHERE outcome IS NOT NULL AND reported >= ?1
              GROUP BY investigator ORDER BY investigator",
         )
         .map_err(|error| error.to_string())?;
@@ -42,6 +49,7 @@ pub fn consults(db: &Connection, start: &str) -> Result<Vec<Row>, String> {
                 no_report: row.get(4)?,
                 seconds: row.get(5)?,
                 cost: row.get(6)?,
+                reused: row.get(7)?,
             })
         })
         .and_then(Iterator::collect)
@@ -91,6 +99,7 @@ pub fn json(since: &str, rows: &[Row], steps: &[Step]) -> Value {
             "reported": row.reported, "unknown": row.unknown,
             "unknown_share": unknown_share(row), "no_report": row.no_report,
             "seconds": row.seconds.round(), "cost_usd": (row.cost * 100.0).round() / 100.0,
+            "reused": row.reused,
         })).collect::<Vec<_>>(),
         "steps": steps.iter().map(|step| json!({
             "workflow": step.workflow, "step": step.step, "consults": step.consults,
@@ -100,11 +109,11 @@ pub fn json(since: &str, rows: &[Row], steps: &[Step]) -> Value {
 
 pub fn print(rows: &[Row], steps: &[Step]) {
     crate::state::emit(
-        "investigator\tconsults\treported\tunknown\tshare\tno report\tseconds\tcost",
+        "investigator\tconsults\treported\tunknown\tshare\tno report\tseconds\tcost\treused",
     );
     for row in rows {
         crate::state::emit(&format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t${:.2}",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t${:.2}\t{}",
             row.investigator,
             row.consults,
             row.reported,
@@ -112,7 +121,8 @@ pub fn print(rows: &[Row], steps: &[Step]) {
             unknown_share(row).map_or_else(|| "-".to_owned(), crate::judge::percent),
             row.no_report,
             row.seconds.round(),
-            row.cost
+            row.cost,
+            row.reused
         ));
     }
     crate::state::emit("\nworkflow\tstep\tconsults");

@@ -516,8 +516,9 @@ fn consult_spans(db: &Connection, row: &Row, step: &Value) -> rusqlite::Result<V
     let mut statement = db.prepare_cached(
         "SELECT id, investigator, outcome, investigation, cost,
          CAST(round(unixepoch(asked, 'subsec') * 1000) AS INTEGER),
-         CAST(round(unixepoch(reported, 'subsec') * 1000) AS INTEGER)
-         FROM consults
+         CAST(round(unixepoch(reported, 'subsec') * 1000) AS INTEGER),
+         consult_reuses.source IS NOT NULL
+         FROM consults LEFT JOIN consult_reuses ON consult_reuses.consult = consults.id
          WHERE task = ?1 AND generation = ?2 AND step = ?3 AND reported IS NOT NULL
            AND unixepoch(asked, 'subsec') * 1000 BETWEEN ?4 AND ?5
            AND unixepoch(asked, 'subsec') * 1000 > coalesce((
@@ -551,12 +552,13 @@ fn consult_spans(db: &Connection, row: &Row, step: &Value) -> rusqlite::Result<V
                 row.get::<_, Option<f64>>(4)?,
                 row.get::<_, i64>(5)?,
                 row.get::<_, i64>(6)?,
+                row.get::<_, bool>(7)?,
             ))
         },
     )?;
     let mut spans = Vec::new();
     for consult in consults {
-        let (id, investigator, outcome, investigation, cost, asked, reported) = consult?;
+        let (id, investigator, outcome, investigation, cost, asked, reported, reused) = consult?;
         let id = json!(id.to_string());
         let attributes = [
             ("priory.task.id", &data["task"]),
@@ -569,8 +571,8 @@ fn consult_spans(db: &Connection, row: &Row, step: &Value) -> rusqlite::Result<V
                 "priory.consult.investigation",
                 &json!(investigation.map(|task| task.to_string())),
             ),
-            // No consult is reused until a stored report can answer one.
-            ("priory.consult.reused", &json!(false)),
+            // A reuse has no investigation of its own, so it carries none.
+            ("priory.consult.reused", &json!(reused)),
             ("priory.cost_usd", &json!(cost)),
         ];
         let mut span = span(
@@ -882,6 +884,67 @@ mod tests {
 
     #[test]
     fn a_consult_of_this_visit_of_the_step_is_a_span_under_the_step_span() {
+        let (step, consult) = exported_consult(false);
+
+        assert_eq!(consult["parentSpanId"], step["spanId"]);
+        assert_eq!(consult["traceId"], step["traceId"]);
+        assert_eq!(consult["startTimeUnixNano"], "1796119260000000000");
+        assert_eq!(consult["endTimeUnixNano"], "1796119410250000000");
+        let attribute = |key: &str| span_attribute(&consult, key);
+        assert_eq!(
+            attribute("priory.consult.id"),
+            Some(json!({"stringValue": "2"}))
+        );
+        assert_eq!(
+            attribute("priory.consult.investigator"),
+            Some(json!({"stringValue": "sentry"}))
+        );
+        assert_eq!(
+            attribute("priory.consult.outcome"),
+            Some(json!({"stringValue": "reported"}))
+        );
+        assert_eq!(
+            attribute("priory.consult.investigation"),
+            Some(json!({"stringValue": "9"}))
+        );
+        assert_eq!(
+            attribute("priory.consult.reused"),
+            Some(json!({"boolValue": false}))
+        );
+        assert_eq!(
+            attribute("priory.cost_usd"),
+            Some(json!({"doubleValue": 0.04}))
+        );
+    }
+
+    #[test]
+    fn a_consult_that_reused_a_report_is_a_reused_span_with_no_investigation() {
+        let (_, consult) = exported_consult(true);
+
+        assert_eq!(
+            span_attribute(&consult, "priory.consult.reused"),
+            Some(json!({"boolValue": true}))
+        );
+        assert_eq!(
+            span_attribute(&consult, "priory.consult.investigation"),
+            None
+        );
+    }
+
+    /// The value of `span`'s attribute `key`, if it has one.
+    fn span_attribute(span: &Value, key: &str) -> Option<Value> {
+        span["attributes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|attribute| attribute["key"] == key)
+            .map(|attribute| attribute["value"].clone())
+    }
+
+    /// Exports the end of task 7's step `build`, asked consult 2 of it after an earlier visit's
+    /// consult 1, and returns the step's span and consult 2's span. With `reuse`, consult 2
+    /// reused consult 1's report, so no investigator ran for it.
+    fn exported_consult(reuse: bool) -> (Value, Value) {
         let db = crate::state::memory();
         let factory = priory_factory::factory::Factory::default();
         let trace = Trace {
@@ -911,6 +974,13 @@ mod tests {
             )
             .unwrap();
         }
+        if reuse {
+            db.execute_batch(
+                "UPDATE consults SET investigation = NULL, cost = NULL WHERE id = 2;
+                 INSERT INTO consult_reuses (consult, source) VALUES (2, 1);",
+            )
+            .unwrap();
+        }
         let event = json!({"type": "factory.step.ended", "id": "e", "source": "factory://demo",
             "data": {"task": "7", "run": null, "step": "build", "generation": 1,
               "started": "2026-12-01T10:00:00.000Z", "duration_ms": 600000}});
@@ -934,43 +1004,7 @@ mod tests {
             .filter(|span| span["name"] == "consult sentry")
             .collect();
         assert_eq!(consults.len(), 1, "{spans:?}");
-        let consult = consults[0];
-        assert_eq!(consult["parentSpanId"], step["spanId"]);
-        assert_eq!(consult["traceId"], step["traceId"]);
-        assert_eq!(consult["startTimeUnixNano"], "1796119260000000000");
-        assert_eq!(consult["endTimeUnixNano"], "1796119410250000000");
-        let attribute = |key: &str| {
-            consult["attributes"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|attribute| attribute["key"] == key)
-                .map(|attribute| attribute["value"].clone())
-        };
-        assert_eq!(
-            attribute("priory.consult.id"),
-            Some(json!({"stringValue": "2"}))
-        );
-        assert_eq!(
-            attribute("priory.consult.investigator"),
-            Some(json!({"stringValue": "sentry"}))
-        );
-        assert_eq!(
-            attribute("priory.consult.outcome"),
-            Some(json!({"stringValue": "reported"}))
-        );
-        assert_eq!(
-            attribute("priory.consult.investigation"),
-            Some(json!({"stringValue": "9"}))
-        );
-        assert_eq!(
-            attribute("priory.consult.reused"),
-            Some(json!({"boolValue": false}))
-        );
-        assert_eq!(
-            attribute("priory.cost_usd"),
-            Some(json!({"doubleValue": 0.04}))
-        );
+        (step.clone(), consults[0].clone())
     }
 
     /// Two records of one visit share `started`, as when a task stays at its step after the

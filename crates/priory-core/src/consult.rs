@@ -6,6 +6,8 @@ use priory_factory::factory::{Consult, REPORT_LIMIT, consult_workflow};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
 
+mod reuse;
+
 /// The trigger an investigator's task names. No trigger file has a `/` in its name, so none
 /// collides.
 pub const TRIGGER: &str = "priory/consult";
@@ -129,6 +131,14 @@ pub(crate) fn ask(
             usd(cap)
         )));
     }
+    if let Some(source) = reuse::source(tx, asker.task, target, question)? {
+        let id = reuse::store(tx, trace, asker, target, question, consult, &source)?;
+        return Ok(Ok(format!(
+            "consult {id} reuses consult {}'s report from {}: end your turn now; it arrives as your next prompt",
+            source.id,
+            reuse::age(source.age)
+        )));
+    }
     let (band, lane, repo): (String, Option<String>, Option<String>) = tx.query_row(
         "SELECT band, lane, repo FROM tasks WHERE id = ?1",
         [asker.task],
@@ -237,6 +247,20 @@ fn store(
         "UPDATE consults SET investigation = ?2 WHERE id = ?1",
         [id, investigation],
     )?;
+    record_asked(tx, trace, asker, name, investigator, id, question)?;
+    Ok(id)
+}
+
+/// Writes the `factory.consult.asked` record of consult `id`, with the consult it reuses, if any.
+fn record_asked(
+    tx: &Transaction,
+    trace: &Trace,
+    asker: Option<&Asker>,
+    name: &str,
+    investigator: &str,
+    id: i64,
+    question: &str,
+) -> rusqlite::Result<()> {
     let mut data = task_fields(tx, trace, asker.map(|asker| asker.task))?;
     if let Some(asker) = asker {
         data["run"] = json!(asker.run.to_string());
@@ -246,8 +270,18 @@ fn store(
     data["investigator"] = json!(investigator);
     data["consult"] = json!(id);
     data["question_length"] = json!(question.chars().count());
-    trace::record(tx, trace, "factory.consult.asked", clean(data))?;
-    Ok(id)
+    data["reused"] = json!(reused_of(tx, id)?);
+    trace::record(tx, trace, "factory.consult.asked", clean(data))
+}
+
+/// The fresh consult whose report consult `id` reused, if any.
+fn reused_of(tx: &Transaction, id: i64) -> rusqlite::Result<Option<i64>> {
+    tx.query_row(
+        "SELECT source FROM consult_reuses WHERE consult = ?1",
+        [id],
+        |row| row.get(0),
+    )
+    .optional()
 }
 
 /// The name a person's consult records as its asking agent.
@@ -455,6 +489,7 @@ fn deliver(
     if let Some(investigation) = investigation {
         data["investigation"] = json!(investigation.to_string());
     }
+    data["reused"] = json!(reused_of(tx, id)?);
     trace::record(tx, trace, "factory.consult.reported", clean(data))
 }
 
@@ -699,8 +734,9 @@ fn over_cap(
 pub fn of_task(db: &Connection, task: i64) -> rusqlite::Result<Vec<Value>> {
     db.prepare(
         "SELECT id, investigator, question, asked, outcome, report, reported, cost, investigation,
-           generation, step
-         FROM consults WHERE task = ?1 ORDER BY id",
+           generation, step, consult_reuses.source
+         FROM consults LEFT JOIN consult_reuses ON consult_reuses.consult = consults.id
+         WHERE task = ?1 ORDER BY id",
     )?
     .query_map([task], |row| {
         Ok(clean(json!({
@@ -715,6 +751,7 @@ pub fn of_task(db: &Connection, task: i64) -> rusqlite::Result<Vec<Value>> {
             "investigation": row.get::<_, Option<i64>>(8)?,
             "generation": row.get::<_, i64>(9)?,
             "step": row.get::<_, String>(10)?,
+            "reused": row.get::<_, Option<i64>>(11)?,
         })))
     })?
     .collect()
@@ -726,7 +763,7 @@ mod tests {
     use proptest::prelude::*;
 
     /// A factory whose implementer may consult the investigator sentry, loaded from a folder.
-    fn factory() -> priory_factory::factory::Factory {
+    pub(super) fn factory() -> priory_factory::factory::Factory {
         let dir = std::env::temp_dir().join(format!("priory-consult-{}", std::process::id()));
         let files = [
             (
@@ -751,7 +788,7 @@ mod tests {
     }
 
     /// A state whose task 1 has the live run 1 of the implementer.
-    fn asking() -> Connection {
+    pub(super) fn asking() -> Connection {
         let db = crate::state::memory();
         db.execute_batch(
             "INSERT INTO tasks
