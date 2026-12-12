@@ -580,6 +580,15 @@
             }
           ],
           "description": "When a Linear blocker stops blocking: `closed` once its issue is completed or canceled,\n`released` once a completed issue is also in a release at a completed stage."
+        },
+        "pre_scripts": {
+          "description": "How many `pre` scripts the intake, and apart from it the server, run at once; 4 when unset.\nOne trigger runs one script at a time, in the order of its events.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "type": "object"

@@ -428,6 +428,10 @@ pub fn run(
             }
         }),
         store: None,
+        beside: Some(crate::pre::Beside::new(
+            factory.pre_scripts(),
+            factory.log().clone(),
+        )),
     });
     let from = |source: &str| -> Vec<(&str, &Trigger)> {
         factory
@@ -501,6 +505,7 @@ pub fn run(
         .collect();
     let (newest, mut cursors, stored) = newest(bus, &resumed).map_err(|error| error.to_string())?;
     let mut threads = threads::Threads::new(stored);
+    resume_pre(bus, factory)?;
     for (stream, source) in newest {
         // A crash may have stopped between this source and its task requests.
         if source.data["baseline"] != true {
@@ -643,6 +648,10 @@ pub fn run(
                 poll_failed(source, errors);
             }
         }
+        if let Err(error) = crate::pre::errors() {
+            crate::pre::finish();
+            return Err(error);
+        }
         let at = now()?;
         announce(bus, factory, &outcomes, at);
         let recorded = health(&outcomes, at, factory.intake_alarm_after());
@@ -657,12 +666,13 @@ pub fn run(
             eprintln!("{error}");
         }
         if once {
-            return Ok(());
+            return crate::pre::settle();
         }
         priory_runtime::ticks::record(tick.elapsed());
         let next = std::time::Instant::now() + EVERY;
         while let Some(left) = next.checked_duration_since(std::time::Instant::now()) {
             if reload() {
+                crate::pre::finish();
                 return Ok(());
             }
             std::thread::sleep(left.min(RELOAD_EVERY));
@@ -1112,6 +1122,38 @@ fn accepted(outcome: &str) -> Reply {
     Reply::json(202, json!({ "outcome": outcome }).to_string())
 }
 
+/// Queues the `pre` script of each recent source event a trigger has not decided, oldest first: a
+/// stopped intake may have published the event and not the decision. A webhook's copy is the
+/// server's to decide.
+fn resume_pre(bus: &dyn Log, factory: &Factory) -> Result<(), String> {
+    let scripted: Vec<(&str, &Trigger)> = factory
+        .triggers
+        .iter()
+        .filter(|(_, trigger)| trigger.value.pre.is_some())
+        .map(|(name, trigger)| (name.as_str(), &trigger.value))
+        .collect();
+    if scripted.is_empty() {
+        return Ok(());
+    }
+    let decision =
+        |message: &Message| [TASK_REQUESTED, crate::pre::DROPPED].contains(&message.kind.as_str());
+    let source = |message: &Message| {
+        message.data["triggers"].is_array()
+            && message.data["baseline"] != true
+            && message.data.get("delivery").is_none()
+            && message.data.get("trial").is_none()
+    };
+    let (decided, sources): (Vec<Message>, Vec<Message>) =
+        lately(bus, |message| decision(message) || source(message))?
+            .into_iter()
+            .partition(decision);
+    crate::pre::decided(decided.into_iter().map(|message| message.id));
+    for source in sources.iter().rev() {
+        dispatch(bus, &scripted, source)?;
+    }
+    Ok(())
+}
+
 /// Publishes a task request for each trigger the source names, among those still defined, or what
 /// its `pre` script decided instead.
 fn dispatch(bus: &dyn Log, triggers: &[(&str, &Trigger)], source: &Message) -> Result<(), String> {
@@ -1206,6 +1248,7 @@ pub fn try_trigger(factory: &Factory, name: &str) -> Result<Tried, String> {
             }
         }),
         store: None,
+        beside: None,
     });
     gh::configure(factory);
     let opened = log::open(factory.log()).map_err(|error| error.to_string())?;

@@ -1309,6 +1309,9 @@ pub struct IntakeSettings {
     /// `released` once a completed issue is also in a release at a completed stage.
     #[serde(default)]
     pub linear_blocker_closes: BlockerCloses,
+    /// How many `pre` scripts the intake, and apart from it the server, run at once; 4 when unset.
+    /// One trigger runs one script at a time, in the order of its events.
+    pub pre_scripts: Option<std::num::NonZeroU32>,
 }
 
 /// When a Linear blocker stops blocking the issues it blocks.
@@ -3265,6 +3268,14 @@ impl Factory {
             .as_ref()
             .and_then(|settings| settings.value.intake.alarm_after)
             .unwrap_or(Duration::from_secs(15 * 60))
+    }
+
+    /// How many `pre` scripts run at once in the intake, and apart from it in the server.
+    pub fn pre_scripts(&self) -> usize {
+        self.settings
+            .as_ref()
+            .and_then(|settings| settings.value.intake.pre_scripts)
+            .map_or(4, |scripts| scripts.get() as usize)
     }
 
     /// The variable that holds the GitHub token of each repository owner, from `[intake]`.
