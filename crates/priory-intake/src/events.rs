@@ -1084,9 +1084,13 @@ pub struct PreRan {
     /// How long it ran. With `changed` or `failed` only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seconds: Option<f64>,
-    /// How it failed, such as `exit 2: <stderr tail>`. The request is the one the trigger built.
+    /// How it failed, such as `exit 2: <stderr tail>`, on the request the trigger built.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failed: Option<String>,
+    /// The question it asks a person, when it exited 3: the task is created held until they
+    /// answer `release` or `drop`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asked: Option<String>,
 }
 
 /// A value before and after a `pre` script.

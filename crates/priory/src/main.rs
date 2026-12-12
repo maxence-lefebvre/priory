@@ -555,7 +555,13 @@ fn intake_pre(args: Vec<String>) -> ExitCode {
         let decided = priory_intake::pre::decide(&factory.dir, &bands, name, pre, &source, request);
         let message = serde_json::to_value(&decided.message).expect("a message serializes");
         Ok(serde_json::json!({
-            "outcome": if decided.dropped() { "dropped" } else { "published" },
+            "outcome": if decided.dropped() {
+                "dropped"
+            } else if decided.asked().is_some() {
+                "asked"
+            } else {
+                "published"
+            },
             "failed": decided.failure,
             "message": message,
         }))
@@ -3309,6 +3315,9 @@ fn request(args: Vec<String>) -> ExitCode {
             if let Some(failed) = published.failed {
                 eprintln!("priory request: warning: {failed}");
             }
+            if let Some(held) = published.held {
+                eprintln!("priory request: {held}");
+            }
             ExitCode::SUCCESS
         }
         Err(error) => {
@@ -3470,6 +3479,9 @@ fn add(args: Vec<String>) -> ExitCode {
         Ok(published) => {
             if let Some(failed) = published.failed {
                 eprintln!("priory add: warning: {failed}");
+            }
+            if let Some(held) = published.held {
+                eprintln!("priory add: {held}");
             }
             println!("{}", published.key);
             ExitCode::SUCCESS
