@@ -427,6 +427,7 @@ conversation that lacks its `id` or `created_at`, gets `400`.
 | `counts.dropped` | integer | Requests a trigger's `pre` script dropped in the 24 hours before now (`PRIORY_NOW` when set), as [`dropped`](#unrouted) lists them. See [desk.md](../daemon/desk.md#unrouted-events) |
 | `counts.outsider` | integer | The comments and reviews from outside the repository in the 24 hours before now (`PRIORY_NOW` when set). See [desk.md](../daemon/desk.md#unrouted-events) |
 | `items` | array | What waits on a person, then the queue, then worktrees that stay. `priory desk --all --json` keeps the snoozed items |
+| `aggregates` | array | One entry per human step where two or more open asks wait, oldest first: `kind` (`aggregate`), `priority` (`warning`), `workflow`, `step`, `count`, `title` (such as `2 plans wait at approve-plan`, the title a new member's push carries), `since` (its oldest member's) and `members`, the asks' ids oldest first. Each member stays in `items` and `ranked`. See [desk.md](../daemon/desk.md#aggregates) |
 | `next` | object or null | The first item of `ranked` that is an alarm, a warning or a to-do; null when there is none |
 | `ranked` | array | What waits on a person, best first, without the snoozed items: each a desk item with `why`, why it ranks there, and `title`, the line a notification carries. See [desk.md](../daemon/desk.md#the-next-thing) |
 | `last_visit` | string or null | The person's last visit, which `priory seen` and `POST /api/seen` record |

@@ -2942,7 +2942,7 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
                         "back_early",
                         "acknowledged_by",
                     ],
-                    &value["items"],
+                    &priory_core::aggregate::desk_rows(&value),
                 );
                 print_since_you_looked(&value["since_you_looked"]);
             }

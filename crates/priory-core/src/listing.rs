@@ -2005,6 +2005,7 @@ pub fn desk(
     // rows and the intake folds timeout asks, so neither takes the other's rows.
     let mut log = crate::suppress::log(db, list)?;
     crate::suppress::intake(db, list)?;
+    let aggregates = crate::aggregate::aggregates(db, list)?;
     let mut ranked = rank(list);
     for item in list.iter_mut().chain(ranked.iter_mut()) {
         for folded in item["folded"].as_array_mut().into_iter().flatten() {
@@ -2094,6 +2095,7 @@ pub fn desk(
             "dropped": dropped, "outsider": outsider,
         },
         "items": items,
+        "aggregates": aggregates,
         "next": ranked.iter().find(|item| can_be_next(item)),
         "ranked": ranked,
         "last_visit": visit(db, person)?,

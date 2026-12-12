@@ -708,6 +708,10 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
             },
         )
         .optional()?
+        .map(|(title, url)| {
+            crate::aggregate::title(db, item).map(|aggregate| (aggregate.unwrap_or(title), url))
+        })
+        .transpose()?
     } else if state.as_deref() == Some("cap") {
         // Gone once the cap's window ended or its spend fell back under it.
         db.query_row(
@@ -1550,6 +1554,41 @@ mod tests {
         assert_eq!(read(&db, rows[0])["url"], listed(&db, "which way?"));
         assert_eq!(read(&db, rows[1])["url"], "/asks/gate-1-1");
         assert_eq!(read(&db, rows[1])["url"], listed(&db, "grade again?"));
+        priory_runtime::runtime::remove_sealed(&home);
+    }
+
+    #[test]
+    fn a_new_member_of_an_aggregate_sends_one_push_with_its_title_and_count() {
+        let (home, db) = setup("aggregate", 0);
+        db.execute_batch(
+            "INSERT INTO tasks (key, workflow, step, state, trigger, source) VALUES
+               ('cli:b', 'build', 'approve-plan', 'running', 'cli', 'b'),
+               ('cli:c', 'build', 'approve-plan', 'running', 'cli', 'c');
+             INSERT INTO asks (task, step, kind, question, options)
+               VALUES (1, 'approve-plan', 'step', 'Approve?', '[]'),
+                      (2, 'approve-plan', 'step', 'Approve?', '[]');",
+        )
+        .unwrap();
+        let before: i64 = db
+            .query_row("SELECT max(id) FROM push_queue", [], |row| row.get(0))
+            .unwrap();
+        db.execute(
+            "INSERT INTO asks (task, step, kind, question, options)
+             VALUES (3, 'approve-plan', 'step', 'Approve?', '[]')",
+            [],
+        )
+        .unwrap();
+        let rows: Vec<i64> = db
+            .prepare("SELECT id FROM push_queue WHERE id > ?1")
+            .unwrap()
+            .query_map([before], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+
+        assert_eq!(rows.len(), 1);
+        assert_eq!(read(&db, rows[0])["title"], "3 plans wait at approve-plan");
+        assert_eq!(read(&db, rows[0])["url"], "/asks/3");
         priory_runtime::runtime::remove_sealed(&home);
     }
 

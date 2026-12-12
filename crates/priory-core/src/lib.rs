@@ -1,4 +1,5 @@
 pub mod ack;
+pub mod aggregate;
 mod attach;
 mod audit;
 pub mod autopilot;
