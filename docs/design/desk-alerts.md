@@ -10,6 +10,7 @@ Status: slices 1 to 10 are built: each desk item carries its `priority`, the des
 only alarms, warnings and to-dos can be `next`, `priory ack` acknowledges one item at a time, an
 unacknowledged alarm or ask notifies again, `priory quiet` silences every notification for a time,
 a stalled queue is a desk row, and the pause, the spend caps and the pools fold what they hold.
+Slice 12 is built: a failing intake source folds the timed-out waits on its events.
 Slice 14 is built too: `priory handover` hands one ask to its task's lead.
 
 An **alert** in this page is a desk item, a banner or a desk line, seen as a condition that needs a
@@ -299,7 +300,9 @@ Rules:
   rank, notify or repeat while the cause holds.
 - Only a cause the daemon recorded can fold an item, matched on the item's stored reason or
   runner, never on its text.
-- An ask is never folded: a cause can explain why work waits, never answer a question.
+- An ask is never folded: a cause can explain why work waits, never answer a question. The one
+  exception is the daemon's own timeout ask of a wait on a failing source, such as
+  `ci-timeout`: it asks only why no event came, which the failing source already answers.
 - When the cause clears, each folded item that is still there returns unacknowledged and notifies
   once. So a second fault hidden behind the first shows as soon as the first ends.
 
@@ -386,8 +389,10 @@ Claude Design artifact that a person reviewed, before any code.
 11. Not built. Suppression by a runner cut off from the log: stalls of that runner's runs, and its
     tasks that wait on the log, fold under its banner line, with a test that they return when the
     runner reconnects.
-12. Not built. Suppression by an intake source: waits on a failing source's events fold under its
-    `intake` report, with a test that they return when the source polls again.
+12. Built. Suppression by an intake source: the `ci-timeout` and `red-base-timeout` asks of the
+    gates on a failing source's events, asked since it began to fail, fold under its `intake`
+    report and send no push, with a test that they return when the source polls again. See
+    [desk.md](../daemon/desk.md#waits-on-a-failing-source).
 13. Not built. An aggregate of the asks at one human step, with one notification per new member.
 14. Built. Hand to lead: `priory handover ASK` and `POST /api/asks/{id}/handover`, under the
     `hands-off` rules. See [tools.md](../daemon/tools.md#hand-an-ask-to-the-lead). A routed ask

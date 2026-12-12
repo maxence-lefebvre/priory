@@ -169,6 +169,21 @@ that feeds it.
 A trigger's failing `pre` script posts an `intake` report too, which ranks as an alarm but adds no
 banner (see [pre.md](../intake/pre.md#when-it-fails)).
 
+### Waits on a failing source
+
+A wait on a source's events cannot fire while the source fails, so the daemon's checks gates time
+out and ask a person (see [waits.md](waits.md#checks-that-stay-pending)). While the source's
+`intake` report is unread, each `ci-timeout` or `red-base-timeout` ask of a gate on that source,
+asked since the source began to fail, folds under the report. The report's line ends with
+`` ; it folds <n> timed-out waits; see them with `priory asks` ``, and `priory desk --json` and `/api/desk`
+carry the asks as the report's `folded`. A folded ask does not rank, is never the next thing, and
+sends no notification or repeat. `priory asks` still lists it, and an answer to it works as before.
+
+The daemon matches an ask to a source by the ask's name and its gate's stored resource, such as
+`github:owner/repo#7`, never by the row's text. Every other ask stays a row of its own. Once the
+source polls again, its report is read and each folded ask that is still open returns as a row,
+as it was, with no new notification.
+
 The banner also carries the daemon's own troubles, joined by `; `:
 
 - `the log is unreachable since <time>: ...`, while the daemon cannot reach its log (see

@@ -694,7 +694,9 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
                  WHERE asks.id = ?1 AND asks.revision IS ?2
                  AND asks.answer IS NULL AND asks.withdrawn IS NULL
                  AND (asks.task IS NULL OR tasks.state NOT IN ('done', 'failed', 'dropped'))
+                 AND asks.id NOT IN (SELECT ask FROM ({}))
                  AND {}",
+                crate::suppress::INTAKE_FOLDS,
                 snoozed("ask", "asks.id")
             ),
             params![item, revision],

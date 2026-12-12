@@ -1827,7 +1827,17 @@ pub(crate) fn next(db: &Connection, now: Timestamp) -> rusqlite::Result<Option<V
     stall::escalate(items, now);
     routed_to(db, items)?;
     acts(db, items)?;
+    crate::suppress::intake(db, items)?;
     Ok(rank(items).into_iter().find(can_be_next))
+}
+
+/// Drops the fields an item carries only for ranking and notifications.
+fn unlisted(item: &mut Value) {
+    let item = item.as_object_mut().expect("rows are objects");
+    item.remove("ask_order");
+    item.remove("acts");
+    item.remove("title");
+    item.remove("mark");
 }
 
 /// The alarms, and the asks no lead holds, that no person acknowledged or snoozed at `now`, each
@@ -1836,6 +1846,7 @@ pub(crate) fn unseen(db: &Connection, now: Timestamp) -> rusqlite::Result<Vec<Va
     let mut items = rows(db, &desk_items(), [])?;
     let items = items.as_array_mut().expect("rows are an array");
     stall::escalate(items, now);
+    crate::suppress::intake(db, items)?;
     let mut routed = db.prepare(
         "SELECT routed IS NOT NULL FROM asks
          WHERE id = ?1 AND name IS NULL OR name = ?2",
@@ -1990,14 +2001,14 @@ pub fn desk(
     for item in list.iter_mut().filter(|item| item["kind"] == "memories") {
         item["candidates"] = json!(crate::memories::list(db, false)?);
     }
-    let ranked = rank(list);
-    for item in list.iter_mut() {
-        let item = item.as_object_mut().expect("rows are objects");
-        item.remove("ask_order");
-        item.remove("acts");
-        item.remove("title");
-        item.remove("mark");
+    crate::suppress::intake(db, list)?;
+    let mut ranked = rank(list);
+    for item in list.iter_mut().chain(ranked.iter_mut()) {
+        for folded in item["folded"].as_array_mut().into_iter().flatten() {
+            unlisted(folded);
+        }
     }
+    list.iter_mut().for_each(unlisted);
     list.retain(|item| all || item["snoozed_until"].is_null());
     let pause = crate::suppress::pause(db, list)?;
     let spend_caps = crate::suppress::caps(db, list)?;
