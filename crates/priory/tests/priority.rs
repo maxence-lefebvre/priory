@@ -511,7 +511,7 @@ fn the_desk_endpoint_gives_each_item_the_priority_the_cli_gives_it() {
 }
 
 #[test]
-fn the_desk_prints_one_aggregate_row_for_two_plans_and_asks_lists_both() {
+fn the_desk_prints_one_aggregate_row_with_each_plan_and_its_question() {
     let setup = Setup::seeded(
         "aggregate",
         "INSERT INTO tasks (id, key, workflow, step, state, trigger, source) VALUES
@@ -532,7 +532,7 @@ fn the_desk_prints_one_aggregate_row_for_two_plans_and_asks_lists_both() {
     assert_eq!(rows.len(), 1, "{desk}");
     assert!(
         rows[0].contains(
-            "aggregate\tw/approve-plan\t-\t-\t2 plans wait at approve-plan: asks 1, 2; answer each with `priory answer`"
+            "aggregate\tw/approve-plan\t-\t-\t2 plans wait at approve-plan: 1 Approve plan one?; 2 Approve plan two?; answer each with `priory answer`"
         ),
         "{desk}"
     );

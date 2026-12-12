@@ -24,7 +24,7 @@ first: since, [priority](#the-next-thing), kind, id, task, lane, what and the ta
 | `prompt` | the outbox prompt | `a prompt was typed but never confirmed: <text>`, for an `uncertain` prompt (see [outbox.md](outbox.md#typing-a-prompt)) | it was attempted |
 | `command` | the answer's action | `Priory stopped while answer <answer> to ask <ask> ran <argv> in <dir>: check the target`, for an `uncertain` command (see [tools.md](../reference/tools.md#commands-an-answer-runs)) | it ended |
 | `held` | the hold | the task's reason: why it is held, and until what. For a marked task with a live run, `holds after this turn: <reason>`, and for one that runs a command, sleeps or is blocked since, `holds once it is ready: <reason>` (see [runs.md](runs.md#holding-a-running-task)) | it was held, or marked |
-| `aggregate` | `<workflow>/<step>`, such as `implement/approve-plan` | `` <n> plans wait at <step>: asks <id>, <id>; answer each with `priory answer` ``, in place of the `ask` rows of its members. `priory desk` prints it; the JSON keeps the asks (see [Aggregates](#aggregates)) | its oldest member was asked |
+| `aggregate` | `<workflow>/<step>`, such as `implement/approve-plan` | `` <n> plans wait at <step>: <id> <question>; <id> <question>; answer each with `priory answer` ``, each question cut to its first line and 60 characters, in place of the `ask` rows of its members. `priory desk` prints it; the JSON keeps the asks (see [Aggregates](#aggregates)) | its oldest member was asked |
 | `batch` | the batch | its title and counts, then which entries start next: `Invoice exports: 1 merged, 3 started, 2 planned. Next: ENG-41 and ENG-42 start when ENG-40 merges.`, each task named by its key without the source. One row per going batch, in place of the `held` rows of its entries (see [Batches](#batches)) | the go |
 | `memory` | the memory grant | `waits for <N> GB: <command>`, then `; grant <id> of task <task> holds <N> GB for <time>` for the longest held grant. A grant held past an hour while others wait has its own row: `holds <N> GB for <time> while <n> grants wait: <command>` (see [memory-gate.md](memory-gate.md)) | it was requested, or granted for the held row |
 | `memories` | `memories` | `` <n> memory candidates wait for a person: <name>, <name>; see them with `priory memories` ``. One row while any candidate waits (see [Memory candidates](#memory-candidates)) | the oldest candidate was written |
@@ -55,19 +55,29 @@ it asks for nothing. See [batches.md](batches.md#in-the-web-view).
 ## Aggregates
 
 When two or more open asks wait at the same human step of the same workflow, `priory desk` prints
-one `aggregate` row in place of their `ask` rows, such as `3 plans wait at approve-plan: asks 12,
-14, 19`. A member is an ask of a step (`kind = step`) of a task on this runner. Members group by
-their place among the warnings too, so an ask whose answer lets an irreversible step run never
-joins plans at the same step. A snoozed ask, an agent's ask, another runner's ask and an ask of a
-batch entry join none: the batch row already stands for the entry.
+one `aggregate` row in place of their `ask` rows, such as `2 plans wait at approve-plan: 12 Approve
+the cache plan?; 14 Approve the retry plan?`. Each member shows its id and its question, cut short,
+so a person sees what each answer is about. A member is an ask of a step (`kind = step`) of a task
+on this runner. Members group by their place among the warnings too.
+
+An ask that only a person answers stays its own row, so its command and step stay in sight:
+
+- an ask whose answer lets an irreversible step run;
+- an ask that runs a command;
+- an ask at a step that `approves` an irreversible step, or inside an irreversible step that is not
+  `autonomous`. The daemon records these steps from the factory at start and on each reload, by the
+  same rule that keeps such an ask from the lead.
+
+A snoozed ask, an agent's ask, another runner's ask and an ask of a batch entry join none: the batch
+row already stands for the entry.
 
 Each member stays an ask of its own. `priory asks` lists it, `priory answer` answers it, and a
 person acknowledges, snoozes or hands it to the lead alone. `priory desk --json` keeps every member
 in `items` and `ranked`, and adds `aggregates`, so a view that does not draw aggregates lists the
 asks as before. The web Desk and the Herdr Desk do not draw them yet.
 
-A new member sends one push, as every new ask does, with the aggregate's title and its new count,
-such as `3 plans wait at approve-plan`, and opens that ask's page. The aggregate itself sends
+A new member sends one push, as every new ask does, with the aggregate's title, its new count and
+the member's task, such as `3 plans wait at approve-plan; task cli:42`, and opens that ask's page. The aggregate itself sends
 nothing, and each member [repeats](serve.md#repeats) once as an ask does.
 
 ## Unrouted events

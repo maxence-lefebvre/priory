@@ -689,7 +689,7 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
             &format!(
                 // A question can hold a result's summary, so an untitled ask names its task and step.
                 "SELECT coalesce(asks.title, 'task ' || tasks.key || ' asks at ' || asks.step,
-                   'ask ' || asks.name), CAST({ASK_ID} AS TEXT) FROM asks
+                   'ask ' || asks.name), CAST({ASK_ID} AS TEXT), tasks.key FROM asks
                  LEFT JOIN tasks ON tasks.id = asks.task
                  WHERE asks.id = ?1 AND asks.revision IS ?2
                  AND asks.answer IS NULL AND asks.withdrawn IS NULL
@@ -704,12 +704,18 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
                 Ok((
                     row.get::<_, String>(0)?,
                     ask_page(&row.get::<_, String>(1)?),
+                    row.get::<_, Option<String>>(2)?,
                 ))
             },
         )
         .optional()?
-        .map(|(title, url)| {
-            crate::aggregate::title(db, item).map(|aggregate| (aggregate.unwrap_or(title), url))
+        // An aggregate's title says how many wait, and its task tells this push from the others.
+        .map(|(title, url, key)| {
+            crate::aggregate::title(db, item).map(|aggregate| match (aggregate, key) {
+                (Some(aggregate), Some(key)) => (format!("{aggregate}; task {key}"), url),
+                (Some(aggregate), None) => (aggregate, url),
+                (None, _) => (title, url),
+            })
         })
         .transpose()?
     } else if state.as_deref() == Some("cap") {
@@ -1587,7 +1593,10 @@ mod tests {
             .unwrap();
 
         assert_eq!(rows.len(), 1);
-        assert_eq!(read(&db, rows[0])["title"], "3 plans wait at approve-plan");
+        assert_eq!(
+            read(&db, rows[0])["title"],
+            "3 plans wait at approve-plan; task cli:c"
+        );
         assert_eq!(read(&db, rows[0])["url"], "/asks/3");
         priory_runtime::runtime::remove_sealed(&home);
     }
