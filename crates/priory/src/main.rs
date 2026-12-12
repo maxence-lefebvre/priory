@@ -529,6 +529,15 @@ fn intake_pre(args: Vec<String>) -> ExitCode {
             .get(name)
             .map(|trigger| &trigger.value)
             .ok_or_else(|| format!("no trigger {name}"))?;
+        // A cli request's flags, such as its workflow and band, are not in its source event, so
+        // no event rebuilds the request its script reads.
+        if name == request::TRIGGER {
+            return Err(format!(
+                "trigger {name} has no events to replay: priory add and priory request run its pre \
+                 script on their own flags; pipe {{\"event\": ..., \"request\": ...}} to the script \
+                 to try it"
+            ));
+        }
         let pre = trigger
             .pre
             .as_ref()
@@ -546,7 +555,13 @@ fn intake_pre(args: Vec<String>) -> ExitCode {
         let decided = priory_intake::pre::decide(&factory.dir, &bands, name, pre, &source, request);
         let message = serde_json::to_value(&decided.message).expect("a message serializes");
         Ok(serde_json::json!({
-            "outcome": if decided.dropped() { "dropped" } else { "published" },
+            "outcome": if decided.dropped() {
+                "dropped"
+            } else if decided.asked().is_some() {
+                "asked"
+            } else {
+                "published"
+            },
             "failed": decided.failure,
             "message": message,
         }))
@@ -1837,9 +1852,10 @@ fn report_consults(args: Vec<String>) -> ExitCode {
         let db = state::open()?;
         let start = report::start(&db, &since, &now.to_string())?;
         let rows = report::consults::consults(&db, &start)?;
+        let steps = report::consults::steps(&db, &start)?;
         match json {
-            true => state::emit(&report::consults::json(&start, &rows).to_string()),
-            false => report::consults::print(&rows),
+            true => state::emit(&report::consults::json(&start, &rows, &steps).to_string()),
+            false => report::consults::print(&rows, &steps),
         }
         Ok(())
     });
@@ -3294,8 +3310,16 @@ fn request(args: Vec<String>) -> ExitCode {
         eprintln!("priory request: {error}");
         return ExitCode::FAILURE;
     }
-    match request::run(&factory, &request, None) {
-        Ok(()) => ExitCode::SUCCESS,
+    match request::run_screened(&factory, &request) {
+        Ok(published) => {
+            if let Some(failed) = published.failed {
+                eprintln!("priory request: warning: {failed}");
+            }
+            if let Some(held) = published.held {
+                eprintln!("priory request: {held}");
+            }
+            ExitCode::SUCCESS
+        }
         Err(error) => {
             eprintln!("priory request: {error}");
             ExitCode::FAILURE
@@ -3451,9 +3475,15 @@ fn add(args: Vec<String>) -> ExitCode {
         eprintln!("priory add: {error}");
         return ExitCode::FAILURE;
     }
-    match request::add(&factory, &add) {
-        Ok(key) => {
-            println!("{key}");
+    match request::add_screened(&factory, &add) {
+        Ok(published) => {
+            if let Some(failed) = published.failed {
+                eprintln!("priory add: warning: {failed}");
+            }
+            if let Some(held) = published.held {
+                eprintln!("priory add: {held}");
+            }
+            println!("{}", published.key);
             ExitCode::SUCCESS
         }
         Err(error) => {

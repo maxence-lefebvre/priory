@@ -77,6 +77,15 @@ pub(crate) struct NewTask {
 #[derive(Debug, PartialEq, Deserialize)]
 pub(crate) struct PreScript {
     pub script: String,
+    /// The question the script asked a person by exiting 3.
+    #[serde(default)]
+    pub asked: Option<String>,
+}
+
+/// The script and question of a task request whose `pre` script asked a person.
+pub(crate) fn asked(message: &Message) -> Option<(String, String)> {
+    let pre = PreScript::deserialize(&message.data["pre"]).ok()?;
+    Some((pre.script, pre.asked?))
 }
 
 /// The resources a message names, which a task may own: a task request's key, a CLI request's

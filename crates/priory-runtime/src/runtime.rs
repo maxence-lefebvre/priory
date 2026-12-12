@@ -4072,14 +4072,19 @@ fn exchange(path: &Path, line: &str, wait: Duration) -> Result<String, Failed> {
         }
         _ => Failed::Lost(format!("{NO_DAEMON} {}: {error}", path.display())),
     })?;
-    let wait = Some(wait);
     let mut reply = String::new();
     stream
-        .set_write_timeout(wait)
-        .and_then(|()| stream.set_read_timeout(wait))
+        .set_write_timeout(Some(wait))
+        .and_then(|()| stream.set_read_timeout(Some(wait)))
         .and_then(|()| stream.write_all(format!("{line}\n").as_bytes()))
         .and_then(|()| BufReader::new(&stream).read_line(&mut reply))
-        .map_err(|error| Failed::Lost(format!("the daemon did not reply: {error}")))?;
+        .map_err(|error| match error.kind() {
+            // Linux reports an expired read timeout as EAGAIN.
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => {
+                Failed::Lost(format!("the daemon did not reply within {wait:?}"))
+            }
+            _ => Failed::Lost(format!("the daemon did not reply: {error}")),
+        })?;
     if reply.is_empty() {
         return Err(Failed::Lost(
             "the daemon closed the connection without a reply".to_owned(),

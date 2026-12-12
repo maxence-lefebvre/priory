@@ -60,6 +60,25 @@ impl Setup {
             .unwrap();
     }
 
+    /// Adds a consult that `workflow`'s step `step` asked of sentry, ended at `RECENT`.
+    fn asked_at(&self, workflow: &str, step: &str) {
+        let db = rusqlite::Connection::open(self.dir.join("priory.db")).unwrap();
+        db.execute(
+            "INSERT INTO tasks (key, workflow, step, state, trigger, source)
+             VALUES ('k' || (SELECT count(*) FROM tasks), ?1, ?2, 'done', 't', 's')",
+            [workflow, step],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO consults (task, generation, step, agent, investigator, question, asked,
+               deadline, cap, outcome, reported)
+             VALUES (last_insert_rowid(), 1, ?1, 'coder', 'sentry', 'Which release?', ?2, ?2,
+               0.5, 'reported', ?2)",
+            [step, RECENT],
+        )
+        .unwrap();
+    }
+
     fn report(&self, args: &[&str]) -> String {
         let output = self.priory(&[&["report", "consults"][..], args].concat());
         succeeded(&output);
@@ -77,6 +96,7 @@ fn succeeded(output: &Output) {
 
 const RECENT: &str = "2026-11-16T10:00:00Z";
 const HEADER: &str = "investigator\tconsults\treported\tunknown\tshare\tno report\tseconds\tcost\n";
+const STEPS: &str = "\nworkflow\tstep\tconsults\n";
 
 #[test]
 fn each_investigator_shows_its_unknown_share_beside_its_counts_time_and_cost() {
@@ -95,7 +115,8 @@ fn each_investigator_shows_its_unknown_share_beside_its_counts_time_and_cost() {
         text,
         format!(
             "{HEADER}honeycomb\t2\t0\t0\t-\t2\t30\t$0.50\n\
-             sentry\t4\t2\t1\t33%\t1\t345\t$0.60\n"
+             sentry\t4\t2\t1\t33%\t1\t345\t$0.60\n\
+             {STEPS}-\t-\t6\n"
         )
     );
     assert_eq!(
@@ -114,14 +135,44 @@ fn each_investigator_shows_its_unknown_share_beside_its_counts_time_and_cost() {
 }
 
 #[test]
-fn no_consults_prints_the_header_alone_and_empty_rows() {
+fn no_consults_prints_the_headers_alone_and_empty_rows() {
     let setup = Setup::new("empty");
 
     let text = setup.report(&[]);
     let json: Value = serde_json::from_str(&setup.report(&["--json"])).unwrap();
 
-    assert_eq!(text, HEADER);
+    assert_eq!(text, format!("{HEADER}{STEPS}"));
     assert_eq!(json["rows"], json!([]), "{json}");
+    assert_eq!(json["steps"], json!([]), "{json}");
+}
+
+#[test]
+fn each_workflow_step_that_asked_shows_its_count_and_a_persons_consults_have_no_step() {
+    let setup = Setup::new("steps");
+    setup.asked_at("feature", "build");
+    setup.asked_at("feature", "build");
+    setup.asked_at("feature", "plan");
+    setup.asked_at("bug", "build");
+    setup.consult("sentry", RECENT, 60, Some("reported"), None);
+
+    let text = setup.report(&[]);
+    let json: Value = serde_json::from_str(&setup.report(&["--json"])).unwrap();
+
+    assert!(
+        text.ends_with(&format!(
+            "{STEPS}-\t-\t1\nbug\tbuild\t1\nfeature\tbuild\t2\nfeature\tplan\t1\n"
+        )),
+        "{text}"
+    );
+    assert_eq!(
+        json["steps"],
+        json!([
+            {"workflow": null, "step": null, "consults": 1},
+            {"workflow": "bug", "step": "build", "consults": 1},
+            {"workflow": "feature", "step": "build", "consults": 2},
+            {"workflow": "feature", "step": "plan", "consults": 1},
+        ])
+    );
 }
 
 #[test]
