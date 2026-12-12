@@ -464,9 +464,10 @@ See [Columns](#columns).
   each task of the trigger whose current generation ended, skipping the runs each scorer already
   graded. It stops after `N` tasks that call a model, 10 by default, and prints how many tasks are
   left. Each row names its `task`. See [score.md](../daemon/score.md#every-ended-task-of-a-trigger).
-- `priory score [DIR] --calibrate SCORER [--budget USD] [--json]`: measures a judge or an intent
-  scorer against a person's labels. A judge needs `--budget`. See
-  [score.md](../daemon/score.md#calibration).
+- `priory score [DIR] --calibrate SCORER [--budget USD] [--json]`: measures a judge, an intent
+  scorer or a decision scorer against a person's labels. A judge needs `--budget`. See
+  [score.md](../daemon/score.md#calibration) and, for a decision scorer,
+  [score.md](../daemon/score.md#calibrating-a-decision-scorer).
 - `priory calibrate triage [DIR] [--json]`: measures the triage decision model against a person's
   labeled cases. See [decisions.md](../daemon/decisions.md#calibration).
 - `priory calibrate intake [DIR] [--json]`: measures the intake decision model against a person's

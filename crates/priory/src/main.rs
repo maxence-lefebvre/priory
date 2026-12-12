@@ -1114,12 +1114,12 @@ fn calibrate_judge(dir: &Path, name: &str, budget: Option<f64>, json: bool) -> E
     let Some(factory) = load(dir) else {
         return ExitCode::FAILURE;
     };
-    let intent = factory
-        .scorers
-        .get(name)
-        .is_some_and(|scorer| scorer.value.kind == factory::ScoreKind::Intent);
-    if intent {
+    let kind = factory.scorers.get(name).map(|scorer| scorer.value.kind);
+    if kind == Some(factory::ScoreKind::Intent) {
         return calibrate_intent(&factory, name, json);
+    }
+    if kind == Some(factory::ScoreKind::Decision) {
+        return calibrate_decision(&factory, name, json);
     }
     let Some(budget) = budget else {
         eprintln!("priory score: give --budget USD, the most the calibration may spend");
@@ -1175,6 +1175,39 @@ fn calibrate_intent(factory: &factory::Factory, name: &str, json: bool) -> ExitC
                     "of": measured.cases,
                     "needs": measured.needs,
                     "complete": measured.refused.is_none(),
+                })
+            );
+        } else {
+            listing::print(
+                &["case", "label", "verdict", "agreed", "reason"],
+                &serde_json::Value::Array(rows),
+            );
+            println!("{}", measured.line());
+        }
+        match &measured.refused {
+            None => Ok(()),
+            Some(refused) => Err(format!("{refused}, so nothing was stored")),
+        }
+    });
+    exit("score", calibrated)
+}
+
+/// `priory score [DIR] --calibrate SCORER [--json]` on a decision scorer.
+fn calibrate_decision(factory: &factory::Factory, name: &str, json: bool) -> ExitCode {
+    let calibrated = state::open().and_then(|mut db| {
+        let measured = priory_core::decision::scorer::calibrate(&mut db, factory, name)?;
+        let rows: Vec<serde_json::Value> = measured.rows.iter().map(|row| row.json()).collect();
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "scorer": name,
+                    "cases": rows,
+                    "agreed": measured.agreed(),
+                    "of": measured.rows.len(),
+                    "needs": measured.needs,
+                    "misses": measured.misses(),
+                    "calibrated": measured.counts(),
                 })
             );
         } else {
