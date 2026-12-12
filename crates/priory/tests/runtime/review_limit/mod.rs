@@ -226,3 +226,48 @@ fn a_batch_at_its_rollout_window_holds_its_new_entries_for_a_day() {
 
     setup.until("runs", |rows| rows.len() == 2 && rows[1][1] == "2");
 }
+
+/// The `review` items of `priory desk --json`, polled until `done` holds.
+fn until_review_items(
+    setup: &Setup,
+    done: impl Fn(&[serde_json::Value]) -> bool,
+) -> Vec<serde_json::Value> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let json = setup.priory(&["desk", "--json"]);
+        let json: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+        let items: Vec<_> = json["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|item| item["kind"] == "review")
+            .cloned()
+            .collect();
+        if done(&items) {
+            return items;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the desk never showed it: {items:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn a_lane_held_at_its_review_limit_shows_one_desk_notice_until_its_pull_request_merges() {
+    let factory = "name = \"demo\"\n\n[queue]\nreview_limit = 1\nreview_limit_notice = \"1s\"\n";
+    let setup = Setup::reviewing_with("review-notice", &[("factory.toml", factory)], &[]);
+
+    let items = until_review_items(&setup, |items| !items.is_empty());
+
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert_eq!(items[0]["priority"], "warning");
+    let what = items[0]["what"].as_str().unwrap();
+    assert!(
+        what.starts_with("lane none/misc stayed at its review limit since "),
+        "{what}"
+    );
+    setup.publish(&closed_7(true, 400));
+    until_review_items(&setup, <[_]>::is_empty);
+}
