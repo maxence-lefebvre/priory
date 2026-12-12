@@ -174,23 +174,32 @@ fn check_refuses_an_unknown_pre_on_error_with_its_line() {
 }
 
 #[test]
-fn check_refuses_a_pre_script_on_the_cli_trigger_which_nothing_runs() {
+fn check_passes_a_pre_script_on_the_cli_trigger_and_refuses_a_long_timeout_there() {
     use std::os::unix::fs::PermissionsExt;
-    let cli = "source = \"cli\"\nrepo = \"owner/repo\"\nworkflow = \"implement\"\n\n[pre]\nargv = [\"scripts/pre\"]\n";
-    let mut files = with("triggers/cli.toml", cli);
-    files.push(("scripts/pre", "#!/bin/sh\nexit 1\n"));
-    let dir = factory("pre-cli", &files);
-    fs::set_permissions(dir.join("scripts/pre"), fs::Permissions::from_mode(0o755)).unwrap();
-
-    let outcome = check(&dir);
-
-    assert_eq!(
-        (outcome.code, outcome.stderr.as_str()),
+    let cli = |pre: &str| {
+        format!("source = \"cli\"\nrepo = \"owner/repo\"\nworkflow = \"implement\"\n\n[pre]\n{pre}")
+    };
+    for (name, pre, expected) in [
+        ("pre-cli", "argv = [\"scripts/pre\"]\n", (0, "")),
         (
-            1,
-            "triggers/cli.toml:5: `[pre]` runs on every source except `triggers/cli.toml`: priory add and priory request never run it\n"
-        )
-    );
+            "pre-cli-slow",
+            "argv = [\"scripts/pre\"]\ntimeout = \"2m\"\n",
+            (
+                1,
+                "triggers/cli.toml:5: `[pre] timeout` is 120s: a pre script runs at most 60s\n",
+            ),
+        ),
+    ] {
+        let text = cli(pre);
+        let mut files = with("triggers/cli.toml", &text);
+        files.push(("scripts/pre", "#!/bin/sh\nexit 1\n"));
+        let dir = factory(name, &files);
+        fs::set_permissions(dir.join("scripts/pre"), fs::Permissions::from_mode(0o755)).unwrap();
+
+        let outcome = check(&dir);
+
+        assert_eq!((outcome.code, outcome.stderr.as_str()), expected, "{name}");
+    }
 }
 
 #[test]

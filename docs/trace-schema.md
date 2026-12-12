@@ -1011,7 +1011,7 @@ that is not its own, or refused one before it changed anything (see
 
 A factory that exports OpenTelemetry spans maps one task to one trace: a root span per task
 generation, a span per run under it, and a span per `factory.step.ended` under its run, or under the
-root when it has no run. [OpenTelemetry export](daemon/trace.md#opentelemetry-export) gives Priory's
+root when it has no run. Each consult the step asked is a span under the step's span. [OpenTelemetry export](daemon/trace.md#opentelemetry-export) gives Priory's
 spans and their attributes.
 
 ## Rules

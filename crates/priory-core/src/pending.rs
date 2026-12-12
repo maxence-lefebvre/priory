@@ -20,6 +20,7 @@ pub fn start(factory: &Factory) {
     if factory
         .triggers
         .values()
+        .filter(|trigger| trigger.value.source != "cli")
         .all(|trigger| trigger.value.pre.is_none())
         && !stored()
     {
