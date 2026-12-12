@@ -7,8 +7,8 @@ the order they would ship, the first code slice with its tests, and the open que
 recommendation for each.
 
 Status: partly built. The first slice, triage, is built: [decisions.md](../daemon/decisions.md)
-describes it, and [`examples/decisions/`](../../examples/decisions/README.md) is its starter. The
-later slices are not built.
+describes it, and [`examples/decisions/`](../../examples/decisions/README.md) is its starter. Later
+slice 1, the person's ask at the threshold, is built too. The other later slices are not built.
 
 Principle 2 of the [PRD](../prd.md#principles) does not move: code decides what code can decide,
 and models judge. A decision model judges. Priory's code reads its answer against a threshold a
@@ -288,8 +288,8 @@ Tests, through the CLI with the fake model only. None calls a real API:
 
 ## Later slices
 
-1. Not built. Triage's `persons-call` at the threshold raises the ask itself, naming the item, with
-   no run.
+1. Built. Triage's `persons-call` at the threshold raises the ask itself, naming the item, with
+   no run. See [decisions.md](../daemon/decisions.md#triage).
 2. Not built. The noise and band of a trigger's `pre` script.
 3. Not built. The second confidence for approve-by-confidence, after its first slice.
 4. Not built. The `decision` scorer kind.

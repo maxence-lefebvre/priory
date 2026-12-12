@@ -108,8 +108,8 @@ no `agent` field, is the agent's when written inside a run of the task, past its
 before its last. No factory key names another login.
 
 A factory with a calibrated triage decision model sorts some items itself: an item it marks
-`nothing-to-do` is not named by the rule, and the next result records its class with no word from
-the agent (see [decisions.md](../daemon/decisions.md)).
+`nothing-to-do` or `persons-call` is not named by the rule, and the next result records its class
+with no word from the agent. For a `persons-call`, the daemon raises the ask itself (see [decisions.md](../daemon/decisions.md)).
 
 The task keeps each class, and a later result can sort an item again. `priory task <id> --json`
 gives them as `triage` (see [Task in detail](serve.md#task-in-detail)), and the task

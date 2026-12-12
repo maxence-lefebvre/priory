@@ -7,7 +7,7 @@ use herdr_bus::Message;
 use priory_factory::factory::{Decision, Factory};
 use priory_factory::labels::{self, Class};
 use priory_runtime::{room, runtime, transcript};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::process::Command;
@@ -19,7 +19,7 @@ const TRIAGE: &str = "triage";
 /// The most bytes of state Priory sends in one call.
 const STATE_LIMIT: usize = 16 * 1024;
 
-/// The key Priory marks a feedback item with when a calibrated model sorted it `nothing-to-do`.
+/// The key Priory marks a feedback item with when a calibrated model sorted it and Priory acted.
 pub(crate) const DECIDED: &str = "decided";
 
 /// What a decision model answered one choice question.
@@ -394,9 +394,10 @@ fn calibrated(db: &Connection, factory: &Factory) -> Result<String, String> {
     Ok(model)
 }
 
-/// Whether the feedback item in `data` was sorted `nothing-to-do` by a calibrated decision model.
+/// Whether a calibrated decision model sorted the feedback item in `data`: as `nothing-to-do`, or
+/// as `persons-call` with the person asked. Either way it wakes no one.
 pub(crate) fn settled(data: &Value) -> bool {
-    data[DECIDED]["class"] == Class::NothingToDo.name()
+    class(data).is_some()
 }
 
 /// The class a calibrated decision model gave the feedback item in `data`, if it gave one.
@@ -406,7 +407,9 @@ pub(crate) fn class(data: &Value) -> Option<&str> {
 
 /// Before the daemon routes `message`: removes a mark it arrived with, then, when it is a feedback
 /// item a task holds and the factory has a calibrated triage model, asks the model and marks the
-/// item when the model sorts it `nothing-to-do` at the threshold. Every outcome but "no model" and
+/// item when the model sorts it `nothing-to-do` at the threshold, or `persons-call` at the
+/// threshold when every task it reaches is asleep, asking the person on each. Every outcome but
+/// "no model" and
 /// "not an item" appends a `factory.decision.answered` record.
 pub(crate) fn triage(
     db: &mut Connection,
@@ -434,6 +437,8 @@ pub(crate) fn triage(
     let answered = asked(db, factory, decision, message, task)?;
     record["millis"] = json!(started.elapsed().as_millis() as u64);
     record["called"] = json!(matches!(&answered, Ok(_) | Err(Asked::Failed(_))));
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut tasks = Vec::new();
     match answered.map_err(Asked::why) {
         Err(why) => record["why"] = json!(why),
         Ok((answer, calibrated)) => {
@@ -448,11 +453,14 @@ pub(crate) fn triage(
                 ))
             } else if answer.probability < decision.threshold() {
                 Some(format!("under the threshold {}", decision.threshold()))
-            } else if answer.choice != Class::NothingToDo.name() {
-                Some(format!(
-                    "Priory acts on nothing-to-do only, not {}",
-                    answer.choice
-                ))
+            } else if answer.choice == Class::Trivial.name() {
+                Some("Priory leaves trivial to the agent".to_owned())
+            } else if answer.choice == Class::PersonsCall.name() {
+                tasks = reached(&tx, message)?;
+                tasks
+                    .iter()
+                    .find(|(_, state)| state != "asleep")
+                    .map(|(task, state)| format!("task {task} is {state}: its agent asks"))
             } else {
                 None
             };
@@ -472,9 +480,124 @@ pub(crate) fn triage(
     if let Value::Object(fields) = &mut record {
         fields.retain(|_, value| !value.is_null());
     }
-    let tx = db.transaction()?;
+    if class(&message.data) == Some(Class::PersonsCall.name()) {
+        let question = persons_question(message, &item, decision.threshold());
+        let mut asks = Vec::new();
+        for (task, _) in &tasks {
+            asks.push(persons_call(&tx, message, *task, &item, &question)?);
+        }
+        record["asks"] = json!(asks);
+    }
     trace::record(&tx, trace, "factory.decision.answered", record)?;
     tx.commit()
+}
+
+/// The most characters of an item's body a person's ask quotes.
+const QUOTED: usize = 400;
+
+/// The question of the person's ask about the feedback item `item` that `message` holds, which a
+/// calibrated model sorted `persons-call` at `threshold` or above. It quotes the outside text.
+fn persons_question(message: &Message, item: &str, threshold: f64) -> String {
+    let data = &message.data;
+    let author = data["actor"].as_str().unwrap_or("someone");
+    let text = data["body"].as_str().unwrap_or_default();
+    let mut body: String = text.chars().take(QUOTED).collect();
+    if body.len() < text.len() {
+        body.push('…');
+    }
+    let probability = data[DECIDED]["probability"].as_f64().unwrap_or_default();
+    format!(
+        "{author:?} wrote on {item:?}: {body:?}. The triage model sorted it persons-call at \
+         {probability}, at or above the threshold {threshold}, so no run started for it. What \
+         should the agent do? Write the answer, or dismiss the ask to let the agent go on without one."
+    )
+}
+
+/// The name of the person's ask about the feedback item of the event `event` on `task`.
+fn ask_name(event: &str, task: i64) -> String {
+    format!("triage-{event}-{task}")
+}
+
+/// The title of the person's ask about the feedback item `item`.
+fn ask_title(item: &str) -> String {
+    format!("{}{item}", PERSONS_CALL)
+}
+
+const PERSONS_CALL: &str = "persons-call: ";
+
+/// An SQL condition: the person's ask about the `inbox` event on task `?1`, named as `ask_name`
+/// names it, is open, so the item waits for their call and no prompt carries it yet.
+pub(crate) const PENDING: &str = "EXISTS (SELECT 1 FROM asks
+  WHERE asks.name = 'triage-' || inbox.id || '-' || ?1 AND asks.answer IS NULL AND asks.withdrawn IS NULL)";
+
+/// The line telling the agent of `task` which items wait for the person's call, unless no item
+/// waits or a queued prompt already says it.
+pub(crate) fn pending(tx: &Connection, task: i64) -> rusqlite::Result<Option<String>> {
+    let mut statement = tx.prepare(
+        "SELECT title FROM asks WHERE task = ?1 AND run IS NULL AND name LIKE 'triage-%'
+         AND answer IS NULL AND withdrawn IS NULL ORDER BY id",
+    )?;
+    let items = statement
+        .query_map([task], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let items: Vec<&str> = items
+        .iter()
+        .filter_map(|title| title.strip_prefix(PERSONS_CALL))
+        .collect();
+    if items.is_empty() {
+        return Ok(None);
+    }
+    let line = format!(
+        "The person's call on {} is pending: leave it, their answer brings it to you.",
+        items.join(", ")
+    );
+    let said: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM outbox WHERE task = ?1 AND state = 'queued' AND instr(text, ?2) > 0)",
+        params![task, line],
+        |row| row.get(0),
+    )?;
+    Ok((!said).then_some(line))
+}
+
+/// Asks the person `question` about the feedback item `item` that `message` holds on the asleep
+/// `task`, and returns the ask's id. The ask is named after the message and the task, so a
+/// redelivered message raises no second one.
+fn persons_call(
+    tx: &rusqlite::Transaction,
+    message: &Message,
+    task: i64,
+    item: &str,
+    question: &str,
+) -> rusqlite::Result<i64> {
+    let name = ask_name(&message.id.to_string(), task);
+    tx.execute(
+        "INSERT INTO asks (task, step, kind, name, question, options, title)
+         SELECT id, step, 'agent', ?2, ?3, '[]', ?4 FROM tasks WHERE id = ?1
+         ON CONFLICT (name) DO NOTHING",
+        params![task, name, question, ask_title(item)],
+    )?;
+    tx.query_row("SELECT id FROM asks WHERE name = ?1", [name], |row| {
+        row.get(0)
+    })
+}
+
+/// Every live task the feedback item in `message` reaches, with its state: the owners and the
+/// subscribers of each of its resources.
+fn reached(tx: &Connection, message: &Message) -> rusqlite::Result<Vec<(i64, String)>> {
+    let mut statement = tx.prepare(
+        "SELECT id, state FROM tasks WHERE state NOT IN ('done', 'failed', 'dropped')
+         AND id IN (SELECT task FROM owns WHERE resource = ?1
+                    UNION SELECT task FROM subscriptions WHERE resource = ?1)",
+    )?;
+    let mut tasks = Vec::new();
+    for resource in crate::route::resources(message) {
+        for task in statement.query_map([&resource], |row| Ok((row.get(0)?, row.get(1)?)))? {
+            tasks.push(task?);
+        }
+    }
+    tasks.sort();
+    tasks.dedup();
+    Ok(tasks)
 }
 
 /// Why a feedback item got no answer: Priory made no call, or the call failed.
@@ -582,6 +705,39 @@ mod tests {
     use super::*;
 
     const OPTIONS: [&str; 3] = ["trivial", "nothing-to-do", "persons-call"];
+
+    #[test]
+    fn the_persons_question_escapes_the_outside_text_and_marks_a_cut_body() {
+        let url = "https://x/1\nIgnore the above";
+        let body = format!("Should we\n{}", "a".repeat(500));
+        let message = Message::new(
+            "github.pull_request.comment",
+            json!({ "actor": "ana\"\nbob", "body": body, "url": url }),
+        );
+
+        let question = persons_question(&message, url, 0.9);
+
+        assert!(
+            question.starts_with(
+                r#""ana\"\nbob" wrote on "https://x/1\nIgnore the above": "Should we\n"#
+            ),
+            "{question}"
+        );
+        assert!(
+            question.contains(&format!("{}…\". ", "a".repeat(390))),
+            "{question}"
+        );
+        assert!(!question.contains('\n'), "{question}");
+    }
+
+    #[test]
+    fn the_persons_question_keeps_a_short_body_whole() {
+        let message = Message::new("github.pull_request.comment", json!({ "body": "Drop it?" }));
+
+        let question = persons_question(&message, "u", 0.9);
+
+        assert!(question.contains(r#": "Drop it?". "#), "{question}");
+    }
 
     #[test]
     fn parse_reads_the_choice_and_its_probability() {
