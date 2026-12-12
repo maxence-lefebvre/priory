@@ -1152,7 +1152,7 @@ time to the second.
 | `repos` | object, optional | Each repository the GitHub poll fetched, as `owner/name`, and its fetch error; null when the fetch succeeded. Errors that name no repository, such as a review poll's, stay out. A message without it records no repository |
 
 ```json
-{ "host": "diocese", "sources": {"github": "HTTP 404"}, "repos": {"acme/gears": "HTTP 404", "acme/widgets": null} }
+{ "host": "diocese", "sources": {"github": "HTTP 404", "slack": "not_authed"}, "repos": {"acme/gears": "HTTP 404", "acme/widgets": null} }
 ```
 
 ## Runners
