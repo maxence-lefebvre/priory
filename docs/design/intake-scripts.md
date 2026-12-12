@@ -410,7 +410,8 @@ Tests, through the CLI:
    [pre.md](../intake/pre.md#scripts-at-once). At most `[intake] pre_scripts` run at once, 4 when
    unset, and one trigger runs one at a time, in the order of its events. The server's webhook
    queue runs the same way. An intake start runs the scripts of the polled events with no
-   decision on the log, so a decided event does not run again.
+   decision on the log. A decided event does not run again while its decision is within the last
+   7 days and 5000 messages of the output.
 
 ## Open questions
 

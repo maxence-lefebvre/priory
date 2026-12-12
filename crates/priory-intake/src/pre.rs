@@ -48,6 +48,8 @@ pub struct Beside {
     pool: Pool,
     log: EventLog,
     /// The requests decided on the log or queued here, so none runs twice in this process.
+    // shortcut: grows by one id per event for the life of the process; prune ids older than the
+    // start scan's window if a long-running intake ever needs it.
     decided: Mutex<HashSet<Uuid>>,
 }
 

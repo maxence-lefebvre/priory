@@ -158,9 +158,8 @@ fn run_all(queue: &Queue) -> Result<(), String> {
         queue.pool.submit(
             &key,
             Box::new(move || {
-                let ran = decide(&pending, trigger.as_ref(), &event_log, seq);
-                lock(&running).remove(&seq);
-                ran
+                let _held = Held { running, seq };
+                decide(&pending, trigger.as_ref(), &event_log, seq)
             }),
         );
     }
@@ -187,8 +186,46 @@ fn decide(
     Ok(())
 }
 
+/// A row a job holds: dropping it, even in a panic, lets the next drain queue the row again.
+struct Held {
+    running: Arc<Mutex<HashSet<i64>>>,
+    seq: i64,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        lock(&self.running).remove(&self.seq);
+    }
+}
+
 fn lock(running: &Mutex<HashSet<i64>>) -> std::sync::MutexGuard<'_, HashSet<i64>> {
     running
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_job_that_panics_releases_its_row_for_the_next_drain() {
+        let pool = Pool::new(1);
+        let running: Arc<Mutex<HashSet<i64>>> = Arc::default();
+        lock(&running).insert(7);
+        let held = Held {
+            running: Arc::clone(&running),
+            seq: 7,
+        };
+        pool.submit(
+            "sentry-errors",
+            Box::new(move || {
+                let _held = held;
+                panic!("the script runner panicked")
+            }),
+        );
+        pool.wait();
+        assert_eq!(pool.take_errors(), ["a job of sentry-errors panicked"]);
+        assert!(lock(&running).is_empty());
+    }
 }

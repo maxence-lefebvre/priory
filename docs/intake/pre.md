@@ -171,8 +171,9 @@ reads and changes nothing outside. Effects belong in a workflow step.
 
 At its start, the intake reads its output of the last 7 days, at most 5000 messages. It runs the
 script of each source event it polled whose trigger has a `pre` script and no decision on the log
-yet, oldest first. An event that already has its decision does not run again, and neither does a
-schedule's firing that has one.
+yet, oldest first. Within that window, an event that already has its decision does not run again,
+and neither does a schedule's firing that has one. A decision older than the window is not read, so
+an older event can run again.
 
 A drop is final for its event. A Linear view publishes `linear.issue.entered` once, when an issue
 joins it, and no later edit of that issue runs the trigger again. So a script that drops an issue
