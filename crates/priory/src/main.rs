@@ -429,10 +429,11 @@ fn ended(key: &str) -> Result<u64, String> {
     state::ended(&db, key).map_err(|error| format!("tasks with key {key}: {error}"))
 }
 
-/// Records each intake source's poll in the state, when the intake has one. A source failing for
-/// longer than `alarm_after` reports.
+/// Records each intake source's poll, and each repository a GitHub poll fetched, in the state, when
+/// the intake has one. A source failing for longer than `alarm_after` reports.
 fn health(
     outcomes: &intake::Outcomes,
+    repos: Option<&intake::Repos>,
     at: jiff::Timestamp,
     alarm_after: std::time::Duration,
 ) -> Result<(), String> {
@@ -445,6 +446,13 @@ fn health(
     for (source, error) in outcomes {
         post::polled(&mut db, &host, source, error.as_deref(), &at, alarm_after)
             .map_err(|error| format!("record the {source} poll: {error}"))?;
+    }
+    if let Some(repos) = repos {
+        let repos = repos
+            .iter()
+            .map(|(repo, error)| (repo.as_str(), error.as_deref()));
+        post::polled_repos(&mut db, &host, repos, &at)
+            .map_err(|error| format!("record the repositories' poll: {error}"))?;
     }
     Ok(())
 }

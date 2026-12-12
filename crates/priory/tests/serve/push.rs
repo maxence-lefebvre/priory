@@ -438,3 +438,39 @@ fn an_ask_asked_again_before_its_first_push_went_out_pushes_once() {
     std::thread::sleep(Duration::from_millis(1500));
     assert_eq!(setup.pushes().len(), 2, "{pushes:?}");
 }
+
+#[test]
+fn a_timed_out_wait_folded_under_a_failing_source_pushes_nothing() {
+    let mut setup = Setup::new("push-folded", SERVE);
+    setup.seed();
+    // No task starts, so none turns blocked and sends an alarm of its own.
+    succeeded(&setup.priory(&["pause"]));
+    let address = setup.start(&["daemon", &setup.factory()]);
+    setup.subscribe(&address, "https://web.push.apple.com/phone");
+
+    let mut db = setup.db();
+    let tx = db.transaction().unwrap();
+    tx.execute_batch(
+        "INSERT INTO inbox (seq, id, time, type, subject, data, links, outcome)
+           VALUES (900, 'r900', '2026-11-17T09:00:00Z', 'priory.report', 'intake',
+             '{\"line\":\"github on a: HTTP 502\"}', '[]', 'report');
+         INSERT INTO intake_sources (host, source, polled, error, failing_since, report)
+           VALUES ('a', 'github', '2026-11-17T09:00:00Z', 'HTTP 502', '2026-11-17T08:00:00Z', 900);
+         INSERT INTO intake_repos (host, repo, polled, error, failing_since)
+           VALUES ('a', 'owner/repo', '2026-11-17T09:00:00Z', 'HTTP 502', '2026-11-17T08:00:00Z');
+         INSERT INTO runs (id, task, step, tmux, session, ended, ended_as)
+           VALUES (50, 1, 'implement', 'priory-1', 's1', '2026-11-17T08:30:00Z', 'exited');
+         INSERT INTO waits (id, task, run, kind, resource, daemon)
+           VALUES (50, 1, 50, 'checks', 'github:owner/repo#7', 1);
+         INSERT INTO asks (task, step, kind, question, options, name, title)
+           VALUES (1, 'implement', 'agent', 'Still pending', '[\"try again\",\"stop\"]',
+             'ci-timeout-1-50', 'ci-timeout: github:owner/repo#7');",
+    )
+    .unwrap();
+    tx.commit().unwrap();
+    setup.ask_more(&db, "Awake one");
+
+    let pushes = setup.until_pushes(2);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(setup.pushes().len(), 2, "{pushes:?}");
+}

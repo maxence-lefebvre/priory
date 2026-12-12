@@ -14,6 +14,19 @@
             "null"
           ]
         },
+        "repos": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": "Each repository the GitHub poll fetched, as `owner/name`, and its fetch error; null when\nthe fetch succeeded. Errors that name no repository, such as a review poll's, stay out. A\nmessage without it, from an intake before this field, records no repository.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
         "sources": {
           "additionalProperties": {
             "type": [

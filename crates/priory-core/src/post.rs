@@ -85,6 +85,47 @@ pub fn polled(
     tx.commit().map_err(|error| error.to_string())
 }
 
+/// Records the repositories one GitHub poll by the intake on `host` at `at` fetched, each with its
+/// fetch error or none, and forgets the repositories that host's poll left out.
+pub fn polled_repos<'a>(
+    db: &mut Connection,
+    host: &str,
+    repos: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
+    at: &str,
+) -> Result<(), String> {
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|error| error.to_string())?;
+    record_repos(&tx, host, repos, at)?;
+    tx.commit().map_err(|error| error.to_string())
+}
+
+/// `polled_repos` in `tx`. A poll older than a repository's last recorded one changes nothing.
+fn record_repos<'a>(
+    tx: &Transaction,
+    host: &str,
+    repos: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
+    at: &str,
+) -> Result<(), String> {
+    for (repo, error) in repos {
+        tx.execute(
+            "INSERT INTO intake_repos (host, repo, polled, error, failing_since)
+             VALUES (?1, ?2, ?3, ?4, CASE WHEN ?4 IS NOT NULL THEN ?3 END)
+             ON CONFLICT (host, repo) DO UPDATE SET polled = ?3, error = ?4,
+               failing_since = CASE WHEN ?4 IS NULL THEN NULL ELSE coalesce(failing_since, ?3) END
+             WHERE polled <= ?3",
+            params![host, repo, at, error],
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    tx.execute(
+        "DELETE FROM intake_repos WHERE host = ?1 AND polled < ?2",
+        params![host, at],
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 /// Records a `factory.intake.polled` message the intake published on the log, as `polled` does for
 /// each of its sources. Returns whether `message` was one.
 pub(crate) fn heard(
@@ -108,6 +149,12 @@ pub(crate) fn heard(
             &at,
             factory.intake_alarm_after(),
         )?;
+    }
+    if let Some(repos) = message.data["repos"].as_object() {
+        let repos = repos
+            .iter()
+            .map(|(repo, error)| (repo.as_str(), error.as_str()));
+        record_repos(tx, host, repos, &at)?;
     }
     Ok(true)
 }
@@ -435,6 +482,98 @@ mod tests {
             )
             .unwrap();
         assert_eq!(host, "?");
+    }
+
+    /// Each `intake_repos` row as host, repo, error and failing since.
+    fn repos(db: &Connection) -> Vec<(String, String, Option<String>, Option<String>)> {
+        let mut statement = db
+            .prepare(
+                "SELECT host, repo, error, failing_since FROM intake_repos ORDER BY host, repo",
+            )
+            .unwrap();
+        statement
+            .query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_polled_message_records_each_repo_and_keeps_when_it_began_to_fail() {
+        let mut db = crate::state::memory();
+        let factory = priory_factory::factory::Factory::default();
+        let hear = |db: &mut Connection, at: &str, repos: serde_json::Value| {
+            let message = Message::new(
+                POLLED,
+                serde_json::json!({ "host": "a", "sources": { "github": null }, "repos": repos }),
+            )
+            .subject("intake")
+            .time(at.parse().unwrap());
+            let tx = db.transaction().unwrap();
+            assert!(heard(&tx, &message, &factory).unwrap());
+            tx.commit().unwrap();
+        };
+        let (first, second) = ("2026-12-03T08:00:00Z", "2026-12-03T08:01:00Z");
+        hear(
+            &mut db,
+            first,
+            serde_json::json!({ "owner/a": "HTTP 404", "owner/b": null, "owner/c": null }),
+        );
+
+        hear(
+            &mut db,
+            second,
+            serde_json::json!({ "owner/a": "HTTP 404", "owner/b": "HTTP 502" }),
+        );
+
+        let failing = |since: &str| Some(since.to_owned());
+        assert_eq!(
+            repos(&db),
+            [
+                (
+                    "a".into(),
+                    "owner/a".into(),
+                    failing("HTTP 404"),
+                    failing(first)
+                ),
+                (
+                    "a".into(),
+                    "owner/b".into(),
+                    failing("HTTP 502"),
+                    failing(second)
+                ),
+            ]
+        );
+
+        polled_repos(&mut db, "a", [("owner/a", None)], "2026-12-03T08:02:00Z").unwrap();
+
+        assert_eq!(repos(&db), [("a".into(), "owner/a".into(), None, None)]);
+    }
+
+    #[test]
+    fn a_polled_message_without_repos_leaves_them_as_they_were() {
+        let mut db = crate::state::memory();
+        let factory = priory_factory::factory::Factory::default();
+        polled_repos(
+            &mut db,
+            "a",
+            [("owner/a", Some("HTTP 404"))],
+            "2026-12-03T08:00:00Z",
+        )
+        .unwrap();
+        let message = Message::new(
+            POLLED,
+            serde_json::json!({ "host": "a", "sources": { "github": null } }),
+        )
+        .subject("intake")
+        .time("2026-12-03T08:01:00Z".parse().unwrap());
+        let tx = db.transaction().unwrap();
+
+        assert!(heard(&tx, &message, &factory).unwrap());
+
+        assert_eq!(repos(&tx).len(), 1);
     }
 
     #[test]
