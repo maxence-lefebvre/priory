@@ -458,6 +458,35 @@ fn an_acquire_that_loses_the_give_up_reply_gives_up_at_the_next_poll_and_sends_n
 }
 
 #[test]
+fn an_acquire_whose_reply_a_daemon_crash_lost_keeps_asking_and_runs_its_command() {
+    let setup = Setup::new("gate-crash-acquire");
+    let daemon = crashes_once(
+        &setup,
+        Duration::from_secs(2),
+        &[Some("7 held"), Some("7 held"), Some("7 released")],
+    );
+
+    let done = acquire(&setup, "8", "echo ran").wait_with_output().unwrap();
+
+    assert_eq!(
+        done.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&done.stdout), "ran\n");
+    assert_eq!(
+        daemon.join().unwrap(),
+        [
+            [json!("acquire"), json!(null)],
+            [json!("acquire"), json!(null)],
+            [json!("run"), json!(7)],
+            [json!("release"), json!(7)],
+        ]
+    );
+}
+
+#[test]
 fn a_stale_socket_fails_the_command_fast_and_it_never_runs() {
     let setup = Setup::new("gate-stale-socket");
     fs::create_dir_all(setup.socket().parent().unwrap()).unwrap();
@@ -512,7 +541,12 @@ fn a_daemon_restart_keeps_a_waiting_grant_with_its_id() {
     setup.hold("hold-a");
     setup.hold("hold-b");
     let a = acquire(&setup, "40", &held("a"));
-    setup.until("memory", |rows| rows.len() == 1 && rows[0][2] == "held");
+    // A grant shows held before a reads its reply, but a's command starts only after it.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while order(&setup).is_empty() {
+        assert!(Instant::now() < deadline, "a's command never started");
+        std::thread::sleep(Duration::from_millis(50));
+    }
     let mut b = acquire(&setup, "40", &held("b"));
     let waiting = setup.until("memory", |rows| rows.len() == 2)[1][0].clone();
     // The grant shows before b reads its reply: a crash in between leaves b with no id to poll.
@@ -538,7 +572,13 @@ fn a_daemon_restart_keeps_a_waiting_grant_with_its_id() {
     once_listening(&setup, &["memory"]);
     setup.release("hold-a");
 
-    assert!(a.wait_with_output().unwrap().status.success());
+    let a = a.wait_with_output().unwrap();
+    assert!(
+        a.status.success(),
+        "{:?}: {}",
+        a.status,
+        String::from_utf8_lossy(&a.stderr)
+    );
     let rows = setup.until("memory", |rows| rows.len() == 1 && rows[0][2] == "held");
     assert_eq!(rows[0][0], waiting);
     setup.release("hold-b");
