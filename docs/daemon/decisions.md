@@ -1,10 +1,15 @@
 # Decision models
 
 A decision model is a command that answers typed questions with a probability for each option,
-such as TypeSafe's Jev. The daemon asks one before it routes a person's feedback on a task, and
-settles the feedback when the model is sure it asks the agent for nothing. A factory names it in
-[`[decisions.triage]`](../reference/factory.md#decisionstriage), and
-[the design note](../design/deciders.md) explains the choices behind it.
+such as TypeSafe's Jev. The daemon asks one at two points, each before it routes an event:
+
+- **Triage**: it settles a person's feedback on a task when the model is sure the feedback asks
+  the agent for nothing. A factory names the model in
+  [`[decisions.triage]`](../reference/factory.md#decisionstriage).
+- **Intake**: it drops a trigger's task request as noise, or sets its band, when the model is sure.
+  A factory names the model in [`[decisions.intake]`](../reference/factory.md#decisionsintake).
+
+[The design note](../design/deciders.md) explains the choices behind both.
 
 ## Triage
 
@@ -24,6 +29,38 @@ checks gate, and wakes no task that subscribes to it. It stays unread, and the I
 it as unheard. The next prompt that wakes the task for another reason carries it, and a running
 task reads it at once. The task's next result records it as `nothing-to-do`, unless the agent's
 `feedback` gives it a class of its own. Any other answer leaves the item to the agent to sort.
+
+## Intake
+
+Before it routes a `factory.task.requested`, the daemon asks the intake model when all of these
+hold:
+
+- the request's trigger has [`decision = "intake"`](../reference/triggers.md#keys-every-trigger-takes);
+- the factory names `[decisions.intake]`;
+- the inbox does not hold the request yet, so a redelivered request is asked about once;
+- the trigger's [`pre`](../intake/pre.md) script did not set the band, ask a person or fail. Code
+  decides what code can decide, so the model never overrides a script. A request the script
+  dropped never reaches the daemon as a request.
+
+The model gets the source event's type, the request's trigger, workflow, title and text, and the
+trigger's [`intent` and `noop`](../reference/triggers.md#intent-and-noop). It answers two questions
+in one call: `noise`, a `noul` (`yes` or `no`), and `band`, a `choice` among the factory's bands.
+The daemon then acts on the first of these that holds:
+
+1. `noise` is `yes` at or above `threshold`: the request becomes a `factory.intake.dropped`, as a
+   `pre` script's drop does, with `decision model <model>` as its script and `noise at <p>` as its
+   reason. It starts no task. The inbox, `priory inbox --unrouted`, the Desk's Dropped count and
+   `priory report intake` list it as they list a script's drop (see
+   [pre.md](../intake/pre.md#one-decision-per-event)).
+2. `band` is at or above `threshold`: the request takes that band, and its `decided` field holds
+   `band` (`from` and `to`), `probability` and `model`.
+
+Anything else leaves the request as the trigger and its `pre` script built it. So does a request
+already in the band the model picked.
+
+The decision is the daemon's, and the log keeps the request as the intake published it. A daemon
+that rebuilds its state from the log asks the model again, and can get another answer or fall
+back.
 
 ## What Priory sends and reads
 
@@ -65,6 +102,18 @@ and `threshold` as they are now:
 A calibration with a failed call, or answered by two models, stores nothing. The daemon acts only
 on the calibrated `model`, so an alias that moves to a new release needs a new calibration.
 
+### Calibrating intake
+
+`priory calibrate intake` asks the model each request of its `evaluation` file, prints one row per
+case with both answers, and appends a `factory.decision.calibrated` record with `point = "intake"`.
+A case agrees when the model calls a noise case `yes`, or calls a case that is not noise `no` and
+gives it the person's band. The hash over `run` covers the question, which names the factory's
+bands, so changing `bands` needs a new calibration too.
+
+The point counts as calibrated on the same rules as triage, with its own miss: no case labeled not
+noise that the model called noise at the threshold, since that request would have started no task.
+A band the model got wrong only lowers the agreement.
+
 ## Fallback
 
 When the daemon does not act, the item reaches the agent as it would with no model, and the
@@ -76,5 +125,8 @@ count against `daily_calls`), or when `the item is over 16384 bytes`. A call fai
 first line of stderr, cut to 200 characters, with the key's value masked), `it ran past <n>s`
 (Priory kills its process group), or `the answer ...`. Priory does not act on an answer
 `answered by <model>, calibrated on <model>`, `under the threshold <n>`, or with
-`Priory acts on nothing-to-do only, not <class>`. The call runs while the daemon routes events, so
+`Priory acts on nothing-to-do only, not <class>`. At intake, the daemon makes no call when
+`<script> set the band`, `<script> asked a person` or `<script> failed`, or when
+`the request is over 16384 bytes`, and does not act when `the request is in <band> already`.
+Each point counts its own `daily_calls`. The call runs while the daemon routes events, so
 a slow call delays the events behind it, by `timeout` at most (see [the daemon](README.md)).

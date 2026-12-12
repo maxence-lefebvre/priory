@@ -1,0 +1,70 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/intake-cases.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "IntakeCase": {
+      "additionalProperties": false,
+      "description": "One task request, and whether a person called it noise or gave it a band.",
+      "properties": {
+        "band": {
+          "description": "The band a person gave a request that is not noise: one of the factory's bands.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "description": "The source event's type, such as `sentry.issue.created`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "A name, unique in the file.",
+          "type": "string"
+        },
+        "noise": {
+          "description": "Whether the request should start no task.",
+          "type": "boolean"
+        },
+        "text": {
+          "default": "",
+          "description": "The request's text.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The request's title.",
+          "type": "string"
+        },
+        "why": {
+          "description": "Why the person labeled it so, for a reader.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "title",
+        "noise"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "The intake decision point's `*.eval.toml`: task requests a person marked as noise or banded.",
+  "properties": {
+    "cases": {
+      "description": "The labeled cases: at least 10, of which at least 3 noise and 3 not noise.",
+      "items": {
+        "$ref": "#/definitions/IntakeCase"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "cases"
+  ],
+  "title": "intake cases",
+  "type": "object"
+}

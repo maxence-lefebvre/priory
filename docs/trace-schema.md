@@ -662,24 +662,24 @@ intent calibration with a failed call or two models, appends no record. Carries 
 
 ## `factory.decision.calibrated`
 
-`priory calibrate triage` asked the triage decision model every labeled case, and each call answered
-with the same model (see [decisions.md](daemon/decisions.md#calibration)). The daemon reads the
+`priory calibrate triage` or `priory calibrate intake` asked a decision model every labeled case,
+and each call answered with the same model (see [decisions.md](daemon/decisions.md#calibration)). The daemon reads the
 latest record whose `point`, `run_sha256`, `cases_sha256` and `threshold` match the factory as it is
 now. A calibration with a failed call, or answered by two models, appends no record. Carries
 `factory` and `factory_revision`.
 
 | Field          | Required | Meaning |
 | -------------- | -------- | ------- |
-| `point`        | yes      | The decision point, `triage` |
+| `point`        | yes      | The decision point, `triage` or `intake` |
 | `model`        | yes      | The model that answered every case, as the answers named it |
 | `run_sha256`   | yes      | The SHA-256 of the point's `run`, each file it names in the factory's folder, and Priory's question |
 | `cases_sha256` | yes      | The SHA-256 of its evaluation file |
 | `threshold`    | yes      | The point's `threshold` when it was calibrated |
 | `cases`        | yes      | The labeled cases it asked |
-| `agreed`       | yes      | The cases whose choice equals the person's label |
+| `agreed`       | yes      | The cases whose choice equals the person's label. At intake, noise called noise, or not noise in the person's band |
 | `agreement`    | yes      | `agreed` over `cases` |
 | `needs`        | yes      | The point's `agreement` when it was calibrated |
-| `misses`       | yes      | The cases labeled other than `nothing-to-do` that the model sorted `nothing-to-do` at the threshold. One is enough to leave the point not calibrated |
+| `misses`       | yes      | The cases labeled other than `nothing-to-do` that the model sorted `nothing-to-do` at the threshold, or at intake the cases labeled not noise that it called noise at the threshold. One is enough to leave the point not calibrated |
 
 ```json
 {
@@ -698,22 +698,25 @@ now. A calibration with a failed call, or answered by two models, appends no rec
 
 ## `factory.decision.answered`
 
-The daemon considered asking the triage decision model about a feedback item that a task owns or
-subscribes to (see [decisions.md](daemon/decisions.md)). A factory with no `[decisions.triage]`
-appends none. The record holds no text of the item: the inbox holds the event. Carries no shared
+The daemon considered asking a decision model: the triage model about a feedback item that a task
+owns or subscribes to, or the intake model about a task request whose trigger names it (see
+[decisions.md](daemon/decisions.md)). A factory with no `[decisions]` table appends none. The record holds no text of the item: the inbox holds the event. Carries no shared
 field.
 
 | Field          | Required | Meaning |
 | -------------- | -------- | ------- |
-| `point`        | yes      | The decision point, `triage` |
-| `item`         | yes      | The feedback item's URL |
-| `acted`        | yes      | Whether Priory settled the item on the answer |
+| `point`        | yes      | The decision point, `triage` or `intake` |
+| `item`         | yes      | The feedback item's URL, or the task request's id |
+| `acted`        | yes      | Whether Priory settled the item, or dropped or banded the request, on the answer |
+| `action`       | no       | At intake, what Priory did when it acted: `dropped` or `banded` |
 | `called`       | yes      | Whether Priory ran the command. `daily_calls` counts these |
 | `millis`       | yes      | How long the check and the call took |
 | `why`          | no       | Why Priory did not act, such as `under the threshold 0.9` or `it ran past 5s` |
 | `model`        | no       | The model that answered, when a call answered |
-| `choice`       | no       | Its choice |
-| `probability`  | no       | The probability it gave its choice |
+| `choice`       | no       | At triage, its choice |
+| `probability`  | no       | At triage, the probability it gave its choice |
+| `noise`        | no       | At intake, its `choice` (`yes` or `no`) and `probability` for noise |
+| `band`         | no       | At intake, its `choice` of band and `probability` |
 | `input_tokens` | no       | The input tokens the answer reported |
 
 ```json

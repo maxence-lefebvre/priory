@@ -13,6 +13,8 @@ use sha2::{Digest, Sha256};
 use std::process::Command;
 use std::time::Instant;
 
+pub mod intake;
+
 /// The decision point this module serves.
 const TRIAGE: &str = "triage";
 
@@ -83,20 +85,25 @@ fn question(state: Value) -> Value {
     })
 }
 
-/// Runs the decision model on `question`, with the key and no other secret in its environment.
+/// Runs the triage model on `question`.
 fn call(factory: &Factory, decision: &Decision, question: &Value) -> Result<Answer, String> {
+    let options = Class::ALL.map(Class::name);
+    parse(&answer(factory, decision, question)?, TRIAGE, &options)
+}
+
+/// Runs the decision model on `question`, with the key and no other secret in its environment,
+/// and returns what it printed.
+fn answer(factory: &Factory, decision: &Decision, question: &Value) -> Result<Vec<u8>, String> {
     let mut command = Command::new("sh");
     command
         .args(["-c", &decision.run])
         .current_dir(&factory.dir);
-    let stdout = run(
+    run(
         command,
         Some(&decision.key_env),
         question,
         decision.timeout(),
-    )?;
-    let options = Class::ALL.map(Class::name);
-    parse(&stdout, TRIAGE, &options)
+    )
 }
 
 /// Runs a decision model's `command` on `question`, with a cleared environment that keeps `PATH`,
@@ -153,23 +160,29 @@ fn sha256(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// The triage decision model of `factory`, with the hashes its calibration is tied to.
+/// A decision point's model, with the hashes its calibration is tied to.
 struct Point<'a> {
+    name: &'static str,
     decision: &'a Decision,
     run_sha256: String,
     cases_sha256: String,
 }
 
-fn point(factory: &Factory) -> Result<Point<'_>, String> {
-    let decision = factory
-        .triage()
-        .ok_or("the factory names no [decisions.triage]")?;
+/// The point `name` of `factory`, whose model is `decision` and whose question with no state is
+/// `blank`.
+fn point<'a>(
+    factory: &Factory,
+    name: &'static str,
+    decision: Option<&'a Decision>,
+    blank: &Value,
+) -> Result<Point<'a>, String> {
+    let decision = decision.ok_or_else(|| format!("the factory names no [decisions.{name}]"))?;
     let path = factory.dir.join(&decision.evaluation);
     let cases = std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
     // shortcut: a script outside the factory folder, or one it imports, is not hashed; name the
     // script in `run` by its path in the folder.
     let mut run = decision.run.clone().into_bytes();
-    run.extend(question(Value::Null).to_string().into_bytes());
+    run.extend(blank.to_string().into_bytes());
     for word in decision.run.split_whitespace() {
         let file = factory.dir.join(word);
         if file.is_file() {
@@ -179,6 +192,7 @@ fn point(factory: &Factory) -> Result<Point<'_>, String> {
         }
     }
     Ok(Point {
+        name,
         decision,
         run_sha256: sha256(&run),
         cases_sha256: sha256(&cases),
@@ -279,7 +293,7 @@ impl Calibrated {
 /// `priory calibrate triage`: asks the decision model each labeled case and, when every call
 /// answered with one model, appends a `factory.decision.calibrated` record.
 pub fn calibrate(db: &mut Connection, factory: &Factory) -> Result<Calibrated, String> {
-    let point = point(factory)?;
+    let point = triage_point(factory)?;
     let decision = point.decision;
     let path = factory.dir.join(&decision.evaluation);
     let cases = labels::load_triage(&path).map_err(|why| format!("{}: {why}", path.display()))?;
@@ -320,7 +334,27 @@ pub fn calibrate(db: &mut Connection, factory: &Factory) -> Result<Calibrated, S
         calibrated.refused = Some(format!("{} answered, not one model", models.join(" and ")));
         return Ok(calibrated);
     }
-    let model = models.into_iter().next().unwrap_or_default().to_owned();
+    let model = models.into_iter().next().unwrap_or_default();
+    let measured = json!({
+        "cases": calibrated.rows.len(),
+        "agreed": calibrated.agreed(),
+        "agreement": (calibrated.agreement() * 10_000.0).round() / 10_000.0,
+        "needs": calibrated.needs,
+        "misses": calibrated.misses(),
+    });
+    store(db, factory, &point, model, measured)?;
+    Ok(calibrated)
+}
+
+/// Appends the `factory.decision.calibrated` record of `point`, answered by `model`, with what the
+/// calibration `measured`: its `cases`, `agreed` and `misses` decide whether it counts.
+fn store(
+    db: &mut Connection,
+    factory: &Factory,
+    point: &Point,
+    model: &str,
+    measured: Value,
+) -> Result<(), String> {
     let trace = Trace {
         factory,
         revision: runtime::revision(&factory.dir),
@@ -328,30 +362,31 @@ pub fn calibrate(db: &mut Connection, factory: &Factory) -> Result<Calibrated, S
         machine: room::hostname(),
         usage: transcript::usage,
     };
-    let data = json!({
+    let mut data = json!({
         "factory": factory.name,
         "factory_revision": trace.revision,
-        "point": TRIAGE,
+        "point": point.name,
         "model": model,
         "run_sha256": point.run_sha256,
         "cases_sha256": point.cases_sha256,
-        "threshold": calibrated.threshold,
-        "cases": calibrated.rows.len(),
-        "agreed": calibrated.agreed(),
-        "agreement": (calibrated.agreement() * 10_000.0).round() / 10_000.0,
-        "needs": calibrated.needs,
-        "misses": calibrated.misses(),
+        "threshold": point.decision.threshold(),
     });
+    if let (Value::Object(data), Value::Object(measured)) = (&mut data, measured) {
+        data.extend(measured);
+    }
     let error = |error: rusqlite::Error| error.to_string();
     let tx = db.transaction().map_err(error)?;
     trace::record(&tx, &trace, "factory.decision.calibrated", data).map_err(error)?;
-    tx.commit().map_err(error)?;
-    Ok(calibrated)
+    tx.commit().map_err(error)
 }
 
-/// The model the triage point is calibrated on, or why its answers do not count.
-fn calibrated(db: &Connection, factory: &Factory) -> Result<String, String> {
-    let point = point(factory).map_err(|why| format!("not calibrated: {why}"))?;
+fn triage_point(factory: &Factory) -> Result<Point<'_>, String> {
+    point(factory, TRIAGE, factory.triage(), &question(Value::Null))
+}
+
+/// The model `point` is calibrated on, or why its answers do not count.
+fn calibrated(db: &Connection, point: Result<Point, String>) -> Result<String, String> {
+    let point = point.map_err(|why| format!("not calibrated: {why}"))?;
     let stored: Option<(String, i64, i64, i64)> = db
         .query_row(
             "SELECT json_extract(event, '$.data.model'), json_extract(event, '$.data.agreed'),
@@ -364,7 +399,7 @@ fn calibrated(db: &Connection, factory: &Factory) -> Result<String, String> {
                AND json_extract(event, '$.data.threshold') = ?4
              ORDER BY seq DESC LIMIT 1",
             params![
-                TRIAGE,
+                point.name,
                 point.run_sha256,
                 point.cases_sha256,
                 point.decision.threshold()
@@ -374,10 +409,10 @@ fn calibrated(db: &Connection, factory: &Factory) -> Result<String, String> {
         .optional()
         .map_err(|error| format!("not calibrated: {error}"))?;
     let Some((model, agreed, cases, misses)) = stored else {
-        return Err(
-            "not calibrated: no calibration for this command, threshold and cases: run priory calibrate triage"
-                .to_owned(),
-        );
+        return Err(format!(
+            "not calibrated: no calibration for this command, threshold and cases: run priory calibrate {}",
+            point.name
+        ));
     };
     let needs = point.decision.agreement();
     let agreement = agreed as f64 / cases.max(1) as f64;
@@ -389,7 +424,11 @@ fn calibrated(db: &Connection, factory: &Factory) -> Result<String, String> {
         ));
     }
     if misses > 0 {
-        return Err("not calibrated: it sorted a request as nothing-to-do".to_owned());
+        let missed = match point.name {
+            TRIAGE => "it sorted a request as nothing-to-do",
+            _ => "it called a request noise",
+        };
+        return Err(format!("not calibrated: {missed}"));
     }
     Ok(model)
 }
@@ -469,12 +508,7 @@ pub(crate) fn triage(
             }
         }
     }
-    if let Value::Object(fields) = &mut record {
-        fields.retain(|_, value| !value.is_null());
-    }
-    let tx = db.transaction()?;
-    trace::record(&tx, trace, "factory.decision.answered", record)?;
-    tx.commit()
+    self::record(db, trace, record)
 }
 
 /// Why a feedback item got no answer: Priory made no call, or the call failed.
@@ -499,22 +533,12 @@ fn asked(
     message: &Message,
     task: i64,
 ) -> rusqlite::Result<Result<(Answer, String), Asked>> {
-    let calibrated = match calibrated(db, factory) {
+    let calibrated = match calibrated(db, triage_point(factory)) {
         Ok(model) => model,
         Err(why) => return Ok(Err(Asked::Skipped(why))),
     };
-    let today: u32 = db.query_row(
-        "SELECT count(*) FROM trace WHERE type = 'factory.decision.answered'
-           AND json_extract(event, '$.data.called') = 1
-           AND date(time, 'localtime') = date('now', 'localtime')",
-        [],
-        |row| row.get(0),
-    )?;
-    if today >= decision.daily_calls() {
-        return Ok(Err(Asked::Skipped(format!(
-            "the day's {} calls are spent",
-            decision.daily_calls()
-        ))));
+    if let Some(spent) = spent(db, TRIAGE, decision)? {
+        return Ok(Err(Asked::Skipped(spent)));
     }
     let data = &message.data;
     let (intent, noop): (Option<String>, Option<String>) = db.query_row(
@@ -548,16 +572,44 @@ fn asked(
         .map_err(Asked::Failed))
 }
 
+/// Why `point` makes no call today, when its `daily_calls` are spent. Failed calls count.
+fn spent(db: &Connection, point: &str, decision: &Decision) -> rusqlite::Result<Option<String>> {
+    let today: u32 = db.query_row(
+        "SELECT count(*) FROM trace WHERE type = 'factory.decision.answered'
+           AND json_extract(event, '$.data.called') = 1
+           AND json_extract(event, '$.data.point') = ?1
+           AND date(time, 'localtime') = date('now', 'localtime')",
+        [point],
+        |row| row.get(0),
+    )?;
+    Ok((today >= decision.daily_calls())
+        .then(|| format!("the day's {} calls are spent", decision.daily_calls())))
+}
+
+/// Whether the inbox already holds `message`: a redelivered message is decided once.
+fn seen(db: &Connection, message: &Message) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM inbox WHERE id = ?1)",
+        [message.id.to_string()],
+        |row| row.get(0),
+    )
+}
+
+/// Appends `record` as a `factory.decision.answered`, without its empty fields.
+fn record(db: &mut Connection, trace: &Trace, mut record: Value) -> rusqlite::Result<()> {
+    if let Value::Object(fields) = &mut record {
+        fields.retain(|_, value| !value.is_null());
+    }
+    let tx = db.transaction()?;
+    trace::record(&tx, trace, "factory.decision.answered", record)?;
+    tx.commit()
+}
+
 /// The task that is not done and owns or subscribes to a resource `message` is about, when the
 /// inbox does not hold it yet: a redelivered message is routed once. A done task's feedback reopens
 /// it as before, since a settled item would reach no task.
 fn held(db: &Connection, message: &Message) -> rusqlite::Result<Option<i64>> {
-    let seen: bool = db.query_row(
-        "SELECT EXISTS (SELECT 1 FROM inbox WHERE id = ?1)",
-        [message.id.to_string()],
-        |row| row.get(0),
-    )?;
-    if seen {
+    if seen(db, message)? {
         return Ok(None);
     }
     for resource in crate::route::resources(message) {

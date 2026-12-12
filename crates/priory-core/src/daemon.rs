@@ -4602,6 +4602,7 @@ fn drain_some(
         between(db)?;
         let mut message = runners::clocked(delivery.message.clone(), delivery.logged);
         crate::decision::triage(db, trace, &mut message)?;
+        crate::decision::intake::intake(db, trace, &mut message)?;
         let ended = state::handle(db, &message, trace, counter)?;
         // Before the ack, which can fail on a lost link: a redelivered message kills nothing.
         ended.iter().for_each(|tmux| runtime::kill(tmux));

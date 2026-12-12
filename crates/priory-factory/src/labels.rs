@@ -180,6 +180,70 @@ pub fn load_triage(path: &Path) -> Result<TriageCases, String> {
     Ok(labels)
 }
 
+/// The intake decision point's `*.eval.toml`: task requests a person marked as noise or banded.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(title = "intake cases")]
+pub struct IntakeCases {
+    /// The labeled cases: at least 10, of which at least 3 noise and 3 not noise.
+    pub cases: Vec<IntakeCase>,
+}
+
+/// One task request, and whether a person called it noise or gave it a band.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IntakeCase {
+    /// A name, unique in the file.
+    pub name: String,
+    /// The source event's type, such as `sentry.issue.created`.
+    pub kind: String,
+    /// The request's title.
+    pub title: String,
+    /// The request's text.
+    #[serde(default)]
+    pub text: String,
+    /// Whether the request should start no task.
+    pub noise: bool,
+    /// The band a person gave a request that is not noise: one of the factory's bands.
+    pub band: Option<String>,
+    /// Why the person labeled it so, for a reader.
+    pub why: Option<String>,
+}
+
+/// Reads the intake cases at `path`, and refuses a file with fewer than [`CASES`] cases, fewer than
+/// [`EACH`] noise or not noise, two cases alike, a request that is not noise with no band, or a
+/// band that is not one of `bands`.
+pub fn load_intake(path: &Path, bands: &[&str]) -> Result<IntakeCases, String> {
+    let text = fs::read_to_string(path).map_err(|error| error.to_string())?;
+    let labels: IntakeCases = toml::from_str(&text).map_err(|error| error.to_string())?;
+    let mut seen = BTreeSet::new();
+    if let Some(twice) = labels.cases.iter().find(|case| !seen.insert(&case.name)) {
+        return Err(format!("two cases named {}", twice.name));
+    }
+    for case in &labels.cases {
+        match (&case.band, case.noise) {
+            (None, false) => return Err(format!("{} is not noise and names no band", case.name)),
+            (Some(band), _) if !bands.contains(&band.as_str()) => {
+                return Err(format!(
+                    "{} names the band `{band}`, not one of the factory's: {}",
+                    case.name,
+                    bands.join(", ")
+                ));
+            }
+            _ => {}
+        }
+    }
+    let noise = labels.cases.iter().filter(|case| case.noise).count();
+    let kept = labels.cases.len() - noise;
+    if labels.cases.len() < CASES || noise < EACH || kept < EACH {
+        return Err(format!(
+            "intake needs at least {CASES} labeled cases, {EACH} of them noise and {EACH} not: this file has {} ({noise} noise, {kept} not)",
+            labels.cases.len()
+        ));
+    }
+    Ok(labels)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -254,6 +318,36 @@ mod tests {
         );
         fs::remove_file(ok).unwrap();
         fs::remove_file(few).unwrap();
+    }
+
+    fn intake(noise: usize, band: &str) -> String {
+        (0..10)
+            .map(|n| match n < noise {
+                true => format!("[[cases]]\nname = \"c{n}\"\nkind = \"k\"\ntitle = \"t\"\nnoise = true\n"),
+                false => format!("[[cases]]\nname = \"c{n}\"\nkind = \"k\"\ntitle = \"t\"\nnoise = false\nband = \"{band}\"\n"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn load_intake_counts_noise_and_checks_each_band() {
+        let bands = ["now", "later"];
+        let ok = file("intake-ok", intake(4, "now").as_bytes());
+        let few = file("intake-few", intake(2, "now").as_bytes());
+        let unknown = file("intake-band", intake(4, "someday").as_bytes());
+
+        assert_eq!(load_intake(&ok, &bands).unwrap().cases.len(), 10);
+        assert_eq!(
+            load_intake(&few, &bands).unwrap_err(),
+            "intake needs at least 10 labeled cases, 3 of them noise and 3 not: this file has 10 (2 noise, 8 not)"
+        );
+        assert_eq!(
+            load_intake(&unknown, &bands).unwrap_err(),
+            "c4 names the band `someday`, not one of the factory's: now, later"
+        );
+        for path in [ok, few, unknown] {
+            fs::remove_file(path).unwrap();
+        }
     }
 
     proptest::proptest! {

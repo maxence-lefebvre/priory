@@ -1175,7 +1175,7 @@ fn calibrate_intent(factory: &factory::Factory, name: &str, json: bool) -> ExitC
     exit("score", calibrated)
 }
 
-/// `priory calibrate triage [DIR] [--json]` measures the triage decision model on its labeled
+/// `priory calibrate triage|intake [DIR] [--json]` measures a decision model on its labeled
 /// cases.
 fn calibrate(args: Vec<String>) -> ExitCode {
     let json = args.iter().any(|arg| arg == "--json");
@@ -1184,14 +1184,17 @@ fn calibrate(args: Vec<String>) -> ExitCode {
         .map(String::as_str)
         .filter(|arg| *arg != "--json")
         .collect();
-    let dir = match positional[..] {
-        ["triage"] => None,
-        ["triage", dir] if !dir.starts_with("--") => Some(dir),
+    let (point, dir) = match positional[..] {
+        [point @ ("triage" | "intake")] => (point, None),
+        [point @ ("triage" | "intake"), dir] if !dir.starts_with("--") => (point, Some(dir)),
         _ => return usage(),
     };
     let Some(factory) = load(&factory::folder(dir)) else {
         return ExitCode::FAILURE;
     };
+    if point == "intake" {
+        return exit("calibrate", calibrate_intake(&factory, json));
+    }
     let calibrated = state::open().and_then(|mut db| {
         let calibrated = priory_core::decision::calibrate(&mut db, &factory)?;
         let rows: Vec<serde_json::Value> = calibrated.rows.iter().map(|row| row.json()).collect();
@@ -1221,6 +1224,26 @@ fn calibrate(args: Vec<String>) -> ExitCode {
         }
     });
     exit("calibrate", calibrated)
+}
+
+/// `priory calibrate intake`: prints one row per labeled request and the agreement.
+fn calibrate_intake(factory: &factory::Factory, json: bool) -> Result<(), String> {
+    let mut db = state::open()?;
+    let calibrated = priory_core::decision::intake::calibrate(&mut db, factory)?;
+    if json {
+        println!("{}", calibrated.json());
+    } else {
+        let rows = calibrated.rows.iter().map(|row| row.json()).collect();
+        listing::print(
+            &["case", "label", "noise", "band", "agreed", "error"],
+            &serde_json::Value::Array(rows),
+        );
+        println!("{}", calibrated.line());
+    }
+    match &calibrated.refused {
+        None => Ok(()),
+        Some(refused) => Err(format!("{refused}, so nothing was stored")),
+    }
 }
 
 /// `priory bench capture`, `priory bench replay`, and `priory bench FILE --base REF --head REF`.

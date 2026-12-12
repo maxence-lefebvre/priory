@@ -42,6 +42,11 @@ variables `env` names. A variable the process lacks is left out.
 | exits 3 | is published held, with an ask to a person. See [Asking a person](#asking-a-person) |
 | exits with another code, is killed, runs past its timeout, cannot start, or prints what the rules below refuse | failed: see [When it fails](#when-it-fails) |
 
+A trigger with [`decision = "intake"`](../reference/triggers.md#keys-every-trigger-takes) can also
+have a decision model drop a request the script passed, or set its band, when the model is sure.
+It never overrides a band or an ask the script set. See
+[decisions.md](../daemon/decisions.md#intake).
+
 A drop withholds the task request only. The source event is still published, so an event about an
 existing task still reaches it.
 

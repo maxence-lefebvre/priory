@@ -460,6 +460,8 @@ See [Columns](#columns).
   [score.md](../daemon/score.md#calibration).
 - `priory calibrate triage [DIR] [--json]`: measures the triage decision model against a person's
   labeled cases. See [decisions.md](../daemon/decisions.md#calibration).
+- `priory calibrate intake [DIR] [--json]`: measures the intake decision model against a person's
+  labeled requests. See [decisions.md](../daemon/decisions.md#calibrating-intake).
 - `priory bench capture [DIR] TASK --into FOLDER`, `priory bench replay [DIR] CASE --budget USD [--turn-timeout DURATION]`:
   turns a past task into a benchmark case, or plays one case. See
   [bench.md](../daemon/bench.md).
