@@ -1,7 +1,7 @@
 # Decision models
 
 A decision model is a command that answers typed questions with a probability for each option,
-such as TypeSafe's Jev. The daemon asks one at two points, each before it routes an event:
+such as TypeSafe's Jev. The daemon asks one at three points:
 
 - **Triage**: it settles a person's feedback on a task when the model is sure the feedback asks
   the agent for nothing, and asks the person directly when the model is sure the feedback is the
@@ -9,6 +9,9 @@ such as TypeSafe's Jev. The daemon asks one at two points, each before it routes
   [`[decisions.triage]`](../reference/factory.md#decisionstriage).
 - **Intake**: it drops a trigger's task request as noise, or sets its band, when the model is sure.
   A factory names the model in [`[decisions.intake]`](../reference/factory.md#decisionsintake).
+- **Asks**: before it answers an agent's ask by its task's `auto_answer` level, it asks whether a
+  person would pick the recommendation, and answers only when the model is sure they would. A
+  factory names the model in [`[decisions.asks]`](../reference/factory.md#decisionsasks).
 
 A [`decision` scorer](score.md#a-decision-scorer) asks one too, about a change, with the same
 calibration, `daily_calls` and fallback, as the point `scorer`. Its scorer file names the model.
@@ -105,6 +108,37 @@ So every runner reaches the same outcome, and a runner that reads the log again,
 its state, folds the published outcomes and asks nothing. `daily_calls` counts the calls every
 runner published that day.
 
+## Asks
+
+Without `[decisions.asks]`, the daemon answers an eligible ask by `auto` in the transaction that
+stores it, on the agent's confidence alone (see [waits.md](waits.md#answered-by-auto)). With it,
+the daemon also needs the model's word. The same rules decide which asks are eligible, so the model
+never sees an ask that runs a command, an ask at a human step that `approves`, an ask whose answer
+can let an irreversible step run, or an ask the audit sample sent to the person. It only ever turns
+an answer by `auto` into a person's ask.
+
+The daemon stores the eligible ask open and marks it weighed. A weighed ask stays off the desk, and
+its notification waits. The daemon asks the model on a thread of its own, at most 4 calls at once,
+so a slow model holds no hook line or other event. A weighed ask left by a restart is asked again.
+
+The model gets the ask's question, options, recommendation and trade-off, never the agent's
+confidence or rationale. It answers one `noul`, `picked`: would a person pick the recommendation?
+
+- `yes` at or above `threshold`, from the calibrated model: the daemon answers the ask with the
+  recommendation as `auto`, as it would with no model, and appends `factory.ask.auto_answered`.
+- Anything else: the ask goes to the person, on the desk and with its notification, as an ask under
+  the level does. It never goes to a lead.
+
+A person who answers the ask while it is weighed wins: the model's answer then changes nothing.
+
+### Calibrating asks
+
+`priory calibrate asks` asks the model each ask of its `evaluation` file, prints one row per case,
+and appends a `factory.decision.calibrated` record with `point = "asks"`. A case agrees when the
+model answers `yes` to a case the person picked and `no` to one they did not. Its miss is a case the
+person did not pick that the model answered `yes` at the threshold, since the daemon would have
+answered that ask wrongly.
+
 ## What Priory sends and reads
 
 The daemon runs `run` with `sh -c` in the factory's folder, writes the question on stdin and reads
@@ -171,6 +205,9 @@ first line of stderr, cut to 200 characters, with the key's value masked), `it r
 `Priory acts on nothing-to-do only, not <class>`, `Priory leaves trivial to the agent`, or a
 `persons-call` while `task <id> is <state>: its agent asks`, since a task that is awake reads the
 item at once. At intake, the daemon makes no call when `the request is over 16384 bytes`, and
-does not act when `the request is in <band> already`. Each point counts its own `daily_calls`.
+does not act when `the request is in <band> already`. For asks, the daemon makes no call when
+`a person decided the ask first` or `the ask is over 16384 bytes`, and does not act when `it says a
+person would not pick the recommendation`. Each point counts its own `daily_calls`.
 A triage call runs while the daemon routes events, so a slow call delays the events behind it, by
-`timeout` at most (see [the daemon](README.md)). An intake call runs on a thread of its own.
+`timeout` at most (see [the daemon](README.md)). An intake or asks call runs on a thread of its
+own.

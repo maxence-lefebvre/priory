@@ -1,0 +1,71 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/asks-cases.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "AsksCase": {
+      "additionalProperties": false,
+      "description": "One agent's ask, and whether a person picked its recommendation.",
+      "properties": {
+        "name": {
+          "description": "A name, unique in the file.",
+          "type": "string"
+        },
+        "options": {
+          "description": "The ask's options.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "picked": {
+          "description": "Whether the person picked the recommendation.",
+          "type": "boolean"
+        },
+        "question": {
+          "description": "The ask's question.",
+          "type": "string"
+        },
+        "recommendation": {
+          "description": "The option the agent recommended: one of `options`.",
+          "type": "string"
+        },
+        "tradeoff": {
+          "default": "",
+          "description": "The ask's trade-off.",
+          "type": "string"
+        },
+        "why": {
+          "description": "Why the person picked as they did, for a reader.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "question",
+        "options",
+        "recommendation",
+        "picked"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "The asks decision point's `*.eval.toml`: agents' asks, and whether a person picked the\nrecommendation.",
+  "properties": {
+    "cases": {
+      "description": "The labeled cases: at least 10, of which at least 3 picked and 3 not.",
+      "items": {
+        "$ref": "#/definitions/AsksCase"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "cases"
+  ],
+  "title": "asks cases",
+  "type": "object"
+}

@@ -206,6 +206,7 @@ const DESK: &str = concat!(
                FROM asks LEFT JOIN tasks ON tasks.id = asks.task
                WHERE asks.answer IS NULL AND asks.withdrawn IS NULL
                  AND coalesce(tasks.state, '') NOT IN ('done', 'failed', 'dropped')
+                 AND NOT EXISTS (SELECT 1 FROM ask_weighs WHERE ask_weighs.ask = asks.id)
                UNION ALL
                SELECT 0, deliveries.ended, 'delivery', asks.name, NULL, NULL,
                  'the answer did not reach ' || asks.session || ' after ' || deliveries.tries

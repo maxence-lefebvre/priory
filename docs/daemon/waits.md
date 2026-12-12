@@ -84,6 +84,10 @@ answers an ask with its recommendation, in the transaction that stores it, when 
    step, it qualifies only when the step is `autonomous`. The workflow's shape decides this, never
    the confidence.
 
+A factory with [`[decisions.asks]`](decisions.md#asks) also needs a decision model to say a person
+would pick the recommendation. The daemon then answers on a thread after the ask is stored, and
+leaves the ask to the person when the model does not agree or fails.
+
 The answer is recorded as answered by `auto`, with a `factory.ask.auto_answered` record
 ([trace-schema.md](../trace-schema.md#factoryaskauto_answered)), and queued as a person's answer
 would be, after the run's `Stop`. It sends no notification, and shows with its rationale on the task

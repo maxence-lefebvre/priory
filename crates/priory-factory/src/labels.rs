@@ -244,6 +244,67 @@ pub fn load_intake(path: &Path, bands: &[&str]) -> Result<IntakeCases, String> {
     Ok(labels)
 }
 
+/// The asks decision point's `*.eval.toml`: agents' asks, and whether a person picked the
+/// recommendation.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(title = "asks cases")]
+pub struct AsksCases {
+    /// The labeled cases: at least 10, of which at least 3 picked and 3 not.
+    pub cases: Vec<AsksCase>,
+}
+
+/// One agent's ask, and whether a person picked its recommendation.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AsksCase {
+    /// A name, unique in the file.
+    pub name: String,
+    /// The ask's question.
+    pub question: String,
+    /// The ask's options.
+    pub options: Vec<String>,
+    /// The option the agent recommended: one of `options`.
+    pub recommendation: String,
+    /// The ask's trade-off.
+    #[serde(default)]
+    pub tradeoff: String,
+    /// Whether the person picked the recommendation.
+    pub picked: bool,
+    /// Why the person picked as they did, for a reader.
+    pub why: Option<String>,
+}
+
+/// Reads the asks cases at `path`, and refuses a file with fewer than [`CASES`] cases, fewer than
+/// [`EACH`] picked or not picked, two cases alike, or a recommendation that is not an option.
+pub fn load_asks(path: &Path) -> Result<AsksCases, String> {
+    let text = fs::read_to_string(path).map_err(|error| error.to_string())?;
+    let labels: AsksCases = toml::from_str(&text).map_err(|error| error.to_string())?;
+    let mut seen = BTreeSet::new();
+    if let Some(twice) = labels.cases.iter().find(|case| !seen.insert(&case.name)) {
+        return Err(format!("two cases named {}", twice.name));
+    }
+    if let Some(case) = labels
+        .cases
+        .iter()
+        .find(|case| !case.options.contains(&case.recommendation))
+    {
+        return Err(format!(
+            "{} recommends `{}`, not one of its options",
+            case.name, case.recommendation
+        ));
+    }
+    let picked = labels.cases.iter().filter(|case| case.picked).count();
+    let other = labels.cases.len() - picked;
+    if labels.cases.len() < CASES || picked < EACH || other < EACH {
+        return Err(format!(
+            "asks needs at least {CASES} labeled cases, {EACH} of them picked and {EACH} not: this file has {} ({picked} picked, {other} not)",
+            labels.cases.len()
+        ));
+    }
+    Ok(labels)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

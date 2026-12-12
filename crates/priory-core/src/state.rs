@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 185;
+pub(crate) const VERSION: i64 = 186;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3270,6 +3270,19 @@ const SCHEMA_185: &str = concat!(
 "
 );
 
+// The asks the daemon would answer by `auto_answer` while the asks decision model weighs them.
+// The desk and the push leave each out until the model's outcome is stored.
+const SCHEMA_186: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS ask_weighs (
+  ask      INTEGER PRIMARY KEY,
+  revision INTEGER NOT NULL
+);
+",
+    bumps!("ask_weighs"),
+    "PRAGMA user_version = 186;
+"
+);
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -3295,6 +3308,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
     SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176, SCHEMA_177,
     SCHEMA_178, SCHEMA_179, SCHEMA_180, SCHEMA_181, SCHEMA_182, SCHEMA_183, SCHEMA_184, SCHEMA_185,
+    SCHEMA_186,
 ];
 
 /// What a migration does to the releases before it.
@@ -3439,6 +3453,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 184 only adds `intake_repos`: a release before it records no repository's poll.
     Kind::Additive,
     // 185 only adds `undelegable_asks`: a release before it records no step there.
+    Kind::Additive,
+    // 186 only adds `ask_weighs`: a release before it shows a weighed ask to the person.
     Kind::Additive,
 ];
 

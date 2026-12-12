@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 use std::process::Command;
 use std::time::Instant;
 
+pub mod asks;
 pub mod intake;
 pub mod scorer;
 
@@ -461,6 +462,7 @@ fn calibration(db: &Connection, point: Result<Point, String>) -> Result<Stored, 
         let missed = match point.name {
             TRIAGE => "it sorted a request as nothing-to-do",
             scorer::POINT => "it passed a change a person failed",
+            asks::ASKS => "it said a person would pick a recommendation they did not",
             _ => "it called a request noise",
         };
         return Err(format!("not calibrated: {missed}"));
@@ -704,7 +706,7 @@ fn asked(
         Ok(model) => model,
         Err(why) => return Ok(Err(Asked::Skipped(why))),
     };
-    if let Some(spent) = spent(db, TRIAGE, decision)? {
+    if let Some(spent) = spent(db, TRIAGE, decision, 0)? {
         return Ok(Err(Asked::Skipped(spent)));
     }
     let data = &message.data;
@@ -739,8 +741,14 @@ fn asked(
         .map_err(Asked::Failed))
 }
 
-/// Why `point` makes no call today, when its `daily_calls` are spent. Failed calls count.
-fn spent(db: &Connection, point: &str, decision: &Decision) -> rusqlite::Result<Option<String>> {
+/// Why `point` makes no call today, when its `daily_calls` are spent. Failed calls count, and so
+/// do its `running` calls that have not answered yet.
+fn spent(
+    db: &Connection,
+    point: &str,
+    decision: &Decision,
+    running: usize,
+) -> rusqlite::Result<Option<String>> {
     let today: u32 = db.query_row(
         "SELECT count(*) FROM trace WHERE type = 'factory.decision.answered'
            AND json_extract(event, '$.data.called') = 1
@@ -749,8 +757,10 @@ fn spent(db: &Connection, point: &str, decision: &Decision) -> rusqlite::Result<
         [point],
         |row| row.get(0),
     )?;
-    Ok((today >= decision.daily_calls())
-        .then(|| format!("the day's {} calls are spent", decision.daily_calls())))
+    Ok(
+        (today as usize + running >= decision.daily_calls() as usize)
+            .then(|| format!("the day's {} calls are spent", decision.daily_calls())),
+    )
 }
 
 /// Whether the inbox already holds `message`: a redelivered message is decided once.
