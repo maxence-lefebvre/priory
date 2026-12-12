@@ -699,7 +699,7 @@ field.
 | `choice`       | no       | Its choice |
 | `probability`  | no       | The probability it gave its choice |
 | `input_tokens` | no       | The input tokens the answer reported |
-| `ask`          | no       | The ask the daemon raised, when it acted on a `persons-call` |
+| `asks`         | no       | The ids of the asks the daemon raised, one per task, when it acted on a `persons-call` |
 
 ```json
 {

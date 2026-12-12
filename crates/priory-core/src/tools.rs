@@ -3265,6 +3265,9 @@ fn wake_noting(
     if crate::triage::any(tx, &carried)? {
         text = format!("{text}\n{}", crate::triage::RULE);
     }
+    if let Some(pending) = crate::decision::pending(tx, task)? {
+        text = format!("{text}\n{pending}");
+    }
     let id = wake(tx, task, &text)?;
     if let Some(seq) = seq.filter(|seq| carried.contains(seq)) {
         tx.execute("UPDATE inbox SET outbox = ?1 WHERE seq = ?2", [id, seq])?;
