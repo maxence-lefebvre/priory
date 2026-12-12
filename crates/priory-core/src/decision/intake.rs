@@ -75,7 +75,7 @@ fn question(state: Value, bands: &[&str]) -> Value {
     })
 }
 
-fn intake_point(factory: &Factory) -> Result<Point<'_>, String> {
+fn intake_point(factory: &Factory) -> Result<(Point<'_>, &Decision), String> {
     let blank = question(Value::Null, &factory.bands());
     point(factory, INTAKE, factory.intake(), &blank)
 }
@@ -648,8 +648,7 @@ impl Calibrated {
 /// `priory calibrate intake`: asks the decision model each labeled request and, when every call
 /// answered with one model, appends a `factory.decision.calibrated` record.
 pub fn calibrate(db: &mut Connection, factory: &Factory) -> Result<Calibrated, String> {
-    let point = intake_point(factory)?;
-    let decision = point.decision;
+    let (point, decision) = intake_point(factory)?;
     let path = factory.dir.join(&decision.evaluation);
     let cases = labels::load_intake(&path, &factory.bands())
         .map_err(|why| format!("{}: {why}", path.display()))?;

@@ -1,0 +1,9 @@
+#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/scorer.json
+description = "The change does what the request asks, as a decision model sees it."
+on = "diff"
+kind = "decision"
+run = "scripts/decide"                          # a decision model in the factory folder
+key_env = "TYPESAFE_API_KEY"                    # the variable that holds its key
+evaluation = "does-what-was-asked.eval.toml"    # the judge's own labeled cases
+threshold = 0.9
+daily_calls = 200

@@ -46,6 +46,8 @@ pub struct Score {
     pub judged: Option<Judged>,
     /// For an intent scorer that called its decision model, what the trace record keeps.
     pub intent: Option<Value>,
+    /// For a decision scorer, its `factory.decision.answered` record: the call, or why it made none.
+    pub decision: Option<Value>,
 }
 
 /// The model and calibration behind a judge's verdict.
@@ -76,6 +78,10 @@ pub struct Judging {
     pub calibrations: BTreeMap<String, Result<Calibration, String>>,
     /// Each intent scorer's calibration, or why its verdicts do not count in the report.
     pub intents: BTreeMap<String, crate::intent::Calibrated>,
+    /// Each decision scorer's calibration, or why its answers give no score.
+    pub decisions: BTreeMap<String, crate::decision::scorer::Calibrated>,
+    /// The calls each decision scorer made today, failed ones too.
+    pub calls: BTreeMap<String, u32>,
     pub budget: Option<f64>,
     pub spent: f64,
     pub env: script::Env,
@@ -96,9 +102,30 @@ impl Judging {
             .filter(|(_, scorer)| scorer.value.kind == ScoreKind::Intent)
             .map(|(name, _)| (name.clone(), crate::intent::calibrated(db, factory, name)))
             .collect();
+        let deciding = || {
+            factory
+                .scorers
+                .iter()
+                .filter(|(_, scorer)| scorer.value.kind == ScoreKind::Decision)
+                .map(|(name, _)| name)
+        };
+        let decisions = deciding()
+            .map(|name| {
+                let calibrated = crate::decision::scorer::calibrated(db, factory, name);
+                (name.clone(), calibrated)
+            })
+            .collect();
+        let calls = deciding()
+            .map(|name| {
+                let today = crate::decision::scorer::calls_today(db, name).unwrap_or(u32::MAX);
+                (name.clone(), today)
+            })
+            .collect();
         Judging {
             calibrations,
             intents,
+            decisions,
+            calls,
             budget,
             spent: 0.0,
             env: crate::secrets::daemon_env(factory),
@@ -202,9 +229,15 @@ pub fn score_trigger(
                 ));
             }
         }
+        let asked = |score: &Score| {
+            score
+                .decision
+                .as_ref()
+                .is_some_and(|answered| answered["called"] == true)
+        };
         if scores
             .iter()
-            .any(|score| score.judged.is_some() || score.intent.is_some())
+            .any(|score| score.judged.is_some() || score.intent.is_some() || asked(score))
         {
             called += 1;
         }
@@ -309,6 +342,10 @@ fn record(
         .map_err(error)?;
     for score in scores {
         trace::scored(&tx, &trace, task, score, None).map_err(error)?;
+        if let Some(answered) = &score.decision {
+            trace::record(&tx, &trace, "factory.decision.answered", answered.clone())
+                .map_err(error)?;
+        }
     }
     tx.commit().map_err(error)
 }
@@ -350,6 +387,8 @@ pub struct Gauge {
     pub judge: Option<Result<(judge::Called, Calibration), String>>,
     /// For an intent scorer: the calibration its verdicts rest on, or why they do not count.
     pub intent: Option<crate::intent::Calibrated>,
+    /// For a decision scorer: the calibration its verdicts rest on, or why it gives no score.
+    pub decision: Option<crate::decision::scorer::Calibrated>,
 }
 
 /// The scorers `names` of `factory`, with each judge's call and each judge's and intent scorer's
@@ -377,11 +416,19 @@ pub fn gauges(factory: &Factory, names: &[&str], judging: &Judging) -> Result<Ve
                     .cloned()
                     .unwrap_or_else(|| Err("not calibrated".to_owned()))
             });
+            let decision = (scorer.value.kind == ScoreKind::Decision).then(|| {
+                judging
+                    .decisions
+                    .get(*name)
+                    .cloned()
+                    .unwrap_or_else(|| Err("not calibrated".to_owned()))
+            });
             Ok(Gauge {
                 name: (*name).to_owned(),
                 scorer: scorer.value.clone(),
                 judge,
                 intent,
+                decision,
             })
         })
         .collect()
@@ -422,7 +469,7 @@ pub fn measure(
     run: &Run,
     judging: &mut Judging,
 ) -> Score {
-    let (mut cost, mut judged, mut intent) = (0.0, None, None);
+    let (mut cost, mut judged, mut intent, mut decision) = (0.0, None, None, None);
     let (verdict, reason) = match gauge.scorer.kind {
         ScoreKind::Outcome => outcome(&gauge.scorer, run),
         ScoreKind::AskShape => run.asks.clone().map_or_else(
@@ -443,6 +490,12 @@ pub fn measure(
             judged = graded.judged;
             (graded.verdict, graded.reason)
         }
+        ScoreKind::Decision => {
+            let graded = crate::decision::scorer::grade(dir, home, task, gauge, run, judging);
+            decision = graded.answered;
+            judged = graded.judged;
+            (graded.verdict, graded.reason)
+        }
     };
     Score {
         run: run.id,
@@ -454,6 +507,7 @@ pub fn measure(
         cost,
         judged,
         intent,
+        decision,
     }
 }
 
@@ -513,7 +567,7 @@ fn asks_of(db: &Connection, run: i64) -> rusqlite::Result<Vec<(i64, String)>> {
         .collect()
 }
 
-const NO_RESULT: &str = "the run asked and sent no result";
+pub(crate) const NO_RESULT: &str = "the run asked and sent no result";
 
 const HELD_ON_A_RUN: &str = "a held scorer grades a merged task, not a run";
 
@@ -560,15 +614,15 @@ fn ask_shape(scorer: &Scorer, asks: &[(i64, String)]) -> (Verdict, String) {
 }
 
 /// What a `diff` scorer reads of a run: its repository, start commit, result commit and result.
-struct Target<'a> {
-    repo: &'a str,
-    base: &'a str,
-    head: &'a str,
-    result: &'a Value,
+pub(crate) struct Target<'a> {
+    pub repo: &'a str,
+    pub base: &'a str,
+    pub head: &'a str,
+    pub result: &'a Value,
 }
 
 /// The change a `diff` scorer reads, or the verdict when there is none to read.
-fn target<'a>(task: &'a Task, run: &'a Run) -> Result<Target<'a>, (Verdict, String)> {
+pub(crate) fn target<'a>(task: &'a Task, run: &'a Run) -> Result<Target<'a>, (Verdict, String)> {
     let error = |reason: String| (Verdict::Error, reason);
     let Some(result) = &run.result else {
         return Err((Verdict::Fail, NO_RESULT.to_owned()));
@@ -681,7 +735,7 @@ fn judge(home: &Path, task: &Task, gauge: &Gauge, run: &Run, judging: &mut Judgi
 }
 
 /// What `head` changed since `base`, from Priory's clone of `repo` under `home`.
-fn diff(home: &Path, repo: &str, base: &str, head: &str) -> Result<String, String> {
+pub(crate) fn diff(home: &Path, repo: &str, base: &str, head: &str) -> Result<String, String> {
     let clone = home.join("repos").join(repo);
     let output = git(&clone)
         .args(["diff", "--no-color", "--no-ext-diff", base, head, "--"])

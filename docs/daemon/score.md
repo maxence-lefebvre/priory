@@ -100,7 +100,9 @@ The calibration lives in this machine's state. `priory score` and `priory bench`
 record whose scorer, model and hashes match the judge as it is now.
 
 An [intent scorer](#an-intent-scorer) is calibrated the same way, with no `--budget`, since Priory
-prices no decision model call. See [Calibrating an intent scorer](#calibrating-an-intent-scorer).
+prices no decision model call. See [Calibrating an intent scorer](#calibrating-an-intent-scorer). A
+[decision scorer](#a-decision-scorer) also needs no budget, and adds the decision points' rules.
+See [Calibrating a decision scorer](#calibrating-a-decision-scorer).
 
 ## Gates
 
@@ -272,6 +274,52 @@ Each later score of the scorer carries `calibrated` in its record: `true` when t
 calibration for the current decision model file and cases reached `agreement`, and the model it
 measured answered this call. A decision model that moves to a new model needs a new calibration.
 Editing the decision model file or the cases does too.
+
+## A decision scorer
+
+A `decision` scorer asks a [decision model](decisions.md) the question a judge asks, as one yes or
+no: "Does this change do what the request asked?". A judge's call costs a few cents, and a
+decision model's a thousandth of that. Priory runs the scorer's `run` as it runs an intent scorer's,
+with a cleared environment that keeps `PATH`, `HOME` and the variable `key_env` names. The state it
+sends holds the request, the result and, on `diff`, the diff, which the scorer reads as a judge
+does: a run with no result fails, and a result with no commit is `error`, before any call.
+
+The answer becomes a verdict against the scorer's `threshold`:
+
+| Answer | Verdict |
+| ------ | ------- |
+| `yes` at or above `threshold` | `pass`: `the decision model answered yes at <p>` |
+| `no` at or above `threshold` | `fail`: `the decision model answered no at <p>` |
+| Anything else | `error: no score: unsure: <choice> at <p>, under the threshold <t>` |
+
+An unsure answer never counts. Neither does any other fallback: the scorer answers
+`error: no score: <why>`, and never a guessed verdict, when it is not calibrated, when
+`the day's <n> calls are spent`, when `the change is over 100000 bytes`, when the call fails as a
+[decision point's call](decisions.md#fallback) fails, or when another model than the calibrated
+one answered. The size limit is a judge's: a model that read part of a change could pass what it
+never saw.
+
+Each grading that reaches the model, or falls back after code found something to grade, appends
+one `factory.decision.answered` record with `point` `scorer`, the scorer's name and the run as
+`item` ([the trace schema](../trace-schema.md#factorydecisionanswered)), beside its
+`factory.run.scored` record. `daily_calls` counts the records of calls the scorer made today,
+failed ones too. In a [gate](#gates), a scorer that gave no score counts as a judge that is not
+calibrated: it neither passes nor refuses the result, and the gate holds it on an ask.
+
+### Calibrating a decision scorer
+
+`priory score --calibrate SCORER` asks the model each case of the scorer's `evaluation` file, in
+the judge's shape ([scorers.md](../reference/scorers.md#labeled-cases)), so it can name a judge's
+own file. It prints one row per case and the agreement. A case agrees when the verdict above equals
+the person's label, so an unsure answer never agrees. When every call answered, all from one
+model, it appends a `factory.decision.calibrated` record with `point` `scorer` and the scorer's
+name, the hashes of the `run` file with Priory's question and of the evaluation file, and the
+`threshold`. These calls do not count toward `daily_calls`, and the command needs no `--budget`.
+
+The scorer counts as calibrated while that record reached `agreement` and holds no costly miss: a
+case the person labeled `fail` that the model passed at the threshold, which a gate would have let
+through. One miss leaves it not calibrated whatever the agreement, and the scorer answers
+`error: no score: not calibrated: it passed a change a person failed`.
 
 ## Pre-review
 

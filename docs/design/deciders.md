@@ -6,10 +6,11 @@ holds the interface, the calibration, the fallback, the caps, the trace, the dec
 the order they would ship, the first code slice with its tests, and the open questions with a
 recommendation for each.
 
-Status: partly built. The first slice, triage, and later slices 1 and 2, the person's ask at the
-threshold and intake's noise and band, are built: [decisions.md](../daemon/decisions.md) describes
-them, and [`examples/decisions/`](../../examples/decisions/README.md) is their starter. The other
-later slices are not built.
+Status: partly built. The first slice, triage, and later slices 1, 2 and 4, the person's ask at
+the threshold, intake's noise and band, and the `decision` scorer kind, are built:
+[decisions.md](../daemon/decisions.md) and [score.md](../daemon/score.md#a-decision-scorer)
+describe them, and [`examples/decisions/`](../../examples/decisions/README.md) is the starter of the
+first two. The other later slices are not built.
 
 Principle 2 of the [PRD](../prd.md#principles) does not move: code decides what code can decide,
 and models judge. A decision model judges. Priory's code reads its answer against a threshold a
@@ -294,7 +295,7 @@ Tests, through the CLI with the fake model only. None calls a real API:
 2. Built. The noise and band of a trigger's `pre` script. See
    [decisions.md](../daemon/decisions.md#intake).
 3. Not built. The second confidence for approve-by-confidence, after its first slice.
-4. Not built. The `decision` scorer kind.
+4. Built. The `decision` scorer kind. See [score.md](../daemon/score.md#a-decision-scorer).
 5. Not built. The task page and the desk say which items a decision model sorted.
 
 ## Open questions

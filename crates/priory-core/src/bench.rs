@@ -830,6 +830,8 @@ pub fn compare(
                 let mut judging = score::Judging {
                     calibrations: calibrations.clone(),
                     intents: Default::default(),
+                    decisions: Default::default(),
+                    calls: Default::default(),
                     budget: Some(options.budget - spent),
                     spent: 0.0,
                     env: crate::secrets::daemon_env(heads),
@@ -1086,6 +1088,7 @@ mod tests {
             cost: 0.0,
             judged: None,
             intent: None,
+            decision: None,
         }
     }
 

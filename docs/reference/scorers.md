@@ -17,15 +17,17 @@ Schema: [`config/scorer.json`](../schemas/config/scorer.json).
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `description` | string | yes | | What the scorer checks, in one line | `"The step ended as passed."` |
 | `on` | `result`, `diff`, `ask` or `merge` | yes | | What the scorer reads. Each kind reads one: see below | `"result"` |
-| `kind` | `outcome`, `command`, `ask-shape`, `judge`, `held` or `intent` | yes | | How the scorer answers | `"outcome"` |
+| `kind` | `outcome`, `command`, `ask-shape`, `judge`, `held`, `intent` or `decision` | yes | | How the scorer answers | `"outcome"` |
 | `expect` | list of strings | for `outcome` and `ask-shape` | | The outcomes that pass, or the parts of an ask's shape every ask must show | `["passed"]` |
-| `run` | path | for `command` and `intent` | | An executable in the factory folder: the check for `command`, the decision model for `intent` | `"scripts/score-gate.sh"` |
-| `timeout` | duration | no | `"20m"` for `command`, `"30s"` for `intent` | For `command` and `intent`: how long it may run before Priory kills it | `"5m"` |
-| `key_env` | string | no | | For `intent`: the environment variable that holds the decision model's key, never the key itself. `run` sees it, `PATH` and `HOME`, and no other variable | `"TYPESAFE_API_KEY"` |
+| `run` | path | for `command`, `intent` and `decision` | | An executable in the factory folder: the check for `command`, the decision model for `intent` and `decision` | `"scripts/score-gate.sh"` |
+| `timeout` | duration | no | `"20m"` for `command`, `"30s"` for `intent`, `"5s"` for `decision` | For `command`, `intent` and `decision`: how long it may run before Priory kills it. At most `"30s"` for `decision` | `"5m"` |
+| `key_env` | string | for `decision` | | For `intent` and `decision`: the environment variable that holds the decision model's key, never the key itself. `run` sees it, `PATH` and `HOME`, and no other variable | `"TYPESAFE_API_KEY"` |
 | `model` | string | for `judge` | | The model that grades, as `claude --model` takes it | `"opus"` |
 | `prompt` | path | for `judge` | | A file beside the scorer that holds the judge's question | `"does-what-was-asked.md"` |
-| `evaluation` | path | for `judge` | | A file beside the scorer that holds its labeled cases, named `*.eval.toml`. An `intent` scorer may name one too: its verdicts count in the attention report only once calibrated | `"does-what-was-asked.eval.toml"` |
-| `agreement` | number above 0, at most 1 | no | `0.8` | For `judge` and `intent`: the least share of labeled cases its calibration must get right before its verdict counts | `0.8` |
+| `evaluation` | path | for `judge` and `decision` | | A file beside the scorer that holds its labeled cases, named `*.eval.toml`. A `decision` scorer may name a judge's own file. An `intent` scorer may name one too: its verdicts count in the attention report only once calibrated | `"does-what-was-asked.eval.toml"` |
+| `agreement` | number above 0, at most 1 | no | `0.8` | For `judge`, `intent` and `decision`: the least share of labeled cases its calibration must get right before its verdict counts | `0.8` |
+| `threshold` | number from 0.5 to 1 | no | `0.9` | For `decision`: the least probability of `yes` that passes, and of `no` that fails. Any other answer gives no score | `0.9` |
+| `daily_calls` | integer, at least 1 | no | `200` | For `decision`: the most calls the scorer makes in a local day. Calibration calls do not count | `200` |
 | `after` | `merged + <n><unit>`, with unit `m`, `h` or `d` | for `held` | | When the daemon grades the task: this long after its last pull request merged | `"merged + 7d"` |
 | `fails` | list of `changes-requested`, `red-after-merge`, `reverted`, `marked-wrong`, `fixed` | for `held` | | The signals that fail the task when they happened by the moment `after` names | `["reverted", "fixed"]` |
 
@@ -39,6 +41,7 @@ Schema: [`config/scorer.json`](../schemas/config/scorer.json).
 | `held` | `merge` | None of `fails` happened by the moment `after` names. The first four are [outcome labels](../daemon/trace.md#outcome-labels), judged by when they happened. `fixed` is a later task's `fixes` [relation](../daemon/relations.md) to the task, judged by when it was recorded |
 | `judge` | `diff` or `result` | `model` answers `pass` to the question in `prompt`, about the request, the result and, on `diff`, the diff. On `result` it reads no diff and needs no commit, as a plan's critic does. Its verdict counts only once calibrated: see [score.md](../daemon/score.md#judges) |
 | `intent` | `result` | The decision model `run` finds the task served its trigger's [`intent`](triggers.md#intent-and-noop), or finds a `noop` case and the task asked and wrote nothing: see [score.md](../daemon/score.md#an-intent-scorer) |
+| `decision` | `diff` or `result` | The calibrated decision model `run` answers `yes` at or above `threshold` to "Does this change do what the request asked?", about the request, the result and, on `diff`, the diff. `no` at or above `threshold` fails it, and anything else is no score: see [score.md](../daemon/score.md#a-decision-scorer) |
 
 An ask's shape is the one `priory eval` reads ([prompt-evals.md](prompt-evals.md)): `short` when
 its question is one line of at most 25 words, `whatWaits` and `nextAction` when it filled them.
@@ -62,9 +65,13 @@ an agreement at or above its `agreement` for its current `model`, prompt and lab
 needs `priory score --budget`. A file in `scorers/` whose name ends in `.eval.toml` is a judge's
 labeled cases, not a scorer.
 
+A `decision` scorer answers `error: no score: <why>` whenever its answer cannot count: it is not
+calibrated, the day's `daily_calls` are spent, the change is over 100,000 bytes, the call failed,
+another model answered, or the answer was under `threshold`. It needs no budget.
+
 ## Labeled cases
 
-A judge's or an intent scorer's `evaluation` file, `scorers/<name>.eval.toml`, holds the cases a
+A judge's, an intent scorer's or a decision scorer's `evaluation` file, `scorers/<name>.eval.toml`, holds the cases a
 person labeled. It needs at least 10 cases, of which at least 3 `pass` and 3 `fail`. Each case of an
 intent scorer names an `intent`, a `noop` case or both.
 
@@ -141,6 +148,19 @@ kind = "intent"
 run = "scripts/decide"           # a decision model in the factory folder
 key_env = "TYPESAFE_API_KEY"     # the variable that holds its key
 timeout = "30s"
+```
+
+<!-- example: factory/scorers/cheap-asked.toml -->
+```toml
+#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/scorer.json
+description = "The change does what the request asks, as a decision model sees it."
+on = "diff"
+kind = "decision"
+run = "scripts/decide"                          # a decision model in the factory folder
+key_env = "TYPESAFE_API_KEY"                    # the variable that holds its key
+evaluation = "does-what-was-asked.eval.toml"    # the judge's own labeled cases
+threshold = 0.9
+daily_calls = 200
 ```
 
 <!-- example: factory/scripts/decide -->
@@ -281,9 +301,9 @@ verdict = "fail"
 
 | Message | Cause |
 | ------- | ----- |
-| `` unknown variant `<kind>`, expected one of `outcome`, `command`, `ask-shape`, `judge`, `held`, `intent` `` | A kind not listed above |
+| `` unknown variant `<kind>`, expected one of `outcome`, `command`, `ask-shape`, `judge`, `held`, `intent`, `decision` `` | A kind not listed above |
 | `` kind `<kind>` reads on = "<on>", not "<other>" `` | An `on` that does not fit the kind |
-| `` kind `judge` reads on = "result" or "diff", not "ask" `` | A `judge` scorer on `ask` |
+| `` kind `<kind>` reads on = "result" or "diff", not "ask" `` | A `judge` or `decision` scorer on `ask` |
 | `` an `outcome` scorer needs `expect`: the outcomes that pass `` | An `outcome` scorer with no `expect` |
 | `` an `ask-shape` scorer needs `expect`: some of short, whatWaits, nextAction `` | An `ask-shape` scorer with no `expect` |
 | `` `<part>` is not part of an ask's shape: use short, whatWaits, nextAction `` | An `ask-shape` `expect` that names something else |
@@ -292,15 +312,23 @@ verdict = "fail"
 | `` `run` names <path>, which is missing from the factory folder `` | `run` names no file |
 | `` `run` names <path>, which is not executable: chmod +x it `` | `run` names a file without its execute bit |
 | `` `run` names <path>, which is not in the factory folder `` | `run` is absolute or climbs out with `..` |
-| `` `<key>` is for kind `command` or `intent`, not `<kind>` `` | `run` or `timeout` on another kind |
+| `` `<key>` is for kind `command`, `intent` or `decision`, not `<kind>` `` | `run` or `timeout` on another kind |
 | `` an `intent` scorer needs `run`: a decision model in the factory folder `` | An `intent` scorer with no `run` |
 | `` an `intent` scorer takes no `expect`: its questions come from the trigger `` | An `intent` scorer with `expect` |
-| `` `key_env` is for kind `intent`, not `<kind>` `` | `key_env` on another kind |
+| `` `key_env` is for kind `intent` or `decision`, not `<kind>` `` | `key_env` on another kind |
 | `` `key_env` names the environment variable that holds the model's key, such as TYPESAFE_API_KEY, never the key itself `` | `key_env` is not a variable name, such as a pasted key |
 | `` `<key>` is for kind `judge`, not `<kind>` `` | `model` or `prompt` on another kind |
-| `` `<key>` is for kind `judge` or `intent`, not `<kind>` `` | `evaluation` or `agreement` on another kind |
+| `` `<key>` is for kind `judge`, `intent` or `decision`, not `<kind>` `` | `evaluation` or `agreement` on another kind |
 | `` `evaluation` <path>: case <name> names no `intent` and no `noop`: an intent scorer grades nothing without them `` | A labeled case of an `intent` scorer with neither |
 | `` a `judge` scorer takes no `expect`: its answer is pass or fail `` | A `judge` scorer with `expect` |
+| `` a `decision` scorer takes no `expect`: its answer is pass or fail `` | A `decision` scorer with `expect` |
+| `` a `decision` scorer needs `run`: a decision model in the factory folder `` | A `decision` scorer with no `run` |
+| `` a `decision` scorer needs `key_env`: the variable that holds the model's key `` | A `decision` scorer with no `key_env` |
+| `` a `decision` scorer needs `evaluation`: a file beside it with its labeled cases `` | A `decision` scorer with no `evaluation` |
+| `` `threshold` is <x>: give a share from 0.5 to 1, such as 0.9 `` | A `threshold` out of range |
+| `` `timeout` is <n>s: a `decision` scorer gets at most 30s `` | A `decision` scorer's `timeout` over 30 seconds |
+| `` `daily_calls` is 0: give at least 1 `` | `daily_calls = 0` |
+| `` `<key>` is for kind `decision`, not `<kind>` `` | `threshold` or `daily_calls` on another kind |
 | `` a `judge` scorer needs `model`: the model that grades `` | A `judge` scorer with no `model` |
 | `` a `judge` scorer needs `prompt`: a file beside it with the judge's whole prompt `` | A `judge` scorer with no `prompt` |
 | `` a `judge` scorer needs `evaluation`: a file beside it with its labeled cases `` | A `judge` scorer with no `evaluation` |
