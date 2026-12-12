@@ -5324,6 +5324,14 @@ fn task_text(task: &str) -> ExitCode {
                 text(&branch["why"])
             );
         }
+        for stop in task["kept_stops"].as_array().into_iter().flatten() {
+            println!(
+                "kept process of run {} stopped at {}: {}",
+                text(&stop["run"]),
+                text(&stop["time"]),
+                text(&stop["why"])
+            );
+        }
         println!("\nInbox");
         for event in task["inbox"].as_array().into_iter().flatten() {
             println!(
