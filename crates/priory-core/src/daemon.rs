@@ -570,6 +570,7 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         .desktop_notifications()
         .then(notify::Desktop::default);
     let mut reads = Reads::default();
+    let mut deciding = crate::decision::intake::Deciding::default();
     let mut peeked = tools::Peeked::default();
     let mut grading = crate::gates::Grading::default();
     let every = factory.sweep().every.unwrap_or(SWEEP);
@@ -791,6 +792,10 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         snooze::tick(&mut db, &trace)?;
         state::age_queue(&db, &mut aged)?;
         read_states(&mut db, &mut reads, &trace)?;
+        // The rest of the log may hold an outcome already, as it does on a replay.
+        if !behind {
+            crate::decision::intake::tick(&mut db, &trace, &mut deciding)?;
+        }
         let head = |worktree: &Path, branch: &str| runtime::kept_head(&home, worktree, branch);
         for tmux in crate::gates::tick(&mut db, &trace, &home, &mut grading, &head)? {
             runtime::kill(&tmux);

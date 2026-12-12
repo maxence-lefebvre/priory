@@ -1,0 +1,106 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.intake.decided.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "IntakeDecided": {
+      "additionalProperties": false,
+      "description": "The runner that held a task request for the intake decision model says what became of it, when\nthe model did not call it noise. Every runner routes the held request when it reads it. Its id\ncomes from the request's, so the log keeps one outcome per request.",
+      "properties": {
+        "band": {
+          "description": "The band the model set; absent when the request keeps its own.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "decided": {
+          "description": "With `band`: `band` (`from` and `to`), `probability` and `model`."
+        },
+        "decision": {
+          "description": "The `factory.decision.answered` record: `called`, `acted`, `why` and the answers."
+        },
+        "key": {
+          "description": "The request's key.",
+          "type": "string"
+        },
+        "request": {
+          "description": "The held request's id.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "trigger": {
+          "description": "The request's trigger.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request",
+        "trigger",
+        "key",
+        "decision"
+      ],
+      "type": "object"
+    },
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "The runner that held a task request for the intake decision model says what became of it, when\nthe model did not call it noise. Every runner routes the held request when it reads it. Its id\ncomes from the request's, so the log keeps one outcome per request.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/IntakeDecided"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.intake.decided",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.intake.decided",
+  "type": "object"
+}

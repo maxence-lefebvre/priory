@@ -935,9 +935,10 @@ fn the_tools_page_gives_every_tool_with_its_arguments_and_nothing_else() {
 }
 
 /// Each config schema, under `docs/schemas/config/`, and the reference page that gives its keys.
-const KEY_PAGES: [(&str, &str); 16] = [
+const KEY_PAGES: [(&str, &str); 17] = [
     ("factory", "factory.md"),
     ("triage-cases", "factory.md"),
+    ("intake-cases", "factory.md"),
     ("workflow", "workflows.md"),
     ("agent", "agents.md"),
     ("trigger", "triggers.md"),

@@ -7,6 +7,9 @@
       "additionalProperties": false,
       "description": "A trigger's `pre` script dropped a request: it exited 1, or failed with `on_error = \"drop\"`.\nIt takes the id the request would have had, so one decision stands per event and trigger.\nThe source event is still published.",
       "properties": {
+        "decision": {
+          "description": "The intake model's `factory.decision.answered` record, with `request`."
+        },
         "exit": {
           "description": "Its exit code; null when it was killed, timed out or could not start.",
           "format": "int32",
@@ -28,6 +31,14 @@
         },
         "reason": {
           "description": "The first line it printed on stdout when it exited 1, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "request": {
+          "description": "The held request's id, when the intake decision model called it noise.",
+          "format": "uuid",
           "type": [
             "string",
             "null"

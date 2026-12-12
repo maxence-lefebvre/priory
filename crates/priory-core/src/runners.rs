@@ -1290,7 +1290,7 @@ fn claimed(
 }
 
 /// The request `id` as the inbox stored it.
-fn stored(tx: &Transaction, id: &str) -> Result<Option<Message>, Error> {
+pub(crate) fn stored(tx: &Connection, id: &str) -> Result<Option<Message>, Error> {
     let row = tx
         .query_row(
             "SELECT type, subject, time, data, links FROM inbox WHERE id = ?1",
@@ -1518,7 +1518,7 @@ fn owner(tx: &Transaction, key: &str) -> rusqlite::Result<Option<Owned>> {
 }
 
 /// A message of `kind` whose id derives from `name`, so a runner that sends it again adds nothing.
-fn stamped(kind: &str, data: serde_json::Value, name: &str) -> Message {
+pub(crate) fn stamped(kind: &str, data: serde_json::Value, name: &str) -> Message {
     let time = intake::now().unwrap_or_else(|_| Timestamp::now());
     Message::new(kind, data)
         .id(Uuid::new_v5(&IDS, name.as_bytes()))

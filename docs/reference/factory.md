@@ -806,6 +806,37 @@ The `evaluation` file holds `[[cases]]`, at least 10, with at least 3 of each cl
 | `label` | string | yes | `trivial`, `nothing-to-do` or `persons-call` | `"nothing-to-do"` |
 | `why` | string | no | Why the person gave that class, for a reader | |
 
+## `[decisions.intake]`
+
+A decision model that drops a trigger's task request as noise, or sets its band, before the request
+starts a task. Only a trigger with [`decision = "intake"`](triggers.md#keys-every-trigger-takes) asks
+it. Its answers count only after `priory calibrate intake` measured it on a person's labeled
+requests. See [decisions.md](../daemon/decisions.md#intake).
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `run` | string | yes | | The command, as triage's `run` | `"python3 jev.py"` |
+| `key_env` | string | yes | | The environment variable that holds the model's key, as triage's `key_env` | `"TYPESAFE_API_KEY"` |
+| `evaluation` | string | yes | | The file of labeled requests, relative to the factory's folder. See [Labeled intake cases](#labeled-intake-cases) | `"intake.eval.toml"` |
+| `agreement` | number | no | `0.9` | The least share of labeled requests the model must decide as the person did, from 0.5 to 1 | `0.9` |
+| `threshold` | number | no | `0.9` | The least probability of a `noise` or `band` answer that Priory acts on, from 0.5 to 1 | `0.95` |
+| `timeout` | duration | no | `"5s"` | How long one call may run, at most `30s` | `"3s"` |
+| `daily_calls` | integer | no | `200` | The most intake calls the daemon makes in a local day, apart from triage's | `500` |
+
+### Labeled intake cases
+
+The `evaluation` file holds `[[cases]]`, at least 10, with at least 3 noise and 3 not noise:
+
+| Key | Type | Required | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- |
+| `name` | string | yes | A name, unique in the file | `"heartbeat"` |
+| `kind` | string | yes | The source event's type | `"sentry.issue.created"` |
+| `title` | string | yes | The request's title | `"Heartbeat ok"` |
+| `text` | string | no | The request's text | `"The nightly check passed."` |
+| `noise` | boolean | yes | Whether the request should start no task | `true` |
+| `band` | string | when not noise | The band a person gave it, one of the factory's | `"now"` |
+| `why` | string | no | Why the person labeled it so, for a reader | |
+
 ## Example
 
 <!-- example: factory/factory.toml -->

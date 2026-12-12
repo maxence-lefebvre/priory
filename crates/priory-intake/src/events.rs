@@ -1125,6 +1125,36 @@ pub struct IntakeDropped {
     /// How it failed, when `on_error = "drop"` dropped the request.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failed: Option<String>,
+    /// The held request's id, when the intake decision model called it noise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("format" = "uuid"))]
+    pub request: Option<String>,
+    /// The intake model's `factory.decision.answered` record, with `request`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decision: Option<serde_json::Value>,
+}
+
+/// The runner that held a task request for the intake decision model says what became of it, when
+/// the model did not call it noise. Every runner routes the held request when it reads it. Its id
+/// comes from the request's, so the log keeps one outcome per request.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IntakeDecided {
+    /// The held request's id.
+    #[schemars(extend("format" = "uuid"))]
+    pub request: String,
+    /// The request's trigger.
+    pub trigger: String,
+    /// The request's key.
+    pub key: String,
+    /// The band the model set; absent when the request keeps its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub band: Option<String>,
+    /// With `band`: `band` (`from` and `to`), `probability` and `model`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decided: Option<serde_json::Value>,
+    /// The `factory.decision.answered` record: `called`, `acted`, `why` and the answers.
+    pub decision: serde_json::Value,
 }
 
 /// The intake polled its sources, once per tick on a Postgres log. Each runner records it as its

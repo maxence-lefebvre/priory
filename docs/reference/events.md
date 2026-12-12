@@ -1103,6 +1103,8 @@ trigger. The source event is still published before it. Subject: the request's k
 | `reason` | string or null | The first line the script printed on stdout when it exited 1, if any |
 | `seconds` | number | How long the script ran |
 | `failed` | string, optional | How the script failed, when `on_error = "drop"` dropped the request |
+| `request` | UUID string, optional | The held request's id, when the [intake model](../daemon/decisions.md#intake) called it noise |
+| `decision` | object, optional | The intake model's `factory.decision.answered` record, with `request` |
 
 ```json
 {
@@ -1113,6 +1115,38 @@ trigger. The source event is still published before it. Subject: the request's k
   "exit": 1,
   "reason": "level warning is below error",
   "seconds": 0.042
+}
+```
+
+The [intake decision](../daemon/decisions.md#intake) publishes the same type when the model calls
+a held request noise. That drop has its own id, derived from the request's, a `request` field, and
+`script` `decision model <model>`, `exit` null, `reason` `noise at <p>` and `seconds` 0.
+
+### `priory.intake.decided`
+
+The runner that held a task request for the [intake model](../daemon/decisions.md#intake) says what
+became of it, when the model did not call it noise. Each runner routes the held request when it
+reads this message. Its id is derived from the request's, so the log keeps one outcome per request.
+Subject: the request's key.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `request` | UUID string | The held request's id |
+| `trigger` | string | The request's trigger |
+| `key` | string | The request's key |
+| `band` | string, optional | The band the model set; absent when the request keeps its own |
+| `decided` | object, optional | With `band`: `band` (`from` and `to`), `probability` and `model` |
+| `decision` | object | The `factory.decision.answered` record: `called`, `acted`, `why` and the answers |
+
+```json
+{
+  "request": "0190b6f2-3c55-7a10-9d4e-2f6a1b7c8d90",
+  "trigger": "sentry-api",
+  "key": "sentry:4812",
+  "band": "now",
+  "decided": { "band": { "from": "today", "to": "now" }, "probability": 0.95, "model": "jev-1.14.0" },
+  "decision": { "point": "intake", "item": "0190b6f2-3c55-7a10-9d4e-2f6a1b7c8d90", "acted": true,
+                "action": "banded", "called": true, "millis": 840 }
 }
 ```
 
