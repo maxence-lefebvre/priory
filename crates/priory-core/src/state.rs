@@ -3221,12 +3221,14 @@ const SCHEMA_183: &str = concat!(
   id       INTEGER PRIMARY KEY,
   scope    TEXT NOT NULL,
   lane     TEXT,
+  batch    INTEGER,
   reached  TEXT NOT NULL,
   noticed  TEXT,
   dropped  TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS review_limits_open ON review_limits (scope)
 WHERE dropped IS NULL;
+CREATE INDEX IF NOT EXISTS pull_requests_open ON pull_requests (task) WHERE state = 'open';
 ",
     bumps!("review_limits"),
     "PRAGMA user_version = 183;
@@ -3396,7 +3398,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 182 only adds `picked_tasks`: a release before it marks no pick, so this release does not
     // re-read the issue of a task that release picked.
     Kind::Additive,
-    // 183 only adds `review_limits`: a release before it records no reach and shows no notice.
+    // 183 only adds `review_limits` and the index `pull_requests_open`: a release before it records
+    // no reach and shows no notice.
     Kind::Additive,
 ];
 

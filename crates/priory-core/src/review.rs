@@ -135,72 +135,109 @@ pub fn desk_lines(db: &Connection) -> rusqlite::Result<Vec<String>> {
     Ok(lines)
 }
 
-/// Each lane and batch whose count is at its review limit now, by how the desk names it, with the
-/// lane it names.
-fn at_limit(
-    db: &Connection,
-    factory: &Factory,
-) -> rusqlite::Result<BTreeMap<String, Option<String>>> {
-    let counts = |column: &str| -> rusqlite::Result<Vec<(Option<String>, u32)>> {
-        db.prepare(&format!(
-            "SELECT {column}, count(DISTINCT pull_requests.resource) {WAITING} GROUP BY 1"
-        ))?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect()
-    };
-    let mut at = BTreeMap::new();
+/// Where a lane's or a batch's count stands at its review limit: the lane or the batch it names.
+type Scopes = BTreeMap<String, (Option<String>, Option<i64>)>;
+
+/// Whether the factory sets any review limit, on the queue or on a lane.
+fn limited(factory: &Factory) -> bool {
+    factory.review_limit().is_some()
+        || factory
+            .lanes()
+            .lane
+            .values()
+            .any(|lane| lane.review_limit.is_some())
+}
+
+/// Each lane and batch whose count is at its review limit now, by how the desk names it.
+fn at_limit(db: &Connection, factory: &Factory) -> rusqlite::Result<Scopes> {
+    let mut at = Scopes::new();
+    if !limited(factory) {
+        return Ok(at);
+    }
     if let Some(limit) = factory.review_limit() {
-        for (batch, count) in counts("CAST(tasks.batch AS TEXT)")? {
-            if let Some(batch) = batch.filter(|_| count >= limit.get()) {
-                at.insert(format!("batch {batch}"), None);
+        let mut batches = db.prepare(&format!(
+            "SELECT tasks.batch, count(DISTINCT pull_requests.resource) {WAITING}
+             AND tasks.batch IS NOT NULL GROUP BY 1"
+        ))?;
+        for row in
+            batches.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, u32>(1)?)))?
+        {
+            let (batch, count) = row?;
+            if count >= limit.get() {
+                at.insert(format!("batch {batch}"), (None, Some(batch)));
             }
         }
     }
-    for (lane, count) in counts("tasks.lane")? {
-        let lane = lane.as_deref();
-        if lane_limit(factory, lane).is_some_and(|limit| count >= limit.get()) {
-            at.insert(lane_scope(lane), lane.map(str::to_owned));
+    let mut lanes = db.prepare(&format!(
+        "SELECT tasks.lane, count(DISTINCT pull_requests.resource) {WAITING} GROUP BY 1"
+    ))?;
+    for row in lanes.query_map([], |row| {
+        Ok((row.get::<_, Option<String>>(0)?, row.get::<_, u32>(1)?))
+    })? {
+        let (lane, count) = row?;
+        if lane_limit(factory, lane.as_deref()).is_some_and(|limit| count >= limit.get()) {
+            at.insert(lane_scope(lane.as_deref()), (lane, None));
         }
     }
     Ok(at)
 }
 
+/// An open record: its id, its scope and whether the desk shows it yet.
+struct Open {
+    id: i64,
+    scope: String,
+    reached: String,
+    noticed: bool,
+}
+
 /// Records at `now` each lane and batch that reached its review limit or dropped below it, and
 /// marks noticed each one that stayed at it for `[queue] review_limit_notice`: the desk shows it
-/// once. It writes only a change, so the state revision stays still while nothing moves.
+/// once. It writes only a change, in a write transaction it takes only then, so a factory without
+/// a limit, or whose counts stay put, competes with no other writer.
 pub(crate) fn record(db: &Connection, factory: &Factory, now: Timestamp) -> rusqlite::Result<()> {
+    let open: Vec<Open> = db
+        .prepare("SELECT id, scope, reached, noticed IS NOT NULL FROM review_limits WHERE dropped IS NULL")?
+        .query_map([], |row| {
+            Ok(Open { id: row.get(0)?, scope: row.get(1)?, reached: row.get(2)?, noticed: row.get(3)? })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut at = at_limit(db, factory)?;
     let format = |at: Timestamp| at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
     let notice =
         SignedDuration::try_from(factory.review_limit_notice()).unwrap_or(SignedDuration::MAX);
     let due = now
         .checked_sub(notice)
         .map_or_else(|_| String::new(), format);
-    let now = format(now);
-    let mut at = at_limit(db, factory)?;
-    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
-    let open: Vec<(i64, String)> = tx
-        .prepare("SELECT id, scope FROM review_limits WHERE dropped IS NULL")?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?;
-    for (id, scope) in open {
-        if at.remove(&scope).is_none() {
-            tx.execute(
-                "UPDATE review_limits SET dropped = ?1 WHERE id = ?2",
-                params![now, id],
-            )?;
-        }
+    let (held, dropped): (Vec<Open>, Vec<Open>) = open
+        .into_iter()
+        .partition(|open| at.remove(&open.scope).is_some());
+    let noticed: Vec<&Open> = held
+        .iter()
+        .filter(|open| !open.noticed && open.reached <= due)
+        .collect();
+    if dropped.is_empty() && at.is_empty() && noticed.is_empty() {
+        return Ok(());
     }
-    for (scope, lane) in at {
+    let now = format(now);
+    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    for open in &dropped {
         tx.execute(
-            "INSERT INTO review_limits (scope, lane, reached) VALUES (?1, ?2, ?3)",
-            params![scope, lane, now],
+            "UPDATE review_limits SET dropped = ?1 WHERE id = ?2",
+            params![now, open.id],
         )?;
     }
-    tx.execute(
-        "UPDATE review_limits SET noticed = ?1
-         WHERE dropped IS NULL AND noticed IS NULL AND reached <= ?2",
-        params![now, due],
-    )?;
+    for open in noticed {
+        tx.execute(
+            "UPDATE review_limits SET noticed = ?1 WHERE id = ?2",
+            params![now, open.id],
+        )?;
+    }
+    for (scope, (lane, batch)) in at {
+        tx.execute(
+            "INSERT INTO review_limits (scope, lane, batch, reached) VALUES (?1, ?2, ?3, ?4)",
+            params![scope, lane, batch, now],
+        )?;
+    }
     tx.commit()
 }
 
@@ -305,6 +342,12 @@ mod tests {
         assert_eq!(scopes(&items), ["batch 9", "lane core/x"]);
         assert_eq!(items[1]["priority"], "warning");
         assert_eq!(
+            items[0]["what"],
+            "batch 9 stayed at its review limit since 2026-12-01T10:00:00Z: its pull requests \
+             wait for a person",
+            "a finished batch starts no new task"
+        );
+        assert_eq!(
             items[1]["what"],
             "lane core/x stayed at its review limit since 2026-12-01T10:00:00Z: its pull requests \
              wait for a person and its new tasks wait to start"
@@ -339,7 +382,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lanes_own_limit_counts_alone_and_no_limit_records_nothing() {
+    fn a_lanes_own_limit_counts_alone() {
         let db = waiting_review();
         let own = factory("own", "");
         std::fs::write(
@@ -348,16 +391,68 @@ mod tests {
         )
         .unwrap();
         let own = priory_factory::factory::load(&own.dir).0;
-        let none = factory("none", "");
 
-        record(&db, &none, at(0)).unwrap();
-        let rows: i64 = db
-            .query_row("SELECT count(*) FROM review_limits", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(rows, 0);
         record(&db, &own, at(0)).unwrap();
         record(&db, &own, at(24)).unwrap();
 
         assert_eq!(scopes(&reviews(&db, at(24))), ["lane core/x"]);
+    }
+
+    #[test]
+    fn the_tasks_with_no_lane_read_as_many_on_the_desk_and_its_next_card() {
+        let db = waiting_review();
+        db.execute("UPDATE tasks SET lane = NULL, batch = NULL", [])
+            .unwrap();
+        let factory = factory("no-lane", "\n[queue]\nreview_limit = 1\n");
+        record(&db, &factory, at(0)).unwrap();
+
+        record(&db, &factory, at(24)).unwrap();
+
+        let items = reviews(&db, at(24));
+        assert_eq!(
+            items[0]["what"],
+            "the tasks with no lane stayed at their review limit since 2026-12-01T10:00:00Z: \
+             their pull requests wait for a person and their new tasks wait to start"
+        );
+        let home = std::env::temp_dir().join(format!("priory-review-next-{}", std::process::id()));
+        let desk = crate::listing::desk(&db, &home, true, "me", at(24)).unwrap();
+        assert_eq!(
+            desk["next"]["title"],
+            "the tasks with no lane stay at their review limit"
+        );
+    }
+
+    #[test]
+    fn a_tick_that_changes_nothing_takes_no_write_lock() {
+        let dir = std::env::temp_dir().join(format!("priory-review-lock-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("priory.db");
+        let _ = std::fs::remove_file(&path);
+        let db = crate::state::open_at(&path).unwrap();
+        db.execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source, lane)
+               VALUES (1, 'cli:a', 'build', 'code', 'done', 'cli', 'a', 'core/x');
+             INSERT INTO pull_requests (task, resource, branch, base)
+               VALUES (1, 'github:owner/repo#7', 'priory/1', 'main');",
+        )
+        .unwrap();
+        let limited = factory("lock", "\n[queue]\nreview_limit = 1\n");
+        record(&db, &limited, at(0)).unwrap();
+        let writer = crate::state::open_at(&path).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        db.busy_timeout(std::time::Duration::ZERO).unwrap();
+
+        let unchanged = record(&db, &limited, at(1));
+        let unlimited = record(&db, &factory("lock-none", ""), at(1));
+
+        assert!(unchanged.is_ok(), "{unchanged:?}");
+        assert!(unlimited.is_err(), "a dropped limit closes the open record");
+        writer.execute_batch("ROLLBACK").unwrap();
+        db.execute("UPDATE review_limits SET dropped = 'x'", [])
+            .unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let none = record(&db, &factory("lock-none", ""), at(2));
+        assert!(none.is_ok(), "{none:?}");
+        writer.execute_batch("ROLLBACK").unwrap();
     }
 }
