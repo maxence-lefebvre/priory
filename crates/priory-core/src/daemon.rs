@@ -4312,6 +4312,11 @@ fn servers(
         }
         Harness::Codex => priory_runtime::servers::codex(&agent.mcp_servers, dir),
     }
+    .inspect(|servers| {
+        for warning in &servers.warnings {
+            eprintln!("priory daemon: agent {name}: {warning}");
+        }
+    })
     .map_err(|reason| format!("agent {name} {reason}"))
 }
 

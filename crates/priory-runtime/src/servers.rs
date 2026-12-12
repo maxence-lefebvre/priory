@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
+mod plugins;
+
 /// The servers of the person's config that a run starts with, or must not start with.
 #[derive(Debug, Default, PartialEq)]
 pub struct Servers {
@@ -18,8 +20,11 @@ pub struct Servers {
     /// loads no connector under it.
     pub connectors: Vec<String>,
     /// For a run with connectors: a permission rule `mcp__<server>` for each other server of the
-    /// person's Claude Code config, which that run would load too.
+    /// person's Claude Code config and enabled plugins, which that run would load too.
     pub denied: Vec<String>,
+    /// For a run with connectors: a file of an enabled plugin that could not be read, so the
+    /// tool guard alone denies its servers.
+    pub warnings: Vec<String>,
 }
 
 /// What Claude Code puts before a claude.ai connector's name to make its server's name.
@@ -66,6 +71,14 @@ fn managed_config() -> PathBuf {
 /// The name Priory's own server takes in every run.
 const PRIORY: &str = "priory";
 
+/// The person's Claude Code folder: `$CLAUDE_CONFIG_DIR`, else `~/.claude`.
+fn claude_dir() -> PathBuf {
+    match std::env::var_os("CLAUDE_CONFIG_DIR").filter(|dir| !dir.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => home().join(".claude"),
+    }
+}
+
 /// The person's Claude Code config: `$CLAUDE_CONFIG_DIR/.claude.json`, else `~/.claude.json`.
 pub fn claude_config() -> PathBuf {
     match std::env::var_os("CLAUDE_CONFIG_DIR").filter(|dir| !dir.is_empty()) {
@@ -88,7 +101,7 @@ pub(crate) fn home() -> PathBuf {
 
 /// Copies each of `names` from the user-scope `mcpServers` of the person's Claude Code config.
 /// With `connectors`, a run in the worktree `dir` also gets a rule that denies each other server of
-/// that config, of `dir`'s `.mcp.json` and of the machine's managed config.
+/// that config, of `dir`'s `.mcp.json`, of the machine's managed config and of each enabled plugin.
 pub fn claude(names: &[String], connectors: &[String], dir: &Path) -> Result<Servers, String> {
     let path = claude_config();
     let text = read(&path)?;
@@ -104,7 +117,15 @@ pub fn claude(names: &[String], connectors: &[String], dir: &Path) -> Result<Ser
         .iter()
         .map(|name| connector_server(name))
         .collect();
+    let plugins = plugins::enabled(&claude_dir(), dir);
+    let listed: Map<String, Value> = plugins
+        .servers
+        .into_iter()
+        .map(|server| (server, Value::Object(Map::new())))
+        .collect();
+    configs.push(serde_json::json!({ "mcpServers": listed }));
     servers.denied = denials(&configs, names, &servers.connectors);
+    servers.warnings = plugins.warnings;
     Ok(servers)
 }
 
