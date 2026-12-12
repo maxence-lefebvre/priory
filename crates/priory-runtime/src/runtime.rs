@@ -4096,7 +4096,8 @@ fn exchange(path: &Path, line: &str, wait: Duration) -> Result<String, Failed> {
 /// Sends `line` with a call id on the socket at `path`. A line whose reply was lost goes again with
 /// the same id for up to `retry`, so a restart applies it once. While a daemon that stopped there
 /// restarts, a refused or missing socket, and a line the stop did not apply, go again too; with
-/// `crash`, any refused socket. Once connected, the reply has the whole of `wait`.
+/// `crash`, any refused socket. Once connected, the reply has the whole of `wait`. Only an error
+/// for a line no daemon ever took starts with `NO_DAEMON`.
 fn call_at(
     path: &Path,
     line: &str,
@@ -4129,6 +4130,10 @@ fn call_at(
                 std::thread::sleep(Duration::from_millis(200));
                 continue;
             }
+            // A line whose reply was lost may have been applied, so its error never says no daemon.
+            Err(Failed::Refused(error)) if lost => Err(format!(
+                "the daemon went away before it replied, so it may have applied this line: {error}"
+            )),
             Err(Failed::Refused(error)) => Err(error),
         };
         let waits = Instant::now() < deadline && (crash && path.exists() || restarting(path));

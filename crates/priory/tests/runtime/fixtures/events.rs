@@ -709,26 +709,51 @@ pub(crate) fn scripted(
     setup: &Setup,
     replies: &'static [Option<&'static str>],
 ) -> std::thread::JoinHandle<Vec<[serde_json::Value; 2]>> {
-    use std::io::{BufRead, Write};
     fs::create_dir_all(setup.dir.join("home")).unwrap();
     fs::create_dir_all(setup.socket().parent().unwrap()).unwrap();
     let listener = std::os::unix::net::UnixListener::bind(setup.socket()).unwrap();
+    std::thread::spawn(move || answer(&listener, replies))
+}
+
+/// `scripted` whose daemon dies after it takes the first message with no reply, leaving a socket
+/// that refuses for `down`, then starts again and answers each later message in turn.
+pub(crate) fn crashes_once(
+    setup: &Setup,
+    down: Duration,
+    replies: &'static [Option<&'static str>],
+) -> std::thread::JoinHandle<Vec<[serde_json::Value; 2]>> {
+    let socket = setup.socket();
+    let first = scripted(setup, &[None]);
     std::thread::spawn(move || {
-        let mut lines = Vec::new();
-        for reply in replies {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut line = String::new();
-            std::io::BufReader::new(&stream)
-                .read_line(&mut line)
-                .unwrap();
-            let line: serde_json::Value = serde_json::from_str(&inner(&line)).unwrap();
-            lines.push([line["memory"].clone(), line["grant"].clone()]);
-            if let Some(reply) = reply {
-                writeln!(stream, "{}", json!({ "Ok": reply })).unwrap();
-            }
-        }
+        let mut lines = first.join().unwrap();
+        std::thread::sleep(down);
+        fs::remove_file(&socket).unwrap();
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        lines.extend(answer(&listener, replies));
         lines
     })
+}
+
+/// Answers each gate message on `listener` in turn, or closes the connection with no reply.
+fn answer(
+    listener: &std::os::unix::net::UnixListener,
+    replies: &[Option<&str>],
+) -> Vec<[serde_json::Value; 2]> {
+    use std::io::{BufRead, Write};
+    let mut lines = Vec::new();
+    for reply in replies {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(&stream)
+            .read_line(&mut line)
+            .unwrap();
+        let line: serde_json::Value = serde_json::from_str(&inner(&line)).unwrap();
+        lines.push([line["memory"].clone(), line["grant"].clone()]);
+        if let Some(reply) = reply {
+            writeln!(stream, "{}", json!({ "Ok": reply })).unwrap();
+        }
+    }
+    lines
 }
 
 /// A daemon whose factory gives up after `factory`, with its machine's runner file `runner`, and
