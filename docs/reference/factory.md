@@ -838,6 +838,37 @@ The `evaluation` file holds `[[cases]]`, at least 10, with at least 3 noise and 
 | `band` | string | when not noise | The band a person gave it, one of the factory's | `"now"` |
 | `why` | string | no | Why the person labeled it so, for a reader | |
 
+## `[decisions.asks]`
+
+A decision model that must say a person would pick an agent's recommendation before the daemon
+answers an ask by its task's [`auto_answer`](triggers.md#auto_answer) level. Its answers count only
+after `priory calibrate asks` measured it on a person's labeled asks. See
+[decisions.md](../daemon/decisions.md#asks).
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `run` | string | yes | | The command, as triage's `run` | `"python3 jev.py"` |
+| `key_env` | string | yes | | The environment variable that holds the model's key, as triage's `key_env` | `"TYPESAFE_API_KEY"` |
+| `evaluation` | string | yes | | The file of labeled asks, relative to the factory's folder. See [Labeled asks cases](#labeled-asks-cases) | `"asks.eval.toml"` |
+| `agreement` | number | no | `0.9` | The least share of labeled asks the model must answer as the person picked, from 0.5 to 1 | `0.9` |
+| `threshold` | number | no | `0.9` | The least probability of a `yes` that Priory acts on, from 0.5 to 1 | `0.95` |
+| `timeout` | duration | no | `"5s"` | How long one call may run, at most `30s` | `"3s"` |
+| `daily_calls` | integer | no | `200` | The most asks calls the daemon makes in a local day, apart from the other points' | `500` |
+
+### Labeled asks cases
+
+The `evaluation` file holds `[[cases]]`, at least 10, with at least 3 picked and 3 not picked:
+
+| Key | Type | Required | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- |
+| `name` | string | yes | A name, unique in the file | `"rename-flag"` |
+| `question` | string | yes | The ask's question | `"Rename --fmt to --format?"` |
+| `options` | array of strings | yes | The ask's options | `["yes", "no"]` |
+| `recommendation` | string | yes | The option the agent recommended, one of `options` | `"yes"` |
+| `tradeoff` | string | no | The ask's trade-off | `"Scripts that pass --fmt break"` |
+| `picked` | boolean | yes | Whether the person picked the recommendation | `true` |
+| `why` | string | no | Why the person picked as they did, for a reader | |
+
 ## Example
 
 <!-- example: factory/factory.toml -->
@@ -1033,6 +1064,7 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `[decisions.triage] timeout` is <n>s: give at most 30s `` | `timeout` is over 30 seconds |
 | `` `[decisions.triage] daily_calls` is 0: give at least 1 `` | `daily_calls = 0` |
 | `` `[decisions.triage] evaluation` <file>: <why> `` | The labeled cases cannot be read, hold two cases with one name, or hold fewer than 10 cases or fewer than 3 of a class |
+| `` `[decisions.asks] evaluation` <file>: <why> `` | As triage's, or a case recommends an option it does not list. The other `[decisions.triage]` rows apply to `asks` and `intake` too |
 | `` `[caps]` needs prices.toml, which turns the steps' tokens into dollars `` | A dollar cap in `[caps]` in a factory without `prices.toml` |
 | `<rate> is not a price: give dollars per million tokens, zero or more` | A price in `prices.toml` that is negative or not a finite number |
 | `` `[consult.allow]` names `<name>`, which is no agent `` | An asking agent with no folder under `agents/` |

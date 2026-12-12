@@ -462,6 +462,8 @@ See [Columns](#columns).
   labeled cases. See [decisions.md](../daemon/decisions.md#calibration).
 - `priory calibrate intake [DIR] [--json]`: measures the intake decision model against a person's
   labeled requests. See [decisions.md](../daemon/decisions.md#calibrating-intake).
+- `priory calibrate asks [DIR] [--json]`: measures the asks decision model against a person's
+  labeled asks. See [decisions.md](../daemon/decisions.md#calibrating-asks).
 - `priory bench capture [DIR] TASK --into FOLDER`, `priory bench replay [DIR] CASE --budget USD [--turn-timeout DURATION]`:
   turns a past task into a benchmark case, or plays one case. See
   [bench.md](../daemon/bench.md).
