@@ -827,6 +827,10 @@ fn finish(
     if let Err(error) = written {
         eprintln!("priory upgrade: {error}");
     }
+    // Before the journal goes: a daemon that finds no journal tries what is staged.
+    if ended {
+        drop_staged(journal);
+    }
     match journal::remove(home) {
         Err(_) if journal::read(home).is_ok_and(|journal| journal.is_none()) => {}
         removed => removed?,
@@ -835,9 +839,7 @@ fn finish(
         let _ = fs::remove_file(journal::beside(&journal.exe, suffix));
     }
     let _ = fs::remove_file(reserve(home));
-    if ended {
-        drop_staged(journal);
-    } else {
+    if !ended {
         for file in backups.into_iter().chain([&journal.kept]) {
             let _ = fs::remove_file(file);
         }
