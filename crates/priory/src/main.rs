@@ -15,6 +15,7 @@ use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 
 mod bulk;
+mod claim;
 mod follow;
 mod help;
 mod tokens;
@@ -24,7 +25,11 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    if std::env::var_os("PRIORY_SESSION").is_some() && priory_factory::guard::person_verb(&words) {
+    // A run's agent may fire a person's user-wide hook, which then does nothing and stays quiet.
+    if std::env::var_os("PRIORY_SESSION").is_some()
+        && words.first().is_none_or(|verb| verb != "hook")
+        && priory_factory::guard::person_verb(&words)
+    {
         eprintln!(
             "priory {}: only a person runs it, and this shell is a run's (PRIORY_SESSION is set)",
             words[0]
@@ -248,6 +253,7 @@ fn main() -> ExitCode {
             }
             _ => usage(),
         },
+        Some("claim") => claim::run(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("give") => {
             let mut args: Vec<String> = args.map(|arg| arg.to_string_lossy().into_owned()).collect();
             let before = args.len();
@@ -311,6 +317,9 @@ fn main() -> ExitCode {
             (Some(event), None, None) => hook(&event.to_string_lossy()),
             (Some(event), Some(flag), None) if event == "PreToolUse" && flag == "--outside" => {
                 outside_hook()
+            }
+            (Some(event), Some(flag), None) if event == "SessionEnd" && flag == "--outside" => {
+                claim::session_ended()
             }
             _ => usage(),
         },

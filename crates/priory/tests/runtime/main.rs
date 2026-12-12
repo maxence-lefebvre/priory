@@ -94,6 +94,7 @@ mod outside_asks;
 mod outside_tools;
 mod overlap;
 mod paused_holds;
+mod person_claims;
 mod persons_calls;
 mod picks;
 mod plan_comments;

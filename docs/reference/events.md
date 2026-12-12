@@ -1272,6 +1272,47 @@ runner sends it under one id, so the log keeps one. Subject: the item's key.
 }
 ```
 
+### `priory.key.claimed`
+
+A person holds a task key, with `priory claim` or a session's `claim` tool. Every factory publishes
+it, with one runner too. Every runner and view-only machine keeps the newest claim or release of
+each key, in log order. While the claim holds, keep-busy passes over the key and no task of it
+starts its first step. It holds nothing after `until`. A runner refuses a message without a key
+such as `linear:ENG-7`, without `by`, or whose `until` is more than 7 days after its `time`.
+Subject: the key.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `key` | string | The task key it holds |
+| `by` | string | Who holds it: a person's name, or `session:<session>` for a session's claim |
+| `until` | RFC 3339 string | When the claim lapses |
+| `session` | string, optional | The session that claimed it, whose end releases it |
+
+```json
+{
+  "key": "linear:ENG-7",
+  "by": "session:t9 8f3c2a10",
+  "until": "2026-12-12T14:20:00Z",
+  "session": "t9 8f3c2a10"
+}
+```
+
+### `priory.key.released`
+
+A person, or the end of the session that claimed it, lets go of a key. With `session`, it releases
+the claim only while that session made the newest claim of the key, so a later claim by someone
+else holds. Subject: the key.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `key` | string | The task key it releases |
+| `by` | string | Who releases it |
+| `session` | string, optional | The session whose claim it releases |
+
+```json
+{ "key": "linear:ENG-7", "by": "a-person" }
+```
+
 ### `priory.runner.alive`
 
 A runner renews its lease, once a minute while its daemon runs. Its lease ends 30 minutes after this

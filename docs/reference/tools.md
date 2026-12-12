@@ -344,7 +344,7 @@ session named the same way.
 
 ### Tools of `priory mcp --outside`
 
-`priory mcp --outside` serves these seven tools to a session Priory did not start. [The outside
+`priory mcp --outside` serves these eight tools to a session Priory did not start. [The outside
 server](../daemon/tools.md#the-outside-server) explains how it reaches the daemon.
 
 | Tool | Does | Same as |
@@ -354,6 +354,7 @@ server](../daemon/tools.md#the-outside-server) explains how it reaches the daemo
 | `task(id)` | one task in detail | `priory task ID --json` |
 | `ask(id, question, options, recommendation, tradeoff, confidence?, rationale?, title?, text?, whatWaits?, nextAction?)` | stores an outside ask under `id`. It takes the run's `ask` arguments but `command` | `priory ask ID JSON` |
 | `add(text, workflow?, band?, lane?, repo?)` | asks for a task | `priory add` |
+| `claim(key, for?, release?)` | claims `key` for this session, for `for` such as `2h` (4 hours by default, at most 7 days), or releases it with `release` true. The claim names the session as `session:<session>` | `priory claim KEY --for DURATION` |
 | `answer(ask, revision, answer)` | answers an ask a lead could answer, as this session | `priory answer --expected REVISION ASK ANSWER` |
 | `dismiss(ask, revision)` | dismisses an ask a lead could answer, as this session | `priory dismiss --expected REVISION ASK` |
 

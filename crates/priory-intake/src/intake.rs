@@ -49,6 +49,10 @@ pub const OUTPUT: &str = "factory.intake";
 pub const TASK_CLAIMED: &str = "priory.task.claimed";
 /// A runner says what another runner may do with one of its tasks.
 pub const TASK_HELD: &str = "priory.task.held";
+/// A person holds a key, so no task of it starts until the time it names. See `priory claim`.
+pub const KEY_CLAIMED: &str = "priory.key.claimed";
+/// A person lets go of a key they claimed.
+pub const KEY_RELEASED: &str = "priory.key.released";
 /// A runner releases a pick of a shared pool whose picker lost its lease before claiming it.
 pub const POOL_RELEASED: &str = "priory.pool.released";
 /// A runner renews its lease.

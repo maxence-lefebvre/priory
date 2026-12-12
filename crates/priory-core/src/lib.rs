@@ -58,6 +58,7 @@ mod overlap;
 pub mod overturn;
 pub mod patterns;
 pub mod pending;
+pub mod person_claims;
 mod plan;
 pub mod plan_usage;
 mod pool_weights;

@@ -1343,6 +1343,36 @@ pub struct PoolReleased {
     pub runner: String,
 }
 
+/// A person holds a task key, with `priory claim` or a session's `claim` tool: keep-busy passes over
+/// it and no task of it starts its first step until `until`.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct KeyClaimed {
+    /// The task key it holds, such as `linear:ENG-7`.
+    pub key: String,
+    /// Who holds it: a person's name, or `session:<session>` for a session's claim.
+    pub by: String,
+    /// When the claim lapses, at most 7 days after the message's `time`.
+    #[schemars(extend("format" = "date-time"))]
+    pub until: String,
+    /// The session that claimed it, whose end releases it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+}
+
+/// A person, or the end of the session that claimed it, lets go of a task key.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct KeyReleased {
+    /// The task key it releases.
+    pub key: String,
+    /// Who releases it.
+    pub by: String,
+    /// The session whose claim it releases: a later claim by anyone else holds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+}
+
 /// A runner renews its lease, once a minute while its daemon runs. Its lease ends 30 minutes after
 /// this message's `time`.
 #[derive(JsonSchema)]

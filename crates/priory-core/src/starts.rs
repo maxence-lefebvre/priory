@@ -102,6 +102,11 @@ impl<'f> Checks<'f> {
             Who::Queued(task) => Some(task),
             Who::Picked(_) => None,
         };
+        if let Some(task) = task
+            && let Some(claimed) = crate::person_claims::waits(db, task)?
+        {
+            return Ok(Some(Wait::own(claimed)));
+        }
         if let Some((reason, scope)) =
             crate::spend::waits(db, &self.book, task, (start.trigger, start.lane))?
         {

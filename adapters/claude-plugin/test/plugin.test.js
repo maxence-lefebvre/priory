@@ -32,18 +32,19 @@ test("the manifest names the plugin priory, so its skills and commands are /prio
   assert.equal(typeof manifest.description, "string");
 });
 
-test("the plugin starts priory mcp --outside and runs the outside hook before each Bash call", () => {
+test("the plugin starts priory mcp --outside, runs the outside hook before each Bash call, and releases the session's claims at its end", () => {
   assert.deepEqual(json(".mcp.json"), { mcpServers: { priory: { command: "priory", args: ["mcp", "--outside"] } } });
   assert.deepEqual(json("hooks/hooks.json"), {
     hooks: {
       PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "priory hook PreToolUse --outside" }] }],
+      SessionEnd: [{ hooks: [{ type: "command", command: "priory hook SessionEnd --outside" }] }],
     },
   });
 });
 
-test("the plugin has the desk, ask and add skills and the answer command, each with its frontmatter", () => {
+test("the plugin has the desk, ask and add skills and the answer and claim commands, each with its frontmatter", () => {
   assert.deepEqual(skills.sort(), ["skills/add/SKILL.md", "skills/ask/SKILL.md", "skills/desk/SKILL.md"]);
-  assert.deepEqual(commands, ["commands/answer.md"]);
+  assert.deepEqual(commands.sort(), ["commands/answer.md", "commands/claim.md"]);
   for (const path of [...skills, ...commands]) {
     const { fields, body } = frontmatter(path);
     assert.ok(fields.description?.length > 20, `${path} needs a description`);
@@ -52,6 +53,13 @@ test("the plugin has the desk, ask and add skills and the answer command, each w
   for (const path of skills) {
     assert.equal(frontmatter(path).fields.name, path.split("/")[1]);
   }
+});
+
+test("only the person can invoke /priory:claim, which calls the claim tool and grants no tool permission", () => {
+  const { fields, body } = frontmatter("commands/claim.md");
+  assert.equal(fields["disable-model-invocation"], "true");
+  assert.equal(fields["allowed-tools"], undefined);
+  assert.match(body, /the `claim` tool/);
 });
 
 test("only the person can invoke /priory:answer, and it grants no tool permission", () => {
@@ -78,7 +86,7 @@ test("no skill or command tells the model to run a verb only a person runs", () 
 });
 
 test("each skill calls only the tools the outside server serves", () => {
-  const served = ["desk", "asks", "task", "ask", "add", "answer", "dismiss"];
+  const served = ["desk", "asks", "task", "ask", "add", "claim", "answer", "dismiss"];
   for (const path of [...skills, ...commands]) {
     for (const match of read(path).matchAll(/the `([a-z]+)` tool/g)) {
       assert.ok(served.includes(match[1]), `${path} names the \`${match[1]}\` tool`);

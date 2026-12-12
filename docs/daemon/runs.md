@@ -367,6 +367,8 @@ when:
   `ENG-6` is named by `fix/eng-6-login`, not by `eng-60`. A found
   pull request keeps the item out for an hour, and a failed look ends the walk and keeps the item
   out for an hour;
+- a person's claim holds its key: `a person holds linear:ENG-7 until <time>` (see [A person's
+  claim](#a-persons-claim));
 - a task with its key failed within the pool's `cooldown`, 7 days by default;
 - a person dropped a task with its key, with `priory cancel` or a hold's drop, until
   `priory pools unskip KEY`, or until the item's zone differs from the one it was picked in,
@@ -469,6 +471,36 @@ repository marks every pool of that source down. The desk's JSON carries them as
 in a banner while green trusts any setter. A reload that finds a bad `keep-busy.toml` keeps the last
 good factory, as every refused edit does, and posts one report from `keep-busy` with the problem.
 The same problem again posts no second report, and the next good reload marks it read.
+
+### A person's claim
+
+A person who works on an issue in their own session, outside Priory, holds its key with
+[`priory claim KEY`](../reference/cli.md#tasks), or with `/priory:claim` from the [Claude Code
+plugin](../adapters/claude-plugin.md). The claim goes on the log as
+[`priory.key.claimed`](../reference/events.md#priorykeyclaimed), so every runner reads it. It names
+who holds the key and until when: 4 hours by default, at most 7 days.
+
+While a claim holds a key:
+
+- keep-busy passes over the key's item, before it looks for an open pull request;
+- a task of the key that never ran a step waits in the queue with the reason
+  `a person holds KEY until <time>`, whether a request, a trigger or a keep-busy pick made it;
+- `priory tasks` lists the claim with the state `claimed`, and the desk lists it as
+  `claimed by NAME: a person holds KEY until <time>`.
+
+A claim never stops a task that ran a step, here or on another runner: the reply of
+`priory claim` names each one and the `priory cancel` line that stops it, for the person to run if
+they mean to. Without a claim, only the re-check of a picked task's issue, above, notices a
+person's work, and only once the task was picked.
+
+A claim lapses at its time with no message, so a forgotten claim holds a key for 7 days at most.
+Claiming the key again renews it, and `priory claim --release KEY` ends it at once. Either way the
+waiting task starts at the next pass of the queue. The plugin's `SessionEnd` hook releases the
+claims its session made, and does nothing in a run. Each runner judges `until` on its own clock, so
+a wrong clock lapses a claim early or late there. A runner also caps `until` at its own time plus 7
+days when it reads the claim, so a publisher's wrong clock cannot stretch it. Reading a claim or a
+release drops the rows of the claims that lapsed. Anyone who can write on the log can claim or release any key, as with
+every other message there.
 
 ## Holds
 

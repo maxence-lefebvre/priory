@@ -829,6 +829,9 @@ pub fn tasks(
     all: bool,
 ) -> rusqlite::Result<Value> {
     let mut tasks = tasks_since(db, lane, grade, None, all)?;
+    if let (None, None, Some(list)) = (lane, grade, tasks.as_array_mut()) {
+        list.extend(crate::person_claims::task_rows(db)?);
+    }
     if let Some(list) = tasks.as_array_mut() {
         list.retain(|task| {
             labels
@@ -2029,6 +2032,7 @@ pub fn desk(
     let pause = crate::suppress::pause(db, list)?;
     let spend_caps = crate::suppress::caps(db, list)?;
     list.extend(crate::runners::unaccepted_desk_items(db)?);
+    list.extend(crate::person_claims::desk_items(db)?);
     for (path, task, reason) in sweep::stays(db, home)? {
         list.push(json!({
             "since": null, "priority": "info", "kind": "worktree", "id": path, "task": task, "key": null,

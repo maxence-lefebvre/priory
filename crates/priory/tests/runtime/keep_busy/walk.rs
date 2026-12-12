@@ -187,3 +187,32 @@ fn a_drop_with_no_recorded_zone_holds_until_unskip() {
     );
     setup.keys_stay(&["linear:ENG-5"]);
 }
+
+#[test]
+fn a_claimed_item_is_passed_over_until_a_person_releases_the_claim() {
+    let mut setup = Setup::pooled("walk-claimed");
+    setup.calls(&[result("passed")]);
+    setup.start();
+    listening(&setup);
+    let factory = setup.dir.join("factory");
+    let factory = factory.to_str().unwrap();
+    let claimed = setup.priory(&["claim", factory, "linear:ENG-5", "--for", "2h"]);
+    assert!(claimed.status.success(), "{claimed:?}");
+    setup.until("tasks", |rows| {
+        rows.iter()
+            .any(|row| row[1] == "linear:ENG-5" && row[4] == "claimed")
+    });
+
+    setup.enter("ENG-5", &["zone:yellow"], json!({}));
+
+    let items = setup.until_items(|items| items.len() == 1 && items[0].1 != "-");
+    assert!(
+        items[0].1.starts_with("a person holds linear:ENG-5 until "),
+        "{items:?}"
+    );
+    setup.keys_stay(&[]);
+
+    let released = setup.priory(&["claim", "--release", factory, "linear:ENG-5"]);
+    assert!(released.status.success(), "{released:?}");
+    setup.until_keys(|keys| keys == ["linear:ENG-5"]);
+}

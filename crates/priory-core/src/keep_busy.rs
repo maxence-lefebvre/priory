@@ -441,6 +441,9 @@ fn skipped(
             item.key
         ))));
     }
+    if let Some(held) = crate::person_claims::holds(db, &item.key)? {
+        return Ok(Some(Skip::Other(held)));
+    }
     if item.read_failed {
         return Ok(Some(Skip::Other(
             "the read of who set its zone failed: it is tried again within the hour".into(),

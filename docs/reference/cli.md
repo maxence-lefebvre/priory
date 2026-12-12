@@ -333,6 +333,15 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory cancel [DIR] KEY`: drops the requests of a key that no runner claimed. A key that waits here
   wins over `RUNNER:KEY`, when a runner is named like the key's first part. See
   [runners.md](../daemon/runners.md#placing-tasks-with-filters).
+- `priory claim [DIR] KEY [--for DURATION] [--by NAME]`, `priory claim --release [DIR] KEY`: holds
+  a task key for a person on every runner, through the log. While the claim holds, keep-busy passes
+  over the key, and a task of it that has not started waits with the reason
+  `a person holds KEY until <time>`. `DURATION` is a span such as `2h` or `1d`, 4 hours by default
+  and at most 7 days. `NAME` is who holds it, `$USER` by default. Claiming the key again renews
+  it, and the claim lapses at its time. A claim never stops a task that started: the reply names
+  each one and the `priory cancel` line that stops it. `priory tasks` lists each claim with the
+  state `claimed`, and the desk lists it. See
+  [runs.md](../daemon/runs.md#a-persons-claim).
 - `priory give [DIR] KEY RUNNER [--force]`: moves a task to another runner, once its runner's lease
   ended or with `--force`. A held task stays held there, with its unmet conditions. See
   [runners.md](../daemon/runners.md#giving-a-task-to-another-runner).
@@ -490,13 +499,17 @@ An agent's settings and its shell call these. A person rarely does.
   nothing without one. It prints nothing and always exits 0. See
   [spend.md](../daemon/spend.md#where-the-reading-comes-from).
 - `priory mcp --outside`: the MCP server of a person's own session, which Priory did not start, on
-  stdio. It serves `desk`, `asks`, `task`, `ask`, `add`, `answer` and `dismiss`. `answer` and
+  stdio. It serves `desk`, `asks`, `task`, `ask`, `add`, `claim`, `answer` and `dismiss`. `answer` and
   `dismiss` decide only an ask a lead could answer, recorded as the session's decision. It exits 2
   when `PRIORY_SESSION` is set, or when `PRIORY_HOME` or `PRIORY_DB` is unset or empty. See
   [tools.md](../daemon/tools.md#the-outside-server).
 - `priory hook PreToolUse --outside`: the `PreToolUse` hook of a person's own session. It denies a
   shell call that runs a verb only a person runs, and asks no daemon. See
   [tools.md](../daemon/tools.md#the-outside-hook).
+- `priory hook SessionEnd --outside`: the `SessionEnd` hook of a person's own session. It asks the
+  daemon to release the keys the session claimed with the `claim` tool, prints nothing and always
+  exits 0. Without a daemon, the claims lapse at their time. In a run, where `PRIORY_SESSION` is
+  set, it does nothing, and the `priory-person` guard refuses it in a run's shell.
 - `priory upgrade PATH`: stages the build at `PATH`, which no attestation proves, and returns. The
   daemon installs it at its next quiet moment, as an automatic upgrade, even without `[upgrade]`.
   It refuses a version older than its own, and exits 1 when no daemon answers. See

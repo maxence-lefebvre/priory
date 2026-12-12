@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 186;
+pub(crate) const VERSION: i64 = 187;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3283,6 +3283,21 @@ const SCHEMA_186: &str = concat!(
 "
 );
 
+// The keys a person holds by `priory claim`, from the log: who and until when. A row whose time
+// passed holds nothing, so a claim lapses with no write.
+const SCHEMA_187: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS person_claims (
+  key     TEXT PRIMARY KEY,
+  by      TEXT NOT NULL,
+  until   TEXT NOT NULL,
+  session TEXT
+);
+",
+    bumps!("person_claims"),
+    "PRAGMA user_version = 187;
+"
+);
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -3308,7 +3323,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
     SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176, SCHEMA_177,
     SCHEMA_178, SCHEMA_179, SCHEMA_180, SCHEMA_181, SCHEMA_182, SCHEMA_183, SCHEMA_184, SCHEMA_185,
-    SCHEMA_186,
+    SCHEMA_186, SCHEMA_187,
 ];
 
 /// What a migration does to the releases before it.
@@ -3455,6 +3470,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 185 only adds `undelegable_asks`: a release before it records no step there.
     Kind::Additive,
     // 186 only adds `ask_weighs`: a release before it shows a weighed ask to the person.
+    Kind::Additive,
+    // 187 only adds `person_claims`: a release before it ignores a person's claim.
     Kind::Additive,
 ];
 
@@ -4095,6 +4112,7 @@ pub(crate) fn route_in(
     if crate::memories::handle(tx, message)?.is_some()
         || crate::journals::handle(tx, message)?.is_some()
         || crate::autopilot::handle(tx, message, trace.runner.is_some())?.is_some()
+        || crate::person_claims::handle(tx, message)?.is_some()
     {
         return Ok(Vec::new());
     }

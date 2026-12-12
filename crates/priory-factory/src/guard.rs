@@ -163,6 +163,7 @@ pub const PERSON_VERBS: &[&str] = &[
     "resume",
     "revive",
     "cancel",
+    "claim",
     "release",
     "hold",
     "move",
@@ -210,6 +211,8 @@ pub fn person_verb(args: &[String]) -> bool {
             .any(|arg| arg == "--trigger" || arg.starts_with("--trigger=")),
         // A person's own session serves it, and its `answer` and `dismiss` decide asks.
         ["mcp", ..] => args.iter().any(|arg| arg == "--outside"),
+        // It releases the claims of a session its caller names, and a run must not release a person's.
+        ["hook", "SessionEnd", ..] => true,
         [verb, ..] => PERSON_VERBS.contains(&verb),
         [] => false,
     }
@@ -2310,6 +2313,8 @@ mod tests {
             "priory score . --calibrate=review --budget 5",
             "priory check --tokens",
             "priory check ~/factory --tokens",
+            "priory hook SessionEnd --outside",
+            "env -u PRIORY_SESSION priory hook SessionEnd --outside",
             "priory batch edit 2 --expected 1 --drop 4",
             "env -u PRIORY_SESSION priory mcp --outside",
             "env -u PRIORY_SESSION priory journal read --trigger daily",

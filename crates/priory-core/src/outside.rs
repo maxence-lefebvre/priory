@@ -1,6 +1,6 @@
 //! The tool calls of `priory mcp --outside`, from a session Priory did not start. They read the
-//! desk, the asks and a task, store an ask, add a task, and answer or dismiss an ask a lead could
-//! answer, recorded as the session's decision.
+//! desk, the asks and a task, store an ask, add a task, claim a key, and answer or dismiss an ask a
+//! lead could answer, recorded as the session's decision.
 
 use crate::trace::{self, Trace};
 use crate::{listing, tools};
@@ -70,7 +70,7 @@ pub fn request(call: &Call) -> Result<priory_intake::request::Add, String> {
     })
 }
 
-/// Answers a call of `desk`, `asks`, `task` or `ask`.
+/// Answers a call of `desk`, `asks`, `task`, `ask` or `claim`, or a session's end.
 pub fn apply(
     db: &mut Connection,
     call: &Call,
@@ -107,6 +107,9 @@ pub fn apply(
             })
         }
         "ask" => ask(db, call, factory),
+        "claim" => crate::person_claims::tool(db, call.session.as_deref(), arguments),
+        // The plugin's SessionEnd hook calls it; the MCP server never serves it.
+        "session_ended" => crate::person_claims::session_ended(db, call.session.as_deref()),
         tool => Ok(Err(format!("unknown tool {tool}"))),
     }
 }

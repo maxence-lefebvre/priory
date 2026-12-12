@@ -348,6 +348,23 @@ pub const COMMANDS: &[Command] = &[
         )],
     },
     Command {
+        verb: "claim",
+        summary: "Holds a task key while a person works on it",
+        usage: &[
+            "priory claim [DIR] KEY [--for DURATION] [--by NAME]",
+            "priory claim --release [DIR] KEY",
+        ],
+        about: "Holds a task key for a person, on every runner: keep-busy passes over it, and no task of it starts until the claim lapses or is released. It never stops a task that started. Claiming the key again renews it.",
+        flags: &[
+            (
+                "--for DURATION",
+                "how long it holds, 4h by default, at most 7d",
+            ),
+            ("--by NAME", "who holds it, $USER by default"),
+            ("--release", "lets go of the key"),
+        ],
+    },
+    Command {
         verb: "give",
         summary: "Moves a task to another runner",
         usage: &["priory give [DIR] KEY RUNNER [--force]"],
