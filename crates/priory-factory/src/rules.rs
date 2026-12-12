@@ -490,15 +490,18 @@ would turn the overlap hold off: set `overlap = false` instead"
                 ),
             ));
         }
-        if let Some(decision) = &settings.value.decisions.triage {
+        let decisions = &settings.value.decisions;
+        for (point, decision) in [("triage", &decisions.triage), ("intake", &decisions.intake)] {
+            let Some(decision) = decision else {
+                continue;
+            };
             let line = settings.lines.field("decisions");
             let mut refuse = |message: String| problems.push(problem(settings, line, message));
             if !variable(&decision.key_env) {
-                refuse(
-                    "`[decisions.triage] key_env` names the environment variable that holds the \
+                refuse(format!(
+                    "`[decisions.{point}] key_env` names the environment variable that holds the \
                      model's key, such as TYPESAFE_API_KEY, never the key itself"
-                        .to_owned(),
-                );
+                ));
             }
             for (key, share) in [
                 ("agreement", decision.agreement),
@@ -506,23 +509,29 @@ would turn the overlap hold off: set `overlap = false` instead"
             ] {
                 if let Some(share) = share.filter(|share| !(0.5..=1.0).contains(share)) {
                     refuse(format!(
-                        "`[decisions.triage] {key}` is {share}: give a share from 0.5 to 1, such as 0.9"
+                        "`[decisions.{point}] {key}` is {share}: give a share from 0.5 to 1, such as 0.9"
                     ));
                 }
             }
             if decision.timeout().as_secs() > 30 {
                 refuse(format!(
-                    "`[decisions.triage] timeout` is {}s: give at most 30s",
+                    "`[decisions.{point}] timeout` is {}s: give at most 30s",
                     decision.timeout().as_secs()
                 ));
             }
             if decision.daily_calls == Some(0) {
-                refuse("`[decisions.triage] daily_calls` is 0: give at least 1".to_owned());
+                refuse(format!(
+                    "`[decisions.{point}] daily_calls` is 0: give at least 1"
+                ));
             }
             let cases = factory.dir.join(&decision.evaluation);
-            if let Err(why) = labels::load_triage(&cases) {
+            let loaded = match point {
+                "triage" => labels::load_triage(&cases).map(|_| ()),
+                _ => labels::load_intake(&cases, &factory.bands()).map(|_| ()),
+            };
+            if let Err(why) = loaded {
                 refuse(format!(
-                    "`[decisions.triage] evaluation` {}: {why}",
+                    "`[decisions.{point}] evaluation` {}: {why}",
                     decision.evaluation.display()
                 ));
             }
@@ -727,6 +736,17 @@ would turn the overlap hold off: set `overlap = false` instead"
         }
     }
     check_github_tokens(factory, &mut problems);
+    // `cli` is priory-intake's `request::TRIGGER`, which this crate cannot name.
+    if let Some(cli) = factory.triggers.get("cli")
+        && cli.value.decision.is_some()
+    {
+        problems.push(problem(
+            cli,
+            cli.lines.field("decision"),
+            "a person types each `priory request`, so the `cli` trigger takes no `decision`"
+                .to_owned(),
+        ));
+    }
     for trigger in factory.triggers.values() {
         check_band(
             trigger,
@@ -758,6 +778,14 @@ would turn the overlap hold off: set `overlap = false` instead"
         check_auto_answer(trigger, &mut problems);
         check_pre(factory, trigger, &mut problems);
         check_intent(trigger, &mut problems);
+        if trigger.value.decision.is_some() && factory.intake().is_none() {
+            problems.push(problem(
+                trigger,
+                trigger.lines.field("decision"),
+                "`decision = \"intake\"` needs a `[decisions.intake]` table in factory.toml"
+                    .to_owned(),
+            ));
+        }
         let feedback =
             trigger.value.source == "github" && FEEDBACK.contains(&trigger.value.on.as_str());
         if trigger.value.closed.is_some() && !feedback {

@@ -1,0 +1,16 @@
+{
+  "id": "5d0c7f3e-2b8a-5e41-9c6d-7a1f0e3b2c94",
+  "type": "priory.intake.decided",
+  "subject": "sentry:4812",
+  "time": "2026-11-17T15:18:56Z",
+  "data": {
+    "request": "0190b6f2-3c55-7a10-9d4e-2f6a1b7c8d90",
+    "trigger": "sentry-api",
+    "key": "sentry:4812",
+    "band": "now",
+    "decided": { "band": { "from": "today", "to": "now" }, "probability": 0.95, "model": "jev-1.14.0" },
+    "decision": { "point": "intake", "item": "0190b6f2-3c55-7a10-9d4e-2f6a1b7c8d90", "acted": true,
+                  "action": "banded", "called": true, "millis": 840 }
+  },
+  "links": []
+}

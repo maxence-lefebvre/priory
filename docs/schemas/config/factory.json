@@ -389,6 +389,17 @@
       "additionalProperties": false,
       "description": "`[decisions]`: the decision model of each decision point. A point with none keeps its own\nbehaviour.",
       "properties": {
+        "intake": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Decision"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Drops a trigger's request as noise, or sets its band, before the request starts a task."
+        },
         "triage": {
           "anyOf": [
             {

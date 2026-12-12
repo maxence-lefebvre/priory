@@ -21,7 +21,7 @@ const REASON_MAX: usize = 500;
 /// The fields a script may print, in the order `pre.changed` lists them.
 const FIELDS: [&str; 6] = ["title", "text", "context", "band", "lane", "key"];
 /// The fields of an event's data that hold its request text, in the order a task reads them.
-const TEXT_FIELDS: [&str; 4] = ["text", "body", "description", "prompt"];
+pub const TEXT_FIELDS: [&str; 4] = ["text", "body", "description", "prompt"];
 
 /// Records the outcome of a script that ran: the failure it reports, or none to mark the last one
 /// read.

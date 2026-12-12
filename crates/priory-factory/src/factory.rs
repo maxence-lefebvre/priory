@@ -341,6 +341,16 @@ pub struct McpServer {
 pub struct Decisions {
     /// Sorts a person's feedback on a pull request before it wakes the task.
     pub triage: Option<Decision>,
+    /// Drops a trigger's request as noise, or sets its band, before the request starts a task.
+    pub intake: Option<Decision>,
+}
+
+/// A decision point a trigger can name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Point {
+    /// `[decisions.intake]`: noise and band.
+    Intake,
 }
 
 /// A decision model: a command that answers typed questions with probabilities, and how much of
@@ -2132,6 +2142,8 @@ pub struct Trigger {
     pub journal: Option<TriggerJournal>,
     /// The pool of `keep-busy.toml` its matching events fill, in place of requesting a task at once.
     pub pool: Option<String>,
+    /// The decision point that may drop its requests as noise or set their band: `intake`.
+    pub decision: Option<Point>,
 }
 
 impl Trigger {
@@ -3321,6 +3333,11 @@ impl Factory {
     /// The decision model that sorts feedback, if the factory names one.
     pub fn triage(&self) -> Option<&Decision> {
         self.settings.as_ref()?.value.decisions.triage.as_ref()
+    }
+
+    /// The decision model that drops or bands the requests of a trigger that names it, if any.
+    pub fn intake(&self) -> Option<&Decision> {
+        self.settings.as_ref()?.value.decisions.intake.as_ref()
     }
 
     /// The environment variable that holds the OTLP exporter's headers, if it sends any.
