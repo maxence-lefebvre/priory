@@ -31,6 +31,10 @@ Later slices 1, 3 and 4 took the smallest option where this note left one open:
   cannot tell which ask is next. Plans are sampled too. A sample goes to no lead
   and no autopilot, and a person's own session may not answer it.
 
+A decision model's second confidence is built too, as `[decisions.asks]`: see
+[deciders.md](deciders.md#c-the-confidence-for-approve-by-confidence) and
+[decisions.md](../daemon/decisions.md#asks).
+
 The task page display is built too, from a reviewed design: the web view's task page lists every
 answered ask with who answered it, and an auto answer's confidence, rationale and trade-off. The
 Herdr Task panel shows the answerer and an auto answer's confidence and rationale.

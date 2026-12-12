@@ -4,7 +4,8 @@
 # model.
 # The choice `sleep` sleeps that many seconds, `garbage` prints what is not an answer, and `leak`
 # fails with the key in its error. The choice `intake` answers the intake questions: its
-# probability column holds `<noise> <p> <band> <p>`, such as `no 0.95 now 0.95`.
+# probability column holds `<noise> <p> <band> <p>`, such as `no 0.95 now 0.95`. The choice `picked`
+# answers the asks question: its probability column holds `<yes|no> <p>`, such as `yes 0.97`.
 input=$(cat)
 printf '%s\n' "$input" >> calls.log
 env > seen-env
@@ -25,6 +26,10 @@ while IFS="$tab" read -r text choice probability model; do
           set -- $probability
           printf '{"model":"%s","answers":{"noise":{"type":"noul","choice":"%s","probabilities":{"%s":%s}},"band":{"type":"choice","choice":"%s","probabilities":{"%s":%s}}},"usage":{"input_tokens":100}}\n' \
             "$model" "$1" "$1" "$2" "$3" "$3" "$4" ;;
+        picked)
+          set -- $probability
+          printf '{"model":"%s","answers":{"picked":{"type":"noul","choice":"%s","probabilities":{"%s":%s}}},"usage":{"input_tokens":100}}\n' \
+            "$model" "$1" "$1" "$2" ;;
         *) printf '{"model":"%s","answers":{"triage":{"type":"choice","choice":"%s","probabilities":{"%s":%s}}},"usage":{"input_tokens":100}}\n' \
              "$model" "$choice" "$choice" "$probability" ;;
       esac

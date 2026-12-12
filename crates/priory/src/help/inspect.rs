@@ -141,8 +141,9 @@ pub const COMMANDS: &[Command] = &[
         usage: &[
             "priory calibrate triage [DIR] [--json]",
             "priory calibrate intake [DIR] [--json]",
+            "priory calibrate asks [DIR] [--json]",
         ],
-        about: "Measures the triage or intake decision model against a person's labeled cases.",
+        about: "Measures the triage, intake or asks decision model against a person's labeled cases.",
         flags: &[("--json", "prints JSON")],
     },
     Command {

@@ -3,7 +3,7 @@ use priory_factory::factory::{
     Agent, Benchmark, MemoryFrontmatter, Runner, Scorer, Settings, Trigger, View, Workflow,
 };
 use priory_factory::keep_busy::KeepBusy;
-use priory_factory::labels::{IntakeCases, Labels, TriageCases};
+use priory_factory::labels::{AsksCases, IntakeCases, Labels, TriageCases};
 use priory_factory::lanes::Lanes;
 use priory_intake::events::*;
 use schemars::JsonSchema;
@@ -56,6 +56,7 @@ fn generated() -> Vec<(String, Value)> {
         config::<Labels>("judge-cases"),
         config::<TriageCases>("triage-cases"),
         config::<IntakeCases>("intake-cases"),
+        config::<AsksCases>("asks-cases"),
         config::<Benchmark>("benchmark"),
         config::<MemoryFrontmatter>("memory"),
         config::<Case>("case"),
