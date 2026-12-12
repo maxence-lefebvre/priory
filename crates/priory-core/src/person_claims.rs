@@ -73,6 +73,8 @@ pub(crate) fn handle(tx: &Transaction, message: &Message) -> rusqlite::Result<Op
     if ![KEY_CLAIMED, KEY_RELEASED].contains(&message.kind.as_str()) {
         return Ok(None);
     }
+    let now = now();
+    tx.execute("DELETE FROM person_claims WHERE until <= ?1", [stamp(now)])?;
     let outcome = match parse(&message.kind, &message.data, message.time) {
         Err(_) => "refused",
         Ok(Said::Claimed {
@@ -81,6 +83,8 @@ pub(crate) fn handle(tx: &Transaction, message: &Message) -> rusqlite::Result<Op
             until,
             session,
         }) => {
+            // The message's time is the publisher's clock, so the cap also holds against ours.
+            let until = until.min(now + LONGEST);
             tx.execute(
                 "INSERT INTO person_claims (key, by, until, session) VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT (key) DO UPDATE SET by = excluded.by, until = excluded.until,
@@ -457,5 +461,69 @@ mod tests {
         assert!(claim("linear:ENG-7", "2026-12-20T10:00:00Z").is_err());
         assert!(claim("ENG-7", "2026-12-12T14:00:00Z").is_err());
         assert!(claim("linear:ENG 7", "2026-12-12T14:00:00Z").is_err());
+    }
+
+    fn apply(db: &mut Connection, message: &Message) {
+        let tx = db.transaction().unwrap();
+        handle(&tx, message).unwrap().unwrap();
+        tx.commit().unwrap();
+    }
+
+    fn rows(db: &Connection) -> Vec<(String, String)> {
+        db.prepare("SELECT key, until FROM person_claims ORDER BY key")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_claim_from_a_clock_years_ahead_holds_at_most_the_longest_time_from_the_runners_now() {
+        let mut db = crate::state::memory();
+        let mut message = claim_message(
+            "linear:ENG-7",
+            "a-person",
+            "2029-06-01T10:00:00Z".parse().unwrap(),
+            None,
+        );
+        message.time = "2029-05-31T10:00:00Z".parse().unwrap();
+        let before = Timestamp::now();
+        apply(&mut db, &message);
+        let after = Timestamp::now();
+
+        let [(key, until)] = &rows(&db)[..] else {
+            panic!("one claim row");
+        };
+        let until: Timestamp = until.parse().unwrap();
+        assert_eq!(key, "linear:ENG-7");
+        assert!(until <= after + LONGEST, "{until}");
+        assert!(
+            until >= before + LONGEST - SignedDuration::from_secs(1),
+            "{until}"
+        );
+        assert!(holds(&db, "linear:ENG-7").unwrap().is_some());
+    }
+
+    #[test]
+    fn applying_a_claim_drops_the_rows_that_lapsed() {
+        let mut db = crate::state::memory();
+        db.execute(
+            "INSERT INTO person_claims (key, by, until) VALUES
+               ('linear:ENG-1', 'a-person', '2020-01-01T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+        apply(
+            &mut db,
+            &claim_message(
+                "linear:ENG-2",
+                "a-person",
+                Timestamp::now() + SignedDuration::from_hours(1),
+                None,
+            ),
+        );
+        let keys: Vec<String> = rows(&db).into_iter().map(|(key, _)| key).collect();
+        assert_eq!(keys, ["linear:ENG-2"]);
     }
 }

@@ -496,8 +496,10 @@ person's work, and only once the task was picked.
 A claim lapses at its time with no message, so a forgotten claim holds a key for 7 days at most.
 Claiming the key again renews it, and `priory claim --release KEY` ends it at once. Either way the
 waiting task starts at the next pass of the queue. The plugin's `SessionEnd` hook releases the
-claims its session made. Each runner judges `until` on its own clock, so a wrong clock lapses a
-claim early or late there. Anyone who can write on the log can claim or release any key, as with
+claims its session made, and does nothing in a run. Each runner judges `until` on its own clock, so
+a wrong clock lapses a claim early or late there. A runner also caps `until` at its own time plus 7
+days when it reads the claim, so a publisher's wrong clock cannot stretch it. Reading a claim or a
+release drops the rows of the claims that lapsed. Anyone who can write on the log can claim or release any key, as with
 every other message there.
 
 ## Holds

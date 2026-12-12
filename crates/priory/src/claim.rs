@@ -62,8 +62,11 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
 
 /// `priory hook SessionEnd --outside`: tells the daemon the session ended, so it releases the
 /// claims the session made. It prints nothing and exits 0, also without a daemon: the claims then
-/// lapse at their time.
+/// lapse at their time. In a run, where `PRIORY_SESSION` is set, it does nothing.
 pub(crate) fn session_ended() -> ExitCode {
+    if std::env::var_os("PRIORY_SESSION").is_some() {
+        return ExitCode::SUCCESS;
+    }
     let input: Value = serde_json::from_reader(std::io::stdin()).unwrap_or_default();
     let set = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
     // Named as `mcp::claim_session` names the server's, with the hook's input for a missing id.

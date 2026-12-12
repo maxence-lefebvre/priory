@@ -25,7 +25,11 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    if std::env::var_os("PRIORY_SESSION").is_some() && priory_factory::guard::person_verb(&words) {
+    // A run's agent may fire a person's user-wide hook, which then does nothing and stays quiet.
+    if std::env::var_os("PRIORY_SESSION").is_some()
+        && words.first().is_none_or(|verb| verb != "hook")
+        && priory_factory::guard::person_verb(&words)
+    {
         eprintln!(
             "priory {}: only a person runs it, and this shell is a run's (PRIORY_SESSION is set)",
             words[0]

@@ -134,21 +134,27 @@ fn a_sessions_claim_holds_its_key_and_the_session_end_releases_only_its_own() {
         reason(rows).is_some_and(|reason| reason.starts_with(HELD))
     });
 
-    let mut hook = setup
-        .command(env!("CARGO_BIN_EXE_priory"))
-        .args(["hook", "SessionEnd", "--outside"])
-        .env("HC_TERMINAL_ID", "t9")
-        .env_remove("CLAUDE_CODE_SESSION_ID")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    std::io::Write::write_all(
-        &mut hook.stdin.take().unwrap(),
-        br#"{"session_id": "8f3c", "hook_event_name": "SessionEnd"}"#,
-    )
-    .unwrap();
-    let ended = hook.wait_with_output().unwrap();
+    // A run's agent that names the person's session ends nothing, quietly.
+    let in_run = session_end(&setup, Some("priory-run-1"));
+    assert!(in_run.status.success(), "{in_run:?}");
+    assert!(
+        in_run.stdout.is_empty() && in_run.stderr.is_empty(),
+        "{in_run:?}"
+    );
+    // A later claim reaches the log after any release the hook sent.
+    let later = setup.outside_call(&[], "claim", json!({ "key": "linear:ENG-8" }));
+    assert!(!later.1, "{}", later.0);
+    setup.until("tasks", |rows| {
+        rows.iter()
+            .any(|row| row[1] == "linear:ENG-8" && row[4] == "claimed")
+    });
+    let rows = setup.rows("tasks");
+    assert!(
+        rows.iter().any(|row| row[1] == KEY && row[4] == "claimed"),
+        "{rows:?}"
+    );
+
+    let ended = session_end(&setup, None);
 
     assert!(ended.status.success(), "{ended:?}");
     assert!(ended.stdout.is_empty(), "{ended:?}");
@@ -160,6 +166,27 @@ fn a_sessions_claim_holds_its_key_and_the_session_end_releases_only_its_own() {
             .any(|row| row[1] == "linear:ENG-7" && row[4] == "claimed"),
         "{rows:?}"
     );
+}
+
+/// `priory hook SessionEnd --outside` for the session `t9 8f3c`, in the run `run` if any.
+fn session_end(setup: &Setup, run: Option<&str>) -> std::process::Output {
+    let mut hook = setup.command(env!("CARGO_BIN_EXE_priory"));
+    hook.args(["hook", "SessionEnd", "--outside"])
+        .env("HC_TERMINAL_ID", "t9")
+        .env_remove("CLAUDE_CODE_SESSION_ID")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    if let Some(run) = run {
+        hook.env("PRIORY_SESSION", run);
+    }
+    let mut hook = hook.spawn().unwrap();
+    // In a run the hook exits without reading its input, which can break the pipe.
+    let _ = std::io::Write::write_all(
+        &mut hook.stdin.take().unwrap(),
+        br#"{"session_id": "8f3c", "hook_event_name": "SessionEnd"}"#,
+    );
+    hook.wait_with_output().unwrap()
 }
 
 #[test]

@@ -507,7 +507,8 @@ An agent's settings and its shell call these. A person rarely does.
   [tools.md](../daemon/tools.md#the-outside-hook).
 - `priory hook SessionEnd --outside`: the `SessionEnd` hook of a person's own session. It asks the
   daemon to release the keys the session claimed with the `claim` tool, prints nothing and always
-  exits 0. Without a daemon, the claims lapse at their time.
+  exits 0. Without a daemon, the claims lapse at their time. In a run, where `PRIORY_SESSION` is
+  set, it does nothing, and the `priory-person` guard refuses it in a run's shell.
 - `priory upgrade PATH`: stages the build at `PATH`, which no attestation proves, and returns. The
   daemon installs it at its next quiet moment, as an automatic upgrade, even without `[upgrade]`.
   It refuses a version older than its own, and exits 1 when no daemon answers. See
