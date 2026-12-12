@@ -32,7 +32,9 @@ pub use figma::FigmaWebhook;
 pub use honeycomb::HoneycombWebhook;
 pub use intercom::IntercomWebhook;
 pub use linear::state as linear_state;
-pub use linear_claims::{Started as LinearStarted, claims as linear_claims};
+pub use linear_claims::{
+    Linked as LinearLinked, Started as LinearStarted, claims as linear_claims,
+};
 pub use linear_webhook::LinearWebhook;
 pub use linear_zone::set_by_a_person as linear_zone_set_by_a_person;
 pub use sentry::SentryWebhook;

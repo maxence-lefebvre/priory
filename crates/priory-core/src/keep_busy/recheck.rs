@@ -3,7 +3,9 @@ use super::*;
 /// Reads the issue of `task`, when keep-busy picked it, again before its next step starts, and ends
 /// the task as a duplicate when someone else took the issue: an open pull request that no task of
 /// its key opened is linked to it, or, before the task holds a pull request, a person moved it to a
-/// started state. True when it ended the task. A failed read lets the step start.
+/// started state. A pull request from the branch of a task of its key, or a branch stacked on it,
+/// is that task's own even before its GitHub event arrives. True when it ended the task. A failed
+/// read lets the step start.
 pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> {
     let key: Option<String> = db
         .query_row(
@@ -31,10 +33,21 @@ pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> 
         )?
         .query_map([key.as_deref()], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
+    let branches: Vec<String> = db
+        .prepare("SELECT branch FROM tasks WHERE key = ?1 AND branch IS NOT NULL")?
+        .query_map([key.as_deref()], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
     let holds_one = own.iter().any(|(of, _)| *of == task);
     let foreign = claims
         .pull_requests
         .iter()
+        .filter(|pull| {
+            !pull
+                .branch
+                .as_deref()
+                .is_some_and(|head| branches.iter().any(|own| ours(own, head)))
+        })
+        .map(|pull| &pull.resource)
         .find(|pull| !own.iter().any(|(_, own)| *own == pull.to_lowercase()));
     // A person moves the issue to review once the task's own pull request is up.
     let started = match claims.started {
@@ -56,6 +69,12 @@ pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> 
         priory_runtime::runtime::kill(&tmux);
     }
     Ok(true)
+}
+
+/// Whether `head` is the branch `own` or a branch of a stack named after it, such as `own-api`.
+fn ours(own: &str, head: &str) -> bool {
+    head.strip_prefix(own)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
 }
 
 /// Whether a move happened while a run of a task with `key` lived, or within a minute after it

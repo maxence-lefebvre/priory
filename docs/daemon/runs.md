@@ -391,8 +391,11 @@ issue again with `LINEAR_API_KEY`. Only tasks the picker created are read: a per
   the reason `duplicate: pull request github:owner/name#12 is linked to ENG-7`.
 
 The task tells its own changes apart this way. A pull request is its own when the `pull_requests`
-rows of any task with the issue's key hold it. Linear keeps closed and merged pull requests linked,
-and they are ignored. Once the task holds a pull request, moves stop counting: a person who reviews
+rows of any task with the issue's key hold it, or when its head branch is the branch of such a task
+or a branch of a stack named after it, such as `priory/7-api`. The branch covers a pull request an
+agent opens in its run, which Linear links at once and GitHub's event only records later. Only a link
+whose Linear metadata says it is open counts: Linear keeps closed and merged pull requests linked, and
+a link with no status, such as a plain URL attached by hand, is unknown, and both are ignored. Once the task holds a pull request, moves stop counting: a person who reviews
 it moves the issue to a state such as In Review. A move is its own when the factory's own login made
 it, or when it happened during a run of a task with the issue's key, or within a minute after one
 ended: an agent can move its issue as the person's own login, and does so only in a run. A move with

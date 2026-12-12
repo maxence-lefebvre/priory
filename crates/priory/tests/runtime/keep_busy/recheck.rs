@@ -64,9 +64,12 @@ fn run_starts(setup: &Setup) -> Vec<String> {
 }
 
 /// Linear's answer to the re-check of an issue: its state, the history entry that moved it there,
-/// and the URLs linked to it.
+/// and the URLs of the open pull requests linked to it.
 fn claims(setup: &Setup, state: &str, moved: serde_json::Value, links: &[&str]) {
-    let links = links.iter().map(|url| json!({ "url": url })).collect();
+    let links = links
+        .iter()
+        .map(|url| json!({ "url": url, "metadata": { "status": "open" } }))
+        .collect();
     claims_linking(setup, state, moved, links);
 }
 
@@ -211,6 +214,76 @@ fn the_tasks_own_move_and_own_pull_request_leave_its_next_step_to_start() {
             .unwrap()
             .contains("query Claims")
     );
+}
+
+const WORK_THEN_REVIEW: &str = r#"
+start = "implement"
+
+[[steps]]
+id = "implement"
+decides = "model"
+agent = "implementer"
+prompt = "Implement the issue."
+effect = "reversible"
+next = { passed = "check", failed = "stop" }
+
+[[steps]]
+id = "check"
+decides = "human"
+effect = "none"
+options = ["go"]
+next = { go = "review" }
+
+[[steps]]
+id = "review"
+decides = "model"
+agent = "implementer"
+prompt = "Review the change."
+effect = "none"
+next = { passed = "done", failed = "stop" }
+"#;
+
+#[test]
+fn an_open_pull_request_from_the_tasks_own_branch_leaves_its_next_step_to_start() {
+    let mut setup = Setup::pooled("pool-own-branch");
+    fs::write(
+        setup.dir.join("factory/workflows/implement.toml"),
+        WORK_THEN_REVIEW,
+    )
+    .unwrap();
+    setup.calls(&[passed_with_evidence()]);
+    setup.enter("ENG-5", &["zone:yellow"], json!({}));
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+    setup.until("asks", |rows| rows.len() == 1);
+
+    // The agent opened its own pull request in its run: Linear links it from the branch at once,
+    // and its GitHub event has not arrived.
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(10)).unwrap();
+    let branch: String = db
+        .query_row("SELECT branch FROM tasks WHERE id = 1", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    let pulls: i64 = db
+        .query_row("SELECT count(*) FROM pull_requests", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(pulls, 0);
+    claims_linking(
+        &setup,
+        "unstarted",
+        json!(null),
+        vec![json!({
+            "url": "https://github.com/acme/app/pull/12",
+            "metadata": { "status": "open", "branch": branch },
+        })],
+    );
+    let answered = setup.priory(&["answer", "1", "go", "--revision", "1"]);
+    assert!(answered.status.success(), "{answered:?}");
+
+    until_runs(&setup, 2);
+    assert_eq!(ends(&setup)[0].0, "running");
+    assert!(read_claims(&setup));
 }
 
 #[test]

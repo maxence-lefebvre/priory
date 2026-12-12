@@ -21,9 +21,17 @@ pub struct Claims {
     /// The move that put the issue in its started state, when a user other than the API key's own
     /// moved it there, or created it there.
     pub started: Option<Started>,
-    /// The GitHub pull requests linked to it that are not closed or merged, as
-    /// `github:owner/name#number`.
-    pub pull_requests: Vec<String>,
+    /// The GitHub pull requests linked to it that Linear says are open.
+    pub pull_requests: Vec<Linked>,
+}
+
+/// An open GitHub pull request linked to an issue.
+#[derive(Debug, PartialEq)]
+pub struct Linked {
+    /// The pull request, as `github:owner/name#number`.
+    pub resource: String,
+    /// Its head branch, when Linear keeps it.
+    pub branch: Option<String>,
 }
 
 /// A move of an issue to a started state.
@@ -44,8 +52,13 @@ pub fn claims(issue: &str) -> Option<Result<Claims, String>> {
 fn read(data: &Value) -> Claims {
     let issue = &data["issue"];
     let pull_requests = nodes(&issue["attachments"])
-        .filter(|node| !ended(&node["metadata"]))
-        .filter_map(|node| pull_request(node["url"].as_str()?))
+        .filter(|node| open(&node["metadata"]))
+        .filter_map(|node| {
+            Some(Linked {
+                resource: pull_request(node["url"].as_str()?)?,
+                branch: node["metadata"]["branch"].as_str().map(str::to_owned),
+            })
+        })
         .collect();
     Claims {
         started: started_by_a_person(data),
@@ -84,12 +97,15 @@ fn started_by_a_person(data: &Value) -> Option<Started> {
     })
 }
 
-/// Whether the metadata Linear keeps of a linked pull request says it was closed or merged. Linear
-/// keeps such a link on the issue, and an earlier task's closed pull request is no one's work now.
-fn ended(metadata: &Value) -> bool {
-    ["closed", "merged"].contains(&metadata["status"].as_str().unwrap_or_default())
-        || metadata["closedAt"].is_string()
-        || metadata["mergedAt"].is_string()
+/// Whether the metadata Linear keeps of a linked pull request says it is open. Linear keeps a
+/// closed or merged one on the issue, and an earlier task's closed pull request is no one's work
+/// now. A link with no status, such as a plain URL, is unknown, and counts as not open.
+fn open(metadata: &Value) -> bool {
+    metadata["status"]
+        .as_str()
+        .is_some_and(|status| !["closed", "merged"].contains(&status))
+        && !metadata["closedAt"].is_string()
+        && !metadata["mergedAt"].is_string()
 }
 
 /// `github:owner/name#number` for a GitHub pull request URL.
@@ -181,28 +197,38 @@ mod tests {
 
     #[test]
     fn only_github_pull_request_attachments_count() {
+        let open = json!({ "status": "open", "branch": "priory/7" });
         let claims = read(&answer(
             "unstarted",
             json!([]),
             json!([
-                { "url": "https://github.com/acme/app/pull/12" },
-                { "url": "https://github.com/acme/app/pull/13#issuecomment-1" },
-                { "url": "https://github.com/acme/app/issues/14" },
-                { "url": "https://example.com/acme/app/pull/15" },
-                { "url": null },
+                { "url": "https://github.com/acme/app/pull/12", "metadata": open },
+                { "url": "https://github.com/acme/app/pull/13#issuecomment-1", "metadata": { "status": "open" } },
+                { "url": "https://github.com/acme/app/issues/14", "metadata": open },
+                { "url": "https://example.com/acme/app/pull/15", "metadata": open },
+                { "url": null, "metadata": open },
             ]),
         ));
         assert_eq!(
             claims,
             Claims {
                 started: None,
-                pull_requests: vec!["github:acme/app#12".into(), "github:acme/app#13".into()],
+                pull_requests: vec![
+                    Linked {
+                        resource: "github:acme/app#12".into(),
+                        branch: Some("priory/7".into()),
+                    },
+                    Linked {
+                        resource: "github:acme/app#13".into(),
+                        branch: None,
+                    },
+                ],
             }
         );
     }
 
     #[test]
-    fn closed_and_merged_pull_requests_are_no_claim() {
+    fn closed_merged_and_unknown_pull_requests_are_no_claim() {
         let link = |number: u32, metadata: Value| json!({ "url": format!("https://github.com/acme/app/pull/{number}"), "metadata": metadata });
         let claims = read(&answer(
             "unstarted",
@@ -215,16 +241,16 @@ mod tests {
                 link(5, json!({ "status": "open", "closedAt": null })),
                 link(6, json!({ "status": "draft" })),
                 link(7, json!(null)),
+                link(8, json!({})),
+                json!({ "url": "https://github.com/acme/app/pull/9" }),
             ]),
         ));
-        assert_eq!(
-            claims.pull_requests,
-            [
-                "github:acme/app#5",
-                "github:acme/app#6",
-                "github:acme/app#7"
-            ]
-        );
+        let open: Vec<&str> = claims
+            .pull_requests
+            .iter()
+            .map(|pull| pull.resource.as_str())
+            .collect();
+        assert_eq!(open, ["github:acme/app#5", "github:acme/app#6"]);
     }
 
     proptest! {
