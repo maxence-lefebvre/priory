@@ -459,8 +459,9 @@ a task asleep forever. The ask is named `ci-timeout-<task>-<wait>`, with the que
 do?` and the options `try again` and `stop`. The daemon records it as
 [`factory.loop.stopped`](../trace-schema.md#factoryloopstopped).
 
-While the gate's source fails to poll, the ask folds under the source's `intake` report and
-sends no notification (see [desk.md](desk.md#waits-on-a-failing-source)).
+While no intake polls the gate's repository cleanly, and it failed since the gate's wait started,
+the ask folds under the intake's `github` report and sends no notification (see
+[desk.md](desk.md#waits-on-a-failing-source)).
 
 A gate with no check at all counts as pending, and one open on green checks while its task waits
 for the merge does not time out. Each answer buys one more wait. A stack's gates time out on their

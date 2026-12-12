@@ -68,19 +68,29 @@ pub(crate) fn pools(keep_busy: &mut Value) {
     keep_busy["waiting"] = Value::Array(kept);
 }
 
-/// Each open timeout ask of a daemon's gate on a failing source's events, asked since the source
-/// began to fail, as its `ask` id and `name` and the `report` of that source it folds under. A
-/// source two intakes poll folds an ask under its first report only.
+/// Each open timeout ask of a daemon's gate on a GitHub repository whose poll fails, as its `ask`
+/// id and `name` and the `report` of the failing intake's `github` source it folds under. It needs
+/// the repository to have failed since the gate's wait started, its parking for a red-base gate,
+/// and no live intake to poll it cleanly. Errors that name no repository, such as a review poll's or
+/// the thread backlog, fold nothing. Two failing intakes fold an ask under the first report only.
 pub(crate) const INTAKE_FOLDS: &str = "SELECT timeout.id AS ask, timeout.name AS name,
        min(sources.report) AS report
      FROM asks AS timeout
      JOIN waits AS gate ON gate.task = timeout.task AND timeout.name IN
        ('ci-timeout-' || gate.task || '-' || gate.id, 'red-base-timeout-' || gate.task || '-' || gate.id)
-     JOIN intake_sources AS sources ON sources.error IS NOT NULL
-       AND substr(gate.resource, 1, length(sources.source) + 1) = sources.source || ':'
-       AND unixepoch(timeout.created) >= unixepoch(sources.failing_since)
+     LEFT JOIN parked_gates AS parked ON parked.wait = gate.id
+     JOIN intake_repos AS failing ON failing.error IS NOT NULL
+       AND substr(gate.resource, 1, length(failing.repo) + 8) = 'github:' || failing.repo || '#'
+       AND unixepoch(failing.failing_since) <= unixepoch(CASE
+         WHEN timeout.name LIKE 'red-base-timeout-%' THEN parked.since ELSE gate.created END)
+     JOIN intake_sources AS sources ON sources.host = failing.host AND sources.source = 'github'
+       AND sources.error IS NOT NULL
      JOIN inbox AS report ON report.seq = sources.report AND report.read IS NULL
      WHERE timeout.answer IS NULL AND timeout.withdrawn IS NULL
+       AND NOT EXISTS (SELECT 1 FROM intake_repos AS clean
+         WHERE clean.repo = failing.repo AND clean.error IS NULL
+         AND clean.polled >= (SELECT strftime('%Y-%m-%dT%H:%M:%SZ', max(polled), '-5 minutes')
+           FROM intake_repos))
      GROUP BY timeout.id";
 
 /// Folds the asks `INTAKE_FOLDS` names under their source's `report` item, as its `folded`, and
@@ -154,63 +164,158 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_failing_source_folds_only_the_timeouts_of_its_own_waits_asked_since_it_failed() {
+    /// A task with two gates on `owner/a`, one parked on its red base since 09:30, one gate on
+    /// `owner/b` and one on another source, all made at 08:00 and timed out at 10:00. Host `a`'s
+    /// `github` source fails since 07:00 with unread report 10; `repos` are the `intake_repos` rows.
+    fn gates(repos: &str) -> Connection {
         let db = crate::state::in_memory().unwrap();
-        db.execute_batch(
+        db.execute_batch(&format!(
             "PRAGMA foreign_keys = OFF;
              INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
                VALUES (1, 'cli:a', 'w', 'done', 'asleep', 't', 'cli');
-             INSERT INTO waits (id, task, run, kind, resource) VALUES
-               (2, 1, 1, 'checks', 'github:owner/repo#7'),
-               (3, 1, 1, 'checks', 'github:owner/repo#8'),
-               (4, 1, 1, 'checks', 'githubber:owner/repo#9');
+             INSERT INTO waits (id, task, run, kind, resource, created) VALUES
+               (2, 1, 1, 'checks', 'github:owner/a#7', '2026-12-12T08:00:00Z'),
+               (3, 1, 1, 'checks', 'github:owner/b#8', '2026-12-12T08:00:00Z'),
+               (4, 1, 1, 'checks', 'github:owner/a#9', '2026-12-12T08:00:00Z'),
+               (5, 1, 1, 'checks', 'githubber:owner/a#1', '2026-12-12T08:00:00Z');
+             INSERT INTO parked_gates (wait, repo, branch, checks, since)
+               VALUES (4, 'owner/a', 'main', '[]', '2026-12-12T09:30:00Z');
              INSERT INTO asks (task, step, kind, question, options, name, created) VALUES
                (1, 'done', 'agent', 'q', '[]', 'ci-timeout-1-2', '2026-12-12T10:00:00Z'),
-               (1, 'done', 'agent', 'q', '[]', 'red-base-timeout-1-3', '2026-12-12T08:00:00Z'),
-               (1, 'done', 'agent', 'q', '[]', 'ci-timeout-1-4', '2026-12-12T10:00:00Z'),
+               (1, 'done', 'agent', 'q', '[]', 'ci-timeout-1-3', '2026-12-12T10:00:00Z'),
+               (1, 'done', 'agent', 'q', '[]', 'red-base-timeout-1-4', '2026-12-12T10:00:00Z'),
+               (1, 'done', 'agent', 'q', '[]', 'ci-timeout-1-5', '2026-12-12T10:00:00Z'),
                (1, 'done', 'agent', 'q', '[]', 'approve-1', '2026-12-12T10:00:00Z');
              INSERT INTO inbox (seq, id, type, subject, time, data, links, outcome) VALUES
-               (10, 'r10', 'priory.report', 'intake', '2026-12-12T09:30:00Z',
-                 '{\"line\":\"github on a: HTTP 502\"}', '[]', 'report'),
-               (11, 'r11', 'priory.report', 'intake', '2026-12-12T09:30:00Z',
-                 '{\"line\":\"linear on a: 401\"}', '[]', 'report');
+               (10, 'r10', 'priory.report', 'intake', '2026-12-12T07:30:00Z',
+                 '{{\"line\":\"github on a: HTTP 502\"}}', '[]', 'report'),
+               (11, 'r11', 'priory.report', 'intake', '2026-12-12T07:30:00Z',
+                 '{{\"line\":\"linear on a: 401\"}}', '[]', 'report');
              INSERT INTO intake_sources (host, source, polled, error, failing_since, report) VALUES
-               ('a', 'github', '2026-12-12T10:00:00Z', 'HTTP 502', '2026-12-12T09:00:00Z', 10),
-               ('a', 'linear', '2026-12-12T10:00:00Z', '401', '2026-12-12T09:00:00Z', 11);",
-        )
+               ('a', 'github', '2026-12-12T10:00:00Z', 'HTTP 502', '2026-12-12T07:00:00Z', 10),
+               ('a', 'linear', '2026-12-12T10:00:00Z', '401', '2026-12-12T07:00:00Z', 11);
+             {repos}"
+        ))
         .unwrap();
+        db
+    }
+
+    /// The ids of the asks `intake` folds under report 10, and of the items it keeps.
+    fn folds(db: &Connection) -> (Vec<Value>, Vec<Value>) {
         let ask = |id: &str| json!({ "kind": "ask", "id": id });
         let report = |seq: i64| json!({ "kind": "report", "id": seq, "what": "intake: x" });
         let mut items = vec![
             ask("ci-timeout-1-2"),
-            ask("red-base-timeout-1-3"),
-            ask("ci-timeout-1-4"),
+            ask("ci-timeout-1-3"),
+            ask("red-base-timeout-1-4"),
+            ask("ci-timeout-1-5"),
             ask("approve-1"),
             report(10),
             report(11),
         ];
+        intake(db, &mut items).unwrap();
+        let under = items.iter().find(|item| item["id"] == 10).unwrap()["folded"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|ask| ask["id"].clone())
+            .collect();
+        (under, items.iter().map(|item| item["id"].clone()).collect())
+    }
 
-        intake(&db, &mut items).unwrap();
+    #[test]
+    fn a_repo_failing_to_poll_folds_only_the_timeouts_of_its_own_gates() {
+        let db = gates(
+            "INSERT INTO intake_repos (host, repo, polled, error, failing_since) VALUES
+               ('a', 'owner/a', '2026-12-12T10:00:00Z', 'HTTP 404', '2026-12-12T07:00:00Z'),
+               ('a', 'owner/b', '2026-12-12T10:00:00Z', NULL, NULL);",
+        );
 
-        let ids: Vec<&Value> = items.iter().map(|item| &item["id"]).collect();
+        let (under, kept) = folds(&db);
+
         assert_eq!(
-            ids,
+            under,
+            [json!("ci-timeout-1-2"), json!("red-base-timeout-1-4")]
+        );
+        assert_eq!(
+            kept,
             [
-                &json!("red-base-timeout-1-3"),
-                &json!("ci-timeout-1-4"),
-                &json!("approve-1"),
-                &json!(10),
-                &json!(11)
+                json!("ci-timeout-1-3"),
+                json!("ci-timeout-1-5"),
+                json!("approve-1"),
+                json!(10),
+                json!(11)
             ]
         );
-        assert_eq!(items[3]["folded"], json!([ask("ci-timeout-1-2")]));
+        let mut items = vec![json!({ "kind": "report", "id": 10, "what": "intake: x" })];
+        intake(&db, &mut items).unwrap();
         assert_eq!(
-            items[3]["what"],
-            "intake: x; it folds 1 timed-out wait; see it with `priory asks`"
+            items[0]["what"],
+            "intake: x; it folds 2 timed-out waits; see them with `priory asks`"
         );
-        assert_eq!(items[4]["folded"], json!([]));
-        assert_eq!(items[4]["what"], "intake: x");
+    }
+
+    #[test]
+    fn a_github_error_that_names_no_repo_folds_nothing() {
+        // A review poll's error or the thread backlog fails the source while every repo polls.
+        let db = gates(
+            "INSERT INTO intake_repos (host, repo, polled, error, failing_since) VALUES
+               ('a', 'owner/a', '2026-12-12T10:00:00Z', NULL, NULL),
+               ('a', 'owner/b', '2026-12-12T10:00:00Z', NULL, NULL);",
+        );
+
+        let (under, kept) = folds(&db);
+
+        assert_eq!(under, Vec::<Value>::new());
+        assert_eq!(kept.len(), 7);
+    }
+
+    #[test]
+    fn a_live_host_that_polls_the_repo_cleanly_blocks_the_fold() {
+        let db = gates(
+            "INSERT INTO intake_repos (host, repo, polled, error, failing_since) VALUES
+               ('a', 'owner/a', '2026-12-12T10:00:00Z', 'HTTP 404', '2026-12-12T07:00:00Z'),
+               ('b', 'owner/a', '2026-12-12T10:00:00Z', NULL, NULL);",
+        );
+        assert_eq!(folds(&db).0, Vec::<Value>::new());
+
+        // A host 5 minutes behind the newest poll no longer polls.
+        db.execute(
+            "UPDATE intake_repos SET polled = '2026-12-12T09:54:00Z' WHERE host = 'b'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            folds(&db).0,
+            [json!("ci-timeout-1-2"), json!("red-base-timeout-1-4")]
+        );
+    }
+
+    #[test]
+    fn a_repo_that_began_failing_after_the_wait_started_folds_nothing() {
+        let db = gates(
+            "INSERT INTO intake_repos (host, repo, polled, error, failing_since) VALUES
+               ('a', 'owner/a', '2026-12-12T10:00:00Z', 'HTTP 404', '2026-12-12T09:59:00Z');",
+        );
+        assert_eq!(folds(&db).0, Vec::<Value>::new());
+
+        // Failing since between the gate's start and its parking folds only the red-base ask.
+        db.execute(
+            "UPDATE intake_repos SET failing_since = '2026-12-12T09:00:00Z'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(folds(&db).0, [json!("red-base-timeout-1-4")]);
+
+        db.execute(
+            "UPDATE intake_repos SET failing_since = '2026-12-12T08:00:00Z'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            folds(&db).0,
+            [json!("ci-timeout-1-2"), json!("red-base-timeout-1-4")]
+        );
     }
 
     #[test]

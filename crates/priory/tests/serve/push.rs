@@ -456,6 +456,8 @@ fn a_timed_out_wait_folded_under_a_failing_source_pushes_nothing() {
              '{\"line\":\"github on a: HTTP 502\"}', '[]', 'report');
          INSERT INTO intake_sources (host, source, polled, error, failing_since, report)
            VALUES ('a', 'github', '2026-11-17T09:00:00Z', 'HTTP 502', '2026-11-17T08:00:00Z', 900);
+         INSERT INTO intake_repos (host, repo, polled, error, failing_since)
+           VALUES ('a', 'owner/repo', '2026-11-17T09:00:00Z', 'HTTP 502', '2026-11-17T08:00:00Z');
          INSERT INTO runs (id, task, step, tmux, session, ended, ended_as)
            VALUES (50, 1, 'implement', 'priory-1', 's1', '2026-11-17T08:30:00Z', 'exited');
          INSERT INTO waits (id, task, run, kind, resource, daemon)

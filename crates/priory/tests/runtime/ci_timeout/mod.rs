@@ -146,12 +146,18 @@ fn ci_timeout_try_again_gives_the_worker_a_fresh_gate() {
 }
 
 impl Setup {
-    /// The intake on host `a` publishes a poll of `sources` from `ago` back, as on a shared log.
-    fn polled(&self, ago: jiff::SignedDuration, sources: serde_json::Value) {
+    /// The intake on host `a` publishes a poll of `sources` and GitHub `repos` from `ago` back, as
+    /// on a shared log.
+    fn polled(
+        &self,
+        ago: jiff::SignedDuration,
+        sources: serde_json::Value,
+        repos: serde_json::Value,
+    ) {
         let at = (jiff::Timestamp::now() - ago).strftime("%Y-%m-%dT%H:%M:%SZ");
         let polled = Message::new(
             "factory.intake.polled",
-            json!({ "host": "a", "sources": sources }),
+            json!({ "host": "a", "sources": sources, "repos": repos }),
         )
         .subject("intake")
         .time(at.to_string().parse().unwrap());
@@ -172,14 +178,16 @@ impl Setup {
         }
     }
 
-    /// Fails `source` for an hour, long enough for its `intake` report, then times out gate 2.
-    fn timed_out_while_failing(&self, source: &str) {
+    /// Fails `source` from 3 hours back, long enough for its `intake` report, with the GitHub
+    /// `repos`, then times out gate 2, which waited from 2 hours back.
+    fn timed_out_while_failing(&self, source: &str, repos: serde_json::Value) {
         self.publish(&check(1, 1));
         stays_asleep_after(self, 2);
-        for ago in [2, 1] {
+        for ago in [3, 1] {
             self.polled(
                 jiff::SignedDuration::from_hours(ago),
                 json!({ source: "HTTP 502" }),
+                repos.clone(),
             );
         }
         self.desk_when(|desk| item(desk, "report").is_some());
@@ -200,7 +208,7 @@ fn item<'a>(desk: &'a serde_json::Value, kind: &str) -> Option<&'a serde_json::V
 #[test]
 fn ci_timeout_a_gate_timed_out_while_github_fails_folds_under_its_report_until_it_polls() {
     let setup = gated("ci-timeout-folds");
-    setup.timed_out_while_failing("github");
+    setup.timed_out_while_failing("github", json!({ "owner/repo": "HTTP 502" }));
 
     let desk = setup.desk_when(|_| true);
     assert_eq!(item(&desk, "ask"), None, "{desk:#}");
@@ -218,7 +226,11 @@ fn ci_timeout_a_gate_timed_out_while_github_fails_folds_under_its_report_until_i
     );
     assert_eq!(desk["next"]["kind"], "report");
 
-    setup.polled(jiff::SignedDuration::ZERO, json!({ "github": null }));
+    setup.polled(
+        jiff::SignedDuration::ZERO,
+        json!({ "github": null }),
+        json!({ "owner/repo": null }),
+    );
 
     let desk = setup.desk_when(|desk| item(desk, "report").is_none());
     let ask = item(&desk, "ask").unwrap();
@@ -232,7 +244,20 @@ fn ci_timeout_a_gate_timed_out_while_github_fails_folds_under_its_report_until_i
 #[test]
 fn ci_timeout_a_failing_linear_source_folds_no_github_timeout() {
     let setup = gated("ci-timeout-linear");
-    setup.timed_out_while_failing("linear");
+    setup.timed_out_while_failing("linear", json!({ "owner/repo": null }));
+
+    let desk = setup.desk_when(|_| true);
+    assert_eq!(item(&desk, "ask").unwrap()["id"], "ci-timeout-1-2");
+    assert_eq!(item(&desk, "report").unwrap()["folded"], json!([]));
+}
+
+#[test]
+fn ci_timeout_another_repo_failing_to_poll_folds_no_timeout_of_this_one() {
+    let setup = gated("ci-timeout-other-repo");
+    setup.timed_out_while_failing(
+        "github",
+        json!({ "owner/repo": null, "owner/other": "HTTP 404" }),
+    );
 
     let desk = setup.desk_when(|_| true);
     assert_eq!(item(&desk, "ask").unwrap()["id"], "ci-timeout-1-2");

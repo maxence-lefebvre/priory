@@ -390,8 +390,8 @@ Claude Design artifact that a person reviewed, before any code.
     tasks that wait on the log, fold under its banner line, with a test that they return when the
     runner reconnects.
 12. Built. Suppression by an intake source: the `ci-timeout` and `red-base-timeout` asks of the
-    gates on a failing source's events, asked since it began to fail, fold under its `intake`
-    report and send no push, with a test that they return when the source polls again. See
+    gates on a repository that no intake polls cleanly, and that failed since the gate's wait
+    started, fold under the failing intake's `github` report and send no push, with a test that they return when the source polls again. See
     [desk.md](../daemon/desk.md#waits-on-a-failing-source).
 13. Not built. An aggregate of the asks at one human step, with one notification per new member.
 14. Built. Hand to lead: `priory handover ASK` and `POST /api/asks/{id}/handover`, under the

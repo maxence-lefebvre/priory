@@ -5,7 +5,8 @@
   "time": "2026-12-03T07:55:38Z",
   "data": {
     "host": "diocese",
-    "sources": { "github": null, "slack": "not_authed" }
+    "sources": { "github": "HTTP 404", "slack": "not_authed" },
+    "repos": { "acme/gears": "HTTP 404", "acme/widgets": null }
   },
   "links": []
 }
