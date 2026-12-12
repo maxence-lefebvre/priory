@@ -477,10 +477,12 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
     // A kept process outlives a restart, unless its pane is gone or it started with another kit.
     for held in crate::kept::all(&db)? {
         let pane = runtime::pane(&held.tmux, &held.session).is_some();
-        if pane && kept_kit(&db, factory, kit.current(), &held)? {
-            continue;
-        }
-        if let Some(tmux) = crate::kept::stop(&db, held.task)? {
+        let reason = match pane {
+            false => crate::kept::Stop::Pane,
+            true if kept_kit(&db, factory, kit.current(), &held)? => continue,
+            true => crate::kept::Stop::Kit,
+        };
+        if let Some(tmux) = crate::kept::stop(&db, &trace, held.task, reason, None)? {
             runtime::kill(&tmux);
         }
     }
@@ -2509,7 +2511,7 @@ fn tend(
                 continue;
             }
             // Its pane died while it slept: the task resumes its session in a new process.
-            crate::kept::stop(db, admission.task)?;
+            crate::kept::stop(db, trace, admission.task, crate::kept::Stop::Pane, None)?;
         }
         if let Err(reason) = start(
             db,
@@ -2527,14 +2529,14 @@ fn tend(
             state::block(db, trace, admission.task, "failed", &reason)?;
         }
     };
-    for tmux in crate::kept::due(db, factory)? {
+    for tmux in crate::kept::due(db, trace)? {
         runtime::kill(&tmux);
     }
     // An idle kept process gives its memory to a queued task before any live run stops.
     if waiting
         .as_ref()
         .is_some_and(|waiting| waiting.get("memory").is_some_and(|count| *count > 0))
-        && let Some(tmux) = crate::kept::yield_one(db)?
+        && let Some(tmux) = crate::kept::yield_one(db, trace)?
     {
         runtime::kill(&tmux);
     }

@@ -52,9 +52,9 @@ A wake waits, with the same reason as any start, on:
 
 It skips the lane's and the trigger's `max_running` and the room check, since the process already
 exists and the room already measures it. It skips the pause and the
-[review limit](runs.md#review-limit), which hold new work only. It does not check the runner's
-filters until slice 3 of the [design note](../design/kept-sessions.md#later-slices), which stops an
-excluded kept process.
+[review limit](runs.md#review-limit), which hold new work only. It skips the runner's
+[filters](runners.md#placing-tasks-with-filters) too, which hold only a task that never ran. The
+daemon stops an excluded kept process between wakes instead, as the next section says.
 
 Any other step starts a new process, as without `keep`: its start kills the kept process, whose tmux
 session it reuses.
@@ -68,10 +68,22 @@ The daemon stops a kept process and forgets the kept run when:
 - the runner holds more than `[keep] max` kept runs, 2 by default: the longest idle stops first;
 - a queued task waits for memory: the longest idle kept process stops, one per tick, before any
   [urgent wake](room.md#urgent-wakes) stops a live run;
+- this runner's [filters](runners.md#placing-tasks-with-filters) exclude its task now, after an edit
+  of its runner file or when a filter's window opens. A lead's, an investigator's or a sweeper's task
+  stays, as it does for the filters' start check;
 - at the daemon's start, its pane is gone, as after a reboot, or it started with another kit than a
   new run of its agent would get now ([skills.md](skills.md)).
 
 The task stays asleep with its waits, and its next wake resumes the session in a new process.
+
+The daemon checks these once a tick, and only a kept run counts. A wake's run takes the kept run with
+it until its turn ends, so no stop lands in the middle of a turn: the process stops at the first
+tick after the turn's `Stop` keeps it again.
+
+Each stop appends a [`factory.kept.stopped`](../trace-schema.md#factorykeptstopped) record, with
+the reason and the words that say it, such as `runner desktop's filter !project=oss holds it`.
+`priory task` prints it as `kept process of run 1 stopped at <time>: <why>`, and its `--json` lists
+it in `kept_stops`.
 
 ## Watching a kept run
 
