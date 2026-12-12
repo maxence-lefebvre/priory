@@ -229,3 +229,105 @@ fn a_task_that_waits_for_memory_stops_an_idle_kept_process() {
     assert_eq!(tasks[0][4], "asleep");
     assert_eq!(setup.rows("runs").len(), 1);
 }
+
+/// Starts one kept task per message of `requests` on runner `desktop`, the factory's one runner,
+/// whose file has no filter yet, each with `calls` for its turns, and returns once every run slept.
+fn kept_on_desktop(name: &str, requests: &[Message], calls: &[serde_json::Value]) -> Setup {
+    let mut setup = Setup::with_workflow(name, &kept_workflow());
+    for (path, content) in [
+        (
+            "factory/runners/desktop.toml",
+            "platform = { os = \"linux\" }\n",
+        ),
+        ("proc/sys/kernel/hostname", "desktop\n"),
+    ] {
+        let file = setup.dir.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, content).unwrap();
+    }
+    setup.calls(calls);
+    for request in requests {
+        setup.publish(request);
+    }
+    setup.start();
+    setup.until("runs", |rows| {
+        rows.len() == requests.len() && rows.iter().all(|row| row[7] == "asleep")
+    });
+    setup
+}
+
+fn filter(setup: &Setup, runner_file: &str) {
+    write_atomic(&setup.dir.join("factory/runners/desktop.toml"), runner_file);
+}
+
+fn kept_stops(setup: &Setup, task: &str) -> serde_json::Value {
+    let shown = setup.priory(&["task", task, "--json"]);
+    let task: serde_json::Value = serde_json::from_slice(&shown.stdout).unwrap();
+    task["kept_stops"].clone()
+}
+
+#[test]
+fn a_filter_that_now_excludes_a_kept_task_stops_its_process_and_says_why() {
+    let setup = kept_on_desktop("kept-filter", &[oss(42)], &[hour()]);
+    assert!(alive(&setup, "priory-1"));
+
+    filter(&setup, NO_OSS);
+
+    setup.gone("priory-1");
+    assert_eq!(setup.rows("tasks")[0][4], "asleep");
+    let stops = kept_stops(&setup, "1");
+    assert_eq!(
+        [&stops[0]["run"], &stops[0]["reason"], &stops[0]["why"]],
+        [
+            &json!("1"),
+            &json!("filter"),
+            &json!("runner desktop's filter !project=oss holds it")
+        ],
+        "{stops}"
+    );
+    let text = String::from_utf8(setup.priory(&["task", "1"]).stdout).unwrap();
+    assert!(
+        text.contains("kept process of run 1 stopped at ")
+            && text.contains(": runner desktop's filter !project=oss holds it\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_filter_change_keeps_the_process_of_a_kept_task_it_still_accepts() {
+    let setup = kept_on_desktop(
+        "kept-filter-match",
+        &[oss(42), requested(43)],
+        &[hour(), hour()],
+    );
+
+    filter(&setup, NO_OSS);
+
+    assert!(setup.rows("tasks")[0][1].ends_with("#42"));
+    setup.gone("priory-1");
+    assert!(alive(&setup, "priory-2"));
+    assert_eq!(kept_stops(&setup, "2"), json!([]));
+}
+
+#[test]
+fn a_filter_change_during_a_wakes_turn_stops_the_process_only_once_the_turn_ends() {
+    let setup = kept_on_desktop(
+        "kept-filter-live",
+        &[oss(42)],
+        &[wait(on_pull_7("checks")), hour()],
+    );
+    setup.hold("hold-stop");
+    setup.publish(&check(2, 0));
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "-");
+
+    filter(&setup, NO_OSS);
+    // A reload takes about two seconds; the turn still runs after it.
+    std::thread::sleep(Duration::from_secs(4));
+    assert!(alive(&setup, "priory-1"));
+    assert_eq!(setup.rows("runs")[1][7], "-");
+    assert_eq!(kept_stops(&setup, "1"), json!([]));
+    setup.release("hold-stop");
+
+    setup.gone("priory-1");
+    assert_eq!(kept_stops(&setup, "1")[0]["run"], json!("2"));
+}
