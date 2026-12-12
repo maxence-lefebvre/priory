@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 mod controls;
 mod pass;
+mod recheck;
 mod views;
 
 pub(crate) use controls::reloaded;
@@ -21,6 +22,7 @@ pub use controls::{skip, switch, unskip};
 use pass::walk;
 #[cfg(test)]
 pub(crate) use pass::window;
+pub(crate) use recheck::recheck;
 pub use views::{desk, listing};
 
 /// The outcome the inbox records for a request a pool keeps.
