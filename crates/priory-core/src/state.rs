@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 180;
+pub(crate) const VERSION: i64 = 181;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3184,16 +3184,25 @@ WHERE holds.released IS NULL AND holds.reason LIKE 'overlaps task % on %'
 PRAGMA user_version = 179;
 ";
 
+// The OTLP export looks up a step's consults by task, generation and step.
+const SCHEMA_180: &str = "
+CREATE INDEX IF NOT EXISTS consults_by_step ON consults (task, generation, step);
+PRAGMA user_version = 180;
+";
+
 // The fresh consult whose report a consult reused, asked again within the hour about the same
 // subject (docs/daemon/tools.md#a-report-asked-again). A side table, so the upgrade tests can
 // migrate it again.
-const SCHEMA_180: &str = "
-CREATE TABLE IF NOT EXISTS consult_reuses (
+const SCHEMA_181: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS consult_reuses (
   consult INTEGER PRIMARY KEY,
   source  INTEGER NOT NULL
 );
-PRAGMA user_version = 180;
-";
+",
+    bumps!("consult_reuses"),
+    "PRAGMA user_version = 181;
+"
+);
 
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
@@ -3219,7 +3228,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
     SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176, SCHEMA_177,
-    SCHEMA_178, SCHEMA_179, SCHEMA_180,
+    SCHEMA_178, SCHEMA_179, SCHEMA_180, SCHEMA_181,
 ];
 
 /// What a migration does to the releases before it.
@@ -3351,7 +3360,9 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 179 only adds `overlap_holds`: a release before it places overlap holds without a row there,
     // and this release's sweep leaves such a later hold alone.
     Kind::Additive,
-    // 180 only adds `consult_reuses`: a release before it counts a reuse as a fresh report.
+    // 180 only adds the index `consults_by_step`.
+    Kind::Additive,
+    // 181 only adds `consult_reuses`: a release before it counts a reuse as a fresh report.
     Kind::Additive,
 ];
 
@@ -4063,12 +4074,18 @@ pub(crate) fn route_in(
     let owner = keyed.as_ref().or(owners.first());
     // A failed or dropped task keeps its pull request: `priory revive` brings it back.
     let ended = feedback && owner.is_none() && key_ended(tx, resources.first())?;
+    // A comment whose trigger runs a `pre` script reopens nothing itself: its request does, with
+    // the comment's inbox entry, once the script decided.
     let reopening = match owner {
-        None => crate::tools::reopenable(tx, message)?,
         Some(_) => None,
+        None if feedback => crate::screened::reopenable(tx, message, factory)?
+            .map(|(task, source)| (task, Some(source))),
+        None if crate::screened::screened(message, factory) => None,
+        None => crate::tools::reopenable(tx, message)?.map(|task| (task, None)),
     };
+    let asked = route::asked(message);
     let (task, outcome) = match route::route(message, owner, factory) {
-        _ if reopening.is_some() => (reopening, "reopened"),
+        _ if reopening.is_some() => (reopening.map(|(task, _)| task), "reopened"),
         _ if ended => (None, "ignored"),
         _ if keyed.is_some() && route::withdraws(message) => {
             (keyed.as_ref().map(|task| task.id), "withdrew")
@@ -4136,6 +4153,11 @@ pub(crate) fn route_in(
             if let Some(hold) = &new.hold {
                 crate::hold::filed(tx, id, hold, factory)?;
             }
+            if let Some(pre) = &new.pre
+                && let Some(question) = &pre.asked
+            {
+                crate::hold::asked(tx, id, &pre.script, question)?;
+            }
             crate::relate::created(tx, id, &new.key, &new.relates)?;
             if let Some(batch) = &new.batch {
                 crate::batch::created(tx, id, &new.key, batch)?;
@@ -4145,7 +4167,14 @@ pub(crate) fn route_in(
         // A parked task's release starts its first run, which reads the events it kept.
         Decision::Keep(id) if feedback => (
             Some(id),
-            match crate::hold::unpark(tx, id, message.data["trigger"].as_str().unwrap_or("?"))? {
+            match crate::hold::unpark(
+                tx,
+                id,
+                message.data["trigger"].as_str().unwrap_or("?"),
+                asked
+                    .as_ref()
+                    .map(|(script, question)| (script.as_str(), question.as_str())),
+            )? {
                 true => "released",
                 false => "coalesced",
             },
@@ -4302,7 +4331,19 @@ pub(crate) fn route_in(
                 )?;
             }
         }
-        (Some(task), "reopened") => crate::tools::reopen(tx, trace, task, seq)?,
+        (Some(task), "reopened") => {
+            let source = reopening.and_then(|(_, source)| source);
+            crate::tools::reopen(tx, trace, task, source.unwrap_or(seq))?;
+            if let Some(source) = source {
+                tx.execute(
+                    "UPDATE inbox SET task = ?2, outcome = 'reopened' WHERE seq = ?1",
+                    [source, task],
+                )?;
+            }
+            if let Some((script, question)) = &asked {
+                crate::hold::asked(tx, task, script, question)?;
+            }
+        }
         (Some(task), "withdrew") => {
             kill.extend(crate::tools::cancel(tx, task, "review request removed")?);
             return Ok(kill);
@@ -4928,10 +4969,15 @@ fn joined(
     Ok(reached.into_iter().chain(owners(tx, resources)?).collect())
 }
 
-/// Whether a comment's task request `message` joins a task here: the one its comment reached, or
-/// an active one that owns its pull request.
-pub(crate) fn joins(tx: &Transaction, message: &Message) -> rusqlite::Result<bool> {
-    Ok(!joined(tx, message, &route::resources(message))?.is_empty())
+/// Whether a comment's task request `message` joins a task here: the one its comment reached, an
+/// active one that owns its pull request, or the done one a screened comment's request reopens.
+pub(crate) fn joins(
+    tx: &Transaction,
+    message: &Message,
+    factory: &Factory,
+) -> rusqlite::Result<bool> {
+    Ok(!joined(tx, message, &route::resources(message))?.is_empty()
+        || crate::screened::reopenable(tx, message, factory)?.is_some())
 }
 
 /// Whether the newest task keyed `key` failed or was dropped. A trial from `priory trigger try`
@@ -7221,3 +7267,6 @@ mod ready_within;
 
 #[cfg(test)]
 mod migrations;
+
+#[cfg(test)]
+mod consult_steps;

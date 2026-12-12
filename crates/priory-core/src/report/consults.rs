@@ -1,5 +1,5 @@
 //! `priory report consults`: per investigator, how many consults ended, the share it could not
-//! answer, how long a consult took and what it cost.
+//! answer, how long a consult took and what it cost; then how many consults each step asked.
 
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -56,13 +56,42 @@ pub fn consults(db: &Connection, start: &str) -> Result<Vec<Row>, String> {
         .map_err(|error| error.to_string())
 }
 
+/// One workflow step's consults that ended in the window, or a person's when both are none.
+pub struct Step {
+    pub workflow: Option<String>,
+    pub step: Option<String>,
+    pub consults: i64,
+}
+
+/// The consults that ended since `start`, counted per workflow step that asked.
+pub fn steps(db: &Connection, start: &str) -> Result<Vec<Step>, String> {
+    let mut statement = db
+        .prepare(
+            "SELECT tasks.workflow, consults.step, count(*)
+             FROM consults LEFT JOIN tasks ON tasks.id = consults.task
+             WHERE consults.outcome IS NOT NULL AND consults.reported >= ?1
+             GROUP BY tasks.workflow, consults.step ORDER BY tasks.workflow, consults.step",
+        )
+        .map_err(|error| error.to_string())?;
+    statement
+        .query_map([start], |row| {
+            Ok(Step {
+                workflow: row.get(0)?,
+                step: row.get(1)?,
+                consults: row.get(2)?,
+            })
+        })
+        .and_then(Iterator::collect)
+        .map_err(|error| error.to_string())
+}
+
 /// The share of answered consults that were `unknown`, or none when none was answered.
 fn unknown_share(row: &Row) -> Option<f64> {
     let answered = row.reported + row.unknown;
     (answered > 0).then(|| row.unknown as f64 / answered as f64)
 }
 
-pub fn json(since: &str, rows: &[Row]) -> Value {
+pub fn json(since: &str, rows: &[Row], steps: &[Step]) -> Value {
     json!({
         "since": since,
         "rows": rows.iter().map(|row| json!({
@@ -72,10 +101,13 @@ pub fn json(since: &str, rows: &[Row]) -> Value {
             "seconds": row.seconds.round(), "cost_usd": (row.cost * 100.0).round() / 100.0,
             "reused": row.reused,
         })).collect::<Vec<_>>(),
+        "steps": steps.iter().map(|step| json!({
+            "workflow": step.workflow, "step": step.step, "consults": step.consults,
+        })).collect::<Vec<_>>(),
     })
 }
 
-pub fn print(rows: &[Row]) {
+pub fn print(rows: &[Row], steps: &[Step]) {
     crate::state::emit(
         "investigator\tconsults\treported\tunknown\tshare\tno report\tseconds\tcost\treused",
     );
@@ -91,6 +123,15 @@ pub fn print(rows: &[Row]) {
             row.seconds.round(),
             row.cost,
             row.reused
+        ));
+    }
+    crate::state::emit("\nworkflow\tstep\tconsults");
+    for step in steps {
+        crate::state::emit(&format!(
+            "{}\t{}\t{}",
+            step.workflow.as_deref().unwrap_or("-"),
+            step.step.as_deref().unwrap_or("-"),
+            step.consults
         ));
     }
 }

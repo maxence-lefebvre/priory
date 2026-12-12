@@ -225,12 +225,14 @@ pub(crate) fn in_lane(
     states
 }
 
-/// The state revision once the daemon has left it unchanged for over a tick.
+/// The state revision once the daemon has left it unchanged for over two ticks. A person's write
+/// applies between a tick's phases, and the next tick may write again about a second later, so a
+/// window of one tick can close just before that write on a loaded machine.
 pub(crate) fn settled(setup: &Setup) -> i64 {
     let deadline = Instant::now() + Duration::from_secs(60);
     let mut read = revision(setup);
     loop {
-        std::thread::sleep(Duration::from_millis(1100));
+        std::thread::sleep(Duration::from_millis(2100));
         let again = revision(setup);
         if again == read {
             return read;

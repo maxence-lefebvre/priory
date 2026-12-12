@@ -101,7 +101,13 @@ pub(crate) fn pending(
         pending = true;
         cursor.seq = row.seq;
         match row.event["type"].as_str() {
-            Some("factory.step.ended") => spans.extend(step_spans(&row)),
+            Some("factory.step.ended") => {
+                let step = step_spans(&row);
+                if let Some(parent) = step.last() {
+                    spans.extend(consult_spans(db, &row, parent)?);
+                }
+                spans.extend(step);
+            }
             Some(crate::reload::RELOADED | crate::reload::REFUSED) => {
                 spans.extend(reload_span(&row))
             }
@@ -494,6 +500,95 @@ fn step_spans(row: &Row) -> Vec<Value> {
     vec![run, step]
 }
 
+/// A span under the step's span for each consult its step asked in this visit, from the question
+/// to the report. The step's `result` waits for its consult, so each has ended by now. A task that
+/// stays at its step after a record, as a blocked one does, keeps `entered`, so a second record
+/// of the visit would cover the first one's consults too: each goes with the first record after
+/// its question, so it is sent once.
+fn consult_spans(db: &Connection, row: &Row, step: &Value) -> rusqlite::Result<Vec<Value>> {
+    let data = &row.event["data"];
+    let source = row.event["source"].as_str().unwrap_or_default();
+    let (Some(started), Some(time)) = (row.started, row.time) else {
+        return Ok(Vec::new());
+    };
+    // The `+` and `max` keep the lookup of the visit's earlier records on `trace_by_day`, from
+    // the visit's start: on `trace_by_type` or the key, it would read every earlier record.
+    let mut statement = db.prepare_cached(
+        "SELECT id, investigator, outcome, investigation, cost,
+         CAST(round(unixepoch(asked, 'subsec') * 1000) AS INTEGER),
+         CAST(round(unixepoch(reported, 'subsec') * 1000) AS INTEGER),
+         consult_reuses.source IS NOT NULL
+         FROM consults LEFT JOIN consult_reuses ON consult_reuses.consult = consults.id
+         WHERE task = ?1 AND generation = ?2 AND step = ?3 AND reported IS NOT NULL
+           AND unixepoch(asked, 'subsec') * 1000 BETWEEN ?4 AND ?5
+           AND unixepoch(asked, 'subsec') * 1000 > coalesce((
+             SELECT round(max(unixepoch(trace.time, 'subsec')) * 1000) FROM trace
+             WHERE julianday(trace.time) >= julianday(?6) AND +trace.seq < ?7
+               AND +trace.type = 'factory.step.ended'
+               AND json_extract(trace.event, '$.data.task') = CAST(?1 AS TEXT)
+               AND json_extract(trace.event, '$.data.generation') = ?2
+               AND json_extract(trace.event, '$.data.step') = ?3), -1)
+         ORDER BY id",
+    )?;
+    let task = data["task"]
+        .as_str()
+        .and_then(|task| task.parse::<i64>().ok());
+    let consults = statement.query_map(
+        params![
+            task,
+            data["generation"].as_i64(),
+            data["step"].as_str(),
+            started,
+            time,
+            data["started"].as_str(),
+            row.seq
+        ],
+        |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<i64>>(3)?,
+                row.get::<_, Option<f64>>(4)?,
+                row.get::<_, i64>(5)?,
+                row.get::<_, i64>(6)?,
+                row.get::<_, bool>(7)?,
+            ))
+        },
+    )?;
+    let mut spans = Vec::new();
+    for consult in consults {
+        let (id, investigator, outcome, investigation, cost, asked, reported, reused) = consult?;
+        let id = json!(id.to_string());
+        let attributes = [
+            ("priory.task.id", &data["task"]),
+            ("priory.run.id", &data["run"]),
+            ("priory.step", &data["step"]),
+            ("priory.consult.id", &id),
+            ("priory.consult.investigator", &json!(investigator)),
+            ("priory.consult.outcome", &json!(outcome)),
+            (
+                "priory.consult.investigation",
+                &json!(investigation.map(|task| task.to_string())),
+            ),
+            // A reuse has no investigation of its own, so it carries none.
+            ("priory.consult.reused", &json!(reused)),
+            ("priory.cost_usd", &json!(cost)),
+        ];
+        let mut span = span(
+            step["traceId"].as_str().unwrap_or_default(),
+            &derive(source, "consult", &id),
+            &format!("consult {investigator}"),
+            asked * 1_000_000,
+            reported * 1_000_000,
+            &attributes,
+        );
+        span["parentSpanId"] = step["spanId"].clone();
+        spans.push(span);
+    }
+    Ok(spans)
+}
+
 fn span(
     trace: &str,
     id: &Uuid,
@@ -785,6 +880,191 @@ mod tests {
         reloaded(&db, "c");
         skip(&db, endpoint, &trace);
         assert_eq!(unread_reports(&db).len(), 1);
+    }
+
+    #[test]
+    fn a_consult_of_this_visit_of_the_step_is_a_span_under_the_step_span() {
+        let (step, consult) = exported_consult(false);
+
+        assert_eq!(consult["parentSpanId"], step["spanId"]);
+        assert_eq!(consult["traceId"], step["traceId"]);
+        assert_eq!(consult["startTimeUnixNano"], "1796119260000000000");
+        assert_eq!(consult["endTimeUnixNano"], "1796119410250000000");
+        let attribute = |key: &str| span_attribute(&consult, key);
+        assert_eq!(
+            attribute("priory.consult.id"),
+            Some(json!({"stringValue": "2"}))
+        );
+        assert_eq!(
+            attribute("priory.consult.investigator"),
+            Some(json!({"stringValue": "sentry"}))
+        );
+        assert_eq!(
+            attribute("priory.consult.outcome"),
+            Some(json!({"stringValue": "reported"}))
+        );
+        assert_eq!(
+            attribute("priory.consult.investigation"),
+            Some(json!({"stringValue": "9"}))
+        );
+        assert_eq!(
+            attribute("priory.consult.reused"),
+            Some(json!({"boolValue": false}))
+        );
+        assert_eq!(
+            attribute("priory.cost_usd"),
+            Some(json!({"doubleValue": 0.04}))
+        );
+    }
+
+    #[test]
+    fn a_consult_that_reused_a_report_is_a_reused_span_with_no_investigation() {
+        let (_, consult) = exported_consult(true);
+
+        assert_eq!(
+            span_attribute(&consult, "priory.consult.reused"),
+            Some(json!({"boolValue": true}))
+        );
+        assert_eq!(
+            span_attribute(&consult, "priory.consult.investigation"),
+            None
+        );
+    }
+
+    /// The value of `span`'s attribute `key`, if it has one.
+    fn span_attribute(span: &Value, key: &str) -> Option<Value> {
+        span["attributes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|attribute| attribute["key"] == key)
+            .map(|attribute| attribute["value"].clone())
+    }
+
+    /// Exports the end of task 7's step `build`, asked consult 2 of it after an earlier visit's
+    /// consult 1, and returns the step's span and consult 2's span. With `reuse`, consult 2
+    /// reused consult 1's report, so no investigator ran for it.
+    fn exported_consult(reuse: bool) -> (Value, Value) {
+        let db = crate::state::memory();
+        let factory = priory_factory::factory::Factory::default();
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        db.execute(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+             VALUES (7, 'k', 'w', 'build', 'done', 't', 's'),
+               (9, 'priory:consult:2', 'priory/consult/sentry', 'investigate', 'done', 't', 'c')",
+            [],
+        )
+        .unwrap();
+        for (asked, reported) in [
+            ("2026-12-01T09:00:00.000Z", "2026-12-01T09:05:00.000Z"),
+            ("2026-12-01T10:01:00.000Z", "2026-12-01T10:03:30.250Z"),
+        ] {
+            db.execute(
+                "INSERT INTO consults (task, generation, step, agent, investigator, question,
+                   asked, deadline, cap, investigation, outcome, reported, cost)
+                 VALUES (7, 1, 'build', 'coder', 'sentry', 'q', ?1, ?1, 0.5, 9, 'reported',
+                   ?2, 0.04)",
+                [asked, reported],
+            )
+            .unwrap();
+        }
+        if reuse {
+            db.execute_batch(
+                "UPDATE consults SET investigation = NULL, cost = NULL WHERE id = 2;
+                 INSERT INTO consult_reuses (consult, source) VALUES (2, 1);",
+            )
+            .unwrap();
+        }
+        let event = json!({"type": "factory.step.ended", "id": "e", "source": "factory://demo",
+            "data": {"task": "7", "run": null, "step": "build", "generation": 1,
+              "started": "2026-12-01T10:00:00.000Z", "duration_ms": 600000}});
+        db.execute(
+            "INSERT INTO trace (id, type, time, event)
+             VALUES ('e', 'factory.step.ended', '2026-12-01T10:10:00.000Z', ?1)",
+            [event.to_string()],
+        )
+        .unwrap();
+
+        let Some(Pending::Batch(_, request)) = pending(&db, "e", &trace).unwrap() else {
+            panic!("a batch is pending");
+        };
+
+        let spans = request["resourceSpans"][0]["scopeSpans"][0]["spans"]
+            .as_array()
+            .unwrap();
+        let step = spans.iter().find(|span| span["name"] == "build").unwrap();
+        let consults: Vec<_> = spans
+            .iter()
+            .filter(|span| span["name"] == "consult sentry")
+            .collect();
+        assert_eq!(consults.len(), 1, "{spans:?}");
+        (step.clone(), consults[0].clone())
+    }
+
+    /// Two records of one visit share `started`, as when a task stays at its step after the
+    /// first, such as a graded plan waiting for its approval or a blocked step.
+    #[test]
+    fn a_consult_of_a_step_ended_twice_in_one_visit_is_one_span_under_the_first_record() {
+        let db = crate::state::memory();
+        let factory = priory_factory::factory::Factory::default();
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        db.execute(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+             VALUES (7, 'k', 'w', 'plan', 'done', 't', 's')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO consults (task, generation, step, agent, investigator, question,
+               asked, deadline, cap, outcome, reported)
+             VALUES (7, 1, 'plan', 'planner', 'sentry', 'q', '2026-12-01T10:01:00.000Z',
+               '2026-12-01T10:01:00.000Z', 0.5, 'reported', '2026-12-01T10:02:00.000Z')",
+            [],
+        )
+        .unwrap();
+        for (id, time, duration) in [
+            ("e1", "2026-12-01T10:05:00.000Z", 300_000),
+            ("e2", "2026-12-01T10:20:00.000Z", 1_200_000),
+        ] {
+            let event = json!({"type": "factory.step.ended", "id": id, "source": "factory://demo",
+                "data": {"task": "7", "step": "plan", "generation": 1,
+                  "started": "2026-12-01T10:00:00.000Z", "duration_ms": duration}});
+            db.execute(
+                "INSERT INTO trace (id, type, time, event) VALUES (?1, 'factory.step.ended', ?2, ?3)",
+                params![id, time, event.to_string()],
+            )
+            .unwrap();
+        }
+
+        let Some(Pending::Batch(_, request)) = pending(&db, "e", &trace).unwrap() else {
+            panic!("a batch is pending");
+        };
+
+        let spans = request["resourceSpans"][0]["scopeSpans"][0]["spans"]
+            .as_array()
+            .unwrap();
+        let first = spans
+            .iter()
+            .find(|span| span["name"] == "plan" && span["endTimeUnixNano"] == "1796119500000000000")
+            .unwrap();
+        let consults: Vec<_> = spans
+            .iter()
+            .filter(|span| span["name"] == "consult sentry")
+            .map(|span| &span["parentSpanId"])
+            .collect();
+        assert_eq!(consults, [&first["spanId"]], "{spans:?}");
     }
 
     #[test]
