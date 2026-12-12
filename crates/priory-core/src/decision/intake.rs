@@ -22,7 +22,7 @@ const BAND: &str = "band";
 const NOUL: [&str; 2] = ["yes", "no"];
 
 /// The outcome the deciding runner publishes for a request it did not drop.
-pub const DECIDED: &str = "factory.intake.decided";
+pub const DECIDED: &str = "priory.intake.decided";
 
 /// A request's inbox outcome while the intake model decides it, on the runner that decides.
 pub(crate) const DECIDING: &str = "deciding";

@@ -1122,7 +1122,7 @@ The [intake decision](../daemon/decisions.md#intake) publishes the same type whe
 a held request noise. That drop has its own id, derived from the request's, a `request` field, and
 `script` `decision model <model>`, `exit` null, `reason` `noise at <p>` and `seconds` 0.
 
-### `factory.intake.decided`
+### `priory.intake.decided`
 
 The runner that held a task request for the [intake model](../daemon/decisions.md#intake) says what
 became of it, when the model did not call it noise. Each runner routes the held request when it

@@ -94,7 +94,7 @@ The deciding runner publishes the outcome on the log, in the transaction that st
 `factory.decision.answered` record:
 [`factory.intake.dropped`](../reference/events.md#factoryintakedropped) for noise, with
 `decision model <model>` as its script and `noise at <p>` as its reason, and
-[`factory.intake.decided`](../reference/events.md#factoryintakedecided) for every other outcome,
+[`priory.intake.decided`](../reference/events.md#prioryintakedecided) for every other outcome,
 with the band it set, if any. Each runner, the deciding one too, routes or drops the request only
 when it reads that outcome back. A dropped request whose claim won frees its key on every runner.
 
