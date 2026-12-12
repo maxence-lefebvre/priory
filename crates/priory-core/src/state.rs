@@ -4034,6 +4034,9 @@ pub(crate) fn route_in(
         record(tx, message, None, "ignored", None)?;
         return Ok(Vec::new());
     }
+    if let Some(kill) = crate::decision::intake::fold(tx, message, trace, counter)? {
+        return Ok(kill);
+    }
     if crate::memories::handle(tx, message)?.is_some()
         || crate::journals::handle(tx, message)?.is_some()
         || crate::autopilot::handle(tx, message, trace.runner.is_some())?.is_some()
@@ -4053,6 +4056,11 @@ pub(crate) fn route_in(
         && let Some(kill) = crate::runners::handle(tx, message, me, trace, counter)?
     {
         return Ok(kill);
+    }
+    // After the claims: only the runner that creates the task asks the intake model.
+    if crate::decision::intake::holds(tx, message, factory)? {
+        record(tx, message, None, crate::decision::intake::DECIDING, None)?;
+        return Ok(Vec::new());
     }
     let resources = route::resources(message);
     renamed(tx, message, resources.first())?;

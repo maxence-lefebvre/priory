@@ -48,35 +48,59 @@ Any other answer leaves the item to the agent to sort.
 
 ## Intake
 
-Before it routes a `factory.task.requested`, the daemon asks the intake model when all of these
-hold:
+The daemon holds a `factory.task.requested` for the intake model when all of these hold:
 
 - the request's trigger has [`decision = "intake"`](../reference/triggers.md#keys-every-trigger-takes);
 - the factory names `[decisions.intake]`;
-- the inbox does not hold the request yet, so a redelivered request is asked about once;
+- the trigger is not `cli`: a person typed the request, so `priory check` refuses `decision` on
+  `triggers/cli.toml`;
+- the request's source event is not an outsider's, a GitHub comment or review by someone without
+  write access, so an outsider's text cannot raise a band;
 - the trigger's [`pre`](../intake/pre.md) script did not set the band, ask a person or fail. Code
   decides what code can decide, so the model never overrides a script. A request the script
   dropped never reaches the daemon as a request.
 
+Any other request routes at once, with no call and no record.
+
+### Who decides
+
+Exactly one runner asks the model about a request: the one that would create its task. With one
+runner, that is its daemon. With [several](runners.md), it is the runner whose claim of the
+request's key won, as for any task. The other runners never call.
+
+That runner records the request as `deciding` in the inbox and creates no task yet. It asks the
+model on a thread of its own, so a slow model holds no hook line, ask answer or other event, and
+`priory request` never waits for it. At most 4 calls run at once; the other held requests wait in
+the inbox. The daemon starts calls only once it has read the log to its end.
+
 The model gets the source event's type, the request's trigger, workflow, title and text, and the
 trigger's [`intent` and `noop`](../reference/triggers.md#intent-and-noop). It answers two questions
 in one call: `noise`, a `noul` (`yes` or `no`), and `band`, a `choice` among the factory's bands.
-The daemon then acts on the first of these that holds:
+Priory acts only when both answers come from the calibrated model, on the first of these that
+holds:
 
-1. `noise` is `yes` at or above `threshold`: the request becomes a `factory.intake.dropped`, as a
-   `pre` script's drop does, with `decision model <model>` as its script and `noise at <p>` as its
-   reason. It starts no task. The inbox, `priory inbox --unrouted`, the Desk's Dropped count and
-   `priory report intake` list it as they list a script's drop (see
-   [pre.md](../intake/pre.md#one-decision-per-event)).
+1. `noise` is `yes` at or above `threshold`: the request is noise. It starts no task. The inbox,
+   `priory inbox --unrouted`, the Desk's Dropped count and `priory report intake` list it as they
+   list a script's drop (see [pre.md](../intake/pre.md#one-decision-per-event)).
 2. `band` is at or above `threshold`: the request takes that band, and its `decided` field holds
    `band` (`from` and `to`), `probability` and `model`.
 
 Anything else leaves the request as the trigger and its `pre` script built it. So does a request
 already in the band the model picked.
 
-The decision is the daemon's, and the log keeps the request as the intake published it. A daemon
-that rebuilds its state from the log asks the model again, and can get another answer or fall
-back.
+### The outcome is on the log
+
+The deciding runner publishes the outcome on the log, in the transaction that stores the
+`factory.decision.answered` record:
+[`factory.intake.dropped`](../reference/events.md#factoryintakedropped) for noise, with
+`decision model <model>` as its script and `noise at <p>` as its reason, and
+[`factory.intake.decided`](../reference/events.md#factoryintakedecided) for every other outcome,
+with the band it set, if any. Each runner, the deciding one too, routes or drops the request only
+when it reads that outcome back. A dropped request whose claim won frees its key on every runner.
+
+So every runner reaches the same outcome, and a runner that reads the log again, after a rebuild of
+its state, folds the published outcomes and asks nothing. `daily_calls` counts the calls every
+runner published that day.
 
 ## What Priory sends and reads
 
@@ -143,8 +167,7 @@ first line of stderr, cut to 200 characters, with the key's value masked), `it r
 `answered by <model>, calibrated on <model>`, `under the threshold <n>`, or with
 `Priory acts on nothing-to-do only, not <class>`, `Priory leaves trivial to the agent`, or a
 `persons-call` while `task <id> is <state>: its agent asks`, since a task that is awake reads the
-item at once. At intake, the daemon makes no call when
-`<script> set the band`, `<script> asked a person` or `<script> failed`, or when
-`the request is over 16384 bytes`, and does not act when `the request is in <band> already`.
-Each point counts its own `daily_calls`. The call runs while the daemon routes events, so
-a slow call delays the events behind it, by `timeout` at most (see [the daemon](README.md)).
+item at once. At intake, the daemon makes no call when `the request is over 16384 bytes`, and
+does not act when `the request is in <band> already`. Each point counts its own `daily_calls`.
+A triage call runs while the daemon routes events, so a slow call delays the events behind it, by
+`timeout` at most (see [the daemon](README.md)). An intake call runs on a thread of its own.

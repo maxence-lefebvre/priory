@@ -28,7 +28,8 @@ wait on the loop. Two cases hold work until the log is read to its end:
   another runner may have taken the task ([runners.md](runners.md)).
 
 A [triage decision](decisions.md) runs its command inside the event's handling, so one pass can last
-1 second plus that command's `timeout`.
+1 second plus that command's `timeout`. An [intake decision](decisions.md#intake) runs on a thread
+of its own and holds no pass.
 
 `--once` routes what is pending and exits. It starts no runs, since no daemon would stay to hear
 their hooks. `priory daemon --view-only [DIR]` mirrors every runner's asks and tasks and runs

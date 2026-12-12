@@ -49,7 +49,7 @@ cannot tell which keys a source refuses; `priory check` does.
 | `staged` | boolean | no | `false` | Whether its tasks are a trial: model steps run, and each task blocks at its first irreversible step with what that step would have done. An irreversible model step runs, and the guard records its writes instead of making them. See [Staged tasks](../daemon/tools.md#staged-tasks) | `true` |
 | `intent` | string | no | | One sentence, on one line, on the outcome the trigger exists for. See [`intent` and `noop`](#intent-and-noop) | `"Fix each labeled bug with a reviewed pull request."` |
 | `noop` | list of strings | no | `[]` | The cases that must create no ask and no write. See [`intent` and `noop`](#intent-and-noop) | `["The issue is a question, not a bug."]` |
-| `decision` | `intake` | no | | The decision point that may drop its requests as noise or set their band, after `pre`. Needs [`[decisions.intake]`](factory.md#decisionsintake). See [decisions.md](../daemon/decisions.md#intake) | `"intake"` |
+| `decision` | `intake` | no | | The decision point that may drop its requests as noise or set their band, after `pre`. Needs [`[decisions.intake]`](factory.md#decisionsintake). `triggers/cli.toml` takes none. See [decisions.md](../daemon/decisions.md#intake) | `"intake"` |
 | `pool` | string | no | | The pool of [`keep-busy.toml`](keep-busy.md) its matching events fill. Each event's item waits there until the picker requests its task. Needs `key` | `"backlog"` |
 | `journal` | table | no | `keep = "90d"`, no `reads` | How long its journal keeps entries, and which other triggers' journals its runs may read. See [`journal`](#journal) | `{ keep = 500, reads = ["daily-report"] }` |
 
@@ -624,6 +624,7 @@ reads = ["daily-report"]
 | `` band `<band>` is not one of <bands> `` | `band` is not a band of the factory |
 | `` lane `<lane>` is not `<team>/<theme>` `` | A malformed `lane` |
 | `` `decision = "intake"` needs a `[decisions.intake]` table in factory.toml `` | `decision` in a factory with no intake decision model |
+| `` a person types each `priory request`, so the `cli` trigger takes no `decision` `` | `decision` in `triggers/cli.toml` |
 | `` `<name>` is also defined in triggers/<name>.toml `` | `<name>.toml` and `<name>.yaml` both exist |
 | `` a GitHub trigger needs `repo = "owner/name"` `` | A `github` trigger without a valid `repo`. A `schedule` trigger gets the same with `schedule` |
 | `` a GitHub trigger handles `issues.labeled`, `issues.opened`, `pull_request.labeled`, `pull_request.opened`, `pull_request.comment`, `pull_request_review_comment`, `pull_request_review.submitted` or `pull_request.review_requested`, not `<on>` `` | A bad `on` |

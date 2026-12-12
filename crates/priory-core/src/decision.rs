@@ -94,16 +94,21 @@ fn call(factory: &Factory, decision: &Decision, question: &Value) -> Result<Answ
 /// Runs the decision model on `question`, with the key and no other secret in its environment,
 /// and returns what it printed.
 fn answer(factory: &Factory, decision: &Decision, question: &Value) -> Result<Vec<u8>, String> {
-    let mut command = Command::new("sh");
-    command
-        .args(["-c", &decision.run])
-        .current_dir(&factory.dir);
     run(
-        command,
+        command(factory, decision),
         Some(&decision.key_env),
         question,
         decision.timeout(),
     )
+}
+
+/// The command that runs `decision`'s model in the factory's folder.
+fn command(factory: &Factory, decision: &Decision) -> Command {
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", &decision.run])
+        .current_dir(&factory.dir);
+    command
 }
 
 /// Runs a decision model's `command` on `question`, with a cleared environment that keeps `PATH`,
@@ -721,16 +726,6 @@ fn seen(db: &Connection, message: &Message) -> rusqlite::Result<bool> {
         [message.id.to_string()],
         |row| row.get(0),
     )
-}
-
-/// Appends `record` as a `factory.decision.answered`, without its empty fields.
-fn record(db: &mut Connection, trace: &Trace, mut record: Value) -> rusqlite::Result<()> {
-    if let Value::Object(fields) = &mut record {
-        fields.retain(|_, value| !value.is_null());
-    }
-    let tx = db.transaction()?;
-    trace::record(&tx, trace, "factory.decision.answered", record)?;
-    tx.commit()
 }
 
 /// The task that is not done and owns or subscribes to a resource `message` is about, when the

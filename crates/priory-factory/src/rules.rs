@@ -736,6 +736,17 @@ would turn the overlap hold off: set `overlap = false` instead"
         }
     }
     check_github_tokens(factory, &mut problems);
+    // `cli` is priory-intake's `request::TRIGGER`, which this crate cannot name.
+    if let Some(cli) = factory.triggers.get("cli")
+        && cli.value.decision.is_some()
+    {
+        problems.push(problem(
+            cli,
+            cli.lines.field("decision"),
+            "a person types each `priory request`, so the `cli` trigger takes no `decision`"
+                .to_owned(),
+        ));
+    }
     for trigger in factory.triggers.values() {
         check_band(
             trigger,

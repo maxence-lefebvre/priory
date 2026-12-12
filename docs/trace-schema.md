@@ -699,8 +699,9 @@ now. A calibration with a failed call, or answered by two models, appends no rec
 ## `factory.decision.answered`
 
 The daemon considered asking a decision model: the triage model about a feedback item that a task
-owns or subscribes to, or the intake model about a task request whose trigger names it (see
-[decisions.md](daemon/decisions.md)). A factory with no `[decisions]` table appends none. The record holds no text of the item: the inbox holds the event. Carries no shared
+owns or subscribes to, or the intake model about a task request it holds for it (see
+[decisions.md](daemon/decisions.md)). At intake, only the runner that decides appends one, in the
+transaction that queues the outcome for the log. A factory with no `[decisions]` table appends none. The record holds no text of the item: the inbox holds the event. Carries no shared
 field.
 
 | Field          | Required | Meaning |

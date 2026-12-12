@@ -1,23 +1,37 @@
 //! The intake decision point: before a trigger's task request starts a task, a calibrated model
 //! may drop it as noise or set its band. docs/daemon/decisions.md says what the daemon does.
 
-use super::{
-    Answer, Asked, Point, STATE_LIMIT, answer, calibrated, parse, point, record, seen, spent, store,
-};
+use super::{Answer, Asked, Point, STATE_LIMIT, answer, calibrated, command, parse, point, store};
 use crate::route::TASK_REQUESTED;
-use crate::trace::Trace;
+use crate::trace::{self, Trace};
 use herdr_bus::Message;
-use priory_factory::factory::{Decision, Factory, Point as Named};
+use priory_factory::factory::{Decision, Factory, Point as Named, Trigger};
 use priory_factory::labels::{self, IntakeCase};
 use priory_intake::pre::{DROPPED, TEXT_FIELDS};
-use rusqlite::{Connection, OptionalExtension};
+use priory_intake::request;
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde_json::{Value, json};
+use std::thread::JoinHandle;
 use std::time::Instant;
+
+type Error = Box<dyn std::error::Error>;
 
 const INTAKE: &str = "intake";
 const NOISE: &str = "noise";
 const BAND: &str = "band";
 const NOUL: [&str; 2] = ["yes", "no"];
+
+/// The outcome the deciding runner publishes for a request it did not drop.
+pub const DECIDED: &str = "factory.intake.decided";
+
+/// A request's inbox outcome while the intake model decides it, on the runner that decides.
+pub(crate) const DECIDING: &str = "deciding";
+
+/// A request's inbox outcome once its answer is stored, until its outcome comes back from the log.
+const ANSWERED: &str = "decided";
+
+/// How many intake calls run at once. The other held requests wait in the inbox.
+const AT_ONCE: usize = 4;
 
 /// What a decision model answered both intake questions.
 #[derive(Debug, Clone, PartialEq)]
@@ -66,47 +80,296 @@ fn intake_point(factory: &Factory) -> Result<Point<'_>, String> {
     point(factory, INTAKE, factory.intake(), &blank)
 }
 
-/// Runs the intake model on `question`, and reads both answers from one model.
-fn call(factory: &Factory, decision: &Decision, question: &Value) -> Result<Answers, String> {
-    let stdout = answer(factory, decision, question)?;
-    let noise = parse(&stdout, NOISE, &NOUL)?;
-    let band = parse(&stdout, BAND, &factory.bands())?;
+/// Reads both answers from what one model printed.
+fn answers(stdout: &[u8], bands: &[&str]) -> Result<Answers, String> {
+    let noise = parse(stdout, NOISE, &NOUL)?;
+    let band = parse(stdout, BAND, bands)?;
     Ok(Answers { noise, band })
 }
 
-/// Before the daemon routes `message`: when it is a task request of a trigger that names the
-/// intake point, asks the calibrated model, then drops the request as noise or sets its band when
-/// the model is sure. Every outcome for such a request appends a `factory.decision.answered`.
-pub(crate) fn intake(
-    db: &mut Connection,
-    trace: &Trace,
-    message: &mut Message,
-) -> rusqlite::Result<()> {
-    if message.kind != TASK_REQUESTED {
-        return Ok(());
+/// Runs the intake model on `question`, and reads both answers from one model.
+fn call(factory: &Factory, decision: &Decision, question: &Value) -> Result<Answers, String> {
+    answers(&answer(factory, decision, question)?, &factory.bands())
+}
+
+/// Whether the routing of `message` waits for the intake model: a task request of a trigger that
+/// names the intake point, in a factory with `[decisions.intake]`. A request a person typed, one an
+/// outsider's event raised, and one whose `pre` script decided never wait. Code decides what code
+/// can decide, so the model never overrides a script.
+pub(crate) fn holds(
+    tx: &Connection,
+    message: &Message,
+    factory: &Factory,
+) -> rusqlite::Result<bool> {
+    let data = &message.data;
+    if message.kind != TASK_REQUESTED || !data[INTAKE].is_null() || factory.intake().is_none() {
+        return Ok(false);
     }
-    let factory = trace.factory;
-    let Some(trigger) = message.data["trigger"]
+    let Some(trigger) = data["trigger"]
         .as_str()
+        .filter(|name| *name != request::TRIGGER)
         .and_then(|name| factory.triggers.get(name))
     else {
-        return Ok(());
+        return Ok(false);
     };
-    if trigger.value.decision != Some(Named::Intake) {
-        return Ok(());
+    let pre = &data["pre"];
+    if trigger.value.decision != Some(Named::Intake)
+        || ["asked", "failed", BAND]
+            .iter()
+            .any(|field| !pre[*field].is_null())
+    {
+        return Ok(false);
     }
+    let source: Option<(String, String)> = tx
+        .query_row(
+            "SELECT type, data FROM inbox WHERE id = ?1",
+            [data["source"].as_str().unwrap_or_default()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    Ok(!source.is_some_and(|(kind, event)| {
+        crate::route::outsider(&Message::new(
+            kind,
+            serde_json::from_str(&event).unwrap_or_default(),
+        ))
+    }))
+}
+
+/// Folds the outcome the deciding runner published for a held request. Every runner marks a
+/// dropped request `dropped`, and the runner that holds a kept one routes it, in the band the
+/// model set. Returns the tmux sessions to kill, or none when `message` is no intake outcome
+/// to route here: the drop itself then routes as a `pre` script's drop does.
+pub(crate) fn fold(
+    tx: &Transaction,
+    message: &Message,
+    trace: &Trace,
+    counter: Option<&crate::embed::Counter>,
+) -> Result<Option<Vec<String>>, Error> {
+    let Some(request) = message.data["request"].as_str() else {
+        return Ok(None);
+    };
+    match message.kind.as_str() {
+        DROPPED => {
+            dropped(tx, request)?;
+            Ok(None)
+        }
+        DECIDED => {
+            crate::state::record(tx, message, None, "noted", None)?;
+            let held: Option<String> = tx
+                .query_row(
+                    "SELECT outcome FROM inbox WHERE id = ?1",
+                    [request],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if !matches!(held.as_deref(), Some(DECIDING | ANSWERED)) {
+                return Ok(Some(Vec::new()));
+            }
+            let Some(mut stored) = crate::runners::stored(tx, request)? else {
+                return Ok(Some(Vec::new()));
+            };
+            stored.data[INTAKE] = json!(ANSWERED);
+            if let Some(band) = message.data[BAND].as_str() {
+                stored.data[BAND] = json!(band);
+                stored.data[super::DECIDED] = message.data[super::DECIDED].clone();
+            }
+            Ok(Some(crate::state::route_in(tx, &stored, trace, counter)?))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// Marks the request `request` that the model called noise `dropped`, and ends the claim it won,
+/// unless a later request of its key is live. Every runner reads the log in one order, so each
+/// frees the key alike.
+fn dropped(tx: &Transaction, request: &str) -> rusqlite::Result<()> {
+    tx.execute(
+        "UPDATE claims SET hold = 'ended' WHERE request = ?1 AND hold = 'waiting'
+           AND NOT EXISTS (SELECT 1 FROM inbox AS later
+             WHERE later.subject = claims.key AND later.type = ?2 AND later.outcome != 'dropped'
+               AND later.seq > (SELECT seq FROM inbox WHERE id = ?1))",
+        [request, TASK_REQUESTED],
+    )?;
+    tx.execute(
+        "UPDATE inbox SET outcome = 'dropped' WHERE id = ?1 AND type = ?2
+           AND outcome IN ('deciding', 'decided', 'claiming', 'elsewhere', 'unaccepted')",
+        [request, TASK_REQUESTED],
+    )?;
+    Ok(())
+}
+
+/// The intake calls that run on threads of their own, so a slow model never holds the daemon's
+/// loop, a hook line or an ask's answer.
+#[derive(Default)]
+pub(crate) struct Deciding {
+    calls: Vec<Call>,
+}
+
+struct Call {
+    request: Message,
+    started: Instant,
+    calibrated: String,
+    threshold: f64,
+    done: JoinHandle<Result<Answers, String>>,
+}
+
+/// Decides the requests this runner holds: stores the answer of each call that finished, then
+/// starts a call for each held request, `AT_ONCE` at most. The daemon runs it only once it read
+/// the log to its end, so a replay of the log folds the outcomes it holds and calls nothing.
+pub(crate) fn tick(
+    db: &mut Connection,
+    trace: &Trace,
+    deciding: &mut Deciding,
+) -> Result<(), Error> {
+    let (finished, running): (Vec<_>, Vec<_>) = std::mem::take(&mut deciding.calls)
+        .into_iter()
+        .partition(|call| call.done.is_finished());
+    deciding.calls = running;
+    for call in finished {
+        let millis = call.started.elapsed().as_millis() as u64;
+        let asked = match call.done.join() {
+            Ok(Ok(answers)) => Ok((answers, call.calibrated)),
+            Ok(Err(why)) => Err(Asked::Failed(why)),
+            Err(_) => Err(Asked::Failed("the call panicked".to_owned())),
+        };
+        decide(db, trace, &call.request, asked, call.threshold, millis)?;
+    }
+    let held: Vec<String> = db
+        .prepare("SELECT id FROM inbox WHERE outcome = ?1 ORDER BY seq")?
+        .query_map([DECIDING], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let factory = trace.factory;
+    for id in held {
+        if deciding.calls.len() >= AT_ONCE {
+            break;
+        }
+        if deciding
+            .calls
+            .iter()
+            .any(|call| call.request.id.to_string() == id)
+        {
+            continue;
+        }
+        let Some(request) = crate::runners::stored(db, &id)? else {
+            continue;
+        };
+        let started = Instant::now();
+        let prepared = prepare(db, factory, &request, deciding.calls.len())?;
+        let (decision, question, calibrated) = match prepared {
+            Ok(prepared) => prepared,
+            Err(why) => {
+                let threshold = factory.intake().map_or(1.0, Decision::threshold);
+                let millis = started.elapsed().as_millis() as u64;
+                decide(
+                    db,
+                    trace,
+                    &request,
+                    Err(Asked::Skipped(why)),
+                    threshold,
+                    millis,
+                )?;
+                continue;
+            }
+        };
+        let command = command(factory, decision);
+        let (key_env, timeout) = (decision.key_env.clone(), decision.timeout());
+        let bands: Vec<String> = factory
+            .bands()
+            .iter()
+            .map(|band| band.to_string())
+            .collect();
+        let done = std::thread::spawn(move || {
+            let stdout = super::run(command, Some(&key_env), &question, timeout)?;
+            let bands: Vec<&str> = bands.iter().map(String::as_str).collect();
+            answers(&stdout, &bands)
+        });
+        deciding.calls.push(Call {
+            request,
+            started,
+            calibrated,
+            threshold: decision.threshold(),
+            done,
+        });
+    }
+    Ok(())
+}
+
+/// The point's model, the question about `request` and the model the point is calibrated on, or
+/// why Priory makes no call. `running` calls have not answered yet, and count against the day's.
+#[allow(clippy::type_complexity)]
+fn prepare<'f>(
+    db: &Connection,
+    factory: &'f Factory,
+    request: &Message,
+    running: usize,
+) -> rusqlite::Result<Result<(&'f Decision, Value, String), String>> {
     let Some(decision) = factory.intake() else {
-        return Ok(());
+        return Ok(Err("the factory names no [decisions.intake]".to_owned()));
     };
-    if seen(db, message)? {
+    let name = request.data["trigger"].as_str().unwrap_or_default();
+    let Some(trigger) = factory.triggers.get(name) else {
+        return Ok(Err(format!("the factory has no trigger {name}")));
+    };
+    let calibrated = match calibrated(db, intake_point(factory)) {
+        Ok(model) => model,
+        Err(why) => return Ok(Err(why)),
+    };
+    if let Some(spent) = spent(db, decision, running)? {
+        return Ok(Err(spent));
+    }
+    let state = state(db, request, &trigger.value)?;
+    if state.to_string().len() > STATE_LIMIT {
+        return Ok(Err(format!("the request is over {STATE_LIMIT} bytes")));
+    }
+    let question = question(state, &factory.bands());
+    Ok(Ok((decision, question, calibrated)))
+}
+
+/// Why Priory makes no intake call today, when its `daily_calls` are spent. It counts the calls
+/// every runner published today, its own not read back yet, and its `running` ones. Failed calls
+/// count.
+fn spent(db: &Connection, decision: &Decision, running: usize) -> rusqlite::Result<Option<String>> {
+    let logged: i64 = db.query_row(
+        "SELECT (SELECT count(*) FROM inbox WHERE type IN (?1, ?2)
+                   AND json_extract(data, '$.decision.called') = 1
+                   AND date(time, 'localtime') = date('now', 'localtime'))
+              + (SELECT count(*) FROM sends WHERE json_extract(message, '$.type') IN (?1, ?2)
+                   AND json_extract(message, '$.data.decision.called') = 1)",
+        [DROPPED, DECIDED],
+        |row| row.get(0),
+    )?;
+    let daily = decision.daily_calls();
+    Ok((logged as usize + running >= daily as usize)
+        .then(|| format!("the day's {daily} calls are spent")))
+}
+
+/// Stores what the intake model said of the held `request`, or why it said nothing: the
+/// `factory.decision.answered` record and the outcome for the log, in one transaction with the
+/// request's move to `decided`. So a restart or a redelivered request never asks twice once the
+/// answer is stored. Leaves a request this runner no longer holds alone.
+fn decide(
+    db: &mut Connection,
+    trace: &Trace,
+    request: &Message,
+    asked: Result<(Answers, String), Asked>,
+    threshold: f64,
+    millis: u64,
+) -> rusqlite::Result<()> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let id = request.id.to_string();
+    let held: Option<String> = tx
+        .query_row("SELECT outcome FROM inbox WHERE id = ?1", [&id], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    if held.as_deref() != Some(DECIDING) {
         return Ok(());
     }
-    let item = message.id.to_string();
-    let mut record = json!({ "point": INTAKE, "item": item, "acted": false, "called": false });
-    let started = Instant::now();
-    let asked = asked(db, factory, decision, message, &trigger.value)?;
-    record["millis"] = json!(started.elapsed().as_millis() as u64);
-    record["called"] = json!(matches!(&asked, Ok(_) | Err(Asked::Failed(_))));
+    let called = matches!(&asked, Ok(_) | Err(Asked::Failed(_)));
+    let mut record = json!({
+        "point": INTAKE, "item": id, "acted": false, "called": called, "millis": millis,
+    });
+    let mut action = None;
     match asked.map_err(Asked::why) {
         Err(why) => record["why"] = json!(why),
         Ok((answers, calibrated)) => {
@@ -117,64 +380,120 @@ pub(crate) fn intake(
             {
                 fields.extend(given);
             }
-            match act(message, &answers, &calibrated, decision.threshold()) {
-                Ok(action) => {
+            match act(&answers, &calibrated, threshold, &request.data[BAND]) {
+                Ok(acted) => {
                     record["acted"] = json!(true);
-                    record["action"] = json!(action);
+                    record["action"] = json!(acted.name());
+                    action = Some(acted);
                 }
                 Err(why) => record["why"] = json!(why),
             }
         }
     }
-    self::record(db, trace, record)
+    if let Value::Object(fields) = &mut record {
+        fields.retain(|_, value| !value.is_null());
+    }
+    crate::runners::send(&tx, &outcome(request, &record, action.as_ref()))?;
+    trace::record(&tx, trace, "factory.decision.answered", record)?;
+    tx.execute(
+        "UPDATE inbox SET outcome = ?2 WHERE id = ?1",
+        [id.as_str(), ANSWERED],
+    )?;
+    tx.commit()
 }
 
-/// The model's answers and the model the point is calibrated on, or why there are none.
-fn asked(
-    db: &Connection,
-    factory: &Factory,
-    decision: &Decision,
-    message: &Message,
-    trigger: &priory_factory::factory::Trigger,
-) -> rusqlite::Result<Result<(Answers, String), Asked>> {
-    let pre = &message.data["pre"];
-    let script = pre["script"].as_str().unwrap_or("its pre script");
-    let decided = [
-        ("asked", "asked a person"),
-        ("failed", "failed"),
-        (BAND, "set the band"),
-    ]
-    .into_iter()
-    .find(|(field, _)| !pre[*field].is_null());
-    if let Some((_, what)) = decided {
-        return Ok(Err(Asked::Skipped(format!("{script} {what}"))));
+/// What Priory does on a sure answer of the calibrated model.
+#[derive(Debug, PartialEq)]
+enum Action {
+    /// The request is noise: it starts no task.
+    Dropped(Answer),
+    /// The request moves from its band to the model's.
+    Banded { from: Value, to: Answer },
+}
+
+impl Action {
+    fn name(&self) -> &'static str {
+        match self {
+            Action::Dropped(_) => "dropped",
+            Action::Banded { .. } => "banded",
+        }
     }
-    let calibrated = match calibrated(db, intake_point(factory)) {
-        Ok(model) => model,
-        Err(why) => return Ok(Err(Asked::Skipped(why))),
+}
+
+/// What Priory does with a request in `band` that the model answered, when both answers came from
+/// the calibrated model and it is sure, or why it does nothing.
+fn act(
+    answers: &Answers,
+    calibrated: &str,
+    threshold: f64,
+    band: &Value,
+) -> Result<Action, String> {
+    let Answers { noise, band: to } = answers;
+    if let Some(other) = [noise, to]
+        .into_iter()
+        .find(|answer| answer.model != calibrated)
+    {
+        return Err(format!(
+            "answered by {}, calibrated on {calibrated}",
+            other.model
+        ));
+    }
+    if noise.choice == "yes" && noise.probability >= threshold {
+        return Ok(Action::Dropped(noise.clone()));
+    }
+    if to.probability < threshold {
+        return Err(format!("under the threshold {threshold}"));
+    }
+    if band == to.choice.as_str() {
+        return Err(format!("the request is in {} already", to.choice));
+    }
+    Ok(Action::Banded {
+        from: band.clone(),
+        to: to.clone(),
+    })
+}
+
+/// The outcome of the held `request` for the log, with the answer `record`: a drop, read as a
+/// `pre` script's drop, or the band Priory set, none when it set none. Its id comes from the
+/// request's, so a second publish of it adds nothing to the log.
+fn outcome(request: &Message, record: &Value, action: Option<&Action>) -> Message {
+    let data = &request.data;
+    let (kind, mut fields) = match action {
+        Some(Action::Dropped(noise)) => (
+            DROPPED,
+            json!({
+                "script": format!("decision model {}", noise.model),
+                "exit": null,
+                "reason": format!("noise at {}", noise.probability),
+                "seconds": 0,
+                "source": data["source"],
+            }),
+        ),
+        Some(Action::Banded { from, to }) => (
+            DECIDED,
+            json!({
+                BAND: to.choice,
+                super::DECIDED: {
+                    BAND: { "from": from, "to": to.choice },
+                    "probability": to.probability,
+                    "model": to.model,
+                },
+            }),
+        ),
+        None => (DECIDED, json!({})),
     };
-    if let Some(spent) = spent(db, INTAKE, decision)? {
-        return Ok(Err(Asked::Skipped(spent)));
-    }
-    let state = state(db, message, trigger)?;
-    if state.to_string().len() > STATE_LIMIT {
-        return Ok(Err(Asked::Skipped(format!(
-            "the request is over {STATE_LIMIT} bytes"
-        ))));
-    }
-    let question = question(state, &factory.bands());
-    Ok(call(factory, decision, &question)
-        .map(|answers| (answers, calibrated))
-        .map_err(Asked::Failed))
+    fields["trigger"] = data["trigger"].clone();
+    fields["key"] = data["key"].clone();
+    fields["request"] = json!(request.id.to_string());
+    fields["decision"] = record.clone();
+    let mut message = crate::runners::stamped(kind, fields, &format!("intake/{}", request.id));
+    message.subject = request.subject.clone();
+    message
 }
 
 /// What the model reads about `message`: its source event's type, and the title and text the task
 /// would read, with the trigger's intent and no-op cases.
-fn state(
-    db: &Connection,
-    message: &Message,
-    trigger: &priory_factory::factory::Trigger,
-) -> rusqlite::Result<Value> {
+fn state(db: &Connection, message: &Message, trigger: &Trigger) -> rusqlite::Result<Value> {
     let data = &message.data;
     let source: Option<(String, String)> = db
         .query_row(
@@ -207,59 +526,6 @@ fn state(
         }
         state => state,
     })
-}
-
-/// Drops `message` as noise or sets its band, when the model is the calibrated one and sure, and
-/// returns what it did, or why it did nothing.
-fn act(
-    message: &mut Message,
-    answers: &Answers,
-    calibrated: &str,
-    threshold: f64,
-) -> Result<&'static str, String> {
-    let Answers { noise, band } = answers;
-    if noise.model != calibrated {
-        return Err(format!(
-            "answered by {}, calibrated on {calibrated}",
-            noise.model
-        ));
-    }
-    if noise.choice == "yes" && noise.probability >= threshold {
-        *message = dropped(message, noise);
-        return Ok("dropped");
-    }
-    if band.probability < threshold {
-        return Err(format!("under the threshold {threshold}"));
-    }
-    let from = message.data[BAND].clone();
-    if from == band.choice.as_str() {
-        return Err(format!("the request is in {} already", band.choice));
-    }
-    message.data[BAND] = json!(band.choice);
-    message.data[super::DECIDED] = json!({
-        BAND: { "from": from, "to": band.choice },
-        "probability": band.probability,
-        "model": band.model,
-    });
-    Ok("banded")
-}
-
-/// The drop of `request` that the model called noise, as a `pre` script's drop reads.
-fn dropped(request: &Message, noise: &Answer) -> Message {
-    let data = json!({
-        "trigger": request.data["trigger"],
-        "source": request.data["source"],
-        "key": request.data["key"],
-        "script": format!("decision model {}", noise.model),
-        "exit": null,
-        "reason": format!("noise at {}", noise.probability),
-        "seconds": 0,
-    });
-    let mut message = Message::new(DROPPED, data)
-        .id(request.id)
-        .time(request.time);
-    message.subject = request.subject.clone();
-    message
 }
 
 /// One labeled request, as `priory calibrate intake` prints it.
@@ -427,4 +693,51 @@ pub fn calibrate(db: &mut Connection, factory: &Factory) -> Result<Calibrated, S
     });
     store(db, factory, &point, &model, measured)?;
     Ok(calibrated)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn answer(choice: &str, probability: f64, model: &str) -> Answer {
+        Answer {
+            model: model.to_owned(),
+            choice: choice.to_owned(),
+            probability,
+            input_tokens: None,
+        }
+    }
+
+    #[test]
+    fn a_band_from_another_model_than_the_calibrated_one_is_not_acted_on() {
+        let answers = Answers {
+            noise: answer("no", 0.95, "jev-1.14.0"),
+            band: answer("now", 0.95, "jev-1.15.0"),
+        };
+
+        let acted = act(&answers, "jev-1.14.0", 0.9, &json!("today"));
+
+        assert_eq!(
+            acted,
+            Err("answered by jev-1.15.0, calibrated on jev-1.14.0".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_sure_band_from_the_calibrated_model_moves_the_request() {
+        let answers = Answers {
+            noise: answer("no", 0.95, "jev-1.14.0"),
+            band: answer("now", 0.95, "jev-1.14.0"),
+        };
+
+        let acted = act(&answers, "jev-1.14.0", 0.9, &json!("today"));
+
+        assert_eq!(
+            acted,
+            Ok(Action::Banded {
+                from: json!("today"),
+                to: answers.band.clone()
+            })
+        );
+    }
 }

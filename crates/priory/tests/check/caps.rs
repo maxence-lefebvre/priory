@@ -357,6 +357,28 @@ fn a_trigger_naming_the_intake_point_needs_its_table_and_ten_labeled_cases() {
 }
 
 #[test]
+fn the_cli_trigger_refuses_the_intake_point() {
+    let toml = "name = \"demo\"\n\n[decisions.intake]\nrun = \"decision\"\nkey_env = \"TYPESAFE_API_KEY\"\nevaluation = \"intake.eval.toml\"\n";
+    let mut files = with(
+        "triggers/cli.toml",
+        "workflow = \"implement\"\ndecision = \"intake\"\n",
+    );
+    files.push(("factory.toml", toml));
+
+    let outcome = check(&factory("intake-cli", &files));
+
+    assert_eq!(outcome.code, 1);
+    assert!(
+        outcome.stderr.contains(
+            "triggers/cli.toml:2: a person types each `priory request`, so the `cli` trigger \
+             takes no `decision`\n"
+        ),
+        "{}",
+        outcome.stderr
+    );
+}
+
+#[test]
 fn a_debate_step_with_two_priced_agents_passes_and_explain_prints_its_worst_case() {
     let dir = debate_factory("debate-valid", TWO, READ);
     let outcome = check(&dir);
