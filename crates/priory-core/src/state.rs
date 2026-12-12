@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 183;
+pub(crate) const VERSION: i64 = 184;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3235,6 +3235,26 @@ CREATE INDEX IF NOT EXISTS pull_requests_open ON pull_requests (task) WHERE stat
 "
 );
 
+// Each repository an intake's GitHub poll fetched, by host, and while its fetch fails, its error
+// and since when. A poll writes `polled` every minute, so only a new row or a changed error bumps
+// the revision.
+const SCHEMA_184: &str = "CREATE TABLE IF NOT EXISTS intake_repos (
+  host          TEXT NOT NULL,
+  repo          TEXT NOT NULL,
+  polled        TEXT NOT NULL,
+  error         TEXT,
+  failing_since TEXT,
+  PRIMARY KEY (host, repo)
+);
+CREATE TRIGGER IF NOT EXISTS revision_intake_repos_insert AFTER INSERT ON intake_repos
+  BEGIN UPDATE revision SET value = value + 1; END;
+CREATE TRIGGER IF NOT EXISTS revision_intake_repos_error AFTER UPDATE OF error ON intake_repos
+  WHEN NEW.error IS NOT OLD.error BEGIN UPDATE revision SET value = value + 1; END;
+CREATE TRIGGER IF NOT EXISTS revision_intake_repos_delete AFTER DELETE ON intake_repos
+  BEGIN UPDATE revision SET value = value + 1; END;
+PRAGMA user_version = 184;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -3259,7 +3279,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
     SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176, SCHEMA_177,
-    SCHEMA_178, SCHEMA_179, SCHEMA_180, SCHEMA_181, SCHEMA_182, SCHEMA_183,
+    SCHEMA_178, SCHEMA_179, SCHEMA_180, SCHEMA_181, SCHEMA_182, SCHEMA_183, SCHEMA_184,
 ];
 
 /// What a migration does to the releases before it.
@@ -3400,6 +3420,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 183 only adds `review_limits` and the index `pull_requests_open`: a release before it records
     // no reach and shows no notice.
+    Kind::Additive,
+    // 184 only adds `intake_repos`: a release before it records no repository's poll.
     Kind::Additive,
 ];
 

@@ -379,6 +379,10 @@ pub struct Passed {
 /// succeeded, else its errors joined by `; `.
 pub type Outcomes<'a> = [(&'a str, Option<String>)];
 
+/// Each repository one GitHub poll fetched: none when its fetch succeeded, else its error. It
+/// leaves out the errors that name no repository, such as a review poll's or the thread backlog.
+pub type Repos = BTreeMap<String, Option<String>>;
+
 /// What the state file holds of this machine's runner: its name, in a factory of several, and what
 /// its intake would watch.
 pub struct Local {
@@ -399,7 +403,7 @@ pub type Ended = fn(&str) -> Result<u64, String>;
 /// `merged` reads the task pull requests merged since the time it is given, to read their merge
 /// commits' check runs.
 /// `red` reads the unread reports of red merges since the time it is given, and `recovered` marks one read.
-/// `health` records each poll's outcomes at the poll's time, and how long a source fails before it
+/// `health` records each poll's outcomes and the repositories it fetched at the poll's time, and how long a source fails before it
 /// reports: `[intake] alarm_after` for a poll, none for a source that cannot start.
 /// `ended` lets the Slack shortcut queue a thread again once its task ended.
 /// `report` records each `pre` script's failure, or none to mark the trigger's last one read.
@@ -413,7 +417,7 @@ pub fn run(
     merged: fn(&str) -> Result<Vec<Merge>, String>,
     red: fn(&str) -> Result<Vec<Red>, String>,
     recovered: fn(i64) -> Result<(), String>,
-    health: fn(&Outcomes, Timestamp, Duration) -> Result<(), String>,
+    health: fn(&Outcomes, Option<&Repos>, Timestamp, Duration) -> Result<(), String>,
     ended: Ended,
     report: fn(&str, Option<&str>) -> Result<(), String>,
     reload: &mut dyn FnMut() -> bool,
@@ -467,8 +471,8 @@ pub fn run(
     let started = |source: &str, error: String| {
         let outcomes = [(source, Some(error.clone()))];
         let recorded = now().and_then(|at| {
-            announce(bus, factory, &outcomes, at);
-            health(&outcomes, at, Duration::ZERO)
+            announce(bus, factory, &outcomes, None, at);
+            health(&outcomes, None, at, Duration::ZERO)
         });
         if let Err(unrecorded) = recorded {
             eprintln!("{unrecorded}");
@@ -567,7 +571,16 @@ pub fn run(
                 (Vec::new(), false)
             }
         };
-        let (found, errors) = fetch(&polled, &cursors, &merges, &watching, &mut unchecked);
+        let (found, repo_errors) = fetch(&polled, &cursors, &merges, &watching, &mut unchecked);
+        let mut fetched: Repos = polled
+            .iter()
+            .map(|repo| ((*repo).to_owned(), None))
+            .collect();
+        let mut errors = Vec::new();
+        for (repo, error) in repo_errors {
+            fetched.insert(repo.to_owned(), Some(error.clone()));
+            errors.push(error);
+        }
         // A publish error ends the intake: its restart recovers the source it left behind.
         let hooked = factory.github_webhook().is_some().then_some(&repos);
         let unread = publish_all(
@@ -653,8 +666,8 @@ pub fn run(
             return Err(error);
         }
         let at = now()?;
-        announce(bus, factory, &outcomes, at);
-        let recorded = health(&outcomes, at, factory.intake_alarm_after());
+        announce(bus, factory, &outcomes, Some(&fetched), at);
+        let recorded = health(&outcomes, Some(&fetched), at, factory.intake_alarm_after());
         for error in recorded
             .err()
             .into_iter()
@@ -813,20 +826,20 @@ struct Polled {
 
 /// Fetches every repo, and the error of each that fails: a failing `gh` publishes nothing for its
 /// repo, and the others still publish.
-fn fetch(
-    repos: &BTreeSet<&str>,
+fn fetch<'a>(
+    repos: &BTreeSet<&'a str>,
     cursors: &Cursors,
     merges: &[Merge],
     watches: &[Watch],
     unchecked: &mut HashSet<String>,
-) -> (Vec<Polled>, Vec<String>) {
+) -> (Vec<Polled>, Vec<(&'a str, String)>) {
     let mut polled = Vec::new();
     let mut failed = Vec::new();
     for repo in repos {
         let closed = closed_pulls(watches, repo);
         match issues::fetch_repo(repo, cursors, merges, &closed, unchecked) {
             Ok(found) => polled.extend(found),
-            Err(error) => failed.push(error),
+            Err(error) => failed.push((*repo, error)),
         }
     }
     (polled, failed)
@@ -1342,7 +1355,13 @@ fn viewer(mut kinds: impl Iterator<Item = &'static str>) -> Option<&'static str>
 
 /// Publishes one tick's poll outcomes on a Postgres log, which each runner records as its intake's
 /// health. A herdr-bus log never leaves this machine, whose state `health` already writes.
-fn announce(bus: &dyn Log, factory: &Factory, outcomes: &Outcomes, at: Timestamp) {
+fn announce(
+    bus: &dyn Log,
+    factory: &Factory,
+    outcomes: &Outcomes,
+    repos: Option<&Repos>,
+    at: Timestamp,
+) {
     if factory.log().backend != Backend::Postgres {
         return;
     }
@@ -1352,7 +1371,11 @@ fn announce(bus: &dyn Log, factory: &Factory, outcomes: &Outcomes, at: Timestamp
         .collect();
     let second = at.strftime("%Y-%m-%dT%H:%M:%SZ");
     let host = priory_runtime::room::hostname().unwrap_or_else(|| "?".to_owned());
-    let message = Message::new(POLLED, json!({ "host": host, "sources": sources }))
+    let mut data = json!({ "host": host, "sources": sources });
+    if let Some(repos) = repos {
+        data["repos"] = json!(repos);
+    }
+    let message = Message::new(POLLED, data)
         .id(id(&format!("{POLLED}:{host}:{second}")))
         .subject("intake")
         .time(at);
@@ -1514,7 +1537,13 @@ mod tests {
         let outcomes = [("github", None), ("slack", Some("not_authed".to_owned()))];
         let polled = |toml: &str| {
             std::fs::write(dir.join("factory.toml"), toml).unwrap();
-            announce(&bus, &priory_factory::factory::load(&dir).0, &outcomes, at);
+            announce(
+                &bus,
+                &priory_factory::factory::load(&dir).0,
+                &outcomes,
+                None,
+                at,
+            );
             Log::messages(&bus, OUTPUT, None, 10).unwrap()
         };
 

@@ -1183,9 +1183,10 @@ time to the second.
 | ----- | ---- | ------- |
 | `host` | string, optional | The host name of the machine whose intake polled. A message without it records under `?` |
 | `sources` | object | Each source the tick polled, `github`, `linear` or `slack`, and its error; null when its poll succeeded |
+| `repos` | object, optional | Each repository the GitHub poll fetched, as `owner/name`, and its fetch error; null when the fetch succeeded. Errors that name no repository, such as a review poll's, stay out. A message without it records no repository |
 
 ```json
-{ "host": "diocese", "sources": {"github": null, "slack": "not_authed"} }
+{ "host": "diocese", "sources": {"github": "HTTP 404", "slack": "not_authed"}, "repos": {"acme/gears": "HTTP 404", "acme/widgets": null} }
 ```
 
 ## Runners

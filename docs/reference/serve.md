@@ -454,6 +454,7 @@ Each item:
 | `autopilot_left` | string or null | Why [autopilot](../daemon/waits.md#autopilot) left an `ask` item to the person, or null. Other kinds have none |
 | `generation` | integer or null | The task's generation |
 | `candidates` | array | A `memories` item's waiting candidates. Other kinds have none |
+| `folded` | array | The `report` item of an intake source that fails: the timed-out waits on the repositories it fails to poll that fold under it, each an `ask` item, which then leave `items` and `ranked`. Other reports have none. See [desk.md](../daemon/desk.md#waits-on-a-failing-source) |
 | `snoozed_until`, `snoozed_at`, `back_early` | | The item's [snooze](#snooze) |
 | `acknowledged_by`, `acknowledged_at` | string or null | Who [acknowledged](../daemon/desk.md#acknowledge) the item and when, as RFC 3339 UTC, or null while no one did since it last came back |
 | `runner`, `last_seen` | | An `ask` item's runner, in a factory of several, and for another runner's ask when that runner was last alive. Another runner's ask has `<runner>:<ask>` as `id`, a null `task` and no snooze, and ranks with the local asks |

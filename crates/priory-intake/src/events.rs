@@ -1169,6 +1169,11 @@ pub struct IntakePolled {
     /// Each source the tick polled, `github`, `linear` or `slack`, and its error; null when the
     /// poll succeeded.
     pub sources: std::collections::BTreeMap<String, Option<String>>,
+    /// Each repository the GitHub poll fetched, as `owner/name`, and its fetch error; null when
+    /// the fetch succeeded. Errors that name no repository, such as a review poll's, stay out. A
+    /// message without it, from an intake before this field, records no repository.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repos: Option<std::collections::BTreeMap<String, Option<String>>>,
 }
 
 /// A runner claims a task's key: for a request no runner holds, to take over a waiting task of a

@@ -169,6 +169,36 @@ that feeds it.
 A trigger's failing `pre` script posts an `intake` report too, which ranks as an alarm but adds no
 banner (see [pre.md](../intake/pre.md#when-it-fails)).
 
+### Waits on a failing source
+
+A wait on a repository's events cannot fire while the intake fails to poll that repository, so the
+daemon's checks gates time out and ask a person (see
+[waits.md](waits.md#checks-that-stay-pending)). Such a `ci-timeout` or `red-base-timeout` ask folds
+under the failing intake's unread `github` report when all of these hold:
+
+- The intake's last poll failed to fetch the gate's own repository. An error that names no
+  repository, such as a review poll's or the thread backlog, folds nothing.
+- No other intake polled that repository cleanly in the 5 minutes before the newest poll.
+- The repository was already failing when the gate's wait started: when the gate was made, or for a
+  `red-base-timeout`, when it [parked](waits.md#a-red-base-branch) on its red base. A
+  repository that began to fail later in the wait folds nothing, since its events could have come
+  before the failure.
+
+The report's line ends with `` ; it folds <n> timed-out waits; see them with `priory asks` ``, and
+`priory desk --json` and `/api/desk` carry the asks as the report's `folded`. A folded ask does not
+rank, is never the next thing, and sends no notification or repeat. `priory asks` still lists it,
+and an answer to it works as before.
+
+The daemon matches an ask to a repository by the ask's name and its gate's stored resource, such as
+`github:owner/repo#7`, never by the row's text. It learns each repository's poll from the intake's
+[`factory.intake.polled`](../reference/events.md#factoryintakepolled) `repos`. An intake before that
+field folds nothing. Every other ask stays a row of its own.
+
+Once the repository polls again, the report is read and each folded ask that is still open returns
+as a row. It sends no notification at once: the daemon counts it as a new sighting, so it
+[repeats](serve.md#repeats) once after `[desk] repeat`. An ask first raised while it
+folds never gets its first push, so that repeat is the only notification it sends.
+
 The banner also carries the daemon's own troubles, joined by `; `:
 
 - `the log is unreachable since <time>: ...`, while the daemon cannot reach its log (see
