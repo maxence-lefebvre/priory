@@ -256,8 +256,8 @@ wait 3 fired: ana commented on src/lib.rs:12 of github:owner/name#57: Rename thi
 ```
 
 A review whose `state` is `approved` or `dismissed` does not fire the checks gate, since it asks the
-agent for nothing. An item that a calibrated triage model sorted `nothing-to-do` fires no wait and
-no gate (see [decisions.md](decisions.md)). A comment on an issue or a Linear issue, or a Slack
+agent for nothing. An item that a calibrated triage model sorted `nothing-to-do`, or `persons-call`
+with the person asked, fires no wait and no gate (see [decisions.md](decisions.md)). A comment on an issue or a Linear issue, or a Slack
 reply, that the task subscribes to fires the checks gate the same way, so a request made while a
 stack waits to merge reaches the agent.
 

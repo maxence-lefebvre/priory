@@ -6364,6 +6364,12 @@ pub(crate) fn first_prompt(
     if crate::triage::any(tx, &events)? {
         text = format!("{text}\n{}", crate::triage::RULE);
     }
+    if let Some(pending) = crate::decision::pending(tx, task)? {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&pending);
+    }
     let held = match debate {
         Some(_) => Vec::new(),
         None => {
@@ -6462,25 +6468,27 @@ fn held(tx: &Transaction, task: i64) -> rusqlite::Result<Vec<(i64, String)>> {
 
 /// Each event `task` kept that no prompt carries, by seq, with whether a subscription delivered it
 /// (its inbox entry belongs to another task) and its line: its own kept events, those a
-/// subscription kept for it, and with `source` its source event, leaving out `except`.
+/// subscription kept for it, and with `source` its source event, leaving out `except` and each item
+/// that waits for the person's call.
 pub(crate) fn unread(
     tx: &Transaction,
     task: i64,
     source: bool,
     except: Option<i64>,
 ) -> rusqlite::Result<Vec<(i64, bool, String)>> {
-    let mut statement = tx.prepare(
+    let pending = crate::decision::PENDING;
+    let mut statement = tx.prepare(&format!(
         "SELECT seq, 0, type, subject, data, id = (SELECT source FROM tasks WHERE id = ?1)
-         FROM inbox WHERE outbox IS NULL AND seq IS NOT ?3
+         FROM inbox WHERE outbox IS NULL AND seq IS NOT ?3 AND NOT {pending}
            AND ((task = ?1 AND outcome = 'kept')
              OR (?2 AND id = (SELECT source FROM tasks WHERE id = ?1)))
          UNION ALL
          SELECT inbox.seq, 1, inbox.type, inbox.subject, inbox.data, 0
          FROM subscription_deliveries AS heard JOIN inbox ON inbox.seq = heard.seq
          WHERE heard.task = ?1 AND heard.outcome = 'kept' AND heard.outbox IS NULL
-           AND heard.seq IS NOT ?3
-         ORDER BY 1",
-    )?;
+           AND heard.seq IS NOT ?3 AND NOT {pending}
+         ORDER BY 1"
+    ))?;
     let mut rows = statement.query(params![task, source, except])?;
     let mut events = Vec::new();
     while let Some(row) = rows.next()? {

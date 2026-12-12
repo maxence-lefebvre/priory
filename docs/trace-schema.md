@@ -707,7 +707,7 @@ field.
 | -------------- | -------- | ------- |
 | `point`        | yes      | The decision point, `triage` |
 | `item`         | yes      | The feedback item's URL |
-| `acted`        | yes      | Whether Priory settled the item on the answer |
+| `acted`        | yes      | Whether Priory settled the item on the answer, or asked the person about it |
 | `called`       | yes      | Whether Priory ran the command. `daily_calls` counts these |
 | `millis`       | yes      | How long the check and the call took |
 | `why`          | no       | Why Priory did not act, such as `under the threshold 0.9` or `it ran past 5s` |
@@ -715,6 +715,7 @@ field.
 | `choice`       | no       | Its choice |
 | `probability`  | no       | The probability it gave its choice |
 | `input_tokens` | no       | The input tokens the answer reported |
+| `asks`         | no       | The ids of the asks the daemon raised, one per task, when it acted on a `persons-call` |
 
 ```json
 {

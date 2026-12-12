@@ -2001,6 +2001,9 @@ pub fn desk(
     for item in list.iter_mut().filter(|item| item["kind"] == "memories") {
         item["candidates"] = json!(crate::memories::list(db, false)?);
     }
+    // Both before the ranking, so an item a cause folds is never `next`. The log folds `queue`
+    // rows and the intake folds timeout asks, so neither takes the other's rows.
+    let mut log = crate::suppress::log(db, list)?;
     crate::suppress::intake(db, list)?;
     let mut ranked = rank(list);
     for item in list.iter_mut().chain(ranked.iter_mut()) {
@@ -2008,8 +2011,19 @@ pub fn desk(
             unlisted(folded);
         }
     }
+    for folded in log
+        .get_mut("folded")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        unlisted(folded);
+    }
     list.iter_mut().for_each(unlisted);
     list.retain(|item| all || item["snoozed_until"].is_null());
+    if let Some(folded) = log.get_mut("folded").and_then(Value::as_array_mut) {
+        folded.retain(|item| all || item["snoozed_until"].is_null());
+    }
     let pause = crate::suppress::pause(db, list)?;
     let spend_caps = crate::suppress::caps(db, list)?;
     list.extend(crate::runners::unaccepted_desk_items(db)?);
@@ -2064,6 +2078,7 @@ pub fn desk(
         "paused": paused,
         "paused_until": paused_until.flatten(),
         "pause": pause,
+        "log": log,
         "quiet_until": crate::quiet::until(db, now)?
             .map(|until| until.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()),
         "autopilot": crate::autopilot::status(db)?,
