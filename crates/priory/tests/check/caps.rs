@@ -361,7 +361,7 @@ fn the_cli_trigger_refuses_the_intake_point() {
     let toml = "name = \"demo\"\n\n[decisions.intake]\nrun = \"decision\"\nkey_env = \"TYPESAFE_API_KEY\"\nevaluation = \"intake.eval.toml\"\n";
     let mut files = with(
         "triggers/cli.toml",
-        "workflow = \"implement\"\ndecision = \"intake\"\n",
+        "source = \"cli\"\nworkflow = \"implement\"\ndecision = \"intake\"\n",
     );
     files.push(("factory.toml", toml));
 
@@ -370,7 +370,7 @@ fn the_cli_trigger_refuses_the_intake_point() {
     assert_eq!(outcome.code, 1);
     assert!(
         outcome.stderr.contains(
-            "triggers/cli.toml:2: a person types each `priory request`, so the `cli` trigger \
+            "triggers/cli.toml:3: a person types each `priory request`, so the `cli` trigger \
              takes no `decision`\n"
         ),
         "{}",
