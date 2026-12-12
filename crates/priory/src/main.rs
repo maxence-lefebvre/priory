@@ -1852,9 +1852,10 @@ fn report_consults(args: Vec<String>) -> ExitCode {
         let db = state::open()?;
         let start = report::start(&db, &since, &now.to_string())?;
         let rows = report::consults::consults(&db, &start)?;
+        let steps = report::consults::steps(&db, &start)?;
         match json {
-            true => state::emit(&report::consults::json(&start, &rows).to_string()),
-            false => report::consults::print(&rows),
+            true => state::emit(&report::consults::json(&start, &rows, &steps).to_string()),
+            false => report::consults::print(&rows, &steps),
         }
         Ok(())
     });
