@@ -868,6 +868,12 @@
             "integer",
             "null"
           ]
+        },
+        "review_limit_notice": {
+          "default": null,
+          "description": "How long a lane's or a batch's count stays at its review limit before the desk shows a\nnotice; one day when unset.",
+          "pattern": "^0*[1-9][0-9]*[smhd]$",
+          "type": "string"
         }
       },
       "type": "object"
