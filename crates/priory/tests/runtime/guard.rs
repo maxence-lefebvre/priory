@@ -373,3 +373,122 @@ fn an_uncapped_step_records_no_call_the_workflows_allow_lets_through() {
         .count();
     assert_eq!(allowed, 0);
 }
+
+/// A daemon whose autonomous `build` step has `step`, and whose factory caps guards with `caps`.
+fn with_guard_caps(name: &str, step: &str, caps: &str) -> Setup {
+    let setup = Setup::with_workflow(name, &autonomous_build(step));
+    fs::write(
+        setup.dir.join("factory/factory.toml"),
+        format!("name = \"demo\"\n\n[guard.caps]\n{caps}\n"),
+    )
+    .unwrap();
+    setup
+}
+
+/// The reasons the guard gave for the calls it denied, `None` for each it let through.
+fn decisions(setup: &mut Setup, calls: usize) -> Vec<Option<String>> {
+    setup
+        .replied(calls)
+        .iter()
+        .map(|reply| guard_denied(reply).map(str::to_owned))
+        .collect()
+}
+
+#[test]
+fn a_guard_cap_lets_its_calls_through_and_denies_the_one_past_it() {
+    let mut setup = with_guard_caps(
+        "guard-cap-run",
+        "guard = { allow = [\"linear-write\"] }",
+        "linear-write = { max_per_run = 2 }",
+    );
+    setup.calls(&[json!(creates(1, 3))]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let decisions = decisions(&mut setup, 3);
+    assert_eq!(decisions[..2], [None, None], "{decisions:?}");
+    let reason = decisions[2]
+        .as_deref()
+        .unwrap_or_else(|| panic!("{decisions:?}"));
+    assert!(
+        reason.contains("calls of guard `linear-write` in this task, the guard's `[guard.caps]` `max_per_run` of 2"),
+        "{reason}"
+    );
+    let allowed = setup
+        .trace()
+        .into_iter()
+        .filter(|event| event["type"] == "factory.tool.allowed")
+        .count();
+    assert_eq!(allowed, 2);
+}
+
+#[test]
+fn a_guard_cap_below_the_steps_cap_wins() {
+    let mut setup = with_guard_caps(
+        "guard-cap-lower",
+        "guard = { allow = [\"linear-write\"] }\nmax_per_run = 3",
+        "linear-write = { max_per_run = 1 }",
+    );
+    setup.calls(&[json!(creates(1, 2))]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let decisions = decisions(&mut setup, 2);
+    assert_eq!(decisions[0], None, "{decisions:?}");
+    let reason = decisions[1]
+        .as_deref()
+        .unwrap_or_else(|| panic!("{decisions:?}"));
+    assert!(
+        reason.contains("`[guard.caps]` `max_per_run` of 1"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn a_step_cap_below_the_guards_cap_wins() {
+    let mut setup = with_guard_caps(
+        "guard-cap-higher",
+        "guard = { allow = [\"linear-write\"] }\nmax_per_run = 1",
+        "linear-write = { max_per_run = 5 }",
+    );
+    setup.calls(&[json!(creates(1, 2))]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let decisions = decisions(&mut setup, 2);
+    assert_eq!(decisions[0], None, "{decisions:?}");
+    let reason = decisions[1]
+        .as_deref()
+        .unwrap_or_else(|| panic!("{decisions:?}"));
+    assert!(
+        reason.contains("guarded calls in this task, its `max_per_run` of 1"),
+        "{reason}"
+    );
+    assert!(!reason.contains("[guard.caps]"), "{reason}");
+}
+
+#[test]
+fn a_guard_cap_leaves_the_other_guards_of_its_step_alone() {
+    let mut setup = with_guard_caps(
+        "guard-cap-other",
+        "guard = { allow = [\"linear-write\", \"slack-write\"] }",
+        "slack-write = { max_per_run = 1 }",
+    );
+    let mut calls = creates(1, 3);
+    calls.push(bash("slack chat send --text one"));
+    calls.push(bash("slack chat send --text two"));
+    setup.calls(&[json!(calls)]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let decisions = decisions(&mut setup, 5);
+    assert_eq!(decisions[..4], [None, None, None, None], "{decisions:?}");
+    let reason = decisions[4]
+        .as_deref()
+        .unwrap_or_else(|| panic!("{decisions:?}"));
+    assert!(reason.contains("guard `slack-write`"), "{reason}");
+}

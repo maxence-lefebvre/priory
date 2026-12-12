@@ -117,9 +117,10 @@ pub(crate) fn decide(
     if workflow.is_some_and(|flow| flow.guard.allow.contains(&call.guard)) {
         let why = format!("workflow {} allows {}", run.workflow, call.guard);
         // A capped step's caps still count a call of a guard it names itself.
+        let guard_capped = trace.factory.guards().caps.contains_key(&call.guard);
         let capped = step.filter(|step| {
             step.guard.allow.contains(&call.guard)
-                && (step.max_per_run.is_some() || step.max_per_day.is_some())
+                && (step.max_per_run.is_some() || step.max_per_day.is_some() || guard_capped)
         });
         return match capped {
             Some(step) => grant(db, call, &run, step, trace, why),
@@ -191,8 +192,9 @@ pub(crate) fn decide(
 }
 
 /// Lets through a call of a guard the irreversible `step` names, unless it is past the step's
-/// `max_per_run` or `max_per_day`, and records each call it lets through as `factory.tool.allowed`.
-/// A staged task's call is recorded as `factory.tool.staged` instead, and denied.
+/// `max_per_run` or `max_per_day`, or the guard's own in `[guard.caps]`, and records each call it
+/// lets through as `factory.tool.allowed`. A staged task's call is recorded as
+/// `factory.tool.staged` instead, and denied.
 fn grant(
     db: &mut Connection,
     call: &Call,
@@ -202,38 +204,69 @@ fn grant(
     why: String,
 ) -> rusqlite::Result<Result<String, String>> {
     let tx = db.transaction()?;
+    let guard_cap = trace
+        .factory
+        .guards()
+        .caps
+        .remove(&call.guard)
+        .unwrap_or_default();
+    // The step's caps count every guard it names, a guard's cap only its own calls.
+    let caps = [
+        (step.max_per_run, Window::Run, None),
+        (step.max_per_day, Window::Day, None),
+        (
+            guard_cap.max_per_run,
+            Window::Run,
+            Some(call.guard.as_str()),
+        ),
+        (
+            guard_cap.max_per_day,
+            Window::Day,
+            Some(call.guard.as_str()),
+        ),
+    ];
     let mut past = None;
-    if let Some(cap) = step.max_per_run {
-        let made: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM trace WHERE type = 'factory.tool.allowed'
-             AND json_extract(event, '$.data.task') = ?1 AND json_extract(event, '$.data.step') = ?2",
-            params![run.task.to_string(), run.step],
-            |row| row.get(0),
-        )?;
-        if usize::try_from(made).is_ok_and(|made| made >= cap.get()) {
-            past = Some(format!(
-                "step `{}` made {made} guarded calls in this task, its `max_per_run` of {cap}",
-                run.step
-            ));
+    for (cap, window, guard) in caps {
+        let Some(cap) = cap else { continue };
+        let made: i64 = match window {
+            Window::Run => tx.query_row(
+                "SELECT COUNT(*) FROM trace WHERE type = 'factory.tool.allowed'
+                 AND json_extract(event, '$.data.task') = ?1 AND json_extract(event, '$.data.step') = ?2
+                 AND (?3 IS NULL OR json_extract(event, '$.data.guard') = ?3)",
+                params![run.task.to_string(), run.step, guard],
+                |row| row.get(0),
+            )?,
+            Window::Day => tx.query_row(
+                "SELECT COUNT(*) FROM trace JOIN tasks
+                   ON tasks.id = CAST(json_extract(trace.event, '$.data.task') AS INTEGER)
+                 WHERE trace.type = 'factory.tool.allowed' AND julianday(trace.time) >= julianday(?1)
+                 AND json_extract(trace.event, '$.data.workflow') = ?2
+                 AND json_extract(trace.event, '$.data.step') = ?3
+                 AND tasks.trigger IS (SELECT trigger FROM tasks WHERE id = ?4)
+                 AND (?5 IS NULL OR json_extract(trace.event, '$.data.guard') = ?5)",
+                params![midnight(), run.workflow, run.step, run.task, guard],
+                |row| row.get(0),
+            )?,
+        };
+        if usize::try_from(made).is_ok_and(|made| made < cap.get()) {
+            continue;
         }
-    }
-    if let (None, Some(cap)) = (&past, step.max_per_day) {
-        let made: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM trace JOIN tasks
-               ON tasks.id = CAST(json_extract(trace.event, '$.data.task') AS INTEGER)
-             WHERE trace.type = 'factory.tool.allowed' AND julianday(trace.time) >= julianday(?1)
-             AND json_extract(trace.event, '$.data.workflow') = ?2
-             AND json_extract(trace.event, '$.data.step') = ?3
-             AND tasks.trigger IS (SELECT trigger FROM tasks WHERE id = ?4)",
-            params![midnight(), run.workflow, run.step, run.task],
-            |row| row.get(0),
-        )?;
-        if usize::try_from(made).is_ok_and(|made| made >= cap.get()) {
-            past = Some(format!(
-                "step `{}` made {made} guarded calls today across its trigger's tasks, its `max_per_day` of {cap}",
-                run.step
-            ));
-        }
+        let step = &run.step;
+        past = Some(match (window, guard) {
+            (Window::Run, None) => format!(
+                "step `{step}` made {made} guarded calls in this task, its `max_per_run` of {cap}"
+            ),
+            (Window::Day, None) => format!(
+                "step `{step}` made {made} guarded calls today across its trigger's tasks, its `max_per_day` of {cap}"
+            ),
+            (Window::Run, Some(guard)) => format!(
+                "step `{step}` made {made} calls of guard `{guard}` in this task, the guard's `[guard.caps]` `max_per_run` of {cap}"
+            ),
+            (Window::Day, Some(guard)) => format!(
+                "step `{step}` made {made} calls of guard `{guard}` today across its trigger's tasks, the guard's `[guard.caps]` `max_per_day` of {cap}"
+            ),
+        });
+        break;
     }
     let decision = match past {
         Some(why) => {
@@ -275,6 +308,14 @@ fn staged(call: &Call, run: &Run) -> String {
         "Priory recorded `{}` and did not run it: task {} is a staged trial, so step `{}` writes nothing, and a person reads the calls it would make. Do not try it another way. Carry on with the rest of the step, and list the call in your result.",
         call.call, run.task, run.step
     )
+}
+
+/// The span a write cap counts calls over.
+enum Window {
+    /// The task's calls at the step, across every run and generation of it.
+    Run,
+    /// The step's calls since local midnight, across its trigger's tasks of the workflow.
+    Day,
 }
 
 /// The start of today on this machine's clock, as UTC for the trace's times.

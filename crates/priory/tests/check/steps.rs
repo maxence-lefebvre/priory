@@ -514,3 +514,29 @@ fn an_unreadable_folder_fails_the_check() {
         outcome.stderr
     );
 }
+
+#[test]
+fn a_guard_cap_on_a_guard_a_step_may_name_passes() {
+    let factory_toml =
+        "name = \"demo\"\n\n[guard.caps]\ngh-pr-comment = { max_per_run = 3, max_per_day = 10 }\n";
+    let outcome = check(&factory("guard-cap", &with("factory.toml", factory_toml)));
+
+    assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+}
+
+#[test]
+fn a_guard_cap_on_an_unknown_or_never_granted_guard_is_refused() {
+    let factory_toml = "name = \"demo\"\n\n[guard.caps]\ngh-pr-coment = { max_per_run = 3 }\npriory-person = { max_per_run = 1 }\ngh-issue-comment = {}\n";
+    let outcome = check(&factory(
+        "guard-cap-bad",
+        &with("factory.toml", factory_toml),
+    ));
+
+    assert_eq!(outcome.code, 1);
+    assert_eq!(
+        outcome.stderr,
+        "factory.toml:3: `[guard.caps]` names `gh-issue-comment`, and caps nothing: set `max_per_run` or `max_per_day`\n\
+         factory.toml:3: `[guard.caps]` names `gh-pr-coment`, which is no built-in guard nor one of `[guard]` in factory.toml\n\
+         factory.toml:3: `[guard.caps]` names `priory-person`, which only a person runs, so nothing may grant it\n"
+    );
+}

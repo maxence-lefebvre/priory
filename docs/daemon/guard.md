@@ -61,6 +61,13 @@ list what it held back in its result. A denied call does not count. The caps als
 that the workflow's `guard.allow` lets through, when the step's own `guard.allow` names the same
 guard. A call of a guard that only the workflow names is neither counted nor capped.
 
+[`[guard.caps]`](../reference/factory.md#guard) in `factory.toml` caps one guard at every step
+that names it in its own `guard.allow`, such as three `gh-pr-comment` calls per run. Its
+`max_per_run` and `max_per_day` count the same records over the same spans as the step's keys, but
+only the calls of that guard. A step's cap and a guard's cap both apply, so the lower one denies
+first, and the denial names the cap it reached: the step's, or the guard's in `[guard.caps]`. A
+guard's cap does not add up its calls across steps or workflows.
+
 `examples/errors/` caps its filing step at 3 issue tracker writes per run and 10 per day.
 
 ## Built-in guards
