@@ -1537,7 +1537,13 @@ mod tests {
         let outcomes = [("github", None), ("slack", Some("not_authed".to_owned()))];
         let polled = |toml: &str| {
             std::fs::write(dir.join("factory.toml"), toml).unwrap();
-            announce(&bus, &priory_factory::factory::load(&dir).0, &outcomes, at);
+            announce(
+                &bus,
+                &priory_factory::factory::load(&dir).0,
+                &outcomes,
+                None,
+                at,
+            );
             Log::messages(&bus, OUTPUT, None, 10).unwrap()
         };
 

@@ -247,7 +247,11 @@ mod tests {
                 json!(11)
             ]
         );
-        let mut items = vec![json!({ "kind": "report", "id": 10, "what": "intake: x" })];
+        let mut items = vec![
+            json!({ "kind": "ask", "id": "ci-timeout-1-2" }),
+            json!({ "kind": "ask", "id": "red-base-timeout-1-4" }),
+            json!({ "kind": "report", "id": 10, "what": "intake: x" }),
+        ];
         intake(&db, &mut items).unwrap();
         assert_eq!(
             items[0]["what"],
