@@ -261,10 +261,33 @@ mod tests {
     fn a_comment_whose_script_drops_its_request_reopens_nothing() {
         let factory = factory("drops", true);
         let mut db = done();
+        let comment = comment();
+        let request = request(&comment, None);
+        let dropped = Message::new(
+            priory_intake::pre::DROPPED,
+            json!({ "trigger": "comments", "source": comment.id.to_string(), "key": KEY,
+                    "script": "scripts/pre", "exit": 1, "reason": "not for us",
+                    "seconds": 0.1 }),
+        )
+        .id(request.id)
+        .time(request.time)
+        .subject(KEY);
 
-        routed(&mut db, &factory, &comment());
+        routed(&mut db, &factory, &comment);
+        routed(&mut db, &factory, &dropped);
 
-        assert_eq!(task(&db).0, "done");
+        let (state, _, tasks, asks) = task(&db);
+        assert_eq!(state, "done");
+        assert_eq!(tasks, 1);
+        assert!(asks.is_empty());
+        let reached: Option<i64> = db
+            .query_row(
+                "SELECT task FROM inbox WHERE id = ?1",
+                [dropped.id.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(reached, None);
     }
 
     #[test]

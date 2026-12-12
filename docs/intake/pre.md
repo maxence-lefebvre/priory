@@ -83,8 +83,9 @@ cannot decide alone. Its stdout is either a JSON object or plain text:
   is not JSON, such as an echoed issue title, is still the question.
 - With no question, the ask reads `<argv[0]> asks whether to start this task`.
 
-Priory removes control characters and terminal escape sequences from the question, and from exit
-1's reason, before they reach stderr, the desk or an ask.
+Priory removes control characters, terminal escape sequences and Unicode format characters, such
+as a right-to-left override or a zero-width space, from the question, from exit 1's reason and from
+the stderr tail of a failure. It does so before they reach stderr, the desk or an ask.
 
 The request carries the question as `pre.asked` (see
 [events.md](../reference/events.md#factorytaskrequested)). The task it creates is held on one
@@ -141,6 +142,10 @@ A script that fails did not decide. `on_error` says what happens to the request:
 
 The default loses nothing: a script with a typo lets the alerts through as tasks, and the desk says
 so.
+
+With `drop`, a failed script also loses a comment on a done task's pull request. The script's
+request, not the comment, reopens the task, so a dropped request leaves the task done. Keep `pass`
+on a pull request comment trigger to have such a comment reopen its task when the script fails.
 
 A script that exits 3 always holds its request on an ask, whatever `on_error` says. When its output
 breaks a rule, such as a band the factory lacks, a `reason` that is not a string or an unknown

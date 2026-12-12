@@ -4953,10 +4953,15 @@ fn joined(
     Ok(reached.into_iter().chain(owners(tx, resources)?).collect())
 }
 
-/// Whether a comment's task request `message` joins a task here: the one its comment reached, or
-/// an active one that owns its pull request.
-pub(crate) fn joins(tx: &Transaction, message: &Message) -> rusqlite::Result<bool> {
-    Ok(!joined(tx, message, &route::resources(message))?.is_empty())
+/// Whether a comment's task request `message` joins a task here: the one its comment reached, an
+/// active one that owns its pull request, or the done one a screened comment's request reopens.
+pub(crate) fn joins(
+    tx: &Transaction,
+    message: &Message,
+    factory: &Factory,
+) -> rusqlite::Result<bool> {
+    Ok(!joined(tx, message, &route::resources(message))?.is_empty()
+        || crate::screened::reopenable(tx, message, factory)?.is_some())
 }
 
 /// Whether the newest task keyed `key` failed or was dropped. A trial from `priory trigger try`

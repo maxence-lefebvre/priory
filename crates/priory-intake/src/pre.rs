@@ -318,9 +318,16 @@ pub fn asking(stdout: &[u8]) -> (Option<String>, Result<Changes, String>) {
     }
 }
 
-/// `why`, followed by the script's stderr tail when it printed one.
+/// `why`, followed by the script's stderr tail when it printed one, its lines joined by spaces
+/// and each made printable.
 fn with_stderr(why: String, stderr: &str) -> String {
-    match stderr {
+    let tail = stderr
+        .lines()
+        .map(|line| printable(line).trim().to_owned())
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    match tail.as_str() {
         "" => why,
         tail => format!("{why}: {tail}"),
     }
@@ -341,8 +348,9 @@ fn first_line(text: &str) -> Option<String> {
         .filter(|line| !line.is_empty())
 }
 
-/// `text` without control characters and the terminal escape sequences they start, a tab as a
-/// space, so a script's line cannot restyle or rewrite a terminal or the desk.
+/// `text` without control characters, the terminal escape sequences they start and format
+/// characters, a tab as a space, so a script's line cannot restyle, reorder or rewrite a terminal
+/// or the desk.
 fn printable(text: &str) -> String {
     let mut kept = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
@@ -374,11 +382,40 @@ fn printable(text: &str) -> String {
             '\u{1b}' => {
                 chars.next();
             }
-            c if c.is_control() => {}
+            c if c.is_control() || format(c) => {}
             c => kept.push(c),
         }
     }
     kept
+}
+
+/// Whether `c` is a Unicode format character (general category Cf), such as a bidirectional
+/// override or a zero-width space, which reorders or hides text without showing itself.
+fn format(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{600}'..='\u{605}'
+            | '\u{61c}'
+            | '\u{6dd}'
+            | '\u{70f}'
+            | '\u{890}'..='\u{891}'
+            | '\u{8e2}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206f}'
+            | '\u{feff}'
+            | '\u{fff9}'..='\u{fffb}'
+            | '\u{110bd}'
+            | '\u{110cd}'
+            | '\u{13430}'..='\u{1343f}'
+            | '\u{1bca0}'..='\u{1bca3}'
+            | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0001}'
+            | '\u{e0020}'..='\u{e007f}'
+    )
 }
 
 /// `changes`, refused when it names a field a script cannot set or holds a value that is not a
@@ -575,6 +612,11 @@ mod tests {
     /// What `pre` decides for a script that ended as `ended` and printed `stdout`, with `on_error`
     /// `pass`, for a request in the band `today`.
     fn judged(ended: Ended, stdout: &[u8]) -> Decided {
+        judged_with(ended, stdout, "")
+    }
+
+    /// What `judged` decides when the script also printed `stderr`.
+    fn judged_with(ended: Ended, stdout: &[u8], stderr: &str) -> Decided {
         let pre: Pre = serde_json::from_value(json!({ "argv": ["scripts/pre"] })).unwrap();
         let source = Message::new("github.issues.labeled", json!({ "title": "T" }));
         let request = Message::new(
@@ -584,7 +626,7 @@ mod tests {
         let ran = Bounded {
             ended,
             stdout: stdout.to_vec(),
-            stderr: String::new(),
+            stderr: stderr.to_owned(),
             seconds: 0.1,
         };
         judge(
@@ -663,6 +705,40 @@ mod tests {
     }
 
     #[test]
+    fn a_question_and_a_stderr_tail_lose_their_format_characters() {
+        let asked = judged(
+            Ended::Exit(3),
+            "Dup\u{202e}?\u{200b}\u{200d}\u{2066}\u{feff}\n".as_bytes(),
+        );
+        assert_eq!(asked.asked(), Some("Dup?"));
+        assert_eq!(printable("a\u{ad}b\u{e0041}c"), "abc");
+    }
+
+    #[test]
+    fn a_failure_s_stderr_tail_loses_its_escape_sequences_control_and_format_characters() {
+        let stderr = "\x1b[31mboom\x1b[0m\u{202e}gnp.exe\x07\r\n  at line 2\n\n";
+        let failed = judged_with(Ended::Exit(2), b"", stderr);
+        assert_eq!(
+            failed.message.data["pre"]["failed"],
+            "exit 2: boomgnp.exe at line 2"
+        );
+        assert_eq!(
+            failed.failure.as_deref(),
+            Some("pre of trigger t: exit 2: boomgnp.exe at line 2")
+        );
+
+        let asked = judged_with(
+            Ended::Exit(3),
+            b"{\"band\": \"x\"}",
+            "\x1b]0;title\x07oops\n",
+        );
+        assert_eq!(
+            asked.message.data["pre"]["failed"],
+            "band `x` is not one of the factory's: today, later: oops"
+        );
+    }
+
+    #[test]
     fn a_reason_is_refused_from_a_script_that_exits_0() {
         assert_eq!(
             read(br#"{"reason": "Start it?"}"#).unwrap_err(),
@@ -693,9 +769,12 @@ mod tests {
             for stdout in [text.as_bytes().to_vec(), [text.as_bytes(), &noise].concat()] {
                 let (reason, _) = asking(&stdout);
                 let reason = reason.unwrap_or_default();
-                prop_assert!(!reason.chars().any(char::is_control), "{reason:?}");
+                let shown = |c: char| !c.is_control() && !format(c);
+                prop_assert!(reason.chars().all(shown), "{reason:?}");
                 let line = first_line(&String::from_utf8_lossy(&stdout)).unwrap_or_default();
-                prop_assert!(!line.chars().any(char::is_control), "{line:?}");
+                prop_assert!(line.chars().all(shown), "{line:?}");
+                let failed = with_stderr(String::new(), &String::from_utf8_lossy(&stdout));
+                prop_assert!(failed.chars().all(shown), "{failed:?}");
             }
         }
 
