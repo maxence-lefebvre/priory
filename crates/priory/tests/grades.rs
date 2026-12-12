@@ -283,7 +283,9 @@ fn a_rejected_approval_and_a_close_without_merge_get_their_labels() {
         let output = setup.priory(&["answer", "--revision", "1", "1", "rejected"]);
         let stderr = String::from_utf8_lossy(&output.stderr);
         // The daemon opens the ask on its first tick.
-        let early = stderr.contains("no priory daemon listens") || stderr.contains("no ask 1");
+        let early = stderr.contains("no priory daemon listens")
+            || stderr.contains("stopped listening on")
+            || stderr.contains("no ask 1");
         if !early || Instant::now() > deadline {
             break output;
         }

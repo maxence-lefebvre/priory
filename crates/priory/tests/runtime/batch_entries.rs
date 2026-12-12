@@ -222,7 +222,11 @@ fn a_factory_that_gained_a_runner_since_the_plan_refuses_the_start_and_asks_the_
             break;
         }
         let refused = String::from_utf8_lossy(&answered.stderr).into_owned();
-        assert!(refused.contains("no priory daemon listens"), "{refused}");
+        assert!(
+            refused.contains("no priory daemon listens")
+                || refused.contains("stopped listening on"),
+            "{refused}"
+        );
         assert!(Instant::now() < deadline, "{refused}");
         std::thread::sleep(Duration::from_millis(50));
     }
