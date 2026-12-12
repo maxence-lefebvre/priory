@@ -135,6 +135,48 @@ fn a_server_restarted_before_the_pre_script_ended_runs_it_again_and_publishes_on
 }
 
 #[test]
+fn a_waiting_pre_script_does_not_hold_back_another_triggers_webhook_request() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut setup = Setup::sentry_pre("sentry-pre-beside");
+    let factory = setup.dir.join("factory");
+    fs::write(
+        factory.join("triggers/sentry-web.toml"),
+        "source = \"sentry\"\non = \"issue.created\"\nfilter = { project = \"web\", level = \"error\" }\nrepo = \"owner/repo\"\nworkflow = \"implement\"\nkey = \"issue.id\"\n\n[pre]\nargv = [\"scripts/fast\"]\n",
+    )
+    .unwrap();
+    let fast = factory.join("scripts/fast");
+    fs::write(&fast, "#!/bin/sh\ncat >/dev/null\n").unwrap();
+    fs::set_permissions(&fast, fs::Permissions::from_mode(0o755)).unwrap();
+    let address = setup.start(&["serve", &setup.factory()]);
+    let (status, _) = setup.send_sentry(&address, "issue", &sentry_issue("created", "python"));
+    assert_eq!(status, 202);
+
+    let mut web = sentry_issue("created", "web");
+    web["data"]["issue"]["id"] = json!("1234567891");
+    let body = web.to_string();
+    let signature = linear_signature(&setup.secret, &body);
+    let (status, _) = deliver_sentry(&address, "issue", "req-2", Some(&signature), &body);
+    assert_eq!(status, 202);
+
+    let requests = setup.until_requests(1);
+    assert_eq!(requests[0].data["trigger"], "sentry-web");
+    // The web request's row goes once its publish is on the log; the python one's stays.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while setup.pending() > 1 {
+        assert!(Instant::now() < deadline, "the web request stays pending");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(
+        setup.until_requests(1).len(),
+        1,
+        "the python request waits for its script"
+    );
+    fs::write(factory.join("go"), "").unwrap();
+    let requests = setup.until_requests(2);
+    assert_eq!(requests[1].data["trigger"], "sentry-errors");
+}
+
+#[test]
 fn a_server_whose_triggers_lost_their_pre_still_publishes_stored_requests_past_a_broken_one() {
     let mut setup = Setup::sentry_pre("sentry-pre-removed");
     let address = setup.start(&["serve", &setup.factory()]);

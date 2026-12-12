@@ -784,10 +784,17 @@ fn a_failed_script_passes_the_request_by_default_and_drops_it_with_on_error_drop
 fn a_failure_posts_one_report_and_a_run_that_exits_0_or_1_marks_it_read() {
     let setup = Setup::polled("report", PRE, &[labeled(101, 42, "agent")]);
     setup.script("#!/bin/sh\ncat >/dev/null\necho 'cannot reach amplitude' >&2\nexit 2\n");
+    // Each poll reads one more event, since a decided event does not run again.
+    let mut events = vec![labeled(101, 42, "agent"), labeled(100, 41, "bug")];
+    let mut next = |id: u64| {
+        events.insert(0, labeled(id, id - 59, "agent"));
+        setup.answer(&events);
+        succeeded(&setup.intake());
+    };
 
     succeeded(&setup.intake());
-    // The next start decides the newest event again, and the same failure posts nothing new.
-    succeeded(&setup.intake());
+    // The same failure on the next event posts nothing new.
+    next(102);
 
     let request = &setup.of("factory.task.requested")[0];
     assert_eq!(
@@ -800,17 +807,17 @@ fn a_failure_posts_one_report_and_a_run_that_exits_0_or_1_marks_it_read() {
     );
 
     setup.script("#!/bin/sh\ncat >/dev/null\n");
-    succeeded(&setup.intake());
+    next(103);
     assert!(setup.desk_reports().is_empty());
 
     setup.script("#!/bin/sh\ncat >/dev/null\nexit 4\n");
-    succeeded(&setup.intake());
+    next(104);
     assert_eq!(
         setup.desk_reports(),
         ["intake: pre of trigger agent-label: exit 4"]
     );
     setup.script("#!/bin/sh\ncat >/dev/null\nexit 1\n");
-    succeeded(&setup.intake());
+    next(105);
     assert!(setup.desk_reports().is_empty());
 }
 
@@ -863,7 +870,7 @@ fn a_child_the_script_leaves_running_past_its_timeout_is_killed_too() {
 }
 
 #[test]
-fn an_intake_stopped_after_the_script_ran_runs_it_again_and_the_log_holds_one_decision() {
+fn an_intake_stopped_after_the_script_ran_runs_it_again_once_and_the_log_holds_one_decision() {
     let setup = Setup::polled("stopped", PRE, &[labeled(101, 42, "agent")]);
     setup.script(
         "#!/bin/sh\ncat >/dev/null\necho run >> \"$PRIORY_FACTORY/runs\"\nif [ ! -e \"$PRIORY_FACTORY/stopped\" ]; then\n  touch \"$PRIORY_FACTORY/stopped\"\n  kill -KILL $PPID\nfi\n",
@@ -881,8 +888,8 @@ fn an_intake_stopped_after_the_script_ran_runs_it_again_and_the_log_holds_one_de
     let runs = fs::read_to_string(setup.file("runs")).unwrap();
     assert_eq!(
         runs.lines().count(),
-        3,
-        "each start decides the newest event again"
+        2,
+        "the next start decides the event, and a decided event does not run again"
     );
 }
 
@@ -961,7 +968,7 @@ fn intake_pre_prints_the_changed_request_and_publishes_nothing() {
 }
 
 #[test]
-fn a_schedule_firing_runs_its_pre_script_once_per_firing_and_on_the_intakes_first_poll() {
+fn a_schedule_firing_runs_its_pre_script_once_per_firing_and_not_again_at_a_start() {
     let setup = Setup::new("schedule", PRE);
     setup.answer(&[]);
     write(
@@ -996,7 +1003,11 @@ fn a_schedule_firing_runs_its_pre_script_once_per_firing_and_on_the_intakes_firs
         serde_json::from_str(&fs::read_to_string(setup.file("stdin.json")).unwrap()).unwrap();
     assert_eq!(stdin["event"]["type"], "schedule.fired");
     let runs = fs::read_to_string(setup.file("runs")).unwrap();
-    assert_eq!(runs.lines().count(), 2, "the first poll of each start");
+    assert_eq!(
+        runs.lines().count(),
+        1,
+        "a decided firing does not run again"
+    );
 }
 
 #[test]

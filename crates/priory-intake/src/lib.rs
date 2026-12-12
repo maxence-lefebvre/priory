@@ -1,3 +1,4 @@
+pub mod beside;
 pub mod events;
 pub mod intake;
 pub mod log;
