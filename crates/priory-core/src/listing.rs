@@ -2188,6 +2188,15 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
              ORDER BY seq",
         ),
         (
+            "kept_stops",
+            "SELECT json_extract(event, '$.data.run') AS run,
+               json_extract(event, '$.data.reason') AS reason,
+               json_extract(event, '$.data.why') AS why, time
+             FROM trace WHERE type = 'factory.kept.stopped'
+               AND json_extract(event, '$.data.task') = CAST(?1 AS TEXT)
+             ORDER BY seq",
+        ),
+        (
             "held_scores",
             "SELECT json_extract(event, '$.data.scorer') AS scorer,
                json_extract(event, '$.data.verdict') AS verdict,

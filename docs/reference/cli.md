@@ -272,7 +272,9 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   lists tasks in start order. A task parked by `priory adopt` shows only with `--all`.
 - `priory tasks --graph [TASK] [--mermaid]`: draws how tasks relate, as a tree or a Mermaid
   flowchart. See [relations.md](../daemon/relations.md).
-- `priory task TASK [--json]`: prints one task with the events routed to it. `--json` adds its
+- `priory task TASK [--json]`: prints one task with the events routed to it, after a line for each
+  time the daemon stopped its [kept process](../daemon/kept-runs.md#when-a-kept-process-stops) and
+  why. `--json` adds its
   brief, plan, pull request, runs, asks, consults and debates, with each debate's positions as
   they arrive. See [routing.md](../daemon/routing.md#the-tasks-inbox) and
   [serve.md](serve.md#task-in-detail).

@@ -256,6 +256,21 @@ A run ended at its turn end to make room for the head of the queue, in a band of
 { "band": "later", "head_task": "12", "head_band": "blocker", "waited_ms": 81000 }
 ```
 
+## `factory.kept.stopped`
+
+The daemon stopped the process of a [kept run](daemon/kept-runs.md#when-a-kept-process-stops). The
+task stays asleep with its waits. Carries the task fields and `run`: `step` and `run` are those of
+the kept run.
+
+| Field    | Required | Meaning |
+| -------- | -------- | ------- |
+| `reason` | yes      | `left`: its task left its sleep for anything but a wake. `idle`: past `[keep] idle`. `max`: past `[keep] max`. `memory`: a queued task waited for memory. `filter`: this runner's filters exclude its task. `pane`: its pane was gone. `kit`: it started with another kit |
+| `why`    | yes      | The reason in words. For `filter`, the filter's refusal |
+
+```json
+{ "reason": "filter", "why": "runner desktop's filter !project=oss holds it until 18:00" }
+```
+
 ## `factory.task.reopened`
 
 Feedback on a done task's open pull request, issue, Linear issue or Slack thread, or a `priory say`
