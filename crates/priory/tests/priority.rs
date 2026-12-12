@@ -509,3 +509,40 @@ fn the_desk_endpoint_gives_each_item_the_priority_the_cli_gives_it() {
             .all(|(.., priority)| priority.is_string())
     );
 }
+
+#[test]
+fn the_desk_prints_one_aggregate_row_with_each_plan_and_its_question() {
+    let setup = Setup::seeded(
+        "aggregate",
+        "INSERT INTO tasks (id, key, workflow, step, state, trigger, source) VALUES
+           (1, 'plan-1', 'w', 'approve-plan', 'running', 't', 'e'),
+           (2, 'plan-2', 'w', 'approve-plan', 'running', 't', 'e');
+         INSERT INTO asks (id, task, step, kind, question, options, created) VALUES
+           (1, 1, 'approve-plan', 'step', 'Approve plan one?', '[\"yes\"]', '2026-11-17T10:00:00Z'),
+           (2, 2, 'approve-plan', 'step', 'Approve plan two?', '[\"yes\"]', '2026-11-17T10:01:00Z');",
+    );
+
+    let desk = setup.stdout(&["desk"]);
+    let asks = setup.stdout(&["asks"]);
+
+    let rows: Vec<&str> = desk
+        .lines()
+        .filter(|line| line.contains("warning"))
+        .collect();
+    assert_eq!(rows.len(), 1, "{desk}");
+    assert!(
+        rows[0].contains(
+            "aggregate\tw/approve-plan\t-\t-\t2 plans wait at approve-plan: 1 Approve plan one?; 2 Approve plan two?; answer each with `priory answer`"
+        ),
+        "{desk}"
+    );
+    assert!(
+        asks.contains("Approve plan one?") && asks.contains("Approve plan two?"),
+        "{asks}"
+    );
+    assert_eq!(
+        setup.desk()["aggregates"][0]["members"],
+        json!([1, 2]),
+        "the JSON lists the members"
+    );
+}

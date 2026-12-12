@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 184;
+pub(crate) const VERSION: i64 = 185;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3255,6 +3255,21 @@ CREATE TRIGGER IF NOT EXISTS revision_intake_repos_delete AFTER DELETE ON intake
 PRAGMA user_version = 184;
 ";
 
+// The human steps whose asks only a person answers, as `explain::undelegable` says and the daemon
+// last recorded them, so the desk keeps those asks out of an aggregate without the factory.
+const SCHEMA_185: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS undelegable_asks (
+  workflow TEXT NOT NULL,
+  step     TEXT NOT NULL,
+  why      TEXT NOT NULL,
+  PRIMARY KEY (workflow, step)
+);
+",
+    bumps!("undelegable_asks"),
+    "PRAGMA user_version = 185;
+"
+);
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -3279,7 +3294,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
     SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176, SCHEMA_177,
-    SCHEMA_178, SCHEMA_179, SCHEMA_180, SCHEMA_181, SCHEMA_182, SCHEMA_183, SCHEMA_184,
+    SCHEMA_178, SCHEMA_179, SCHEMA_180, SCHEMA_181, SCHEMA_182, SCHEMA_183, SCHEMA_184, SCHEMA_185,
 ];
 
 /// What a migration does to the releases before it.
@@ -3422,6 +3437,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // no reach and shows no notice.
     Kind::Additive,
     // 184 only adds `intake_repos`: a release before it records no repository's poll.
+    Kind::Additive,
+    // 185 only adds `undelegable_asks`: a release before it records no step there.
     Kind::Additive,
 ];
 
@@ -4056,6 +4073,9 @@ pub(crate) fn route_in(
         record(tx, message, None, "ignored", None)?;
         return Ok(Vec::new());
     }
+    if let Some(kill) = crate::decision::intake::fold(tx, message, trace, counter)? {
+        return Ok(kill);
+    }
     if crate::memories::handle(tx, message)?.is_some()
         || crate::journals::handle(tx, message)?.is_some()
         || crate::autopilot::handle(tx, message, trace.runner.is_some())?.is_some()
@@ -4075,6 +4095,11 @@ pub(crate) fn route_in(
         && let Some(kill) = crate::runners::handle(tx, message, me, trace, counter)?
     {
         return Ok(kill);
+    }
+    // After the claims: only the runner that creates the task asks the intake model.
+    if crate::decision::intake::holds(tx, message, factory)? {
+        record(tx, message, None, crate::decision::intake::DECIDING, None)?;
+        return Ok(Vec::new());
     }
     let resources = route::resources(message);
     renamed(tx, message, resources.first())?;
@@ -4811,6 +4836,28 @@ pub(crate) fn irreversible_asks(
                 tx.execute(
                     "INSERT INTO irreversible_asks (workflow, step, lets) VALUES (?1, ?2, ?3)",
                     params![name, step.id, lets],
+                )?;
+            }
+        }
+    }
+    tx.commit()
+}
+
+/// Records each workflow's steps whose asks only a person answers, with why, as
+/// `explain::undelegable` says for an ask that runs no command, so the desk reads them without
+/// the factory.
+pub(crate) fn undelegable_asks(
+    db: &mut Connection,
+    workflows: &BTreeMap<String, Loaded<Workflow>>,
+) -> rusqlite::Result<()> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.execute("DELETE FROM undelegable_asks", [])?;
+    for (name, workflow) in workflows {
+        for step in &workflow.value.steps {
+            if let Some(why) = explain::undelegable(&workflow.value, &step.id, false) {
+                tx.execute(
+                    "INSERT INTO undelegable_asks (workflow, step, why) VALUES (?1, ?2, ?3)",
+                    params![name, step.id, why],
                 )?;
             }
         }
@@ -7340,3 +7387,6 @@ mod migrations;
 
 #[cfg(test)]
 mod consult_steps;
+
+#[cfg(test)]
+mod undelegable_steps;

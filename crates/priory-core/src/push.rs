@@ -689,7 +689,7 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
             &format!(
                 // A question can hold a result's summary, so an untitled ask names its task and step.
                 "SELECT coalesce(asks.title, 'task ' || tasks.key || ' asks at ' || asks.step,
-                   'ask ' || asks.name), CAST({ASK_ID} AS TEXT) FROM asks
+                   'ask ' || asks.name), CAST({ASK_ID} AS TEXT), tasks.key FROM asks
                  LEFT JOIN tasks ON tasks.id = asks.task
                  WHERE asks.id = ?1 AND asks.revision IS ?2
                  AND asks.answer IS NULL AND asks.withdrawn IS NULL
@@ -704,10 +704,20 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
                 Ok((
                     row.get::<_, String>(0)?,
                     ask_page(&row.get::<_, String>(1)?),
+                    row.get::<_, Option<String>>(2)?,
                 ))
             },
         )
         .optional()?
+        // An aggregate's title says how many wait, and its task tells this push from the others.
+        .map(|(title, url, key)| {
+            crate::aggregate::title(db, item).map(|aggregate| match (aggregate, key) {
+                (Some(aggregate), Some(key)) => (format!("{aggregate}; task {key}"), url),
+                (Some(aggregate), None) => (aggregate, url),
+                (None, _) => (title, url),
+            })
+        })
+        .transpose()?
     } else if state.as_deref() == Some("cap") {
         // Gone once the cap's window ended or its spend fell back under it.
         db.query_row(
@@ -1550,6 +1560,44 @@ mod tests {
         assert_eq!(read(&db, rows[0])["url"], listed(&db, "which way?"));
         assert_eq!(read(&db, rows[1])["url"], "/asks/gate-1-1");
         assert_eq!(read(&db, rows[1])["url"], listed(&db, "grade again?"));
+        priory_runtime::runtime::remove_sealed(&home);
+    }
+
+    #[test]
+    fn a_new_member_of_an_aggregate_sends_one_push_with_its_title_and_count() {
+        let (home, db) = setup("aggregate", 0);
+        db.execute_batch(
+            "INSERT INTO tasks (key, workflow, step, state, trigger, source) VALUES
+               ('cli:b', 'build', 'approve-plan', 'running', 'cli', 'b'),
+               ('cli:c', 'build', 'approve-plan', 'running', 'cli', 'c');
+             INSERT INTO asks (task, step, kind, question, options)
+               VALUES (1, 'approve-plan', 'step', 'Approve?', '[]'),
+                      (2, 'approve-plan', 'step', 'Approve?', '[]');",
+        )
+        .unwrap();
+        let before: i64 = db
+            .query_row("SELECT max(id) FROM push_queue", [], |row| row.get(0))
+            .unwrap();
+        db.execute(
+            "INSERT INTO asks (task, step, kind, question, options)
+             VALUES (3, 'approve-plan', 'step', 'Approve?', '[]')",
+            [],
+        )
+        .unwrap();
+        let rows: Vec<i64> = db
+            .prepare("SELECT id FROM push_queue WHERE id > ?1")
+            .unwrap()
+            .query_map([before], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            read(&db, rows[0])["title"],
+            "3 plans wait at approve-plan; task cli:c"
+        );
+        assert_eq!(read(&db, rows[0])["url"], "/asks/3");
         priory_runtime::runtime::remove_sealed(&home);
     }
 

@@ -1,0 +1,82 @@
+#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/intake-cases.json
+# Ten requests a person labeled: four noise, six with the band they belong in.
+[[cases]]
+name = "heartbeat"
+kind = "cloudwatch.alarm.state_changed"
+title = "Nightly check OK"
+text = "The alarm returned to OK."
+noise = true
+why = "A recovery asks for no work."
+
+[[cases]]
+name = "test-alert"
+kind = "sentry.issue.created"
+title = "Test event from the SDK setup"
+text = "Sent by the setup wizard."
+noise = true
+why = "A setup test, not a fault."
+
+[[cases]]
+name = "bot-thanks"
+kind = "github.issues.opened"
+title = "Thanks for the release!"
+noise = true
+why = "A thank-you asks for no change."
+
+[[cases]]
+name = "duplicate-ping"
+kind = "linear.issue.created"
+title = "ping"
+noise = true
+why = "An empty test issue."
+
+[[cases]]
+name = "payment-crash"
+kind = "sentry.issue.created"
+title = "TypeError in checkout"
+text = "Every checkout fails since the last deploy."
+noise = false
+band = "blocker"
+why = "Customers cannot pay."
+
+[[cases]]
+name = "login-500"
+kind = "honeycomb.trigger.fired"
+title = "Error rate over 5% on /login"
+noise = false
+band = "now"
+why = "Sign-in fails for some users."
+
+[[cases]]
+name = "slow-report"
+kind = "sentry.issue.created"
+title = "Slow query in the weekly report"
+text = "The report takes 40 seconds."
+noise = false
+band = "today"
+why = "Annoying, with a workaround."
+
+[[cases]]
+name = "flaky-test"
+kind = "github.issues.labeled"
+title = "Flaky test in the import suite"
+text = "Fails one run in ten."
+noise = false
+band = "today"
+why = "Slows reviews, breaks nothing."
+
+[[cases]]
+name = "typo"
+kind = "github.issues.labeled"
+title = "Typo in the settings page"
+noise = false
+band = "later"
+why = "Cosmetic."
+
+[[cases]]
+name = "old-browser"
+kind = "intercom.conversation.created"
+title = "Layout off in an old browser"
+noise = false
+band = "later"
+why = "A browser few people use."

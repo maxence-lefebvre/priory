@@ -3,7 +3,8 @@
 # folder: the first line whose text the question's state holds gives its choice, probability and
 # model.
 # The choice `sleep` sleeps that many seconds, `garbage` prints what is not an answer, and `leak`
-# fails with the key in its error.
+# fails with the key in its error. The choice `intake` answers the intake questions: its
+# probability column holds `<noise> <p> <band> <p>`, such as `no 0.95 now 0.95`.
 input=$(cat)
 printf '%s\n' "$input" >> calls.log
 env > seen-env
@@ -20,6 +21,10 @@ while IFS="$tab" read -r text choice probability model; do
         sleep) sleep "$probability" ;;
         garbage) echo "not an answer" ;;
         leak) echo "bad key $TYPESAFE_API_KEY" >&2; exit 1 ;;
+        intake)
+          set -- $probability
+          printf '{"model":"%s","answers":{"noise":{"type":"noul","choice":"%s","probabilities":{"%s":%s}},"band":{"type":"choice","choice":"%s","probabilities":{"%s":%s}}},"usage":{"input_tokens":100}}\n' \
+            "$model" "$1" "$1" "$2" "$3" "$3" "$4" ;;
         *) printf '{"model":"%s","answers":{"triage":{"type":"choice","choice":"%s","probabilities":{"%s":%s}}},"usage":{"input_tokens":100}}\n' \
              "$model" "$choice" "$choice" "$probability" ;;
       esac

@@ -326,6 +326,59 @@ fn a_decision_model_refuses_a_pasted_key_bad_shares_a_long_timeout_and_too_few_c
 }
 
 #[test]
+fn a_trigger_naming_the_intake_point_needs_its_table_and_ten_labeled_cases() {
+    let trigger = format!("{TRIGGER}decision = \"intake\"\n");
+    let missing = check(&factory(
+        "intake-missing",
+        &with("triggers/agent-label.toml", &trigger),
+    ));
+    let toml = "name = \"demo\"\n\n[decisions.intake]\nrun = \"decision\"\nkey_env = \"TYPESAFE_API_KEY\"\nevaluation = \"intake.eval.toml\"\n";
+    let mut files = with("triggers/agent-label.toml", &trigger);
+    files.push(("factory.toml", toml));
+    files.push((
+        "intake.eval.toml",
+        "[[cases]]\nname = \"one\"\nkind = \"sentry.issue.created\"\ntitle = \"t\"\nnoise = true\n",
+    ));
+    let short = check(&factory("intake-short", &files));
+
+    assert_eq!(missing.code, 1);
+    assert!(
+        missing.stderr.ends_with(
+            "`decision = \"intake\"` needs a `[decisions.intake]` table in factory.toml\n"
+        ),
+        "{}",
+        missing.stderr
+    );
+    assert_eq!(
+        short.stderr,
+        "factory.toml:3: `[decisions.intake] evaluation` intake.eval.toml: intake needs at least \
+         10 labeled cases, 3 of them noise and 3 not: this file has 1 (1 noise, 0 not)\n"
+    );
+}
+
+#[test]
+fn the_cli_trigger_refuses_the_intake_point() {
+    let toml = "name = \"demo\"\n\n[decisions.intake]\nrun = \"decision\"\nkey_env = \"TYPESAFE_API_KEY\"\nevaluation = \"intake.eval.toml\"\n";
+    let mut files = with(
+        "triggers/cli.toml",
+        "source = \"cli\"\nworkflow = \"implement\"\ndecision = \"intake\"\n",
+    );
+    files.push(("factory.toml", toml));
+
+    let outcome = check(&factory("intake-cli", &files));
+
+    assert_eq!(outcome.code, 1);
+    assert!(
+        outcome.stderr.contains(
+            "triggers/cli.toml:3: a person types each `priory request`, so the `cli` trigger \
+             takes no `decision`\n"
+        ),
+        "{}",
+        outcome.stderr
+    );
+}
+
+#[test]
 fn a_debate_step_with_two_priced_agents_passes_and_explain_prints_its_worst_case() {
     let dir = debate_factory("debate-valid", TWO, READ);
     let outcome = check(&dir);

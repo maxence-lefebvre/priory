@@ -9,3 +9,8 @@ agreement = 0.9                       # the least share it must sort as the pers
 threshold = 0.9                       # the least probability Priory acts on
 timeout = "5s"
 daily_calls = 200
+
+[decisions.intake]                    # asked only for a trigger with decision = "intake"
+run = "python3 jev.py"
+key_env = "TYPESAFE_API_KEY"
+evaluation = "intake.eval.toml"       # ten requests a person marked as noise or banded
