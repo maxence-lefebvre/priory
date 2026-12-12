@@ -6,7 +6,7 @@ kept by Priory, which is the same feature. It builds nothing. It holds the decis
 options it rejects, the first slice and the slices after it. A person approved every decision and
 the slice cut on 2026-11-26.
 
-Status: the first slice and the PRD amendment are built. [kept-runs.md](../daemon/kept-runs.md)
+Status: the first slice, slice 3 and the PRD amendment are built. [kept-runs.md](../daemon/kept-runs.md)
 says how kept runs work now. The other slices are not built.
 
 The first slice differs from this note in four places:
@@ -347,7 +347,9 @@ Herdr terminal shows the agent at 18:30.
    while attached, the desk's `waits for the keyboard`, and the person's turn that starts a run. The
    readers it needs: `tools::run`, `state::live_run` for the Terminal read and the grant's reply,
    and the grant sweep.
-3. Not built. Runner filters stop excluded kept processes.
+3. Built. Runner filters stop excluded kept processes, between wakes and never during a turn. See
+   [When a kept process stops](../daemon/kept-runs.md#when-a-kept-process-stops). A wake into a
+   kept run still skips the filters, since they hold only a task that never ran.
 4. Not built. Compaction on demand for kept runs: a compact queued for a kept run's task first
    starts a run on its process. `idleCompactAt` compacts in place.
 5. Not built. `priory session [--agent NAME] [TITLE]`: a task of a built-in `session` workflow whose

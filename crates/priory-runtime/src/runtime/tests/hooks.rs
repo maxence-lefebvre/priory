@@ -336,3 +336,63 @@ fn a_daemon_that_never_replies_is_named_by_the_wait() {
     drop(daemon.join().unwrap());
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A daemon on a fresh socket that reads one line, runs `then`, and closes without a reply.
+fn losing(name: &str, then: fn(&Path)) -> (PathBuf, std::thread::JoinHandle<()>) {
+    let path = refusing(name);
+    fs::remove_file(&path).unwrap();
+    let listener = UnixListener::bind(&path).unwrap();
+    let daemon = std::thread::spawn({
+        let path = path.clone();
+        move || {
+            let (stream, _) = listener.accept().unwrap();
+            line_within(&stream, Duration::from_secs(5));
+            drop(listener);
+            then(&path);
+        }
+    });
+    (path, daemon)
+}
+
+#[test]
+fn a_lost_reply_then_a_failing_connect_is_not_named_as_no_daemon() {
+    // Each next connect fails with ENOTDIR: neither refused nor missing, as a reset is.
+    let (path, daemon) = losing("lost-then-reset", |path| {
+        let dir = path.parent().unwrap();
+        fs::remove_dir_all(dir).unwrap();
+        fs::write(dir, "").unwrap();
+    });
+
+    let reply = call_at(
+        &path,
+        "hello",
+        Duration::from_secs(2),
+        Duration::from_secs(1),
+        false,
+    );
+
+    daemon.join().unwrap();
+    let error = reply.unwrap_err();
+    assert!(!error.starts_with(NO_DAEMON), "{error}");
+    assert!(error.contains("may have applied"), "{error}");
+    fs::remove_file(path.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_lost_reply_then_a_missing_socket_is_not_named_as_no_daemon() {
+    let (path, daemon) = losing("lost-then-missing", |path| fs::remove_file(path).unwrap());
+
+    let reply = call_at(
+        &path,
+        "hello",
+        Duration::from_secs(2),
+        Duration::from_secs(1),
+        false,
+    );
+
+    daemon.join().unwrap();
+    let error = reply.unwrap_err();
+    assert!(!error.starts_with(NO_DAEMON), "{error}");
+    assert!(error.contains("may have applied"), "{error}");
+    fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}

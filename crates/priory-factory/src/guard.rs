@@ -15,6 +15,22 @@ pub struct Guards {
     /// MCP tools by full name, such as `mcp__stripe__create_refund`, or a prefix ending in `*`.
     #[serde(default)]
     pub tools: Vec<String>,
+    /// Write caps by guard name, built-in or from this table. Each counts every call of the guard
+    /// that the guard lets through, whichever `guard.allow` grants it.
+    #[serde(default)]
+    pub caps: std::collections::BTreeMap<String, GuardCap>,
+}
+
+/// `[guard.caps]`: the most calls of one guard, counted across every step and workflow.
+#[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuardCap {
+    /// The most calls of the guard in one task, across all its steps, runs and generations. No
+    /// cap when unset.
+    pub max_per_task: Option<std::num::NonZeroUsize>,
+    /// The most calls of the guard since local midnight, across every task the same trigger
+    /// requested, in any workflow and step. No cap when unset.
+    pub max_per_day: Option<std::num::NonZeroUsize>,
 }
 
 /// A shell command that is irreversible: its program, then the first words after its options.
@@ -1984,6 +2000,7 @@ mod tests {
                 flags: vec!["--prod".into()],
             }],
             tools: vec!["mcp__stripe__*".into()],
+            ..Guards::default()
         };
         let git = |_: Option<&str>, _: &[&str]| None;
         let guard = |tool: &str, command: Option<&str>| {
@@ -2083,6 +2100,7 @@ mod tests {
                 },
             ],
             tools: vec!["mcp__github__*".into()],
+            ..Guards::default()
         };
         let git = |_: Option<&str>, _: &[&str]| None;
         let guard = |tool: &str, command: Option<&str>| {
@@ -2260,6 +2278,7 @@ mod tests {
                 flags: Vec::new(),
             }],
             tools: Vec::new(),
+            ..Guards::default()
         };
         let git = |_: Option<&str>, _: &[&str]| None;
         for command in [
@@ -2458,6 +2477,7 @@ mod tests {
                 flags: vec!["-delete".into()],
             }],
             tools: Vec::new(),
+            ..Guards::default()
         };
         let git = |_: Option<&str>, _: &[&str]| None;
         let hits = guards.hits("Bash", Some("find . -name x -delete"), &git);
@@ -2597,6 +2617,7 @@ mod tests {
         let guards = Guards {
             commands: Vec::new(),
             tools: vec!["mcp__stripe__*".into()],
+            ..Guards::default()
         };
         let git = |_: Option<&str>, _: &[&str]| None;
 
