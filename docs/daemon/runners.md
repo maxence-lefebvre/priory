@@ -222,7 +222,9 @@ call gives up at once, so a hung link costs one timeout per try and leaves no st
 calls. A refused password or a bad statement is no lost link: the daemon stops with that error.
 
 Meanwhile the desk shows the banner
-`the log is unreachable since <time>: <error>; <n> messages wait to publish`. On that machine,
+`the log is unreachable since <time>: <error>; <n> messages wait to publish`, and folds this
+runner's stall reports and its tasks that wait on the log under it (see
+[desk.md](desk.md#the-logs-fold)). On that machine,
 `priory give`, `priory cancel KEY` of an unclaimed request, a memory verdict, and every write to
 `<runner>:<ask>` or `<runner>:<key>` refuse with
 `the log is unreachable since <time>: try again when it is back`, since this runner's view of the

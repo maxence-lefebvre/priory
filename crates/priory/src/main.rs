@@ -2639,6 +2639,38 @@ fn with_folded(line: &str, cause: &serde_json::Value) -> String {
     }
 }
 
+/// The intake banner, with the count of the stall reports and queued tasks folded under its log
+/// line while this runner is cut off from the log.
+fn with_log_folded(intake: &str, log: &serde_json::Value) -> String {
+    let (Some(line), Some(folded)) = (log["line"].as_str(), log["folded"].as_array()) else {
+        return intake.to_owned();
+    };
+    let count = |kind: &str, one: &str, many: &str| match folded
+        .iter()
+        .filter(|item| item["kind"] == kind)
+        .count()
+    {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        n => Some(format!("{n} {many}")),
+    };
+    let parts: Vec<String> = [
+        count("report", "stall report", "stall reports"),
+        count("queue", "queued task", "queued tasks"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if parts.is_empty() {
+        return intake.to_owned();
+    }
+    intake.replacen(
+        line,
+        &format!("{line}; it folds {}", parts.join(" and ")),
+        1,
+    )
+}
+
 /// Prints `priory inbox|tasks|asks|desk|queue`, as a table or, with `--json`, as the JSON that
 /// `serve` returns. `priory inbox read SEQ` marks a report read instead.
 fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
@@ -2865,7 +2897,7 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
                     state::emit(line.as_str().unwrap_or_default());
                 }
                 if let Some(intake) = value["intake"].as_str() {
-                    state::emit(intake);
+                    state::emit(&with_log_folded(intake, &value["log"]));
                 }
                 if let Some(reclaim) = value["reclaim"].as_str() {
                     state::emit(reclaim);

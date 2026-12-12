@@ -172,7 +172,8 @@ banner (see [pre.md](../intake/pre.md#when-it-fails)).
 The banner also carries the daemon's own troubles, joined by `; `:
 
 - `the log is unreachable since <time>: ...`, while the daemon cannot reach its log (see
-  [runners.md](runners.md#a-runner-cut-off-from-the-log));
+  [runners.md](runners.md#a-runner-cut-off-from-the-log)), with what it folds (see
+  [The log's fold](#the-logs-fold));
 - `the kit fails to fetch since <time>: ...`, while the last fetch of the kit failed (see
   [skills.md](skills.md#a-kit-repository));
 - `fetching <owner>/<name> fails since <time>: ...`, while the sweep cannot fetch a repository
@@ -187,6 +188,25 @@ The banner also carries the daemon's own troubles, joined by `; `:
   [sweep.md](sweep.md#off-the-tick));
 - for 24 hours, a tick of the daemon's loop that took over 10 seconds (see
   [home.md](home.md#long-ticks)).
+
+### The log's fold
+
+While this runner cannot reach its log, the desk folds two kinds of row under the log's line:
+
+- each unread report from `stall`, posted for a run of this runner that sent no hook event;
+- the `queue` row of each task whose reason is `waits for its claim to reach the log`.
+
+It matches each row's stored source or reason, never its text. `priory desk` adds the count to the
+line, such as `the log is unreachable since <time>: <error>; it folds 1 stall report and 2 queued
+tasks`. `priory desk --json` and `/api/desk` carry the rows as `log.folded`. A folded report is never
+the next thing, and sends no notification and no repeat.
+
+Only this runner's own cut folds anything. An ask never folds, and neither does another runner's
+row, even while that runner is quiet. The `stall` row of a stalled queue waits for room, not for
+the log, so it stays.
+
+Once the log answers again, each folded row shows as its own row again. Each stall report still
+unread and unacknowledged sends one Web Push, so a run that stalled behind the cut alerts once.
 
 A source that starts failing, or recovers, moves the state's revision, so a client that waits on
 `/api/events` redraws the banner at once. The stopped banner, and the lines read from Priory home,

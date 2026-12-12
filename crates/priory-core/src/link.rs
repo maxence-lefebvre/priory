@@ -30,7 +30,9 @@ impl Link {
         let error = match tried {
             Ok(()) => {
                 *self = Link::default();
-                db.execute("DELETE FROM log_link", [])?;
+                if db.execute("DELETE FROM log_link", [])? > 0 {
+                    crate::suppress::returned(db)?;
+                }
                 return Ok(());
             }
             Err(error) => error,

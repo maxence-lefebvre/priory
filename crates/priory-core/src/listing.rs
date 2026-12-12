@@ -1825,6 +1825,7 @@ pub(crate) fn next(db: &Connection, now: Timestamp) -> rusqlite::Result<Option<V
     let mut items = rows(db, &desk_items(), [])?;
     let items = items.as_array_mut().expect("rows are an array");
     stall::escalate(items, now);
+    crate::suppress::cut_off(db, items)?;
     routed_to(db, items)?;
     acts(db, items)?;
     Ok(rank(items).into_iter().find(can_be_next))
@@ -1836,6 +1837,7 @@ pub(crate) fn unseen(db: &Connection, now: Timestamp) -> rusqlite::Result<Vec<Va
     let mut items = rows(db, &desk_items(), [])?;
     let items = items.as_array_mut().expect("rows are an array");
     stall::escalate(items, now);
+    crate::suppress::cut_off(db, items)?;
     let mut routed = db.prepare(
         "SELECT routed IS NOT NULL FROM asks
          WHERE id = ?1 AND name IS NULL OR name = ?2",
@@ -1870,6 +1872,7 @@ pub(crate) fn alarm(
     let mut items = rows(db, &desk_items(), [])?;
     let items = items.as_array_mut().expect("rows are an array");
     stall::escalate(items, now);
+    crate::suppress::cut_off(db, items)?;
     Ok(items
         .iter()
         .find(|item| {
@@ -1990,8 +1993,11 @@ pub fn desk(
     for item in list.iter_mut().filter(|item| item["kind"] == "memories") {
         item["candidates"] = json!(crate::memories::list(db, false)?);
     }
+    // Before the ranking, so an item the cut folds is never `next`.
+    let mut log = crate::suppress::log(db, list)?;
     let ranked = rank(list);
-    for item in list.iter_mut() {
+    let folded = log.get_mut("folded").and_then(Value::as_array_mut);
+    for item in list.iter_mut().chain(folded.into_iter().flatten()) {
         let item = item.as_object_mut().expect("rows are objects");
         item.remove("ask_order");
         item.remove("acts");
@@ -1999,6 +2005,9 @@ pub fn desk(
         item.remove("mark");
     }
     list.retain(|item| all || item["snoozed_until"].is_null());
+    if let Some(folded) = log.get_mut("folded").and_then(Value::as_array_mut) {
+        folded.retain(|item| all || item["snoozed_until"].is_null());
+    }
     let pause = crate::suppress::pause(db, list)?;
     let spend_caps = crate::suppress::caps(db, list)?;
     list.extend(crate::runners::unaccepted_desk_items(db)?);
@@ -2053,6 +2062,7 @@ pub fn desk(
         "paused": paused,
         "paused_until": paused_until.flatten(),
         "pause": pause,
+        "log": log,
         "quiet_until": crate::quiet::until(db, now)?
             .map(|until| until.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()),
         "autopilot": crate::autopilot::status(db)?,
