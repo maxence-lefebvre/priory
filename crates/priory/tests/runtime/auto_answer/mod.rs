@@ -5,6 +5,7 @@ use super::*;
 
 mod audit;
 mod autopilot;
+mod decision;
 mod overturn;
 mod plan;
 

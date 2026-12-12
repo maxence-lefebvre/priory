@@ -326,6 +326,25 @@ fn a_decision_model_refuses_a_pasted_key_bad_shares_a_long_timeout_and_too_few_c
 }
 
 #[test]
+fn the_asks_point_refuses_a_bad_threshold_and_a_recommendation_that_is_no_option() {
+    let toml = "name = \"demo\"\n\n[decisions.asks]\nrun = \"decision\"\nkey_env = \"TYPESAFE_API_KEY\"\nevaluation = \"asks.eval.toml\"\nthreshold = 0.3\n";
+    let case = "[[cases]]\nname = \"one\"\nquestion = \"q\"\noptions = [\"a\", \"b\"]\nrecommendation = \"c\"\npicked = true\n";
+
+    let outcome = check(&factory(
+        "decisions-asks-bad",
+        &[("factory.toml", toml), ("asks.eval.toml", case)],
+    ));
+
+    assert_eq!(outcome.code, 1);
+    assert_eq!(
+        outcome.stderr,
+        "factory.toml:3: `[decisions.asks] threshold` is 0.3: give a share from 0.5 to 1, such as 0.9\n\
+         factory.toml:3: `[decisions.asks] evaluation` asks.eval.toml: one recommends `c`, not one \
+         of its options\n"
+    );
+}
+
+#[test]
 fn a_trigger_naming_the_intake_point_needs_its_table_and_ten_labeled_cases() {
     let trigger = format!("{TRIGGER}decision = \"intake\"\n");
     let missing = check(&factory(

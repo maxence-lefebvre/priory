@@ -389,6 +389,17 @@
       "additionalProperties": false,
       "description": "`[decisions]`: the decision model of each decision point. A point with none keeps its own\nbehaviour.",
       "properties": {
+        "asks": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Decision"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Says whether a person would pick an agent's recommendation, before the daemon answers an\nask by its task's `auto_answer` level."
+        },
         "intake": {
           "anyOf": [
             {

@@ -343,6 +343,9 @@ pub struct Decisions {
     pub triage: Option<Decision>,
     /// Drops a trigger's request as noise, or sets its band, before the request starts a task.
     pub intake: Option<Decision>,
+    /// Says whether a person would pick an agent's recommendation, before the daemon answers an
+    /// ask by its task's `auto_answer` level.
+    pub asks: Option<Decision>,
 }
 
 /// A decision point a trigger can name.
@@ -3338,6 +3341,11 @@ impl Factory {
     /// The decision model that drops or bands the requests of a trigger that names it, if any.
     pub fn intake(&self) -> Option<&Decision> {
         self.settings.as_ref()?.value.decisions.intake.as_ref()
+    }
+
+    /// The decision model that must agree before the daemon answers an ask by `auto_answer`.
+    pub fn asks(&self) -> Option<&Decision> {
+        self.settings.as_ref()?.value.decisions.asks.as_ref()
     }
 
     /// The environment variable that holds the OTLP exporter's headers, if it sends any.

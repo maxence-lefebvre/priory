@@ -1211,35 +1211,12 @@ fn ask(
         call_lead(tx, id, lead)?;
     }
     if let (true, Some(level), Some(confidence)) = (auto, level, confidence) {
-        let revision: i64 =
-            tx.query_row("SELECT revision FROM asks WHERE id = ?1", [id], |row| {
-                row.get(0)
-            })?;
-        let answer = Answer {
-            ask: id,
-            text: recommendation.clone(),
-            revision,
-            run: false,
-            by: AUTO.to_owned(),
-            comments: Vec::new(),
-        };
-        // The agent is never told its ask was answered this way until the answer arrives.
-        if answer_in(tx, &answer, trace, head)?.is_ok() {
-            // An auto-answered ask never notifies: the push its insert queued is dropped.
-            tx.execute(
-                "DELETE FROM push_queue WHERE kind = 'ask' AND item = ?1",
-                [id],
-            )?;
-            trace::auto_answered(
-                tx,
-                trace,
-                run.id,
-                id,
-                revision,
-                &recommendation,
-                [confidence, level],
-                rationale.as_deref().unwrap_or_default(),
-            )?;
+        match factory.asks() {
+            Some(_) => crate::decision::asks::weigh(tx, id)?,
+            None => {
+                let rationale = rationale.as_deref().unwrap_or_default();
+                auto_answer(tx, trace, run.id, id, [confidence, level], rationale, head)?;
+            }
         }
     }
     if let Some(window) = pilot
@@ -4207,6 +4184,52 @@ pub const LEAD_TRIGGER: &str = "priory/lead";
 /// Who answers an ask the daemon answered with its recommendation, at or above its task's
 /// `auto_answer` level.
 pub const AUTO: &str = "auto";
+
+/// Answers the open ask `ask` of run `run` with its recommendation as `auto`, stated at
+/// `confidence` for a task at `level`, and returns whether the answer stood.
+pub(crate) fn auto_answer(
+    tx: &Transaction,
+    trace: &Trace,
+    run: i64,
+    ask: i64,
+    [confidence, level]: [Confidence; 2],
+    rationale: &str,
+    head: &dyn Fn(&Path, &str) -> Option<String>,
+) -> rusqlite::Result<bool> {
+    let (revision, recommendation): (i64, String) = tx.query_row(
+        "SELECT revision, recommendation FROM asks WHERE id = ?1",
+        [ask],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let answer = Answer {
+        ask,
+        text: recommendation.clone(),
+        revision,
+        run: false,
+        by: AUTO.to_owned(),
+        comments: Vec::new(),
+    };
+    // The agent is never told its ask was answered this way until the answer arrives.
+    if answer_in(tx, &answer, trace, head)?.is_err() {
+        return Ok(false);
+    }
+    // An auto-answered ask never notifies: the push its insert queued is dropped.
+    tx.execute(
+        "DELETE FROM push_queue WHERE kind = 'ask' AND item = ?1",
+        [ask],
+    )?;
+    trace::auto_answered(
+        tx,
+        trace,
+        run,
+        ask,
+        revision,
+        &recommendation,
+        [confidence, level],
+        rationale,
+    )?;
+    Ok(true)
+}
 
 /// Who answers an ask the daemon answered while a person had autopilot on.
 pub const AUTOPILOT: &str = "autopilot";

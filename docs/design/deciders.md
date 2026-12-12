@@ -6,10 +6,11 @@ holds the interface, the calibration, the fallback, the caps, the trace, the dec
 the order they would ship, the first code slice with its tests, and the open questions with a
 recommendation for each.
 
-Status: partly built. The first slice, triage, and later slices 1 and 2, the person's ask at the
-threshold and intake's noise and band, are built: [decisions.md](../daemon/decisions.md) describes
-them, and [`examples/decisions/`](../../examples/decisions/README.md) is their starter. The other
-later slices are not built.
+Status: partly built. The first slice, triage, and later slices 1 to 3, the person's ask at the
+threshold, intake's noise and band, and the second confidence for approve-by-confidence, are
+built: [decisions.md](../daemon/decisions.md) describes them, and
+[`examples/decisions/`](../../examples/decisions/README.md) is the triage starter. The other later
+slices are not built.
 
 Principle 2 of the [PRD](../prd.md#principles) does not move: code decides what code can decide,
 and models judge. A decision model judges. Priory's code reads its answer against a threshold a
@@ -293,7 +294,9 @@ Tests, through the CLI with the fake model only. None calls a real API:
    no run. See [decisions.md](../daemon/decisions.md#triage).
 2. Built. The noise and band of a trigger's `pre` script. See
    [decisions.md](../daemon/decisions.md#intake).
-3. Not built. The second confidence for approve-by-confidence, after its first slice.
+3. Built. The second confidence for approve-by-confidence, as `[decisions.asks]`. The call runs on
+   a thread, as intake's does, and the ask stays off the desk while the model weighs it. See
+   [decisions.md](../daemon/decisions.md#asks).
 4. Not built. The `decision` scorer kind.
 5. Not built. The task page and the desk say which items a decision model sorted.
 
