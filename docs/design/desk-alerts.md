@@ -399,7 +399,12 @@ Claude Design artifact that a person reviewed, before any code.
     gates on a repository that no intake polls cleanly, and that failed since the gate's wait
     started, fold under the failing intake's `github` report and send no push, with a test that they return when the source polls again. See
     [desk.md](../daemon/desk.md#waits-on-a-failing-source).
-13. Not built. An aggregate of the asks at one human step, with one notification per new member.
+13. Built. An aggregate of the asks at one human step, with one notification per new member:
+    `aggregates` in `priory desk --json` and `/api/desk`, and one `aggregate` row in
+    `priory desk` in place of its members, listing each member's id and question. A new member's
+    push carries the aggregate's title, count and task. An ask only a person answers, such as an
+    irreversible one, stays its own row. Members still repeat one by one, and another runner's asks join none, since their
+    posted data has no workflow. See [desk.md](../daemon/desk.md#aggregates).
 14. Built. Hand to lead: `priory handover ASK` and `POST /api/asks/{id}/handover`, under the
     `hands-off` rules. See [tools.md](../daemon/tools.md#hand-an-ask-to-the-lead). A routed ask
     can still be `next`, as under `hands-off`.
