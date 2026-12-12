@@ -10,6 +10,9 @@ such as TypeSafe's Jev. The daemon asks one at two points, each before it routes
 - **Intake**: it drops a trigger's task request as noise, or sets its band, when the model is sure.
   A factory names the model in [`[decisions.intake]`](../reference/factory.md#decisionsintake).
 
+A [`decision` scorer](score.md#a-decision-scorer) asks one too, about a change, with the same
+calibration, `daily_calls` and fallback, as the point `scorer`. Its scorer file names the model.
+
 [The design note](../design/deciders.md) explains the choices behind both.
 
 ## Triage

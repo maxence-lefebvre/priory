@@ -334,6 +334,7 @@ fn joined(thread: std::thread::Result<Graded>, run: i64, step: &str) -> Graded {
             cost: 0.0,
             judged: None,
             intent: None,
+            decision: None,
         };
         vec![(score, true)]
     })
@@ -352,6 +353,8 @@ struct Job {
     pre_review: Option<String>,
     /// The environment a judge starts with.
     env: priory_runtime::script::Env,
+    /// The calls each decision scorer made today.
+    calls: BTreeMap<String, u32>,
 }
 
 fn prepare(
@@ -394,6 +397,7 @@ fn prepare(
         lessons: Vec::new(),
         pre_review: None,
         env: crate::secrets::daemon_env(factory),
+        calls: judging.calls,
     })
 }
 
@@ -422,6 +426,8 @@ fn grade(home: &Path, job: Job) -> Graded {
             let mut judging = Judging {
                 calibrations: BTreeMap::new(),
                 intents: BTreeMap::new(),
+                decisions: BTreeMap::new(),
+                calls: job.calls.clone(),
                 budget,
                 spent: 0.0,
                 env: job.env.clone(),
@@ -431,6 +437,8 @@ fn grade(home: &Path, job: Job) -> Graded {
                 false => &job.run,
             };
             let score = score::measure(&job.dir, home, &job.task, gauge, run, &mut judging);
+            // A decision scorer that fell back gave no score, so it neither passes nor refuses.
+            let counts = counts && (score.decision.is_none() || score.judged.is_some());
             (score, counts)
         })
         .collect();
@@ -445,6 +453,7 @@ fn grade(home: &Path, job: Job) -> Graded {
             cost: 0.0,
             judged: None,
             intent: None,
+            decision: None,
         };
         graded.push((score, true));
     }
@@ -492,6 +501,9 @@ fn apply(
     )?;
     for (score, _) in graded {
         trace::scored(&tx, trace, task, score, Some(&outcome))?;
+        if let Some(answered) = &score.decision {
+            trace::record(&tx, trace, "factory.decision.answered", answered.clone())?;
+        }
     }
     if state != "grading" {
         tx.commit()?;
@@ -511,11 +523,12 @@ fn apply(
         .iter()
         .filter(|(score, counts)| !counts && reviewer != Some(score.scorer.as_str()))
         .map(|(score, _)| {
-            let why = score.reason.strip_prefix("not calibrated: ");
+            let reason = score.reason.trim_start_matches("no score: ");
+            let why = reason.strip_prefix("not calibrated: ");
             format!(
                 "{} is not calibrated: {}",
                 score.scorer,
-                why.unwrap_or(&score.reason)
+                why.unwrap_or(reason)
             )
         })
         .collect();

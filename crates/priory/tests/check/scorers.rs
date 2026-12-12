@@ -274,7 +274,7 @@ fn an_unknown_scorer_kind_names_its_file_and_line() {
     assert_eq!(outcome.code, 1);
     assert_eq!(
         outcome.stderr,
-        "scorers/guess.toml:3:8: unknown variant `vibes`, expected one of `outcome`, `command`, `ask-shape`, `judge`, `held`, `intent`\n"
+        "scorers/guess.toml:3:8: unknown variant `vibes`, expected one of `outcome`, `command`, `ask-shape`, `judge`, `held`, `intent`, `decision`\n"
     );
 }
 
@@ -318,7 +318,7 @@ fn an_expect_that_does_not_fit_the_kind_and_a_missing_run_name_their_lines() {
          scorers/c.toml:3: a `command` scorer needs `run`: an executable in the factory folder\n\
          scorers/d.toml:4: `run` names scripts/gone.sh, which is missing from the factory folder\n\
          scorers/e.toml:2: kind `outcome` reads on = \"result\", not \"diff\"\n\
-         scorers/e.toml:5: `run` is for kind `command` or `intent`, not `outcome`\n\
+         scorers/e.toml:5: `run` is for kind `command`, `intent` or `decision`, not `outcome`\n\
          scorers/f.toml:4: `run` names scripts/score-gate.sh, which is not executable: chmod +x it\n"
     );
 }
@@ -515,6 +515,6 @@ fn an_intent_scorers_labeled_cases_each_name_an_intent_or_a_noop_case() {
     );
     assert_eq!(
         outcome.stderr,
-        "scorers/wrong.toml:5: `agreement` is for kind `judge` or `intent`, not `outcome`\n"
+        "scorers/wrong.toml:5: `agreement` is for kind `judge`, `intent` or `decision`, not `outcome`\n"
     );
 }

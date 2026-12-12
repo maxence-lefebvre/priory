@@ -174,6 +174,7 @@ const MEMORIES_WORKFLOW: &str = "start = \"open\"\n\n[[steps]]\nid = \"open\"\nd
 mod agents;
 mod caps;
 mod cloud;
+mod decision_scorers;
 mod files;
 mod kit_skills;
 mod machines;

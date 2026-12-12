@@ -14,6 +14,7 @@ use std::process::Command;
 use std::time::Instant;
 
 pub mod intake;
+pub mod scorer;
 
 /// The decision point this module serves.
 const TRIAGE: &str = "triage";
@@ -158,29 +159,32 @@ pub(crate) fn run(
     Ok(output.stdout)
 }
 
-fn sha256(bytes: &[u8]) -> String {
+pub(crate) fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
 }
 
-/// A decision point's model, with the hashes its calibration is tied to.
+/// A decision point's model, with the hashes its calibration is tied to. A decision scorer's point
+/// is `scorer`, and its name tells one scorer's calibration from another's.
 struct Point<'a> {
     name: &'static str,
-    decision: &'a Decision,
+    scorer: Option<&'a str>,
+    threshold: f64,
+    agreement: f64,
     run_sha256: String,
     cases_sha256: String,
 }
 
 /// The point `name` of `factory`, whose model is `decision` and whose question with no state is
-/// `blank`.
+/// `blank`, with that model.
 fn point<'a>(
     factory: &Factory,
     name: &'static str,
     decision: Option<&'a Decision>,
     blank: &Value,
-) -> Result<Point<'a>, String> {
+) -> Result<(Point<'a>, &'a Decision), String> {
     let decision = decision.ok_or_else(|| format!("the factory names no [decisions.{name}]"))?;
     let path = factory.dir.join(&decision.evaluation);
     let cases = std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
@@ -196,12 +200,15 @@ fn point<'a>(
             );
         }
     }
-    Ok(Point {
+    let point = Point {
         name,
-        decision,
+        scorer: None,
+        threshold: decision.threshold(),
+        agreement: decision.agreement(),
         run_sha256: sha256(&run),
         cases_sha256: sha256(&cases),
-    })
+    };
+    Ok((point, decision))
 }
 
 /// One labeled case, as `priory calibrate` prints it.
@@ -298,8 +305,7 @@ impl Calibrated {
 /// `priory calibrate triage`: asks the decision model each labeled case and, when every call
 /// answered with one model, appends a `factory.decision.calibrated` record.
 pub fn calibrate(db: &mut Connection, factory: &Factory) -> Result<Calibrated, String> {
-    let point = triage_point(factory)?;
-    let decision = point.decision;
+    let (point, decision) = triage_point(factory)?;
     let path = factory.dir.join(&decision.evaluation);
     let cases = labels::load_triage(&path).map_err(|why| format!("{}: {why}", path.display()))?;
     let rows: Vec<Row> = cases
@@ -371,13 +377,15 @@ fn store(
         "factory": factory.name,
         "factory_revision": trace.revision,
         "point": point.name,
+        "scorer": point.scorer,
         "model": model,
         "run_sha256": point.run_sha256,
         "cases_sha256": point.cases_sha256,
-        "threshold": point.decision.threshold(),
+        "threshold": point.threshold,
     });
     if let (Value::Object(data), Value::Object(measured)) = (&mut data, measured) {
         data.extend(measured);
+        data.retain(|_, value| !value.is_null());
     }
     let error = |error: rusqlite::Error| error.to_string();
     let tx = db.transaction().map_err(error)?;
@@ -385,12 +393,28 @@ fn store(
     tx.commit().map_err(error)
 }
 
-fn triage_point(factory: &Factory) -> Result<Point<'_>, String> {
+fn triage_point(factory: &Factory) -> Result<(Point<'_>, &Decision), String> {
     point(factory, TRIAGE, factory.triage(), &question(Value::Null))
 }
 
 /// The model `point` is calibrated on, or why its answers do not count.
-fn calibrated(db: &Connection, point: Result<Point, String>) -> Result<String, String> {
+fn calibrated<'a>(
+    db: &Connection,
+    point: Result<(Point<'a>, &'a Decision), String>,
+) -> Result<String, String> {
+    calibration(db, point.map(|(point, _)| point)).map(|stored| stored.model)
+}
+
+/// What the calibration a point's answers rest on measured.
+struct Stored {
+    model: String,
+    agreed: i64,
+    cases: i64,
+}
+
+/// The latest calibration of `point` for its current command, cases and threshold, when it counts,
+/// or why its answers do not count.
+fn calibration(db: &Connection, point: Result<Point, String>) -> Result<Stored, String> {
     let point = point.map_err(|why| format!("not calibrated: {why}"))?;
     let stored: Option<(String, i64, i64, i64)> = db
         .query_row(
@@ -402,24 +426,29 @@ fn calibrated(db: &Connection, point: Result<Point, String>) -> Result<String, S
                AND json_extract(event, '$.data.run_sha256') = ?2
                AND json_extract(event, '$.data.cases_sha256') = ?3
                AND json_extract(event, '$.data.threshold') = ?4
+               AND json_extract(event, '$.data.scorer') IS ?5
              ORDER BY seq DESC LIMIT 1",
             params![
                 point.name,
                 point.run_sha256,
                 point.cases_sha256,
-                point.decision.threshold()
+                point.threshold,
+                point.scorer,
             ],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .optional()
         .map_err(|error| format!("not calibrated: {error}"))?;
     let Some((model, agreed, cases, misses)) = stored else {
+        let command = match point.scorer {
+            Some(scorer) => format!("priory score --calibrate {scorer}"),
+            None => format!("priory calibrate {}", point.name),
+        };
         return Err(format!(
-            "not calibrated: no calibration for this command, threshold and cases: run priory calibrate {}",
-            point.name
+            "not calibrated: no calibration for this command, threshold and cases: run {command}"
         ));
     };
-    let needs = point.decision.agreement();
+    let needs = point.agreement;
     let agreement = agreed as f64 / cases.max(1) as f64;
     if agreement < needs {
         return Err(format!(
@@ -431,11 +460,16 @@ fn calibrated(db: &Connection, point: Result<Point, String>) -> Result<String, S
     if misses > 0 {
         let missed = match point.name {
             TRIAGE => "it sorted a request as nothing-to-do",
+            scorer::POINT => "it passed a change a person failed",
             _ => "it called a request noise",
         };
         return Err(format!("not calibrated: {missed}"));
     }
-    Ok(model)
+    Ok(Stored {
+        model,
+        agreed,
+        cases,
+    })
 }
 
 /// Whether a calibrated decision model sorted the feedback item in `data`: as `nothing-to-do`, or

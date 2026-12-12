@@ -505,7 +505,7 @@ fn an_intent_scorer_reads_results_with_a_decision_model_in_the_factory_folder() 
          scorers/a.toml:3: an `intent` scorer needs `run`: a decision model in the factory folder\n\
          scorers/b.toml:5: `key_env` names the environment variable that holds the model's key, such as TYPESAFE_API_KEY, never the key itself\n\
          scorers/b.toml:4: `run` names scripts/gone, which is missing from the factory folder\n\
-         scorers/c.toml:5: `key_env` is for kind `intent`, not `outcome`\n"
+         scorers/c.toml:5: `key_env` is for kind `intent` or `decision`, not `outcome`\n"
     );
 }
 

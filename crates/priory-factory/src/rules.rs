@@ -1079,16 +1079,18 @@ fn check_scorer(factory: &Factory, scorer: &Loaded<Scorer>, problems: &mut Vec<P
         ScoreKind::Judge => ScoreOn::Diff,
         ScoreKind::Held => ScoreOn::Merge,
         ScoreKind::Intent => ScoreOn::Result,
+        ScoreKind::Decision => ScoreOn::Diff,
     };
     // A judge reads the result alone, as a plan's critic does, or the result and its diff.
-    let judged = value.kind == ScoreKind::Judge && value.on == ScoreOn::Result;
+    let judged =
+        matches!(value.kind, ScoreKind::Judge | ScoreKind::Decision) && value.on == ScoreOn::Result;
     if value.on != reads && !judged {
         problems.push(problem(
             scorer,
             scorer.lines.field("on"),
             match value.kind {
-                ScoreKind::Judge => format!(
-                    "kind `judge` reads on = \"result\" or \"diff\", not \"{}\"",
+                ScoreKind::Judge | ScoreKind::Decision => format!(
+                    "kind `{kind}` reads on = \"result\" or \"diff\", not \"{}\"",
                     value.on.name()
                 ),
                 _ => format!(
@@ -1150,28 +1152,34 @@ fn check_scorer(factory: &Factory, scorer: &Loaded<Scorer>, problems: &mut Vec<P
             expect,
             "an `intent` scorer takes no `expect`: its questions come from the trigger".to_owned(),
         )),
+        ScoreKind::Decision if !value.expect.is_empty() => problems.push(problem(
+            scorer,
+            expect,
+            "a `decision` scorer takes no `expect`: its answer is pass or fail".to_owned(),
+        )),
         _ => {}
     }
     check_held(scorer, problems);
+    check_decision(scorer, problems);
     if value.kind == ScoreKind::Judge {
         check_judge(factory, scorer, problems);
     } else {
-        if value.kind == ScoreKind::Intent {
+        let intent = matches!(value.kind, ScoreKind::Intent | ScoreKind::Decision);
+        if intent {
             check_cases(factory, scorer, problems);
         }
-        let intent = value.kind == ScoreKind::Intent;
         for (field, set, kinds) in [
             ("model", value.model.is_some(), "`judge`"),
             ("prompt", value.prompt.is_some(), "`judge`"),
             (
                 "evaluation",
                 value.evaluation.is_some() && !intent,
-                "`judge` or `intent`",
+                "`judge`, `intent` or `decision`",
             ),
             (
                 "agreement",
                 value.agreement.is_some() && !intent,
-                "`judge` or `intent`",
+                "`judge`, `intent` or `decision`",
             ),
         ] {
             if set {
@@ -1184,11 +1192,16 @@ fn check_scorer(factory: &Factory, scorer: &Loaded<Scorer>, problems: &mut Vec<P
         }
     }
     match (&value.key_env, value.kind) {
-        (Some(_), kind) if kind != ScoreKind::Intent => problems.push(problem(
-            scorer,
-            scorer.lines.field("key_env"),
-            format!("`key_env` is for kind `intent`, not `{kind}`", kind = kind.name()),
-        )),
+        (Some(_), kind) if !matches!(kind, ScoreKind::Intent | ScoreKind::Decision) => {
+            problems.push(problem(
+                scorer,
+                scorer.lines.field("key_env"),
+                format!(
+                    "`key_env` is for kind `intent` or `decision`, not `{kind}`",
+                    kind = kind.name()
+                ),
+            ))
+        }
         (Some(name), _) if !variable(name) => problems.push(problem(
             scorer,
             scorer.lines.field("key_env"),
@@ -1196,7 +1209,10 @@ fn check_scorer(factory: &Factory, scorer: &Loaded<Scorer>, problems: &mut Vec<P
         )),
         _ => {}
     }
-    if !matches!(value.kind, ScoreKind::Command | ScoreKind::Intent) {
+    if !matches!(
+        value.kind,
+        ScoreKind::Command | ScoreKind::Intent | ScoreKind::Decision
+    ) {
         for (field, set) in [
             ("run", value.run.is_some()),
             ("timeout", value.timeout.is_some()),
@@ -1205,7 +1221,9 @@ fn check_scorer(factory: &Factory, scorer: &Loaded<Scorer>, problems: &mut Vec<P
                 problems.push(problem(
                     scorer,
                     scorer.lines.field(field),
-                    format!("`{field}` is for kind `command` or `intent`, not `{kind}`"),
+                    format!(
+                        "`{field}` is for kind `command`, `intent` or `decision`, not `{kind}`"
+                    ),
                 ));
             }
         }
@@ -1215,6 +1233,9 @@ fn check_scorer(factory: &Factory, scorer: &Loaded<Scorer>, problems: &mut Vec<P
         let message = match value.kind {
             ScoreKind::Intent => {
                 "an `intent` scorer needs `run`: a decision model in the factory folder"
+            }
+            ScoreKind::Decision => {
+                "a `decision` scorer needs `run`: a decision model in the factory folder"
             }
             _ => "a `command` scorer needs `run`: an executable in the factory folder",
         };
@@ -1241,6 +1262,70 @@ fn check_scorer(factory: &Factory, scorer: &Loaded<Scorer>, problems: &mut Vec<P
     };
     if let Some(refused) = refused {
         problems.push(problem(scorer, scorer.lines.field("run"), refused));
+    }
+}
+
+/// A `decision` scorer needs `key_env` and `evaluation`, a `threshold` from 0.5 to 1, a `timeout`
+/// of at most 30s and `daily_calls` of at least 1; no other kind takes `threshold` or `daily_calls`.
+fn check_decision(scorer: &Loaded<Scorer>, problems: &mut Vec<Problem>) {
+    let value = &scorer.value;
+    let at = |field| scorer.lines.field(field).or(scorer.lines.field("kind"));
+    if value.kind != ScoreKind::Decision {
+        for (field, set) in [
+            ("threshold", value.threshold.is_some()),
+            ("daily_calls", value.daily_calls.is_some()),
+        ] {
+            if set {
+                problems.push(problem(
+                    scorer,
+                    scorer.lines.field(field),
+                    format!(
+                        "`{field}` is for kind `decision`, not `{}`",
+                        value.kind.name()
+                    ),
+                ));
+            }
+        }
+        return;
+    }
+    let mut refuse = |field, message: String| problems.push(problem(scorer, at(field), message));
+    if value.key_env.is_none() {
+        refuse(
+            "kind",
+            "a `decision` scorer needs `key_env`: the variable that holds the model's key"
+                .to_owned(),
+        );
+    }
+    if value.evaluation.is_none() {
+        refuse(
+            "kind",
+            "a `decision` scorer needs `evaluation`: a file beside it with its labeled cases"
+                .to_owned(),
+        );
+    }
+    if let Some(threshold) = value
+        .threshold
+        .filter(|threshold| !(0.5..=1.0).contains(threshold))
+    {
+        refuse(
+            "threshold",
+            format!("`threshold` is {threshold}: give a share from 0.5 to 1, such as 0.9"),
+        );
+    }
+    if value.timeout().as_secs() > 30 {
+        refuse(
+            "timeout",
+            format!(
+                "`timeout` is {}s: a `decision` scorer gets at most 30s",
+                value.timeout().as_secs()
+            ),
+        );
+    }
+    if value.daily_calls == Some(0) {
+        refuse(
+            "daily_calls",
+            "`daily_calls` is 0: give at least 1".to_owned(),
+        );
     }
 }
 
