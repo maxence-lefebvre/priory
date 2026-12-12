@@ -75,7 +75,7 @@ alone in a trace of its own, at the record's time.
 | root | `priory.task.id`, `priory.key`, `priory.workflow`, `priory.lane`, `priory.band`, `priory.grade`, `priory.state` (the final state) and `priory.generation`, as they stand when it is sent |
 | run | `priory.task.id`, `priory.run.id`, `priory.step`, `priory.lane`, `gen_ai.operation.name` (`invoke_agent`), `gen_ai.agent.name` and `gen_ai.request.model`; `priory.run.ended_as` (`cancelled`, `lost` or `blocked`) instead of the model for a run of no step |
 | step | `priory.task.id`, `priory.run.id`, `priory.step`, `priory.lane`, `priory.outcome`, `priory.grade`, `priory.workflow`, `priory.key`, `priory.generation`, `priory.decider`, `priory.effect` and `priory.harness`, the record's fields of the same name; `gen_ai.request.model`; `gen_ai.usage.input_tokens` (`input`, `cache_read` and `cache_write` together), `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens` |
-| consult | `priory.task.id`, `priory.run.id` and `priory.step` of the step that asked; `priory.consult.id`, `priory.consult.investigator`, `priory.consult.outcome`, `priory.consult.investigation` (the investigator's task id), `priory.consult.reused` (always `false`, since no stored report answers a consult yet) and `priory.cost_usd` when the consult has a cost |
+| consult | `priory.task.id`, `priory.run.id` and `priory.step` of the step that asked; `priory.consult.id`, `priory.consult.investigator`, `priory.consult.outcome`, `priory.consult.investigation` (the investigator's task id), `priory.consult.reused` (`true` when it reused a stored report, and then it has no `priory.consult.investigation`) and `priory.cost_usd` when the consult has a cost |
 | reload | `priory.factory.revision`, `priory.reload.restart_only` and `priory.reload.problems`, one item per line, absent when empty |
 | resource | `service.name` (`priory`), `priory.factory` and `host.name` |
 
@@ -355,14 +355,18 @@ github	high	4	1	25%	2	1	50%
 7 days unless `--since` names another, from a run or from a person, one row per investigator:
 
 ```
-investigator	consults	reported	unknown	share	no report	seconds	cost
-sentry	4	2	1	33%	1	345	$0.60
+investigator	consults	reported	unknown	share	no report	seconds	cost	reused
+sentry	4	2	1	33%	1	345	$0.60	2
 
 workflow	step	consults
 -	-	1
-feature	build	3
+feature	build	5
 ```
 
+- `consults` and the columns after it, up to `cost`, count fresh consults only, the ones an
+  investigator's run answered.
+- `reused` counts the consults that got a report asked again within the hour, with no run
+  ([tools.md](tools.md#a-report-asked-again)).
 - `reported` counts the consults that ended with a report, and `unknown` those the investigator
   could not answer, a wait for a sign-in included.
 - `share` is `unknown` out of `reported` plus `unknown`, or `-` when both are 0.
@@ -373,13 +377,14 @@ feature	build	3
   that has no price, counts as $0. A withdrawn consult also counts as $0, even when its
   investigator's run spent tokens: the withdrawal records no cost.
 
-The second table counts the same consults per workflow step that asked. The workflow is the asking
-task's workflow as it stands now. A person's consults have no step, and count on the row `-`.
+The second table counts the consults that ended per workflow step that asked, a reuse included.
+The workflow is the asking task's workflow as it stands now. A person's consults have no step, and
+count on the row `-`.
 
 A consult still open is not counted. `--json` prints `{"since": ..., "rows": [...], "steps": [...]}`.
-Each row has `investigator`, `consults`, `reported`, `unknown`, `no_report`, `seconds` and
-`cost_usd`, and `unknown_share` as a fraction, or null. Each step has `workflow`, `step` and
-`consults`, with null workflow and step for a person's consults.
+Each row has `investigator`, `consults`, `reported`, `unknown`, `no_report`, `seconds`,
+`cost_usd` and `reused`, and `unknown_share` as a fraction, or null. Each step has `workflow`,
+`step` and `consults`, with null workflow and step for a person's consults.
 
 ## Intake
 

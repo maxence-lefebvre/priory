@@ -7,8 +7,8 @@ the open questions with a recommendation for each.
 
 Status: partly built. The first slice, a consult with no worktree (later slice 2) and the consult
 from a person (later slice 4) are on main
-([tools.md](../daemon/tools.md#consulting-an-investigator)), and so is `priory report consults`
-(later slice 7). Real-run tests prove two of the three
+([tools.md](../daemon/tools.md#consulting-an-investigator)), and so are a report kept for reuse
+(later slice 5) and `priory report consults` (later slice 7). Real-run tests prove two of the three
 harness facts (later slice 8). The other later slices are not built.
 
 The daemon starts the investigator as a short, read-only run with its own MCP servers and a cost
@@ -371,8 +371,13 @@ Tests, through the CLI with the fake harness the daemon tests use:
    with no `consult` tool on the outside server, since a call that waits up to `deadline` meets an
    MCP client's timeout, and a person's session runs the command. A person may consult every
    investigator. Slice 2 dropped the investigator's worktree, so it needs no repository.
-5. Not built. A report kept for reuse: the same question about the same issue within an hour returns
-   the stored report, marked with its age.
+5. Built. A report kept for reuse: the same question about the same issue within an hour returns
+   the stored report, marked with its age ([tools.md](../daemon/tools.md#a-report-asked-again)).
+   Where it differs: the issue is the asking task's key, and the question matches exactly after
+   trimming, collapsing whitespace and ignoring case, with no fuzzy match, since a wrong report
+   costs more than a run. Only a fresh report is reused, so its age is real, and a reuse counts
+   toward `per_task`. A person's consult has no task, so it neither reuses nor is reused.
+   `priory report consults` counts reuses in their own column.
 6. Not built. Codex investigators, once a Codex run can be limited to named MCP tools.
 7. Built. `priory report consults`: per investigator, the count, the share `unknown`, the time
    and the cost, with counts beside every rate ([trace.md](../daemon/trace.md#consults)). Where it
@@ -393,7 +398,7 @@ Tests, through the CLI with the fake harness the daemon tests use:
    ([trace.md](../daemon/trace.md#opentelemetry-export)). Where it differs: the span is sent with
    the asking step's `factory.step.ended`, since the step span's id derives from that record, which
    the woken run writes after the report. A consult whose step never ends and a person's consult
-   make no span. `priory.consult.reused` is always `false` until slice 5 stores reports for reuse.
+   make no span.
    The per-step counts read the state's consults, grouped by the asking task's current workflow.
 
 ## Open questions

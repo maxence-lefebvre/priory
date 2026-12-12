@@ -95,7 +95,8 @@ fn succeeded(output: &Output) {
 }
 
 const RECENT: &str = "2026-11-16T10:00:00Z";
-const HEADER: &str = "investigator\tconsults\treported\tunknown\tshare\tno report\tseconds\tcost\n";
+const HEADER: &str =
+    "investigator\tconsults\treported\tunknown\tshare\tno report\tseconds\tcost\treused\n";
 const STEPS: &str = "\nworkflow\tstep\tconsults\n";
 
 #[test]
@@ -114,8 +115,8 @@ fn each_investigator_shows_its_unknown_share_beside_its_counts_time_and_cost() {
     assert_eq!(
         text,
         format!(
-            "{HEADER}honeycomb\t2\t0\t0\t-\t2\t30\t$0.50\n\
-             sentry\t4\t2\t1\t33%\t1\t345\t$0.60\n\
+            "{HEADER}honeycomb\t2\t0\t0\t-\t2\t30\t$0.50\t0\n\
+             sentry\t4\t2\t1\t33%\t1\t345\t$0.60\t0\n\
              {STEPS}-\t-\t6\n"
         )
     );
@@ -125,13 +126,52 @@ fn each_investigator_shows_its_unknown_share_beside_its_counts_time_and_cost() {
             {
                 "investigator": "honeycomb", "consults": 2, "reported": 0, "unknown": 0,
                 "unknown_share": null, "no_report": 2, "seconds": 30.0, "cost_usd": 0.5,
+                "reused": 0,
             },
             {
                 "investigator": "sentry", "consults": 4, "reported": 2, "unknown": 1,
                 "unknown_share": 1.0 / 3.0, "no_report": 1, "seconds": 345.0, "cost_usd": 0.6,
+                "reused": 0,
             },
         ])
     );
+}
+
+#[test]
+fn a_reused_report_counts_apart_from_fresh_consults_their_time_and_cost() {
+    let setup = Setup::new("reused");
+    setup.consult("sentry", RECENT, 60, Some("reported"), Some(0.25));
+    setup.consult("sentry", RECENT, 3000, Some("reported"), None);
+    setup.consult("sentry", RECENT, 3000, Some("reported"), None);
+    rusqlite::Connection::open(setup.dir.join("priory.db"))
+        .unwrap()
+        .execute(
+            "INSERT INTO consult_reuses (consult, source) VALUES (2, 1), (3, 1)",
+            [],
+        )
+        .unwrap();
+    setup.consult("honeycomb", RECENT, 10, Some("reported"), None);
+    rusqlite::Connection::open(setup.dir.join("priory.db"))
+        .unwrap()
+        .execute(
+            "INSERT INTO consult_reuses (consult, source) VALUES (4, 1)",
+            [],
+        )
+        .unwrap();
+
+    let text = setup.report(&[]);
+    let json: Value = serde_json::from_str(&setup.report(&["--json"])).unwrap();
+
+    assert_eq!(
+        text,
+        format!(
+            "{HEADER}honeycomb\t0\t0\t0\t-\t0\t0\t$0.00\t1\n\
+             sentry\t1\t1\t0\t0%\t0\t60\t$0.25\t2\n\
+             {STEPS}-\t-\t4\n"
+        )
+    );
+    assert_eq!(json["rows"][1]["consults"], 1, "{json}");
+    assert_eq!(json["rows"][1]["reused"], 2, "{json}");
 }
 
 #[test]

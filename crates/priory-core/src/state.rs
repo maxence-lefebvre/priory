@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 181;
+pub(crate) const VERSION: i64 = 182;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3190,13 +3190,27 @@ CREATE INDEX IF NOT EXISTS consults_by_step ON consults (task, generation, step)
 PRAGMA user_version = 180;
 ";
 
+// The fresh consult whose report a consult reused, asked again within the hour about the same
+// subject (docs/daemon/tools.md#a-report-asked-again). A side table, so the upgrade tests can
+// migrate it again.
+const SCHEMA_181: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS consult_reuses (
+  consult INTEGER PRIMARY KEY,
+  source  INTEGER NOT NULL
+);
+",
+    bumps!("consult_reuses"),
+    "PRAGMA user_version = 181;
+"
+);
+
 // The tasks keep-busy picked, which alone it re-reads before each step: a person's own request
 // may carry a `pool` label. Tasks picked before it come from `pool_picks`.
-const SCHEMA_181: &str = "
+const SCHEMA_182: &str = "
 CREATE TABLE IF NOT EXISTS picked_tasks (task INTEGER PRIMARY KEY);
 INSERT INTO picked_tasks (task) SELECT DISTINCT task FROM pool_picks
 WHERE task IS NOT NULL AND task NOT IN (SELECT task FROM picked_tasks);
-PRAGMA user_version = 181;
+PRAGMA user_version = 182;
 ";
 
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
@@ -3223,7 +3237,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
     SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176, SCHEMA_177,
-    SCHEMA_178, SCHEMA_179, SCHEMA_180, SCHEMA_181,
+    SCHEMA_178, SCHEMA_179, SCHEMA_180, SCHEMA_181, SCHEMA_182,
 ];
 
 /// What a migration does to the releases before it.
@@ -3357,7 +3371,9 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 180 only adds the index `consults_by_step`.
     Kind::Additive,
-    // 181 only adds `picked_tasks`: a release before it marks no pick, so this release does not
+    // 181 only adds `consult_reuses`: a release before it counts a reuse as a fresh report.
+    Kind::Additive,
+    // 182 only adds `picked_tasks`: a release before it marks no pick, so this release does not
     // re-read the issue of a task that release picked.
     Kind::Additive,
 ];

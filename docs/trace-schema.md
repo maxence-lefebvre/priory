@@ -892,6 +892,7 @@ and never enter the trace.
 | `investigator`    | yes      | The investigator asked |
 | `consult`         | yes      | The consult's id |
 | `question_length` | yes      | The question's length, in characters |
+| `reused`          | no       | The consult whose report this one reused, with no run ([tools.md](daemon/tools.md#a-report-asked-again)) |
 
 `factory.consult.reported`, when the report or a line for no report is queued for the asking task,
 or would be for a task that moved on:
@@ -905,6 +906,7 @@ or would be for a task that moved on:
 | `report_length`   | yes      | The report's length, in characters; 0 with no report |
 | `tokens`, `model` | no       | What the investigator's run spent so far, since a run ended by its deadline or cap writes no `factory.step.ended` |
 | `cost_usd`        | no       | `tokens` priced with `prices.toml` |
+| `reused`          | no       | The consult whose report this one reused: no `investigation`, `tokens` or cost |
 
 ```json
 {
