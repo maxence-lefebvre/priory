@@ -1193,8 +1193,10 @@ fn calibrate(args: Vec<String>) -> ExitCode {
         .filter(|arg| *arg != "--json")
         .collect();
     let (point, dir) = match positional[..] {
-        [point @ ("triage" | "intake")] => (point, None),
-        [point @ ("triage" | "intake"), dir] if !dir.starts_with("--") => (point, Some(dir)),
+        [point @ ("triage" | "intake" | "asks")] => (point, None),
+        [point @ ("triage" | "intake" | "asks"), dir] if !dir.starts_with("--") => {
+            (point, Some(dir))
+        }
         _ => return usage(),
     };
     let Some(factory) = load(&factory::folder(dir)) else {
@@ -1202,6 +1204,9 @@ fn calibrate(args: Vec<String>) -> ExitCode {
     };
     if point == "intake" {
         return exit("calibrate", calibrate_intake(&factory, json));
+    }
+    if point == "asks" {
+        return exit("calibrate", calibrate_asks(&factory, json));
     }
     let calibrated = state::open().and_then(|mut db| {
         let calibrated = priory_core::decision::calibrate(&mut db, &factory)?;
@@ -1244,6 +1249,26 @@ fn calibrate_intake(factory: &factory::Factory, json: bool) -> Result<(), String
         let rows = calibrated.rows.iter().map(|row| row.json()).collect();
         listing::print(
             &["case", "label", "noise", "band", "agreed", "error"],
+            &serde_json::Value::Array(rows),
+        );
+        println!("{}", calibrated.line());
+    }
+    match &calibrated.refused {
+        None => Ok(()),
+        Some(refused) => Err(format!("{refused}, so nothing was stored")),
+    }
+}
+
+/// `priory calibrate asks`: prints one row per labeled ask and the agreement.
+fn calibrate_asks(factory: &factory::Factory, json: bool) -> Result<(), String> {
+    let mut db = state::open()?;
+    let calibrated = priory_core::decision::asks::calibrate(&mut db, factory)?;
+    if json {
+        println!("{}", calibrated.json());
+    } else {
+        let rows = calibrated.rows.iter().map(|row| row.json()).collect();
+        listing::print(
+            &["case", "picked", "choice", "probability", "agreed", "error"],
             &serde_json::Value::Array(rows),
         );
         println!("{}", calibrated.line());

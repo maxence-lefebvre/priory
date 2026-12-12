@@ -491,7 +491,12 @@ would turn the overlap hold off: set `overlap = false` instead"
             ));
         }
         let decisions = &settings.value.decisions;
-        for (point, decision) in [("triage", &decisions.triage), ("intake", &decisions.intake)] {
+        let points = [
+            ("triage", &decisions.triage),
+            ("intake", &decisions.intake),
+            ("asks", &decisions.asks),
+        ];
+        for (point, decision) in points {
             let Some(decision) = decision else {
                 continue;
             };
@@ -527,6 +532,7 @@ would turn the overlap hold off: set `overlap = false` instead"
             let cases = factory.dir.join(&decision.evaluation);
             let loaded = match point {
                 "triage" => labels::load_triage(&cases).map(|_| ()),
+                "asks" => labels::load_asks(&cases).map(|_| ()),
                 _ => labels::load_intake(&cases, &factory.bands()).map(|_| ()),
             };
             if let Err(why) = loaded {
