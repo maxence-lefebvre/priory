@@ -2639,6 +2639,20 @@ fn with_folded(line: &str, cause: &serde_json::Value) -> String {
     }
 }
 
+/// The intake banner, with the count of the queued tasks folded under its log line while this
+/// runner is cut off from the log.
+fn with_log_folded(intake: &str, log: &serde_json::Value) -> String {
+    let (Some(line), Some(folded)) = (log["line"].as_str(), log["folded"].as_array()) else {
+        return intake.to_owned();
+    };
+    let tasks = match folded.len() {
+        0 => return intake.to_owned(),
+        1 => "1 queued task".to_owned(),
+        n => format!("{n} queued tasks"),
+    };
+    intake.replacen(line, &format!("{line}; it folds {tasks}"), 1)
+}
+
 /// Prints `priory inbox|tasks|asks|desk|queue`, as a table or, with `--json`, as the JSON that
 /// `serve` returns. `priory inbox read SEQ` marks a report read instead.
 fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
@@ -2865,7 +2879,7 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
                     state::emit(line.as_str().unwrap_or_default());
                 }
                 if let Some(intake) = value["intake"].as_str() {
-                    state::emit(intake);
+                    state::emit(&with_log_folded(intake, &value["log"]));
                 }
                 if let Some(reclaim) = value["reclaim"].as_str() {
                     state::emit(reclaim);
