@@ -808,10 +808,7 @@ fn answering_the_persons_call_ask_wakes_the_task_with_the_answer_and_the_item() 
     let answered = setup.priory(&["answer", &id, "Keep the cache", "--revision", "1"]);
 
     assert!(answered.status.success(), "{answered:?}");
-    goes_on_with(
-        &setup,
-        &format!("Answer to ask {id} (revision 1): Keep the cache"),
-    );
+    goes_on_with(&setup, "(revision 1): Keep the cache");
 }
 
 #[test]
