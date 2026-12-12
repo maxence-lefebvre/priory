@@ -10,8 +10,9 @@ Status: partly built. The first slice, `pre`, is built, as [pre.md](../intake/pr
 Later slice 1, `pre` for `priory add` and `priory request`, is built, as
 [cli.md](../intake/cli.md#the-pre-script) describes. Later slice 3, `priory report intake`, is
 built, as [trace.md](../daemon/trace.md#intake) describes. Later slice 4, a `pre` that asks, is
-built, as [pre.md](../intake/pre.md#asking-a-person) describes. The second slice, `post`, and the
-other later slices are not built.
+built, as [pre.md](../intake/pre.md#asking-a-person) describes. Later slice 5, scripts beside the
+poll, is built, as [pre.md](../intake/pre.md#scripts-at-once) describes. The second slice, `post`,
+and the other later slices are not built.
 
 Both scripts are code a person wrote and merged into the factory. That is Principle 2 of the
 [PRD](../prd.md#principles): code decides what code can decide. A filter on a Sentry level needs
@@ -405,7 +406,11 @@ Tests, through the CLI:
    [pre.md](../intake/pre.md#asking-a-person). The question is the JSON object's `reason` or the
    first line of other text, and the answers are `release` and `drop`, the options of every hold's
    ask.
-5. Not built. Scripts that run beside the poll, so one slow script does not delay other triggers.
+5. Built. Scripts that run beside the poll, so one slow script does not delay other triggers. See
+   [pre.md](../intake/pre.md#scripts-at-once). At most `[intake] pre_scripts` run at once, 4 when
+   unset, and one trigger runs one at a time, in the order of its events. The server's webhook
+   queue runs the same way. An intake start runs the scripts of the polled events with no
+   decision on the log, so a decided event does not run again.
 
 ## Open questions
 

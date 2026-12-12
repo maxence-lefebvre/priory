@@ -1,13 +1,15 @@
 //! A trigger's `pre` script: it runs on each matching event before the intake publishes the task
 //! request, and passes, changes, holds with an ask or drops it. See `docs/design/intake-scripts.md`.
 
-use herdr_bus::Message;
-use priory_factory::factory::{OnError, Pre, Trigger};
+use crate::beside::Pool;
+use herdr_bus::{Message, Uuid};
+use priory_factory::factory::{EventLog, OnError, Pre, Trigger};
 use priory_runtime::script::{self, Bounded, Ended};
 use serde_json::{Map, Value, json};
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 /// The record of a request that `pre` dropped.
 pub const DROPPED: &str = "factory.intake.dropped";
@@ -36,6 +38,72 @@ pub struct Context {
     pub report: Report,
     /// Set in the server, which replies to a webhook before its script ends: requests wait there.
     pub store: Option<Store>,
+    /// Set in the intake, which runs scripts beside its poll.
+    pub beside: Option<Beside>,
+}
+
+/// Scripts that run in a pool beside the poll. Each job publishes its own decision once its
+/// script decided, and one trigger's jobs run in the order of its events.
+pub struct Beside {
+    pool: Pool,
+    log: EventLog,
+    /// The requests decided on the log or queued here, so none runs twice in this process.
+    decided: Mutex<HashSet<Uuid>>,
+}
+
+impl Beside {
+    /// At most `scripts` scripts at once, each publishing on `log`.
+    pub fn new(scripts: usize, log: EventLog) -> Self {
+        Beside {
+            pool: Pool::new(scripts),
+            log,
+            decided: Mutex::new(HashSet::new()),
+        }
+    }
+
+    fn decided(&self) -> std::sync::MutexGuard<'_, HashSet<Uuid>> {
+        self.decided
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+fn beside() -> Option<&'static Beside> {
+    CONTEXT.get()?.beside.as_ref()
+}
+
+/// Records requests the log already holds a decision for, so their scripts do not run again.
+pub fn decided(ids: impl IntoIterator<Item = Uuid>) {
+    if let Some(beside) = beside() {
+        beside.decided().extend(ids);
+    }
+}
+
+/// Waits for every queued script and its publish, and returns the first error since the last
+/// call.
+pub fn settle() -> Result<(), String> {
+    let Some(beside) = beside() else {
+        return Ok(());
+    };
+    beside.pool.wait();
+    errors()
+}
+
+/// Waits for the running scripts and their publishes, and forgets the queued ones: the next start
+/// finds their events undecided on the log.
+pub fn finish() {
+    if let Some(beside) = beside() {
+        beside.pool.finish();
+    }
+}
+
+/// The first error a script's publish returned since the last call.
+pub fn errors() -> Result<(), String> {
+    let errors = beside().map(|beside| beside.pool.take_errors());
+    match errors.unwrap_or_default().into_iter().next() {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
 }
 
 static CONTEXT: OnceLock<Context> = OnceLock::new();
@@ -73,8 +141,8 @@ impl Decided {
 }
 
 /// The request to publish for `request`, which trigger `name` built from `source`: itself when the
-/// trigger has no `pre`, else what its script decides, or none when the server stores it to run
-/// the script later.
+/// trigger has no `pre`, else what its script decides, or none when the server stores it or the
+/// intake queues it to run the script later, or the intake decided it already.
 pub(crate) fn apply(
     name: &str,
     trigger: &Trigger,
@@ -95,7 +163,34 @@ pub(crate) fn apply(
         })?;
         return Ok(None);
     }
+    if let Some(beside) = &context.beside {
+        if beside.decided().insert(request.id) {
+            queue(beside, name, pre, source, request);
+        }
+        return Ok(None);
+    }
     Ok(Some(run(context, name, pre, source, request)))
+}
+
+fn queue(beside: &'static Beside, name: &str, pre: &Pre, source: &Message, request: Message) {
+    let key = name.to_owned();
+    let (name, pre, source) = (name.to_owned(), pre.clone(), source.clone());
+    let job = move || {
+        let id = request.id;
+        let context = CONTEXT.get().expect("a configured process queues scripts");
+        let decided = run(context, &name, &pre, &source, request);
+        let published = crate::log::open(&beside.log)
+            .map_err(|error| error.to_string())
+            .and_then(|bus| {
+                bus.publish(crate::intake::OUTPUT, &decided)
+                    .map_err(|error| format!("publish on {}: {error}", crate::intake::OUTPUT))
+            });
+        if published.is_err() {
+            beside.decided().remove(&id);
+        }
+        published.map(drop)
+    };
+    beside.pool.submit(&key, Box::new(job));
 }
 
 /// Runs the script of a stored request, from the server's queue.

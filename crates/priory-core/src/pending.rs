@@ -1,13 +1,18 @@
 //! The requests a server stores when it takes a webhook delivery for a trigger with a `pre`
-//! script, and the thread that runs their scripts after the reply, oldest first.
+//! script, and the pool that runs their scripts after the reply: one trigger's in the order
+//! stored, and several triggers' at once.
 
 use crate::{post, state};
 use priory_factory::factory::Factory;
+use priory_factory::factory::{EventLog, Trigger};
+use priory_intake::beside::Pool;
 use priory_intake::intake::OUTPUT;
 use priory_intake::log;
 use priory_intake::pre::{self, Pending};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
+use std::collections::{BTreeMap, HashSet};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// How long the queue waits for a new request before it looks at the state again.
@@ -37,14 +42,19 @@ pub fn start(factory: &Factory) {
             let _ = wake.send(());
             Ok(())
         })),
+        beside: None,
     });
-    let triggers = factory
-        .triggers
-        .iter()
-        .map(|(name, trigger)| (name.clone(), trigger.value.clone()))
-        .collect();
-    let event_log = factory.log().clone();
-    std::thread::spawn(move || drain(&triggers, &event_log, &woken));
+    let queue = Queue {
+        triggers: factory
+            .triggers
+            .iter()
+            .map(|(name, trigger)| (name.clone(), trigger.value.clone()))
+            .collect(),
+        event_log: factory.log().clone(),
+        pool: Pool::new(factory.pre_scripts()),
+        running: Arc::default(),
+    };
+    std::thread::spawn(move || drain(&queue, &woken));
 }
 
 /// Records a `pre` script's outcome on the desk.
@@ -80,28 +90,36 @@ fn stored() -> bool {
         .unwrap_or(true)
 }
 
-/// The oldest stored request, or why its row does not parse.
-fn oldest(db: &Connection) -> rusqlite::Result<Option<(i64, Result<Pending, String>)>> {
-    let row: Option<(i64, String)> = db
-        .query_row(
-            "SELECT seq, pending FROM pending_requests ORDER BY seq LIMIT 1",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    Ok(row.map(|(seq, text)| {
-        let pending = serde_json::from_str(&text).map_err(|error| error.to_string());
-        (seq, pending)
-    }))
+/// Every stored request, oldest first, each with why its row does not parse, if it does not.
+fn all(db: &Connection) -> rusqlite::Result<Vec<(i64, Result<Pending, String>)>> {
+    let mut statement = db.prepare("SELECT seq, pending FROM pending_requests ORDER BY seq")?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+    })?;
+    rows.map(|row| {
+        row.map(|(seq, text)| {
+            let pending = serde_json::from_str(&text).map_err(|error| error.to_string());
+            (seq, pending)
+        })
+    })
+    .collect()
 }
 
-fn drain(
-    triggers: &std::collections::BTreeMap<String, priory_factory::factory::Trigger>,
-    event_log: &priory_factory::factory::EventLog,
-    woken: &Receiver<()>,
-) {
+/// What the pool's jobs share.
+struct Queue {
+    triggers: BTreeMap<String, Trigger>,
+    event_log: EventLog,
+    pool: Pool,
+    /// The rows a job holds, so a drain does not queue them again.
+    running: Arc<Mutex<HashSet<i64>>>,
+}
+
+fn drain(queue: &Queue, woken: &Receiver<()>) {
     loop {
-        if let Err(error) = run_all(triggers, event_log) {
+        if let Err(error) = run_all(queue) {
+            eprintln!("priory: pending requests: {error}");
+        }
+        for error in queue.pool.take_errors() {
             eprintln!("priory: pending requests: {error}");
         }
         if woken.recv_timeout(IDLE) == Err(RecvTimeoutError::Disconnected) {
@@ -110,18 +128,19 @@ fn drain(
     }
 }
 
-/// Runs each stored request's script, publishes what it decided and forgets the request.
-fn run_all(
-    triggers: &std::collections::BTreeMap<String, priory_factory::factory::Trigger>,
-    event_log: &priory_factory::factory::EventLog,
-) -> Result<(), String> {
+/// Queues each stored request no job holds yet, by its trigger: the job runs the script,
+/// publishes what it decided and forgets the request. A row that does not parse is deleted.
+fn run_all(queue: &Queue) -> Result<(), String> {
     let db = state::open()?;
-    let bus = log::open(event_log).map_err(|error| error.to_string())?;
-    while let Some((seq, pending)) = oldest(&db).map_err(|error| error.to_string())? {
+    for (seq, pending) in all(&db).map_err(|error| error.to_string())? {
+        if !lock(&queue.running).insert(seq) {
+            continue;
+        }
         // A row an older Priory wrote, or a broken one, would hold every later request behind it.
         let pending = match pending {
             Ok(pending) => pending,
             Err(error) => {
+                lock(&queue.running).remove(&seq);
                 post::report(
                     &db,
                     "priory",
@@ -132,15 +151,44 @@ fn run_all(
                 continue;
             }
         };
-        let decided = match triggers.get(&pending.trigger) {
-            Some(trigger) => pre::run_pending(&pending, trigger)?,
-            // A trigger removed since: its request as the server built it.
-            None => pending.request.clone(),
-        };
-        bus.publish(OUTPUT, &decided)
-            .map_err(|error| format!("publish on {OUTPUT}: {error}"))?;
-        db.execute("DELETE FROM pending_requests WHERE seq = ?1", [seq])
-            .map_err(|error| error.to_string())?;
+        // A trigger removed since: its request as the server built it.
+        let trigger = queue.triggers.get(&pending.trigger).cloned();
+        let (event_log, running) = (queue.event_log.clone(), Arc::clone(&queue.running));
+        let key = pending.trigger.clone();
+        queue.pool.submit(
+            &key,
+            Box::new(move || {
+                let ran = decide(&pending, trigger.as_ref(), &event_log, seq);
+                lock(&running).remove(&seq);
+                ran
+            }),
+        );
     }
     Ok(())
+}
+
+/// Runs one stored request's script, publishes what it decided and deletes its row.
+fn decide(
+    pending: &Pending,
+    trigger: Option<&Trigger>,
+    event_log: &EventLog,
+    seq: i64,
+) -> Result<(), String> {
+    let decided = match trigger {
+        Some(trigger) => pre::run_pending(pending, trigger)?,
+        None => pending.request.clone(),
+    };
+    let bus = log::open(event_log).map_err(|error| error.to_string())?;
+    bus.publish(OUTPUT, &decided)
+        .map_err(|error| format!("publish on {OUTPUT}: {error}"))?;
+    state::open()?
+        .execute("DELETE FROM pending_requests WHERE seq = ?1", [seq])
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+fn lock(running: &Mutex<HashSet<i64>>) -> std::sync::MutexGuard<'_, HashSet<i64>> {
+    running
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }

@@ -863,7 +863,7 @@ fn a_child_the_script_leaves_running_past_its_timeout_is_killed_too() {
 }
 
 #[test]
-fn an_intake_stopped_after_the_script_ran_runs_it_again_and_the_log_holds_one_decision() {
+fn an_intake_stopped_after_the_script_ran_runs_it_again_once_and_the_log_holds_one_decision() {
     let setup = Setup::polled("stopped", PRE, &[labeled(101, 42, "agent")]);
     setup.script(
         "#!/bin/sh\ncat >/dev/null\necho run >> \"$PRIORY_FACTORY/runs\"\nif [ ! -e \"$PRIORY_FACTORY/stopped\" ]; then\n  touch \"$PRIORY_FACTORY/stopped\"\n  kill -KILL $PPID\nfi\n",
@@ -881,8 +881,8 @@ fn an_intake_stopped_after_the_script_ran_runs_it_again_and_the_log_holds_one_de
     let runs = fs::read_to_string(setup.file("runs")).unwrap();
     assert_eq!(
         runs.lines().count(),
-        3,
-        "each start decides the newest event again"
+        2,
+        "the next start decides the event, and a decided event does not run again"
     );
 }
 
@@ -961,7 +961,7 @@ fn intake_pre_prints_the_changed_request_and_publishes_nothing() {
 }
 
 #[test]
-fn a_schedule_firing_runs_its_pre_script_once_per_firing_and_on_the_intakes_first_poll() {
+fn a_schedule_firing_runs_its_pre_script_once_per_firing_and_not_again_at_a_start() {
     let setup = Setup::new("schedule", PRE);
     setup.answer(&[]);
     write(
@@ -996,7 +996,11 @@ fn a_schedule_firing_runs_its_pre_script_once_per_firing_and_on_the_intakes_firs
         serde_json::from_str(&fs::read_to_string(setup.file("stdin.json")).unwrap()).unwrap();
     assert_eq!(stdin["event"]["type"], "schedule.fired");
     let runs = fs::read_to_string(setup.file("runs")).unwrap();
-    assert_eq!(runs.lines().count(), 2, "the first poll of each start");
+    assert_eq!(
+        runs.lines().count(),
+        1,
+        "a decided firing does not run again"
+    );
 }
 
 #[test]

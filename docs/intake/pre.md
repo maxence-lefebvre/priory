@@ -169,6 +169,11 @@ A script can run twice. An intake that stops after the script ran and before the
 again at its next start, and so does a server restarted while requests wait. So a `pre` script
 reads and changes nothing outside. Effects belong in a workflow step.
 
+At its start, the intake reads its output of the last 7 days, at most 5000 messages. It runs the
+script of each source event it polled whose trigger has a `pre` script and no decision on the log
+yet, oldest first. An event that already has its decision does not run again, and neither does a
+schedule's firing that has one.
+
 A drop is final for its event. A Linear view publishes `linear.issue.entered` once, when an issue
 joins it, and no later edit of that issue runs the trigger again. So a script that drops an issue
 because it lacks a fact today, such as an estimate, leaves it in the view with no task until it
@@ -190,7 +195,7 @@ script dropped, changed or failed on, each beside its share (see
 | Source | Process |
 | ------ | ------- |
 | Polled sources: GitHub, Linear, Slack | the intake |
-| Schedules | the intake, once per firing, and again for the latest firing at the intake's start |
+| Schedules | the intake, once per firing |
 | Webhook deliveries: GitHub, Linear, Sentry, CloudWatch, Honeycomb, Figma, Intercom | the server that took the delivery |
 | `priory request` and `priory add`, through `triggers/cli.toml` | the command itself, before it publishes anything (see [cli.md](cli.md#the-pre-script)) |
 
@@ -202,15 +207,30 @@ once for the whole factory, so `pre` runs once per event, not once per runner.
 
 A webhook sender waits for its reply, and a script may take 60 seconds. So the server still replies
 `202` once it published the source event. In that same step it stores the request in the state
-file, then runs `pre` on the stored requests one at a time, oldest first, and publishes each
-decision. A server that restarts finds the stored requests and runs them. It does so even when no
+file, then runs `pre` on the stored requests, oldest first, and publishes each decision. A server that restarts finds the stored requests and runs them. It does so even when no
 trigger has a `pre` script any more: a request whose trigger lost its script, or was removed, is
 published as the trigger built it. A stored request that does not parse, such as one an older
 Priory wrote, is deleted and posts one report from `priory`,
 `dropped a stored webhook request that does not parse: <error>`, so the requests behind it run.
 
-Each process runs one script at a time, so a slow script delays the events behind it by at most its
-timeout each.
+## Scripts at once
+
+The intake and the server each run scripts beside their own work, so a slow script delays neither
+the poll nor another trigger's events:
+
+- At most `[intake] pre_scripts` scripts run at once in each process, 4 when unset (see
+  [factory.md](../reference/factory.md#intake)). Past it, a script waits for one to end.
+- One trigger runs one script at a time, in the order of its events. Its decisions reach the log in
+  that order, and a slow script delays only its own trigger's later events, by at most its timeout
+  each.
+- Each decision is published once its own script decided. The source event is published first,
+  so an event about an existing task reaches it while the script runs.
+- A trigger reload waits for the running scripts and publishes their decisions. The next start
+  runs the scripts that had not started, as it does after a stop.
+
+Scripts of different triggers can run at the same time, so two scripts that share a file outside
+the factory can race. A `pre` script changes nothing outside, as
+[One decision per event](#one-decision-per-event) says.
 
 ## Trying a script on one event
 
