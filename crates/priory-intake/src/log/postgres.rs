@@ -36,10 +36,12 @@ impl Postgres {
     /// connects.
     pub fn connect(url: &str, timeout: Duration, restricted: bool) -> Result<Self> {
         let mut config: Config = url.parse()?;
+        // A session whose link hangs mid-transaction ends after the timeout too, so it frees the
+        // publish lock rather than stall every other publisher on the log.
         let options = format!(
-            "{} -c statement_timeout={}",
+            "{} -c statement_timeout={ms} -c idle_in_transaction_session_timeout={ms}",
             config.get_options().unwrap_or_default(),
-            timeout.as_millis()
+            ms = timeout.as_millis()
         );
         config
             .options(options.trim_start())
