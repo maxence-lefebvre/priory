@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 182;
+pub(crate) const VERSION: i64 = 183;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3213,6 +3213,26 @@ WHERE task IS NOT NULL AND task NOT IN (SELECT task FROM picked_tasks);
 PRAGMA user_version = 182;
 ";
 
+// Each time a lane or a batch reached its review limit, until its count dropped below it, and when
+// the desk first showed it as held too long (docs/daemon/runs.md#review-limit). A side table, so
+// the upgrade tests can migrate it again.
+const SCHEMA_183: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS review_limits (
+  id       INTEGER PRIMARY KEY,
+  scope    TEXT NOT NULL,
+  lane     TEXT,
+  reached  TEXT NOT NULL,
+  noticed  TEXT,
+  dropped  TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS review_limits_open ON review_limits (scope)
+WHERE dropped IS NULL;
+",
+    bumps!("review_limits"),
+    "PRAGMA user_version = 183;
+"
+);
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -3237,7 +3257,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
     SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176, SCHEMA_177,
-    SCHEMA_178, SCHEMA_179, SCHEMA_180, SCHEMA_181, SCHEMA_182,
+    SCHEMA_178, SCHEMA_179, SCHEMA_180, SCHEMA_181, SCHEMA_182, SCHEMA_183,
 ];
 
 /// What a migration does to the releases before it.
@@ -3375,6 +3395,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 182 only adds `picked_tasks`: a release before it marks no pick, so this release does not
     // re-read the issue of a task that release picked.
+    Kind::Additive,
+    // 183 only adds `review_limits`: a release before it records no reach and shows no notice.
     Kind::Additive,
 ];
 

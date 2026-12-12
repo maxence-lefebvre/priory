@@ -110,7 +110,7 @@ const PRIORITY: &str = "CASE
          OR desk.kind = 'report' AND (desk.what LIKE 'intake: %'
            OR desk.what LIKE 'priory: landed wrong: %' OR desk.what LIKE 'stall: %')
          THEN 'alarm'
-       WHEN desk.kind IN ('ask', 'pattern', 'stall')
+       WHEN desk.kind IN ('ask', 'pattern', 'stall', 'review')
          OR desk.kind = 'memory' AND desk.what LIKE 'holds %'
          THEN 'warning'
        WHEN desk.kind IN ('held', 'retired', 'memory') THEN 'caution'
@@ -270,6 +270,11 @@ const DESK: &str = concat!(
                  'short of ' || stalls.resource || ' by ' || stalls.missing || '; task '
                    || stalls.task || ' waits for room'
                FROM stalls LEFT JOIN tasks ON tasks.id = stalls.task WHERE stalls.ended IS NULL
+               UNION ALL
+               SELECT 0, reached, 'review', id, NULL, lane,
+                 scope || ' stayed at its review limit since ' || reached
+                   || ': its pull requests wait for a person and its new tasks wait to start'
+               FROM review_limits WHERE noticed IS NOT NULL AND dropped IS NULL
                UNION ALL
                SELECT 0, started, 'sweep', id, NULL, NULL,
                  script || ': ' || coalesce(status

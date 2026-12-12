@@ -9,7 +9,7 @@ changeset that matches a filter.
 
 Status: partly built. The first slice, `[queue] review_limit` with its desk line, is on main, as
 [runs.md](../daemon/runs.md#review-limit) describes. So are a lane's own limit, from later slice 1,
-and the rollout window of later slice 4.
+the rollout window of later slice 4, and the notice of later slice 7.
 
 ## The first slice: hold new starts at the limit
 
@@ -41,8 +41,10 @@ Built. See [runs.md](../daemon/runs.md#review-limit).
 5. Not built. A preview of the difference between a batch's applied plan and an edited one, before
    the go.
 6. Not built. The desk line on the web and Herdr Desks, from a design a person reviewed.
-7. Not built. A notice when the count stays at the limit for a long time, such as a day. The
-   daemon records no time at which a lane or batch reached its limit, so this needs new state.
+7. Built. A notice when the count stays at the limit for a long time: `[queue]
+   review_limit_notice`, one day by default, puts one `review` row on the desk. The daemon records
+   when each lane or batch reaches its limit and drops below it. See
+   [runs.md](../daemon/runs.md#a-limit-held-too-long).
 
 ## Open questions
 

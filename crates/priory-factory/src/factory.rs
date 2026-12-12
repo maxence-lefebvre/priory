@@ -1170,6 +1170,10 @@ pub struct Desk {
     pub repeat: Option<Duration>,
 }
 
+/// How long a review limit holds before the desk shows it, when `[queue] review_limit_notice` is
+/// unset.
+pub const REVIEW_LIMIT_NOTICE: Duration = Duration::from_secs(24 * 60 * 60);
+
 /// The repeat time of the desk when `[desk] repeat` is unset.
 pub const DESK_REPEAT: Duration = Duration::from_secs(30 * 60);
 
@@ -1365,6 +1369,11 @@ pub struct Queue {
     /// wait to start; no limit when unset. A task of the first band never waits.
     #[serde(default)]
     pub review_limit: Option<std::num::NonZeroU32>,
+    /// How long a lane's or a batch's count stays at its review limit before the desk shows a
+    /// notice; one day when unset.
+    #[serde(default, deserialize_with = "duration")]
+    #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
+    pub review_limit_notice: Option<Duration>,
     /// How long a task waits in the queue for each band it moves up in start order, up to the
     /// highest band not in `preempt`; no task moves when unset.
     #[serde(default, deserialize_with = "duration")]
@@ -1394,6 +1403,7 @@ impl Default for Queue {
             overlap_ignore: Vec::new(),
             preempt: Vec::new(),
             review_limit: None,
+            review_limit_notice: None,
             age: None,
             fair: None,
         }
@@ -3716,6 +3726,14 @@ impl Factory {
         self.settings
             .as_ref()
             .and_then(|settings| settings.value.queue.review_limit)
+    }
+
+    /// How long a lane's or a batch's count stays at its review limit before the desk shows it.
+    pub fn review_limit_notice(&self) -> Duration {
+        self.settings
+            .as_ref()
+            .and_then(|settings| settings.value.queue.review_limit_notice)
+            .unwrap_or(REVIEW_LIMIT_NOTICE)
     }
 
     /// The fewest tasks an open failure pattern holds before the desk shows it.
