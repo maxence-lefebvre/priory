@@ -567,7 +567,7 @@ irreversible step lets its agent make a guarded call with `guard.allow` (see
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `commands` | array of tables | no | `[]` | Shell commands, each a guard of its own name | see below |
 | `tools` | array of strings | no | `[]` | MCP tools, each a guard named as written: a full name, or a prefix ending in `*`. `guard.allow` names the pattern, such as `mcp__stripe__*` | `["mcp__stripe__create_refund", "mcp__pagerduty__*"]` |
-| `caps` | table of tables | no | no cap | Write caps by guard name, built-in or from this table, at every irreversible model step whose own `guard.allow` names the guard (see [guard.md](../daemon/guard.md#write-caps)) | see below |
+| `caps` | table of tables | no | no cap | Write caps by guard name, built-in or from this table. Each counts every call of the guard that a workflow's or step's `guard.allow` grants (see [guard.md](../daemon/guard.md#write-caps)) | see below |
 
 Each entry of `commands`:
 
@@ -581,8 +581,8 @@ Each entry of `caps`, keyed by the guard's name, needs one key or both:
 
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |
-| `max_per_run` | integer, at least 1 | no | no cap | The most calls of the guard in one task, at one step, across every run and generation of the step | `3` |
-| `max_per_day` | integer, at least 1 | no | no cap | The most calls of the guard at one step since local midnight, across the tasks of the step's workflow that the same trigger requested | `10` |
+| `max_per_task` | integer, at least 1 | no | no cap | The most calls of the guard in one task, across all its steps, runs and generations | `3` |
+| `max_per_day` | integer, at least 1 | no | no cap | The most calls of the guard since local midnight on the runner, across the tasks that the same trigger requested, in any workflow and step | `10` |
 
 ```toml
 [guard]
@@ -590,8 +590,8 @@ commands = [{ name = "fly-deploy", run = ["fly", "deploy"] }]
 tools = ["mcp__stripe__*"]
 
 [guard.caps]
-gh-pr-comment = { max_per_run = 3, max_per_day = 10 }
-"mcp__stripe__*" = { max_per_run = 1 }
+gh-pr-comment = { max_per_task = 3, max_per_day = 10 }
+"mcp__stripe__*" = { max_per_task = 1 }
 ```
 
 ## `[private]`
@@ -905,7 +905,8 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `[guard]` command `<name>` needs a program in `run` `` | A `[guard]` command with an empty `run` |
 | `` `[guard.caps]` names `<name>`, which is no built-in guard nor one of `[guard]` in factory.toml `` | A cap on a guard that does not exist |
 | `` `[guard.caps]` names `<name>`, which only a person runs, so nothing may grant it `` | A cap on `priory-person` or `priory-outside`. `unreadable` and `connector-sign-in` get a like error |
-| `` `[guard.caps]` names `<name>`, and caps nothing: set `max_per_run` or `max_per_day` `` | A cap entry with neither key |
+| `` `[guard.caps]` names `<name>`, which no workflow's or step's `guard.allow` names, so nothing grants it `` | A cap on a guard that no workflow or step allows |
+| `` `[guard.caps]` names `<name>`, and caps nothing: set `max_per_task` or `max_per_day` `` | A cap entry with neither key |
 | `` `[private] repos` `<repo>` needs to be `owner/name` `` | A `[private] repos` entry that is not a GitHub `owner/name` |
 | `` `[private]` term <n> needs a label `` | A blank `label` |
 | `` `[private]` label `<label>` is used twice `` | Two entries of `terms` with one label |

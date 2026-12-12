@@ -515,28 +515,44 @@ fn an_unreadable_folder_fails_the_check() {
     );
 }
 
+/// A factory whose `factory.toml` caps guards with `caps`, and whose workflow allows
+/// `gh-pr-comment` and `gh-issue-comment`.
+fn with_guard_caps(name: &str, caps: &str) -> Outcome {
+    let factory_toml = format!("name = \"demo\"\n\n[guard.caps]\n{caps}");
+    let workflow = WORKFLOW.replacen(
+        "start = \"implement\"",
+        "start = \"implement\"\nguard = { allow = [\"gh-pr-comment\", \"gh-issue-comment\"] }",
+        1,
+    );
+    let mut files = with("factory.toml", &factory_toml);
+    files.retain(|(file, _)| *file != "workflows/implement.toml");
+    files.push(("workflows/implement.toml", &workflow));
+    check(&factory(name, &files))
+}
+
 #[test]
-fn a_guard_cap_on_a_guard_a_step_may_name_passes() {
-    let factory_toml =
-        "name = \"demo\"\n\n[guard.caps]\ngh-pr-comment = { max_per_run = 3, max_per_day = 10 }\n";
-    let outcome = check(&factory("guard-cap", &with("factory.toml", factory_toml)));
+fn a_guard_cap_on_a_guard_a_workflow_allows_passes() {
+    let outcome = with_guard_caps(
+        "guard-cap",
+        "gh-pr-comment = { max_per_task = 3, max_per_day = 10 }\n",
+    );
 
     assert_eq!(outcome.code, 0, "{}", outcome.stderr);
 }
 
 #[test]
 fn a_guard_cap_on_an_unknown_or_never_granted_guard_is_refused() {
-    let factory_toml = "name = \"demo\"\n\n[guard.caps]\ngh-pr-coment = { max_per_run = 3 }\npriory-person = { max_per_run = 1 }\ngh-issue-comment = {}\n";
-    let outcome = check(&factory(
+    let outcome = with_guard_caps(
         "guard-cap-bad",
-        &with("factory.toml", factory_toml),
-    ));
+        "gh-pr-coment = { max_per_task = 3 }\npriory-person = { max_per_task = 1 }\ngh-issue-comment = {}\nlinear-write = { max_per_day = 5 }\n",
+    );
 
     assert_eq!(outcome.code, 1);
     assert_eq!(
         outcome.stderr,
-        "factory.toml:3: `[guard.caps]` names `gh-issue-comment`, and caps nothing: set `max_per_run` or `max_per_day`\n\
+        "factory.toml:3: `[guard.caps]` names `gh-issue-comment`, and caps nothing: set `max_per_task` or `max_per_day`\n\
          factory.toml:3: `[guard.caps]` names `gh-pr-coment`, which is no built-in guard nor one of `[guard]` in factory.toml\n\
+         factory.toml:3: `[guard.caps]` names `linear-write`, which no workflow's or step's `guard.allow` names, so nothing grants it\n\
          factory.toml:3: `[guard.caps]` names `priory-person`, which only a person runs, so nothing may grant it\n"
     );
 }

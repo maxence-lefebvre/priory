@@ -399,7 +399,7 @@ fn a_guard_cap_lets_its_calls_through_and_denies_the_one_past_it() {
     let mut setup = with_guard_caps(
         "guard-cap-run",
         "guard = { allow = [\"linear-write\"] }",
-        "linear-write = { max_per_run = 2 }",
+        "linear-write = { max_per_task = 2 }",
     );
     setup.calls(&[json!(creates(1, 3))]);
     setup.publish(&requested(42));
@@ -412,7 +412,7 @@ fn a_guard_cap_lets_its_calls_through_and_denies_the_one_past_it() {
         .as_deref()
         .unwrap_or_else(|| panic!("{decisions:?}"));
     assert!(
-        reason.contains("calls of guard `linear-write` in this task, the guard's `[guard.caps]` `max_per_run` of 2"),
+        reason.contains("this task made 2 calls of guard `linear-write` across its steps, the guard's `max_per_task` of 2 in `[guard.caps]`"),
         "{reason}"
     );
     let allowed = setup
@@ -428,7 +428,7 @@ fn a_guard_cap_below_the_steps_cap_wins() {
     let mut setup = with_guard_caps(
         "guard-cap-lower",
         "guard = { allow = [\"linear-write\"] }\nmax_per_run = 3",
-        "linear-write = { max_per_run = 1 }",
+        "linear-write = { max_per_task = 1 }",
     );
     setup.calls(&[json!(creates(1, 2))]);
     setup.publish(&requested(42));
@@ -441,7 +441,7 @@ fn a_guard_cap_below_the_steps_cap_wins() {
         .as_deref()
         .unwrap_or_else(|| panic!("{decisions:?}"));
     assert!(
-        reason.contains("`[guard.caps]` `max_per_run` of 1"),
+        reason.contains("the guard's `max_per_task` of 1 in `[guard.caps]`"),
         "{reason}"
     );
 }
@@ -451,7 +451,7 @@ fn a_step_cap_below_the_guards_cap_wins() {
     let mut setup = with_guard_caps(
         "guard-cap-higher",
         "guard = { allow = [\"linear-write\"] }\nmax_per_run = 1",
-        "linear-write = { max_per_run = 5 }",
+        "linear-write = { max_per_task = 5 }",
     );
     setup.calls(&[json!(creates(1, 2))]);
     setup.publish(&requested(42));
@@ -475,7 +475,7 @@ fn a_guard_cap_leaves_the_other_guards_of_its_step_alone() {
     let mut setup = with_guard_caps(
         "guard-cap-other",
         "guard = { allow = [\"linear-write\", \"slack-write\"] }",
-        "slack-write = { max_per_run = 1 }",
+        "slack-write = { max_per_task = 1 }",
     );
     let mut calls = creates(1, 3);
     calls.push(bash("slack chat send --text one"));
@@ -491,4 +491,197 @@ fn a_guard_cap_leaves_the_other_guards_of_its_step_alone() {
         .as_deref()
         .unwrap_or_else(|| panic!("{decisions:?}"));
     assert!(reason.contains("guard `slack-write`"), "{reason}");
+}
+
+/// The workflow's steps, `build-1` to `build-<count>`, each an autonomous irreversible step with
+/// `guard`, and each leading to the next.
+fn builds(count: usize, guard: &str) -> String {
+    let mut workflow = "start = \"build-1\"\n".to_owned();
+    for n in 1..=count {
+        let next = if n == count {
+            "done".to_owned()
+        } else {
+            format!("build-{}", n + 1)
+        };
+        workflow.push_str(&format!(
+            "\n[[steps]]\nid = \"build-{n}\"\ndecides = \"model\"\nagent = \"implementer\"\nprompt = \"Build part {n}.\"\neffect = \"irreversible\"\nautonomous = \"it only files issues\"\n{guard}\nnext = {{ passed = \"{next}\", failed = \"stop\" }}\n"
+        ));
+    }
+    workflow
+}
+
+/// A daemon whose workflow is `workflow`, and whose factory caps guards with `caps`.
+fn workflow_with_guard_caps(name: &str, workflow: &str, caps: &str) -> Setup {
+    let setup = Setup::with_workflow(name, workflow);
+    fs::write(
+        setup.dir.join("factory/factory.toml"),
+        format!("name = \"demo\"\n\n[guard.caps]\n{caps}\n"),
+    )
+    .unwrap();
+    setup
+}
+
+/// The calls of `kind` in the trace.
+fn recorded_as(setup: &Setup, kind: &str) -> usize {
+    setup
+        .trace()
+        .into_iter()
+        .filter(|event| event["type"] == kind)
+        .count()
+}
+
+#[test]
+fn a_guard_cap_counts_a_tasks_calls_across_every_step_that_names_the_guard() {
+    let mut setup = workflow_with_guard_caps(
+        "guard-cap-steps",
+        &builds(3, "guard = { allow = [\"linear-write\"] }"),
+        "linear-write = { max_per_task = 3 }",
+    );
+    let turn = |calls: Vec<serde_json::Value>| {
+        let mut calls = calls;
+        calls.push(result("passed"));
+        json!(calls)
+    };
+    setup.calls(&[
+        turn(creates(1, 1)),
+        turn(creates(2, 1)),
+        turn(creates(3, 2)),
+    ]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let replies = setup.replied(7);
+    let creates: Vec<_> = [0, 2, 4, 5].map(|at| guard_denied(&replies[at])).into();
+    assert_eq!(creates[..3], [None, None, None], "{replies:?}");
+    let reason = creates[3].unwrap_or_else(|| panic!("{replies:?}"));
+    assert!(
+        reason.contains("this task made 3 calls of guard `linear-write` across its steps, the guard's `max_per_task` of 3 in `[guard.caps]`"),
+        "{reason}"
+    );
+    assert_eq!(recorded_as(&setup, "factory.tool.allowed"), 3);
+}
+
+#[test]
+fn a_guard_cap_counts_the_calls_the_workflows_allow_lets_through_at_any_step() {
+    let workflow = r#"
+start = "implement"
+guard = { allow = ["linear-write"] }
+
+[[steps]]
+id = "implement"
+decides = "model"
+agent = "implementer"
+prompt = "Implement the issue."
+effect = "reversible"
+next = { passed = "build", failed = "stop" }
+
+[[steps]]
+id = "build"
+decides = "model"
+agent = "implementer"
+prompt = "Build and attach the change."
+effect = "irreversible"
+autonomous = "it only files issues"
+next = { passed = "done", failed = "stop" }
+"#;
+    let mut setup = workflow_with_guard_caps(
+        "guard-cap-workflow",
+        workflow,
+        "linear-write = { max_per_task = 2 }",
+    );
+    let mut built = creates(2, 2);
+    built.push(result("passed"));
+    setup.calls(&[
+        json!([creates(1, 1)[0].clone(), result("passed")]),
+        json!(built),
+    ]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let replies = setup.replied(4);
+    assert_eq!(guard_denied(&replies[0]), None, "{replies:?}");
+    assert_eq!(guard_denied(&replies[2]), None, "{replies:?}");
+    let reason = guard_denied(&replies[3]).unwrap_or_else(|| panic!("{replies:?}"));
+    assert!(
+        reason.contains("the guard's `max_per_task` of 2"),
+        "{reason}"
+    );
+    assert_eq!(recorded_as(&setup, "factory.tool.allowed"), 2);
+}
+
+#[test]
+fn a_staged_trial_meets_a_guard_cap_where_a_real_run_would() {
+    let mut setup = with_guard_caps(
+        "guard-cap-staged",
+        "guard = { allow = [\"linear-write\"] }",
+        "linear-write = { max_per_task = 2 }",
+    );
+    setup.staged();
+    let mut calls = creates(1, 3);
+    calls.push(result("passed"));
+    setup.calls(&[json!(calls)]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let replies = setup.replied(4);
+    for reply in &replies[..2] {
+        let reason = guard_denied(reply).unwrap_or_else(|| panic!("{reply}"));
+        assert!(reason.contains("is a staged trial"), "{reason}");
+    }
+    let reason = guard_denied(&replies[2]).unwrap_or_else(|| panic!("{replies:?}"));
+    assert!(
+        reason.contains("the guard's `max_per_task` of 2"),
+        "{reason}"
+    );
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "blocked")
+    });
+    let actions = setup.rows("actions");
+    assert_eq!(actions.len(), 1, "{actions:?}");
+    assert_eq!(actions[0][8].matches("would run (linear-write)").count(), 2);
+    assert_eq!(recorded_as(&setup, "factory.tool.staged"), 2);
+    assert_eq!(recorded_as(&setup, "factory.tool.allowed"), 0);
+}
+
+#[test]
+fn a_guard_cap_per_day_counts_one_triggers_tasks_and_leaves_another_trigger_alone() {
+    let mut setup = with_guard_caps(
+        "guard-cap-day",
+        "guard = { allow = [\"linear-write\"] }",
+        "linear-write = { max_per_day = 3 }",
+    );
+    let turns: Vec<_> = [(1, 2), (2, 2), (5, 1)]
+        .map(|(task, count)| {
+            let mut calls = creates(task, count);
+            calls.push(result("passed"));
+            json!(calls)
+        })
+        .into();
+    setup.calls(&turns);
+    setup.start();
+
+    setup.publish(&requested(1));
+    setup.replied(3);
+    setup.publish(&requested(2));
+    setup.replied(6);
+    let other = Message::new(
+        "factory.task.requested",
+        json!({ "workflow": "implement", "key": "github:owner/repo#5", "band": null,
+            "lane": null, "trigger": "other-trigger", "repo": "owner/repo", "source": "source" }),
+    )
+    .subject("github:owner/repo#5");
+    setup.publish(&other);
+    let replies = setup.replied(8);
+
+    let creates: Vec<_> = [0, 1, 3, 4, 6].map(|at| guard_denied(&replies[at])).into();
+    assert_eq!(creates[..3], [None, None, None], "{replies:?}");
+    let reason = creates[3].unwrap_or_else(|| panic!("{replies:?}"));
+    assert!(
+        reason.contains("its trigger's tasks made 3 calls of guard `linear-write` today, the guard's `max_per_day` of 3 in `[guard.caps]`"),
+        "{reason}"
+    );
+    assert_eq!(creates[4], None, "{replies:?}");
 }

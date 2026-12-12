@@ -15,22 +15,21 @@ pub struct Guards {
     /// MCP tools by full name, such as `mcp__stripe__create_refund`, or a prefix ending in `*`.
     #[serde(default)]
     pub tools: Vec<String>,
-    /// Write caps by guard name, built-in or from this table, at every irreversible model step
-    /// whose own `guard.allow` names the guard.
+    /// Write caps by guard name, built-in or from this table. Each counts every call of the guard
+    /// that the guard lets through, whichever `guard.allow` grants it.
     #[serde(default)]
     pub caps: std::collections::BTreeMap<String, GuardCap>,
 }
 
-/// `[guard.caps]`: the most calls of one guard that a step's own `guard.allow` grants, counted in
-/// the same windows as the step's `max_per_run` and `max_per_day`.
+/// `[guard.caps]`: the most calls of one guard, counted across every step and workflow.
 #[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GuardCap {
-    /// The most calls of the guard in one task, at one step, across every run and generation of
-    /// the step. No cap when unset.
-    pub max_per_run: Option<std::num::NonZeroUsize>,
-    /// The most calls of the guard at one step since local midnight, across the tasks of the
-    /// step's workflow that the same trigger requested. No cap when unset.
+    /// The most calls of the guard in one task, across all its steps, runs and generations. No
+    /// cap when unset.
+    pub max_per_task: Option<std::num::NonZeroUsize>,
+    /// The most calls of the guard since local midnight, across every task the same trigger
+    /// requested, in any workflow and step. No cap when unset.
     pub max_per_day: Option<std::num::NonZeroUsize>,
 }
 

@@ -4,7 +4,7 @@ use crate::trace::{self, Trace};
 use priory_factory::factory::{Effect, Step};
 use priory_factory::guard::{NEED_APPROVAL, PRIVATE, SIGN_IN, STAGED_PUBLISH, UNREADABLE};
 use priory_runtime::runtime;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::path::Path;
 
 /// The hook's line: `{"guard": {...}}`.
@@ -41,10 +41,12 @@ struct Run {
 
 /// Allows the call when its workflow allows the guard, or when the task's step is irreversible,
 /// names the guard in its own `guard.allow`, and is approved at the task's current commit or
-/// autonomous; `NEED_APPROVAL` guards need the approval. An irreversible step's caps count every
-/// call of a guard it names, also one its workflow allows; an uncapped step does not record that. A denial is the reason the agent
-/// reads, and it is recorded on the task as `factory.tool.denied`. At the irreversible step of a
-/// staged task, a call it would let through is denied and recorded as `factory.tool.staged`.
+/// autonomous; `NEED_APPROVAL` guards need the approval. Every call let through of a guard with a
+/// `[guard.caps]` entry is counted, and so is one of a guard a capped irreversible step names,
+/// also when its workflow allows it; no other workflow-allowed call is recorded. A denial is the
+/// reason the agent reads, and it is recorded on the task as `factory.tool.denied`. At the
+/// irreversible step of a staged task, a call it would let through is denied and recorded as
+/// `factory.tool.staged`.
 pub(crate) fn decide(
     db: &mut Connection,
     call: &Call,
@@ -116,17 +118,15 @@ pub(crate) fn decide(
     }
     if workflow.is_some_and(|flow| flow.guard.allow.contains(&call.guard)) {
         let why = format!("workflow {} allows {}", run.workflow, call.guard);
-        // A capped step's caps still count a call of a guard it names itself.
-        let guard_capped = trace.factory.guards().caps.contains_key(&call.guard);
-        let capped = step.filter(|step| {
-            step.guard.allow.contains(&call.guard)
-                && (step.max_per_run.is_some() || step.max_per_day.is_some() || guard_capped)
-        });
-        return match capped {
-            Some(step) => grant(db, call, &run, step, trace, why),
-            None if run.staged && step.is_some() => stage(db, call, &run, trace),
-            None => Ok(Ok(why)),
-        };
+        let counted = trace.factory.guards().caps.contains_key(&call.guard)
+            || step.is_some_and(|step| step_caps(step, call).is_some());
+        if counted {
+            return grant(db, call, &run, step, trace, why);
+        }
+        if run.staged && step.is_some() {
+            return stage(db, call, &run, trace);
+        }
+        return Ok(Ok(why));
     }
     let why = match step {
         None => format!(
@@ -140,7 +140,7 @@ pub(crate) fn decide(
         Some(step) if step.autonomous.is_some() => {
             if !NEED_APPROVAL.contains(&call.guard.as_str()) {
                 let why = format!("step {} is autonomous", run.step);
-                return grant(db, call, &run, step, trace, why);
+                return grant(db, call, &run, Some(step), trace, why);
             }
             format!(
                 "only a person's approval grants it, and step `{}` is autonomous",
@@ -165,7 +165,7 @@ pub(crate) fn decide(
             match approved {
                 Some(commit) if head.is_some() && commit == head && !call.moves_head => {
                     let why = format!("step {} is approved", run.step);
-                    return grant(db, call, &run, step, trace, why);
+                    return grant(db, call, &run, Some(step), trace, why);
                 }
                 Some(_) if call.moves_head => format!(
                     "the same call also moves the branch's commit, which step `{}`'s approval is bound to: run it in a call of its own",
@@ -191,15 +191,15 @@ pub(crate) fn decide(
     Ok(Err(reason))
 }
 
-/// Lets through a call of a guard the irreversible `step` names, unless it is past the step's
-/// `max_per_run` or `max_per_day`, or the guard's own in `[guard.caps]`, and records each call it
-/// lets through as `factory.tool.allowed`. A staged task's call is recorded as
-/// `factory.tool.staged` instead, and denied.
+/// Lets through `call` unless it is past a write cap, and records it as `factory.tool.allowed`.
+/// The caps are the irreversible `step`'s `max_per_run` and `max_per_day` when it names the guard,
+/// and the guard's own in `[guard.caps]`. At the irreversible step of a staged task, the call is
+/// recorded as `factory.tool.staged` instead, and denied.
 fn grant(
     db: &mut Connection,
     call: &Call,
     run: &Run,
-    step: &Step,
+    step: Option<&Step>,
     trace: &Trace,
     why: String,
 ) -> rusqlite::Result<Result<String, String>> {
@@ -210,60 +210,36 @@ fn grant(
         .caps
         .remove(&call.guard)
         .unwrap_or_default();
-    // The step's caps count every guard it names, a guard's cap only its own calls.
-    let caps = [
-        (step.max_per_run, Window::Run, None),
-        (step.max_per_day, Window::Day, None),
-        (
-            guard_cap.max_per_run,
-            Window::Run,
-            Some(call.guard.as_str()),
-        ),
-        (
-            guard_cap.max_per_day,
-            Window::Day,
-            Some(call.guard.as_str()),
-        ),
-    ];
+    let mut caps = Vec::new();
+    if let Some(capped) = step.and_then(|step| step_caps(step, call)) {
+        // A step's caps count the calls of every guard it names, a guard's cap only its own.
+        let named = &capped.guard.allow;
+        caps.push((capped.max_per_run, named.clone(), Span::StepTask));
+        caps.push((capped.max_per_day, named.clone(), Span::StepDay));
+    }
+    let own = vec![call.guard.clone()];
+    caps.push((guard_cap.max_per_task, own.clone(), Span::Task));
+    caps.push((guard_cap.max_per_day, own, Span::Day));
     let mut past = None;
-    for (cap, window, guard) in caps {
+    for (cap, guards, span) in caps {
         let Some(cap) = cap else { continue };
-        let made: i64 = match window {
-            Window::Run => tx.query_row(
-                "SELECT COUNT(*) FROM trace WHERE type = 'factory.tool.allowed'
-                 AND json_extract(event, '$.data.task') = ?1 AND json_extract(event, '$.data.step') = ?2
-                 AND (?3 IS NULL OR json_extract(event, '$.data.guard') = ?3)",
-                params![run.task.to_string(), run.step, guard],
-                |row| row.get(0),
-            )?,
-            Window::Day => tx.query_row(
-                "SELECT COUNT(*) FROM trace JOIN tasks
-                   ON tasks.id = CAST(json_extract(trace.event, '$.data.task') AS INTEGER)
-                 WHERE trace.type = 'factory.tool.allowed' AND julianday(trace.time) >= julianday(?1)
-                 AND json_extract(trace.event, '$.data.workflow') = ?2
-                 AND json_extract(trace.event, '$.data.step') = ?3
-                 AND tasks.trigger IS (SELECT trigger FROM tasks WHERE id = ?4)
-                 AND (?5 IS NULL OR json_extract(trace.event, '$.data.guard') = ?5)",
-                params![midnight(), run.workflow, run.step, run.task, guard],
-                |row| row.get(0),
-            )?,
-        };
+        let made = counted(&tx, run, &guards, &span)?;
         if usize::try_from(made).is_ok_and(|made| made < cap.get()) {
             continue;
         }
-        let step = &run.step;
-        past = Some(match (window, guard) {
-            (Window::Run, None) => format!(
+        let (step, guard) = (&run.step, &call.guard);
+        past = Some(match span {
+            Span::StepTask => format!(
                 "step `{step}` made {made} guarded calls in this task, its `max_per_run` of {cap}"
             ),
-            (Window::Day, None) => format!(
+            Span::StepDay => format!(
                 "step `{step}` made {made} guarded calls today across its trigger's tasks, its `max_per_day` of {cap}"
             ),
-            (Window::Run, Some(guard)) => format!(
-                "step `{step}` made {made} calls of guard `{guard}` in this task, the guard's `[guard.caps]` `max_per_run` of {cap}"
+            Span::Task => format!(
+                "this task made {made} calls of guard `{guard}` across its steps, the guard's `max_per_task` of {cap} in `[guard.caps]`"
             ),
-            (Window::Day, Some(guard)) => format!(
-                "step `{step}` made {made} calls of guard `{guard}` today across its trigger's tasks, the guard's `[guard.caps]` `max_per_day` of {cap}"
+            Span::Day => format!(
+                "its trigger's tasks made {made} calls of guard `{guard}` today, the guard's `max_per_day` of {cap} in `[guard.caps]`"
             ),
         });
         break;
@@ -277,7 +253,7 @@ fn grant(
             trace::tool_denied(&tx, trace, run.task, run.id, call, &reason)?;
             Err(reason)
         }
-        None if run.staged => {
+        None if run.staged && step.is_some() => {
             trace::tool_staged(&tx, trace, run.task, run.id, call)?;
             Err(staged(call, run))
         }
@@ -288,6 +264,42 @@ fn grant(
     };
     tx.commit()?;
     Ok(decision)
+}
+
+/// `step` when it names the guard of `call` in its own `guard.allow` and caps it.
+fn step_caps<'a>(step: &'a Step, call: &Call) -> Option<&'a Step> {
+    let capped = step.max_per_run.is_some() || step.max_per_day.is_some();
+    (capped && step.guard.allow.contains(&call.guard)).then_some(step)
+}
+
+/// The calls of `guards` that `span` counts for `run`: those let through, and the staged ones of
+/// `run`'s own task, so a staged trial meets a cap where a real run would.
+fn counted(tx: &Transaction, run: &Run, guards: &[String], span: &Span) -> rusqlite::Result<i64> {
+    let at_step = matches!(span, Span::StepTask | Span::StepDay);
+    let day = matches!(span, Span::StepDay | Span::Day);
+    let guards = serde_json::Value::from(guards).to_string();
+    tx.query_row(
+        "SELECT COUNT(*) FROM trace JOIN tasks
+           ON tasks.id = CAST(json_extract(trace.event, '$.data.task') AS INTEGER)
+         WHERE (trace.type = 'factory.tool.allowed'
+                OR (trace.type = 'factory.tool.staged' AND tasks.id = ?1))
+         AND json_extract(trace.event, '$.data.guard') IN (SELECT value FROM json_each(?2))
+         AND (NOT ?3 OR (json_extract(trace.event, '$.data.workflow') = ?4
+                         AND json_extract(trace.event, '$.data.step') = ?5))
+         AND CASE WHEN ?6 THEN julianday(trace.time) >= julianday(?7)
+                    AND tasks.trigger IS (SELECT trigger FROM tasks WHERE id = ?1)
+             ELSE tasks.id = ?1 END",
+        params![
+            run.task,
+            guards,
+            at_step,
+            run.workflow,
+            run.step,
+            day,
+            midnight()
+        ],
+        |row| row.get(0),
+    )
 }
 
 /// Records `call` as what the irreversible step of a staged task would do, and denies it.
@@ -310,11 +322,16 @@ fn staged(call: &Call, run: &Run) -> String {
     )
 }
 
-/// The span a write cap counts calls over.
-enum Window {
-    /// The task's calls at the step, across every run and generation of it.
-    Run,
-    /// The step's calls since local midnight, across its trigger's tasks of the workflow.
+/// The calls a write cap counts.
+enum Span {
+    /// A step's `max_per_run`: the task's calls at the step, across every run and generation.
+    StepTask,
+    /// A step's `max_per_day`: the step's calls since local midnight, across its trigger's tasks.
+    StepDay,
+    /// A guard's `max_per_task`: the task's calls of the guard, at every step.
+    Task,
+    /// A guard's `max_per_day`: its trigger's calls of the guard since local midnight, in every
+    /// workflow and step.
     Day,
 }
 
