@@ -5,6 +5,7 @@ use super::*;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod desk;
+mod recheck;
 pub(crate) mod shared;
 mod walk;
 mod zones;

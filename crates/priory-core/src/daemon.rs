@@ -2498,6 +2498,9 @@ fn tend(
                 None => break (pass.promised, None),
             }
         }
+        if crate::keep_busy::recheck(db, admission.task)? {
+            continue;
+        }
         if admission.kept {
             let kept = crate::kept::of(db, admission.task)?;
             if kept.is_some_and(|kept| runtime::pane(&kept.tmux, &kept.session).is_some()) {
@@ -2905,6 +2908,9 @@ fn act(
         let preview = preview(db, factory, due, step, head.as_deref())?;
         tools::staged(db, due.task, step, &preview)?;
         return Ok(false);
+    }
+    if crate::keep_busy::recheck(db, due.task)? {
+        return Ok(true);
     }
     let done = match step.action.as_deref().unwrap_or_default() {
         "open-pr" => open_pr(db, factory, due, head.as_deref())?,
