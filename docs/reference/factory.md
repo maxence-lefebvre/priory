@@ -267,8 +267,9 @@ The SQL turns on row security on both tables, adds a policy that leaves every ot
 as it was, and adds restrictive policies for `ROLE`. The tables' owner skips row security. Running it again
 on a role an older version made takes away its table-wide `INSERT`.
 
-On Postgres, `timeout` bounds the connect, sets the server's `statement_timeout`, and sets
-`tcp_user_timeout` on the socket. TCP keepalives probe a quiet connection after 10 seconds, every
+On Postgres, `timeout` bounds the connect, sets the server's `statement_timeout` and
+`idle_in_transaction_session_timeout`, and sets `tcp_user_timeout` on the socket. A session whose
+link hangs mid-publish ends after `timeout`, and frees the publish lock for the other runners. TCP keepalives probe a quiet connection after 10 seconds, every
 10 seconds, 3 times. A call that gets no answer within `timeout`, such as over an ssh tunnel that
 hangs, is given up on.
 
