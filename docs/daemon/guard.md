@@ -59,7 +59,28 @@ lets the next one through:
 The call past either cap is denied, and the agent reads which cap it reached and that it should
 list what it held back in its result. A denied call does not count. The caps also count a call
 that the workflow's `guard.allow` lets through, when the step's own `guard.allow` names the same
-guard. A call of a guard that only the workflow names is neither counted nor capped.
+guard. The step's caps never count a call of a guard that only the workflow names.
+
+[`[guard.caps]`](../reference/factory.md#guard) in `factory.toml` caps one guard for a whole
+task, such as three `gh-pr-comment` calls. The guard counts and records every call of a capped
+guard that it lets through, whichever `guard.allow` grants it: a step's, or the workflow's at any
+step, reversible ones too.
+
+- `max_per_task`: the task's calls of the guard, across all its steps, runs and generations;
+- `max_per_day`: the calls of the guard since local midnight, of every task that the same trigger
+  requested, in any workflow and step.
+
+A step's cap and a guard's cap both apply, so the lower one denies first, and the denial names the
+cap it reached: the step's, or the guard's in `[guard.caps]`. A step's cap counts only the guards
+its own `guard.allow` names.
+
+Each runner keeps its own state database, so `max_per_day`, the step's and the guard's, counts the
+calls on one runner. A trigger whose tasks run on two runners can make up to twice the cap in a
+day.
+
+In a [staged task](#staged-tasks), both kinds of cap also count the calls the task itself staged,
+so the trial is denied the call a real run would be denied, and its preview lists only the calls
+under the cap. A staged call never counts toward another task's cap.
 
 `examples/errors/` caps its filing step at 3 issue tracker writes per run and 10 per day.
 
