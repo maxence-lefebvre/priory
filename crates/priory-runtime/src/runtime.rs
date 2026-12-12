@@ -3995,8 +3995,12 @@ fn append(path: &Path, line: &str) -> std::io::Result<()> {
 /// How long a verb waits for the daemon's reply to its line.
 pub const REPLY: Duration = Duration::from_secs(10);
 
-/// How `call`'s error starts when no daemon took the line, so it was never sent.
+/// How `call`'s error starts when no daemon took the line, so it was never sent. After a lost
+/// reply, a failed connect names the call `MAY_HAVE_APPLIED` instead.
 pub const NO_DAEMON: &str = "no priory daemon listens on";
+
+/// How `call`'s error starts when a reply was lost and then no daemon took the line again.
+const MAY_HAVE_APPLIED: &str = "the daemon may have applied this call, then stopped listening on";
 
 /// How long `call_through_restart` tries again while the daemon's socket refuses it.
 pub const RESTART: Duration = Duration::from_secs(30);
@@ -4058,8 +4062,10 @@ fn unread(reply: &str) -> bool {
 
 /// Why one exchange on the socket failed.
 enum Failed {
-    /// No daemon took the connection, so the line was never sent.
+    /// No socket took the connection, so the line was never sent.
     Refused(String),
+    /// The connection failed another way, such as a reset: the line was never sent.
+    Unsent(String),
     /// The line went out and no reply came: it may have been applied.
     Lost(String),
 }
@@ -4068,9 +4074,9 @@ enum Failed {
 fn exchange(path: &Path, line: &str, wait: Duration) -> Result<String, Failed> {
     let mut stream = UnixStream::connect(path).map_err(|error| match error.kind() {
         std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::NotFound => {
-            Failed::Refused(format!("{NO_DAEMON} {}: {error}", path.display()))
+            Failed::Refused(format!("{}: {error}", path.display()))
         }
-        _ => Failed::Lost(format!("{NO_DAEMON} {}: {error}", path.display())),
+        _ => Failed::Unsent(format!("{}: {error}", path.display())),
     })?;
     let mut reply = String::new();
     stream
@@ -4108,6 +4114,12 @@ fn call_at(
     let deadline = Instant::now() + retry;
     let mut sent = envelope(line);
     let (mut plain, mut lost, mut said) = (false, false, false);
+    let unsent = |lost: bool, error: String| {
+        format!(
+            "{} {error}",
+            if lost { MAY_HAVE_APPLIED } else { NO_DAEMON }
+        )
+    };
     loop {
         let failed = match exchange(path, &sent, wait) {
             // A daemon from before call ids never applied it, so the plain line is safe, until a
@@ -4130,11 +4142,14 @@ fn call_at(
                 std::thread::sleep(Duration::from_millis(200));
                 continue;
             }
-            // A line whose reply was lost may have been applied, so its error never says no daemon.
-            Err(Failed::Refused(error)) if lost => Err(format!(
-                "the daemon went away before it replied, so it may have applied this line: {error}"
-            )),
-            Err(Failed::Refused(error)) => Err(error),
+            Err(Failed::Unsent(error)) if plain || Instant::now() >= deadline => {
+                return Err(unsent(lost, error));
+            }
+            Err(Failed::Unsent(_)) => {
+                std::thread::sleep(Duration::from_millis(200));
+                continue;
+            }
+            Err(Failed::Refused(error)) => Err(unsent(lost, error)),
         };
         let waits = Instant::now() < deadline && (crash && path.exists() || restarting(path));
         if !waits {
@@ -4172,7 +4187,7 @@ fn send_to(path: &Path, spool: &Path, line: &str) -> Result<(), String> {
             Ok(reply) if reply == "ok" => return Ok(()),
             // Never applied: the daemon after it reads a plain line from the spool too.
             Ok(reply) if reply.contains(NOT_APPLIED) => line.to_owned(),
-            Err(Failed::Refused(_)) => line.to_owned(),
+            Err(Failed::Refused(_) | Failed::Unsent(_)) => line.to_owned(),
             _ => {
                 eprintln!("priory hook: the daemon took the signal but has not applied it yet");
                 return Ok(());
@@ -4184,7 +4199,7 @@ fn send_to(path: &Path, spool: &Path, line: &str) -> Result<(), String> {
             eprintln!("priory hook: the daemon answered {reply}");
             return Ok(());
         }
-        Err(Failed::Refused(_) | Failed::Lost(_)) => sent,
+        Err(Failed::Refused(_) | Failed::Unsent(_) | Failed::Lost(_)) => sent,
     };
     if let Some(parent) = spool.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;

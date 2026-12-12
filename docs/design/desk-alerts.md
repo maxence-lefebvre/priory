@@ -10,6 +10,7 @@ Status: slices 1 to 10 are built: each desk item carries its `priority`, the des
 only alarms, warnings and to-dos can be `next`, `priory ack` acknowledges one item at a time, an
 unacknowledged alarm or ask notifies again, `priory quiet` silences every notification for a time,
 a stalled queue is a desk row, and the pause, the spend caps and the pools fold what they hold.
+Slice 11 is built: a runner cut off from its log folds its tasks that wait on the log.
 Slice 14 is built too: `priory handover` hands one ask to its task's lead.
 
 An **alert** in this page is a desk item, a banner or a desk line, seen as a condition that needs a
@@ -90,8 +91,8 @@ one step for one reason ([patterns.md](../daemon/patterns.md)). Nothing groups a
 Before slices 8 and 9, nothing suppressed an item that a known cause explains: while the factory
 was paused or a spend cap was reached, its line showed, and each queue row it held also showed its
 own `waits: ` reason. Before slice 10, a pool off or down showed its line, and its waiting items
-counted on no desk line. A runner cut off from the log shows its banner line, and the
-desk ties no other item to it.
+counted on no desk line. Before slice 11, a runner cut off from the log showed its banner line,
+and the desk tied no other item to it.
 
 ### Palettes
 
@@ -290,7 +291,7 @@ model shows the cause and folds the items it explains under it:
 | The pause | Caution | tasks whose reason is `waits: priory is paused` |
 | A spend cap reached | Warning | tasks that wait on that cap |
 | A pool skipped, off or down | Caution | keep busy lines of that pool |
-| A runner cut off from the log | Alarm | stalls of that runner's runs, and its tasks that wait on the log |
+| A runner cut off from the log | Alarm | its tasks whose reason is `waits for its claim to reach the log` |
 | An intake source that fails to poll | Alarm, from its report | waits on that source's events that time out while it fails |
 
 Rules:
@@ -300,6 +301,10 @@ Rules:
 - Only a cause the daemon recorded can fold an item, matched on the item's stored reason or
   runner, never on its text.
 - An ask is never folded: a cause can explain why work waits, never answer a question.
+- A cause folds only the items it produces. A run that started goes on while its runner is cut off
+  from the log, and its hook events reach the local daemon
+  ([runners.md](../daemon/runners.md#a-runner-cut-off-from-the-log)). So a `stall` report during
+  a cut is almost always a real hang, and it stays a ranked alarm.
 - When the cause clears, each folded item that is still there returns unacknowledged and notifies
   once. So a second fault hidden behind the first shows as soon as the first ends.
 
@@ -383,9 +388,10 @@ Claude Design artifact that a person reviewed, before any code.
    test that they return when the cap clears.
 10. Built. Suppression by a pool: keep busy lines of a pool that is skipped, off or down fold
     under its pool line, with a test that they return when the pool comes back.
-11. Not built. Suppression by a runner cut off from the log: stalls of that runner's runs, and its
-    tasks that wait on the log, fold under its banner line, with a test that they return when the
-    runner reconnects.
+11. Built. Suppression by a runner cut off from the log: that runner's tasks that wait on the
+    log fold under its banner line, with a test that they return when the runner reconnects. Its
+    runs' `stall` reports do not fold, since a cut does not stop a started run. See
+    [desk.md](../daemon/desk.md#the-logs-fold).
 12. Not built. Suppression by an intake source: waits on a failing source's events fold under its
     `intake` report, with a test that they return when the source polls again.
 13. Not built. An aggregate of the asks at one human step, with one notification per new member.

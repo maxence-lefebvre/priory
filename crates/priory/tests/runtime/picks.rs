@@ -275,7 +275,9 @@ fn until_listening(setup: &Setup, args: &[&str]) -> Exit {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let output = setup.priory(args);
-        let refused = String::from_utf8_lossy(&output.stderr).contains("no priory daemon listens");
+        let said = String::from_utf8_lossy(&output.stderr);
+        let refused =
+            said.contains("no priory daemon listens") || said.contains("stopped listening on");
         if !refused || Instant::now() > deadline {
             return output;
         }

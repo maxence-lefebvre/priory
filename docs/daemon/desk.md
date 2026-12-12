@@ -172,7 +172,8 @@ banner (see [pre.md](../intake/pre.md#when-it-fails)).
 The banner also carries the daemon's own troubles, joined by `; `:
 
 - `the log is unreachable since <time>: ...`, while the daemon cannot reach its log (see
-  [runners.md](runners.md#a-runner-cut-off-from-the-log));
+  [runners.md](runners.md#a-runner-cut-off-from-the-log)), with what it folds (see
+  [The log's fold](#the-logs-fold));
 - `the kit fails to fetch since <time>: ...`, while the last fetch of the kit failed (see
   [skills.md](skills.md#a-kit-repository));
 - `fetching <owner>/<name> fails since <time>: ...`, while the sweep cannot fetch a repository
@@ -187,6 +188,22 @@ The banner also carries the daemon's own troubles, joined by `; `:
   [sweep.md](sweep.md#off-the-tick));
 - for 24 hours, a tick of the daemon's loop that took over 10 seconds (see
   [home.md](home.md#long-ticks)).
+
+### The log's fold
+
+While this runner cannot reach its log, the desk folds the `queue` row of each task whose reason is
+`waits for its claim to reach the log` under the log's line. It matches each task's stored reason,
+never the row's text. `priory desk` adds the count to the line, such as
+`the log is unreachable since <time>: <error>; it folds 2 queued tasks`. `priory desk --json` and
+`/api/desk` carry the rows as `log.folded`.
+
+Nothing else folds. A run that started goes on during the cut and its hook events reach this
+daemon (see [runners.md](runners.md#a-runner-cut-off-from-the-log)), so a `stall` report then is
+almost always a real hang: it stays a ranked alarm and can be the next thing. An ask never folds,
+and neither does another runner's row, even while that runner is quiet. The `stall` row of a
+stalled queue waits for room, not for the log, so it stays.
+
+Once the log answers again, each folded row shows as its own row again.
 
 A source that starts failing, or recovers, moves the state's revision, so a client that waits on
 `/api/events` redraws the banner at once. The stopped banner, and the lines read from Priory home,

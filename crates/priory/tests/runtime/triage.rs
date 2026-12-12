@@ -264,11 +264,11 @@ fn the_persons_unmarked_comment_written_during_a_run_is_recorded_as_a_persons_ca
 }
 
 /// The fake model's answers by the text a question holds: thanks are `nothing-to-do` at 0.97.
-const ANSWERS: &str = "Thanks\tnothing-to-do\t0.97\tjev-1.14.0\nRename\ttrivial\t0.95\tjev-1.14.0\nShould we\tpersons-call\t0.9\tjev-1.14.0\n";
+pub(crate) const ANSWERS: &str = "Thanks\tnothing-to-do\t0.97\tjev-1.14.0\nRename\ttrivial\t0.95\tjev-1.14.0\nShould we\tpersons-call\t0.9\tjev-1.14.0\n";
 
 /// Task 1, asleep on a `review` wait of pull request 7, in a factory whose triage decision model
 /// answers by `answers` and was calibrated when `calibrated`.
-fn asleep_with_decisions(name: &str, answers: &str, calibrated: bool) -> Setup {
+pub(crate) fn asleep_with_decisions(name: &str, answers: &str, calibrated: bool) -> Setup {
     asleep_deciding(name, answers, calibrated, |_| {}, &[KEY])
 }
 
@@ -299,7 +299,7 @@ fn asleep_deciding(
 }
 
 /// A comment from ana on pull request 7 that says `body`.
-fn pull_comment(body: &str) -> Message {
+pub(crate) fn pull_comment(body: &str) -> Message {
     on_pull(
         "github.pull_request.comment",
         json!({
@@ -443,7 +443,7 @@ fn the_next_wake_carries_a_settled_item_and_the_result_records_it_unasked() {
 
 /// Publishes a thanks on pull request 7 and asserts it fires task 1's wait as it does with no
 /// decision model, and that the one `factory.decision.answered` record says why it did not act.
-fn wakes_as_today(setup: &Setup, why: &str) {
+pub(crate) fn wakes_as_today(setup: &Setup, why: &str) {
     setup.publish(&pull_comment("Thanks, looks good."));
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
@@ -495,7 +495,7 @@ fn a_thanks_under_the_threshold_wakes_the_task_as_today() {
 fn an_item_sorted_trivial_wakes_the_task_as_today() {
     let answers = "Thanks\ttrivial\t0.97\tjev-1.14.0\n";
     let setup = asleep_with_decisions("decision-trivial", answers, true);
-    wakes_as_today(&setup, "Priory acts on nothing-to-do only, not trivial");
+    wakes_as_today(&setup, "Priory leaves trivial to the agent");
 }
 
 #[test]

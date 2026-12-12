@@ -707,7 +707,7 @@ field.
 | -------------- | -------- | ------- |
 | `point`        | yes      | The decision point, `triage` or `intake` |
 | `item`         | yes      | The feedback item's URL, or the task request's id |
-| `acted`        | yes      | Whether Priory settled the item, or dropped or banded the request, on the answer |
+| `acted`        | yes      | Whether Priory settled the item, asked the person about it, or dropped or banded the request, on the answer |
 | `action`       | no       | At intake, what Priory did when it acted: `dropped` or `banded` |
 | `called`       | yes      | Whether Priory ran the command. `daily_calls` counts these |
 | `millis`       | yes      | How long the check and the call took |
@@ -718,6 +718,7 @@ field.
 | `noise`        | no       | At intake, its `choice` (`yes` or `no`) and `probability` for noise |
 | `band`         | no       | At intake, its `choice` of band and `probability` |
 | `input_tokens` | no       | The input tokens the answer reported |
+| `asks`         | no       | The ids of the asks the daemon raised, one per task, when it acted on a `persons-call` |
 
 ```json
 {

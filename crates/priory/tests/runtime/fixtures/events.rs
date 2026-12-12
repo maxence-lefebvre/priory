@@ -651,7 +651,9 @@ pub(crate) fn once_listening(setup: &Setup, args: &[&str]) -> Exit {
         let exit = setup.priory(args);
         let said = String::from_utf8_lossy(&exit.stderr);
         // A restarting daemon resets a connection that reached the socket before its start ended.
-        if !said.contains("no priory daemon listens") && !said.contains("Connection reset by peer")
+        if !said.contains("no priory daemon listens")
+            && !said.contains("Connection reset by peer")
+            && !said.contains("stopped listening on")
         {
             return exit;
         }

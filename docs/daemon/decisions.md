@@ -4,7 +4,8 @@ A decision model is a command that answers typed questions with a probability fo
 such as TypeSafe's Jev. The daemon asks one at two points, each before it routes an event:
 
 - **Triage**: it settles a person's feedback on a task when the model is sure the feedback asks
-  the agent for nothing. A factory names the model in
+  the agent for nothing, and asks the person directly when the model is sure the feedback is the
+  person's call. A factory names the model in
   [`[decisions.triage]`](../reference/factory.md#decisionstriage).
 - **Intake**: it drops a trigger's task request as noise, or sets its band, when the model is sure.
   A factory names the model in [`[decisions.intake]`](../reference/factory.md#decisionsintake).
@@ -28,7 +29,22 @@ among `trivial`, `persons-call` and `nothing-to-do`. When it answers `nothing-to
 checks gate, and wakes no task that subscribes to it. It stays unread, and the Inbox does not list
 it as unheard. The next prompt that wakes the task for another reason carries it, and a running
 task reads it at once. The task's next result records it as `nothing-to-do`, unless the agent's
-`feedback` gives it a class of its own. Any other answer leaves the item to the agent to sort.
+`feedback` gives it a class of its own.
+
+When the model answers `persons-call` at or above `threshold` and every task the item reaches is
+asleep, the daemon marks the event `decided` and raises one ask on each of those tasks, with no
+run. The ask quotes the item's author, URL and body, escaped, with a body over 400 characters cut
+and ended with `…`. It names the model's probability and the threshold. It takes a written answer
+or a dismissal, as an agent's ask about a persons-call does. The item fires no wait and no gate.
+The ask is named `triage-<event>-<task>`, so a redelivered event raises no second one.
+
+While the ask is open, the item stays out of the task's prompts. A prompt that wakes the task for
+another reason, such as a check run or another comment, says instead that the person's call on the
+item's URL is pending. The person's answer, or the dismissal, wakes the task as an agent's ask does,
+and that prompt carries the item. The task's next result records it as `persons-call`, with no ask
+needed from the agent.
+
+Any other answer leaves the item to the agent to sort.
 
 ## Intake
 
@@ -125,7 +141,9 @@ count against `daily_calls`), or when `the item is over 16384 bytes`. A call fai
 first line of stderr, cut to 200 characters, with the key's value masked), `it ran past <n>s`
 (Priory kills its process group), or `the answer ...`. Priory does not act on an answer
 `answered by <model>, calibrated on <model>`, `under the threshold <n>`, or with
-`Priory acts on nothing-to-do only, not <class>`. At intake, the daemon makes no call when
+`Priory acts on nothing-to-do only, not <class>`, `Priory leaves trivial to the agent`, or a
+`persons-call` while `task <id> is <state>: its agent asks`, since a task that is awake reads the
+item at once. At intake, the daemon makes no call when
 `<script> set the band`, `<script> asked a person` or `<script> failed`, or when
 `the request is over 16384 bytes`, and does not act when `the request is in <band> already`.
 Each point counts its own `daily_calls`. The call runs while the daemon routes events, so
