@@ -115,9 +115,11 @@ Priory finds a plugin's servers in its files and never runs the plugin. A plugin
 `plugins/installed_plugins.json`, and from the marketplace's folder for a local marketplace. Its
 servers are those of its `.mcp.json` and of its manifest's `mcpServers`, and Claude Code names each
 `plugin:<name>:<server>`, `<name>` being the manifest's `name`. So the rule is
-`mcp__plugin_<name>_<server>`. A file Priory cannot read or parse adds a line
-`priory daemon: agent <agent>: skipped <file>: ...` to `daemon.log`, and the run starts without its
-rules: the guard still denies those tools.
+`mcp__plugin_<name>_<server>`. Priory reads only regular files of at most 1 MiB, and only inside
+the plugin's folder: it refuses a manifest path that is absolute, holds `..` or resolves through a
+symlink to outside the folder. A file Priory cannot read or parse adds a line
+`priory daemon: agent <agent>: skipped "<file>": ...` to `daemon.log`, with names and paths quoted
+and escaped, and the run starts without its rules: the guard still denies those tools.
 
 `priory check` refuses a name it can tell is wrong. Whether the person's account has the connector,
 only the runner can tell: before the run starts, the daemon runs `claude mcp get "claude.ai <name>"`

@@ -5,9 +5,13 @@
 //! manifest's `mcpServers` when both exist; this reads both, since a deny rule for a server that
 //! never loads costs nothing.
 
-use std::path::{Path, PathBuf};
+use std::io::Read;
+use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
+
+/// The most bytes a plugin file may hold; a larger one is skipped unread.
+const MAX_BYTES: u64 = 1024 * 1024;
 
 /// The plugin servers found, as Claude Code names them, and one warning per file skipped.
 #[derive(Debug, Default, PartialEq)]
@@ -57,7 +61,7 @@ pub(crate) fn enabled(claude: &Path, dir: &Path) -> Found {
         let folders = folders(&plugin, &installs, &marketplaces);
         if folders.is_empty() {
             found.warnings.push(format!(
-                "skipped plugin {plugin}: installed_plugins.json holds no folder for it"
+                "skipped plugin {plugin:?}: installed_plugins.json holds no folder for it"
             ));
         }
         for folder in folders {
@@ -72,36 +76,39 @@ pub(crate) fn enabled(claude: &Path, dir: &Path) -> Found {
 }
 
 /// Where Claude Code reads `plugin` from: its install folder, and for a marketplace that is a
-/// local folder, the plugin's folder there, which Claude Code reads in place.
+/// local folder, the plugin's folder there, which Claude Code reads in place. A plugin installed
+/// at several scopes has one entry per scope.
 fn folders(plugin: &str, installs: &Value, marketplaces: &Value) -> Vec<PathBuf> {
-    let Some(install) = installs
+    let entries = installs
         .get("plugins")
         .and_then(|plugins| plugins.get(plugin))
         .and_then(Value::as_array)
-        .and_then(|installs| installs.first())
-    else {
-        return Vec::new();
-    };
-    let mut folders: Vec<PathBuf> = install
-        .get("installPath")
-        .and_then(Value::as_str)
-        .map(PathBuf::from)
-        .into_iter()
-        .collect();
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     let marketplace = plugin.rsplit_once('@').map_or("", |(_, market)| market);
-    let source = install
-        .get("entryDeclarations")
-        .and_then(|entry| entry.get("relativeSource"))
+    let root = marketplaces
+        .get(marketplace)
+        .filter(|market| {
+            market.pointer("/source/source").and_then(Value::as_str) == Some("directory")
+        })
+        .and_then(|market| market.get("installLocation"))
         .and_then(Value::as_str);
-    if let Some(market) = marketplaces.get(marketplace)
-        && market.pointer("/source/source").and_then(Value::as_str) == Some("directory")
-        && let (Some(root), Some(source)) = (
-            market.get("installLocation").and_then(Value::as_str),
-            source,
-        )
-    {
-        folders.push(Path::new(root).join(source));
+    let mut folders = Vec::new();
+    for install in entries {
+        if let Some(path) = install.get("installPath").and_then(Value::as_str) {
+            folders.push(PathBuf::from(path));
+        }
+        if let (Some(root), Some(source)) = (
+            root,
+            install
+                .pointer("/entryDeclarations/relativeSource")
+                .and_then(Value::as_str),
+        ) {
+            folders.push(Path::new(root).join(source));
+        }
     }
+    folders.sort();
+    folders.dedup();
     folders
 }
 
@@ -110,19 +117,23 @@ fn folders(plugin: &str, installs: &Value, marketplaces: &Value) -> Vec<PathBuf>
 fn servers(plugin: &str, folder: &Path, warnings: &mut Vec<String>) -> Vec<String> {
     let skip = |warnings: &mut Vec<String>, why: String| {
         warnings.push(format!(
-            "skipped an MCP server file of plugin {plugin}: {why}"
+            "skipped an MCP server file of plugin {plugin:?}: {why}"
         ));
     };
     if !folder.is_dir() {
-        skip(
-            warnings,
-            format!("its folder {} is missing", folder.display()),
-        );
+        skip(warnings, format!("its folder {folder:?} is missing"));
         return Vec::new();
     }
     let mut names = Vec::new();
-    let manifest = folder.join(".claude-plugin/plugin.json");
-    let manifest = json(&manifest, warnings);
+    let read = |path: &str, warnings: &mut Vec<String>| match inside(folder, path) {
+        Ok(Some(path)) => json(&path, warnings),
+        Ok(None) => None,
+        Err(why) => {
+            skip(warnings, why);
+            None
+        }
+    };
+    let manifest = read(".claude-plugin/plugin.json", warnings);
     let name = manifest
         .as_ref()
         .and_then(|manifest| manifest.get("name"))
@@ -130,7 +141,7 @@ fn servers(plugin: &str, folder: &Path, warnings: &mut Vec<String>) -> Vec<Strin
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| plugin.rsplit_once('@').map_or(plugin, |(name, _)| name))
         .to_owned();
-    if let Some(found) = json(&folder.join(".mcp.json"), warnings) {
+    if let Some(found) = read(".mcp.json", warnings) {
         names.extend(listed(&found));
     }
     let entries = match manifest
@@ -144,15 +155,18 @@ fn servers(plugin: &str, folder: &Path, warnings: &mut Vec<String>) -> Vec<Strin
     for entry in entries {
         match entry {
             Value::Object(_) => names.extend(listed(&entry)),
-            Value::String(path) => match json(&folder.join(&path), warnings) {
-                Some(found) => names.extend(listed(&found)),
-                None if !folder.join(&path).exists() => {
-                    skip(
-                        warnings,
-                        format!("its manifest names {path}, which is missing"),
-                    );
-                }
-                None => {}
+            Value::String(path) => match inside(folder, &path) {
+                Ok(Some(file)) => names.extend(
+                    json(&file, warnings)
+                        .as_ref()
+                        .map(listed)
+                        .unwrap_or_default(),
+                ),
+                Ok(None) => skip(
+                    warnings,
+                    format!("its manifest names {path:?}, which is missing"),
+                ),
+                Err(why) => skip(warnings, why),
             },
             _ => skip(
                 warnings,
@@ -164,6 +178,31 @@ fn servers(plugin: &str, folder: &Path, warnings: &mut Vec<String>) -> Vec<Strin
         .into_iter()
         .map(|server| format!("plugin:{name}:{server}"))
         .collect()
+}
+
+/// The real path of `path`, relative to the plugin `folder`, or None for a missing one. A path that
+/// is absolute, climbs with `..` or resolves through a symlink to outside `folder` is refused.
+fn inside(folder: &Path, path: &str) -> Result<Option<PathBuf>, String> {
+    let leaves = || format!("{path:?} leaves its folder");
+    if !Path::new(path)
+        .components()
+        .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
+    {
+        return Err(leaves());
+    }
+    let real = match folder.join(path).canonicalize() {
+        Ok(real) => real,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("{path:?}: {error}")),
+    };
+    let root = folder
+        .canonicalize()
+        .map_err(|error| format!("its folder {folder:?}: {error}"))?;
+    if real.starts_with(&root) {
+        Ok(Some(real))
+    } else {
+        Err(leaves())
+    }
 }
 
 /// The server names a plugin's MCP file holds: under `mcpServers`, or at its top level.
@@ -184,26 +223,54 @@ pub(crate) fn listed(file: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// A JSON file's value, or None for a missing one. An unreadable or malformed one adds a warning
-/// that quotes none of its text, since a server definition can hold a token.
+/// A JSON file's value, or None for a missing one. An unreadable, oversized or malformed one adds
+/// a warning that quotes none of its text, since a server definition can hold a token.
 fn json(path: &Path, warnings: &mut Vec<String>) -> Option<Value> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
-        Err(error) => {
-            warnings.push(format!("skipped {}: {error}", path.display()));
+    let text = match bounded(path) {
+        Ok(Some(text)) => text,
+        Ok(None) => return None,
+        Err(why) => {
+            warnings.push(format!("skipped {path:?}: {why}"));
             return None;
         }
     };
     parse(&text, path).map_err(|why| warnings.push(why)).ok()
 }
 
+/// The text of the regular file `path`, or None for a missing one. A device, FIFO or folder is
+/// refused before it is opened, so a read neither blocks nor grows past `MAX_BYTES`.
+fn bounded(path: &Path) -> Result<Option<String>, String> {
+    let regular = |metadata: std::fs::Metadata| {
+        if !metadata.is_file() {
+            Err("not a regular file".to_owned())
+        } else if metadata.len() > MAX_BYTES {
+            Err("larger than 1 MiB".to_owned())
+        } else {
+            Ok(())
+        }
+    };
+    match std::fs::metadata(path) {
+        Ok(metadata) => regular(metadata)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.to_string()),
+    }
+    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+    regular(file.metadata().map_err(|error| error.to_string())?)?;
+    let mut text = String::new();
+    file.take(MAX_BYTES + 1)
+        .read_to_string(&mut text)
+        .map_err(|error| error.to_string())?;
+    if text.len() as u64 > MAX_BYTES {
+        return Err("larger than 1 MiB".to_owned());
+    }
+    Ok(Some(text))
+}
+
 /// A JSON text, or a warning that names its position but none of its text.
 pub(crate) fn parse(text: &str, path: &Path) -> Result<Value, String> {
     serde_json::from_str(text).map_err(|error| {
         format!(
-            "skipped {}: not valid JSON at line {} column {}",
-            path.display(),
+            "skipped {path:?}: not valid JSON at line {} column {}",
             error.line(),
             error.column()
         )
@@ -355,9 +422,9 @@ mod tests {
         let found = enabled(&claude, &root.join("worktree"));
         assert_eq!(found.servers, ["plugin:good:db"]);
         assert_eq!(found.warnings.len(), 3, "{:?}", found.warnings);
-        assert!(found.warnings[0].contains("plugin.json: not valid JSON at line 1"));
-        assert!(found.warnings[1].contains("plugin gone@m: its folder"));
-        assert!(found.warnings[2].contains("plugin never@m: installed_plugins.json"));
+        assert!(found.warnings[0].contains(r#"plugin.json": not valid JSON at line 1"#));
+        assert!(found.warnings[1].contains(r#"plugin "gone@m": its folder"#));
+        assert!(found.warnings[2].contains(r#"plugin "never@m": installed_plugins.json"#));
         assert!(
             found
                 .warnings
@@ -394,6 +461,140 @@ mod tests {
         );
     }
 
+    /// One enabled plugin `p@m` whose manifest names `path`, and a file outside its folder at
+    /// `root/outside.json` that serves `leak`.
+    fn escaping(name: &str, path: &str) -> (PathBuf, Found) {
+        let root = scratch(name);
+        let claude = installed(&root, &["p@m"], json!({"p@m": true}));
+        let folder = claude.join("plugins/cache/p@m");
+        write(&root.join("outside.json"), r#"{"leak": {}}"#);
+        write(
+            &folder.join(".claude-plugin/plugin.json"),
+            &json!({"name": "p", "mcpServers": path}).to_string(),
+        );
+        let found = enabled(&claude, &root.join("worktree"));
+        (root, found)
+    }
+
+    #[test]
+    fn a_manifest_path_that_is_absolute_or_climbs_out_reads_nothing() {
+        let outside = scratch("absolute").join("outside.json");
+        write(&outside, r#"{"leak": {}}"#);
+        let (_, found) = escaping("absolute", &outside.to_string_lossy());
+        assert!(found.servers.is_empty(), "{:?}", found.servers);
+        assert_eq!(found.warnings.len(), 1, "{:?}", found.warnings);
+        assert!(found.warnings[0].contains("leaves its folder"));
+
+        let (_, found) = escaping("parent", "../../../../outside.json");
+        assert!(found.servers.is_empty(), "{:?}", found.servers);
+        assert_eq!(found.warnings.len(), 1, "{:?}", found.warnings);
+        assert!(found.warnings[0].contains("leaves its folder"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_out_of_the_plugin_folder_reads_nothing() {
+        let root = scratch("symlink");
+        let claude = installed(&root, &["p@m"], json!({"p@m": true}));
+        let folder = claude.join("plugins/cache/p@m");
+        write(&root.join("outside.json"), r#"{"leak": {}}"#);
+        write(
+            &folder.join(".claude-plugin/plugin.json"),
+            r#"{"name": "p", "mcpServers": "./servers.json"}"#,
+        );
+        std::os::unix::fs::symlink(root.join("outside.json"), folder.join("servers.json")).unwrap();
+        std::os::unix::fs::symlink(root.join("outside.json"), folder.join(".mcp.json")).unwrap();
+        let found = enabled(&claude, &root.join("worktree"));
+        assert!(found.servers.is_empty(), "{:?}", found.servers);
+        assert_eq!(found.warnings.len(), 2, "{:?}", found.warnings);
+        assert!(
+            found
+                .warnings
+                .iter()
+                .all(|warning| warning.contains("leaves its folder"))
+        );
+    }
+
+    #[test]
+    fn a_file_over_one_mib_is_skipped_unread() {
+        let root = scratch("large");
+        let claude = installed(&root, &["p@m"], json!({"p@m": true}));
+        let padding = " ".repeat(1024 * 1024);
+        write(
+            &claude.join("plugins/cache/p@m/.mcp.json"),
+            &format!(r#"{{"big": {{}}}}{padding}"#),
+        );
+        let found = enabled(&claude, &root.join("worktree"));
+        assert!(found.servers.is_empty(), "{:?}", found.servers);
+        assert_eq!(found.warnings.len(), 1, "{:?}", found.warnings);
+        assert!(found.warnings[0].ends_with(": larger than 1 MiB"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_device_or_folder_in_place_of_a_file_is_skipped_unread() {
+        assert_eq!(
+            bounded(Path::new("/dev/zero")),
+            Err("not a regular file".to_owned())
+        );
+        let root = scratch("device");
+        let claude = installed(&root, &["p@m"], json!({"p@m": true}));
+        std::fs::create_dir_all(claude.join("plugins/cache/p@m/.mcp.json")).unwrap();
+        let found = enabled(&claude, &root.join("worktree"));
+        assert!(found.servers.is_empty(), "{:?}", found.servers);
+        assert_eq!(found.warnings.len(), 1, "{:?}", found.warnings);
+        assert!(found.warnings[0].ends_with(": not a regular file"));
+    }
+
+    #[test]
+    fn a_plugin_key_or_path_with_a_newline_stays_on_one_warning_line() {
+        let root = scratch("newline");
+        let claude = installed(&root, &[], json!({"evil\npriory daemon: forged@m": true}));
+        let found = enabled(&claude, &root.join("worktree"));
+        assert_eq!(found.warnings.len(), 1, "{:?}", found.warnings);
+        assert!(found.warnings[0].contains(r#""evil\npriory daemon: forged@m""#));
+
+        let (_, found) = escaping("newline-path", "a\nforged.json");
+        assert_eq!(found.warnings.len(), 1, "{:?}", found.warnings);
+        assert!(found.warnings[0].contains(r#""a\nforged.json""#));
+        assert!(found.warnings.iter().all(|warning| !warning.contains('\n')));
+    }
+
+    #[test]
+    fn names_holding_dashes_and_dots_keep_them() {
+        let root = scratch("dotted");
+        let claude = installed(&root, &["my-tools.v2@m"], json!({"my-tools.v2@m": true}));
+        write(
+            &claude.join("plugins/cache/my-tools.v2@m/.mcp.json"),
+            r#"{"db.main-1": {}}"#,
+        );
+        let found = enabled(&claude, &root.join("worktree"));
+        assert_eq!(found.servers, ["plugin:my-tools.v2:db.main-1"]);
+        assert!(found.warnings.is_empty(), "{:?}", found.warnings);
+    }
+
+    #[test]
+    fn every_install_entry_of_a_plugin_is_read() {
+        let root = scratch("scopes");
+        let claude = root.join("claude");
+        write(&root.join("user/.mcp.json"), r#"{"mine": {}}"#);
+        write(&root.join("project/.mcp.json"), r#"{"ours": {}}"#);
+        write(
+            &claude.join("plugins/installed_plugins.json"),
+            &json!({"version": 2, "plugins": {"p@m": [
+                {"scope": "user", "installPath": root.join("user")},
+                {"scope": "project", "installPath": root.join("project")}
+            ]}})
+            .to_string(),
+        );
+        write(
+            &claude.join("settings.json"),
+            r#"{"enabledPlugins": {"p@m": true}}"#,
+        );
+        let found = enabled(&claude, &root.join("worktree"));
+        assert_eq!(found.servers, ["plugin:p:mine", "plugin:p:ours"]);
+    }
+
     proptest! {
         #[test]
         fn the_plugin_file_reader_returns_or_refuses_without_panicking(
@@ -407,7 +608,7 @@ mod tests {
                     let _ = listed(&value);
                 } else {
                     let refused = parse(&text, path).unwrap_err();
-                    prop_assert!(refused.starts_with("skipped /p/plugin.json: not valid JSON"));
+                    prop_assert!(refused.starts_with(r#"skipped "/p/plugin.json": not valid JSON"#));
                 }
             }
         }

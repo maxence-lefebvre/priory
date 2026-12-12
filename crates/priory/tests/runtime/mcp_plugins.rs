@@ -2,12 +2,13 @@ use super::mcp_servers::{assert_no_token, plant_connectors, with_connectors};
 use super::*;
 
 /// Plants the person's Claude Code plugins: `tools@local` serves `db`, holding the token;
-/// `off@local` serves `cache` but is turned off; `broken@local` has a malformed manifest.
+/// `off@local` serves `cache` but is turned off; `broken@local` has a malformed manifest;
+/// `my-tools.v2@local` serves `db.main-1`.
 fn plant_plugins(setup: &Setup) {
     let claude = setup.dir.join("claude");
     let cache = claude.join("plugins/cache/local");
     let mut installs = serde_json::Map::new();
-    for plugin in ["tools", "off", "broken"] {
+    for plugin in ["tools", "off", "broken", "my-tools.v2"] {
         fs::create_dir_all(cache.join(plugin).join(".claude-plugin")).unwrap();
         installs.insert(
             format!("{plugin}@local"),
@@ -25,6 +26,11 @@ fn plant_plugins(setup: &Setup) {
     )
     .unwrap();
     fs::write(
+        cache.join("my-tools.v2/.mcp.json"),
+        json!({"db.main-1": {"command": "x"}}).to_string(),
+    )
+    .unwrap();
+    fs::write(
         cache.join("off/.claude-plugin/plugin.json"),
         json!({"name": "off", "mcpServers": {"cache": {"command": "x"}}}).to_string(),
     )
@@ -36,8 +42,9 @@ fn plant_plugins(setup: &Setup) {
     .unwrap();
     fs::write(
         claude.join("settings.json"),
-        json!({"enabledPlugins": {"tools@local": true, "off@local": false, "broken@local": true}})
-            .to_string(),
+        json!({"enabledPlugins": {"tools@local": true, "off@local": false, "broken@local": true,
+            "my-tools.v2@local": true}})
+        .to_string(),
     )
     .unwrap();
 }
@@ -72,6 +79,7 @@ fn a_connector_run_hides_an_enabled_plugins_server_and_skips_a_malformed_manifes
             "mcp__claude_ai_Slack",
             "mcp__linear",
             "mcp__notion",
+            "mcp__plugin_my-tools_v2_db_main-1",
             "mcp__plugin_tools_db"
         ]),
         "the enabled plugin's server is denied, the turned-off one is not listed"
@@ -81,7 +89,7 @@ fn a_connector_run_hides_an_enabled_plugins_server_and_skips_a_malformed_manifes
     let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap();
     assert!(
         log.contains("priory daemon: agent implementer: skipped ")
-            && log.contains("broken/.claude-plugin/plugin.json: not valid JSON at line 1"),
+            && log.contains(r#"broken/.claude-plugin/plugin.json": not valid JSON at line 1"#),
         "{log}"
     );
     assert_no_token(&setup, &["fake/args.log", "daemon.log"]);
