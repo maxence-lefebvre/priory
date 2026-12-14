@@ -3319,16 +3319,13 @@ CREATE INDEX IF NOT EXISTS task_ends_of_task ON task_ends (task);
 
 // The run session that owns each memory grant, read from the process that acquired it. A grant
 // with no row is a person's. A side table, unlike ADD COLUMN, runs again on a file the upgrade tests
-// set back. A grant held across the upgrade takes the session of its task's newest run.
+// set back. A grant held across the upgrade has no row, so it reads as a person's.
 const SCHEMA_189: &str = "CREATE TABLE IF NOT EXISTS grant_owners (
   grant_id INTEGER PRIMARY KEY,
   session  TEXT NOT NULL
 );
 CREATE TRIGGER IF NOT EXISTS grant_owners_end AFTER DELETE ON grants
 BEGIN DELETE FROM grant_owners WHERE grant_id = old.id; END;
-INSERT OR IGNORE INTO grant_owners (grant_id, session)
-SELECT id, (SELECT session FROM runs WHERE runs.task = grants.task ORDER BY runs.id DESC LIMIT 1)
-FROM grants WHERE EXISTS (SELECT 1 FROM runs WHERE runs.task = grants.task);
 PRAGMA user_version = 189;
 ";
 
@@ -3510,8 +3507,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 188 only adds `written_steps` and an index on `task_ends`: a release before it lists no
     // `takes_text`.
     Kind::Additive,
-    // 189 only adds `grant_owners`: a grant a release before it acquires reads as a person's, and
-    // ends with its holder.
+    // 189 only adds `grant_owners` and its trigger: a grant a release before it acquires reads as a
+    // person's, and ends with its holder.
     Kind::Additive,
 ];
 

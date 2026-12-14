@@ -134,9 +134,8 @@ usual time of a command, and nothing stops a flagged grant.
   it can also hold grants back for a head that will not fit. It finds descendants only with the
   kernel's `CONFIG_PROC_CHILDREN`.
 - A jailed run's `acquire` sends its pid inside the jail, which the daemon looks up on the host.
-- A grant held across the upgrade that adds owners takes the session of its task's newest run. A
-  grant an older release acquires reads as a person's, so its run cannot release it: it ends when
-  its holder ends.
+- A grant held across the upgrade that adds owners, or acquired by an older release, reads as a
+  person's. Its run cannot poll or release it, so it ends when its holder ends.
 - Grants ignore bands, and runs and grants queue apart: a run that fits starts even while a grant
   waits, and can take its room. Two runs' grants can each wait for the other run's promise until the
   timeout.
