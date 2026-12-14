@@ -19,8 +19,10 @@ use crate::{
     subscribe, summary, sweep,
 };
 use priory_factory::factory::{self, Backend, Factory, Harness, OnChange, PermissionMode, Session};
+use priory_factory::outside::OutsideTool;
 use priory_intake::intake::{self, OUTPUT};
 use priory_intake::log::{self, Log};
+use priory_runtime::peer::{self, Peer};
 use priory_runtime::runtime::{self, Launch, Line};
 use priory_runtime::script::{self, Script};
 use priory_runtime::{room, slice, ticks, transcript, upgrade};
@@ -459,7 +461,14 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
         runtime::kill(&tmux);
     }
     replay_spools(&mut db, &home, |db, line| {
-        let (_, kill) = take(db, line, &trace, counting.get(&home), kit.current())?;
+        let (_, kill) = take(
+            db,
+            line,
+            Peer::Spool,
+            &trace,
+            counting.get(&home),
+            kit.current(),
+        )?;
         kill.inspect(|tmux| runtime::kill(tmux));
         Ok(())
     })?;
@@ -1484,7 +1493,7 @@ fn apply(
         let _ = searching.send((call, line.applied));
         return Ok(());
     }
-    let (reply, kill) = take(db, &line.text, trace, counter, kit)?;
+    let (reply, kill) = take(db, &line.text, line.peer, trace, counter, kit)?;
     let _ = line.applied.send(reply);
     kill.inspect(|tmux| runtime::kill(tmux));
     Ok(())
@@ -2006,11 +2015,19 @@ fn replay_spools(
 fn take(
     db: &mut Connection,
     line: &str,
+    peer: Peer,
     trace: &Trace,
     counter: Option<&embed::Counter>,
     kit: crate::kit::Current<'_>,
 ) -> Result<(String, Option<String>), Error> {
     let (call, line) = calls::parts(line);
+    // Before its call id is stored, so a refused call writes nothing.
+    if let Ok(Input::Outside(outside)) = serde_json::from_str(&line)
+        && let Some(refused) = crate::outside::refused(&outside.outside, || peer::refusal(peer))
+    {
+        let reply = serde_json::to_string(&Err::<String, _>(refused));
+        return Ok((reply.expect("a result serializes"), None));
+    }
     // A hook tells no one its signal was lost, so the signal commits with its call id.
     if let (Some(call), Ok(Input::Signal(signal))) = (&call, serde_json::from_str(&line)) {
         return replied_once(db, call, |db| {
@@ -2136,17 +2153,20 @@ fn take_line(
         Ok(Input::Add(line)) => Ok((replied(add(db, &line.add, trace, counter)?), None)),
         Ok(Input::Outside(line)) => {
             let call = &line.outside;
-            let reply = match call.tool.as_str() {
-                "add" => match crate::outside::request(call) {
+            let reply = match OutsideTool::parse(&call.tool) {
+                Some(OutsideTool::Add) => match crate::outside::request(call) {
                     Ok(request) => add(db, &request, trace, counter)?,
                     Err(refused) => Err(refused),
                 },
-                "answer" | "dismiss" => {
+                Some(OutsideTool::Answer | OutsideTool::Dismiss) => {
                     crate::outside::decide(db, call, trace, &|worktree, branch| {
                         runtime::kept_head(&runtime::home(), worktree, branch)
                     })?
                 }
-                _ => crate::outside::apply(db, call, trace.factory, &runtime::home())?,
+                Some(tool) => {
+                    crate::outside::apply(db, call, tool, trace.factory, &runtime::home())?
+                }
+                None => Err(format!("unknown tool {}", call.tool)),
             };
             Ok((replied(reply), None))
         }
@@ -4878,7 +4898,13 @@ mod tests {
         let send = |text: &str| {
             let applied = applied.clone();
             let text = text.to_owned();
-            sender.send(Line { text, applied }).unwrap();
+            sender
+                .send(Line {
+                    text,
+                    peer: Peer::Process(std::process::id()),
+                    applied,
+                })
+                .unwrap();
         };
         let mut lines = Lines {
             socket: &socket,
@@ -5060,12 +5086,12 @@ mod tests {
         let kit = crate::kit::Current::default();
         let sent = r#"{"call":"stop-1","line":"{\"event\":\"Stop\",\"session\":\"s\"}"}"#;
         // The daemon is killed before the signal commits, so the hook's reply is lost.
-        assert!(take(&mut db, sent, &trace, None, kit).is_err());
+        assert!(take(&mut db, sent, Peer::Spool, &trace, None, kit).is_err());
         db.execute_batch("DROP TRIGGER killed").unwrap();
 
         fs::write(dir.join("signals.spool"), format!("{sent}\n")).unwrap();
         replay_spools(&mut db, &dir, |db, line| {
-            take(db, line, &trace, None, kit).map(drop)
+            take(db, line, Peer::Spool, &trace, None, kit).map(drop)
         })
         .unwrap();
 
@@ -5101,7 +5127,13 @@ mod tests {
         let send = |call: &str, line: &str| {
             let text = serde_json::json!({ "call": call, "line": line }).to_string();
             let applied = applied.clone();
-            sender.send(Line { text, applied }).unwrap();
+            sender
+                .send(Line {
+                    text,
+                    peer: Peer::Process(std::process::id()),
+                    applied,
+                })
+                .unwrap();
         };
         let mut lines = Lines {
             socket: &socket,
@@ -5148,7 +5180,13 @@ mod tests {
         let (applied, reply) = std::sync::mpsc::channel();
         let send = |text: String| {
             let applied = applied.clone();
-            sender.send(Line { text, applied }).unwrap();
+            sender
+                .send(Line {
+                    text,
+                    peer: Peer::Process(std::process::id()),
+                    applied,
+                })
+                .unwrap();
         };
         let mut lines = Lines {
             socket: &socket,

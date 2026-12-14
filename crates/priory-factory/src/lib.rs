@@ -8,6 +8,7 @@ pub mod keep_busy;
 pub mod labels;
 pub mod lanes;
 pub mod lines;
+pub mod outside;
 pub mod paths;
 pub mod private;
 pub mod publish;

@@ -98,7 +98,9 @@ task, give it to another runner with `priory give`, or remove `sandbox` from the
 - **The network.** The run reaches any host. It cannot read the person's keys, but it can send out
   what it can read: the worktree and the harness's login.
 - **The socket.** A line written to the daemon's socket by hand is a call no guard reads, as
-  [guard.md](guard.md#how-a-command-is-read) says.
+  [guard.md](guard.md#how-a-command-is-read) says. The daemon still refuses a person's tool, such
+  as `claim` or `answer`, from a jailed run's process
+  ([tools.md](tools.md#who-calls-a-persons-tool)).
 - **The clone.** The run can write other tasks' refs and objects in the shared clone.
 - **The harness's home.** The run can read its login and every session's transcript. A Codex run can
   write `config.toml`, which names the commands Codex runs.

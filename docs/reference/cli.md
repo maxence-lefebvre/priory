@@ -501,15 +501,18 @@ An agent's settings and its shell call these. A person rarely does.
 - `priory mcp --outside`: the MCP server of a person's own session, which Priory did not start, on
   stdio. It serves `desk`, `asks`, `task`, `ask`, `add`, `claim`, `answer` and `dismiss`. `answer` and
   `dismiss` decide only an ask a lead could answer, recorded as the session's decision. It exits 2
-  when `PRIORY_SESSION` is set, or when `PRIORY_HOME` or `PRIORY_DB` is unset or empty. See
-  [tools.md](../daemon/tools.md#the-outside-server).
+  when `PRIORY_SESSION` is set, or when `PRIORY_HOME` or `PRIORY_DB` is unset or empty. The
+  daemon refuses `claim`, `answer` and `dismiss` from a run's process, even one that writes the line
+  to the socket itself. See [tools.md](../daemon/tools.md#the-outside-server) and
+  [who calls a person's tool](../daemon/tools.md#who-calls-a-persons-tool).
 - `priory hook PreToolUse --outside`: the `PreToolUse` hook of a person's own session. It denies a
   shell call that runs a verb only a person runs, and asks no daemon. See
   [tools.md](../daemon/tools.md#the-outside-hook).
 - `priory hook SessionEnd --outside`: the `SessionEnd` hook of a person's own session. It asks the
   daemon to release the keys the session claimed with the `claim` tool, prints nothing and always
   exits 0. Without a daemon, the claims lapse at their time. In a run, where `PRIORY_SESSION` is
-  set, it does nothing, and the `priory-person` guard refuses it in a run's shell.
+  set, it does nothing, and the `priory-person` guard refuses it in a run's shell. The daemon
+  refuses the release from a run's process too.
 - `priory upgrade PATH`: stages the build at `PATH`, which no attestation proves, and returns. The
   daemon installs it at its next quiet moment, as an automatic upgrade, even without `[upgrade]`.
   It refuses a version older than its own, and exits 1 when no daemon answers. See

@@ -97,6 +97,37 @@ merge` and `git push` included: those are the person's business in their own ses
 command too deeply nested to read, and a call whose input it cannot read. It asks no daemon, and
 always exits 0, with a deny or with nothing.
 
+### Who calls a person's tool
+
+`claim`, `answer`, `dismiss` and the `SessionEnd` hook's release act as a person. A run's agent
+could write their line to the daemon's socket itself, with `socat`, `nc -U` or a short script,
+and skip every check in `priory`. So the daemon checks the line's sender too. On Linux it reads
+the sending process from the socket (`SO_PEERCRED`) and refuses the call when that process is a
+run's:
+
+- the process, or a process above it, holds `PRIORY_SESSION` in the environment it started with,
+  or
+- the process runs in the [agents slice](agents-slice.md), in a cgroup other than the daemon's own.
+
+The walk up stops at the daemon's own parents, and the daemon's own cgroup does not count, since
+what the daemon shares tells no run from a person. The daemon also refuses the call when it cannot
+read the sending process, and when the line comes from a run's spool. It replies with the reason
+and changes nothing, on the log or in the state file:
+
+```text
+claim: only a person calls it, and this call comes from a run (it sets PRIORY_SESSION). Priory changed nothing.
+```
+
+`desk`, `asks`, `task`, `ask` and `add` work from a run as from a person.
+
+The check holds for a [jailed](sandboxes.md) run: the jail's own process namespace keeps every
+process under the run's pane, and the jail shows no cgroup files to move a process out of the
+slice. An agent without a jail runs as the person's user, so it can leave both marks, for example
+by starting a process with `systemd-run --user` that `setsid` detaches. That agent can also
+open the state file directly, so only the jail draws the line there. Off Linux the daemon cannot
+read the sender, and only the checks in `priory` apply. `priory-factory`'s `OutsideTool` lists
+which tools only a person calls. The guard, `priory` and the daemon read that one list.
+
 ## Ending a turn
 
 Three tools end a turn: `result`, `ask` and `wait`. A debate turn ends with
