@@ -33,6 +33,11 @@ fn raw(
     arguments: serde_json::Value,
 ) -> Result<String, String> {
     let line = json!({ "outside": { "tool": tool, "session": SESSION, "arguments": arguments } });
+    raw_line(setup, in_run, &line)
+}
+
+/// The daemon's reply to `line` written raw by a process of its own, as `raw` writes it.
+fn raw_line(setup: &Setup, in_run: bool, line: &serde_json::Value) -> Result<String, String> {
     let exe = std::env::current_exe().unwrap();
     let mut client = setup.command(exe.to_str().unwrap());
     client
@@ -153,5 +158,55 @@ fn a_runs_raw_claim_and_session_end_are_refused_and_a_persons_claim_holds_the_ke
     );
     setup.until("tasks", |rows| {
         rows.iter().any(|row| row[1] == KEY && row[4] == "claimed")
+    });
+}
+
+#[test]
+fn a_runs_raw_answer_and_dismiss_lines_are_refused_and_a_persons_answer_line_applies() {
+    let mut setup = Setup::with_workflow("outside-peer-lines", WORKFLOW);
+    setup.calls(&[ask(), result("passed")]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "asleep")
+    });
+    let before = on_log(&setup);
+    let answer = json!({"ask": 1, "revision": 1, "text": "sqlite", "by": "cli"});
+    let dismiss = json!({"dismiss": 1, "revision": 1});
+
+    let answered = raw_line(&setup, true, &answer);
+    let dismissed = raw_line(&setup, true, &dismiss);
+
+    assert_eq!(answered, Err(refused("answer")));
+    assert_eq!(dismissed, Err(refused("dismiss")));
+    let asks = asks_json(&setup);
+    assert_eq!(asks["asks"][0]["state"], "open", "{asks}");
+    assert_eq!(on_log(&setup), before);
+
+    let answered = raw_line(&setup, false, &answer);
+
+    assert!(answered.is_ok(), "{answered:?}");
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
+}
+
+#[test]
+fn a_persons_raw_dismiss_line_applies() {
+    let mut setup = Setup::with_workflow("outside-peer-dismiss", WORKFLOW);
+    setup.calls(&[ask(), result("passed")]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "asleep")
+    });
+
+    let dismissed = raw_line(&setup, false, &json!({"dismiss": 1, "revision": 1}));
+
+    assert!(dismissed.is_ok(), "{dismissed:?}");
+    let asks = asks_json(&setup);
+    assert_ne!(asks["asks"][0]["state"], "open", "{asks}");
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
     });
 }

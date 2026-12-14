@@ -1555,6 +1555,40 @@ impl Person {
         }
     }
 
+    /// The write's name in a refusal, as its line's key or its CLI verb names it.
+    fn name(&self) -> &'static str {
+        match self {
+            Person::Answer(_) => "answer",
+            Person::Dismiss(_) => "dismiss",
+            Person::Act(_) => "act",
+            Person::Overturn(_) => "overturn",
+            Person::LaneAct(_) => "lane_act",
+            Person::AutopilotOff => "autopilot_off",
+            Person::Seen(_) => "seen",
+            Person::Read(_) => "read",
+            Person::Snooze(_) => "snooze",
+            Person::Ack(_) => "ack",
+            Person::Choice(_) => "choice",
+            Person::Comment(_) => "comment",
+            Person::PlanComment(_) => "plan_comment",
+            Person::PlanUncomment(_) => "plan_uncomment",
+            Person::Push(_) => "push",
+            Person::Subscribe(_) => "subscribe",
+            Person::Unsubscribe(_) => "unsubscribe",
+            Person::Todo(_) => "todo",
+            Person::Label(_) => "label",
+            Person::BatchEdit(_) => "batch_edit",
+            Person::Move(_) => "move",
+        }
+    }
+
+    /// The reply that refuses this write from `peer`, when `peer` is a run's process.
+    fn refused(&self, peer: Peer) -> Option<String> {
+        let why = peer::refusal(peer)?;
+        let refused = crate::outside::refusal(self.name(), &why);
+        Some(serde_json::to_string(&Err::<String, _>(refused)).expect("a result serializes"))
+    }
+
     /// The reply, and a tmux session to kill.
     fn apply(
         self,
@@ -1621,6 +1655,11 @@ impl Lines<'_> {
                 self.waiting.push_back(line);
                 continue;
             };
+            // Before its call id is stored, so a refused write stores nothing.
+            if let Some(refused) = person.refused(line.peer) {
+                let _ = line.applied.send(refused);
+                continue;
+            }
             let (reply, kill) = once(db, call.as_deref(), |db| {
                 let (reply, kill) = person.apply(db, trace)?;
                 Ok((
@@ -2027,6 +2066,9 @@ fn take(
     {
         let reply = serde_json::to_string(&Err::<String, _>(refused));
         return Ok((reply.expect("a result serializes"), None));
+    }
+    if let Some(refused) = Person::of(&line).and_then(|person| person.refused(peer)) {
+        return Ok((refused, None));
     }
     // A hook tells no one its signal was lost, so the signal commits with its call id.
     if let (Some(call), Ok(Input::Signal(signal))) = (&call, serde_json::from_str(&line)) {

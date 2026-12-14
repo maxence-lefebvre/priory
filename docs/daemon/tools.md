@@ -99,9 +99,11 @@ always exits 0, with a deny or with nothing.
 
 ### Who calls a person's tool
 
-`claim`, `answer`, `dismiss` and the `SessionEnd` hook's release act as a person. A run's agent
-could write their line to the daemon's socket itself, with `socat`, `nc -U` or a short script,
-and skip every check in `priory`. So the daemon checks the line's sender too. On Linux it reads
+`claim`, `answer`, `dismiss` and the `SessionEnd` hook's release act as a person. So do the
+person's writes that `priory answer`, `priory dismiss`, the other desk verbs and the web view send,
+which [serve.md](serve.md) lists. A run's agent could write their line to the daemon's socket
+itself, with `socat`, `nc -U` or a short script, and skip every check in `priory`. So the daemon
+checks the line's sender too. On Linux it reads
 the sending process from the socket (`SO_PEERCRED`) and refuses the call when that process is a
 run's:
 
@@ -110,7 +112,9 @@ run's:
 - the process runs in the [agents slice](agents-slice.md), in a cgroup other than the daemon's own.
 
 The walk up stops at the daemon's own parents, and the daemon's own cgroup does not count, since
-what the daemon shares tells no run from a person. The daemon also refuses the call when it cannot
+what the daemon shares tells no run from a person. The walk reads past a process whose environment
+it cannot read, such as one that made itself non-dumpable, to the processes above it. It does not
+refuse such a process, since a person's shell over SSH runs under `sshd` processes no user can read. The daemon also refuses the call when it cannot
 read the sending process, and when the line comes from a run's spool. It replies with the reason
 and changes nothing, on the log or in the state file:
 
@@ -118,7 +122,14 @@ and changes nothing, on the log or in the state file:
 claim: only a person calls it, and this call comes from a run (it sets PRIORY_SESSION). Priory changed nothing.
 ```
 
-`desk`, `asks`, `task`, `ask` and `add` work from a run as from a person.
+A person's write that is not an outside tool, such as `priory answer`, names its own write in the
+reply, as `answer:` or `move:`. `desk`, `asks`, `task`, `ask` and `add` work from a run as from a
+person. The web view writes through `priory serve`, so the daemon reads the server's process: start
+the server as a person, never from a run.
+
+A shell keeps the environment of the terminal server it runs in. When a run started that server,
+for example a tmux server, the server holds `PRIORY_SESSION`, and the daemon refuses a person's
+write from every shell in it. Restart the server from a person's shell.
 
 The check holds for a [jailed](sandboxes.md) run: the jail's own process namespace keeps every
 process under the run's pane, and the jail shows no cgroup files to move a process out of the

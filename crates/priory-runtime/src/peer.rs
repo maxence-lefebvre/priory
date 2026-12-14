@@ -123,13 +123,14 @@ pub fn run_marker_of(proc: &Path, peer: u32, own: u32, slices: &[String]) -> Opt
 /// How many processes up a walk reads at most, since a stand-in `/proc` may hold a loop.
 const DEPTH: usize = 64;
 
-/// The first process from `start` up, before init, one of `stop` or the first that cannot be read,
-/// whose environment holds `PRIORY_SESSION`.
+/// The first process from `start` up, before init or one of `stop`, whose environment holds
+/// `PRIORY_SESSION`. It reads past a process whose environment it cannot read: a run can make its
+/// own process non-dumpable, and a person's shell over SSH runs under `sshd` processes no user reads.
 fn session_from(proc: &Path, start: Option<u32>, stop: &HashSet<u32>) -> Option<u32> {
     let mut pid = start;
     for _ in 0..DEPTH {
         let id = pid.filter(|id| *id > 1 && !stop.contains(id))?;
-        let environ = fs::read(proc.join(id.to_string()).join("environ")).ok()?;
+        let environ = fs::read(proc.join(id.to_string()).join("environ")).unwrap_or_default();
         if environ
             .split(|byte| *byte == 0)
             .any(|entry| entry.starts_with(b"PRIORY_SESSION="))
@@ -180,6 +181,13 @@ mod tests {
                 .collect();
             fs::write(dir.join("environ"), environ).unwrap();
             fs::write(dir.join("cgroup"), format!("0::{cgroup}\n")).unwrap();
+            self
+        }
+
+        /// Adds process `pid` under `parent`, whose environment no one can read.
+        fn unreadable(&self, pid: u32, parent: u32) -> &Proc {
+            self.process(pid, parent, &[], USER);
+            fs::remove_file(self.0.join(pid.to_string()).join("environ")).unwrap();
             self
         }
 
@@ -251,6 +259,24 @@ mod tests {
         assert_eq!(proc.marker(40, 10), None);
         assert_eq!(proc.marker(41, 10), None);
         assert_eq!(proc.marker(10, 10), None);
+    }
+
+    #[test]
+    fn the_walk_reads_past_a_parent_it_cannot_read() {
+        let proc = daemon("undumpable");
+        // A run's shell starts a non-dumpable process, whose child clears its environment.
+        proc.process(60, 2, &["PRIORY_SESSION=abc"], USER)
+            .unreadable(61, 60)
+            .process(62, 61, &["PATH=/bin"], USER);
+        // A person's shell over SSH, under two `sshd` processes no user reads.
+        proc.unreadable(70, 1)
+            .unreadable(71, 70)
+            .process(72, 71, &["PATH=/bin"], USER);
+        assert_eq!(
+            proc.marker(62, 10).as_deref(),
+            Some("a parent process sets PRIORY_SESSION")
+        );
+        assert_eq!(proc.marker(72, 10), None);
     }
 
     #[test]

@@ -75,11 +75,14 @@ pub fn request(call: &Call) -> Result<priory_intake::request::Add, String> {
 /// sender is a run's process. None for every other call, which `run` never reads.
 pub fn refused(call: &Call, run: impl FnOnce() -> Option<String>) -> Option<String> {
     OutsideTool::parse(&call.tool)?.person()?;
-    let why = run()?;
-    Some(format!(
-        "{}: only a person calls it, and this call comes from a run ({why}). Priory changed nothing.",
-        call.tool
-    ))
+    Some(refusal(&call.tool, &run()?))
+}
+
+/// The reply to a person's write `name` that a run sent, `why` saying what shows it is a run's.
+pub fn refusal(name: &str, why: &str) -> String {
+    format!(
+        "{name}: only a person calls it, and this call comes from a run ({why}). Priory changed nothing."
+    )
 }
 
 /// Answers a call of `desk`, `asks`, `task`, `ask` or `claim`, or a session's end.

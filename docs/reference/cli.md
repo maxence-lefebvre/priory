@@ -220,14 +220,17 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   `; run: priory answer --revision 1 smoke.1 ok`. See [waits.md](../daemon/waits.md#asks-and-answers),
   [tools.md](tools.md#commands-an-answer-runs) and
   [runners.md](../daemon/runners.md#answering-another-runners-ask). It shows no plan: see
-  [The plan an ask approves](../daemon/asks.md#the-plan-an-ask-approves).
+  [The plan an ask approves](../daemon/asks.md#the-plan-an-ask-approves). The daemon refuses it,
+  as every person's write, from a run's process (see
+  [who calls a person's tool](../daemon/tools.md#who-calls-a-persons-tool)).
 - `priory overturn ASK TEXT`: says the auto answer to this machine's ask `ASK` was wrong. It
   appends `factory.ask.overturned` to the trace and sends `TEXT` to the ask's task as `priory say`
   does. The stored answer stays. It refuses an open ask, an ask anyone but `auto` answered, and an
   ask already overturned. See [waits.md](../daemon/waits.md#answered-by-auto).
 - `priory dismiss [--revision N | --expected N] [DIR] [RUNNER:]ASK`: closes an ask with no answer.
   `RUNNER:ASK` needs a revision too, and exits 2 without it, as `answer` does, with the command to
-  run when this machine's mirror holds the ask open.
+  run when this machine's mirror holds the ask open. The daemon refuses it from a run's process, as
+  it refuses `answer`.
 - `priory handover [--revision N] ASK [--person NAME]`: hands this machine's open ask to the lead
   its task's trigger names, which answers it in the person's place. `--person NAME` names who
   handed it over, `me` by default. It refuses an ask that the `hands-off` rules keep for a person,
