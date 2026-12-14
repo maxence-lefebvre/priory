@@ -154,7 +154,8 @@ pub const UNREADABLE: &str = "unreadable";
 
 /// The `priory` verbs only a person runs, as an answer approves a step. `report pick`,
 /// `memories accept`, `memories drop`, `batch edit`, `score --calibrate`, `check --tokens`,
-/// `mcp --outside` and the person tools of [`crate::outside::OutsideTool`] are too.
+/// `mcp --outside`, `attach` without `--read-only`, and the words of the person tools and lines of
+/// [`crate::outside`] are too.
 pub const PERSON_VERBS: &[&str] = &[
     "handover",
     "deliver",
@@ -187,7 +188,7 @@ pub fn person_verb(args: &[String]) -> bool {
     let mut words = vec!["priory".to_owned()];
     words.extend_from_slice(args);
     let positional = positional(&words);
-    // `answer`, `dismiss`, `claim` and `hook SessionEnd`, which the daemon refuses from a run too.
+    // A person tool's or a person's socket line's words, which the daemon refuses from a run too.
     if crate::outside::person_words(&positional) {
         return true;
     }
@@ -211,6 +212,8 @@ pub fn person_verb(args: &[String]) -> bool {
         ["journal", ..] => args
             .iter()
             .any(|arg| arg == "--trigger" || arg.starts_with("--trigger=")),
+        // It records that a person took the pane, or wakes an asleep task; `--read-only` does neither.
+        ["attach", ..] => !args.iter().any(|arg| arg == "--read-only"),
         // A person's own session serves it, and its `answer` and `dismiss` decide asks.
         ["mcp", ..] => args.iter().any(|arg| arg == "--outside"),
         [verb, ..] => PERSON_VERBS.contains(&verb),

@@ -19,7 +19,7 @@ use crate::{
     subscribe, summary, sweep,
 };
 use priory_factory::factory::{self, Backend, Factory, Harness, OnChange, PermissionMode, Session};
-use priory_factory::outside::OutsideTool;
+use priory_factory::outside::{self as lines, OutsideTool, SocketLine};
 use priory_intake::intake::{self, OUTPUT};
 use priory_intake::log::{self, Log};
 use priory_runtime::peer::{self, Peer};
@@ -1555,51 +1555,12 @@ impl Person {
         }
     }
 
-    /// The write's name in a refusal, as its line's key or its CLI verb names it.
-    fn name(&self) -> &'static str {
-        match self {
-            Person::Answer(_) => "answer",
-            Person::Dismiss(_) => "dismiss",
-            Person::Act(_) => "act",
-            Person::Overturn(_) => "overturn",
-            Person::LaneAct(_) => "lane_act",
-            Person::AutopilotOff => "autopilot_off",
-            Person::Seen(_) => "seen",
-            Person::Read(_) => "read",
-            Person::Snooze(_) => "snooze",
-            Person::Ack(_) => "ack",
-            Person::Choice(_) => "choice",
-            Person::Comment(_) => "comment",
-            Person::PlanComment(_) => "plan_comment",
-            Person::PlanUncomment(_) => "plan_uncomment",
-            Person::Push(_) => "push",
-            Person::Subscribe(_) => "subscribe",
-            Person::Unsubscribe(_) => "unsubscribe",
-            Person::Todo(_) => "todo",
-            Person::Label(_) => "label",
-            Person::BatchEdit(_) => "batch_edit",
-            Person::Move(_) => "move",
-        }
-    }
-
-    /// The reply that refuses this write from `peer`, when `peer` is a run's process.
-    fn refused(&self, peer: Peer) -> Option<String> {
-        // A report comment that names its run is the agent's, and is stored as the agent's.
-        if let Person::Comment(comment) = self
-            && comment.session.is_some()
-        {
-            return None;
-        }
-        let why = peer::refusal(peer)?;
-        let refused = crate::outside::refusal(self.name(), &why);
-        Some(serde_json::to_string(&Err::<String, _>(refused)).expect("a result serializes"))
-    }
-
     /// The reply, and a tmux session to kill.
     fn apply(
         self,
         db: &mut Connection,
         trace: &Trace,
+        peer: Peer,
     ) -> Result<(Result<String, String>, Option<String>), Error> {
         let head =
             |worktree: &Path, branch: &str| runtime::kept_head(&runtime::home(), worktree, branch);
@@ -1621,7 +1582,11 @@ impl Person {
             Person::Snooze(snooze) => (snooze::snooze(db, &snooze, trace)?, None),
             Person::Ack(ack) => (crate::ack::ack(db, &ack, trace)?, None),
             Person::Choice(choice) => (sections::pick(db, &choice, trace)?, None),
-            Person::Comment(comment) => (sections::comment(db, &comment, trace.factory)?, None),
+            Person::Comment(comment) => {
+                let run = run_session(&comment, peer);
+                let done = sections::comment(db, &comment, run.as_deref(), trace.factory)?;
+                (done, None)
+            }
             Person::PlanComment(line) => (crate::plan::comment(db, &line)?, None),
             Person::PlanUncomment(line) => (crate::plan::uncomment(db, &line)?, None),
             Person::Push(line) => (push::change(db, &line)?, None),
@@ -1657,17 +1622,17 @@ impl Lines<'_> {
     fn people(&mut self, db: &mut Connection, trace: &Trace) -> Result<(), Error> {
         while let Ok(line) = self.socket.try_recv() {
             let (call, text) = calls::parts(&line.text);
+            // Before its call id is stored, so a refused write stores nothing.
+            if let Some(refused) = refused(&text, line.peer) {
+                let _ = line.applied.send(refused);
+                continue;
+            }
             let Some(person) = Person::of(&text) else {
                 self.waiting.push_back(line);
                 continue;
             };
-            // Before its call id is stored, so a refused write stores nothing.
-            if let Some(refused) = person.refused(line.peer) {
-                let _ = line.applied.send(refused);
-                continue;
-            }
             let (reply, kill) = once(db, call.as_deref(), |db| {
-                let (reply, kill) = person.apply(db, trace)?;
+                let (reply, kill) = person.apply(db, trace, line.peer)?;
                 Ok((
                     serde_json::to_string(&reply).expect("a result serializes"),
                     kill,
@@ -1677,6 +1642,90 @@ impl Lines<'_> {
             kill.inspect(|tmux| runtime::kill(tmux));
         }
         Ok(())
+    }
+}
+
+/// The reply that refuses `line` from `peer`: a line only a person sends, from a run's process. A
+/// run's comment or reply that names the run that sent it passes, and `sections::comment` stores it
+/// only on that run's own task's report.
+fn refused(line: &str, peer: Peer) -> Option<String> {
+    let input = serde_json::from_str::<Input>(line).ok()?;
+    let kind = input.line();
+    if kind.sender() != lines::Sender::Person {
+        return None;
+    }
+    if let Input::Comment(comment) = &input
+        && matches!(
+            comment.comment,
+            sections::Remark::Comment | sections::Remark::Reply
+        )
+        && comment.session.is_some()
+        && comment.session == run_session(comment, peer)
+    {
+        return None;
+    }
+    let refused = crate::outside::refusal(kind.name(), &peer::refusal(peer)?);
+    Some(serde_json::to_string(&Err::<String, _>(refused)).expect("a result serializes"))
+}
+
+/// The session of the run that sent `comment` from `peer`, read from its process. Off Linux, where
+/// the daemon cannot read the sender, the session the line names.
+fn run_session(comment: &sections::Comment, peer: Peer) -> Option<String> {
+    match peer {
+        Peer::Unread if !cfg!(target_os = "linux") => comment.session.clone(),
+        peer => peer::session_of(peer),
+    }
+}
+
+impl Input {
+    /// Which kind of socket line it is, so the shared table says who sends it.
+    fn line(&self) -> SocketLine {
+        match self {
+            Input::Overturn(_) => SocketLine::Overturn,
+            Input::Version(_) => SocketLine::Version,
+            Input::Guard(_) => SocketLine::Guard,
+            Input::Private(_) => SocketLine::Private,
+            Input::Evidence(_) => SocketLine::Evidence,
+            Input::Connector(_) => SocketLine::ConnectorUsed,
+            Input::Usage(_) => SocketLine::Usage,
+            Input::Scoped(_) => SocketLine::Scoped,
+            Input::News(_) => SocketLine::News,
+            Input::Gauge(_) => SocketLine::Gauge,
+            Input::Budget(_) => SocketLine::Budget,
+            Input::Todo(_) => SocketLine::Todo,
+            Input::Subscribe(_) => SocketLine::Subscribe,
+            Input::Unsubscribe(_) => SocketLine::Unsubscribe,
+            Input::Label(_) => SocketLine::Label,
+            Input::Deliver(_) => SocketLine::Deliver,
+            Input::Add(_) => SocketLine::Add,
+            Input::Outside(_) => SocketLine::Outside,
+            Input::Signal(_) => SocketLine::Signal,
+            Input::Call(_) => SocketLine::Call,
+            Input::Answer(_) => SocketLine::Answer,
+            Input::Dismiss(_) => SocketLine::Dismiss,
+            Input::Act(_) => SocketLine::Act,
+            Input::Snooze(_) => SocketLine::Snooze,
+            Input::Ack(_) => SocketLine::Ack,
+            Input::Handover(_) => SocketLine::Handover,
+            Input::Choice(_) => SocketLine::Choice,
+            Input::Comment(_) => SocketLine::Comment,
+            Input::PlanComment(_) => SocketLine::PlanComment,
+            Input::PlanUncomment(_) => SocketLine::PlanUncomment,
+            Input::Progress(_) => SocketLine::Progress,
+            Input::Gate(_) => SocketLine::Gate,
+            Input::Proof(_) => SocketLine::Proof,
+            Input::Push(_) => SocketLine::Push,
+            Input::Seen(_) => SocketLine::Seen,
+            Input::AutopilotOff(_) => SocketLine::AutopilotOff,
+            Input::Read(_) => SocketLine::Read,
+            Input::BatchEdit(_) => SocketLine::BatchEdit,
+            Input::Move(_) => SocketLine::Move,
+            Input::LaneAct(_) => SocketLine::LaneAct,
+            Input::Keyboard(_) => SocketLine::Keyboard,
+            Input::KeyboardReturn(_) => SocketLine::KeyboardReturn,
+            Input::Keys(_) => SocketLine::Keys,
+            Input::Attach(_) => SocketLine::AttachIssued,
+        }
     }
 }
 
@@ -2073,7 +2122,7 @@ fn take(
         let reply = serde_json::to_string(&Err::<String, _>(refused));
         return Ok((reply.expect("a result serializes"), None));
     }
-    if let Some(refused) = Person::of(&line).and_then(|person| person.refused(peer)) {
+    if let Some(refused) = refused(&line, peer) {
         return Ok((refused, None));
     }
     // A hook tells no one its signal was lost, so the signal commits with its call id.
@@ -2084,7 +2133,7 @@ fn take(
         });
     }
     once(db, call.as_deref(), |db| {
-        take_line(db, &line, trace, counter, kit)
+        take_line(db, &line, peer, trace, counter, kit)
     })
 }
 
@@ -2123,6 +2172,7 @@ fn replied_once(
 fn take_line(
     db: &mut Connection,
     line: &str,
+    peer: Peer,
     trace: &Trace,
     counter: Option<&embed::Counter>,
     kit: crate::kit::Current<'_>,
@@ -2131,7 +2181,7 @@ fn take_line(
         serde_json::to_string(&result).expect("a result serializes")
     };
     let person = |db: &mut Connection, person: Person| {
-        let (reply, kill) = person.apply(db, trace)?;
+        let (reply, kill) = person.apply(db, trace, peer)?;
         Ok((replied(reply), kill))
     };
     match serde_json::from_str::<Input>(line) {

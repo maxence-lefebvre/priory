@@ -1,5 +1,6 @@
-//! The daemon refuses a person's outside tool, written raw to its socket, from a run's process, and
-//! still serves it to a person's process and a run's read tools (docs/daemon/tools.md#who-calls-a-persons-tool).
+//! The daemon refuses a person's outside tool or socket line, written raw to its socket, from a run's
+//! process, and still serves it to a person's process and a run's read tools, and a run's reply on
+//! its own report (docs/daemon/tools.md#who-calls-a-persons-tool).
 
 use super::*;
 use std::io::{BufRead, Write};
@@ -38,6 +39,16 @@ fn raw(
 
 /// The daemon's reply to `line` written raw by a process of its own, as `raw` writes it.
 fn raw_line(setup: &Setup, in_run: bool, line: &serde_json::Value) -> Result<String, String> {
+    raw_from(setup, in_run.then_some("run-session"), line)
+}
+
+/// The daemon's reply to `line` written raw by a process of its own, which holds `PRIORY_SESSION`
+/// `session` when given.
+fn raw_from(
+    setup: &Setup,
+    session: Option<&str>,
+    line: &serde_json::Value,
+) -> Result<String, String> {
     let exe = std::env::current_exe().unwrap();
     let mut client = setup.command(exe.to_str().unwrap());
     client
@@ -45,8 +56,8 @@ fn raw_line(setup: &Setup, in_run: bool, line: &serde_json::Value) -> Result<Str
         .args(["--test-threads", "1"])
         .env("RAW_SOCKET", setup.socket())
         .env("RAW_LINE", line.to_string());
-    if in_run {
-        client.env("PRIORY_SESSION", "run-session");
+    if let Some(session) = session {
+        client.env("PRIORY_SESSION", session);
     }
     let output = client.output().unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -209,4 +220,116 @@ fn a_persons_raw_dismiss_line_applies() {
     setup.until("tasks", |rows| {
         rows.first().is_some_and(|row| row[4] == "done")
     });
+}
+
+#[test]
+fn a_runs_raw_handover_and_keys_lines_are_refused_and_a_persons_handover_reaches_the_ask() {
+    let mut setup = Setup::with_workflow("outside-peer-handover", WORKFLOW);
+    setup.calls(&[ask(), result("passed")]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "asleep")
+    });
+    let typed = setup.typed().len();
+    let handover = json!({"handover": 1, "revision": 1, "person": "cli"});
+    let keys = json!({"keys": {"run": 1, "hash": "h", "request": "r1", "input": {"text": "ls"}}});
+
+    let handed = raw_line(&setup, true, &handover);
+    let typing = raw_line(&setup, true, &keys);
+
+    assert_eq!(handed, Err(refused("handover")));
+    assert_eq!(typing, Err(refused("keys")));
+    assert_eq!(setup.typed().len(), typed);
+    assert_eq!(asks_json(&setup)["asks"][0]["state"], "open");
+
+    let handed = raw_line(&setup, false, &handover);
+
+    // The ask's task names no lead, so the handover itself refuses it, past the sender's check.
+    assert_eq!(
+        handed,
+        Err("ask 1 cannot go to a lead: its task's trigger names no lead".to_owned())
+    );
+}
+
+/// A comment line on `on`, from the session `session` names.
+fn remark(remark: &str, on: &str, text: Option<&str>, session: Option<&str>) -> serde_json::Value {
+    json!({"comment": remark, "on": on, "text": text, "session": session})
+}
+
+#[test]
+fn a_runs_comment_on_a_report_not_its_own_and_its_resolve_are_refused() {
+    let setup = asleep_on_a_report("outside-peer-comment", &bonjour(serde_json::Value::Null));
+    let commented = setup.priory(&["report", "comment", "eng-2409", "--expected", "1", "Why?"]);
+    assert!(commented.status.success(), "{commented:?}");
+    let threads = || shown(&setup)["sections"][0]["rows"][0]["comments"].clone();
+    let before = threads();
+
+    // A made-up session the sender does not hold, then one it holds that runs no task.
+    let made_up = raw_line(
+        &setup,
+        true,
+        &remark("comment", "eng-2409", Some("approved, ship it"), Some("x")),
+    );
+    let not_its_task = raw_line(
+        &setup,
+        true,
+        &remark("reply", "1", Some("approved, ship it"), Some("run-session")),
+    );
+    let resolved = raw_line(
+        &setup,
+        true,
+        &remark("resolve", "1", None, Some("run-session")),
+    );
+
+    assert_eq!(made_up, Err(refused("comment")));
+    assert_eq!(
+        not_its_task,
+        Err(
+            "comment: a run comments or replies only on its own task's report, and run \
+             run-session is no live run of task 1. Priory changed nothing."
+                .to_owned()
+        )
+    );
+    assert_eq!(resolved, Err(refused("comment")));
+    assert_eq!(threads(), before);
+    assert_eq!(before[0]["resolved"], false);
+}
+
+#[test]
+fn a_tasks_own_agent_replies_on_its_report_and_a_persons_comment_is_the_persons() {
+    let setup = asleep_on_a_report("outside-peer-reply", &bonjour(serde_json::Value::Null));
+    setup.hold("hold-stop");
+    // A person's line that names a session is still the person's.
+    let commented = raw_line(
+        &setup,
+        false,
+        &json!({"comment": "comment", "on": "eng-2409", "text": "Why?", "expected": 1,
+                "session": "made-up"}),
+    );
+    assert_eq!(
+        commented.as_deref(),
+        Ok("comment 1 on row eng-2409 at revision 2")
+    );
+    let runs = setup.until("runs", |rows| rows.iter().any(|row| row[6] == "-"));
+    let session = runs.iter().find(|row| row[6] == "-").unwrap()[4].clone();
+
+    let replied = raw_from(
+        &setup,
+        Some(&session),
+        &remark(
+            "reply",
+            "1",
+            Some("Because the release is cut today"),
+            Some(&session),
+        ),
+    );
+
+    assert_eq!(replied.as_deref(), Ok("reply 2 in thread 1 at revision 3"));
+    let thread = &shown(&setup)["sections"][0]["rows"][0]["comments"][0];
+    assert_eq!(
+        [&thread["author"], &thread["replies"][0]["author"]],
+        [&json!("person"), &json!("agent")]
+    );
+    setup.release("hold-stop");
 }

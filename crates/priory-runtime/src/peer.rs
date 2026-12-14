@@ -97,14 +97,7 @@ pub fn run_marker_of(proc: &Path, peer: u32, own: u32, slices: &[String]) -> Opt
     if fs::read(proc.join(&id).join("environ")).is_err() {
         return Some(format!("the daemon cannot read process {peer}"));
     }
-    let mut daemons = HashSet::new();
-    let mut above = Some(own);
-    for _ in 0..DEPTH {
-        let Some(pid) = above.filter(|pid| *pid > 1 && daemons.insert(*pid)) else {
-            break;
-        };
-        above = parent(proc, &pid.to_string());
-    }
+    let daemons = ancestors(proc, own);
     match session_from(proc, Some(peer), &daemons) {
         Some(pid) if pid == peer => return Some("it sets PRIORY_SESSION".to_owned()),
         Some(_) => return Some("a parent process sets PRIORY_SESSION".to_owned()),
@@ -118,6 +111,39 @@ pub fn run_marker_of(proc: &Path, peer: u32, own: u32, slices: &[String]) -> Opt
         .iter()
         .find(|slice| crate::cgroup::in_slice(&path, slice))
         .map(|slice| format!("it runs in {slice}"))
+}
+
+/// The run session a line from `peer` comes from: the `PRIORY_SESSION` its process, or the nearest
+/// parent that sets it, holds. None for a person's process, a spool and a peer the daemon cannot read.
+pub fn session_of(peer: Peer) -> Option<String> {
+    let Peer::Process(pid) = peer else {
+        return None;
+    };
+    session_in(Path::new("/proc"), pid, std::process::id())
+}
+
+/// The `PRIORY_SESSION` that process `peer`, or its nearest parent below the daemon `own`'s
+/// ancestors, sets in `proc`.
+pub fn session_in(proc: &Path, peer: u32, own: u32) -> Option<String> {
+    let pid = session_from(proc, Some(peer), &ancestors(proc, own))?;
+    let environ = fs::read(proc.join(pid.to_string()).join("environ")).ok()?;
+    environ.split(|byte| *byte == 0).find_map(|entry| {
+        let value = entry.strip_prefix(b"PRIORY_SESSION=")?;
+        String::from_utf8(value.to_vec()).ok()
+    })
+}
+
+/// Process `own` and its parents up to init, which a walk from a peer stops at.
+fn ancestors(proc: &Path, own: u32) -> HashSet<u32> {
+    let mut daemons = HashSet::new();
+    let mut above = Some(own);
+    for _ in 0..DEPTH {
+        let Some(pid) = above.filter(|pid| *pid > 1 && daemons.insert(*pid)) else {
+            break;
+        };
+        above = parent(proc, &pid.to_string());
+    }
+    daemons
 }
 
 /// How many processes up a walk reads at most, since a stand-in `/proc` may hold a loop.
@@ -194,6 +220,10 @@ mod tests {
         fn marker(&self, peer: u32, own: u32) -> Option<String> {
             run_marker_of(&self.0, peer, own, &[DAEMON_SLICE.to_owned()])
         }
+
+        fn session(&self, peer: u32, own: u32) -> Option<String> {
+            session_in(&self.0, peer, own)
+        }
     }
 
     impl Drop for Proc {
@@ -235,6 +265,22 @@ mod tests {
             proc.marker(22, 10).as_deref(),
             Some("a parent process sets PRIORY_SESSION")
         );
+    }
+
+    #[test]
+    fn a_peers_session_is_its_own_or_its_nearest_parents_and_never_the_daemons() {
+        let proc = Proc::new("session-of");
+        proc.process(5, 1, &["PRIORY_SESSION=outer"], USER)
+            .process(10, 5, &[], USER)
+            .process(20, 5, &["PRIORY_SESSION=t3 abc"], USER)
+            .unreadable(21, 20)
+            .process(22, 21, &["PATH=/bin"], USER)
+            .process(30, 5, &["PATH=/bin"], USER);
+        assert_eq!(proc.session(20, 10).as_deref(), Some("t3 abc"));
+        assert_eq!(proc.session(22, 10).as_deref(), Some("t3 abc"));
+        assert_eq!(proc.session(30, 10), None);
+        assert_eq!(session_of(Peer::Spool), None);
+        assert_eq!(session_of(Peer::Unread), None);
     }
 
     #[test]

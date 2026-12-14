@@ -123,9 +123,23 @@ claim: only a person calls it, and this call comes from a run (it sets PRIORY_SE
 ```
 
 A person's write that is not an outside tool, such as `priory answer`, names its own write in the
-reply, as `answer:` or `move:`. A report comment that names its run's session, as `priory report
-reply` sends from a run's pane, is the agent's own and is stored as the agent's. `desk`, `asks`, `task`, `ask` and `add` work from a run as from a
-person. The web view writes through `priory serve`, so the daemon reads the server's process: start
+reply, as `answer:` or `move:`. Every line on the socket is a run's, a person's or either's:
+
+| Sender | Lines |
+|---|---|
+| A run | `guard`, `private`, `evidence`, `connector_used`, `usage`, `scoped`, `news`, `gauge`, `budget`, a hook's signal, a tool call, `proof` |
+| A person | `answer`, `dismiss`, `act`, `overturn`, `lane_act`, `autopilot_off`, `seen`, `read`, `snooze`, `ack`, a report pick and comment, `plan_comment`, `plan_uncomment`, `push`, `subscribe`, `unsubscribe`, `todo`, `label`, `batch_edit`, `move`, `handover`, `deliver`, `keyboard`, `keyboard_return`, `keys`, `attach_issued` |
+| Either | `version`, `progress`, a memory gate, `add`, `outside` (each tool by its own rule) |
+
+A run hands an ask over with its `hand_over` tool, which is a tool call, so the refused `handover`
+line costs it nothing. A memory gate only waits for room, so `priory memory acquire` works in both.
+
+A report comment or reply passes from a run only when its session is the session the daemon reads
+from the sending process, as `priory report reply` sends from a run's pane. The daemon stores it as
+the agent's, and only on the report of that run's own task while the run is live. It refuses a run's
+`resolve` and `reopen`, and a run's comment on any other task's report. A person's comment is
+stored as the person's, whatever session its line names. `desk`, `asks`, `task`, `ask` and `add`
+work from a run as from a person. The web view writes through `priory serve`, so the daemon reads the server's process: start
 the server as a person, never from a run.
 
 A shell keeps the environment of the terminal server it runs in. When a run started that server,
@@ -138,7 +152,8 @@ slice. An agent without a jail runs as the person's user, so it can leave both m
 by starting a process with `systemd-run --user` that `setsid` detaches. That agent can also
 open the state file directly, so only the jail draws the line there. Off Linux the daemon cannot
 read the sender, and only the checks in `priory` apply. `priory-factory`'s `OutsideTool` lists
-which tools only a person calls. The guard, `priory` and the daemon read that one list.
+which tools only a person calls, and its `SocketLine` lists who sends each line. The guard, `priory`
+and the daemon read those lists.
 
 ## Ending a turn
 
