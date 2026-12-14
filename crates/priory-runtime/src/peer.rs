@@ -113,24 +113,47 @@ pub fn run_marker_of(proc: &Path, peer: u32, own: u32, slices: &[String]) -> Opt
         .map(|slice| format!("it runs in {slice}"))
 }
 
-/// The run session a line from `peer` comes from: the `PRIORY_SESSION` its process, or the nearest
-/// parent that sets it, holds. None for a person's process, a spool and a peer the daemon cannot read.
-pub fn session_of(peer: Peer) -> Option<String> {
+/// The run session a line from `peer` comes from: the `PRIORY_SESSION` of its run's pane, the
+/// outermost process that sets it. None for a person's process, a spool and a peer the daemon
+/// cannot read. `Err` says which nearer process sets another session.
+pub fn session_of(peer: Peer) -> Result<Option<String>, String> {
     let Peer::Process(pid) = peer else {
-        return None;
+        return Ok(None);
     };
     session_in(Path::new("/proc"), pid, std::process::id())
 }
 
-/// The `PRIORY_SESSION` that process `peer`, or its nearest parent below the daemon `own`'s
-/// ancestors, sets in `proc`.
-pub fn session_in(proc: &Path, peer: u32, own: u32) -> Option<String> {
-    let pid = session_from(proc, Some(peer), &ancestors(proc, own))?;
+/// The `PRIORY_SESSION` that the outermost of process `peer` and its parents below the daemon
+/// `own`'s ancestors sets in `proc`: the pane the daemon started, whose environment a run cannot
+/// change. `Err` when the peer or a nearer parent sets another one.
+pub fn session_in(proc: &Path, peer: u32, own: u32) -> Result<Option<String>, String> {
+    let stop = ancestors(proc, own);
+    let mut set = Vec::new();
+    let mut pid = Some(peer);
+    for _ in 0..DEPTH {
+        let Some(id) = pid.filter(|id| *id > 1 && !stop.contains(id)) else {
+            break;
+        };
+        set.extend(session_value(proc, id).map(|value| (id, value)));
+        pid = parent(proc, &id.to_string());
+    }
+    let Some((pane, session)) = set.last() else {
+        return Ok(None);
+    };
+    if let Some((other, _)) = set.iter().find(|(_, value)| value != session) {
+        return Err(format!(
+            "process {other} sets PRIORY_SESSION to another session than its run's pane, process {pane}"
+        ));
+    }
+    Ok(String::from_utf8(session.clone()).ok())
+}
+
+/// The value of `PRIORY_SESSION` in the environment process `pid` started with, when it holds one.
+fn session_value(proc: &Path, pid: u32) -> Option<Vec<u8>> {
     let environ = fs::read(proc.join(pid.to_string()).join("environ")).ok()?;
-    environ.split(|byte| *byte == 0).find_map(|entry| {
-        let value = entry.strip_prefix(b"PRIORY_SESSION=")?;
-        String::from_utf8(value.to_vec()).ok()
-    })
+    environ
+        .split(|byte| *byte == 0)
+        .find_map(|entry| entry.strip_prefix(b"PRIORY_SESSION=").map(<[u8]>::to_vec))
 }
 
 /// Process `own` and its parents up to init, which a walk from a peer stops at.
@@ -156,11 +179,7 @@ fn session_from(proc: &Path, start: Option<u32>, stop: &HashSet<u32>) -> Option<
     let mut pid = start;
     for _ in 0..DEPTH {
         let id = pid.filter(|id| *id > 1 && !stop.contains(id))?;
-        let environ = fs::read(proc.join(id.to_string()).join("environ")).unwrap_or_default();
-        if environ
-            .split(|byte| *byte == 0)
-            .any(|entry| entry.starts_with(b"PRIORY_SESSION="))
-        {
+        if session_value(proc, id).is_some() {
             return Some(id);
         }
         pid = parent(proc, &id.to_string());
@@ -221,7 +240,7 @@ mod tests {
             run_marker_of(&self.0, peer, own, &[DAEMON_SLICE.to_owned()])
         }
 
-        fn session(&self, peer: u32, own: u32) -> Option<String> {
+        fn session(&self, peer: u32, own: u32) -> Result<Option<String>, String> {
             session_in(&self.0, peer, own)
         }
     }
@@ -268,19 +287,36 @@ mod tests {
     }
 
     #[test]
-    fn a_peers_session_is_its_own_or_its_nearest_parents_and_never_the_daemons() {
+    fn a_peers_session_is_its_run_panes_and_never_the_daemons() {
         let proc = Proc::new("session-of");
         proc.process(5, 1, &["PRIORY_SESSION=outer"], USER)
             .process(10, 5, &[], USER)
             .process(20, 5, &["PRIORY_SESSION=t3 abc"], USER)
             .unreadable(21, 20)
             .process(22, 21, &["PATH=/bin"], USER)
+            .process(23, 22, &["PRIORY_SESSION=t3 abc"], USER)
             .process(30, 5, &["PATH=/bin"], USER);
-        assert_eq!(proc.session(20, 10).as_deref(), Some("t3 abc"));
-        assert_eq!(proc.session(22, 10).as_deref(), Some("t3 abc"));
-        assert_eq!(proc.session(30, 10), None);
-        assert_eq!(session_of(Peer::Spool), None);
-        assert_eq!(session_of(Peer::Unread), None);
+        assert_eq!(proc.session(20, 10), Ok(Some("t3 abc".to_owned())));
+        assert_eq!(proc.session(22, 10), Ok(Some("t3 abc".to_owned())));
+        assert_eq!(proc.session(23, 10), Ok(Some("t3 abc".to_owned())));
+        assert_eq!(proc.session(30, 10), Ok(None));
+        assert_eq!(session_of(Peer::Spool), Ok(None));
+        assert_eq!(session_of(Peer::Unread), Ok(None));
+    }
+
+    #[test]
+    fn a_child_that_sets_another_runs_session_is_refused() {
+        let proc = daemon("spoof");
+        proc.process(20, 2, &["PRIORY_SESSION=a"], USER)
+            .process(21, 20, &["PRIORY_SESSION=b"], USER)
+            .unreadable(22, 21)
+            .process(23, 22, &["PATH=/bin"], USER);
+        let refused = Err(
+            "process 21 sets PRIORY_SESSION to another session than its run's pane, process 20"
+                .to_owned(),
+        );
+        assert_eq!(proc.session(21, 10), refused);
+        assert_eq!(proc.session(23, 10), refused);
     }
 
     #[test]

@@ -1665,7 +1665,7 @@ fn checked(line: &str, peer: Peer) -> Result<Option<String>, String> {
     let Input::Comment(comment) = &input else {
         return refused(kind, peer).map_or(Ok(None), Err);
     };
-    let run = run_session(comment, peer);
+    let run = run_session(comment, peer).map_err(|why| refusal(kind, &why))?;
     if matches!(
         comment.comment,
         sections::Remark::Comment | sections::Remark::Reply
@@ -1679,15 +1679,21 @@ fn checked(line: &str, peer: Peer) -> Result<Option<String>, String> {
 
 /// The reply that refuses a `kind` line from `peer`, when `peer` is a run's process.
 fn refused(kind: SocketLine, peer: Peer) -> Option<String> {
-    let refused = crate::outside::refusal(kind.name(), &peer::refusal(peer)?);
-    Some(serde_json::to_string(&Err::<String, _>(refused)).expect("a result serializes"))
+    Some(refusal(kind, &peer::refusal(peer)?))
 }
 
-/// The session of the run that sent `comment` from `peer`, read from its process. Off Linux, where
-/// the daemon cannot read the sender, the session the line names.
-fn run_session(comment: &sections::Comment, peer: Peer) -> Option<String> {
+/// The reply that refuses a `kind` line from a run, for the reason `why`.
+fn refusal(kind: SocketLine, why: &str) -> String {
+    let refused = crate::outside::refusal(kind.name(), why);
+    serde_json::to_string(&Err::<String, _>(refused)).expect("a result serializes")
+}
+
+/// The session of the run that sent `comment` from `peer`, read from its run's pane. `Err` when a
+/// process below the pane sets another session. Off Linux, where the daemon cannot read the
+/// sender, the session the line names.
+fn run_session(comment: &sections::Comment, peer: Peer) -> Result<Option<String>, String> {
     match peer {
-        Peer::Unread if !cfg!(target_os = "linux") => comment.session.clone(),
+        Peer::Unread if !cfg!(target_os = "linux") => Ok(comment.session.clone()),
         peer => peer::session_of(peer),
     }
 }
@@ -4818,6 +4824,9 @@ fn metered(bus: &dyn Log, tried: Result<(), &Error>) {
 }
 
 #[cfg(test)]
+mod senders;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
@@ -5310,7 +5319,7 @@ mod tests {
         let run = checked(line, peer);
         sender.kill().unwrap();
         sender.wait().unwrap();
-        assert_eq!(peer::session_of(peer), None, "the sender still runs");
+        assert_eq!(peer::session_of(peer), Ok(None), "the sender still runs");
         assert_eq!(run, Ok(Some("s".to_owned())));
         let person = Person::of(line).unwrap();
         let (reply, _) = person.apply(&mut db, &trace, Some("s")).unwrap();
