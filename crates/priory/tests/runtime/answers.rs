@@ -71,6 +71,10 @@ fn a_written_answer_on_a_human_step_sends_the_task_back_to_the_model_step_before
     let asks: serde_json::Value = serde_json::from_slice(&asks.stdout).unwrap();
     assert_eq!(asks["asks"][0]["answer"], "split the migration out");
     assert_eq!(asks["asks"][0]["dismissable"], false);
+    assert!(
+        !takes_text(&setup, 1),
+        "an answered ask takes no more text, though it took text while open"
+    );
     let mut written = traced(&setup, "factory.step.ended");
     written.retain(|event| event["data"]["outcome"] == "written");
     assert_eq!(written.len(), 1, "{written:?}");
@@ -721,7 +725,7 @@ fn a_note_on_a_step_ask_whose_option_leads_to_done_is_refused() {
     );
 }
 
-/// Whether `priory asks` lists open ask `id` as taking a person's written answer.
+/// Whether `priory asks --all` lists ask `id` as taking a person's written answer.
 fn takes_text(setup: &Setup, id: i64) -> bool {
     let asks = asks_json(setup);
     let ask = asks["asks"]

@@ -126,6 +126,9 @@ export const ARM_MS = 4000;
 /** How soon after the arm a second press counts, so a double-click does not send by accident. */
 export const SETTLE_MS = 250;
 
+/** Why an ask offers no written answer: the daemon refuses one on an ask that takes only a choice. */
+export const CHOICE_ONLY = "This ask takes only a choice.";
+
 /** @typedef {{ id: string | number, revision: number, option: number, at: number }} Armed */
 
 /** Whether `armed` still arms an option of this revision of the ask. @param {Armed | null} armed @param {any} ask @param {number} now */
@@ -288,7 +291,7 @@ export function askDetail(ask, { now, armed, task = null, taskError = null, link
     canSnooze: open && ask.task != null && !owner,
     // The daemon refuses a written answer on an ask that takes only one of its options.
     takesText: open && ask.takes_text !== false,
-    choiceOnly: open && ask.takes_text === false ? "This ask takes only a choice." : null,
+    choiceOnly: open && ask.takes_text === false ? CHOICE_ONLY : null,
     // A step's or a hold's ask needs an answer: no dismissal.
     dismissable: open && ask.dismissable !== false,
   };

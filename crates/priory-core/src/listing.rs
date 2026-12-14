@@ -385,6 +385,7 @@ fn asks_query() -> String {
     let confidence = crate::audit::hidden("confidence");
     let rationale = crate::audit::hidden("rationale");
     let audit = crate::audit::ANSWERED_SAMPLE;
+    // Only an open ask takes an answer, so a closed one skips the subqueries and lists false.
     let takes_text = crate::tools::takes_text();
     format!(
         "SELECT {ASK_ID} AS id, asks.task,
@@ -425,7 +426,8 @@ fn asks_query() -> String {
      {IRREVERSIBLE} AS irreversible, {LETS} AS lets, tasks.merge_risk, tasks.grade,
      asks.kind != 'step' AND NOT EXISTS (SELECT 1 FROM holds
        WHERE holds.ask = asks.id AND holds.released IS NULL) AS dismissable,
-     {takes_text} AS takes_text,
+     CASE WHEN asks.answer IS NULL AND asks.withdrawn IS NULL THEN {takes_text} ELSE 0 END
+       AS takes_text,
      EXISTS (SELECT 1 FROM ask_plans WHERE ask_plans.ask = asks.id) AS approves_plan,
      EXISTS (SELECT 1 FROM redirects WHERE redirects.ask = asks.id) AS redirected, {}
    FROM asks LEFT JOIN tasks ON tasks.id = asks.task

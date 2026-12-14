@@ -3300,7 +3300,8 @@ const SCHEMA_187: &str = concat!(
 
 // The steps a person's written answer involves, as the daemon last recorded them from the factory,
 // so a listing says whether an ask takes one without the factory. `asks` is `redirect` for a plan
-// gate, `back` for a human step; `reads` marks a model step that reads a written answer.
+// gate, `back` for a human step; `reads` marks a model step that reads a written answer. The index
+// lets the listing find a task's last end without a scan of `task_ends` per ask.
 const SCHEMA_188: &str = concat!(
     "CREATE TABLE IF NOT EXISTS written_steps (
   workflow TEXT NOT NULL,
@@ -3309,6 +3310,7 @@ const SCHEMA_188: &str = concat!(
   reads    INTEGER NOT NULL,
   PRIMARY KEY (workflow, step)
 );
+CREATE INDEX IF NOT EXISTS task_ends_of_task ON task_ends (task);
 ",
     bumps!("written_steps"),
     "PRAGMA user_version = 188;
@@ -3490,7 +3492,8 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 187 only adds `person_claims`: a release before it ignores a person's claim.
     Kind::Additive,
-    // 188 only adds `written_steps`: a release before it lists no `takes_text`.
+    // 188 only adds `written_steps` and an index on `task_ends`: a release before it lists no
+    // `takes_text`.
     Kind::Additive,
 ];
 
