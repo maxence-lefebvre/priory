@@ -78,9 +78,12 @@ impl Sender {
 /// Why `sender` may not touch `grant`, when the grant exists and is not its own.
 fn foreign(db: &Connection, sender: &Sender, grant: i64) -> rusqlite::Result<Option<String>> {
     let owner: Option<Option<String>> = db
-        .query_row("SELECT session FROM grants WHERE id = ?1", [grant], |row| {
-            row.get(0)
-        })
+        .query_row(
+            "SELECT owner.session FROM grants
+             LEFT JOIN grant_owners AS owner ON owner.grant_id = grants.id WHERE grants.id = ?1",
+            [grant],
+            |row| row.get(0),
+        )
         .optional()?;
     Ok(owner.and_then(|owner| sender.refusal(grant, owner.as_deref())))
 }
@@ -170,7 +173,8 @@ pub(crate) fn gate(
             let asked: Option<i64> = db
                 .query_row(
                     "SELECT id FROM grants WHERE pid = ?1 AND started = ?2 AND bytes = ?3
-                       AND command = ?4 AND session IS ?6 AND (task IS ?5
+                       AND command = ?4 AND (SELECT session FROM grant_owners WHERE grant_id = grants.id) IS ?6
+                       AND (task IS ?5
                          OR task = (SELECT task FROM runs WHERE session = ?6 ORDER BY id DESC))",
                     params![pid, started, *bytes as i64, command, task, session],
                     |row| row.get(0),
@@ -198,13 +202,19 @@ pub(crate) fn gate(
                 [LAPSE],
             )?;
             tx.execute(
-                "INSERT INTO grants (bytes, pid, started, task, command, session, created)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, coalesce(
+                "INSERT INTO grants (bytes, pid, started, task, command, created)
+                 VALUES (?1, ?2, ?3, ?4, ?5, coalesce(
                    (SELECT min(created) FROM lapses WHERE task = ?4 AND command = ?5 AND bytes = ?1),
                    strftime('%Y-%m-%dT%H:%M:%SZ', 'now')))",
-                params![*bytes as i64, pid, started, task, command, session],
+                params![*bytes as i64, pid, started, task, command],
             )?;
             let grant = tx.last_insert_rowid();
+            if let Some(session) = session {
+                tx.execute(
+                    "INSERT INTO grant_owners (grant_id, session) VALUES (?1, ?2)",
+                    params![grant, session],
+                )?;
+            }
             tx.execute(
                 "DELETE FROM lapses WHERE rowid = (SELECT rowid FROM lapses
                    WHERE task = ?1 AND command = ?2 AND bytes = ?3 ORDER BY created LIMIT 1)",
@@ -1075,12 +1085,18 @@ mod tests {
     fn parents(db: &Connection, gb: u64, state: &str, created: &str) -> i64 {
         let pid = std::os::unix::process::parent_id();
         db.execute(
-            "INSERT INTO grants (bytes, pid, started, command, state, created, session)
-             VALUES (?1, ?2, ?3, 'other', ?4, ?5, 's1')",
+            "INSERT INTO grants (bytes, pid, started, command, state, created)
+             VALUES (?1, ?2, ?3, 'other', ?4, ?5)",
             params![(gb * GB) as i64, pid, start_time(pid), state, created],
         )
         .unwrap();
-        db.last_insert_rowid()
+        let grant = db.last_insert_rowid();
+        db.execute(
+            "INSERT INTO grant_owners (grant_id, session) VALUES (?1, 's1')",
+            [grant],
+        )
+        .unwrap();
+        grant
     }
 
     fn created(db: &Connection, grant: &str) -> String {
@@ -1396,7 +1412,9 @@ mod tests {
 
     /// Every column of every grant.
     fn rows(db: &Connection) -> Vec<Vec<rusqlite::types::Value>> {
-        let mut statement = db.prepare("SELECT * FROM grants ORDER BY id").unwrap();
+        let mut statement = db
+            .prepare("SELECT * FROM grants LEFT JOIN grant_owners ON grant_id = id ORDER BY id")
+            .unwrap();
         let count = statement.column_count();
         statement
             .query_map([], |row| (0..count).map(|i| row.get(i)).collect())
@@ -1489,9 +1507,12 @@ mod tests {
     fn an_acquire_stores_the_session_read_from_its_sender_not_the_one_it_names() {
         let mut db = one_run();
         let session = |db: &Connection, grant: i64| -> Option<String> {
-            db.query_row("SELECT session FROM grants WHERE id = ?1", [grant], |row| {
-                row.get(0)
-            })
+            db.query_row(
+                "SELECT session FROM grant_owners WHERE grant_id = ?1",
+                [grant],
+                |row| row.get(0),
+            )
+            .optional()
             .unwrap()
         };
         let person = id(&sent(&mut db, &Sender::Person, acquire(4, "make")).unwrap());

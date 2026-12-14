@@ -5343,10 +5343,9 @@ mod tests {
             usage: |_, _| None,
         };
         let mut db = state::memory();
-        db.execute(
-            "INSERT INTO grants (bytes, pid, started, command, state, session)
-             VALUES (1, ?1, 1, 'make', 'held', 's1')",
-            [std::process::id()],
+        db.execute_batch(
+            "INSERT INTO grants (bytes, pid, started, command, state) VALUES (1, 1, 1, 'make', 'held');
+             INSERT INTO grant_owners (grant_id, session) VALUES (1, 's1');",
         )
         .unwrap();
         let mut sender = std::process::Command::new("sleep")
