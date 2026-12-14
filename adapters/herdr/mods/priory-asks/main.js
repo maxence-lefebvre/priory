@@ -359,7 +359,7 @@ export default class PrioryAsks extends View {
     if (event.key === "enter" && ask && this.width < PANE.split) { this.reading = this.reading ? null : detail?.first ?? "why"; return cx.notify(); }
     if (!ask || !detail) return;
     if (digit >= 1 && digit <= detail.options.length) return this.choose(ask, digit - 1, cx);
-    if (event.key === "w" && ask.state === "open") { this.writing.add(ask.id); this.draft(ask.id).focus(); return cx.notify(); }
+    if (event.key === "w" && detail.takesText) { this.writing.add(ask.id); this.draft(ask.id).focus(); return cx.notify(); }
     if (event.key === "s" && detail.canSnooze && !ask.snoozed_until) return this.snooze(ask, { for: "1h" }, cx);
     if (event.key === "[" || event.key === "]") {
       const chips = detail.chips.map(([id]) => id);
@@ -567,11 +567,12 @@ export default class PrioryAsks extends View {
       .when(detail.options.length > 0, (el) => el.child(this.options(ask, detail, t, now)))
       .when(Boolean(this.error) && ask.state === "open", (el) => el.child(this.note("x", "Reconnect to answer.", t["text-2"])))
       .when(detail.locked && !this.error, (el) => el.child(this.note(this.taskError ? "x" : "clock", detail.wait ?? "", t["text-2"])))
+      .when(Boolean(detail.choiceOnly), (el) => el.child(this.note("lock", detail.choiceOnly ?? "", t["text-2"])))
       .when(Boolean(detail.cut), (el) => el.child(this.note("message-text", detail.cut ?? "", t["warn-text"])))
       .when(Boolean(this.pending && this.pending.id === ask.id), (el) => el.child(this.sending(t)))
       .when(ask.state === "open", (el) => el.child(this.actions(ask, detail, t)))
       .when(Boolean(detail.elsewhere), (el) => el.child(div().whitespace_normal().text_size(TYPE.small[0]).text_color(t["text-2"]).child(selectable(`elsewhere-${ask.id}`, detail.elsewhere ?? ""))))
-      .when(ask.state === "open" && this.writing.has(ask.id), (el) => el.child(this.composer(ask, t)));
+      .when(detail.takesText && this.writing.has(ask.id), (el) => el.child(this.composer(ask, t)));
   }
 
   /** @param {any} ask @param {ReturnType<typeof askDetail>} detail @param {Palette} t @param {number} now */
@@ -835,7 +836,7 @@ export default class PrioryAsks extends View {
         .when(this.notices.has(ask.id), (el) => el.child(div().whitespace_normal().text_size(TYPE.small[0]).text_color(t["warn-text"]).child(this.notices.get(ask.id) ?? "")))
         .when(Boolean(detail.decided), (el) => el.child(div().p(S["space-3"]).rounded(RADIUS.card).bg(t.raised).font_weight(600).child(selectable(`decided-${ask.id}`, detail.decided ?? ""))))
         .child(this.section(ask, this.reading ?? "why", t, now))
-        .when(ask.state === "open" && this.writing.has(ask.id), (el) => el.child(this.composer(ask, t))))
+        .when(detail.takesText && this.writing.has(ask.id), (el) => el.child(this.composer(ask, t))))
       .when(Boolean(detail.bar), (el) => el.child(this.bar(ask, detail, t, now)));
   }
 

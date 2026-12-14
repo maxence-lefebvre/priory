@@ -42,7 +42,12 @@ What an answer does depends on who asked:
   is neither irreversible nor a debate, with `A person answered step <step> in writing: <text>` as
   that step's prompt, and its next run resumes that agent's session. The step's trace record has
   the outcome `written`. With no such step, the answer is refused:
-  `ask 12 takes one of: approved, rejected; no earlier model step reads a written answer`. A
+  `ask 12 takes one of: approved, rejected; no earlier model step reads a written answer`.
+  `priory asks --json` lists such an ask with `takes_text` false, so the web view, Herdr and the
+  GitHub extension disable Write an answer on it and say "This ask takes only a choice." The
+  listing finds the model step with the same query the answer path runs. Its checks for a hold's
+  ask and a plan gate restate the answer path's rules in SQL. The refusal stays for a view that
+  has not read the listing yet. A
   written answer voids every approval of the current generation, so each irreversible step that is
   not `autonomous` asks again (see [tools.md](tools.md#approvals)).
 - A `plan` task's approval ask takes a written answer too, which redirects the task. It sends the

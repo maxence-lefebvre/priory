@@ -2,7 +2,7 @@
 // The state is one plain object, `S`; `render()` asks React to draw it again.
 import { useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import { ARM_MS, age, answerBody, answerPath, choose, observe, optionKey, refusal, reply, runsCommand, dismissable } from "./lib/ask.js";
+import { ARM_MS, age, answerBody, answerPath, choose, observe, optionKey, refusal, reply, runsCommand, dismissable, takesText, CHOICE_ONLY } from "./lib/ask.js";
 import { grade, parseGuide, scoreKey } from "./lib/guide.js";
 import { hidden, live } from "./lib/live.js";
 import { parsePr } from "./lib/pr.js";
@@ -326,13 +326,14 @@ function AskTab({ asks, now }) {
   const busy = S.draft?.phase === "posting";
   const blocked = S.unreachable || busy || draft?.phase === "unknown";
   const snoozed = ask.snoozed_until && Date.parse(ask.snoozed_until) > now;
+  const writable = takesText(ask);
   const step = (by) => {
     S.index = Math.min(asks.length - 1, Math.max(0, S.index + by));
     render();
   };
   const write = (event) => {
     event.preventDefault();
-    if (S.written.trim()) pick(ask, { text: S.written.trim(), again: draft?.phase === "unknown" });
+    if (writable && S.written.trim()) pick(ask, { text: S.written.trim(), again: draft?.phase === "unknown" });
   };
   return (
     <>
@@ -353,7 +354,7 @@ function AskTab({ asks, now }) {
       })}</div>
       {S.unreachable ? <div className="notice">Reconnect to answer.</div> : null}
       {draft?.phase === "armed" ? <CommandBlock ask={ask} /> : null}
-      {S.writing
+      {S.writing && writable
         ? <form className="field" onSubmit={write}>
           <textarea id="written" className="input" rows={3} aria-label="Your answer" value={S.written} onChange={(event) => { S.written = event.target.value; render(); }} />
           <div className="end">{busy && draft?.text !== undefined
@@ -362,13 +363,14 @@ function AskTab({ asks, now }) {
         </form>
         : null}
       <div className="lowrow">
-        {S.writing ? null : <button type="button" className="btn ghost" disabled={blocked} onClick={() => { S.writing = true; render(); }}><Icon name="pencil" size="s14" />Write an answer</button>}
+        {S.writing && writable ? null : <button type="button" className="btn ghost" disabled={blocked || !writable} aria-describedby={writable ? undefined : "write-locked"} onClick={() => { S.writing = true; render(); }}><Icon name="pencil" size="s14" />Write an answer</button>}
         {dismissable(ask) ? <button type="button" className="btn ghost" disabled={blocked} onClick={() => dismiss(ask)}>Dismiss</button> : null}
         <button type="button" className="btn ghost" disabled={blocked} onClick={() => snooze(ask, snoozed)}>{snoozed ? "Unsnooze" : "Snooze 1 h"}</button>
         {draft?.phase === "unknown"
           ? <button type="button" className="btn ghost" onClick={() => (draft.dismiss ? dismiss(ask) : pick(ask, { ...(draft.option === undefined ? { text: draft.text } : { option: draft.option }), again: true }))}>Send again</button>
           : null}
       </div>
+      {writable ? null : <div className="note" id="write-locked">{CHOICE_ONLY}</div>}
       {draft?.notice ? <div className="notice" role="alert">{draft.notice}</div> : null}
       <div className="hr" />
       {ask.text ? <div className="sect"><h3>What the agent says</h3><div className="read">{ask.text}</div></div> : null}

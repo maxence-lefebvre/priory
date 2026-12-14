@@ -3,7 +3,7 @@ use crate::route::{self, Decision};
 use crate::trace::Trace;
 use herdr_bus::Message;
 use priory_factory::explain;
-use priory_factory::factory::{Factory, Fair, Loaded, Session, Workflow};
+use priory_factory::factory::{Decider, Effect, Factory, Fair, Loaded, Session, Workflow};
 use priory_factory::lanes::{Lanes, Subject};
 use priory_intake::intake::{CHECKED, CLOSED_FEEDBACK_DAYS, ISSUE_CLOSED, PR_CLOSED as CLOSED};
 use priory_runtime::room::Room;
@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 187;
+pub(crate) const VERSION: i64 = 188;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3298,6 +3298,25 @@ const SCHEMA_187: &str = concat!(
 "
 );
 
+// The steps a person's written answer involves, as the daemon last recorded them from the factory,
+// so a listing says whether an ask takes one without the factory. `asks` is `redirect` for a plan
+// gate, `back` for a human step; `reads` marks a model step that reads a written answer. The index
+// lets the listing find a task's last end without a scan of `task_ends` per ask.
+const SCHEMA_188: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS written_steps (
+  workflow TEXT NOT NULL,
+  step     TEXT NOT NULL,
+  asks     TEXT CHECK (asks IN ('redirect', 'back')),
+  reads    INTEGER NOT NULL,
+  PRIMARY KEY (workflow, step)
+);
+CREATE INDEX IF NOT EXISTS task_ends_of_task ON task_ends (task);
+",
+    bumps!("written_steps"),
+    "PRAGMA user_version = 188;
+"
+);
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -3323,7 +3342,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
     SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176, SCHEMA_177,
     SCHEMA_178, SCHEMA_179, SCHEMA_180, SCHEMA_181, SCHEMA_182, SCHEMA_183, SCHEMA_184, SCHEMA_185,
-    SCHEMA_186, SCHEMA_187,
+    SCHEMA_186, SCHEMA_187, SCHEMA_188,
 ];
 
 /// What a migration does to the releases before it.
@@ -3472,6 +3491,9 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 186 only adds `ask_weighs`: a release before it shows a weighed ask to the person.
     Kind::Additive,
     // 187 only adds `person_claims`: a release before it ignores a person's claim.
+    Kind::Additive,
+    // 188 only adds `written_steps` and an index on `task_ends`: a release before it lists no
+    // `takes_text`.
     Kind::Additive,
 ];
 
@@ -4892,6 +4914,34 @@ pub(crate) fn undelegable_asks(
                 tx.execute(
                     "INSERT INTO undelegable_asks (workflow, step, why) VALUES (?1, ?2, ?3)",
                     params![name, step.id, why],
+                )?;
+            }
+        }
+    }
+    tx.commit()
+}
+
+/// Records each workflow's steps whose ask takes a person's written answer, and its model steps
+/// that read one, so the answer path and the listings read them alike.
+pub(crate) fn written_steps(
+    db: &mut Connection,
+    workflows: &BTreeMap<String, Loaded<Workflow>>,
+) -> rusqlite::Result<()> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.execute("DELETE FROM written_steps", [])?;
+    for (name, workflow) in workflows {
+        for step in &workflow.value.steps {
+            let model = step.decides == Decider::Model && step.debate.is_none();
+            let asks = match step.decides {
+                Decider::Human => Some("back"),
+                _ if model => Some("redirect"),
+                _ => None,
+            };
+            let reads = model && step.effect != Effect::Irreversible;
+            if asks.is_some() || reads {
+                tx.execute(
+                    "INSERT INTO written_steps (workflow, step, asks, reads) VALUES (?1, ?2, ?3, ?4)",
+                    params![name, step.id, asks, reads],
                 )?;
             }
         }

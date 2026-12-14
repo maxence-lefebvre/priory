@@ -8,6 +8,11 @@ export const SETTLE_MS = 250;
 /** Whether a person may dismiss an ask: a step's or a hold's ask needs an answer. @param {any} ask */
 export const dismissable = (ask) => ask?.dismissable !== false;
 
+/** Whether an ask takes a written answer: the daemon refuses one on an ask that takes only a choice. @param {any} ask */
+export const takesText = (ask) => ask?.takes_text !== false;
+
+export const CHOICE_ONLY = "This ask takes only a choice.";
+
 /** Whether answering `option` runs the ask's command. */
 export const runsCommand = (ask, option) => typeof ask.command === "object" && Boolean(ask.command?.runs?.includes(option));
 

@@ -64,7 +64,8 @@ answers. A `401` from the daemon signs you out too.
   again until you press Retry in the panel or a new event arrives.
 - **Ask**: the open asks of the task, oldest first, with the web view's order: context, question,
   recommendation, options, Write an answer, Dismiss and Snooze. Every open ask shows
-  Write an answer; a step's ask and a hold's ask need an answer, so they show no Dismiss. Which asks
+  Write an answer, disabled with "This ask takes only a choice." on one listed with `takes_text`
+  false; a step's ask and a hold's ask need an answer, so they show no Dismiss. Which asks
   accept a written answer is in [waits.md](../daemon/waits.md#asks-and-answers). The first press on an option
   arms it, "Press again to send"; a second press on it within 4 s sends it with the revision you
   saw, as the web view does. A second press within 250 ms of the first does nothing, so a double

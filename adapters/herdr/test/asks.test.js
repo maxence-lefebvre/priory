@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { askDetail, asksList, press, refusal, tomorrowAt } from "../mods/priory-asks/view.js";
+import { CHOICE_ONLY, askDetail, asksList, press, refusal, tomorrowAt } from "../mods/priory-asks/view.js";
 
 process.env.TZ = "UTC";
 
@@ -496,6 +496,16 @@ test("every open ask takes a written answer; a step's ask offers no dismissal, a
   assert.equal(step.takesText, true);
   assert.equal(step.dismissable, false);
   assert.equal(askDetail({ ...asks[0], dismissable: true }, { now, armed: null }).dismissable, true);
+});
+
+test("an ask that takes only a choice offers no written answer and says why; one that takes text says nothing", () => {
+  const choice = askDetail({ ...asks[0], takes_text: false }, { now, armed: null });
+  assert.equal(choice.takesText, false);
+  assert.equal(choice.choiceOnly, CHOICE_ONLY);
+  assert.equal(CHOICE_ONLY, "This ask takes only a choice.");
+  const text = askDetail({ ...asks[0], takes_text: true }, { now, armed: null });
+  assert.equal(text.takesText, true);
+  assert.equal(text.choiceOnly, null);
 });
 
 test("the Attach menu's Open task opens the ask's task in the Task panel", async () => {

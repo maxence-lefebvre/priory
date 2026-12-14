@@ -16,6 +16,7 @@ fn an_answer_to_a_stale_revision_or_a_second_answer_is_refused() {
         asks["asks"][0]["dismissable"], true,
         "an agent's ask can be dismissed"
     );
+    assert!(takes_text(&setup, 1));
     let stale = setup.priory(&["answer", "1", "sqlite", "--revision", "2"]);
     let first = setup.priory(&["answer", "1", " SQLite ", "--revision", "1"]);
     let second = setup.priory(&["answer", "1", "postgres", "--revision", "1"]);
@@ -48,6 +49,7 @@ fn a_written_answer_on_a_human_step_sends_the_task_back_to_the_model_step_before
         rows.first().is_some_and(|row| row[4] == "asleep")
     });
     setup.calls(&[result("unsure")]);
+    assert!(takes_text(&setup, 1));
 
     let answered = setup.priory(&["answer", "1", "split the migration out", "--revision", "1"]);
 
@@ -69,6 +71,10 @@ fn a_written_answer_on_a_human_step_sends_the_task_back_to_the_model_step_before
     let asks: serde_json::Value = serde_json::from_slice(&asks.stdout).unwrap();
     assert_eq!(asks["asks"][0]["answer"], "split the migration out");
     assert_eq!(asks["asks"][0]["dismissable"], false);
+    assert!(
+        !takes_text(&setup, 1),
+        "an answered ask takes no more text, though it took text while open"
+    );
     let mut written = traced(&setup, "factory.step.ended");
     written.retain(|event| event["data"]["outcome"] == "written");
     assert_eq!(written.len(), 1, "{written:?}");
@@ -106,6 +112,10 @@ fn a_written_answer_on_a_human_step_with_no_model_step_before_it_is_refused() {
     setup.publish(&requested(42));
     setup.start();
     setup.until("asks", |rows| rows.len() == 1);
+    assert!(
+        !takes_text(&setup, 1),
+        "a human-only step reads no written answer"
+    );
 
     let answered = setup.priory(&["answer", "1", "sure", "--revision", "1"]);
 
@@ -174,6 +184,7 @@ fn a_written_answer_on_a_plan_approval_sends_the_task_back_to_its_grading_step()
     setup.start();
     debate::until_state(&setup, "asleep");
     setup.calls(&[result("green")]);
+    assert!(takes_text(&setup, 1));
 
     let answered = setup.priory(&[
         "answer",
@@ -526,6 +537,7 @@ fn text_on_a_hold_s_ask_voids_the_approval_of_the_held_step() {
     );
     setup.publish(&closed_7(false, 400));
     setup.until("asks", |rows| rows.iter().any(|row| row[0] == "2"));
+    assert!(takes_text(&setup, 2));
     person(
         &setup,
         "answer",
@@ -597,6 +609,10 @@ fn a_written_answer_never_goes_back_to_a_step_of_an_earlier_generation() {
     let revived = setup.priory(&["revive", "1", "--step", "approve"]);
     assert!(revived.status.success(), "{revived:?}");
     setup.until("asks", |rows| rows.len() == 1);
+    assert!(
+        !takes_text(&setup, 1),
+        "a human-only step reads no written answer"
+    );
 
     assert_eq!(
         refused_answer(&setup, "split the migration out"),
@@ -707,4 +723,17 @@ fn a_note_on_a_step_ask_whose_option_leads_to_done_is_refused() {
         String::from_utf8_lossy(&answered.stderr),
         "priory answer: ask 1 answered approved leads to done, which reads no note: answer approved alone\n"
     );
+}
+
+/// Whether `priory asks --all` lists ask `id` as taking a person's written answer.
+fn takes_text(setup: &Setup, id: i64) -> bool {
+    let asks = asks_json(setup);
+    let ask = asks["asks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|ask| ask["id"] == id);
+    ask.unwrap_or_else(|| panic!("no ask {id} in {asks}"))["takes_text"]
+        .as_bool()
+        .unwrap()
 }

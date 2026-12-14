@@ -5384,7 +5384,7 @@ pub(crate) fn answer_in(
                 options.join(", ")
             )));
         }
-        let Some(back) = last_model_step(tx, workflows, &workflow, task)? else {
+        let Some(back) = written_back(tx, answer.ask)? else {
             return Ok(Err(format!(
                 "ask {label} takes one of: {}; no earlier model step reads a written answer",
                 options.join(", ")
@@ -5683,31 +5683,35 @@ fn void_approvals(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
     .map(drop)
 }
 
-/// The model step of `workflow`, neither irreversible nor a debate, that `task` ran last in its
-/// current generation, which reads a written answer to a human step.
-fn last_model_step(
-    tx: &Transaction,
-    workflows: &Workflows,
-    workflow: &str,
-    task: i64,
-) -> rusqlite::Result<Option<String>> {
-    let ran = tx
-        .prepare(
-            "SELECT step FROM runs WHERE task = ?1
-               AND id > (SELECT coalesce(max(task_ends.run), 0) FROM task_ends
-                 JOIN tasks ON tasks.id = task_ends.task
-                 WHERE tasks.id = ?1 AND task_ends.generation < tasks.generation)
-             ORDER BY id DESC",
-        )?
-        .query_map([task], |row| row.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(ran.into_iter().find(|ran| {
-        step(workflows, workflow, ran).is_some_and(|ran| {
-            ran.decides == Decider::Model
-                && ran.effect != Effect::Irreversible
-                && ran.debate.is_none()
-        })
-    }))
+/// SQL over an ask as `asks` and its task as `tasks`: the model step that a person's written answer
+/// goes back to, the last its task ran in its current generation that reads one, or null.
+const WRITES_BACK: &str = "(SELECT runs.step FROM runs JOIN written_steps AS reads
+       ON reads.workflow = tasks.workflow AND reads.step = runs.step AND reads.reads
+     WHERE runs.task = asks.task
+       AND runs.id > (SELECT coalesce(max(task_ends.run), 0) FROM task_ends
+         WHERE task_ends.task = asks.task AND task_ends.generation < tasks.generation)
+     ORDER BY runs.id DESC LIMIT 1)";
+
+/// SQL over an ask as `asks` and its task as `tasks`: whether the ask takes a person's written
+/// answer. A hold's ask, an agent's ask and a plan gate take one; a human step's ask takes one
+/// only when `WRITES_BACK` finds a step, and `answer_in` refuses it otherwise.
+pub(crate) fn takes_text() -> String {
+    format!(
+        "(asks.kind != 'step'
+       OR EXISTS (SELECT 1 FROM holds WHERE holds.ask = asks.id AND holds.released IS NULL)
+       OR EXISTS (SELECT 1 FROM written_steps AS asked
+         WHERE asked.workflow = tasks.workflow AND asked.step = asks.step
+           AND (asked.asks = 'redirect' OR (asked.asks = 'back' AND {WRITES_BACK} IS NOT NULL))))"
+    )
+}
+
+/// The model step that a person's written answer to ask `ask` goes back to, by `WRITES_BACK`.
+fn written_back(tx: &Transaction, ask: i64) -> rusqlite::Result<Option<String>> {
+    tx.query_row(
+        &format!("SELECT {WRITES_BACK} FROM asks LEFT JOIN tasks ON tasks.id = asks.task WHERE asks.id = ?1"),
+        [ask],
+        |row| row.get(0),
+    )
 }
 
 /// Where answer `answer` to the ask of step `at` leads.
