@@ -1555,12 +1555,13 @@ impl Person {
         }
     }
 
-    /// The reply, and a tmux session to kill.
+    /// The reply, and a tmux session to kill. `run` is the session of the run that sent it, which
+    /// `checked` read from its process, and None for a person.
     fn apply(
         self,
         db: &mut Connection,
         trace: &Trace,
-        peer: Peer,
+        run: Option<&str>,
     ) -> Result<(Result<String, String>, Option<String>), Error> {
         let head =
             |worktree: &Path, branch: &str| runtime::kept_head(&runtime::home(), worktree, branch);
@@ -1583,9 +1584,7 @@ impl Person {
             Person::Ack(ack) => (crate::ack::ack(db, &ack, trace)?, None),
             Person::Choice(choice) => (sections::pick(db, &choice, trace)?, None),
             Person::Comment(comment) => {
-                let run = run_session(&comment, peer);
-                let done = sections::comment(db, &comment, run.as_deref(), trace.factory)?;
-                (done, None)
+                (sections::comment(db, &comment, run, trace.factory)?, None)
             }
             Person::PlanComment(line) => (crate::plan::comment(db, &line)?, None),
             Person::PlanUncomment(line) => (crate::plan::uncomment(db, &line)?, None),
@@ -1623,16 +1622,19 @@ impl Lines<'_> {
         while let Ok(line) = self.socket.try_recv() {
             let (call, text) = calls::parts(&line.text);
             // Before its call id is stored, so a refused write stores nothing.
-            if let Some(refused) = refused(&text, line.peer) {
-                let _ = line.applied.send(refused);
-                continue;
-            }
+            let run = match checked(&text, line.peer) {
+                Ok(run) => run,
+                Err(refused) => {
+                    let _ = line.applied.send(refused);
+                    continue;
+                }
+            };
             let Some(person) = Person::of(&text) else {
                 self.waiting.push_back(line);
                 continue;
             };
             let (reply, kill) = once(db, call.as_deref(), |db| {
-                let (reply, kill) = person.apply(db, trace, line.peer)?;
+                let (reply, kill) = person.apply(db, trace, run.as_deref())?;
                 Ok((
                     serde_json::to_string(&reply).expect("a result serializes"),
                     kill,
@@ -1645,25 +1647,36 @@ impl Lines<'_> {
     }
 }
 
-/// The reply that refuses `line` from `peer`: a line only a person sends, from a run's process. A
-/// run's comment or reply that names the run that sent it passes, and `sections::comment` stores it
-/// only on that run's own task's report.
-fn refused(line: &str, peer: Peer) -> Option<String> {
-    let input = serde_json::from_str::<Input>(line).ok()?;
+/// Whether `line` from `peer` applies. `Err` holds the reply that refuses a line only a person
+/// sends, from a run's process. `Ok` holds the session of the run that sent a comment, read from
+/// its process once here, so a run that exits before the line applies still sends it as its own.
+/// A run's comment or reply that names the run that sent it passes, and `sections::comment` stores
+/// it only on that run's own task's report.
+fn checked(line: &str, peer: Peer) -> Result<Option<String>, String> {
+    let Ok(input) = serde_json::from_str::<Input>(line) else {
+        return Ok(None);
+    };
     let kind = input.line();
     if kind.sender() != lines::Sender::Person {
-        return None;
+        return Ok(None);
     }
-    if let Input::Comment(comment) = &input
-        && matches!(
-            comment.comment,
-            sections::Remark::Comment | sections::Remark::Reply
-        )
-        && comment.session.is_some()
-        && comment.session == run_session(comment, peer)
+    let Input::Comment(comment) = &input else {
+        return refused(kind, peer).map_or(Ok(None), Err);
+    };
+    let run = run_session(comment, peer);
+    if matches!(
+        comment.comment,
+        sections::Remark::Comment | sections::Remark::Reply
+    ) && comment.session.is_some()
+        && comment.session == run
     {
-        return None;
+        return Ok(run);
     }
+    refused(kind, peer).map_or(Ok(run), Err)
+}
+
+/// The reply that refuses a `kind` line from `peer`, when `peer` is a run's process.
+fn refused(kind: SocketLine, peer: Peer) -> Option<String> {
     let refused = crate::outside::refusal(kind.name(), &peer::refusal(peer)?);
     Some(serde_json::to_string(&Err::<String, _>(refused)).expect("a result serializes"))
 }
@@ -2122,9 +2135,10 @@ fn take(
         let reply = serde_json::to_string(&Err::<String, _>(refused));
         return Ok((reply.expect("a result serializes"), None));
     }
-    if let Some(refused) = refused(&line, peer) {
-        return Ok((refused, None));
-    }
+    let run = match checked(&line, peer) {
+        Ok(run) => run,
+        Err(refused) => return Ok((refused, None)),
+    };
     // A hook tells no one its signal was lost, so the signal commits with its call id.
     if let (Some(call), Ok(Input::Signal(signal))) = (&call, serde_json::from_str(&line)) {
         return replied_once(db, call, |db| {
@@ -2133,7 +2147,7 @@ fn take(
         });
     }
     once(db, call.as_deref(), |db| {
-        take_line(db, &line, peer, trace, counter, kit)
+        take_line(db, &line, run.as_deref(), trace, counter, kit)
     })
 }
 
@@ -2168,11 +2182,11 @@ fn replied_once(
     Ok((reply, kill))
 }
 
-/// Applies one line, which carries no call id.
+/// Applies one line, which carries no call id. `run` is the session `checked` read for a comment.
 fn take_line(
     db: &mut Connection,
     line: &str,
-    peer: Peer,
+    run: Option<&str>,
     trace: &Trace,
     counter: Option<&embed::Counter>,
     kit: crate::kit::Current<'_>,
@@ -2181,7 +2195,7 @@ fn take_line(
         serde_json::to_string(&result).expect("a result serializes")
     };
     let person = |db: &mut Connection, person: Person| {
-        let (reply, kill) = person.apply(db, trace, peer)?;
+        let (reply, kill) = person.apply(db, trace, run)?;
         Ok((replied(reply), kill))
     };
     match serde_json::from_str::<Input>(line) {
@@ -5256,6 +5270,58 @@ mod tests {
             .query_row("SELECT count(*) FROM replies", [], |row| row.get(0))
             .unwrap();
         assert_eq!(answers, 2);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_runs_comment_whose_sender_exited_before_it_applies_is_the_agents() {
+        let dir = std::env::temp_dir().join(format!("priory-exited-{}", std::process::id()));
+        fs::create_dir_all(dir.join("workflows")).unwrap();
+        fs::write(dir.join("factory.toml"), "name = \"t\"\n").unwrap();
+        fs::write(dir.join("workflows/w.toml"), workflow(&["a"])).unwrap();
+        let factory = priory_factory::rules::validated(&dir).unwrap();
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        let mut db = state::memory();
+        db.execute_batch(
+            r#"INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+                 VALUES (1, 'cli:a', 'w', 'a', 'running', 'cli', 'a');
+               INSERT INTO runs (task, step, tmux, session) VALUES (1, 'a', 'priory-1', 's');
+               INSERT INTO reports (task, revision, report, put) VALUES (1, 1,
+                 '{"sections":[{"id":"s","title":"t","rows":[{"id":"r","text":"x"}]}]}', 'now');"#,
+        )
+        .unwrap();
+        let mut sender = std::process::Command::new("sleep")
+            .arg("30")
+            .env("PRIORY_SESSION", "s")
+            .spawn()
+            .unwrap();
+        let peer = Peer::Process(sender.id());
+        let line = r#"{"comment":"comment","on":"r","text":"Done","session":"s"}"#;
+
+        let run = checked(line, peer);
+        sender.kill().unwrap();
+        sender.wait().unwrap();
+        assert_eq!(peer::session_of(peer), None, "the sender still runs");
+        assert_eq!(run, Ok(Some("s".to_owned())));
+        let person = Person::of(line).unwrap();
+        let (reply, _) = person.apply(&mut db, &trace, Some("s")).unwrap();
+
+        assert_eq!(reply.as_deref(), Ok("comment 1 on row r at revision 2"));
+        let author: String = db
+            .query_row("SELECT author FROM row_comments", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(author, "agent");
+        let told: i64 = db
+            .query_row("SELECT count(*) FROM outbox", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(told, 0, "the agent was told the person commented");
         let _ = fs::remove_dir_all(&dir);
     }
 
