@@ -120,6 +120,12 @@ export const optionKey = (event) => (!event.repeat && /^[1-9]$/.test(event.key) 
 /** Whether a person may dismiss an ask: a step's or a hold's ask needs an answer. */
 export const dismissable = (ask) => ask?.dismissable !== false;
 
+/** Why an ask's daemon refuses a written answer: it takes only one of its options. */
+export const CHOICE_ONLY = "This ask takes only a choice.";
+
+/** What locks "Write an answer": the options' lock, or `choice` when the ask takes no written answer. @param {any} ask @param {string | null} locked */
+export const writeLock = (ask, locked) => locked || (ask?.takes_text === false ? "choice" : null);
+
 /** How "Write an answer" shows on an ask: a lock hides an open form, and only a shown form sends. @param {boolean} writing @param {string | null} locked @param {boolean} pending */
 export const writeShown = (writing, locked, pending) => (writing && !locked ? "form" : locked || pending ? "disabled" : "button");
 

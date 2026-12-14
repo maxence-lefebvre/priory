@@ -286,7 +286,9 @@ export function askDetail(ask, { now, armed, task = null, taskError = null, link
     command: command(ask),
     bar: options.length ? { count: plural(options.length, "option"), option: recommended } : null,
     canSnooze: open && ask.task != null && !owner,
-    takesText: open,
+    // The daemon refuses a written answer on an ask that takes only one of its options.
+    takesText: open && ask.takes_text !== false,
+    choiceOnly: open && ask.takes_text === false ? "This ask takes only a choice." : null,
     // A step's or a hold's ask needs an answer: no dismissal.
     dismissable: open && ask.dismissable !== false,
   };

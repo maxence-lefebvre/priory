@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ASK_VIEWS, answerComments, lostComments, answeredBy, askGroups, commentsNote, lineAnchor, partComments, pickLine, writeComment, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planElsewhere, planParts, planName, planUnread, planWait, plansFirst, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX, cardOptions, CARD_MAX } from "./asks.js";
+import { ASK_VIEWS, answerComments, lostComments, answeredBy, askGroups, commentsNote, lineAnchor, partComments, pickLine, writeComment, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planElsewhere, planParts, planName, planUnread, planWait, plansFirst, writeLock, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX, cardOptions, CARD_MAX } from "./asks.js";
 
 const now = Date.parse("2026-11-20T12:00:00Z");
 const ask = (id, fields) => ({ id, state: "open", snoozed_until: null, ...fields });
@@ -376,6 +376,16 @@ test("Write waits for the plan as the options do, and a form opened before a new
   assert.equal(writeShown(false, lock(read(2)), false), "button");
   assert.equal(writeShown(true, lock(read(2)), false), "form");
   assert.equal(writeShown(false, null, true), "disabled", "an answer is on its way");
+});
+
+test("Write is disabled on an ask that takes only a choice, and shows on one that takes text or does not say", () => {
+  const choice = ask(5, { takes_text: false });
+  assert.equal(writeLock(choice, null), "choice");
+  assert.equal(writeShown(false, writeLock(choice, null), false), "disabled");
+  assert.equal(writeShown(true, writeLock(choice, null), false), "disabled", "a form opened before the field came neither shows nor sends");
+  assert.equal(writeLock(choice, "offline"), "offline", "the options' lock says why first");
+  assert.equal(writeShown(false, writeLock(ask(6, { takes_text: true }), null), false), "button");
+  assert.equal(writeShown(true, writeLock(ask(7), null), false), "form", "an older daemon lists no field");
 });
 
 const PART = { path: "/w/7/.priory/plan.md", text: "# Plan\n- a table\n- a bump\nRun tests locally." };

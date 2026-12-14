@@ -4,7 +4,7 @@
 import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ARM_MS, ASK_VIEWS, answerComments, answeredBy, commentsNote, askBody, askGroups, askHeading, dismissable, optionKey, planCut, planElsewhere, planUnread, planWait, press, routedMark, routedNote, runnerOf, runsCommand, seenAgo, sentNote, shownGroups, shrunkHead, snoozeShortcut, snoozed, submitted, writeNote, writeShown } from "../asks.js";
+import { ARM_MS, ASK_VIEWS, answerComments, answeredBy, commentsNote, askBody, askGroups, askHeading, dismissable, CHOICE_ONLY, optionKey, planCut, planElsewhere, planUnread, planWait, press, routedMark, routedNote, runnerOf, runsCommand, seenAgo, sentNote, shownGroups, shrunkHead, snoozeShortcut, snoozed, submitted, writeLock, writeNote, writeShown } from "../asks.js";
 import { acceptAsk, asked, cache, loadOlder, refresh } from "../data.js";
 import { deskModel, plural } from "../desk.js";
 import { searchOf, where } from "../frame.js";
@@ -707,16 +707,17 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
   );
   const commentsLine = commentsNote(answerComments(ask, task));
   const commented = commentsLine ? <p className="note" role="status"><Icon name="corner-down-right" size="s15" /><span>{commentsLine}</span></p> : null;
-  const shown = writeShown(writing.has(ask.id), locked, Boolean(pending));
+  const shown = writeShown(writing.has(ask.id), writeLock(ask, locked), Boolean(pending));
+  const choiceOnly = !locked && writeLock(ask, locked) === "choice";
   const busy = pending ? "true" : "false";
   const submit = (event) => {
     event.preventDefault();
     const text = (answers.get().drafts.get(ask.id) || "").trim();
-    if (text && writeShown(answers.get().writing.has(ask.id), lockOf(ask, task, batchRead), Boolean(answers.get().pending)) === "form") answer(ask, text, true);
+    if (text && writeShown(answers.get().writing.has(ask.id), writeLock(ask, lockOf(ask, task, batchRead)), Boolean(answers.get().pending)) === "form") answer(ask, text, true);
   };
   const writeForm = shown === "form"
     ? <form className="writeform" onSubmit={submit}><label className="sr" htmlFor="draft">Your answer</label><textarea id="draft" name="text" rows="3" ref={keepDraft} value={drafts.get(ask.id) || ""} onChange={(event) => typeDraft(ask, event.target.value)} /><button type="submit" className="btn primary" aria-disabled={pending ? "true" : undefined} aria-busy={pending ? "true" : undefined}>{pending ? <><Busy />Sending…</> : "Send"}</button></form>
-    : <button type="button" className="ghost write" aria-disabled={shown === "disabled" ? "true" : "false"} onClick={acting(shown === "disabled", () => startWriting(ask))}><Icon name="pencil" size="s15" />Write an answer</button>;
+    : <button type="button" className="ghost write" aria-disabled={shown === "disabled" ? "true" : "false"} aria-describedby={choiceOnly ? "write-locked" : undefined} onClick={acting(shown === "disabled", () => startWriting(ask))}><Icon name="pencil" size="s15" />Write an answer</button>;
   const snoozeButtons = !ask.task || owner || locked === "offline" ? null
     : ask.snoozed_until
       ? <button type="button" className="ghost" aria-disabled={busy} onClick={acting(false, () => snooze(ask, { clear: true }))}>Unsnooze</button>
@@ -735,6 +736,7 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
     : <>{noticeLine}{sentShown}{routedNote(ask) ? <p className="routednote"><Icon name="corner-down-right" size="s15" />{routedNote(ask)}</p> : null}{ask.recommendation ? <div className="rec"><span><b>{`Recommended: ${ask.recommendation}.`}</b></span>
         {ask.next_action ? <span className="then"><Icon name="corner-down-right" size="s15" /><span>{ask.next_action}</span></span> : null}</div> : null}
       <div className="opts" role="group" aria-label="Options"><OptionList ask={ask} wide={wide} locked={locked} bound={bound} /></div><LockedNote ask={ask} task={task} locked={locked} error={planError} id="answer-locked" />{commented}{more}
+      {choiceOnly ? <p className="note" id="write-locked"><Icon name="lock" size="s15" /><span>{CHOICE_ONLY}</span></p> : null}
       {planElsewhere(ask) ? <p className="note"><Icon name="layers" size="s15" /><span>{planElsewhere(ask)}</span></p> : null}
       {owner ? <p className="note"><Icon name="corner-down-right" size="s15" /><span>{`This ask belongs to ${owner}. Your answer goes there through the log, and ${owner} applies it when it reads it. Snooze stays on ${owner}.`}</span></p> : null}</>;
   const top = (

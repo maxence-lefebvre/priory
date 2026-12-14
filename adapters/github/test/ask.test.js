@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ARM_MS, SETTLE_MS, answerBody, answerPath, choose, observe, optionKey, refusal, reply, dismissable } from "../lib/ask.js";
+import { ARM_MS, SETTLE_MS, answerBody, answerPath, choose, observe, optionKey, refusal, reply, dismissable, takesText } from "../lib/ask.js";
 
 const ASK = { id: 88, revision: 1, state: "open", options: ["Rename it", "Keep the name"], command: null };
 const COMMAND = { ...ASK, id: 90, options: ["Run it", "Skip"], command: { argv: ["make", "deploy"], target: "staging", runs: ["Run it"] } };
@@ -119,4 +119,10 @@ test("a digit key picks its option only alone: a browser shortcut or a held key 
 test("a step's ask offers no dismissal, and an agent's ask does", () => {
   assert.equal(dismissable({ ...ASK, dismissable: false }), false);
   assert.equal(dismissable({ ...ASK, dismissable: true }), true);
+});
+
+test("an ask that takes only a choice takes no written answer, and one that does not say takes one", () => {
+  assert.equal(takesText({ ...ASK, takes_text: false }), false);
+  assert.equal(takesText({ ...ASK, takes_text: true }), true);
+  assert.equal(takesText(ASK), true);
 });

@@ -498,6 +498,15 @@ test("every open ask takes a written answer; a step's ask offers no dismissal, a
   assert.equal(askDetail({ ...asks[0], dismissable: true }, { now, armed: null }).dismissable, true);
 });
 
+test("an ask that takes only a choice offers no written answer and says why; one that takes text says nothing", () => {
+  const choice = askDetail({ ...asks[0], takes_text: false }, { now, armed: null });
+  assert.equal(choice.takesText, false);
+  assert.equal(choice.choiceOnly, "This ask takes only a choice.");
+  const text = askDetail({ ...asks[0], takes_text: true }, { now, armed: null });
+  assert.equal(text.takesText, true);
+  assert.equal(text.choiceOnly, null);
+});
+
 test("the Attach menu's Open task opens the ask's task in the Task panel", async () => {
   const { context, draw, find, herdr, press, settle } = await import("./kit.js");
   const { default: Asks } = await import("../mods/priory-asks/main.js");

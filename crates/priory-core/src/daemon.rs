@@ -319,6 +319,7 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
     state::pattern_least(&db, factory.pattern_least())?;
     state::irreversible_asks(&mut db, &factory.workflows)?;
     state::undelegable_asks(&mut db, &factory.workflows)?;
+    state::written_steps(&mut db, &factory.workflows)?;
     state::wake_bands(&mut db, &factory.workflows)?;
     let embedder = factory.search().embedder().map(|spec| embed::name(&spec));
     search::configure(&db, embedder.as_deref())?;
@@ -626,6 +627,7 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
             state::pattern_least(&db, factory.pattern_least())?;
             state::irreversible_asks(&mut db, &factory.workflows)?;
             state::undelegable_asks(&mut db, &factory.workflows)?;
+            state::written_steps(&mut db, &factory.workflows)?;
             state::wake_bands(&mut db, &factory.workflows)?;
             // A reload that jails a workflow probes as a start would.
             if !probed && factory.sandboxed() {
