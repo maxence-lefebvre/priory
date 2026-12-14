@@ -97,6 +97,64 @@ merge` and `git push` included: those are the person's business in their own ses
 command too deeply nested to read, and a call whose input it cannot read. It asks no daemon, and
 always exits 0, with a deny or with nothing.
 
+### Who calls a person's tool
+
+`claim`, `answer`, `dismiss` and the `SessionEnd` hook's release act as a person. So do the
+person's writes that `priory answer`, `priory dismiss`, the other desk verbs and the web view send,
+which [serve.md](serve.md) lists. A run's agent could write their line to the daemon's socket
+itself, with `socat`, `nc -U` or a short script, and skip every check in `priory`. So the daemon
+checks the line's sender too. On Linux it reads
+the sending process from the socket (`SO_PEERCRED`) and refuses the call when that process is a
+run's:
+
+- the process, or a process above it, holds `PRIORY_SESSION` in the environment it started with,
+  or
+- the process runs in the [agents slice](agents-slice.md), in a cgroup other than the daemon's own.
+
+The walk up stops at the daemon's own parents, and the daemon's own cgroup does not count, since
+what the daemon shares tells no run from a person. The walk reads past a process whose environment
+it cannot read, such as one that made itself non-dumpable, to the processes above it. It does not
+refuse such a process, since a person's shell over SSH runs under `sshd` processes no user can read. The daemon also refuses the call when it cannot
+read the sending process, and when the line comes from a run's spool. It replies with the reason
+and changes nothing, on the log or in the state file:
+
+```text
+claim: only a person calls it, and this call comes from a run (it sets PRIORY_SESSION). Priory changed nothing.
+```
+
+A person's write that is not an outside tool, such as `priory answer`, names its own write in the
+reply, as `answer:` or `move:`. Every line on the socket is a run's, a person's or either's:
+
+| Sender | Lines |
+|---|---|
+| A run | `guard`, `private`, `evidence`, `connector_used`, `usage`, `scoped`, `news`, `gauge`, `budget`, a hook's signal, a tool call, `proof` |
+| A person | `answer`, `dismiss`, `act`, `overturn`, `lane_act`, `autopilot_off`, `seen`, `read`, `snooze`, `ack`, a report pick and comment, `plan_comment`, `plan_uncomment`, `push`, `subscribe`, `unsubscribe`, `todo`, `label`, `batch_edit`, `move`, `handover`, `deliver`, `keyboard`, `keyboard_return`, `keys`, `attach_issued` |
+| Either | `version`, `progress`, a memory gate, `add`, `outside` (each tool by its own rule) |
+
+A run hands an ask over with its `hand_over` tool, which is a tool call, so the refused `handover`
+line costs it nothing. A memory gate only waits for room, so `priory memory acquire` works in both.
+
+A report comment or reply passes from a run only when its session is the session the daemon reads
+from the sending process, as `priory report reply` sends from a run's pane. The daemon stores it as
+the agent's, and only on the report of that run's own task while the run is live. It refuses a run's
+`resolve` and `reopen`, and a run's comment on any other task's report. A person's comment is
+stored as the person's, whatever session its line names. `desk`, `asks`, `task`, `ask` and `add`
+work from a run as from a person. The web view writes through `priory serve`, so the daemon reads the server's process: start
+the server as a person, never from a run.
+
+A shell keeps the environment of the terminal server it runs in. When a run started that server,
+for example a tmux server, the server holds `PRIORY_SESSION`, and the daemon refuses a person's
+write from every shell in it. Restart the server from a person's shell.
+
+The check holds for a [jailed](sandboxes.md) run: the jail's own process namespace keeps every
+process under the run's pane, and the jail shows no cgroup files to move a process out of the
+slice. An agent without a jail runs as the person's user, so it can leave both marks, for example
+by starting a process with `systemd-run --user` that `setsid` detaches. That agent can also
+open the state file directly, so only the jail draws the line there. Off Linux the daemon cannot
+read the sender, and only the checks in `priory` apply. `priory-factory`'s `OutsideTool` lists
+which tools only a person calls, and its `SocketLine` lists who sends each line. The guard, `priory`
+and the daemon read those lists.
+
 ## Ending a turn
 
 Three tools end a turn: `result`, `ask` and `wait`. A debate turn ends with

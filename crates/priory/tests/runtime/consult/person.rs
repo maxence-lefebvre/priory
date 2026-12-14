@@ -39,7 +39,7 @@ fn stderr(output: &Exit) -> String {
 /// Whether this test process runs inside a run, where `priory consult` refuses every consult, so a
 /// test of a person's own shell cannot pass and is skipped.
 fn skipped_in_a_run(test: &str) -> bool {
-    let Some(marker) = priory_runtime::runtime::run_marker() else {
+    let Some(marker) = priory_runtime::peer::run_marker() else {
         return false;
     };
     eprintln!("{test}: skipped, since the test process runs inside a run ({marker})");

@@ -1,0 +1,386 @@
+//! The tools a person's own session calls on the daemon's socket, as `{"outside": {"tool": ...}}`,
+//! every other kind of line on that socket, and which of them only a person sends. The guard,
+//! `priory`'s own check and the daemon read these tables.
+
+/// One tool of a session Priory did not start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutsideTool {
+    Desk,
+    Asks,
+    Task,
+    Ask,
+    Add,
+    Claim,
+    Answer,
+    Dismiss,
+    /// The plugin's `SessionEnd` hook sends it; the MCP server never serves it.
+    SessionEnded,
+}
+
+impl OutsideTool {
+    pub const ALL: [OutsideTool; 9] = [
+        OutsideTool::Desk,
+        OutsideTool::Asks,
+        OutsideTool::Task,
+        OutsideTool::Ask,
+        OutsideTool::Add,
+        OutsideTool::Claim,
+        OutsideTool::Answer,
+        OutsideTool::Dismiss,
+        OutsideTool::SessionEnded,
+    ];
+
+    /// The tool's name on the socket.
+    pub fn name(self) -> &'static str {
+        match self {
+            OutsideTool::Desk => "desk",
+            OutsideTool::Asks => "asks",
+            OutsideTool::Task => "task",
+            OutsideTool::Ask => "ask",
+            OutsideTool::Add => "add",
+            OutsideTool::Claim => "claim",
+            OutsideTool::Answer => "answer",
+            OutsideTool::Dismiss => "dismiss",
+            OutsideTool::SessionEnded => "session_ended",
+        }
+    }
+
+    /// The tool named `name`, if any.
+    pub fn parse(name: &str) -> Option<OutsideTool> {
+        OutsideTool::ALL
+            .into_iter()
+            .find(|tool| tool.name() == name)
+    }
+
+    /// The `priory` words a person runs for a tool only a person calls, such as `claim`; none for a
+    /// tool a run calls too. A claim's release and a session's end change a person's claims.
+    pub fn person(self) -> Option<&'static [&'static str]> {
+        match self {
+            OutsideTool::Desk
+            | OutsideTool::Asks
+            | OutsideTool::Task
+            | OutsideTool::Ask
+            | OutsideTool::Add => None,
+            OutsideTool::Claim => Some(&["claim"]),
+            OutsideTool::Answer => Some(&["answer"]),
+            OutsideTool::Dismiss => Some(&["dismiss"]),
+            OutsideTool::SessionEnded => Some(&["hook", "SessionEnd"]),
+        }
+    }
+}
+
+/// Who sends a kind of line on the daemon's socket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sender {
+    /// A run's hook, tool or command.
+    Run,
+    /// Only a person, from the CLI, the web view or the desk. The daemon refuses it from a run.
+    Person,
+    /// A run or a person.
+    Either,
+}
+
+/// One kind of line on the daemon's socket, as the daemon reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SocketLine {
+    Version,
+    Guard,
+    Private,
+    Evidence,
+    ConnectorUsed,
+    Usage,
+    Scoped,
+    News,
+    Gauge,
+    Budget,
+    Signal,
+    Call,
+    Proof,
+    Progress,
+    Gate,
+    Add,
+    Outside,
+    Answer,
+    Dismiss,
+    Act,
+    Overturn,
+    LaneAct,
+    AutopilotOff,
+    Seen,
+    Read,
+    Snooze,
+    Ack,
+    Choice,
+    Comment,
+    PlanComment,
+    PlanUncomment,
+    Push,
+    Subscribe,
+    Unsubscribe,
+    Todo,
+    Label,
+    BatchEdit,
+    Move,
+    Handover,
+    Deliver,
+    Keyboard,
+    KeyboardReturn,
+    Keys,
+    AttachIssued,
+}
+
+impl SocketLine {
+    pub const ALL: [SocketLine; 44] = [
+        SocketLine::Version,
+        SocketLine::Guard,
+        SocketLine::Private,
+        SocketLine::Evidence,
+        SocketLine::ConnectorUsed,
+        SocketLine::Usage,
+        SocketLine::Scoped,
+        SocketLine::News,
+        SocketLine::Gauge,
+        SocketLine::Budget,
+        SocketLine::Signal,
+        SocketLine::Call,
+        SocketLine::Proof,
+        SocketLine::Progress,
+        SocketLine::Gate,
+        SocketLine::Add,
+        SocketLine::Outside,
+        SocketLine::Answer,
+        SocketLine::Dismiss,
+        SocketLine::Act,
+        SocketLine::Overturn,
+        SocketLine::LaneAct,
+        SocketLine::AutopilotOff,
+        SocketLine::Seen,
+        SocketLine::Read,
+        SocketLine::Snooze,
+        SocketLine::Ack,
+        SocketLine::Choice,
+        SocketLine::Comment,
+        SocketLine::PlanComment,
+        SocketLine::PlanUncomment,
+        SocketLine::Push,
+        SocketLine::Subscribe,
+        SocketLine::Unsubscribe,
+        SocketLine::Todo,
+        SocketLine::Label,
+        SocketLine::BatchEdit,
+        SocketLine::Move,
+        SocketLine::Handover,
+        SocketLine::Deliver,
+        SocketLine::Keyboard,
+        SocketLine::KeyboardReturn,
+        SocketLine::Keys,
+        SocketLine::AttachIssued,
+    ];
+
+    /// The line's name in a refusal: its key on the socket, or the CLI verb that sends it.
+    pub fn name(self) -> &'static str {
+        match self {
+            SocketLine::Version => "version",
+            SocketLine::Guard => "guard",
+            SocketLine::Private => "private",
+            SocketLine::Evidence => "evidence",
+            SocketLine::ConnectorUsed => "connector_used",
+            SocketLine::Usage => "usage",
+            SocketLine::Scoped => "scoped",
+            SocketLine::News => "news",
+            SocketLine::Gauge => "gauge",
+            SocketLine::Budget => "budget",
+            SocketLine::Signal => "signal",
+            SocketLine::Call => "call",
+            SocketLine::Proof => "proof",
+            SocketLine::Progress => "progress",
+            SocketLine::Gate => "gate",
+            SocketLine::Add => "add",
+            SocketLine::Outside => "outside",
+            SocketLine::Answer => "answer",
+            SocketLine::Dismiss => "dismiss",
+            SocketLine::Act => "act",
+            SocketLine::Overturn => "overturn",
+            SocketLine::LaneAct => "lane_act",
+            SocketLine::AutopilotOff => "autopilot_off",
+            SocketLine::Seen => "seen",
+            SocketLine::Read => "read",
+            SocketLine::Snooze => "snooze",
+            SocketLine::Ack => "ack",
+            SocketLine::Choice => "choice",
+            SocketLine::Comment => "comment",
+            SocketLine::PlanComment => "plan_comment",
+            SocketLine::PlanUncomment => "plan_uncomment",
+            SocketLine::Push => "push",
+            SocketLine::Subscribe => "subscribe",
+            SocketLine::Unsubscribe => "unsubscribe",
+            SocketLine::Todo => "todo",
+            SocketLine::Label => "label",
+            SocketLine::BatchEdit => "batch_edit",
+            SocketLine::Move => "move",
+            SocketLine::Handover => "handover",
+            SocketLine::Deliver => "deliver",
+            SocketLine::Keyboard => "keyboard",
+            SocketLine::KeyboardReturn => "keyboard_return",
+            SocketLine::Keys => "keys",
+            SocketLine::AttachIssued => "attach_issued",
+        }
+    }
+
+    /// Who sends it. A run's own `comment` and `reply` on its task's report pass, though `Comment` is
+    /// a person's; the daemon checks that the run that sent it is the one the comment names.
+    pub fn sender(self) -> Sender {
+        match self {
+            // Hooks and tools of a run, and the commands a run's agent runs.
+            SocketLine::Guard
+            | SocketLine::Private
+            | SocketLine::Evidence
+            | SocketLine::ConnectorUsed
+            | SocketLine::Usage
+            | SocketLine::Scoped
+            | SocketLine::News
+            | SocketLine::Gauge
+            | SocketLine::Budget
+            | SocketLine::Signal
+            | SocketLine::Call
+            | SocketLine::Proof => Sender::Run,
+            // `Gate` waits for memory and changes nothing of a person's; `Outside` is checked per
+            // tool by `OutsideTool::person`.
+            SocketLine::Version
+            | SocketLine::Progress
+            | SocketLine::Gate
+            | SocketLine::Add
+            | SocketLine::Outside => Sender::Either,
+            SocketLine::Answer
+            | SocketLine::Dismiss
+            | SocketLine::Act
+            | SocketLine::Overturn
+            | SocketLine::LaneAct
+            | SocketLine::AutopilotOff
+            | SocketLine::Seen
+            | SocketLine::Read
+            | SocketLine::Snooze
+            | SocketLine::Ack
+            | SocketLine::Choice
+            | SocketLine::Comment
+            | SocketLine::PlanComment
+            | SocketLine::PlanUncomment
+            | SocketLine::Push
+            | SocketLine::Subscribe
+            | SocketLine::Unsubscribe
+            | SocketLine::Todo
+            | SocketLine::Label
+            | SocketLine::BatchEdit
+            | SocketLine::Move
+            | SocketLine::Handover
+            | SocketLine::Deliver
+            | SocketLine::Keyboard
+            | SocketLine::KeyboardReturn
+            | SocketLine::Keys
+            | SocketLine::AttachIssued => Sender::Person,
+        }
+    }
+
+    /// The `priory` words that send a person's line, which the guard refuses in a run too. The web
+    /// view sends the lines with none, and `attach` sends `AttachIssued` unless `--read-only`, which
+    /// the guard checks itself.
+    pub fn words(self) -> &'static [&'static [&'static str]] {
+        match self {
+            SocketLine::Answer => &[&["answer"]],
+            SocketLine::Dismiss => &[&["dismiss"]],
+            SocketLine::Act => &[
+                &["resume"],
+                &["cancel"],
+                &["revive"],
+                &["release"],
+                &["say"],
+                &["hold"],
+            ],
+            SocketLine::Overturn => &[&["overturn"]],
+            SocketLine::LaneAct | SocketLine::Move => &[&["move"]],
+            SocketLine::AutopilotOff => &[&["autopilot"]],
+            SocketLine::Seen => &[&["seen"]],
+            SocketLine::Snooze => &[&["snooze"]],
+            SocketLine::Ack => &[&["ack"]],
+            SocketLine::Choice => &[&["report", "pick"]],
+            SocketLine::Comment => &[&["report", "resolve"], &["report", "reopen"]],
+            SocketLine::Subscribe => &[&["subscribe"]],
+            SocketLine::Unsubscribe => &[&["unsubscribe"]],
+            SocketLine::Todo => &[&["todo", "add"], &["todo", "done"]],
+            SocketLine::Label => &[&["label"]],
+            SocketLine::BatchEdit => &[&["batch", "edit"]],
+            SocketLine::Handover => &[&["handover"]],
+            SocketLine::Deliver => &[&["deliver"]],
+            _ => &[],
+        }
+    }
+}
+
+/// Whether the positional words of a `priory` call, after `priory`, start with the words of a person
+/// tool or of a line only a person sends.
+pub fn person_words(positional: &[&str]) -> bool {
+    let tools = OutsideTool::ALL.into_iter().filter_map(OutsideTool::person);
+    let lines = SocketLine::ALL
+        .into_iter()
+        .flat_map(|line| line.words().iter().copied());
+    tools
+        .chain(lines)
+        .any(|words| positional.starts_with(words))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::guard::person_verb;
+
+    #[test]
+    fn each_tool_parses_back_from_its_name() {
+        for tool in OutsideTool::ALL {
+            assert_eq!(OutsideTool::parse(tool.name()), Some(tool));
+        }
+        assert_eq!(OutsideTool::parse("release"), None);
+    }
+
+    #[test]
+    fn each_socket_line_has_its_own_name_and_only_a_persons_line_has_words() {
+        let names: std::collections::HashSet<_> =
+            SocketLine::ALL.into_iter().map(SocketLine::name).collect();
+        assert_eq!(names.len(), SocketLine::ALL.len());
+        for line in SocketLine::ALL {
+            if line.sender() != Sender::Person {
+                assert!(line.words().is_empty(), "{line:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_guard_takes_the_words_of_every_persons_line_as_a_person_verb() {
+        for line in SocketLine::ALL {
+            for words in line.words() {
+                let words: Vec<String> = words.iter().map(|word| word.to_string()).collect();
+                assert!(person_verb(&words), "{line:?}: {words:?}");
+            }
+        }
+        for words in [&["attach", "3"][..], &["report", "reply", "1", "ok"]] {
+            let words: Vec<String> = words.iter().map(|word| word.to_string()).collect();
+            let expected = words[0] == "attach";
+            assert_eq!(person_verb(&words), expected, "{words:?}");
+        }
+        let read_only = ["attach", "3", "--read-only"].map(str::to_owned);
+        assert!(!person_verb(&read_only));
+        let todo_list = ["todo", "list"].map(str::to_owned);
+        assert!(!person_verb(&todo_list));
+    }
+
+    #[test]
+    fn the_guard_takes_every_person_tool_as_a_person_verb_and_no_other() {
+        for tool in OutsideTool::ALL {
+            let words = match tool.person() {
+                Some(words) => words.iter().map(|word| word.to_string()).collect(),
+                None => vec![tool.name().to_owned()],
+            };
+            let guarded = person_verb(&words);
+            assert_eq!(guarded, tool.person().is_some(), "{tool:?}: {words:?}");
+        }
+    }
+}

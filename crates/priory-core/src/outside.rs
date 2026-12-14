@@ -5,6 +5,7 @@
 use crate::trace::{self, Trace};
 use crate::{listing, tools};
 use priory_factory::factory::Factory;
+use priory_factory::outside::OutsideTool;
 use rusqlite::{Connection, TransactionBehavior};
 use serde_json::{Value, json};
 
@@ -70,22 +71,37 @@ pub fn request(call: &Call) -> Result<priory_intake::request::Add, String> {
     })
 }
 
+/// Why the daemon refuses `call`: its tool is one only a person calls, and `run` says why its
+/// sender is a run's process. None for every other call, which `run` never reads.
+pub fn refused(call: &Call, run: impl FnOnce() -> Option<String>) -> Option<String> {
+    OutsideTool::parse(&call.tool)?.person()?;
+    Some(refusal(&call.tool, &run()?))
+}
+
+/// The reply to a person's write `name` that a run sent, `why` saying what shows it is a run's.
+pub fn refusal(name: &str, why: &str) -> String {
+    format!(
+        "{name}: only a person calls it, and this call comes from a run ({why}). Priory changed nothing."
+    )
+}
+
 /// Answers a call of `desk`, `asks`, `task`, `ask` or `claim`, or a session's end.
 pub fn apply(
     db: &mut Connection,
     call: &Call,
+    tool: OutsideTool,
     factory: &Factory,
     home: &std::path::Path,
 ) -> rusqlite::Result<Result<String, String>> {
     let arguments = &call.arguments;
-    match call.tool.as_str() {
-        "desk" => {
+    match tool {
+        OutsideTool::Desk => {
             let now = jiff::Timestamp::now();
             Ok(Ok(
                 listing::desk(db, home, false, listing::ME, now)?.to_string()
             ))
         }
-        "asks" => {
+        OutsideTool::Asks => {
             let all = match &arguments["all"] {
                 Value::Null => false,
                 Value::Bool(all) => *all,
@@ -97,7 +113,7 @@ pub fn apply(
             }
             Ok(Ok(listed.to_string()))
         }
-        "task" => {
+        OutsideTool::Task => {
             let Some(id) = arguments["id"].as_i64() else {
                 return Ok(Err("id must be a task's number".to_owned()));
             };
@@ -106,11 +122,16 @@ pub fn apply(
                 None => Err(format!("no task {id}")),
             })
         }
-        "ask" => ask(db, call, factory),
-        "claim" => crate::person_claims::tool(db, call.session.as_deref(), arguments),
+        OutsideTool::Ask => ask(db, call, factory),
+        OutsideTool::Claim => crate::person_claims::tool(db, call.session.as_deref(), arguments),
         // The plugin's SessionEnd hook calls it; the MCP server never serves it.
-        "session_ended" => crate::person_claims::session_ended(db, call.session.as_deref()),
-        tool => Ok(Err(format!("unknown tool {tool}"))),
+        OutsideTool::SessionEnded => {
+            crate::person_claims::session_ended(db, call.session.as_deref())
+        }
+        // The daemon sends them to `request` and `decide`.
+        OutsideTool::Add | OutsideTool::Answer | OutsideTool::Dismiss => {
+            Ok(Err(format!("unknown tool {}", call.tool)))
+        }
     }
 }
 
