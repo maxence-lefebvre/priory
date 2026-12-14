@@ -129,7 +129,7 @@ reply, as `answer:` or `move:`. Every line on the socket is a run's, a person's 
 |---|---|
 | A run | `guard`, `private`, `evidence`, `connector_used`, `usage`, `scoped`, `news`, `gauge`, `budget`, a hook's signal, a tool call, `proof` |
 | A person | `answer`, `dismiss`, `act`, `overturn`, `lane_act`, `autopilot_off`, `seen`, `read`, `snooze`, `ack`, a report pick and comment, `plan_comment`, `plan_uncomment`, `push`, `subscribe`, `unsubscribe`, `todo`, `label`, `batch_edit`, `move`, `handover`, `deliver`, `keyboard`, `keyboard_return`, `keys`, `attach_issued` |
-| Either | `version`, `progress`, a memory gate, `add`, `outside` (each tool by its own rule) |
+| Either | `version`, `progress`, a [memory gate](memory-gate.md#who-owns-a-grant), `add`, `outside` (each tool by its own rule) |
 
 A run hands an ask over with its `hand_over` tool, which is a tool call, so the refused `handover`
 line costs it nothing. A memory gate only waits for room, so `priory memory acquire` works in both.

@@ -56,8 +56,9 @@ impl Sender {
             return Sender::Unread;
         }
         match peer::session_of(peer) {
-            Some(session) => Sender::Run(session),
-            None => peer::refusal(peer).map_or(Sender::Person, Sender::Stranger),
+            Ok(Some(session)) => Sender::Run(session),
+            Ok(None) => peer::refusal(peer).map_or(Sender::Person, Sender::Stranger),
+            Err(why) => Sender::Stranger(why),
         }
     }
 

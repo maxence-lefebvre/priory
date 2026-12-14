@@ -1,4 +1,4 @@
-//! Who a report comment on the daemon's socket is stored as, read from the process that sent it.
+//! Who a report comment or a memory gate line on the daemon's socket comes from, read from its process.
 
 use super::*;
 use std::fs;
@@ -146,4 +146,47 @@ fn a_comment_is_stored_as_the_run_whose_pane_sent_it_or_as_the_person() {
         ]
     );
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_child_that_sets_another_runs_session_cannot_release_its_grant() {
+    let factory = priory_factory::factory::Factory::default();
+    let trace = Trace {
+        factory: &factory,
+        revision: None,
+        machine: None,
+        runner: None,
+        usage: |_, _| None,
+    };
+    let mut db = state::memory();
+    db.execute_batch(
+        "INSERT INTO grants (bytes, pid, started, command, state) VALUES (1, 1, 1, 'make', 'held');
+         INSERT INTO grant_owners (grant_id, session) VALUES (1, 'b');",
+    )
+    .unwrap();
+    let spoof = Sender::start(Some("a"), "PRIORY_SESSION=b sleep 30");
+
+    let (reply, _) = take(
+        &mut db,
+        r#"{"memory":"release","grant":1}"#,
+        Peer::Process(spoof.sleep),
+        &trace,
+        None,
+        Default::default(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        reply,
+        format!(
+            r#"{{"Err":"grant 1 is not yours: process {} sets PRIORY_SESSION to another session than its run's pane, process {}"}}"#,
+            spoof.sleep,
+            spoof.shell.id()
+        )
+    );
+    let left: i64 = db
+        .query_row("SELECT count(*) FROM grants", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(left, 1);
 }
