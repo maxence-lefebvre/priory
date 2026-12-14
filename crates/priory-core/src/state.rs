@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 188;
+pub(crate) const VERSION: i64 = 189;
 
 const SCHEMA: &str = "
 CREATE TABLE tasks (
@@ -3317,6 +3317,18 @@ CREATE INDEX IF NOT EXISTS task_ends_of_task ON task_ends (task);
 "
 );
 
+// The run session that owns each memory grant, read from the process that acquired it. A grant
+// with no row is a person's. A side table, unlike ADD COLUMN, runs again on a file the upgrade tests
+// set back. A grant held across the upgrade has no row, so it reads as a person's.
+const SCHEMA_189: &str = "CREATE TABLE IF NOT EXISTS grant_owners (
+  grant_id INTEGER PRIMARY KEY,
+  session  TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS grant_owners_end AFTER DELETE ON grants
+BEGIN DELETE FROM grant_owners WHERE grant_id = old.id; END;
+PRAGMA user_version = 189;
+";
+
 /// Each schema change in order: a file at version `n` applies those from index `n` on.
 const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
@@ -3342,7 +3354,7 @@ const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
     SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176, SCHEMA_177,
     SCHEMA_178, SCHEMA_179, SCHEMA_180, SCHEMA_181, SCHEMA_182, SCHEMA_183, SCHEMA_184, SCHEMA_185,
-    SCHEMA_186, SCHEMA_187, SCHEMA_188,
+    SCHEMA_186, SCHEMA_187, SCHEMA_188, SCHEMA_189,
 ];
 
 /// What a migration does to the releases before it.
@@ -3494,6 +3506,9 @@ const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 188 only adds `written_steps` and an index on `task_ends`: a release before it lists no
     // `takes_text`.
+    Kind::Additive,
+    // 189 only adds `grant_owners` and its trigger: a grant a release before it acquires reads as a
+    // person's, and ends with its holder.
     Kind::Additive,
 ];
 
