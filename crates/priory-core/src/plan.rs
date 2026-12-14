@@ -526,7 +526,7 @@ mod tests {
             fs::create_dir_all(worktree.join(".priory")).unwrap();
             let worktree = worktree.canonicalize().unwrap();
             let groom = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/groom");
-            let db = crate::state::memory();
+            let mut db = crate::state::memory();
             db.execute(
                 "INSERT INTO tasks (key, workflow, step, state, band, lane, lane_derived, trigger,
                    source, entered, repo, branch, worktree)
@@ -535,10 +535,12 @@ mod tests {
                 [worktree.to_str().unwrap()],
             )
             .unwrap();
+            let factory = priory_factory::factory::load(&groom).0;
+            crate::state::written_steps(&mut db, &factory.workflows).unwrap();
             let setup = Setup {
                 home,
                 worktree,
-                factory: priory_factory::factory::load(&groom).0,
+                factory,
                 db,
             };
             setup.result("groom", "red", "the groom summary");
