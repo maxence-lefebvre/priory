@@ -2155,7 +2155,7 @@ fn take(
         });
     }
     once(db, call.as_deref(), |db| {
-        take_line(db, &line, run.as_deref(), trace, counter, kit)
+        take_line(db, &line, peer, run.as_deref(), trace, counter, kit)
     })
 }
 
@@ -2190,10 +2190,12 @@ fn replied_once(
     Ok((reply, kill))
 }
 
-/// Applies one line, which carries no call id. `run` is the session `checked` read for a comment.
+/// Applies one line from `peer`, which carries no call id. `run` is the session `checked` read for a
+/// comment.
 fn take_line(
     db: &mut Connection,
     line: &str,
+    peer: Peer,
     run: Option<&str>,
     trace: &Trace,
     counter: Option<&embed::Counter>,
@@ -2387,7 +2389,9 @@ fn take_line(
             let share = Share::of(trace.factory, trace.machine.as_deref());
             let room = || room::measure(&runtime::home());
             let limit = trace.factory.give_up_after(trace.machine.as_deref());
-            let reply = memory::gate(db, &gate, trace.factory, &share, limit, room)?;
+            // The sender still waits for this reply, so its process is there to read.
+            let sender = memory::Sender::of(peer);
+            let reply = memory::gate(db, &gate, &sender, trace.factory, &share, limit, room)?;
             Ok((replied(reply), None))
         }
         Err(error) => {
@@ -5334,6 +5338,49 @@ mod tests {
             .unwrap();
         assert_eq!(told, 0, "the agent was told the person commented");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_runs_release_of_another_runs_grant_changes_nothing() {
+        let factory = priory_factory::factory::Factory::default();
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        let mut db = state::memory();
+        db.execute_batch(
+            "INSERT INTO grants (bytes, pid, started, command, state) VALUES (1, 1, 1, 'make', 'held');
+             INSERT INTO grant_owners (grant_id, session) VALUES (1, 's1');",
+        )
+        .unwrap();
+        let mut sender = std::process::Command::new("sleep")
+            .arg("30")
+            .env("PRIORY_SESSION", "s2")
+            .spawn()
+            .unwrap();
+        let line = r#"{"memory":"release","grant":1}"#;
+
+        let taken = take(
+            &mut db,
+            line,
+            Peer::Process(sender.id()),
+            &trace,
+            None,
+            Default::default(),
+        );
+        sender.kill().unwrap();
+        sender.wait().unwrap();
+
+        let (reply, _) = taken.unwrap();
+        assert_eq!(reply, r#"{"Err":"grant 1 belongs to another run"}"#);
+        let left: i64 = db
+            .query_row("SELECT count(*) FROM grants", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(left, 1);
     }
 
     #[test]

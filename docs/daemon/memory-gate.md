@@ -5,8 +5,9 @@ or a test suite, only when the machine has room for it, so builds from several a
 of exhausting memory. N is 10 GB by default, and D 1 hour ([cli.md](../reference/cli.md)). The
 MCP server's instructions tell every agent to wrap its heavy commands this way.
 
-1. The command asks the daemon over its socket for a grant of N GB. It sends its pid and, inside
-   a run, the run's `PRIORY_SESSION`, which names the grant's task.
+1. The command asks the daemon over its socket for a grant of N GB with its pid. Inside a run,
+   the daemon reads the run's `PRIORY_SESSION` from the sending process, and that session names
+   the grant's task and owns the grant (see [Who owns a grant](#who-owns-a-grant)).
 2. Grants wait in one queue, in request order. The daemon grants the oldest waiting grant when the
    measured free memory, minus the memory live runs promised and do not use yet, every held grant
    and N, stays at or above `(1 - memory share) × MemTotal`, as the room check for runs does (see
@@ -32,6 +33,23 @@ it at once, as `9.0 GB never fits: this runner's agents may take 7.2 GB`. `acqui
 look a program name without `/` up on `PATH` before they ask. A missing one exits 127 at once and
 takes no place in the queue, as `moon is not on PATH (/usr/bin:/bin); the command did not run`. A
 command that cannot start exits 127, or 126 when it is not executable.
+
+## Who owns a grant
+
+A grant belongs to whoever acquired it. The daemon reads the sender of each gate line from its
+process, as it does for a run's comment:
+
+- A grant acquired inside a run belongs to that run's session.
+- A grant acquired outside every run belongs to a person.
+
+The daemon refuses a release, a hand-over or a poll of a grant from any other sender, and leaves
+the grant as it was, as `grant 4 belongs to another run`. So a run that writes a raw line with a
+guessed id cannot end, take or give up another run's grant, or a person's. A line for a grant that
+no longer exists changes nothing, as before. A process inside a run whose session the daemon cannot
+read owns no grant, so its `acquire` fails at once, as `cannot tell which run asks: <reason>`.
+
+Off Linux, the daemon cannot read the sender. There every sender owns every grant, and the session
+the command sends names its task.
 
 ## Order of the queue
 
@@ -116,6 +134,8 @@ usual time of a command, and nothing stops a flagged grant.
   it can also hold grants back for a head that will not fit. It finds descendants only with the
   kernel's `CONFIG_PROC_CHILDREN`.
 - A jailed run's `acquire` sends its pid inside the jail, which the daemon looks up on the host.
+- A grant held across the upgrade that adds owners, or acquired by an older release, reads as a
+  person's. Its run cannot poll or release it, so it ends when its holder ends.
 - Grants ignore bands, and runs and grants queue apart: a run that fits starts even while a grant
   waits, and can take its room. Two runs' grants can each wait for the other run's promise until the
   timeout.
