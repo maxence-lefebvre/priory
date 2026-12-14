@@ -1,6 +1,7 @@
 use crate::room::{self, Share};
 use crate::state;
 use priory_factory::factory::Factory;
+use priory_runtime::peer::{self, Peer};
 use priory_runtime::room::{Room, TOOL, tool};
 use priory_runtime::runtime::fed_within;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -13,7 +14,8 @@ use std::time::{Duration, Instant};
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(tag = "memory", rename_all = "lowercase")]
 pub enum Gate {
-    /// Queues a grant of `bytes` for the process `pid`, inside the run whose session is `session`.
+    /// Queues a grant of `bytes` for the process `pid`. `session` names its run only off Linux, where
+    /// the daemon cannot read it from the sender.
     Acquire {
         bytes: u64,
         pid: u32,
@@ -33,19 +35,76 @@ pub enum Gate {
     Release { grant: i64 },
 }
 
+/// Who sent a gate line, read once from its process. A grant belongs to the sender that acquired it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Sender {
+    /// A process of the run whose session it is.
+    Run(String),
+    /// A process outside every run.
+    Person,
+    /// A process inside a run whose session the daemon cannot read, and why: it owns no grant.
+    Stranger(String),
+    /// Off Linux, where the daemon cannot read the sender: it owns every grant, as before senders
+    /// were checked, and its `Acquire` names its own session.
+    Unread,
+}
+
+impl Sender {
+    /// The sender of a line from `peer`.
+    pub(crate) fn of(peer: Peer) -> Sender {
+        if peer == Peer::Unread && !cfg!(target_os = "linux") {
+            return Sender::Unread;
+        }
+        match peer::session_of(peer) {
+            Some(session) => Sender::Run(session),
+            None => peer::refusal(peer).map_or(Sender::Person, Sender::Stranger),
+        }
+    }
+
+    /// Why this sender may not end, hand over or poll `grant`, whose owner is the run `owner`, or a
+    /// person when it is None.
+    fn refusal(&self, grant: i64, owner: Option<&str>) -> Option<String> {
+        match (self, owner) {
+            (Sender::Unread, _) | (Sender::Person, None) => None,
+            (Sender::Run(session), Some(owner)) if session == owner => None,
+            (Sender::Stranger(why), _) => Some(format!("grant {grant} is not yours: {why}")),
+            (Sender::Run(_), Some(_)) => Some(format!("grant {grant} belongs to another run")),
+            (Sender::Person, Some(_)) => Some(format!("grant {grant} belongs to a run")),
+            (Sender::Run(_), None) => Some(format!("grant {grant} belongs to a person")),
+        }
+    }
+}
+
+/// Why `sender` may not touch `grant`, when the grant exists and is not its own.
+fn foreign(db: &Connection, sender: &Sender, grant: i64) -> rusqlite::Result<Option<String>> {
+    let owner: Option<Option<String>> = db
+        .query_row("SELECT session FROM grants WHERE id = ?1", [grant], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    Ok(owner.and_then(|owner| sender.refusal(grant, owner.as_deref())))
+}
+
 /// What comes after the id in the reply to a poll whose wait passed the limit, before the reason.
 pub const GAVE_UP: &str = " gave up: ";
 
-/// Applies `gate` and replies with the grant's id and state: `<id> held` or `<id> waiting`, or
-/// `GAVE_UP` once a poll that still waits has waited `give_up_after`, which ends the grant.
+/// Applies `gate` from `sender` and replies with the grant's id and state: `<id> held` or
+/// `<id> waiting`, or `GAVE_UP` once a poll that still waits has waited `give_up_after`, which ends
+/// the grant. A `Release`, `Run` or `Poll` of a grant `sender` does not own changes nothing.
 pub(crate) fn gate(
     db: &mut Connection,
     gate: &Gate,
+    sender: &Sender,
     factory: &Factory,
     share: &Share,
     give_up_after: Option<Duration>,
     room: impl FnOnce() -> Result<Room, String>,
 ) -> rusqlite::Result<Result<String, String>> {
+    if let Gate::Release { grant } | Gate::Run { grant, .. } | Gate::Poll { grant, .. } = gate
+        && let Some(refused) = foreign(db, sender, *grant)?
+    {
+        return Ok(Err(refused));
+    }
     match gate {
         Gate::Release { grant } => {
             end(db, *grant)?;
@@ -84,6 +143,14 @@ pub(crate) fn gate(
             session,
             command,
         } => {
+            let session = match sender {
+                Sender::Run(session) => Some(session),
+                Sender::Person => None,
+                Sender::Stranger(why) => {
+                    return Ok(Err(format!("cannot tell which run asks: {why}")));
+                }
+                Sender::Unread => session.as_ref(),
+            };
             let started = match started(*pid) {
                 Ok(Some(started)) => started,
                 Ok(None) => return Ok(Err(format!("process {pid} is not running"))),
@@ -103,7 +170,7 @@ pub(crate) fn gate(
             let asked: Option<i64> = db
                 .query_row(
                     "SELECT id FROM grants WHERE pid = ?1 AND started = ?2 AND bytes = ?3
-                       AND command = ?4 AND (task IS ?5
+                       AND command = ?4 AND session IS ?6 AND (task IS ?5
                          OR task = (SELECT task FROM runs WHERE session = ?6 ORDER BY id DESC))",
                     params![pid, started, *bytes as i64, command, task, session],
                     |row| row.get(0),
@@ -131,11 +198,11 @@ pub(crate) fn gate(
                 [LAPSE],
             )?;
             tx.execute(
-                "INSERT INTO grants (bytes, pid, started, task, command, created)
-                 VALUES (?1, ?2, ?3, ?4, ?5, coalesce(
+                "INSERT INTO grants (bytes, pid, started, task, command, session, created)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, coalesce(
                    (SELECT min(created) FROM lapses WHERE task = ?4 AND command = ?5 AND bytes = ?1),
                    strftime('%Y-%m-%dT%H:%M:%SZ', 'now')))",
-                params![*bytes as i64, pid, started, task, command],
+                params![*bytes as i64, pid, started, task, command, session],
             )?;
             let grant = tx.last_insert_rowid();
             tx.execute(
@@ -973,11 +1040,25 @@ mod tests {
 
     /// Sends `message` to the gate with the test machine's room.
     fn send(db: &mut Connection, message: Gate) -> String {
-        gate(db, &message, &Factory::default(), &share(), None, || {
-            Ok(room())
-        })
+        sent(db, &run("s1"), message).unwrap()
+    }
+
+    /// The reply to `message` from `sender`.
+    fn sent(db: &mut Connection, sender: &Sender, message: Gate) -> Result<String, String> {
+        gate(
+            db,
+            &message,
+            sender,
+            &Factory::default(),
+            &share(),
+            None,
+            || Ok(room()),
+        )
         .unwrap()
-        .unwrap()
+    }
+
+    fn run(session: &str) -> Sender {
+        Sender::Run(session.to_owned())
     }
 
     /// An `acquire` of `gb` GB from this test's process, inside run `s1`.
@@ -994,8 +1075,8 @@ mod tests {
     fn parents(db: &Connection, gb: u64, state: &str, created: &str) -> i64 {
         let pid = std::os::unix::process::parent_id();
         db.execute(
-            "INSERT INTO grants (bytes, pid, started, command, state, created)
-             VALUES (?1, ?2, ?3, 'other', ?4, ?5)",
+            "INSERT INTO grants (bytes, pid, started, command, state, created, session)
+             VALUES (?1, ?2, ?3, 'other', ?4, ?5, 's1')",
             params![(gb * GB) as i64, pid, start_time(pid), state, created],
         )
         .unwrap();
@@ -1034,9 +1115,15 @@ mod tests {
     fn poll(db: &mut Connection, grant: i64, waited: Option<u64>) -> String {
         let limit = Some(Duration::from_secs(600));
         let poll = Gate::Poll { grant, waited };
-        gate(db, &poll, &Factory::default(), &share(), limit, || {
-            Ok(room())
-        })
+        gate(
+            db,
+            &poll,
+            &run("s1"),
+            &Factory::default(),
+            &share(),
+            limit,
+            || Ok(room()),
+        )
         .unwrap()
         .unwrap()
     }
@@ -1161,9 +1248,15 @@ mod tests {
         };
         let limit = Some(Duration::from_secs(600));
 
-        let reply = gate(&mut db, &poll, &Factory::default(), &share(), limit, || {
-            Err("no meter".to_owned())
-        });
+        let reply = gate(
+            &mut db,
+            &poll,
+            &run("s1"),
+            &Factory::default(),
+            &share(),
+            limit,
+            || Err("no meter".to_owned()),
+        );
 
         assert_eq!(
             reply.unwrap().unwrap(),
@@ -1298,7 +1391,123 @@ mod tests {
         }
 
         assert_eq!(send(&mut db, acquire(4, "make")), "1 held");
-        assert_eq!(send(&mut db, other), "2 held");
+        assert_eq!(sent(&mut db, &run("s2"), other), Ok("2 held".to_owned()));
+    }
+
+    /// Every column of every grant.
+    fn rows(db: &Connection) -> Vec<Vec<rusqlite::types::Value>> {
+        let mut statement = db.prepare("SELECT * FROM grants ORDER BY id").unwrap();
+        let count = statement.column_count();
+        statement
+            .query_map([], |row| (0..count).map(|i| row.get(i)).collect())
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    /// A grant of 4 GB that `sender` acquired and holds, and the process that runs its command.
+    fn owned(db: &mut Connection, sender: &Sender) -> (i64, std::process::Child) {
+        let grant = id(&sent(db, sender, acquire(4, "make")).unwrap());
+        let child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        assert_eq!(
+            sent(
+                db,
+                sender,
+                Gate::Run {
+                    grant,
+                    pid: child.id()
+                }
+            ),
+            Ok(format!("{grant} held"))
+        );
+        (grant, child)
+    }
+
+    #[test]
+    fn a_run_cannot_end_hand_over_or_poll_another_runs_grant_or_a_persons() {
+        let mut db = one_run();
+        let (theirs, mut a) = owned(&mut db, &run("s1"));
+        let (persons, mut b) = owned(&mut db, &Sender::Person);
+        let before = rows(&db);
+
+        for (grant, owner) in [(theirs, "another run"), (persons, "a person")] {
+            let refused = Err(format!("grant {grant} belongs to {owner}"));
+            let pid = std::process::id();
+            assert_eq!(sent(&mut db, &run("s2"), Gate::Release { grant }), refused);
+            assert_eq!(sent(&mut db, &run("s2"), Gate::Run { grant, pid }), refused);
+            let poll = Gate::Poll {
+                grant,
+                waited: Some(u64::MAX),
+            };
+            assert_eq!(sent(&mut db, &run("s2"), poll), refused);
+        }
+        let release = Gate::Release { grant: theirs };
+        assert_eq!(
+            sent(&mut db, &Sender::Person, release),
+            Err(format!("grant {theirs} belongs to a run"))
+        );
+        let stranger = Sender::Stranger("it runs in priory-agents.slice".to_owned());
+        assert_eq!(
+            sent(&mut db, &stranger, Gate::Release { grant: persons }),
+            Err(format!(
+                "grant {persons} is not yours: it runs in priory-agents.slice"
+            ))
+        );
+
+        assert_eq!(rows(&db), before);
+        for child in [&mut a, &mut b] {
+            child.kill().unwrap();
+            child.wait().unwrap();
+        }
+    }
+
+    #[test]
+    fn a_run_and_a_person_each_acquire_poll_hand_over_and_release_their_own_grant() {
+        let mut db = one_run();
+        for sender in [run("s1"), Sender::Person] {
+            let (grant, mut child) = owned(&mut db, &sender);
+            let poll = Gate::Poll {
+                grant,
+                waited: None,
+            };
+            assert_eq!(sent(&mut db, &sender, poll), Ok(format!("{grant} held")));
+            let release = Gate::Release { grant };
+            assert_eq!(
+                sent(&mut db, &sender, release),
+                Ok(format!("{grant} released"))
+            );
+            child.kill().unwrap();
+            child.wait().unwrap();
+        }
+        assert_eq!(rows(&db), Vec::<Vec<_>>::new());
+    }
+
+    #[test]
+    fn an_acquire_stores_the_session_read_from_its_sender_not_the_one_it_names() {
+        let mut db = one_run();
+        let session = |db: &Connection, grant: i64| -> Option<String> {
+            db.query_row("SELECT session FROM grants WHERE id = ?1", [grant], |row| {
+                row.get(0)
+            })
+            .unwrap()
+        };
+        let person = id(&sent(&mut db, &Sender::Person, acquire(4, "make")).unwrap());
+        let unread = id(&sent(&mut db, &Sender::Unread, acquire(4, "make test")).unwrap());
+
+        assert_eq!(session(&db, person), None);
+        assert_eq!(session(&db, unread), Some("s1".to_owned()));
+        assert_eq!(
+            sent(&mut db, &Sender::Unread, Gate::Release { grant: person }),
+            Ok(format!("{person} released"))
+        );
+        let stranger = Sender::Stranger("the daemon cannot read process 7".to_owned());
+        assert_eq!(
+            sent(&mut db, &stranger, acquire(4, "make")),
+            Err("cannot tell which run asks: the daemon cannot read process 7".to_owned())
+        );
     }
 
     /// A waiting grant of task 1 requested at 10:00, beside a 16 GB grant that holds the room.
@@ -1369,9 +1578,15 @@ mod tests {
                  BEGIN SELECT raise(ABORT, 'refused'); END;"
             ))
             .unwrap();
-            gate(db, &message, &Factory::default(), &share(), None, || {
-                Ok(room())
-            })
+            gate(
+                db,
+                &message,
+                &run("s1"),
+                &Factory::default(),
+                &share(),
+                None,
+                || Ok(room()),
+            )
             .unwrap_err();
             db.execute_batch("DROP TRIGGER refuse").unwrap();
         };
