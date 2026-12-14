@@ -594,11 +594,14 @@ pub struct Comment {
 }
 
 /// Applies a comment line to the report that holds its row: the written last of those that have
-/// a row with that id or key. A comment or reply from anyone but a live run of the report's own task
-/// tells its agent, as `priory say` does, and is refused when `say` would refuse it.
+/// a row with that id or key. `run` is the session of the run that sent it, which the daemon read
+/// from its process, and None for a person. A run's comment or reply is stored as the agent's, and
+/// only on its own task's report while it is live. A person's tells the report's agent, as
+/// `priory say` does, and is refused when `say` would refuse it.
 pub(crate) fn comment(
     db: &mut Connection,
     comment: &Comment,
+    run: Option<&str>,
     factory: &priory_factory::factory::Factory,
 ) -> rusqlite::Result<Result<String, String>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -649,6 +652,20 @@ pub(crate) fn comment(
             "task {task}'s report is at revision {revision}, not {expected}"
         )));
     }
+    if let Some(session) = run {
+        let own: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM runs WHERE task = ?1 AND ended IS NULL AND session = ?2)",
+            params![task, session],
+            |row| row.get(0),
+        )?;
+        let remark = matches!(comment.comment, Remark::Comment | Remark::Reply);
+        if !own || !remark {
+            return Ok(Err(format!(
+                "comment: a run comments or replies only on its own task's report, and run {session} \
+                 is no live run of task {task}. Priory changed nothing."
+            )));
+        }
+    }
     let revised = revision + 1;
     let done = match (comment.comment, root) {
         (Remark::Resolve | Remark::Reopen, Some(root)) => {
@@ -675,11 +692,7 @@ pub(crate) fn comment(
                     root.unwrap_or_default()
                 )));
             }
-            let agent: bool = tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM runs WHERE task = ?1 AND ended IS NULL AND session = ?2)",
-                params![task, comment.session],
-                |row| row.get(0),
-            )?;
+            let agent = run.is_some();
             let id: i64 = tx.query_row(
                 "INSERT INTO row_comments (task, row, reply_to, author, text)
                  VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",

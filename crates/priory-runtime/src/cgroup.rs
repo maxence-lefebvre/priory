@@ -20,8 +20,7 @@ pub fn scope_in(text: &str, slice: &str) -> Option<String> {
 
 /// The cgroup v2 path of process `pid` (`self` for this one), from `/proc` or `PRIORY_PROC`.
 pub fn path_of(pid: &str) -> Option<String> {
-    let text = std::fs::read_to_string(crate::room::proc().join(pid).join("cgroup")).ok()?;
-    unified(&text).map(str::to_owned)
+    path_in(&crate::room::proc(), pid)
 }
 
 /// The path on the unified line of the text of a `/proc/<pid>/cgroup` file.
@@ -47,11 +46,18 @@ pub fn inside(slice: &str) -> bool {
 
 /// `inside`, read from the `/proc` at `proc`.
 pub fn inside_in(proc: &Path, slice: &str) -> bool {
-    std::fs::read_to_string(proc.join("self/cgroup")).is_ok_and(|text| {
-        text.lines()
-            .filter_map(|line| line.strip_prefix("0::"))
-            .any(|path| path.trim().split('/').any(|part| part == slice))
-    })
+    path_in(proc, "self").is_some_and(|path| in_slice(&path, slice))
+}
+
+/// The cgroup v2 path of process `pid` (`self` for this one), from the `/proc` at `proc`.
+pub fn path_in(proc: &Path, pid: &str) -> Option<String> {
+    let text = std::fs::read_to_string(proc.join(pid).join("cgroup")).ok()?;
+    unified(&text).map(str::to_owned)
+}
+
+/// Whether the cgroup `path` is inside the slice `slice`, at any depth.
+pub fn in_slice(path: &str, slice: &str) -> bool {
+    path.split('/').any(|part| part == slice)
 }
 
 /// The text of `file` in the cgroup `path`.

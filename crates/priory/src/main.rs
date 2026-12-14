@@ -37,7 +37,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     if words.first().is_some_and(|verb| verb == "consult")
-        && let Some(marker) = priory_runtime::runtime::run_marker()
+        && let Some(marker) = priory_runtime::peer::run_marker()
     {
         eprintln!(
             "priory consult: a run consults with its consult tool, and this shell is a run's ({marker})"
