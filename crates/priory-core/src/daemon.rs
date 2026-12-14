@@ -1584,6 +1584,12 @@ impl Person {
 
     /// The reply that refuses this write from `peer`, when `peer` is a run's process.
     fn refused(&self, peer: Peer) -> Option<String> {
+        // A report comment that names its run is the agent's, and is stored as the agent's.
+        if let Person::Comment(comment) = self
+            && comment.session.is_some()
+        {
+            return None;
+        }
         let why = peer::refusal(peer)?;
         let refused = crate::outside::refusal(self.name(), &why);
         Some(serde_json::to_string(&Err::<String, _>(refused)).expect("a result serializes"))

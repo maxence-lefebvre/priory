@@ -123,7 +123,8 @@ claim: only a person calls it, and this call comes from a run (it sets PRIORY_SE
 ```
 
 A person's write that is not an outside tool, such as `priory answer`, names its own write in the
-reply, as `answer:` or `move:`. `desk`, `asks`, `task`, `ask` and `add` work from a run as from a
+reply, as `answer:` or `move:`. A report comment that names its run's session, as `priory report
+reply` sends from a run's pane, is the agent's own and is stored as the agent's. `desk`, `asks`, `task`, `ask` and `add` work from a run as from a
 person. The web view writes through `priory serve`, so the daemon reads the server's process: start
 the server as a person, never from a run.
 
