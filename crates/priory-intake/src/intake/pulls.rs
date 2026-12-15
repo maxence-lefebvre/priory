@@ -182,8 +182,8 @@ impl Context {
     }
 
     fn rank(&self) -> Rank {
-        let ran = super::ran(self.conclusion.as_deref());
-        (ran, self.database_id.unwrap_or_default())
+        let weight = super::weight(self.conclusion.as_deref());
+        (weight, self.database_id.unwrap_or_default())
     }
 }
 
@@ -201,8 +201,8 @@ fn origin(workflow: Option<String>, suite: Option<u64>, id: u64) -> String {
 /// The app, origin and name of a check.
 pub(super) type Check<'a> = (Option<&'a str>, String, &'a str);
 
-/// Orders the runs of one check: whether it `ran`, then its id.
-pub(super) type Rank = (bool, u64);
+/// Orders the runs of one check: its `weight`, then its id.
+pub(super) type Rank = (u8, u64);
 
 /// The run of each check that stands for it: the one of the highest rank.
 pub(super) fn newest<'a, T>(
@@ -219,6 +219,39 @@ pub(super) fn newest<'a, T>(
     runs.into_iter()
         .filter(|run| newest[&check(run)] == rank(run))
         .collect()
+}
+
+/// The checks of `contexts`, the newest run of each, that are still pending and that failed. A
+/// cancelled run fails nothing: it counts as passed when another run of its app and name completed
+/// otherwise, and as pending until one does.
+fn tally(contexts: &[&Context]) -> (usize, usize) {
+    let conclusion = |check: &Context| {
+        check
+            .conclusion
+            .as_deref()
+            .unwrap_or_default()
+            .to_lowercase()
+    };
+    let completed = |check: &Context| check.status.as_deref() == Some("COMPLETED");
+    let cancelled = |check: &Context| completed(check) && conclusion(check) == "cancelled";
+    let rerun = |check: &Context| {
+        contexts.iter().any(|other| {
+            other.name == check.name
+                && other.app() == check.app()
+                && completed(other)
+                && !cancelled(other)
+        })
+    };
+    let pending = contexts
+        .iter()
+        .filter(|check| !completed(check) || cancelled(check) && !rerun(check))
+        .count();
+    let failing = contexts
+        .iter()
+        .filter(|check| completed(check) && !cancelled(check))
+        .filter(|check| !super::PASSING.contains(&conclusion(check).as_str()))
+        .count();
+    (pending, failing)
 }
 
 /// The submitted reviews and completed check runs of `pulls`, oldest first, and a snapshot of
@@ -329,7 +362,8 @@ pub(super) fn reviews_and_checks<'a>(
             Context::rank,
         );
         let completed = |check: &&&Context| check.status.as_deref() == Some("COMPLETED");
-        let pending = unread + contexts.iter().filter(|check| !completed(check)).count();
+        let (pending, failing) = tally(&contexts);
+        let pending = unread + pending;
         let runs = unread + contexts.len();
         let now = Timestamp::now();
         let quiet = pull
@@ -351,18 +385,6 @@ pub(super) fn reviews_and_checks<'a>(
             data.insert("updated_at".into(), json!(pull.updated_at));
             checks.push(observed);
         }
-        let failing = contexts
-            .iter()
-            .filter(completed)
-            .filter(|check| {
-                let conclusion = check
-                    .conclusion
-                    .as_deref()
-                    .unwrap_or_default()
-                    .to_lowercase();
-                !super::PASSING.contains(&conclusion.as_str())
-            })
-            .count();
         for check in contexts.iter().filter(completed) {
             let (Some(id), Some(time)) = (check.database_id, check.completed_at.as_deref()) else {
                 continue;
@@ -449,7 +471,7 @@ impl Run {
     }
 
     pub(super) fn rank(&self) -> Rank {
-        (super::ran(self.conclusion.as_deref()), self.id)
+        (super::weight(self.conclusion.as_deref()), self.id)
     }
 
     /// The title of the run's output, which holds its error line when no annotation does.
@@ -1148,6 +1170,80 @@ pub(super) fn issue_comments(repo: &str) -> Result<Vec<Value>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A completed GitHub Actions run `id` of the check `name`, of one workflow and event.
+    fn run(id: u64, name: &str, conclusion: &str) -> Context {
+        serde_json::from_value(json!({
+            "databaseId": id, "name": name, "status": "COMPLETED", "conclusion": conclusion,
+            "checkSuite": { "databaseId": 9, "app": { "slug": "github-actions" },
+              "workflowRun": { "event": "pull_request", "workflow": { "databaseId": 3 } } },
+        }))
+        .expect("a context")
+    }
+
+    /// The ids of the runs that stand for their checks among `runs`, then the pending and failing.
+    fn judged(runs: &[Context]) -> (Vec<u64>, (usize, usize)) {
+        let key = |run| -> Check<'_> {
+            let run: &Context = run;
+            (
+                run.app(),
+                run.origin(false),
+                run.name.as_deref().unwrap_or_default(),
+            )
+        };
+        let top = newest(runs.iter(), key, Context::rank);
+        let ids = top.iter().filter_map(|run| run.database_id).collect();
+        (ids, tally(&top))
+    }
+
+    #[test]
+    fn a_skipped_run_after_a_cancelled_one_stands_for_its_check_and_fails_nothing() {
+        let runs = [run(1, "deploy", "CANCELLED"), run(2, "deploy", "SKIPPED")];
+        assert_eq!(judged(&runs), (vec![2], (0, 0)));
+    }
+
+    #[test]
+    fn a_cancelled_run_after_another_conclusion_does_not_stand_for_its_check() {
+        let runs = [run(1, "deploy", "SKIPPED"), run(2, "deploy", "CANCELLED")];
+        assert_eq!(judged(&runs), (vec![1], (0, 0)));
+        let runs = [run(1, "test", "FAILURE"), run(2, "test", "CANCELLED")];
+        assert_eq!(judged(&runs), (vec![1], (0, 1)));
+    }
+
+    #[test]
+    fn a_skipped_run_after_a_failure_hides_nothing() {
+        let runs = [run(1, "test", "FAILURE"), run(2, "test", "SKIPPED")];
+        assert_eq!(judged(&runs), (vec![1], (0, 1)));
+    }
+
+    #[test]
+    fn of_two_failures_the_later_run_stands_for_its_check() {
+        let runs = [
+            run(1, "test", "FAILURE"),
+            run(2, "test", "SUCCESS"),
+            run(3, "test", "FAILURE"),
+        ];
+        assert_eq!(judged(&runs), (vec![3], (0, 1)));
+    }
+
+    #[test]
+    fn a_lone_cancelled_run_is_pending() {
+        let runs = [run(1, "deploy", "CANCELLED"), run(2, "lint", "SUCCESS")];
+        assert_eq!(judged(&runs), (vec![1, 2], (1, 0)));
+    }
+
+    #[test]
+    fn a_cancelled_run_passes_when_another_workflow_ran_its_check() {
+        let mut other = run(2, "deploy", "SKIPPED");
+        other
+            .check_suite
+            .as_mut()
+            .and_then(|suite| suite.workflow_run.as_mut())
+            .expect("a workflow run")
+            .event = "push".into();
+        let runs = [run(1, "deploy", "CANCELLED"), other];
+        assert_eq!(judged(&runs), (vec![1, 2], (0, 0)));
+    }
 
     #[test]
     fn a_branch_is_encoded_as_one_path_segment() {

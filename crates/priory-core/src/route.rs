@@ -333,7 +333,7 @@ pub(crate) fn satisfies(
 }
 
 /// Whether the check event `later` is a newer run of the check of `event`, at the same commit: the
-/// same app, name and origin. A run that did not really run, see `ran`, supersedes none that did. An
+/// same app, name and origin. A run of a lower `weight` supersedes none of a higher one. An
 /// older intake's event holds no origin, so only another such one supersedes it. Each comes with its
 /// seq, which orders events without a run id.
 pub(crate) fn supersedes(
@@ -346,16 +346,17 @@ pub(crate) fn supersedes(
         (Some(later), Some(id)) => later.cmp(&id),
         _ => later_seq.cmp(&seq),
     };
-    let ran = |data: &serde_json::Value| priory_intake::intake::ran(data["conclusion"].as_str());
-    ran(later).cmp(&ran(event)).then(newer).is_gt()
+    let weight =
+        |data: &serde_json::Value| priory_intake::intake::weight(data["conclusion"].as_str());
+    weight(later).cmp(&weight(event)).then(newer).is_gt()
         && ["repo", "head_sha", "app", "name", "origin"]
             .into_iter()
             .all(same)
 }
 
 /// Whether the inbox row `red` is a red check that counts in its `failing`: no stored run of a known
-/// origin superseded it, as `supersedes` tells. The pull request's expression is the one of the index
-/// `inbox_by_pull`.
+/// origin superseded it, as `supersedes` tells by `weight` and run id. The pull request's expression
+/// is the one of the index `inbox_by_pull`.
 pub(crate) const COUNTED_RED: &str = "(coalesce(json_extract(red.data, '$.conclusion'), '')
       NOT IN ('success', 'neutral', 'skipped')
   AND json_extract(red.data, '$.superseded_by') IS NULL
@@ -369,5 +370,7 @@ pub(crate) const COUNTED_RED: &str = "(coalesce(json_extract(red.data, '$.conclu
     AND json_extract(later.data, '$.name') IS json_extract(red.data, '$.name')
     AND json_extract(later.data, '$.app') IS json_extract(red.data, '$.app')
     AND json_extract(later.data, '$.origin') = json_extract(red.data, '$.origin')
-    AND json_extract(later.data, '$.github_id') > json_extract(red.data, '$.github_id')
-    AND coalesce(json_extract(later.data, '$.conclusion'), '') NOT IN ('neutral', 'skipped')))";
+    AND (CASE json_extract(later.data, '$.conclusion') WHEN 'cancelled' THEN 0
+        WHEN 'neutral' THEN 1 WHEN 'skipped' THEN 1 ELSE 2 END, json_extract(later.data, '$.github_id'))
+      > (CASE json_extract(red.data, '$.conclusion') WHEN 'cancelled' THEN 0
+        WHEN 'neutral' THEN 1 WHEN 'skipped' THEN 1 ELSE 2 END, json_extract(red.data, '$.github_id'))))";

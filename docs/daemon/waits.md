@@ -356,6 +356,13 @@ earlier task kept:
 | Else, no check at the commit, and the newest `github.pull_request.check_runs` snapshot at it has `runs` 0 | marks the task done and starts no run  |
 | Otherwise                                                                           | the task sleeps on, until `ci_timeout` asks a person (see [Checks that stay pending](#checks-that-stay-pending)) |
 
+Of several runs of one check at the commit, the one that says most about the commit decides, and
+the latest among equals. A cancelled run says least, then a skipped or neutral one, then any other.
+So a later skipped run never hides a failure, but it does replace a run that a newer run of its
+workflow cancelled. A cancelled run is never red: when another run of its name completed, that run
+decides, and otherwise the check counts as pending. A cancelled check alone therefore never wakes
+the agent or asks `ci-fix-exhausted`, and `ci_timeout` asks a person if no other run comes.
+
 Green checks wait for a person's `say`. The gate stays open while a run that a `say` was typed into
 is in a turn, or while a `say` waits to be typed into a run. Once that turn ends, however it ends,
 the daemon judges the gate again within one tick, which marks the task done, ends any live run as
@@ -472,7 +479,7 @@ While no intake polls the gate's repository cleanly, and it failed since the gat
 the ask folds under the intake's `github` report and sends no notification (see
 [desk.md](desk.md#waits-on-a-failing-source)).
 
-A gate with no check at all counts as pending, and one open on green checks while its task waits
+A gate with no check at all counts as pending, as does a check whose only runs were cancelled, and one open on green checks while its task waits
 for the merge does not time out. Each answer buys one more wait. A stack's gates time out on their
 own, and the first ends the task's other gates.
 

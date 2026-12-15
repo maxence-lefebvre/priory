@@ -40,7 +40,7 @@
           ]
         },
         "failing": {
-          "description": "Check runs on the same commit completed with a conclusion other than success, neutral or\nskipped, leaving out superseded ones and a cancelled run that `superseded_by` passed.",
+          "description": "Check runs on the same commit completed with a conclusion other than success, neutral or\nskipped, leaving out superseded ones and a cancelled run that `superseded_by` passed. On a\npull request's head, a cancelled run never counts.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -80,14 +80,14 @@
           ]
         },
         "origin": {
-          "description": "What started the run: `workflow:<id>:<event>` for a GitHub Actions workflow, with `:<branch>`\non a merge commit, or else `suite:<id>`, its check suite, or else `run:<id>`. A run with a\nhigher id of the same app, name and origin on the same commit supersedes it, unless it is\nskipped or neutral and this one is not. Absent from an older intake's event.",
+          "description": "What started the run: `workflow:<id>:<event>` for a GitHub Actions workflow, with `:<branch>`\non a merge commit, or else `suite:<id>`, its check suite, or else `run:<id>`. A run with a\nhigher id of the same app, name and origin on the same commit supersedes it, unless it says\nless about the commit: a cancelled run says least, then a skipped or neutral one, then any\nother. Absent from an older intake's event.",
           "type": [
             "string",
             "null"
           ]
         },
         "pending": {
-          "description": "Check runs on the same commit not completed at the poll, counting those past the first 100\nand leaving out superseded ones.",
+          "description": "Check runs on the same commit not completed at the poll, counting those past the first 100\nand leaving out superseded ones. On a pull request's head, a check whose runs of its app and\nname were all cancelled counts too.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"

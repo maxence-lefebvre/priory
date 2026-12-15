@@ -736,3 +736,68 @@ fn a_result_after_the_task_pull_request_merged_is_gated_on_its_open_one() {
     setup.publish(&green.subject("owner/repo#8"));
     setup.until("tasks", |rows| rows[0][4] == "done");
 }
+
+/// The run `id` of the check `name` at `commit`, as an intake whose poll counted `pending` and
+/// `failing` stored it.
+fn run_at(id: u64, name: &str, conclusion: &str, commit: &str, counts: (u64, u64)) -> Message {
+    let mut run = red_at(id, name, commit);
+    run.data["conclusion"] = json!(conclusion);
+    run.data["origin"] = json!("workflow:12:pull_request");
+    run.data["pending"] = json!(counts.0);
+    run.data["failing"] = json!(counts.1);
+    run
+}
+
+#[test]
+fn a_cancelled_check_a_later_run_skipped_raises_no_ask_and_marks_the_task_done() {
+    let setup = gated("gate-cancelled-skipped");
+
+    setup.publish(&run_at(1, "deploy", "cancelled", ABC, (0, 0)));
+    setup.publish(&run_at(2, "deploy", "skipped", ABC, (0, 0)));
+
+    setup.until("tasks", |rows| rows[0][4] == "done");
+    assert_eq!(
+        setup.rows("runs").len(),
+        2,
+        "no run wakes on a cancelled check"
+    );
+    assert!(open_asks(&setup).is_empty());
+}
+
+#[test]
+fn a_fix_that_fails_the_same_check_beside_a_cancelled_one_asks_with_only_the_failure() {
+    let setup = gated("breaker-cancelled");
+    setup.calls(&[passed_at(DEF), passed_at(FED)]);
+    setup.publish(&red_at(1, "test", ABC));
+    setup.until("runs", |rows| rows.len() == 3 && rows[2][7] == "asleep");
+    let attempt = |first: u64, commit: &str| {
+        setup.publish(&run_at(first, "deploy", "cancelled", commit, (0, 1)));
+        setup.publish(&run_at(first + 1, "deploy", "skipped", commit, (0, 1)));
+        setup.publish(&run_at(first + 2, "lint", "failure", commit, (0, 1)));
+    };
+    attempt(2, DEF);
+    setup.until("runs", |rows| rows.len() == 4 && rows[3][7] == "asleep");
+
+    attempt(5, FED);
+
+    setup.until("asks", |rows| rows.len() == 1);
+    let asks = open_asks(&setup);
+    assert_eq!(asks[0]["title"], "ci-fix-exhausted: lint (failure)");
+    assert!(
+        asks[0]["question"]
+            .as_str()
+            .unwrap()
+            .ends_with("\nlint (failure)")
+    );
+}
+
+#[test]
+fn a_lone_cancelled_check_keeps_the_gate_pending() {
+    let setup = gated("gate-cancelled-alone");
+
+    setup.publish(&run_at(1, "deploy", "cancelled", ABC, (1, 0)));
+
+    setup.until("inbox", |rows| rows.len() == 3);
+    stays_asleep_after(&setup, 2);
+    assert!(open_asks(&setup).is_empty());
+}

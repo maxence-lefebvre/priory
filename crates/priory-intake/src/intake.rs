@@ -110,14 +110,16 @@ pub const BRANCH_CHECKS: &str = "github.branch.check_runs";
 /// The check run conclusions that count as green, lowercase as a check event carries them.
 pub const PASSING: [&str; 3] = ["success", "neutral", "skipped"];
 
-/// Whether a check run of `conclusion`, none while it runs, says something about the commit. A
-/// skipped or neutral one does not, so it supersedes no run that does, unlike in `gh pr checks`.
-pub fn ran(conclusion: Option<&str>) -> bool {
-    !conclusion.is_some_and(|conclusion| {
-        ["neutral", "skipped"]
-            .iter()
-            .any(|quiet| conclusion.eq_ignore_ascii_case(quiet))
-    })
+/// How much a check run of `conclusion`, none while it runs, says about the commit, so that it
+/// supersedes runs of its check that say less. A cancelled run says least, since a newer run of its
+/// workflow usually cancelled it. A skipped or neutral one says less than any other, so it hides no
+/// failure, unlike in `gh pr checks`.
+pub fn weight(conclusion: Option<&str>) -> u8 {
+    match conclusion.map(str::to_ascii_lowercase).as_deref() {
+        Some("cancelled") => 0,
+        Some("neutral" | "skipped") => 1,
+        _ => 2,
+    }
 }
 /// The streams of a repo: the message type each is named after.
 const STREAMS: [&str; 4] = [LABELED, OPENED, REVIEWED, CHECKED];
