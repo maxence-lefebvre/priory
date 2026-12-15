@@ -351,13 +351,17 @@ fn a_failure_nothing_superseded_stays_red() {
         polled_checks("check-real-red", runs),
         (vec![(2, 0, 1), (3, 0, 1)], 2)
     );
+}
+
+#[test]
+fn a_cancelled_run_after_a_success_fails_nothing() {
     let runs = json!([
         check_run(1, "gate", 10, CI, SUCCESS),
         check_run(2, "gate", 20, CI, Some("CANCELLED")),
     ]);
     assert_eq!(
         polled_checks("check-newest-cancelled", runs),
-        (vec![(2, 0, 1)], 1)
+        (vec![(1, 0, 0)], 1)
     );
 }
 
