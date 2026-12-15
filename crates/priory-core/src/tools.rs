@@ -2158,9 +2158,12 @@ struct Seen {
 }
 
 impl Seen {
+    /// A cancelled run is never red: a later run of its check, or `ci_timeout`, decides.
     fn red(&self) -> bool {
+        let conclusion = self.data["conclusion"].as_str().unwrap_or("none");
         self.kind == CHECKED
-            && !PASSING.contains(&self.data["conclusion"].as_str().unwrap_or("none"))
+            && !PASSING.contains(&conclusion)
+            && conclusion != "cancelled"
             && self.data["superseded_by"].is_null()
     }
 
