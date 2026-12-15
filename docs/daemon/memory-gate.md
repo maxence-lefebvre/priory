@@ -41,7 +41,8 @@ process, as it does for a run's comment:
 
 - A grant acquired inside a run belongs to that run's session, which the daemon reads from the
   run's pane: the process whose parent is the daemon's tmux server (see
-  [tools.md](tools.md#who-calls-a-persons-tool)).
+  [tools.md](tools.md#who-calls-a-persons-tool)). The daemon asks tmux for its server at most once
+  per tick, and reuses the answer only while that process still runs with the same start time.
 - A grant acquired outside every run belongs to a person.
 
 The daemon refuses a release, a hand-over or a poll of a grant from any other sender, and leaves

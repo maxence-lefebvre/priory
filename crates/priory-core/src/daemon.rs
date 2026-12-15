@@ -626,6 +626,7 @@ fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) -> Result<(),
             return listening.stop(answer);
         }
         let tick = Instant::now();
+        peer::new_tick();
         if !std::mem::take(&mut holding) {
             ticks::begin();
         }

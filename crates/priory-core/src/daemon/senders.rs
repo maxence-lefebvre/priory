@@ -194,3 +194,66 @@ fn a_child_that_sets_another_runs_session_cannot_release_its_grant() {
         .unwrap();
     assert_eq!(left, 1);
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_tick_asks_tmux_for_its_server_once_and_the_next_tick_finds_a_restarted_one() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    let factory = priory_factory::factory::Factory::default();
+    let trace = Trace {
+        factory: &factory,
+        revision: None,
+        machine: None,
+        runner: None,
+        usage: |_, _| None,
+    };
+    let mut db = state::memory();
+    for grant in 1..=11 {
+        let owner = if grant == 11 { "b" } else { "a" };
+        db.execute(
+            "INSERT INTO grants (id, bytes, pid, started, command, state) VALUES (?1, 1, 1, 1, 'make', 'held')",
+            [grant],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO grant_owners (grant_id, session) VALUES (?1, ?2)",
+            rusqlite::params![grant, owner],
+        )
+        .unwrap();
+    }
+    // A pane of this test process, and a pane of `restarted`'s shell, which stands in for a new server.
+    let first = Sender::start(Some("a"), "sleep 30");
+    let restarted = Sender::start(None, "PRIORY_SESSION=b sleep 30");
+    let asked = Rc::new(Cell::new(0));
+    let server = Rc::new(Cell::new(std::process::id()));
+    let lookup = {
+        let (asked, server) = (asked.clone(), server.clone());
+        move || {
+            asked.set(asked.get() + 1);
+            Some(server.get())
+        }
+    };
+    let mut release = |grant: i64, sender: &Sender| {
+        let line = format!(r#"{{"memory":"release","grant":{grant}}}"#);
+        let peer = Peer::Process(sender.sleep);
+        let (reply, _) = take(&mut db, &line, peer, &trace, None, Default::default()).unwrap();
+        reply
+    };
+
+    let replies = peer::with_lookup(lookup, || {
+        peer::new_tick();
+        let mut replies: Vec<String> = (1..=10).map(|grant| release(grant, &first)).collect();
+        assert_eq!(asked.get(), 1, "ten gate lines in one tick ask tmux once");
+        server.set(restarted.shell.id());
+        peer::new_tick();
+        replies.push(release(11, &restarted));
+        replies
+    });
+
+    assert_eq!(asked.get(), 2, "the next tick asks tmux again");
+    let expected: Vec<String> = (1..=11)
+        .map(|grant| format!(r#"{{"Ok":"{grant} released"}}"#))
+        .collect();
+    assert_eq!(replies, expected);
+}
