@@ -1,0 +1,485 @@
+use super::*;
+
+/// How long a done gate's checks stay pending before the daemon asks a person, unless the factory
+/// sets `ci_timeout`.
+pub(crate) const CI_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// Asks a person about each done gate whose checks stayed pending for `timeout`, instead of letting
+/// its task sleep on forever. An answer ends the wait, since it withdraws the gate.
+pub(crate) fn timed_out(
+    tx: &Transaction,
+    factory: &Factory,
+    timeout: std::time::Duration,
+) -> rusqlite::Result<()> {
+    let gates = tx
+        .prepare(
+            "SELECT waits.id, waits.task, waits.resource, waits.head_sha, waits.green FROM waits
+             JOIN tasks ON tasks.id = waits.task
+             WHERE waits.daemon AND waits.kind = 'checks' AND waits.fired IS NULL
+               AND waits.withdrawn IS NULL AND waits.green IS NOT 1
+               AND waits.id NOT IN (SELECT wait FROM parked_gates)
+               AND tasks.state NOT IN ('done', 'failed', 'dropped')
+               AND waits.created <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1)
+             ORDER BY waits.id",
+        )?
+        .query_map([format!("-{} seconds", timeout.as_secs())], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<bool>>(4)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let after = crate::consult::span(timeout);
+    for (wait, task, resource, commit, green) in gates {
+        // A daemon before `ci_timeout` stored no `green` on a gate that waits for the merge, so
+        // the gate's stored events decide first.
+        if green.is_none() {
+            judge(tx, wait, factory)?;
+        }
+        // The first ask ends every gate of the task, so a stack asks once.
+        let open: bool = tx.query_row(
+            "SELECT withdrawn IS NULL AND fired IS NULL AND green IS NOT 1 FROM waits WHERE id = ?1",
+            [wait],
+            |row| row.get(0),
+        )?;
+        if !open {
+            continue;
+        }
+        let at = commit
+            .map(|sha| format!(" at {}", sha.chars().take(7).collect::<String>()))
+            .unwrap_or_default();
+        let question = format!(
+            "The checks of {resource}{at} are still pending after {after}. \
+             What should the worker do?"
+        );
+        let name = format!("ci-timeout-{task}-{wait}");
+        let title = format!("ci-timeout: {resource}{at}");
+        let ask = crate::breaker::Ask {
+            task,
+            run: None,
+            name: &name,
+            question: &question,
+            title: &title,
+        };
+        let waited = crate::breaker::Loop::Waited {
+            reason: "ci-timeout",
+            waited: timeout.as_secs(),
+        };
+        crate::breaker::stop(tx, factory, &ask, waited)?;
+    }
+    Ok(())
+}
+
+/// Records whether gate `wait` of `task`'s stack is green. When that makes every open gate green,
+/// posts one report naming the pull request to merge first, since only a person merges a stack.
+pub(super) fn stack_green(
+    tx: &Transaction,
+    wait: i64,
+    task: i64,
+    green: bool,
+    stack: &[crate::stack::Pull],
+) -> rusqlite::Result<bool> {
+    let all_green = || -> rusqlite::Result<bool> {
+        tx.query_row(
+            "SELECT NOT EXISTS (SELECT 1 FROM waits WHERE task = ?1 AND daemon
+               AND fired IS NULL AND withdrawn IS NULL AND green IS NOT 1)",
+            [task],
+            |row| row.get(0),
+        )
+    };
+    let before = all_green()?;
+    tx.execute(
+        "UPDATE waits SET green = ?2 WHERE id = ?1",
+        params![wait, green],
+    )?;
+    let Some(bottom) = stack.iter().find(|pull| pull.state == "open") else {
+        return Ok(false);
+    };
+    if before || !all_green()? {
+        return Ok(false);
+    }
+    let key: String = tx.query_row("SELECT key FROM tasks WHERE id = ?1", [task], |row| {
+        row.get(0)
+    })?;
+    let line = format!(
+        "the stack of task {task} ({key}) is green: merge #{} first",
+        bottom.number()
+    );
+    crate::post::report(tx, "priory", &line)
+        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
+    Ok(false)
+}
+
+/// A daemon's ask about a stack: its stable name, so a repeated event asks once, and its question.
+pub(super) struct StackAsk {
+    pub(super) name: String,
+    question: String,
+    onto: String,
+}
+
+/// The ask about the pull request at `at` of `stack`, which closed without a merge.
+pub(super) fn stranded(task: i64, stack: &[crate::stack::Pull], at: usize) -> StackAsk {
+    let pull = &stack[at];
+    let above = open_above(stack, at);
+    let based = match above.len() {
+        0 => String::new(),
+        1 => format!(", and {} is based on it", listed(&above)),
+        _ => format!(", and {} are based on it", listed(&above)),
+    };
+    StackAsk {
+        name: format!("stack-{task}-closed-{}", pull.number()),
+        question: format!(
+            "#{} ({} of {}) closed without a merge{based}. What should the worker do?",
+            pull.number(),
+            at + 1,
+            stack.len()
+        ),
+        onto: pull.base.clone(),
+    }
+}
+
+/// Whether a person answered the daemon's ask `name`: their decision stands, so the same event
+/// never asks again.
+pub(super) fn answered(tx: &Transaction, name: &str) -> rusqlite::Result<bool> {
+    tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM asks WHERE name = ?1 AND answer IS NOT NULL)",
+        [name],
+        |row| row.get(0),
+    )
+}
+
+/// The ask when `resource`, the bottom of `stack`, is now based on another branch than its trunk,
+/// as when someone retargets it by hand: Priory cannot tell where the stack should land. The
+/// `expected` base, which a stacked task's bottom moves to once its parent's pull request merges,
+/// asks no one, even when the retarget arrives before that merge.
+pub(super) fn retargeted(
+    task: i64,
+    stack: &[crate::stack::Pull],
+    resource: &str,
+    seen: &Seen,
+    expected: Option<&str>,
+) -> Option<StackAsk> {
+    let bottom = stack.first().filter(|_| stack.len() > 1)?;
+    let base = seen.data["base_branch"].as_str()?;
+    if bottom.resource != resource || base == bottom.base || Some(base) == expected {
+        return None;
+    }
+    Some(StackAsk {
+        name: format!("stack-{task}-retargeted-{}", bottom.number()),
+        question: format!(
+            "#{}, the bottom of the stack, is now based on {base}, not {}. What should the worker do?",
+            bottom.number(),
+            bottom.base
+        ),
+        onto: bottom.base.clone(),
+    })
+}
+
+/// The base of the pull request that the task `task` stacks on from `branch`, its bottom's base:
+/// where GitHub retargets that bottom once the parent's pull request merges.
+pub(super) fn expected_base(
+    tx: &Transaction,
+    task: i64,
+    branch: &str,
+) -> rusqlite::Result<Option<String>> {
+    tx.query_row(
+        "SELECT parent.base FROM tasks JOIN pull_requests AS parent
+           ON parent.task = tasks.base_task AND parent.branch = ?2
+         WHERE tasks.id = ?1 ORDER BY parent.created DESC LIMIT 1",
+        params![task, branch],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+/// The open pull requests above position `at` of `stack`, as `#8`.
+fn open_above(stack: &[crate::stack::Pull], at: usize) -> Vec<String> {
+    stack[at + 1..]
+        .iter()
+        .filter(|pull| pull.state == "open")
+        .map(|pull| format!("#{}", pull.number()))
+        .collect()
+}
+
+/// `#8`, `#8 and #9`, or `#8, #9 and #10`.
+fn listed(items: &[String]) -> String {
+    match items.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// Puts `asked` about a stack to a person for `task`, as `ask_person` does.
+pub(super) fn ask_stack(tx: &Transaction, task: i64, asked: StackAsk) -> rusqlite::Result<bool> {
+    let options = [format!("restack onto {}", asked.onto), "stop".to_owned()];
+    ask_person(tx, task, &asked.name, &asked.question, &options, None)
+}
+
+/// Puts the daemon's ask `name` to a person for `task`, once by its name, and ends the task's
+/// gates: the answer wakes the agent. A dismissed or withdrawn ask of that name is asked again as
+/// its next revision.
+pub(crate) fn ask_person(
+    tx: &Transaction,
+    task: i64,
+    name: &str,
+    question: &str,
+    options: &[String],
+    title: Option<&str>,
+) -> rusqlite::Result<bool> {
+    let options = serde_json::json!(options).to_string();
+    tx.execute(
+        "INSERT INTO asks (task, step, kind, name, question, options, title)
+         SELECT id, step, 'agent', ?2, ?3, ?4, ?5 FROM tasks WHERE id = ?1
+         ON CONFLICT (name) DO UPDATE SET revision = revision + 1, withdrawn = NULL,
+           withdrawn_reason = NULL, step = excluded.step, question = excluded.question,
+           options = excluded.options, title = excluded.title
+         WHERE withdrawn IS NOT NULL AND answer IS NULL",
+        params![task, name, question, options, title],
+    )?;
+    tx.execute(
+        "UPDATE waits SET withdrawn = 1, withdrawn_reason = 'asked' WHERE task = ?1 AND daemon
+         AND fired IS NULL AND withdrawn IS NULL",
+        [task],
+    )?;
+    Ok(true)
+}
+
+/// Fires the gate `wait` of a stack's pull request that merged: the task is done once every pull
+/// request merged, and wakes to restack the ones still open above it.
+pub(super) fn merged(
+    tx: &Transaction,
+    wait: i64,
+    task: i64,
+    resource: &str,
+    close: &Seen,
+    stack: &[crate::stack::Pull],
+    factory: &Factory,
+) -> rusqlite::Result<Fired> {
+    if stack.iter().all(|pull| pull.state == "merged") {
+        return done(tx, wait, task, close.seq, factory);
+    }
+    let above = stack
+        .iter()
+        .position(|pull| pull.resource == resource)
+        .map(|at| open_above(stack, at))
+        .unwrap_or_default();
+    if above.is_empty() {
+        mark_fired(tx, wait, Some(close.seq))?;
+        return Ok((true, None));
+    }
+    let onto = close.data["base_branch"].as_str().unwrap_or("its base");
+    let number = resource.rsplit_once('#').map_or("", |(_, number)| number);
+    let text = format!("#{number} merged; rebase {} onto {onto}", listed(&above));
+    fire(tx, wait, task, &text, Some(close.seq))?;
+    Ok((true, None))
+}
+
+/// Tells each task stacked on the merged pull request in `close`, the event `seq`, to rebase its
+/// open pull requests onto the merged one's base. A stacked task expects that retarget, so its
+/// bottom pull request's base becomes that base and no person is asked. The line fires the task's
+/// gate, reaches it while it runs, or reopens it when its checks already made it done.
+pub(crate) fn restack_stacked(
+    tx: &Transaction,
+    trace: &Trace,
+    seq: i64,
+    close: &Value,
+) -> rusqlite::Result<()> {
+    let (Some(repo), Some(number), Some(branch)) = (
+        close["repo"].as_str(),
+        close["pull_request"].as_u64(),
+        close["head_branch"].as_str(),
+    ) else {
+        return Ok(());
+    };
+    let resource = route::pull_request(repo, number);
+    let onto = close["base_branch"].as_str().unwrap_or("its base");
+    let stacked: Vec<i64> = tx
+        .prepare(
+            "SELECT DISTINCT tasks.id
+             FROM tasks JOIN pull_requests AS parent
+               ON parent.task = tasks.base_task AND parent.resource = ?1
+             JOIN pull_requests AS own ON own.task = tasks.id AND own.base = ?2
+               AND own.state = 'open'
+             WHERE tasks.state NOT IN ('failed', 'dropped') ORDER BY tasks.id",
+        )?
+        .query_map(params![resource, branch], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for task in stacked {
+        tx.execute(
+            "UPDATE pull_requests SET base = ?3 WHERE task = ?1 AND base = ?2 AND state = 'open'",
+            params![task, branch, onto],
+        )?;
+        let stack = crate::stack::of(tx, task)?;
+        let open: Vec<String> = stack
+            .iter()
+            .filter(|pull| pull.state == "open")
+            .map(|pull| format!("#{}", pull.number()))
+            .collect();
+        let text = format!("#{number} merged; rebase {} onto {onto}", listed(&open));
+        tell_stacked(tx, trace, task, &text, Some(seq))?;
+    }
+    Ok(())
+}
+
+/// Tells the stacked `task` `text`, from the event `seq` when one brought it: the line fires its
+/// gate, reaches it while it runs, reopens it when its checks already made it done, or waits in its
+/// queue while it sleeps on an ask or is held, for the run that wakes it.
+pub(crate) fn tell_stacked(
+    tx: &Transaction,
+    trace: &Trace,
+    task: i64,
+    text: &str,
+    seq: Option<i64>,
+) -> rusqlite::Result<()> {
+    let (state, workflow, step, generation): (String, String, String, i64) = tx.query_row(
+        "SELECT state, workflow, step, generation FROM tasks WHERE id = ?1",
+        [task],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    )?;
+    let gate: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM waits WHERE task = ?1 AND daemon AND fired IS NULL
+             AND withdrawn IS NULL ORDER BY id LIMIT 1",
+            [task],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match (gate, state.as_str()) {
+        (Some(gate), _) => fire(tx, gate, task, text, seq)?,
+        (None, "done") => {
+            let stack = crate::stack::of(tx, task)?;
+            let bottom = stack.first().map(|pull| pull.resource.clone());
+            let bottom = bottom.unwrap_or_default();
+            let generation = reenter(tx, trace, task, &workflow, &step, generation, &bottom)?;
+            let text = format!("This done task reopened as generation {generation}: {text}");
+            wake_on(tx, task, &text, seq)?;
+            crate::state::restart(tx, task)?;
+            trace::reopened(tx, trace, task, &bottom, Some(&bottom))?;
+        }
+        (None, "failed" | "dropped") => {}
+        (None, _) => {
+            tx.execute(
+                "INSERT INTO outbox (task, text) VALUES (?1, ?2)",
+                params![task, text],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Fires the daemon's checks wait `wait` on the event `seq` and marks its task done, or enters
+/// the step the gate waited to enter. A run a person's `say` started ends when the task is done or
+/// that step does.
+pub(super) fn done(
+    tx: &Transaction,
+    wait: i64,
+    task: i64,
+    seq: i64,
+    factory: &Factory,
+) -> rusqlite::Result<Fired> {
+    mark_fired(tx, wait, Some(seq))?;
+    let (workflow, after): (String, Option<String>) = tx.query_row(
+        "SELECT tasks.workflow, waits.after FROM waits JOIN tasks ON tasks.id = waits.task
+         WHERE waits.id = ?1",
+        [wait],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    // A person's `say` may have started a run while the task slept on its gate.
+    let live: Option<String> = tx
+        .query_row(
+            "SELECT session FROM runs WHERE task = ?1 AND ended IS NULL",
+            [task],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let from = match live {
+        Some(session) => run(tx, &session)?,
+        None => None,
+    };
+    let Some(after) = after else {
+        let reason = stranded_say(tx, task)?;
+        set(tx, task, "done", None, reason.as_deref())?;
+        let Some(from) = from else {
+            return Ok((true, None));
+        };
+        end(tx, from.id, "done")?;
+        return Ok((true, Some(from.tmux)));
+    };
+    let kill = step_in(
+        tx,
+        task,
+        &workflow,
+        &after,
+        from.as_ref(),
+        "",
+        factory,
+        false,
+    )?;
+    Ok((true, kill))
+}
+
+/// The reason a task ends done with a person's `say` that no run read, such as at a merge. The say
+/// stays queued, so a reopen still carries it.
+fn stranded_say(tx: &Transaction, task: i64) -> rusqlite::Result<Option<String>> {
+    let said: Option<String> = tx
+        .query_row(
+            "SELECT said FROM says CROSS JOIN outbox ON outbox.id = says.outbox WHERE task = ?1
+         AND state IN ('queued', 'attempted') ORDER BY id LIMIT 1",
+            [task],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(said.map(|said| {
+        let said = one_line(&said);
+        let said = said.strip_prefix(SAYS).unwrap_or(&said);
+        format!("done with a say no run read: {said}")
+    }))
+}
+
+/// Whether `task` owns a pull request and every one of its stack merged.
+pub(crate) fn all_merged(tx: &Connection, task: i64) -> rusqlite::Result<bool> {
+    let stack = crate::stack::of(tx, task)?;
+    if !stack.is_empty() {
+        return Ok(stack.iter().all(|pull| pull.state == "merged"));
+    }
+    let Some(resource) = pull_request(tx, task)? else {
+        return Ok(false);
+    };
+    let merged = tx
+        .query_row(
+            "SELECT json_extract(data, '$.merged') FROM inbox WHERE type = 'github.pull_request.closed'
+             AND 'github:' || json_extract(data, '$.repo') || '#' || json_extract(data, '$.pull_request') = ?1
+             ORDER BY seq DESC LIMIT 1",
+            params![resource],
+            |row| row.get::<_, Option<bool>>(0),
+        )
+        .optional()?
+        .flatten();
+    Ok(merged == Some(true))
+}
+
+/// Whether a pull request `task` owns closed without a merge: one of its stack, or its only one.
+pub(crate) fn closed_unmerged(db: &Connection, task: i64) -> rusqlite::Result<bool> {
+    let stack = crate::stack::of(db, task)?;
+    if !stack.is_empty() {
+        return Ok(stack.iter().any(|pull| pull.state == "closed"));
+    }
+    let Some(resource) = pull_request(db, task)? else {
+        return Ok(false);
+    };
+    let merged = db
+        .query_row(
+            "SELECT json_extract(data, '$.merged') FROM inbox WHERE type = 'github.pull_request.closed'
+             AND 'github:' || json_extract(data, '$.repo') || '#' || json_extract(data, '$.pull_request') = ?1
+             ORDER BY seq DESC LIMIT 1",
+            params![resource],
+            |row| row.get::<_, Option<bool>>(0),
+        )
+        .optional()?
+        .flatten();
+    Ok(merged == Some(false))
+}

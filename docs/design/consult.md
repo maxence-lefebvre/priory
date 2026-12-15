@@ -35,23 +35,23 @@ inheritance above. The first slice checked each against Claude Code's own help a
 ## What existed when this note was written
 
 - An agent lists its `mcpServers` (`crates/priory-factory/src/factory.rs:776`,
-  [agents.md](../reference/agents.md)). From a search of the code, nothing passes that list to
-  the run: the daemon hashes it into the session's identity
-  (`crates/priory-core/src/daemon.rs:1981`), `priory check --explain` reads it, and a Claude Code
+  [agents.md](../reference/agents.md)). From a search of the code, nothing passes that list to the
+  run: the daemon hashes it into the session's identity (`definition` in
+  `crates/priory-core/src/daemon/launches.rs`), `priory check --explain` reads it, and a Claude Code
   run gets `--mcp-config` with the `priory` server alone
   (`crates/priory-runtime/src/runtime.rs:605`), without `--strict-mcp-config`. So a run today has
-  the `priory` server plus whatever the person's own Claude Code configuration holds, whatever
-  its agent lists. Only the headless calls pass `--strict-mcp-config` (`runtime.rs:1367`).
+  the `priory` server plus whatever the person's own Claude Code configuration holds, whatever its
+  agent lists. Only the headless calls pass `--strict-mcp-config` (`runtime.rs:1367`).
 - Giving every agent every server has a price: each server's tool list fills the context of
   every run, and each server's credentials reach an agent that also pushes code.
 - `finding` hands a problem to a new task and does not wait for it
   ([tools.md](../reference/tools.md#findingkey-title-details)). The run that called it never hears
   what the fix task learned.
 - `ask` puts a question to a person and sleeps until the answer
-  (`crates/priory-core/src/tools.rs:636`).
-- Under `hands-off`, the daemon already queues a short task of another agent for one question,
-  and brings its answer back: the lead task, with the trigger `priory/lead` and a built-in
-  workflow of one step (`tools.rs:2418`, `:2448`). Each one costs a worktree.
+  (`ask` in `crates/priory-core/src/tools/asks.rs`).
+- Under `hands-off`, the daemon already queues a short task of another agent for one question, and
+  brings its answer back: the lead task, with the trigger `priory/lead` and a built-in workflow of
+  one step (`call_lead` and `lead_answer` in `tools/leads.rs`). Each one costs a worktree.
 - A run learns the factory's skills from an index of names and one-line descriptions: Claude Code
   through its plugin folder, Codex through lines in its instructions
   ([skills.md](../daemon/skills.md)). Every agent has a one-line `description`

@@ -29,12 +29,13 @@ The PRD lists the risk and no mitigation: "Agents run with the user's credential
   tmux server's environment, which is the daemon's when the daemon started the server.
 - The only variables a run loses are the twelve a Claude Code session sets for its children
   (`runtime.rs:499`, `:835`).
-- The run's extra variables are the telemetry ids, `PRIORY_GUARD` and the connectors list
-  (`crates/priory-core/src/daemon.rs:1930`, `:2163`).
+- The run's extra variables are the telemetry ids, `PRIORY_GUARD` and the connectors list (`start`
+  in `crates/priory-core/src/daemon/starts.rs`, `compact_idle` in
+  `crates/priory-core/src/daemon/launches.rs`).
 - The factory names its own secrets by variable, never by value: the server's `token_env`
   (`crates/priory-factory/src/factory.rs:291`) and each webhook's `secret_env` (`:381`).
   `secret_envs` lists them (`:1985`), and only the screen's redaction reads the list
-  (`crates/priory-core/src/screen.rs:53`, `daemon.rs:1275`).
+  (`crates/priory-core/src/screen.rs:53`, `verdict` in `daemon/tending.rs`).
 - So, from the code and not from a test: a run can read the server's token, every webhook secret
   and every other variable of the daemon. It also uses the person's `gh` login, git credentials
   and SSH keys, since it runs as the same user.

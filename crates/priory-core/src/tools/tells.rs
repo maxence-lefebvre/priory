@@ -1,0 +1,291 @@
+use super::*;
+
+/// The most lines an open step ask shows of what came while it waited; later ones are counted.
+const TOLD: usize = 5;
+
+/// What starts each line `tell_ask` adds to an ask.
+const WAITED: &str = "While this waited: ";
+
+/// Adds `line` to the open step ask of `task` as its next revision, which pushes, so the person
+/// who answers reads it. Past `TOLD` lines it only counts them on the ask, with no new revision,
+/// so text from outside can neither grow the ask nor keep a person's answer stale. Returns whether
+/// the task waits on such an ask.
+pub(crate) fn tell_ask(tx: &Transaction, task: i64, line: &str) -> rusqlite::Result<bool> {
+    let open = tx
+        .query_row(
+            "SELECT id, text FROM asks WHERE id = (SELECT max(id) FROM asks WHERE task = ?1
+               AND kind = 'step' AND answer IS NULL AND withdrawn IS NULL)",
+            [task],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<String>>(1)?)),
+        )
+        .optional()?;
+    let Some((ask, text)) = open else {
+        return Ok(false);
+    };
+    let text = text.unwrap_or_default();
+    let told = text
+        .split("\n\n")
+        .filter(|part| part.starts_with(WAITED) && more(part).is_none())
+        .count();
+    if told < TOLD {
+        let text = if text.is_empty() {
+            format!("{WAITED}{line}")
+        } else {
+            format!("{text}\n\n{WAITED}{line}")
+        };
+        tx.execute(
+            "UPDATE asks SET revision = revision + 1, text = ?2 WHERE id = ?1",
+            params![ask, text],
+        )?;
+        unroute(tx, ask)?;
+        return Ok(true);
+    }
+    let (kept, counted) = match text.rsplit_once("\n\n") {
+        Some((kept, last)) if more(last).is_some() => (kept, more(last).unwrap_or(0)),
+        _ => (text.as_str(), 0),
+    };
+    let text = format!("{kept}\n\n{WAITED}and {} more.", counted + 1);
+    tx.execute(
+        "UPDATE asks SET text = ?2 WHERE id = ?1",
+        params![ask, text],
+    )?;
+    Ok(true)
+}
+
+/// Returns ask `ask` to the person at its new revision: its lead was called for the earlier one, so
+/// the lead's answer would be refused.
+pub(super) fn unroute(tx: &Transaction, ask: i64) -> rusqlite::Result<()> {
+    tx.execute(
+        "UPDATE asks SET routed = NULL,
+           question = question || ' (' || routed || ' did not answer: the ask changed while it waited)'
+         WHERE id = ?1 AND routed IS NOT NULL",
+        [ask],
+    )?;
+    drop_lead(tx, ask, &format!("ask {ask} changed while it waited"))
+}
+
+/// The count in an ask's `While this waited: and N more.` line.
+fn more(part: &str) -> Option<u64> {
+    part.strip_prefix(WAITED)?
+        .strip_prefix("and ")?
+        .strip_suffix(" more.")?
+        .parse()
+        .ok()
+}
+
+/// Who said what on which resource in an event, `ana on owner/repo#42: Also the empty case. URL`,
+/// for a person to read on an ask.
+pub(crate) fn heard(kind: &str, subject: Option<&str>, data: &Value) -> String {
+    let who = data["actor"]
+        .as_str()
+        .or(data["user"].as_str())
+        .unwrap_or(kind);
+    let said = ["body", "text", "title"]
+        .iter()
+        .find_map(|field| data[field].as_str())
+        .and_then(|text| text.lines().find(|line| !line.trim().is_empty()))
+        .unwrap_or(kind);
+    let url = data["url"].as_str().unwrap_or_default();
+    let (who, said, url) = (
+        crate::judge::short(who),
+        crate::judge::short(said),
+        crate::judge::short(url),
+    );
+    format!("{who} on {}: {said} {url}", subject.unwrap_or("-"))
+        .trim_end()
+        .to_owned()
+}
+
+/// Moves a failed or dropped task back into its step, or `act.step`, as its next generation, and
+/// withdraws the open asks and waits of the earlier ones so that no late answer or event reaches it.
+pub(super) fn revive(
+    tx: &Transaction,
+    act: &Act,
+    factory: &Factory,
+) -> rusqlite::Result<Result<String, String>> {
+    let workflows = &factory.workflows;
+    let (key, workflow, at, state, reason, generation) = tx.query_row(
+        "SELECT key, workflow, step, state, reason, generation FROM tasks WHERE id = ?1",
+        [act.task],
+        |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, Option<String>>(4)?,
+                row.get::<_, i64>(5)?,
+            ))
+        },
+    )?;
+    if !["failed", "dropped"].contains(&state.as_str()) {
+        return Ok(Err(format!(
+            "task {} is {state}, not failed or dropped",
+            act.task
+        )));
+    }
+    let target = act.step.as_deref().unwrap_or(&at);
+    let Some(entered) = step(workflows, &workflow, target) else {
+        return Ok(Err(format!("step {target} is not in workflow {workflow}")));
+    };
+    if let Some(rival) = rival(tx, act.task, &key)? {
+        return Ok(Err(rival));
+    }
+    let generation = generation + 1;
+    regenerate(tx, act.task, generation)?;
+    crate::hold::revived(tx, act.task)?;
+    enter(tx, act.task, &workflow, target, None, "", factory)?;
+    if entered.decides == Decider::Model {
+        let after = reason.map_or(state.clone(), |reason| format!("{state}: {reason}"));
+        let text = format!(
+            "A person revived this task as generation {generation} after it was {after}. The asks and waits of its earlier generation are withdrawn. Check the worktree, then continue."
+        );
+        queue_first(tx, act.task, &text)?;
+    }
+    crate::state::restart(tx, act.task)?;
+    let now: String = tx.query_row("SELECT state FROM tasks WHERE id = ?1", [act.task], |row| {
+        row.get(0)
+    })?;
+    let timed = crate::state::pause_banner(tx)?.is_some_and(|(_, until)| until.is_some());
+    let unpause = if timed { "" } else { ", until priory unpause" };
+    let paused = match crate::state::paused(tx)? {
+        Some(paused) if ["queued", "ready"].contains(&now.as_str()) => {
+            format!("; {paused}{unpause}")
+        }
+        _ => String::new(),
+    };
+    Ok(Ok(format!(
+        "task {} is {now} at {target}, generation {generation}{paused}",
+        act.task
+    )))
+}
+
+/// The active task that holds the `key` or a resource of the ended `task`, as why it cannot restart.
+pub(crate) fn rival(tx: &Connection, task: i64, key: &str) -> rusqlite::Result<Option<String>> {
+    let active = tx
+        .query_row(
+            "SELECT id FROM tasks WHERE key = ?1 AND state NOT IN ('done', 'failed', 'dropped')",
+            [key],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()?;
+    if let Some(active) = active {
+        return Ok(Some(format!(
+            "task {active} is already active on key {key}"
+        )));
+    }
+    tx.query_row(
+        "SELECT owned.resource, tasks.id FROM owned JOIN owned AS mine ON mine.resource = owned.resource
+         JOIN tasks ON tasks.id = owned.task
+         WHERE mine.task = ?1 AND owned.task != ?1 AND tasks.state NOT IN ('done', 'failed', 'dropped')
+         ORDER BY tasks.id LIMIT 1",
+        [task],
+        |row| {
+            Ok(format!(
+                "task {} is already active on {}",
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(0)?
+            ))
+        },
+    )
+    .optional()
+}
+
+/// Makes `generation` the task's, withdrawing the open asks, waits and queued prompts of the
+/// earlier ones so that no late answer or event reaches it. A person's unread `say` stays queued,
+/// so the new generation's first prompt carries it.
+pub(super) fn regenerate(tx: &Transaction, task: i64, generation: i64) -> rusqlite::Result<()> {
+    tx.execute(
+        "INSERT INTO generations (task, after)
+         SELECT ?1, coalesce(max(id), 0) FROM runs WHERE task = ?1",
+        [task],
+    )?;
+    tx.execute(
+        "UPDATE asks SET withdrawn = 1, withdrawn_reason = 'revived' WHERE task = ?1
+         AND answer IS NULL AND withdrawn IS NULL",
+        [task],
+    )?;
+    tx.execute(
+        "UPDATE waits SET withdrawn = 1, withdrawn_reason = 'revived' WHERE task = ?1
+         AND fired IS NULL AND withdrawn IS NULL",
+        [task],
+    )?;
+    // A kept say carries none of the events or news that were merged into its row. They move to a
+    // withdrawn copy of the row, so neither `unread` nor `catch_up` reads them again.
+    let kept = tx
+        .prepare(
+            "SELECT id FROM says CROSS JOIN outbox ON outbox.id = says.outbox
+             WHERE task = ?1 AND state IN ('queued', 'held')",
+        )?
+        .query_map([task], |row| row.get::<_, i64>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for id in kept {
+        tx.execute(
+            "INSERT INTO outbox (task, text, state) SELECT task, text, 'withdrawn' FROM outbox
+             WHERE id = ?1",
+            [id],
+        )?;
+        let withdrawn = tx.last_insert_rowid();
+        for table in ["inbox", "news", "subscription_deliveries"] {
+            tx.execute(
+                &format!("UPDATE {table} SET outbox = ?2 WHERE outbox = ?1"),
+                [id, withdrawn],
+            )?;
+        }
+    }
+    tx.execute(
+        "UPDATE outbox SET
+           state = iif(EXISTS (SELECT 1 FROM says WHERE says.outbox = outbox.id), 'queued', 'withdrawn'),
+           text = coalesce((SELECT said FROM says WHERE says.outbox = outbox.id), text)
+         WHERE task = ?1 AND state IN ('queued', 'held')",
+        [task],
+    )?;
+    tx.execute(
+        "UPDATE tasks SET generation = ?2 WHERE id = ?1",
+        [task, generation],
+    )
+    .map(drop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// A state with task 1 waiting on an open step ask at revision 1.
+    fn waiting() -> Connection {
+        let db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks
+               (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered)
+             VALUES ('cli:a', 'build', 'approve', 'asleep', 'now', 'cli', 0, 'cli', 'a',
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+             INSERT INTO asks (task, step, kind, question, options)
+             VALUES (1, 'approve', 'step', 'Merge it?', '[\"yes\",\"no\"]');",
+        )
+        .unwrap();
+        db
+    }
+
+    #[test]
+    fn an_ask_keeps_five_lines_of_what_came_while_it_waited_then_counts_the_rest() {
+        let mut db = waiting();
+        let tx = db.transaction().unwrap();
+        let long = json!({ "actor": "eve", "body": "x".repeat(10_000), "url": "u" });
+        for _ in 0..8 {
+            let line = heard("github.issues.comment", Some("owner/repo#42"), &long);
+            assert!(tell_ask(&tx, 1, &line).unwrap());
+        }
+
+        let (revision, text): (i64, String) = tx
+            .query_row("SELECT revision, text FROM asks WHERE id = 1", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(revision, 6);
+        let parts: Vec<&str> = text.split("\n\n").collect();
+        assert_eq!(parts.len(), 6, "{text}");
+        assert!(parts[0].len() < 300, "{}", parts[0]);
+        assert_eq!(parts[5], "While this waited: and 3 more.");
+    }
+}

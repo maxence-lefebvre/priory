@@ -1,0 +1,437 @@
+use super::*;
+
+/// The first words of a person's `say` text in the agent's prompt.
+pub(crate) const SAYS: &str = "A person says: ";
+
+/// As `say`, but a task that waits on a step's ask, where no agent runs while a person decides,
+/// shows `text` on that ask and queues it for its next agent run.
+pub(crate) fn say_or_hold(
+    tx: &Transaction,
+    task: i64,
+    text: &str,
+    state: &str,
+    workflows: &Workflows,
+) -> rusqlite::Result<Result<String, String>> {
+    if !["done", "failed", "dropped"].contains(&state) && tell_ask(tx, task, text)? {
+        tx.execute(
+            "INSERT INTO outbox (task, text) VALUES (?1, ?2)",
+            params![task, text],
+        )?;
+        hear(tx, tx.last_insert_rowid(), Some(text))?;
+        let at: String = tx.query_row("SELECT step FROM tasks WHERE id = ?1", [task], |row| {
+            row.get(0)
+        })?;
+        return Ok(Ok(format!(
+            "task {task} waits at step {at}: its ask shows it, and its next agent run reads it"
+        )));
+    }
+    queue_say(tx, task, text, state, workflows, true)
+}
+
+/// Reopens the done `task` with `text` as its first prompt on `wanted`, else its lowest open pull
+/// request, or says why not.
+pub(super) fn say_reopens(
+    tx: &Transaction,
+    trace: &Trace,
+    task: i64,
+    text: &str,
+    wanted: Option<&str>,
+) -> rusqlite::Result<Result<String, String>> {
+    let resource = match open_pull_request(tx, task, wanted)? {
+        Ok(resource) => resource,
+        Err(why) => return Ok(Err(format!("task {task} is done and {why}"))),
+    };
+    let target = match reopens_at(tx, &trace.factory.workflows, task, &resource)? {
+        Ok(target) => target,
+        Err(why) => return Ok(Err(format!("task {task} is done and {why}"))),
+    };
+    let (workflow, at, generation): (String, String, i64) = tx.query_row(
+        "SELECT workflow, step, generation FROM tasks WHERE id = ?1",
+        [task],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    let generation = reenter(tx, trace, task, &workflow, &at, generation, &resource)?;
+    let prompt = format!(
+        "{text}\nThis reopened your done task as generation {generation}: {resource} is still open. Check the worktree, then continue."
+    );
+    wake_on(tx, task, &prompt, None)?;
+    crate::state::restart(tx, task)?;
+    trace::reopened(tx, trace, task, &resource, Some(&resource))?;
+    Ok(Ok(format!(
+        "task {task} reopened at {target}, generation {generation}"
+    )))
+}
+
+/// Whether a `say` on `wanted`, else on no pull request in particular, reopens the done `task`, or
+/// why not. Without `factory`, its step goes unchecked.
+pub(crate) fn says_reopens(
+    tx: &Connection,
+    task: i64,
+    factory: Option<&Factory>,
+    wanted: Option<&str>,
+) -> rusqlite::Result<Result<(), String>> {
+    let resource = match open_pull_request(tx, task, wanted)? {
+        Ok(resource) => resource,
+        Err(why) => return Ok(Err(why)),
+    };
+    match factory {
+        Some(factory) => Ok(reopens_at(tx, &factory.workflows, task, &resource)?.map(drop)),
+        None => {
+            let key: String =
+                tx.query_row("SELECT key FROM tasks WHERE id = ?1", [task], |row| {
+                    row.get(0)
+                })?;
+            Ok(rival(tx, task, &key)?.map_or(Ok(()), Err))
+        }
+    }
+}
+
+/// The step the done `task` reopens at for `resource`, or why it cannot: an active task holds its
+/// key or a resource of it, or no agent runs that step.
+fn reopens_at(
+    tx: &Connection,
+    workflows: &Workflows,
+    task: i64,
+    resource: &str,
+) -> rusqlite::Result<Result<String, String>> {
+    let (key, workflow, at): (String, String, String) = tx.query_row(
+        "SELECT key, workflow, step FROM tasks WHERE id = ?1",
+        [task],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    if let Some(rival) = rival(tx, task, &key)? {
+        return Ok(Err(rival));
+    }
+    let target = reentry(tx, workflows, task, &workflow, &at, resource)?;
+    if step(workflows, &workflow, &target).is_none_or(|step| step.decides != Decider::Model) {
+        return Ok(Err(format!(
+            "would reopen at step {target}, which no agent runs: name the step it goes back to in its workflow's `reopen`"
+        )));
+    }
+    Ok(Ok(target))
+}
+
+/// The open pull request `wanted`, else the lowest open one of `task`, or why it has none: it
+/// owns none, they merged or closed, or it does not hold `wanted`. Past its own pull requests, it
+/// holds those of its repository it subscribes to or waits on now, once an event read them open.
+pub(crate) fn open_pull_request(
+    tx: &Connection,
+    task: i64,
+    wanted: Option<&str>,
+) -> rusqlite::Result<Result<String, String>> {
+    let stack = crate::stack::of(tx, task)?;
+    let own = match stack.is_empty() {
+        true => pull_request(tx, task)?
+            .map(|resource| (resource, "open".to_owned()))
+            .into_iter()
+            .collect(),
+        false => stack
+            .into_iter()
+            .map(|pull| (pull.resource, pull.state))
+            .collect::<Vec<_>>(),
+    };
+    let mut pulls = Vec::new();
+    for (resource, state) in own {
+        let state = match state.as_str() {
+            "open" => pull_state(tx, &resource)?.unwrap_or(state),
+            _ => state,
+        };
+        pulls.push((resource, state));
+    }
+    let open = pulls.iter().any(|(_, state)| state == "open");
+    if let Some((merged, _)) = pulls.iter().find(|(_, state)| state == "merged")
+        && !open
+    {
+        return Ok(Err(format!("its pull request {merged} is merged")));
+    }
+    for resource in held(
+        tx,
+        task,
+        pulls.first().map(|(resource, _)| resource.as_str()),
+    )? {
+        if pulls
+            .iter()
+            .any(|(known, _)| known.eq_ignore_ascii_case(&resource))
+        {
+            continue;
+        }
+        if let Some(state) = pull_state(tx, &resource)? {
+            pulls.push((resource, state));
+        }
+    }
+    if let Some(wanted) = wanted {
+        return Ok(
+            match pulls
+                .into_iter()
+                .find(|(known, _)| known.eq_ignore_ascii_case(wanted))
+            {
+                Some((resource, state)) if state == "open" => Ok(resource),
+                Some((resource, state)) => Err(format!("its pull request {resource} is {state}")),
+                None => Err(format!("does not hold {wanted}")),
+            },
+        );
+    }
+    let mut why = "owns no pull request".to_owned();
+    for (resource, state) in pulls {
+        if state == "open" {
+            return Ok(Ok(resource));
+        }
+        why = format!("its pull request {resource} is {state}");
+    }
+    Ok(Err(why))
+}
+
+/// The pull requests of the repository of `task` it subscribes to or waits on now, by name. Its
+/// repository is the one it was requested in, else that of `own`, its own pull request, or its key.
+fn held(tx: &Connection, task: i64, own: Option<&str>) -> rusqlite::Result<Vec<String>> {
+    let (repo, key): (Option<String>, String) =
+        tx.query_row("SELECT repo, key FROM tasks WHERE id = ?1", [task], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+    let named = own.unwrap_or(&key).strip_prefix("github:");
+    let repo =
+        repo.or_else(|| named.and_then(|name| name.split(['#', ':']).next().map(str::to_owned)));
+    let Some(repo) = repo else {
+        return Ok(Vec::new());
+    };
+    tx.prepare(
+        "SELECT resource FROM (SELECT resource FROM subscriptions WHERE task = ?1
+           UNION SELECT resource FROM waits WHERE task = ?1
+             AND kind IN ('pull_request', 'checks', 'review') AND fired IS NULL AND withdrawn IS NULL)
+         WHERE substr(resource, 1, length(?2) + 8) = 'github:' || ?2 || '#' COLLATE NOCASE
+         ORDER BY CAST(substr(resource, length(?2) + 9) AS INTEGER), resource",
+    )?
+    .query_map(params![task, repo], |row| row.get(0))?
+    .collect()
+}
+
+/// The query of the state of the pull request `resource`, an SQL expression, with `?2` the closed
+/// event's type. It repeats the expression of the `inbox_by_pull_nocase` index, so the lookup seeks it.
+pub(super) fn pull_state_sql(resource: &str) -> String {
+    format!(
+        "SELECT state FROM (
+   SELECT seq, CASE WHEN type = ?2 AND json_extract(data, '$.merged') = 1 THEN 'merged'
+     WHEN type != ?2 AND json_extract(data, '$.open') = 1 THEN 'open' ELSE 'closed' END AS state
+   FROM inbox
+   WHERE 'github:' || json_extract(data, '$.repo') || '#' || json_extract(data, '$.pull_request')
+     = {resource} COLLATE NOCASE
+   AND json_extract(data, '$.pull_request') IS NOT NULL
+   AND (type = ?2 OR json_extract(data, '$.open') IS NOT NULL))
+ ORDER BY state = 'merged' DESC, seq DESC LIMIT 1"
+    )
+}
+
+/// Whether the newest event that says so read the pull request `resource` `open`, `closed` or
+/// `merged`, if one did. A merge stands whatever came after it.
+fn pull_state(tx: &Connection, resource: &str) -> rusqlite::Result<Option<String>> {
+    tx.query_row(&pull_state_sql("?1"), params![resource, CLOSED], |row| {
+        row.get(0)
+    })
+    .optional()
+}
+
+/// Queues `text` as the next prompt of the agent at the task's model step, as an answer
+/// is: typed once its run is idle, or waking an asleep task into a new run that resumes the session.
+pub(crate) fn say(
+    tx: &Transaction,
+    task: i64,
+    text: &str,
+    state: &str,
+    workflows: &Workflows,
+) -> rusqlite::Result<Result<String, String>> {
+    queue_say(tx, task, text, state, workflows, false)
+}
+
+/// As `say`, and marks the queued `text` as a person's own when `person`.
+fn queue_say(
+    tx: &Transaction,
+    task: i64,
+    text: &str,
+    state: &str,
+    workflows: &Workflows,
+    person: bool,
+) -> rusqlite::Result<Result<String, String>> {
+    let said = person.then_some(text);
+    if ["done", "failed", "dropped"].contains(&state) {
+        return Ok(Err(format!("task {task} is {state}")));
+    }
+    let (workflow, at): (String, String) = tx.query_row(
+        "SELECT workflow, step FROM tasks WHERE id = ?1",
+        [task],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    if step(workflows, &workflow, &at).is_none_or(|step| step.decides != Decider::Model) {
+        return Ok(Err(format!(
+            "task {task} is at step {at}, which no agent runs"
+        )));
+    }
+    // A task with no run and no queued prompt still has its step's prompt to build at its first
+    // run, which a queued text would skip.
+    let unstarted: bool = tx.query_row(
+        "SELECT NOT EXISTS (SELECT 1 FROM runs WHERE task = ?1)
+         AND NOT EXISTS (SELECT 1 FROM outbox WHERE task = ?1 AND state = 'queued')",
+        [task],
+        |row| row.get(0),
+    )?;
+    if unstarted {
+        return Ok(Err(format!(
+            "task {task} has no run yet: say it once its agent started"
+        )));
+    }
+    // A debater never reads it: the step after the debate does, with its first prompt.
+    if crate::debate::open(tx, task)? {
+        tx.execute(
+            "INSERT INTO outbox (task, text, state) VALUES (?1, ?2, 'held')",
+            params![task, text],
+        )?;
+        hear(tx, tx.last_insert_rowid(), said)?;
+        return Ok(Ok(format!(
+            "task {task} is in a debate at step {at}: the step after the debate reads it"
+        )));
+    }
+    let prompt = wake(tx, task, text)?;
+    tx.execute("UPDATE outbox SET wakes = 1 WHERE id = ?1", [prompt])?;
+    hear(tx, prompt, said)?;
+    let parked: Option<String> = tx
+        .query_row(
+            &format!(
+                "SELECT {} FROM asks WHERE id IN ({HELD}) AND answer IS NULL AND withdrawn IS NULL",
+                crate::listing::ASK_ID
+            ),
+            [task],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(ask) = parked.filter(|_| state == "asleep") {
+        return Ok(Ok(format!(
+            "task {task} waits for the answer to ask {ask}: its next run reads it"
+        )));
+    }
+    if state == "asleep" {
+        set_ready(tx, task)?;
+    }
+    Ok(Ok(format!("task {task} will hear it")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Task 1, done, in `octo/demo`, subscribed to its pull requests `numbers`, each read open.
+    fn subscribed(numbers: &[u32]) -> Connection {
+        let db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks
+               (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered, repo)
+             VALUES ('cli:a', 'build', 'implement', 'done', 'now', 'cli', 0, 'cli', 'a',
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'octo/demo');",
+        )
+        .unwrap();
+        for number in numbers {
+            db.execute(
+                "INSERT INTO subscriptions (task, resource) VALUES (1, ?1)",
+                [format!("github:octo/demo#{number}")],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO inbox (id, type, time, data, links, outcome)
+                 VALUES (?1, 'github.pull_request.synchronize', '2026-01-01T00:00:00Z', ?2, '[]', 'noted')",
+                params![
+                    format!("e{number}"),
+                    json!({ "repo": "Octo/Demo", "pull_request": number, "open": true }).to_string()
+                ],
+            )
+            .unwrap();
+        }
+        db
+    }
+
+    #[test]
+    fn a_pull_requests_state_is_read_in_any_case_by_a_seek_of_the_inbox() {
+        let db = subscribed(&[7]);
+
+        assert_eq!(
+            pull_state(&db, "github:octo/demo#7").unwrap().as_deref(),
+            Some("open")
+        );
+        let plan = crate::state::query_plan(&db, &pull_state_sql("?1"));
+        assert!(
+            plan.contains("USING INDEX inbox_by_pull_nocase (<expr>=?)"),
+            "{plan}"
+        );
+        let plan = crate::state::query_plan(&db, &pull_request_sql());
+        assert!(
+            plan.contains("CORRELATED SCALAR SUBQUERY")
+                && plan.contains("SEARCH inbox USING INDEX inbox_by_pull_nocase (<expr>=?)")
+                && !plan.contains("SCAN inbox"),
+            "{plan}"
+        );
+        db.execute_batch("DROP INDEX inbox_by_pull_nocase").unwrap();
+        let plan = crate::state::query_plan(&db, &pull_state_sql("?1"));
+        assert!(plan.contains("SCAN inbox"), "{plan}");
+    }
+
+    #[test]
+    fn say_reopens_a_task_on_its_lowest_numbered_open_pull_request() {
+        let db = subscribed(&[10, 9]);
+
+        assert_eq!(
+            open_pull_request(&db, 1, None).unwrap(),
+            Ok("github:octo/demo#9".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_task_whose_pull_request_merged_reads_merged_while_it_waits_on_another_tasks_open_one() {
+        let mut db = subscribed(&[]);
+        db.execute_batch(
+            "INSERT INTO tasks
+               (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered, repo)
+             VALUES ('cli:b', 'build', 'implement', 'held', 'now', 'cli', 0, 'cli', 'b',
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'octo/demo');
+             INSERT INTO holds (task, reason, kind, target, resume)
+               VALUES (2, 'after task 1', 'merged', 1, 'queued');
+             INSERT INTO actions (task, step, action, status, pull_request)
+               VALUES (1, 'implement', 'open-pr', 'done', 'github:octo/demo#3');
+             INSERT INTO runs (task, step, tmux, session) VALUES (1, 'implement', 't', 's');
+             INSERT INTO waits (task, run, kind, resource)
+               VALUES (1, 1, 'pull_request', 'github:octo/demo#9');",
+        )
+        .unwrap();
+        for (id, kind, data) in [
+            (
+                "merged",
+                CLOSED,
+                json!({ "repo": "octo/demo", "pull_request": 3, "merged": true }),
+            ),
+            (
+                "open",
+                "github.pull_request.synchronize",
+                json!({ "repo": "octo/demo", "pull_request": 9, "open": true }),
+            ),
+        ] {
+            db.execute(
+                "INSERT INTO inbox (id, type, time, data, links, outcome)
+                 VALUES (?1, ?2, '2026-01-01T00:00:00Z', ?3, '[]', 'noted')",
+                params![id, kind, data.to_string()],
+            )
+            .unwrap();
+        }
+
+        assert_eq!(
+            pull_request(&db, 1).unwrap().as_deref(),
+            Some("github:octo/demo#3")
+        );
+        assert!(all_merged(&db, 1).unwrap());
+        let tx = db.transaction().unwrap();
+        let factory = priory_factory::factory::Factory::default();
+        crate::hold::merged(&tx, &factory, &|_, _| None).unwrap();
+        let released: Option<String> = tx
+            .query_row("SELECT released_as FROM holds WHERE task = 2", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(released.as_deref(), Some("task 1 merged"));
+    }
+}

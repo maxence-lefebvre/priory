@@ -54,19 +54,21 @@ a person approved that step, unless the factory marks it autonomous with a reaso
 
 ## What existed when this note was written
 
-- The `ask` tool takes `question`, `options`, `recommendation` and `tradeoff`
-  (`crates/priory-core/src/tools.rs:636`, `:657`, `:670`). It has no confidence and no reason for
-  the recommendation beyond the trade-off ([tools.md](../reference/tools.md#askquestion-options-recommendation-tradeoff-confidence-rationale-title-text-whatwaits-nextaction-command)).
+- The `ask` tool takes `question`, `options`, `recommendation` and `tradeoff` (`ask` in
+  `crates/priory-core/src/tools/asks.rs`). It has no confidence and no reason for the recommendation
+  beyond the trade-off
+  ([tools.md](../reference/tools.md#askquestion-options-recommendation-tradeoff-confidence-rationale-title-text-whatwaits-nextaction-command)).
 - A trigger's `intervention` has two values, `plan` and `hands-off`
   (`crates/priory-factory/src/factory.rs:872`, `:1074`). Unset, every ask goes to a person
   ([triggers.md](../reference/triggers.md#intervention-and-lead)).
 - `hands-off` sends an ask to a lead agent. `lead_of` picks the asks a lead may answer
-  (`crates/priory-core/src/tools.rs:2381`). It refuses an ask that runs a command, an ask at a step
+  (`crates/priory-core/src/tools/leads.rs`). It refuses an ask that runs a command, an ask at a step
   with `approves`, and an ask whose answer can let an irreversible step run before a person decides
   again (`crates/priory-factory/src/explain.rs:141`). Asks the daemon makes itself never reach it.
-- A routed ask costs a lead task: a worktree, a run and its tokens (`tools.rs:2418`).
+- A routed ask costs a lead task: a worktree, a run and its tokens (`call_lead` in
+  `tools/leads.rs`).
 - An answer records who gave it in `answered_by`: `cli`, `serve` or `agent:<lead>`
-  (`tools.rs:3102`).
+  (`answer_in` in `tools/answers.rs`).
 - The risk estimate must never answer an ask or widen what a lead may answer
   ([risk-estimate.md](risk-estimate.md#what-it-must-never-be-used-for)).
 

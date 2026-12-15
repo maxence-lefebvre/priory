@@ -39,9 +39,9 @@ The operator decided these points. The note designs around them.
 - **The daemon reloads an edit and keeps the last good factory.** `reload::Watch::poll` in
   `crates/priory-core/src/reload.rs` fingerprints the files that `FILES` and `CONFIG_FOLDERS` name,
   and watches the reflog of `HEAD` through `reflog`. On a change it runs `rules::validated`, which
-  is `priory check`. `Live::poll` in `crates/priory-core/src/daemon.rs` applies a factory that
-  passes and strands no task. A refused edit keeps the last good factory, prints each problem once
-  through `reload::report`, and writes a `factory.config.refused` trace record through
+  is `priory check`. `Live::poll` in `crates/priory-core/src/daemon/serving.rs` applies a factory
+  that passes and strands no task. A refused edit keeps the last good factory, prints each problem
+  once through `reload::report`, and writes a `factory.config.refused` trace record through
   `reload::record`. A pull that moves files is such an edit, so the daemon reloads a pulled factory
   with no new code.
 - **The intake starts again on a validated edit.** `intake_run` in `crates/priory/src/main.rs`
@@ -81,7 +81,7 @@ own code writes there. Task worktrees, clones, spools and the push keys are unde
 | Path or writer | Where it comes from | Where it moves |
 | -------------- | ------------------- | -------------- |
 | Files a factory script writes to its current folder | These programs run with the factory folder as their current folder: a `[pre]` script (`pre::decide` in `crates/priory-intake/src/pre.rs`), an `[asks] deliver` command (`deliver::tick` in `crates/priory-core/src/deliver.rs`), a `[runs] attach` command (`attach::start` in `crates/priory-core/src/attach.rs`), a decision model (`decision::call` in `crates/priory-core/src/decision.rs`) and an `intent` scorer (`intent::call` in `crates/priory-core/src/intent.rs`) | A folder per program under Priory home, such as `$PRIORY_HOME/scripts/<kind>/`, given as the current folder and as `PRIORY_SCRATCH` |
-| Files a `run` action writes when its task has no worktree | `start_command` in `crates/priory-core/src/daemon.rs` runs it in the factory folder when `due.worktree` is empty | `$PRIORY_HOME/tasks/<task>/`, its folder for the task |
+| Files a `run` action writes when its task has no worktree | `start_command` in `crates/priory-core/src/daemon/actions.rs` runs it in the factory folder when `due.worktree` is empty | `$PRIORY_HOME/tasks/<task>/`, its folder for the task |
 | Upgrade backups, such as `priory.db.upgrade-<version>-<op>` | `upgrade::plan` in `crates/priory-core/src/upgrade.rs` writes each backup beside `PRIORY_DB`, `HERDR_BUS_DB` and the binary. They land in the factory folder when one of those paths points into it | Nowhere new: `priory check` refuses `PRIORY_HOME`, `PRIORY_DB` or `HERDR_BUS_DB` inside the factory folder |
 | Drafts, disabled triggers and other hand-kept files | People and their own scripts. No Priory code writes them | Out of the repository: a draft becomes a branch in the read-write clone, and a disabled trigger is deleted on a branch or paused with `priory pause` |
 

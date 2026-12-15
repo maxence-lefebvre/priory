@@ -44,20 +44,22 @@ may name a `preempt` band.
   head that waits only for those promises is backpressure, not a stall, so no banner shows
   (`state.rs:2861`).
 - A run ends by itself at the end of a turn in three cases, all in `settle`
-  (`crates/priory-core/src/tools.rs:2268`): its `result` leads to a step of another agent, to a
+  (`crates/priory-core/src/tools/settling.rs`): its `result` leads to a step of another agent, to a
   human or code step, to `done` or to `stop`; or it called `ask` or `wait`. The daemon then kills
   its tmux session, and the task holds no process. An answer or a `say` queued before the `Stop`
-  keeps the run instead, as its next prompt (`tools.rs:2360`).
+  keeps the run instead, as its next prompt.
 - Two turn ends keep the process. A `result` that leads to a model step of the same agent carries
-  the process into a new run (`tools.rs:2864`). A turn that ends with no tool gets one nudge
-  (`tools.rs:2229`). Both are decided in the `Stop` signal (`state.rs:3542`, `tools.rs:2210`).
+  the process into a new run (`step_in` in `tools/steps.rs`). A turn that ends with no tool gets one
+  nudge (`nudge` in `tools/holds.rs`). Both are decided in the `Stop` signal (`state.rs:3542`,
+  `stop` in `tools/budgets.rs`).
 - A stopped session resumes. Priory stores each run's harness session id, and the next run of the
   same agent on the task gets `--resume <id>`, or `codex resume <thread>`, in the same worktree
   ([runs.md](../daemon/runs.md), [codex.md](../daemon/codex.md)). A run lost with its tmux server
-  already resumes this way, once, with a prompt that says what happened (`lost`, `tools.rs:3917`).
+  already resumes this way, once, with a prompt that says what happened (`lost` in
+  `tools/reopens.rs`).
 - An irreversible step runs under an approval bound to one commit, unless the factory marks it
   `autonomous` with a reason. Either way it never shares a run with the step before it
-  (`tools.rs:2863`).
+  (`step_in`).
 - A person can hold a run's keyboard for 15 minutes: an open row of `keyboard_grants`
   (`crates/priory-core/src/keyboard.rs:134`). The outbox types nothing into that run meanwhile
   ([serve.md](../daemon/serve.md#a-runs-keyboard)).
@@ -264,11 +266,11 @@ Built.
    room and reads the tmux clients, and passes both in.
 3. Schema: `runs.preempted_for`, the head task or null, and `tasks.preempted`, set at a stop and
    cleared at the task's next `result`, `ask` or `wait`.
-4. `settle` reads the mark before `enter` chooses whether the process carries on
-   (`tools.rs:2321`): it refuses the carry into the next step, refuses to keep the run for a
-   queued answer, and replaces the nudge, as the table above says. The run ends as `preempted`
-   through the `end` that `lost` uses (`tools.rs:2667`), and the resume prompt goes ahead of the
-   task's queued prompts, all in the transaction that stores the result.
+4. `settle` reads the mark before `enter` chooses whether the process carries on: it refuses the
+   carry into the next step, refuses to keep the run for a queued answer, and replaces the nudge, as
+   the table above says. The run ends as `preempted` through the `end` that `lost` uses (`end` in
+   `tools/steps.rs`), and the resume prompt goes ahead of the task's queued prompts, all in the
+   transaction that stores the result.
 5. The reasons above, `stops` and `protected` in the JSON, and the `factory.run.preempted` record.
 6. Docs: a section in [room.md](../daemon/room.md), the mark in [runs.md](../daemon/runs.md#queue),
    `preempt` in [factory.md](../reference/factory.md#queue), the record in

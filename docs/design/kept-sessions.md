@@ -37,15 +37,13 @@ Two requests start it:
 
 - Eight places end a model run asleep, each with `end(tx, run, "asleep")` and a tmux session to
   kill:
-  - `settle` (`crates/priory-core/src/tools.rs:3288`), when a turn ends: the ordinary `Stop` with
-    an open ask, wait or consult (`tools.rs:3405`), an answer whose command still runs
-    (`tools.rs:3384`), and a plan gate's ask (`tools.rs:3350`). Bonjour sleeps on the first, a
-    time wait.
-  - `tools::sleep` (`tools.rs:3214`), reached only from `gates::park` (`gates.rs:316`), when a
+  - `settle` (`crates/priory-core/src/tools/settling.rs`), when a turn ends: the ordinary `Stop`
+    with an open ask, wait or consult, an answer whose command still runs, and a plan gate's ask.
+    Bonjour sleeps on the first, a time wait.
+  - `tools::sleep` (`tools/holds.rs`), reached only from `gates::park` (`gates.rs:316`), when a
     result waits on a person's ask about a gate.
-  - `step_in`, through `finish("asleep")`, when a result moves the task into a wait: a closed pull
-    request of a stack (`tools.rs:3920`), the checks of a pull request (`tools.rs:3951`), and a
-    human step's ask (`tools.rs:4084`).
+  - `step_in` (`tools/steps.rs`), through `finish("asleep")`, when a result moves the task into a
+    wait: a closed pull request of a stack, the checks of a pull request, and a human step's ask.
   - `debate.rs:603`, when a debate ends on an ask.
 - The daemon kills the returned tmux session once it replied to the hook. See
   [waits.md](../daemon/waits.md).
@@ -58,16 +56,16 @@ Two requests start it:
 - A run already keeps its process across steps in one case: a result that moves into a model step
   of the same agent, not irreversible and not a debate. `step_in` ends the old run `moved`,
   inserts a new run row on the same tmux session and harness session, and moves the run's
-  unconfirmed outbox prompts and its keyboard grant to the new row (`tools.rs:3998-4016`).
+  unconfirmed outbox prompts and its keyboard grant to the new row.
 - "A live run" means a row of `runs` with `ended IS NULL`. About 120 queries in 36 files of
   `priory-core` read it that way. Among them: `running_in` for `max_running`
   (`state.rs:4134`), the preemption candidates (`preempt.rs:112`), the spend caps' candidates
   (`spend.rs:415`), the sweep's `UNUSED` (`sweep.rs:1436`), idle compaction (`idle.rs:33`), the
-  room's measured use of live runs (`state.rs:4255`), a task's cancel (`tools.rs:5044`), and
+  room's measured use of live runs (`state.rs:4255`), a task's cancel (`tools/acts.rs`), and
   `priory attach` (`state.rs:3742`).
 - At start, the daemon kills every tagged tmux session that belongs to an ended run and to no live
-  run (`state::ended_sessions`, `state.rs:5276`, called at `daemon.rs:308`). It then ends as
-  `lost` each live run whose pane is gone (`daemon.rs:322`).
+  run (`state::ended_sessions`, `state.rs:5276`, called in `daemon/serving.rs`). It then ends as
+  `lost` each live run whose pane is gone (`serve`).
 - `[runs] attach` opens each run of an `attach = true` step through `adapters/herdr/attach`, one
   kept hc terminal per run, always read-only (`adapters/herdr/attach:50`). The Priory bar's attach
   is read-write unless a panel asks for read-only ([herdr.md](../adapters/herdr.md)).
@@ -85,8 +83,8 @@ Two requests start it:
 - A jailed run's writes outside its declared paths land in the jail's folders in memory, and are
   gone when the run ends ([sandboxes.md](../daemon/sandboxes.md)).
 - The `compact` tool queues a `/compact` prompt in the outbox, which types it once the run is idle
-  (`tools.rs:719`, [outbox.md](../daemon/outbox.md#compact)). `idleCompactAt` compacts a shared
-  session idle for 55 minutes by resuming it in `priory-idle-<agent>`
+  (`tools/compaction.rs`, [outbox.md](../daemon/outbox.md#compact)). `idleCompactAt` compacts a
+  shared session idle for 55 minutes by resuming it in `priory-idle-<agent>`
   ([sessions.md](../daemon/sessions.md#compacting-an-idle-session)).
 - #455, closed, let a person's own session ask for a compaction through hc. It typed into a
   terminal Priory does not own: the terminal check and `hc send` are two steps, and hc reports an
@@ -144,13 +142,13 @@ The readers that learn the kept process, in the first slice:
 
 - `state::ended_sessions` (`state.rs:5276`) excludes kept runs, so the daemon's start does not kill
   a kept process as a crash's leftover.
-- The start's pane check (`daemon.rs:322`) also checks each kept run's pane. A kept run whose pane
+- The start's pane check (`serve`) also checks each kept run's pane. A kept run whose pane
   is gone clears `kept`, and its task stays asleep with its waits. The next wake resumes the
   session in a new process, as today.
 - The room's measured use (`state.rs:4255`) adds each kept process's scope use.
 - The preemption candidates (`preempt.rs:112`) add kept runs. See
   [Room, caps and spend](#room-caps-and-spend).
-- A task's cancel, drop and done stop its kept process, as `tools::cancel` (`tools.rs:5039`)
+- A task's cancel, drop and done stop its kept process, as `tools::cancel` (`tools/acts.rs`)
   stops a live run.
 - `adapters/herdr/attach` follows the process, not the run. It calls `priory attach --run N
   --read-only` when a run starts, while that run is live, so it needs no change to
@@ -160,10 +158,11 @@ The readers that learn the kept process, in the first slice:
 
 The readers that learn the kept process in the second slice, which lets a person type:
 
-- `tools::run` (`tools.rs:115`) finds a hook's run by `runs.ended IS NULL AND runs.session = ?`.
-  Every hook from a kept process between wakes finds no run: a person's `UserPromptSubmit` and
-  `Stop`, and the `SessionStart` that follows an auto-compaction. It learns to find the kept run of
-  the session, so the person's turn below can start a run.
+- `tools::run` (`crates/priory-core/src/tools.rs`) finds a hook's run by
+  `runs.ended IS NULL AND runs.session = ?`. Every hook from a kept process between wakes finds no
+  run: a person's `UserPromptSubmit` and `Stop`, and the `SessionStart` that follows an
+  auto-compaction. It learns to find the kept run of the session, so the person's turn below can
+  start a run.
 - `state::live_run` (`state.rs:3705`) refuses an ended run, so the web view's Terminal read
   (`screen.rs:276`) and the grant's reply (`serve.rs:1282`) fail on a kept run. It accepts a kept
   run.
@@ -180,8 +179,8 @@ the run's step has `keep`, the helper ends the run `kept`, sets `runs.kept` and 
 session to kill. Otherwise it does what it does today. `debate.rs:603` never meets a kept step.
 
 In `step_in`, `keep` is read from the step of the run that stored the result, the step that ends.
-The two waits of a stack (`tools.rs:3920`, `tools.rs:3951`) stay at that step, so its agent's
-process is kept for the wake, as at `settle`. A human step's ask (`tools.rs:4084`) has no agent:
+The two waits of a stack stay at that step, so its agent's
+process is kept for the wake, as at `settle`. A human step's ask has no agent:
 the run still ends `kept`, and the answer decides. When the answer moves the task to a model step of
 the same agent that is not irreversible, that step's run starts in the kept process, as the carried
 run does. Any other target stops the kept process, and the next step's run starts a new one.
@@ -261,10 +260,10 @@ restarts it at once with `--resume`, so it is back in Herdr after a reboot.
 
 ### Compaction on demand
 
-A kept run compacts on demand through the existing `compact` tool (`tools.rs:719`) and a person's
-`/priory:compact`. Both queue `/compact <focus>` in the outbox, which types it at the next idle
-point with no grant open ([outbox.md](../daemon/outbox.md#compact)). It is safe here and was not in
-#455 for three reasons:
+A kept run compacts on demand through the existing `compact` tool (`tools/compaction.rs`) and a
+person's `/priory:compact`. Both queue `/compact <focus>` in the outbox, which types it at the next
+idle point with no grant open ([outbox.md](../daemon/outbox.md#compact)). It is safe here and was
+not in #455 for three reasons:
 
 1. Priory owns the pane. It resolves it from the run's tag and types by pane id, so no other
    program can receive the text.

@@ -25,18 +25,19 @@ staged runs. It reuses their models and adds only what a staged run needs.
 ## What existed when this note was written
 
 - A staged task's irreversible model step gets the same environment as a real run, plus
-  `PRIORY_STAGED=1` (`crates/priory-core/src/daemon.rs:3826`). Nothing about credentials changes.
+  `PRIORY_STAGED=1` (`start` in `crates/priory-core/src/daemon/starts.rs`). Nothing about
+  credentials changes.
 - The hook calls `staged::writes` and sends each call it lists to the daemon when `PRIORY_STAGED`
   is set (`crates/priory/src/main.rs:6167`). `staged::writes` is
   `crates/priory-factory/src/staged.rs:234`. That file is 1,676 lines, with 10 test functions that
   hold 241 test cases.
 - [Staged tasks in tools.md](../daemon/tools.md#staged-tasks) lists 9 known limits. Each is a
   write the hook cannot see in a command's words.
-- Every run loses the daemon's own secret variables and the `env` of every declared secret
-  (`crates/priory-core/src/daemon.rs:4167`, [secrets.md](../daemon/secrets.md)). A declared secret
-  reaches a run under its `as` name, such as `GH_TOKEN`, through a file the pane reads and
-  removes. An agent with no `secrets` key keeps the rest of the daemon's environment, its
-  `GH_TOKEN` included.
+- Every run loses the daemon's own secret variables and the `env` of every declared secret (`launch`
+  in `crates/priory-core/src/daemon/launches.rs`, [secrets.md](../daemon/secrets.md)). A declared
+  secret reaches a run under its `as` name, such as `GH_TOKEN`, through a file the pane reads and
+  removes. An agent with no `secrets` key keeps the rest of the daemon's environment, its `GH_TOKEN`
+  included.
 - The `push = false` short list, the empty `GH_CONFIG_DIR`, the unset `SSH_AUTH_SOCK` and the git
   rewrite of [A reviewer token that cannot
   push](agent-credentials.md#a-reviewer-token-that-cannot-push) are designed and not built. So is

@@ -33,8 +33,8 @@ measuring a sandbox's start and failures, in Priory's own trace and words.
   `XDG_RUNTIME_DIR` and the run's extra variables (`crates/priory-runtime/src/runtime.rs:869`,
   `:880`, `:899`). The pane's command is a prefix, `launch.scope`, then `env -u` of twelve
   variables, then the harness (`runtime.rs:922`). The prefix is the agents slice's
-  `systemd-run --user --scope ...` when the host has a systemd user manager
-  (`crates/priory-core/src/daemon.rs:221`, [agents-slice.md](../daemon/agents-slice.md)). So a
+  `systemd-run --user --scope ...` when the host has a systemd user manager (`serve` in
+  `crates/priory-core/src/daemon/serving.rs`, [agents-slice.md](../daemon/agents-slice.md)). So a
   wrapper that execs the agent in place already has a slot.
 - The worktree is `$PRIORY_HOME/worktrees/<owner>/<name>/<task id>`, added from Priory's clone
   under `repos/` ([home.md](../daemon/home.md#worktrees)). A commit in the worktree writes objects
@@ -46,8 +46,8 @@ measuring a sandbox's start and failures, in Priory's own trace and words.
   ([guard.md](../daemon/guard.md#the-hook-and-its-deadline)). The `priory` MCP server, `priory mcp
   --session <id>`, sends each tool call over it too ([tools.md](../daemon/tools.md#the-mcp-server)).
 - A hook line carries the transcript's path, and the daemon reads that file on the host for tokens,
-  budgets and compaction (`daemon.rs:2408`, [trace.md](../daemon/trace.md)). So a path a hook sends
-  must mean the same file to the daemon.
+  budgets and compaction (`compact_idle` in `daemon/launches.rs`, [trace.md](../daemon/trace.md)).
+  So a path a hook sends must mean the same file to the daemon.
 - The MCP configuration is a file under `$PRIORY_HOME/prompts/`, readable by its owner only. It
   holds the agent's `mcpServers`, copied from the person's Claude config, tokens included
   ([runs.md](../daemon/runs.md)).

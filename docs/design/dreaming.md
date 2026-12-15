@@ -174,7 +174,7 @@ Four bounds hold the cost of one night, from input to output:
 `budget` is a new key of a model step: the dollars the task may spend at that step. At each turn
 end, the daemon has just counted the run's tokens. It prices the step's tokens with `prices.toml`,
 by the model name the transcript gives, and compares. It does so before the turn's result moves
-the task, since a move resets the step's count (`tools.rs:2685`). Then:
+the task, since a move resets the step's count (`set` in `tools/steps.rs`). Then:
 
 | At the turn end | The daemon |
 | --------------- | ---------- |

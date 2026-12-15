@@ -17,16 +17,16 @@ slice 3. Each says below which choice it took where this note left one open.
 - A factory's `skills/<name>/SKILL.md` reach every run on every runner (#203,
   [skills.md](../daemon/skills.md)). A `[kit]` repository adds its own, and a factory skill hides
   the kit's skill of the same name (#248).
-- One function merges them for a run: `sources` takes the kit's skills, then the factory's, with
-  no agent in its arguments (`crates/priory-core/src/kit.rs:48`). The daemon calls it once per run
-  start (`crates/priory-core/src/daemon.rs:1838`), and once for all the shared sessions it compacts
-  while idle (`daemon.rs:2085`).
+- One function merges them for a run: `sources` takes the kit's skills, then the factory's, with no
+  agent in its arguments (`crates/priory-core/src/kit.rs:48`). The daemon calls it once per run
+  start (`start` in `crates/priory-core/src/daemon/starts.rs`), and once for all the shared sessions
+  it compacts while idle (`compact_idle` in `daemon/launches.rs`).
 - A Claude Code run gets the merged skills as a plugin folder, `$PRIORY_HOME/kit/<hash>/plugin/`,
   through `--plugin-dir` (`plugin`, `kit.rs:160`, and `runtime::plugin`,
   `crates/priory-runtime/src/runtime.rs:868`). The hash covers the skills' names, paths and bytes,
   so two runs with the same skills share one folder.
 - A Codex run gets the same folder, and an index of it in `developer_instructions`: one line per
-  skill with its `SKILL.md` path and description (#276, `launch`, `daemon.rs:2034`, and
+  skill with its `SKILL.md` path and description (#276, `launch` in `daemon/launches.rs`, and
   `skill_index`, `crates/priory-factory/src/factory.rs:2112`). Codex 0.170.0 has no flag that adds
   a skills folder.
 - `priory check` counts that index toward a Codex agent's limit of 8192 bytes for its
