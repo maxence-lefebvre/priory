@@ -246,8 +246,11 @@ blocked or held task keeps its state.
 The intake publishes one `github.check_run.completed` per completed check run. It reads every check
 run on the head commit in the same poll, so each event carries `pending`, how many had not
 completed then, and `failing`, how many completed with a conclusion other than `success`, `neutral`
-or `skipped`. Neither counts a [superseded](../intake/pull-requests.md#superseded-runs) run. "Every
-check run has completed" is a check event with `pending` 0. A check run GitHub has not created yet
+or `skipped`. Neither counts a [superseded](../intake/pull-requests.md#superseded-runs) run. A
+cancelled run never fails. A completed run of its app and name, of any origin, clears it. Until one
+does, it counts as pending while no check fails, and as nothing once one does. So `pending` 0 means
+no check is still running and none waits on a rerun, or a check failed: a fail-fast matrix that
+cancels the siblings of its failed job still fires the wait. A check run GitHub has not created yet
 is not counted, a pull request with no check runs never fires a checks wait, and neither does one
 with over 100 check runs and statuses on a commit. A checks wait without `head_sha` takes a check
 event on any head, so a late event for an older head can fire it.
@@ -359,8 +362,8 @@ earlier task kept:
 Of several runs of one check at the commit, the one that says most about the commit decides, and
 the latest among equals. A cancelled run says least, then a skipped or neutral one, then any other.
 So a later skipped run never hides a failure, but it does replace a run that a newer run of its
-workflow cancelled. A cancelled run is never red: when another run of its name completed, that run
-decides, and otherwise the check counts as pending. A cancelled check alone therefore never wakes
+workflow cancelled. A cancelled run is never red: when another run of its app and name completed,
+of any origin, that run decides, and otherwise the check counts as pending. A cancelled check alone therefore never wakes
 the agent or asks `ci-fix-exhausted`, and `ci_timeout` asks a person if no other run comes.
 
 Green checks wait for a person's `say`. The gate stays open while a run that a `say` was typed into
@@ -479,8 +482,9 @@ While no intake polls the gate's repository cleanly, and it failed since the gat
 the ask folds under the intake's `github` report and sends no notification (see
 [desk.md](desk.md#waits-on-a-failing-source)).
 
-A gate with no check at all counts as pending, as does a check whose only runs were cancelled, and one open on green checks while its task waits
-for the merge does not time out. Each answer buys one more wait. A stack's gates time out on their
+A gate with no check at all counts as pending, as does a check whose only runs were cancelled.
+A completed run of that check's app and name, of any origin, clears the cancelled one. A gate open
+on green checks while its task waits for the merge does not time out. Each answer buys one more wait. A stack's gates time out on their
 own, and the first ends the task's other gates.
 
 ### A stack of pull requests

@@ -430,7 +430,7 @@ pub struct CheckRunCompleted {
     pub origin: Option<String>,
     /// Check runs on the same commit not completed at the poll, counting those past the first 100
     /// and leaving out superseded ones. On a pull request's head, a check whose runs of its app and
-    /// name were all cancelled counts too.
+    /// name were all cancelled counts too, unless `failing` is above 0.
     pub pending: u64,
     /// Check runs on the same commit completed with a conclusion other than success, neutral or
     /// skipped, leaving out superseded ones and a cancelled run that `superseded_by` passed. On a

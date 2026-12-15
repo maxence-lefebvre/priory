@@ -348,3 +348,72 @@ fn a_runner_that_ends_its_task_stops_the_intake_watching_its_thread() {
     let args = fs::read_to_string(setup.dir.join("curl-args")).unwrap_or_default();
     assert!(!args.contains("conversations.replies"), "{args}");
 }
+
+/// A completed GitHub Actions run `id` of the check `name`, of one matrix workflow, at `time`.
+fn matrix_run(id: u64, name: &str, conclusion: &str, time: &str) -> serde_json::Value {
+    json!({
+        "__typename": "CheckRun", "databaseId": id, "name": name, "status": "COMPLETED",
+        "conclusion": conclusion, "completedAt": time, "url": format!("https://example.com/{id}"),
+        "checkSuite": { "databaseId": 9, "app": { "slug": "github-actions" },
+          "workflowRun": { "event": "pull_request", "workflow": { "databaseId": 3 } } }
+    })
+}
+
+#[test]
+fn a_failure_beside_cancelled_matrix_siblings_wakes_a_checks_wait() {
+    let setup = runner_asleep_on("checks-fail-fast", on_pull_7("checks"));
+    posted(&setup, "a", |resources| {
+        resources.contains(&"github:owner/repo#7".to_owned())
+    });
+    let time = after_wait_stored(&setup).to_string();
+    let runs = [
+        matrix_run(701, "test (1)", "FAILURE", &time),
+        matrix_run(702, "test (2)", "CANCELLED", &time),
+        matrix_run(703, "test (3)", "CANCELLED", &time),
+    ];
+    let pull = json!({
+        "number": 7, "headRefName": "feature", "headRefOid": "abc123", "baseRefName": "main",
+        "merged": false, "state": "OPEN", "updatedAt": "2999-01-01T00:00:00Z",
+        "reviews": { "nodes": [] },
+        "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "contexts": {
+            "totalCount": 3, "nodes": runs
+        } } } }] }
+    });
+    let open = json!({ "data": { "repository": { "pullRequests": { "nodes": [pull] } } } });
+    let answer = setup.dir.join("open-pulls.json");
+    fs::write(&answer, open.to_string()).unwrap();
+    let bin = setup.dir.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(
+        bin.join("gh"),
+        format!(
+            "#!/bin/sh\ncase \"$*\" in\n  *'graphql -F'*) cat '{}' ;;\n  *) echo '[]' ;;\nesac\n",
+            answer.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(bin.join("gh"), fs::Permissions::from_mode(0o755)).unwrap();
+
+    setup.intake_from_log();
+
+    let woke = setup.typed_with("github.check_run.completed owner/repo#7");
+    assert!(woke.contains(r#""name":"test (1)""#), "{woke}");
+    let counts: Vec<_> = setup
+        .bus()
+        .messages(&herdr_bus::MessageQuery {
+            output: Some(OUTPUT.into()),
+            limit: 100,
+            ..herdr_bus::MessageQuery::default()
+        })
+        .unwrap()
+        .into_iter()
+        .filter(|stored| stored.message.kind == "github.check_run.completed")
+        .map(|stored| {
+            (
+                stored.message.data["pending"].as_u64(),
+                stored.message.data["failing"].as_u64(),
+            )
+        })
+        .collect();
+    assert_eq!(counts, [(Some(0), Some(1)); 3]);
+}

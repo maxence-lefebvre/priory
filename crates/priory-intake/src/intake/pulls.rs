@@ -222,8 +222,9 @@ pub(super) fn newest<'a, T>(
 }
 
 /// The checks of `contexts`, the newest run of each, that are still pending and that failed. A
-/// cancelled run fails nothing: it counts as passed when another run of its app and name completed
-/// otherwise, and as pending until one does.
+/// cancelled run fails nothing: it counts as passed when another run of its app and name, of any
+/// origin, completed otherwise. Until one does, it counts as pending while no check failed, and as
+/// nothing once one did, so a fail-fast matrix still reports its failure with `pending` 0.
 fn tally(contexts: &[&Context]) -> (usize, usize) {
     let conclusion = |check: &Context| {
         check
@@ -242,14 +243,14 @@ fn tally(contexts: &[&Context]) -> (usize, usize) {
                 && !cancelled(other)
         })
     };
-    let pending = contexts
-        .iter()
-        .filter(|check| !completed(check) || cancelled(check) && !rerun(check))
-        .count();
     let failing = contexts
         .iter()
         .filter(|check| completed(check) && !cancelled(check))
         .filter(|check| !super::PASSING.contains(&conclusion(check).as_str()))
+        .count();
+    let pending = contexts
+        .iter()
+        .filter(|check| !completed(check) || failing == 0 && cancelled(check) && !rerun(check))
         .count();
     (pending, failing)
 }
@@ -1230,6 +1231,16 @@ mod tests {
     fn a_lone_cancelled_run_is_pending() {
         let runs = [run(1, "deploy", "CANCELLED"), run(2, "lint", "SUCCESS")];
         assert_eq!(judged(&runs), (vec![1, 2], (1, 0)));
+    }
+
+    #[test]
+    fn a_failure_beside_lone_cancelled_runs_leaves_nothing_pending() {
+        let runs = [
+            run(1, "test (1)", "FAILURE"),
+            run(2, "test (2)", "CANCELLED"),
+            run(3, "test (3)", "CANCELLED"),
+        ];
+        assert_eq!(judged(&runs), (vec![1, 2, 3], (0, 1)));
     }
 
     #[test]

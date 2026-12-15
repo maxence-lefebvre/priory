@@ -87,7 +87,7 @@
           ]
         },
         "pending": {
-          "description": "Check runs on the same commit not completed at the poll, counting those past the first 100\nand leaving out superseded ones. On a pull request's head, a check whose runs of its app and\nname were all cancelled counts too.",
+          "description": "Check runs on the same commit not completed at the poll, counting those past the first 100\nand leaving out superseded ones. On a pull request's head, a check whose runs of its app and\nname were all cancelled counts too, unless `failing` is above 0.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
