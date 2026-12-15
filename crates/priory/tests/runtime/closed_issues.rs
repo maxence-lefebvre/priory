@@ -248,14 +248,15 @@ fn a_task_held_on_overlap_after_its_run_drops_when_its_issue_is_canceled() {
         rows.iter().any(|row| row[0] == "2" && row[4] == "held")
     });
     // Its run claimed its branch, as every run does before it pushes.
-    assert!(
-        setup
-            .rows("owns")
-            .iter()
-            .any(|row| row[0] == "2" && row[1].starts_with("github:owner/repo@")),
-        "{:?}",
-        setup.rows("owns")
-    );
+    let branches: i64 = rusqlite::Connection::open(setup.dir.join("priory.db"))
+        .unwrap()
+        .query_row(
+            "SELECT count(*) FROM owns WHERE task = 2 AND resource GLOB 'github:owner/repo@*'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(branches, 1);
 
     setup.publish(&moved("ENG-21", "Canceled", "canceled"));
 
