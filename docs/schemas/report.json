@@ -290,6 +290,13 @@
           ],
           "description": "Who answers the task's asks; `triggers/cli.toml`'s when unset."
         },
+        "issue": {
+          "description": "The Linear issue the task is about, such as `ENG-7`: its close drops the task.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "key": {
           "description": "The task's key, which Priory prefixes with `cli:` unless it names a GitHub issue or pull\nrequest, `github:owner/name#42`.",
           "type": "string"

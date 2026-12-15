@@ -33,7 +33,7 @@ fn overlapping_after(name: &str, second: &str, factory: &str, first: impl Fn(&Se
 }
 
 /// `request` starts task 2, and `work` is what its `implement` run does.
-fn overlapping_as(
+pub(super) fn overlapping_as(
     name: &str,
     request: &Message,
     factory: &str,

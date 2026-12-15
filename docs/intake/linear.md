@@ -62,7 +62,8 @@ Their fields and examples are in [events.md](../reference/events.md#linear).
 | `linear.comment.created` | comment on an issue |
 | `linear.issue.blockers` | issue that another issue blocks, each time the blocker changes |
 
-The daemon routes a Linear event to the active task whose key is `linear:<issue>`.
+The daemon routes a Linear event to the active task whose key is `linear:<issue>`, and to each
+task requested with `priory request --issue <issue>`.
 
 ### State changes
 
@@ -75,6 +76,50 @@ relations; the poll's copy of the same change is then dropped as a repeat, unles
 The daemon hands a change to `canceled` or `completed` to the running task that owns the issue
 during its turn (see [News during a turn](../daemon/routing.md#news-during-a-turn)). A change to
 any other type, such as In Review, waits for the end of the turn.
+
+### Closed issues
+
+A task is tied to a Linear issue when its key is `linear:<issue>`, or when `priory request --issue`
+named the issue (see [cli.md](cli.md#usage)). The daemon reads no issue from any other key, such as
+`cli:ENG-7`, since a person types that key as free text.
+
+A `linear.issue.state_changed` to a `completed` or `canceled` type drops each tied task that is
+queued, ready, held, asleep or blocked, as `priory cancel` does. Its reason names the issue and its
+state, such as `dropped: its issue ENG-7 moved to Canceled`. The daemon acts only on the issue's
+current state:
+
+- It ignores a change from the intake's baseline, the first poll of its stream.
+- It ignores a change when it recorded another change of the issue with a later `time`, such as an
+  old Done that a delayed poll delivers after the issue was reopened.
+- It ignores a change whose `time` is missing or not a time, since it cannot tell whether the
+  change is current.
+
+These tied tasks stay:
+
+- A running task hears the change during its turn, as above, and its turn goes on. The news holds
+  its next push and its result once (see [News during a turn](../daemon/routing.md#news-during-a-turn)).
+- A task that waits on the issue, or whose wait this change fired, wakes instead.
+- A task that claims the issue without being keyed on it, as a wait on it does.
+- A task that opened, waits on or is keyed on a pull request, or whose branch, such as
+  `github:owner/repo@priory/7-fix`, is the head of a pull request the intake saw and has not seen
+  closed. Every run claims its branch before it pushes, so a branch alone keeps no task: a task
+  that an overlap holds after its first run still drops. Its own merge moves its issue to Done, and a cancel fires its checks
+  gate, so its agent wakes and deals with the pull request (see
+  [News during a turn](../daemon/routing.md#news-during-a-turn)). A `--merge` hold on another
+  task's pull request does not keep a task.
+- A task that a close of the same issue requested, as a trigger on `issue.state_changed` with
+  `state = "Done"` does. A later Released or a second copy of the change does not drop it.
+
+A duplicate whose `duplicate_of` names an issue that another active task is tied to drops nothing:
+the daemon tells the two tasks to agree which of them continues.
+
+A change to any other type, such as back to Todo, drops nothing.
+
+The daemon drops a new task when it creates it only for `priory request --issue`. It drops it when
+the issue's newest recorded state change, by `time`, moved it to a `completed` or `canceled` type
+before the request was made. A recorded change whose `time` is not a time drops nothing. The reason then reads `dropped: its issue ENG-7 was already Done`. A
+task that a trigger requests, such as a comment on a Done issue, is never dropped when created, and
+neither is a task that a runner re-creates after the issue closed.
 
 ### Descriptions
 

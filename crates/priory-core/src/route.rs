@@ -38,6 +38,9 @@ pub(crate) struct NewTask {
     pub hold: Option<priory_factory::factory::Hold>,
     #[serde(default)]
     pub tldr: Option<String>,
+    /// The Linear issue a CLI request named with `--issue`, such as `ENG-7`.
+    #[serde(default)]
+    pub issue: Option<String>,
     #[serde(default)]
     pub relates: Vec<priory_intake::request::Relation>,
     #[serde(default)]
