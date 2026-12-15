@@ -258,11 +258,8 @@ fn status_line_hook(setup: &Setup, session: Option<&str>, used: f64) -> std::pro
         .stdout(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    hook.stdin
-        .take()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
+    // With no run's session the hook exits without reading its input.
+    feed(&mut hook, input.as_bytes());
     hook
 }
 
