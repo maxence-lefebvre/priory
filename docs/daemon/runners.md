@@ -140,9 +140,10 @@ usual. On a factory with several runners, every request joined or coalesced into
 costs one log message.
 
 A runner that upgrades to a build with this message sends it once, on its first tick, for every
-request it served before. On that tick it also applies every settle its inbox already holds,
-including those an older build recorded as `ignored`. So the runners clear their waiting requests
-whatever order they upgrade in.
+request it served before. Every machine also applies the settles its older build recorded as
+`ignored`: a runner on that first tick, and a view-only machine on each start, where it sends
+nothing. So every machine, runner or view-only, clears its waiting requests whatever order it
+upgrades in.
 
 `priory cancel [DIR] KEY` drops such a request on every machine through `priory.task.dropped`. The
 close of the key's issue or pull request, the removal of a review request the reviewer did not

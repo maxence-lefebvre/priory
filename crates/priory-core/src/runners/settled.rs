@@ -37,22 +37,14 @@ pub(crate) fn apply(tx: &Transaction, data: &Value, me: &str) -> rusqlite::Resul
     Ok(())
 }
 
-/// Once, after the upgrade that brought settles: says on the log which requests runner `me` served
-/// itself before, so the other runners stop listing them as waiting. Then applies every settle
-/// this inbox already holds, which a build before settles recorded as `ignored`: a runner that
-/// upgraded first sent its own then, and they clear what waits here whatever the upgrade order.
+/// Once, after the upgrade that brought settles: replays the settles an older build ignored, then
+/// says on the log which requests runner `me` served itself before, so the other runners stop
+/// listing them as waiting.
 pub(crate) fn backfill(tx: &Transaction, me: &str) -> rusqlite::Result<()> {
     if tx.execute("DELETE FROM settle_backfill", [])? == 0 {
         return Ok(());
     }
-    let read = tx
-        .prepare("SELECT seq, data FROM inbox WHERE type = ?1 ORDER BY seq")?
-        .query_map([SETTLED], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<rusqlite::Result<Vec<(i64, String)>>>()?;
-    for (seq, data) in read {
-        apply(tx, &serde_json::from_str(&data).unwrap_or_default(), me)?;
-        tx.execute("UPDATE inbox SET outcome = 'noted' WHERE seq = ?1", [seq])?;
-    }
+    replay(tx, me)?;
     let served = tx
         .prepare(
             "SELECT id FROM inbox WHERE type = ?1 AND outcome NOT IN
@@ -66,6 +58,23 @@ pub(crate) fn backfill(tx: &Transaction, me: &str) -> rusqlite::Result<()> {
         let data = json!({ "runner": me, "requests": requests });
         let name = format!("settled/backfill/{me}/{index}");
         send(tx, &stamped(SETTLED, data, &name).subject(me))?;
+    }
+    Ok(())
+}
+
+/// Applies every settle this inbox holds that a build before settles recorded as `ignored`, in log
+/// order, and notes it: they clear what waits here whatever order the machines upgrade in. A settle
+/// this build read is `noted` or `refused` already, so a second replay changes nothing.
+pub(crate) fn replay(tx: &Transaction, me: &str) -> rusqlite::Result<()> {
+    let read = tx
+        .prepare(
+            "SELECT seq, data FROM inbox WHERE type = ?1 AND outcome = 'ignored' ORDER BY seq",
+        )?
+        .query_map([SETTLED], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<Vec<(i64, String)>>>()?;
+    for (seq, data) in read {
+        apply(tx, &serde_json::from_str(&data).unwrap_or_default(), me)?;
+        tx.execute("UPDATE inbox SET outcome = 'noted' WHERE seq = ?1", [seq])?;
     }
     Ok(())
 }
