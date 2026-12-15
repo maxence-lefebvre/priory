@@ -1,0 +1,639 @@
+use super::*;
+
+/// Ends runs that exited, timed out or wait on a prompt, fires due waits, starts every run that
+/// fits in the room, and types prompts.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn tend(
+    db: &mut Connection,
+    trace: &Trace,
+    share: &Share,
+    home: &Path,
+    scope: &[String],
+    jailing: &Result<(), String>,
+    commands: &mut Vec<(i64, Script)>,
+    recipes: &mut crate::recipe::Running,
+    probes: &mut crate::connectors::Probes,
+    kit: crate::kit::Current<'_>,
+    entering: &mut Entering,
+    attaching: &mut Vec<crate::attach::Attaching>,
+    starting: &mut HashMap<i64, Option<slice::Cpu>>,
+    sweeping: &mut sweep::Sweeping,
+    lines: &mut Lines,
+) -> Result<(), Error> {
+    let factory = trace.factory;
+    let live = state::live(db)?;
+    sweeping.forget_repairs(|id| live.iter().any(|run| run.id == id));
+    for folder in ["direnv", "news", "checkouts"] {
+        priory_runtime::trust::forget(&home.join(folder), &|session| {
+            live.iter().any(|run| run.session == session)
+        });
+    }
+    priory_runtime::trust::forget(&runtime::consults(home), &|task| {
+        live.iter().any(|run| run.task.to_string() == task)
+    });
+    priory_runtime::secrets::forget(home, &|session| {
+        live.iter().any(|run| run.session == session)
+    });
+    starting.retain(|id, _| live.iter().any(|run| run.id == *id && !run.ready));
+    for mut run in live {
+        // Each run can cost a tmux call, so a stop does not wait for them all.
+        if runtime::stopping() {
+            return Ok(());
+        }
+        // A cloud run has no local process: its branch or its deadline ends it.
+        if run.harness.as_deref() == Some(crate::cloud::HARNESS) {
+            continue;
+        }
+        if !run.ready && !scope.is_empty() {
+            starting
+                .entry(run.id)
+                .or_insert_with(|| slice::cpu(&slice::name()));
+        }
+        if run.direnv == 1
+            && let Some(error) = runtime::direnv_failed(home, &run.session)
+        {
+            direnv_failed(db, trace, &run, &error)?;
+            run.direnv = 2;
+        }
+        if runtime::pane(&run.tmux, &run.session).is_none() {
+            // A dead pane that remain-on-exit keeps holds the session open.
+            runtime::kill(&run.tmux);
+            if tools::gone(db, &run.session, trace)? {
+                continue;
+            }
+            // A sweep can free the disk the run exited on. It takes several ticks.
+            if run.ready
+                && !tools::spent(db, run.id)?
+                && sweeping.repairs(run.id, || disk_short(db, factory, share, home, &run))?
+            {
+                continue;
+            }
+            let reason = format!(
+                "run {} exited: {} no longer runs in tmux session {}",
+                run.id,
+                harness_of(factory, &run.agent).program(),
+                run.tmux
+            );
+            state::block(db, trace, run.task, "exited", &reason)?;
+            // A harness that died before SessionStart would die the same way again: a person looks.
+            if !run.ready {
+                continue;
+            }
+            let repair = if tools::spent(db, run.id)? {
+                None
+            } else {
+                Some(diagnose(
+                    db,
+                    factory,
+                    share,
+                    home,
+                    &run.agent,
+                    sweeping.repaired(run.id),
+                )?)
+            };
+            tools::fail(db, trace, run.task, run.id, &reason, repair.as_ref())?;
+        } else if let Some((ended_as, reason, missed)) = verdict(
+            &run,
+            factory,
+            home,
+            &|| crate::trace::granted(db, run.id),
+            &|| slice::throttled(&slice::name(), starting.get(&run.id).copied()??),
+        ) {
+            let worktree = run.worktree.as_deref().unwrap_or_default();
+            let harness = harness_of(factory, &run.agent);
+            // The harness may have rewritten its config from an older copy, dropping the grant.
+            let held = missed.then(|| priory_runtime::trust::holds(harness, Path::new(worktree)));
+            let overwritten = matches!(held, Some(Ok(false)));
+            let reason = if overwritten {
+                format!(
+                    "{} asked whether to trust {worktree}: it overwrote the trust Priory recorded \
+                     before it read it",
+                    harness.program()
+                )
+            } else {
+                reason
+            };
+            if missed && let Some(agent) = factory.agents.get(&run.agent) {
+                let grant = priory_runtime::trust::Grant {
+                    path: worktree.into(),
+                    file: std::path::PathBuf::new(),
+                    outcome: priory_runtime::trust::Outcome::Missed,
+                    why: match &held {
+                        Some(Ok(false)) => Some("the grant was gone from the config".to_owned()),
+                        Some(Err(why)) => {
+                            Some(format!("Priory could not read the grant back: {why}"))
+                        }
+                        _ => None,
+                    },
+                };
+                let harness = agent.value.harness.name();
+                let version = runtime::version(harness_of(factory, &run.agent).program());
+                let tx = db.transaction()?;
+                crate::trace::trusted(&tx, trace, run.id, harness, &grant, version.as_deref())?;
+                tx.commit()?;
+            }
+            // A debate turn past its timeout goes to the person, as a debate that did not converge.
+            if ended_as == "timeout"
+                && let Some(tmux) = crate::debate::timed_out(db, trace, &run.session, &reason)?
+            {
+                runtime::kill(&tmux);
+                continue;
+            }
+            // Committed first, so a crash before the kill leaves an ended run, not a lost one.
+            state::block(db, trace, run.task, ended_as, &reason)?;
+            runtime::kill(&run.tmux);
+            let repair = if overwritten {
+                let cause = format!("{} overwrote Priory's trust grant", harness.program());
+                Some((cause, "restart"))
+            } else if ended_as == "unresumed" {
+                eprintln!("priory daemon: run {}: {reason}", run.id);
+                let cause = match state::transcript(db, &run.session)? {
+                    Some(transcript) => format!(
+                        "it did not start the resumed session; its transcript is {transcript}, \
+                         so read its end for where you were"
+                    ),
+                    None => "it did not start the resumed session, and Priory recorded no \
+                             transcript of it"
+                        .to_owned(),
+                };
+                Some((cause, "new session"))
+            } else {
+                None
+            };
+            // The next start writes the grant again or starts a new session; a second failure fails the task.
+            if let Some((cause, action)) = repair {
+                let repair = (!tools::spent(db, run.id)?).then_some(Repair {
+                    cause,
+                    action,
+                    gone: true,
+                });
+                tools::fail(db, trace, run.task, run.id, &reason, repair.as_ref())?;
+            }
+        }
+    }
+    if runtime::stopping() {
+        return Ok(());
+    }
+    state::lift_pause(db)?;
+    crate::cloud::tick(db, trace, kit)?;
+    state::due(db, factory, &|worktree, branch| {
+        runtime::kept_head(home, Path::new(worktree), branch)
+    })?;
+    overlap::tick(db, factory, home)?;
+    crate::stacked::pushed(db, trace, home)?;
+    tools::enter_queued(db, factory)?;
+    state::disk_due(db, || room::measure(home).ok().map(|room| room.disk_free))?;
+    memory::reclaim(db)?;
+    lines.people(db, trace)?;
+    perform(db, trace, home, commands)?;
+    crate::keyboard::sweep(db, trace)?;
+    let now: String = db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now')", [], |row| {
+        row.get(0)
+    })?;
+    // Before admission, so an investigator past its deadline never starts.
+    for tmux in crate::consult::tick(db, trace)? {
+        runtime::kill(&tmux);
+    }
+    // Before the outbox types, so a run between turns is held before its next prompt.
+    for tmux in crate::spend::tick(db, trace, &now, &watched)? {
+        runtime::kill(&tmux);
+    }
+    crate::plan_usage::probe::tick(db, factory, home)?;
+    // Before admission, so a run's slow start never delays another run's Enter.
+    entering.tick(db)?;
+    // The last measurement of this tick, for the metrics.
+    let mut last = None;
+    let (promised, waiting) = loop {
+        // Each pass reads the queue again, so an answer between two starts is one it sees.
+        lines.people(db, trace)?;
+        // Measured again after each start, since its clone and worktree take disk.
+        let measured = OnceCell::new();
+        let room = || measured.get_or_init(|| room::measure(home));
+        let checking = |admission: &state::Admission| {
+            // A check of its agent's claude.ai connectors runs in the background.
+            if probes.checking(admission.task) {
+                return Some(crate::connectors::CHECKING.to_owned());
+            }
+            // A mount in the folder its worktree would replace: asked again each tick.
+            if admission.trigger == crate::consult::TRIGGER {
+                return None;
+            }
+            let repo = repo_of(trace.factory, &admission.trigger, admission.repo.as_deref())?;
+            let name = worktree_name(db, trace.runner.as_deref(), admission.task).ok()?;
+            runtime::mounted_orphan(home, repo, &name)
+                .or_else(|| runtime::fetch_waits(home, repo, &name))
+        };
+        let pass = state::admissible(
+            db,
+            factory,
+            trace.runner.as_deref(),
+            share,
+            room,
+            &watched,
+            &checking,
+        )?;
+        last = measured.into_inner().or(last);
+        // A stopping daemon starts no run: the start would only race its stop.
+        if runtime::stopping() {
+            break (pass.promised, None);
+        }
+        let Some(admission) = pass.admission else {
+            break (pass.promised, Some(pass.waiting));
+        };
+        if let Some(me) = &trace.runner {
+            match runners::cleared(db, me, admission.task)? {
+                Some(true) => {}
+                Some(false) => continue,
+                // Its claim is not on the log yet: the next tick tries again. The pass stopped
+                // short of the tasks behind it, so it counts no waiting task.
+                None => break (pass.promised, None),
+            }
+        }
+        if crate::keep_busy::recheck(db, admission.task)? {
+            continue;
+        }
+        if admission.kept {
+            let kept = crate::kept::of(db, admission.task)?;
+            if kept.is_some_and(|kept| runtime::pane(&kept.tmux, &kept.session).is_some()) {
+                crate::kept::wake(db, admission.task, &admission.step)?;
+                continue;
+            }
+            // Its pane died while it slept: the task resumes its session in a new process.
+            crate::kept::stop(db, trace, admission.task, crate::kept::Stop::Pane, None)?;
+        }
+        if let Err(reason) = start(
+            db,
+            trace,
+            trace.runner.as_deref(),
+            home,
+            scope,
+            jailing,
+            &admission,
+            recipes,
+            probes,
+            kit,
+            attaching,
+        )? {
+            state::block(db, trace, admission.task, "failed", &reason)?;
+        }
+    };
+    for tmux in crate::kept::due(db, trace)? {
+        runtime::kill(&tmux);
+    }
+    // An idle kept process gives its memory to a queued task before any live run stops.
+    if waiting
+        .as_ref()
+        .is_some_and(|waiting| waiting.get("memory").is_some_and(|count| *count > 0))
+        && let Some(tmux) = crate::kept::yield_one(db, trace)?
+    {
+        runtime::kill(&tmux);
+    }
+    // Only an idle queue gets a picked task: a pass that started nothing and stopped short of no task.
+    if let Some(waiting) = waiting.as_ref().filter(|_| !runtime::stopping()) {
+        let short = |agent: Option<&factory::Agent>| {
+            if waiting.values().any(|count| *count > 0) {
+                return Some("a queued task waits for room".to_owned());
+            }
+            match room::measure(home) {
+                Ok(measured) => {
+                    crate::room::wait(&measured, share, promised, crate::room::need(agent))
+                        .map(|short| short.reason)
+                }
+                Err(error) => Some(format!("cannot measure room: {error}")),
+            }
+        };
+        if let Err(error) = crate::keep_busy::pick(db, factory, trace.runner.as_deref(), &short) {
+            eprintln!("priory daemon: keep busy: {error}");
+        }
+    }
+    if metrics::wants_room(last.is_some()) {
+        let room = last.unwrap_or_else(|| room::measure(home));
+        metrics::sample_room(db, share, &room, promised.memory, waiting);
+    }
+    // A marked run idle between turns has no turn end to wait for.
+    for session in crate::hold::idle(db)? {
+        if let Some(tmux) = tools::hold_idle(db, trace, &session)? {
+            runtime::kill(&tmux);
+        }
+    }
+    for tmux in tools::unwatched(db, factory, &watched)? {
+        runtime::kill(&tmux);
+    }
+    for session in crate::preempt::idle(db)? {
+        if let Some(tmux) = tools::preempt_idle(db, trace, &session, &watched)? {
+            runtime::kill(&tmux);
+        }
+    }
+    // Enter goes on a later tick, so the agent never reads it as part of the paste.
+    while !runtime::stopping()
+        && let Some(attempt) = state::attempt(db)?
+    {
+        let pasted = runtime::pane(&attempt.tmux, &attempt.session)
+            .ok_or_else(|| "its pane is gone".to_owned())
+            .and_then(|pane| runtime::paste(&pane, &attempt.text).map(|()| pane));
+        match pasted {
+            Ok(pane) => entering.pasted(attempt.outbox, pane, attempt.text, attempt.compact),
+            Err(error) => eprintln!("priory daemon: typing into {}: {error}", attempt.tmux),
+        }
+    }
+    Ok(())
+}
+
+/// Whether a person may be typing in the tmux session `name`: a client that can type is attached,
+/// or tmux cannot tell. A read-only view, as Herdr opens by itself, protects nothing.
+pub(super) fn watched(name: &str) -> bool {
+    runtime::clients(name).is_none_or(|clients| clients > 0)
+}
+
+/// What a `Short` says is missing, such as `10.0 GB of disk free, keeps 20.0 GB free`.
+fn missing(short: &crate::room::Short) -> String {
+    short
+        .reason
+        .trim_start_matches("waits for room: ")
+        .to_owned()
+}
+
+/// Why `run` exited, when the disk is too short to start its agent again.
+fn disk_short(
+    db: &Connection,
+    factory: &Factory,
+    share: &Share,
+    home: &Path,
+    run: &state::LiveRun,
+) -> rusqlite::Result<Option<String>> {
+    let need = crate::room::need(factory.agents.get(&run.agent).map(|agent| &agent.value));
+    let promised = state::promised_with(db, factory, Some(run.task), crate::usage::memory)?;
+    Ok(room::measure(home)
+        .ok()
+        .and_then(|room| crate::room::wait(&room, share, promised, need))
+        .filter(|short| short.resource == "disk")
+        .map(|short| format!("disk full ({})", missing(&short))))
+}
+
+/// Classifies why a run's agent exited; the admission's room check holds a memory restart. `swept`
+/// is the cause a sweep just ran for.
+fn diagnose(
+    db: &Connection,
+    factory: &Factory,
+    share: &Share,
+    home: &Path,
+    agent: &str,
+    swept: Option<String>,
+) -> Result<Repair, Error> {
+    let need = crate::room::need(factory.agents.get(agent).map(|agent| &agent.value));
+    let promised = state::promised(db, factory)?;
+    // An unreadable room confirms nothing.
+    let short = room::measure(home).map(|room| crate::room::wait(&room, share, promised, need));
+    if let Some(cause) = swept {
+        return Ok(Repair {
+            cause,
+            action: "sweep",
+            gone: short.is_ok_and(|short| short.is_none_or(|short| short.resource != "disk")),
+        });
+    }
+    match short {
+        Ok(Some(found)) if found.resource == "memory" => Ok(Repair {
+            cause: format!("out of memory ({})", missing(&found)),
+            action: "wait for room",
+            gone: true,
+        }),
+        _ => Ok(Repair {
+            cause: "the harness crashed".to_owned(),
+            action: "restart",
+            gone: true,
+        }),
+    }
+}
+
+/// direnv's stderr `error` as one line with `secrets` hidden. They are hidden before the lines join,
+/// since a joined value would no longer match one that spans lines.
+fn envrc_error(error: &str, secrets: &[String]) -> String {
+    let error = crate::screen::plain(error);
+    crate::screen::redact(&error, secrets, None)
+        .map(|(shown, _)| shown)
+        .filter(|shown| !crate::screen::holds_any_secret(shown, secrets))
+        .map_or_else(
+            || "[redacted]".to_owned(),
+            |shown| runtime::one_line(&shown),
+        )
+}
+
+/// Records that direnv failed with `error` before run `run`'s harness started, which then started
+/// without the `.envrc`: in the trace and as its task's reason.
+fn direnv_failed(
+    db: &mut Connection,
+    trace: &Trace,
+    run: &state::LiveRun,
+    error: &str,
+) -> Result<(), Error> {
+    let secrets = crate::screen::secrets(&trace.factory.secret_envs());
+    let mut error = envrc_error(error, &secrets);
+    if let Some(worktree) = &run.worktree {
+        error = error.replace(&format!("{worktree}/"), "");
+    }
+    let why = if error.is_empty() {
+        "direnv exited before the harness started".to_owned()
+    } else {
+        error
+    };
+    let grant = priory_runtime::trust::Grant {
+        path: run.worktree.as_deref().unwrap_or_default().into(),
+        file: std::path::PathBuf::new(),
+        outcome: priory_runtime::trust::Outcome::Failed,
+        why: Some(why.clone()),
+    };
+    let tx = db.transaction()?;
+    crate::trace::trusted(&tx, trace, run.id, "direnv", &grant, None)?;
+    state::direnv(&tx, run.id, 2)?;
+    state::without_envrc(&tx, run.task, &why)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Why a live run must end: its harness's trust dialog, no `SessionStart`, a permission prompt, or
+/// a turn past its step's timeout. The flag says the dialog asked for trust that `granted`, the
+/// run's own grant, had recorded. `throttled` says what the slice's CPU quota kept back.
+fn verdict(
+    run: &state::LiveRun,
+    factory: &Factory,
+    home: &Path,
+    granted: &dyn Fn() -> bool,
+    throttled: &dyn Fn() -> Option<String>,
+) -> Option<(&'static str, String, bool)> {
+    // Claude and Codex ask whether to trust a folder, and Codex its hooks, before any hook; Priory
+    // never answers.
+    let harness = harness_of(factory, &run.agent);
+    let trust = || {
+        let clone = run
+            .worktree
+            .as_deref()
+            .and_then(|worktree| runtime::clone_of(Path::new(worktree)))
+            .map_or_else(|| "<clone>".to_owned(), |clone| clone.display().to_string());
+        let exe = runtime::exe().unwrap_or_else(|_| "priory".into());
+        let worktrees = home.join("worktrees").display().to_string();
+        harness.trust(&exe, &clone, &worktrees)
+    };
+    let rows = (!run.ready).then(|| runtime::screen(&run.tmux).join("\n"));
+    if let Some(rows) = &rows
+        && harness.asks_trust(rows)
+    {
+        if granted() {
+            let reason = format!(
+                "{} asked whether to trust {} although Priory recorded its trust; this version of \
+                 the harness keys trust differently. Trust the folder by hand, or turn \
+                 trust_worktrees off",
+                harness.program(),
+                run.worktree.as_deref().unwrap_or("its folder"),
+            );
+            return Some(("exited", reason, true));
+        }
+        let trust = trust();
+        let reason = format!(
+            "{} asked whether to trust {}; Priory never answers it. {}{}",
+            harness.program(),
+            run.worktree.as_deref().unwrap_or("its folder"),
+            trust[..1].to_uppercase(),
+            &trust[1..]
+        );
+        return Some(("exited", reason, false));
+    }
+    let handed = || runtime::direnv_handed(home, &run.session).map(|ago| ago.as_secs() as i64);
+    let late = run.waited.and_then(|waited| {
+        // Read only past the shortest window, since each read is a query.
+        let trusted = waited >= state::READY_WITHIN && granted();
+        let handed = (run.direnv != 0).then(handed).flatten();
+        state::late(waited, run.direnv != 0, handed, trusted).map(|within| (within, trusted))
+    });
+    if let Some((within, trusted)) = late {
+        let program = harness.program();
+        let ready = rows.as_deref().is_some_and(|rows| harness.at_prompt(rows));
+        let throttling = throttled();
+        // Claude 2.1.330 resumed some sessions to an idle prompt without running their hooks.
+        if run.resumes && ready && throttling.is_none() {
+            let reason = format!(
+                "{program} showed no SessionStart within {within}s when Priory resumed session {}",
+                run.session
+            );
+            return Some(("unresumed", reason, false));
+        }
+        let mut reason = if run.direnv == 1 && runtime::direnv_loading(home, &run.session) {
+            format!(
+                "direnv did not finish loading {}/.envrc within {within}s, so {program} never \
+                 started; warm it with `direnv exec <worktree> true`, or fix the .envrc",
+                run.worktree.as_deref().unwrap_or("its folder"),
+            )
+        } else {
+            let known = trusted && !harness.reviews_hooks();
+            let recorded = if known {
+                " although Priory recorded its trust"
+            } else {
+                ""
+            };
+            let advice = match (ready || known, throttling) {
+                (true, Some(throttled)) => throttled,
+                (true, None) if ready => "its prompt is ready and asks for no trust, so its \
+                                          SessionStart hook is late or never reached the daemon"
+                    .to_owned(),
+                (true, None) => "it started too slowly".to_owned(),
+                (false, Some(throttled)) => format!("{}; {throttled}", trust()),
+                (false, None) => trust(),
+            };
+            format!("{program} showed no SessionStart within {within}s{recorded}; {advice}")
+        };
+        reason.push_str(". Resume the task to try again");
+        let rows = rows.unwrap_or_default();
+        let secrets = crate::screen::secrets(&factory.secret_envs());
+        // When a secret still shows after redaction, no row of the pane is kept.
+        let shown = crate::screen::redact(&rows, &secrets, None)
+            .map_or_else(|| "[redacted]".to_owned(), |(shown, _)| shown);
+        eprintln!(
+            "priory daemon: run {} never started; its pane ended with:\n{shown}",
+            run.id,
+        );
+        let screen: Vec<_> = shown.lines().collect();
+        let tail: Vec<_> = screen[screen.len().saturating_sub(5)..]
+            .iter()
+            .map(|line| line.trim())
+            .collect();
+        if !tail.is_empty() {
+            reason.push_str(&format!(". Its pane ended with: {}", tail.join(" | ")));
+        }
+        return Some(("exited", reason, false));
+    }
+    if let Some(message) = &run.prompted {
+        let reason = format!("run {} stopped on a permission prompt: {message}", run.id);
+        return Some(("permission", reason, false));
+    }
+    let limit = factory
+        .workflows
+        .get(&run.workflow)
+        .and_then(|workflow| workflow.value.steps.iter().find(|step| step.id == run.step))
+        .and_then(|step| step.timeout)
+        .unwrap_or(TIMEOUT)
+        .as_secs();
+    run.turn.filter(|turn| *turn >= limit as i64).map(|_| {
+        let reason = format!("run {} timed out: its turn ran past {limit}s", run.id);
+        ("timeout", reason, false)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn a_late_run_whose_envrc_still_loads_names_direnv_rather_than_folder_trust() {
+        let home = std::env::temp_dir().join(format!("priory-late-direnv-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        let spool = runtime::direnv_spool(&home, "s");
+        fs::create_dir_all(&spool).unwrap();
+        fs::write(spool.join("direnv.error"), "direnv: loading .envrc\n").unwrap();
+        let run = state::LiveRun {
+            id: 1,
+            task: 1,
+            step: "implement".into(),
+            agent: "implementer".into(),
+            workflow: "w".into(),
+            tmux: format!("priory-late-direnv-{}", std::process::id()),
+            session: "s".into(),
+            worktree: Some("/w/1".into()),
+            ready: false,
+            waited: Some(600),
+            harness: None,
+            direnv: 1,
+            resumes: false,
+            turn: None,
+            prompted: None,
+        };
+
+        let (ended_as, reason, _) =
+            verdict(&run, &Factory::default(), &home, &|| true, &|| None).unwrap();
+
+        assert_eq!(ended_as, "exited");
+        assert!(
+            reason.starts_with(
+                "direnv did not finish loading /w/1/.envrc within 600s, so claude never started"
+            ),
+            "{reason}"
+        );
+        assert!(!reason.contains("trust the"), "{reason}");
+        assert!(
+            reason.contains("fix the .envrc. Resume the task to try again"),
+            "{reason}"
+        );
+    }
+
+    #[test]
+    fn a_secret_that_spans_lines_of_direnvs_error_is_hidden() {
+        let secrets = ["first-half\n  second-half".to_owned()];
+
+        let shown = envrc_error("direnv: first-half\n  second-half\nexit 1\n", &secrets);
+
+        assert!(shown.contains("[redacted]"), "{shown}");
+        assert!(!shown.contains("half"), "{shown}");
+        assert!(shown.ends_with("exit 1"), "{shown}");
+        let split = "first-\u{200b}half\n  second-half";
+        assert_eq!(envrc_error(split, &secrets), "[redacted]");
+    }
+}

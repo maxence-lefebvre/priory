@@ -24,9 +24,9 @@ Task Runner retries "up to 3 attempts, then re-plan".
 
 ## What existed when this note was written
 
-- The checks gate wakes the agent on every red check at its result's commit, with no bound
-  (`judge` in `crates/priory-core/src/tools.rs`, [waits.md](../daemon/waits.md#done-and-checks)).
-  A result that names a commit whose checks already failed wakes the agent again at once.
+- The checks gate wakes the agent on every red check at its result's commit, with no bound (`judge`
+  in `crates/priory-core/src/tools/checks.rs`, [waits.md](../daemon/waits.md#done-and-checks)). A
+  result that names a commit whose checks already failed wakes the agent again at once.
 - A repair restarts a run once, then leaves the task failed ([health.md](../daemon/health.md#repair)).
 - The stall handler makes at most 3 calls per run ([health.md](../daemon/health.md#stalls-and-the-handler)).
 - `priory gate` sends the daemon only its commit and exit code, not its output
@@ -34,7 +34,7 @@ Task Runner retries "up to 3 attempts, then re-plan".
 - A check event carries a check's name and conclusion, not its error text
   ([events.md](../reference/events.md#githubcheck_runcompleted)).
 - The daemon already asks a person about a stack, with a named agent ask that ends the task's gates
-  (`ask_stack` in `tools.rs`).
+  (`ask_stack` in `tools/stacks.rs`).
 
 ## The model
 

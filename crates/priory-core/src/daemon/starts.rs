@@ -1,0 +1,615 @@
+use super::*;
+
+/// The workflow whose sandbox a run of `task` starts in: its own, or, for a lead or an investigator
+/// task, that of the task it serves, since its prompt holds that task's agent's words. The inner
+/// error blocks the task: a helper whose served task is unknown never starts unjailed.
+fn jailing_workflow(db: &Connection, helper: i64) -> rusqlite::Result<Result<String, String>> {
+    let mut task = helper;
+    loop {
+        let served: Option<(Option<i64>, bool)> = db
+            .query_row(
+                "SELECT task, 1 FROM consults WHERE investigation = ?1
+                 UNION ALL
+                 SELECT CASE json_type(inbox.data, '$.task')
+                   WHEN 'integer' THEN json_extract(inbox.data, '$.task') END, 0
+                 FROM tasks JOIN inbox ON inbox.id = tasks.source
+                 WHERE tasks.id = ?1 AND tasks.trigger = ?2 AND inbox.type = 'priory.ask.routed'",
+                rusqlite::params![task, tools::LEAD_TRIGGER],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        match served {
+            // A person's consult serves no task: its investigator starts in its own workflow's.
+            None | Some((None, true)) => break,
+            // A served task is inserted before its helper, so each step goes to a lower id and ends.
+            Some((Some(served), _)) if served < task => task = served,
+            Some(_) => {
+                return Ok(Err(format!(
+                    "task {helper} serves a task its routed ask does not name, so its sandbox is unknown"
+                )));
+            }
+        }
+    }
+    let workflow = db
+        .query_row("SELECT workflow FROM tasks WHERE id = ?1", [task], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    Ok(workflow.ok_or(format!(
+        "task {helper} serves task {task}, which is gone, so its sandbox is unknown"
+    )))
+}
+
+/// Whether the kept run `held` started with the kit a new run of its agent would get now.
+pub(super) fn kept_kit(
+    db: &Connection,
+    factory: &Factory,
+    kit: crate::kit::Current<'_>,
+    held: &crate::kept::Held,
+) -> rusqlite::Result<bool> {
+    let agent = held
+        .agent
+        .as_ref()
+        .and_then(|name| factory.agents.get(name));
+    let candidates = crate::memories::layer(db, Some(held.task))?;
+    let step = factory
+        .workflows
+        .get(&held.workflow)
+        .and_then(|workflow| workflow.value.step(&held.step));
+    let named = agent.and_then(|agent| match step {
+        Some(step) => step.named_skills(&agent.value),
+        None => agent.value.skills.as_deref(),
+    });
+    let sources = crate::kit::sources(factory, kit, &candidates, named);
+    Ok(sources.hash() == held.kit_hash)
+}
+
+/// Starts a run for `admission`. The outer error stops the daemon; the inner one blocks the task.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn start(
+    db: &mut Connection,
+    trace: &crate::trace::Trace,
+    runner: Option<&str>,
+    home: &Path,
+    scope: &[String],
+    jailing: &Result<(), String>,
+    admission: &Admission,
+    recipes: &mut crate::recipe::Running,
+    probes: &mut crate::connectors::Probes,
+    kit: crate::kit::Current<'_>,
+    attaching: &mut Vec<crate::attach::Attaching>,
+) -> Result<Result<(), String>, Error> {
+    let factory = trace.factory;
+    let step = factory.workflows[&admission.workflow]
+        .value
+        .step(&admission.step)
+        .expect("admissible checked the step");
+    let jailed_by = match jailing_workflow(db, admission.task)? {
+        Ok(workflow) => workflow,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    // A helper whose served workflow is gone cannot tell whether that workflow was jailed.
+    if !factory.workflows.contains_key(&jailed_by) {
+        return Ok(Err(format!(
+            "task {} serves a task of workflow {jailed_by}, which the factory no longer has",
+            admission.task
+        )));
+    }
+    let sandbox = factory.sandbox_of(&jailed_by);
+    if let (Some((name, _)), Err(why)) = (sandbox, jailing) {
+        return Ok(Err(format!(
+            "workflow {jailed_by} needs sandbox {name}, and this runner cannot start bubblewrap: {why}"
+        )));
+    }
+    let jail = sandbox.map(|(_, sandbox)| priory_runtime::jail::Jail {
+        read: sandbox.read.clone(),
+        write: sandbox.write.clone(),
+        env: sandbox.env.clone(),
+    });
+    let speaker = match &step.debate {
+        Some(debate) => Some(crate::debate::speaker_of(db, admission.task, step, debate)?),
+        None => None,
+    };
+    let Some((name, agent)) = speaker
+        .as_ref()
+        .or(step.agent.as_ref())
+        .and_then(|name| Some((name, factory.agents.get(name)?)))
+    else {
+        return Ok(Err(format!("step {} names no known agent", step.id)));
+    };
+    let candidates = crate::memories::layer(db, Some(admission.task))?;
+    let named = step.named_skills(&agent.value);
+    let sources = crate::kit::sources(factory, kit, &candidates, named);
+    for skill in &sources.missing {
+        let held = match sources.commit {
+            Some(commit) => format!(
+                "which neither the factory nor kit commit {} holds",
+                &commit[..commit.len().min(12)]
+            ),
+            None => "which the factory does not hold, and this runner has no kit commit yet".into(),
+        };
+        eprintln!("priory daemon: agent {name} names skill {skill}, {held}");
+    }
+    let repo = repo_of(factory, &admission.trigger, admission.repo.as_deref());
+    let consulted = admission.trigger == crate::consult::TRIGGER;
+    let (worktree, branch, head, base) = if consulted {
+        match runtime::consult_folder(home, admission.task) {
+            Ok(folder) => (folder, None, None, None),
+            Err(reason) => return Ok(Err(reason)),
+        }
+    } else {
+        let Some(repo) = repo else {
+            return Ok(Err(format!("task {} names no repo", admission.task)));
+        };
+        match worktree_of(db, trace, runner, home, admission, recipes, repo)? {
+            Ok(Some(Worktree { path, branch, base })) => {
+                let head = runtime::head(&path, &branch);
+                (path, Some(branch), head, base)
+            }
+            Ok(None) => return Ok(Ok(())),
+            Err(reason) => return Ok(Err(reason)),
+        }
+    };
+    if !tools::approved(db, admission.task, step, head.as_deref())? {
+        return Ok(Ok(()));
+    }
+    let staged = admission.staged || factory.staged(&admission.trigger);
+    if crate::cloud::is_cloud(&agent.value) {
+        let (Some(repo), Some(branch)) = (repo, branch) else {
+            return Ok(Err(format!(
+                "step {} runs in no worktree, and a cloud run needs one",
+                step.id
+            )));
+        };
+        if state::replaying(db)? {
+            return Ok(Err(format!(
+                "a replay starts no cloud session, and step {} needs one",
+                step.id
+            )));
+        }
+        if staged {
+            return Ok(Err(format!(
+                "staged: step {} pushes the task's branch to GitHub, so its cloud run did not start",
+                step.id
+            )));
+        }
+        if !factory.cloud_repo(repo) {
+            return Ok(Err(format!(
+                "a cloud run pushes {branch} to GitHub before a person approves it, so it needs [repos.\"{repo}\"] cloud = true in factory.toml"
+            )));
+        }
+        let reused = crate::cloud::reused(db, admission.task, &step.id, name)?;
+        if reused.is_none()
+            && let Some(reason) = crate::cloud::spent(db, factory, admission.task)?
+        {
+            return Ok(Err(reason));
+        }
+        if let Some((sandbox, _)) = sandbox {
+            return Ok(Err(format!(
+                "workflow {jailed_by} needs sandbox {sandbox}, and a cloud run cannot be jailed"
+            )));
+        }
+        let head = match priory_runtime::cloud::clean_head(&worktree, &branch) {
+            Ok(head) => head,
+            Err(reason) if runtime::timed_out(&reason) => {
+                return Ok(crate::cloud::slow(admission.task, &reason));
+            }
+            Err(reason) => return Ok(Err(reason)),
+        };
+        if let Some((parent, started)) = parent_branch(db, admission.task)? {
+            match priory_runtime::cloud::holds_unpushed(&worktree, &head, &parent, &started) {
+                Ok(false) => {}
+                Ok(true) => {
+                    return Ok(Err(format!(
+                        "{branch} holds commits of {parent} that are not on origin, and a cloud run would push them. Push them to {parent}, or rebase {branch} onto a branch that is on origin, then resume the task"
+                    )));
+                }
+                Err(reason) if runtime::timed_out(&reason) => {
+                    return Ok(crate::cloud::slow(admission.task, &reason));
+                }
+                Err(reason) => return Ok(Err(reason)),
+            }
+        }
+        crate::cloud::checked(admission.task);
+        // Preparing the worktree takes time, in which a filter's window can open or a person claim the key.
+        if state::filtered(db, factory, runner, admission.task)?.is_some()
+            || crate::person_claims::waits(db, admission.task)?.is_some()
+        {
+            return Ok(Ok(()));
+        }
+        let session = uuid::Uuid::new_v4().to_string();
+        let definition = definition(factory, &agent.value, &sources).to_string();
+        let run = state::start(
+            db,
+            &NewRun {
+                task: admission.task,
+                step: &step.id,
+                agent: name,
+                tmux: &crate::cloud::tmux(admission.task),
+                session: &session,
+                repo: Some(repo),
+                branch: Some(&branch),
+                worktree: &worktree.to_string_lossy(),
+                prompt: None,
+                ending: &tools::ending(step),
+                shared: false,
+                definition: &definition,
+                changed: None,
+                lanes: factory.lanes(),
+                kit_hash: sources.hash().as_deref(),
+                kit_commit: sources.commit,
+                debate: None,
+                memories_commit: sources.memories_commit,
+                harness: agent.value.harness.name(),
+                resumes: false,
+                sandbox: None,
+                checkout: None,
+                instructions: None,
+                review: None,
+            },
+        )?;
+        // `claude --cloud` shows Claude's trust dialog in a folder it does not trust.
+        if factory.trust_worktrees() && factory.names_repo(repo) {
+            let grants = priory_runtime::trust::grant_cloud(home, repo);
+            let tx = db.transaction()?;
+            for grant in &grants {
+                crate::trace::trusted(&tx, trace, run, crate::cloud::HARNESS, grant, None)?;
+            }
+            tx.commit()?;
+        }
+        let private = factory.private().cloned();
+        let screen = {
+            let (worktree, repo) = (worktree.clone(), repo.to_owned());
+            let head = head.clone();
+            move || match private {
+                Some(private) => {
+                    crate::private::screen_push(&private, &worktree, &repo, &head, base.as_deref())
+                }
+                None => Ok(()),
+            }
+        };
+        let start = priory_runtime::cloud::Start {
+            tmux: crate::cloud::tmux(admission.task),
+            home: home.to_path_buf(),
+            repo: repo.to_owned(),
+            worktree,
+            branch,
+            head,
+            prompt: factory.prompt(&agent.value),
+            session: reused,
+            env: crate::secrets::daemon_env(factory),
+        };
+        let gateway = factory.cloud_gateway().is_some();
+        crate::cloud::dispatch(
+            db,
+            step,
+            run,
+            admission.task,
+            &session,
+            start,
+            gateway,
+            screen,
+        )?;
+        return Ok(Ok(()));
+    }
+    let turn = match &step.debate {
+        Some(debate) => Some(crate::debate::turn(
+            db,
+            admission.task,
+            step,
+            debate,
+            head.as_deref(),
+        )?),
+        None => None,
+    };
+    let servers = match servers(name, &agent.value, &worktree) {
+        Ok(servers) => servers,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    // A staged irreversible run holds the `[staged]` secrets in place of its agent's own.
+    let staged_secrets = factory
+        .staged_secrets()
+        .filter(|_| staged && step.effect == factory::Effect::Irreversible);
+    let confined = staged_secrets.is_some();
+    let resolved = match staged_secrets {
+        Some(named) => crate::secrets::resolve(factory, "staged", Some(named), repo),
+        None => crate::secrets::resolve(
+            factory,
+            &format!("agent {name}"),
+            agent.value.secrets.as_deref(),
+            repo,
+        ),
+    };
+    let secrets = match resolved {
+        Ok(secrets) => secrets,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    if !servers.connectors.is_empty() {
+        let connectors = &agent.value.connectors;
+        let env = crate::secrets::daemon_env(factory);
+        match probes.before_run(admission.task, name, connectors, &worktree, &env) {
+            crate::connectors::Before::Go => {}
+            crate::connectors::Before::Waits => {
+                db.execute(
+                    "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
+                    rusqlite::params![admission.task, crate::connectors::CHECKING],
+                )?;
+                return Ok(Ok(()));
+            }
+            crate::connectors::Before::Blocked(reason) => return Ok(Err(reason)),
+        }
+    }
+    // Preparing the worktree takes time, in which a filter's window can open or a person claim the key.
+    if state::filtered(db, factory, runner, admission.task)?.is_some()
+        || crate::person_claims::waits(db, admission.task)?.is_some()
+    {
+        return Ok(Ok(()));
+    }
+    let detached = step.checkout == factory::Checkout::Detached;
+    // A run in a detached checkout reads the change afresh, never another run's conversation.
+    let shared = matches!(agent.value.session, Session::Shared) && !detached;
+    let resumed = match &turn {
+        Some(turn) => turn.resume.clone(),
+        None if detached => None,
+        None if shared => state::shared(db, name)?,
+        None => state::resumable(db, admission.task, name)?,
+    };
+    let definition = definition(factory, &agent.value, &sources);
+    let changed = match &resumed {
+        Some(session) if shared => {
+            state::definition(db, session)?.and_then(|stored| changed(&stored, &definition))
+        }
+        _ => None,
+    };
+    let fresh = changed.is_some() && agent.value.on_change == OnChange::Fresh;
+    let resumed = resumed.filter(|_| !fresh);
+    let resume = match (&resumed, &agent.value.harness) {
+        (Some(session), Harness::Codex) => state::thread(db, session)?,
+        (Some(session), Harness::ClaudeCode | Harness::ClaudeCloud) => {
+            (state::thread(db, session)?.is_none()).then(|| session.clone())
+        }
+        (None, _) => None,
+    };
+    // A session the harness cannot resume, such as one of another harness, starts again.
+    let session = resumed
+        .filter(|_| resume.is_some())
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let tmux = format!("priory-{}", admission.task);
+    let review = match (detached, head.as_deref()) {
+        (false, _) => None,
+        (true, None) => {
+            return Ok(Err(format!(
+                "step {} checks out the head of {}, which Priory cannot read",
+                step.id,
+                branch.as_deref().unwrap_or("no branch")
+            )));
+        }
+        (true, Some(head)) => Some(review(db, admission.task, &worktree, head)?),
+    };
+    let prompt = match &turn {
+        Some(turn) => turn.prompt.clone(),
+        None => tools::step_prompt(step),
+    };
+    let instructions = match detached {
+        true => {
+            let tx = db.transaction()?;
+            Some(tools::entry_prompt(&tx, admission.task, step)?)
+        }
+        false => None,
+    };
+    let checkout = match (head.as_deref().filter(|_| detached), repo) {
+        (Some(head), Some(repo)) => match runtime::checkout(home, repo, &session, head) {
+            Ok(path) => Some(path),
+            Err(reason) => {
+                return Ok(Err(format!(
+                    "step {} cannot check out {head}: {reason}",
+                    step.id
+                )));
+            }
+        },
+        _ => None,
+    };
+    let run = state::start(
+        db,
+        &NewRun {
+            task: admission.task,
+            step: &step.id,
+            agent: name,
+            tmux: &tmux,
+            session: &session,
+            repo,
+            branch: branch.as_deref(),
+            worktree: &worktree.to_string_lossy(),
+            prompt: (admission.fresh || turn.is_some()).then_some(prompt.as_str()),
+            ending: &tools::ending(step),
+            shared,
+            definition: &definition.to_string(),
+            changed: changed.filter(|_| resume.is_some()).as_deref(),
+            lanes: factory.lanes(),
+            kit_hash: sources.hash().as_deref(),
+            kit_commit: sources.commit,
+            debate: turn.as_ref().map(|turn| turn.debate),
+            memories_commit: sources.memories_commit,
+            harness: agent.value.harness.name(),
+            resumes: resume.is_some(),
+            sandbox: sandbox.map(|(name, _)| name),
+            checkout: checkout.as_deref().and_then(Path::to_str),
+            instructions: instructions.as_deref(),
+            review: review.as_deref(),
+        },
+    )?;
+    let dir = checkout.as_deref().unwrap_or(&worktree);
+    // The new run is the task's only live one, so a session of this name is an ended run's agent.
+    runtime::kill(&tmux);
+    let first = match agent.value.harness {
+        Harness::Codex => state::claim(db, run)?.map(|text| runtime::typable(&text)),
+        Harness::ClaudeCode | Harness::ClaudeCloud => None,
+    };
+    // The agent reaches the factory's own scripts, such as a starter's `bin/`, through this.
+    let factory_dir = format!(
+        "PRIORY_FACTORY={}",
+        std::path::absolute(&factory.dir)?.display()
+    );
+    let env: Vec<String> = factory
+        .otlp()
+        .map(|_| {
+            let ids = format!("priory.task.id={},priory.run.id={run}", admission.task);
+            match std::env::var("OTEL_RESOURCE_ATTRIBUTES") {
+                Ok(own) if !own.is_empty() => format!("OTEL_RESOURCE_ATTRIBUTES={own},{ids}"),
+                _ => format!("OTEL_RESOURCE_ATTRIBUTES={ids}"),
+            }
+        })
+        .into_iter()
+        .chain(guard_env(factory))
+        .chain(crate::todo::connectors_env(db)?)
+        .chain(crate::gauge::env(&agent.value))
+        .chain(servers_env(&agent.value, &servers))
+        .chain(std::iter::once(factory_dir))
+        .chain(
+            checkout
+                .is_some()
+                .then(|| "PRIORY_CHECKOUT=detached".to_owned()),
+        )
+        .chain(
+            (staged && step.effect == factory::Effect::Irreversible)
+                .then(|| "PRIORY_STAGED=1".to_owned()),
+        )
+        .collect();
+    let mut trust = false;
+    let mut direnv = None;
+    if factory.trust_worktrees() {
+        let grants = match repo.filter(|_| !consulted) {
+            None => priory_runtime::trust::grant_consult(harness(&agent.value.harness), home, dir),
+            Some(repo) if factory.names_repo(repo) => {
+                priory_runtime::trust::grant(harness(&agent.value.harness), home, repo, dir)
+            }
+            Some(repo) => vec![priory_runtime::trust::Grant {
+                path: worktree.clone(),
+                file: std::path::PathBuf::new(),
+                outcome: priory_runtime::trust::Outcome::Refused,
+                why: Some(format!("the factory does not name {repo}")),
+            }],
+        };
+        let tx = db.transaction()?;
+        for grant in &grants {
+            crate::trace::trusted(&tx, trace, run, agent.value.harness.name(), grant, None)?;
+        }
+        tx.commit()?;
+        trust = grants.iter().any(|grant| {
+            use priory_runtime::trust::Outcome;
+            matches!(grant.outcome, Outcome::Granted | Outcome::Present)
+        });
+        // direnv's grant names the task's worktree, so a detached checkout loads no `.envrc`.
+        if let Some(repo) = repo.filter(|repo| !consulted && factory.names_repo(repo))
+            && checkout.is_none()
+        {
+            let folder = priory_runtime::trust::direnv_folder(home, &session);
+            let base = state::root_base(db, admission.task)?;
+            let grants =
+                priory_runtime::trust::direnv(home, repo, &worktree, base.as_deref(), &folder);
+            let tx = db.transaction()?;
+            for grant in &grants {
+                crate::trace::trusted(&tx, trace, run, "direnv", grant, None)?;
+            }
+            if let Some(why) = grants.iter().find_map(|grant| grant.why.as_deref()) {
+                state::without_envrc(&tx, admission.task, why)?;
+            }
+            tx.commit()?;
+            if grants
+                .iter()
+                .any(|grant| grant.outcome == priory_runtime::trust::Outcome::Granted)
+            {
+                state::direnv(db, run, 1)?;
+                direnv = Some(folder);
+            }
+        }
+    }
+    let started = Started {
+        name,
+        tmux: &tmux,
+        dir,
+        session: &session,
+        resume: resume.as_deref(),
+        prompt: first.as_deref(),
+        debate: turn.is_some(),
+        gives_up: factory.give_up_after(trace.machine.as_deref()).is_some(),
+        servers: &servers,
+        jail: jail.as_ref(),
+        trust,
+        direnv: direnv.as_deref(),
+        secrets: &secrets,
+        confined,
+    };
+    let launched = launch(factory, &agent.value, &sources, home, scope, &env, &started);
+    if launched.is_ok() && step.attach {
+        crate::attach::start(db, trace, home, admission.task, run, &tmux, attaching)?;
+    }
+    Ok(launched)
+}
+
+/// A task's worktree, made or kept, its branch and the branch it stacks on.
+struct Worktree {
+    path: std::path::PathBuf,
+    branch: String,
+    base: Option<String>,
+}
+
+/// The task's worktree, with the recipe's setup done. None while it waits. The outer error stops
+/// the daemon; the inner one blocks the task.
+fn worktree_of(
+    db: &mut Connection,
+    trace: &crate::trace::Trace,
+    runner: Option<&str>,
+    home: &Path,
+    admission: &Admission,
+    recipes: &mut crate::recipe::Running,
+    repo: &str,
+) -> Result<Result<Option<Worktree>, String>, Error> {
+    let factory = trace.factory;
+    let folder = worktree_name(db, runner, admission.task)?;
+    let base = base_branch(db, admission.task)?;
+    if base.is_some() && parent_moved(db, home, admission.task)? {
+        return Ok(Ok(None));
+    }
+    let (worktree, branch, added) = match runtime::worktree(
+        home,
+        repo,
+        &folder,
+        base.as_deref(),
+        factory.trust_worktrees(),
+        factory.cloud_repo(repo),
+    ) {
+        Ok((worktree, branch, added)) => {
+            if let runtime::Added::Kept(Some(recovery)) = &added {
+                let tx = db.transaction()?;
+                crate::trace::worktree_recovered(&tx, trace, admission.task, &worktree, recovery)?;
+                tx.commit()?;
+            }
+            let start = added.base();
+            state::set_base(db, admission.task, start, factory.trust_worktrees())?;
+            if base.is_some() && start.is_some() {
+                db.execute(
+                    "UPDATE tasks SET parent_head = ?2 WHERE id = ?1",
+                    rusqlite::params![admission.task, start],
+                )?;
+            }
+            (worktree, branch, added)
+        }
+        Err(reason) if runtime::waits(&reason) => {
+            set_reason(db, admission.task, &reason)?;
+            return Ok(Ok(None));
+        }
+        Err(reason) => return Ok(Err(reason)),
+    };
+    let task = admission.task;
+    match crate::recipe::before_run(db, factory, home, task, repo, &worktree, &added, recipes)? {
+        crate::recipe::Before::Go => {}
+        crate::recipe::Before::Waits => return Ok(Ok(None)),
+        crate::recipe::Before::Blocked(reason) => return Ok(Err(reason)),
+    }
+    Ok(Ok(Some(Worktree {
+        path: worktree,
+        branch,
+        base,
+    })))
+}

@@ -1,0 +1,431 @@
+use super::*;
+
+/// Stores the result `arguments` of `run`, or, when `hold` names the kit runs get and a gate grades
+/// its outcome, holds it for the gate and stores nothing.
+pub(super) fn result(
+    tx: &Transaction,
+    run: &Run,
+    arguments: &Value,
+    factory: &Factory,
+    head: &dyn Fn(&Path, &str) -> Option<String>,
+    hold: Option<crate::kit::Current<'_>>,
+) -> rusqlite::Result<Result<String, String>> {
+    let workflows = &factory.workflows;
+    let fields = (|| {
+        Ok::<_, String>((
+            text(arguments, "outcome")?,
+            text(arguments, "summary")?,
+            optional(arguments, "evidence")?,
+            optional(arguments, "commit")?,
+            optional(arguments, "reason")?,
+            PLAN_FIELDS
+                .map(|(name, _)| optional(arguments, name))
+                .into_iter()
+                .collect::<Result<Vec<_>, _>>()?,
+        ))
+    })();
+    let (outcome, summary, evidence, commit, reason, plan) = match fields {
+        Ok(fields) => fields,
+        Err(error) => return Ok(Err(error)),
+    };
+    let (confidence, rationale) = match stated(arguments) {
+        Ok(stated) if stated.0.is_none() || GRADES.contains(&outcome.as_str()) => stated,
+        Ok(_) => {
+            return Ok(Err(format!(
+                "a confidence goes only with a grade: {}",
+                GRADES.join(", ")
+            )));
+        }
+        Err(error) => return Ok(Err(error)),
+    };
+    let commit = match commit.as_deref().map(full_sha).transpose() {
+        Ok(commit) => commit,
+        Err(error) => return Ok(Err(error)),
+    };
+    let own: Option<String> = tx.query_row(
+        "SELECT branch FROM tasks WHERE id = ?1",
+        [run.task],
+        |row| row.get(0),
+    )?;
+    let branches = match branches(&arguments["branches"], own.as_deref()) {
+        Ok(branches) => branches,
+        Err(error) => return Ok(Err(error)),
+    };
+    let merge_risk = match merge_risk(&outcome, &arguments["risk"]) {
+        Ok(merge_risk) => merge_risk,
+        Err(error) => return Ok(Err(error)),
+    };
+    // A cloud session has no `result` tool to class its feedback with.
+    let cloud = crate::cloud::is_cloud_run(tx, run.id)?;
+    let triage = match crate::triage::sorted(tx, run.task, &arguments["feedback"], !cloud)? {
+        Ok(triage) => triage,
+        Err(error) => return Ok(Err(error)),
+    };
+    let replies = match crate::plan::replies(tx, run.task, &arguments["replies"])? {
+        Ok(replies) => replies,
+        Err(error) => return Ok(Err(error)),
+    };
+    let Some(step) = step(workflows, &run.workflow, &run.step) else {
+        return Ok(Err(format!(
+            "step {} is not in workflow {}",
+            run.step, run.workflow
+        )));
+    };
+    let Some(next) = step.next.get(&outcome) else {
+        let valid: Vec<_> = step.next.keys().map(String::as_str).collect();
+        return Ok(Err(format!(
+            "outcome {outcome:?} is not one of step {}'s outcomes: {}",
+            step.id,
+            valid.join(", ")
+        )));
+    };
+    if let Some(refused) = crate::proof::refused(tx, run.task, step, &outcome, head)? {
+        return Ok(Err(refused));
+    }
+    let gated = next == "done"
+        || workflows
+            .get(&run.workflow)
+            .and_then(|flow| flow.value.step(next))
+            .is_some_and(|s| s.after == Some(StepAfter::Merged));
+    if gated
+        && !all_merged(tx, run.task)?
+        && let Some(resource) = pull_request(tx, run.task)?
+    {
+        let Some(commit) = &commit else {
+            return Ok(Err(format!(
+                "task {} owns {resource}: send the result with the commit its head must match",
+                run.task
+            )));
+        };
+        // The gate pins the commit on a stack's top, as `step_in` stores it.
+        let stack = crate::stack::of(tx, run.task)?;
+        let pinned = match stack.split_last() {
+            Some((top, lower)) if !lower.is_empty() => top.resource.clone(),
+            _ => resource,
+        };
+        if let Some(refused) = on_another_pull_request(tx, &pinned, commit)? {
+            return Ok(Err(refused));
+        }
+    }
+    if !arguments["batch"].is_null()
+        && let Err(refused) = crate::batch::planned(tx, run.task, &arguments["batch"], &summary)?
+    {
+        return Ok(Err(refused));
+    }
+    // A gate's refusal needs a turn to fix it, which a cloud session has not: its ask says so.
+    if let Some(kit) = hold.filter(|_| !cloud) {
+        let mut scorers = crate::gates::scorers(
+            tx,
+            run.task,
+            &run.workflow,
+            step,
+            &outcome,
+            confidence,
+            factory,
+        )?;
+        let lessons = crate::gates::pre_review(
+            tx,
+            run.id,
+            run.task,
+            &run.workflow,
+            step,
+            &outcome,
+            factory,
+            kit,
+        )?
+        // A step's own gate on the judge keeps its ordinary role, and so its calibration ask.
+        .filter(|(name, _)| !scorers.contains(name));
+        if let Some((name, _)) = &lessons {
+            scorers.push(name.clone());
+        }
+        if !scorers.is_empty() {
+            let read = json!({
+                "run": run.id, "step": run.step, "outcome": outcome, "summary": summary,
+                "evidence": evidence, "commit": commit, "reason": reason,
+            });
+            crate::gates::hold(
+                tx,
+                run.id,
+                run.task,
+                &run.step,
+                &outcome,
+                arguments,
+                &read,
+                &scorers,
+                lessons.as_ref().map(|(_, lessons)| lessons.as_slice()),
+            )?;
+            return Ok(Ok(format!(
+                "result held: its gate grades outcome {outcome} when this turn ends, and the task moves to {next} unless the gate refuses it"
+            )));
+        }
+    }
+    tx.execute(
+        "INSERT INTO results (run, task, step, outcome, summary, evidence, commit_sha, reason, merge_risk, inbox)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, (SELECT max(seq) FROM inbox))",
+        params![
+            run.id, run.task, run.step, outcome, summary, evidence, commit, reason, merge_risk
+        ],
+    )?;
+    crate::triage::store(tx, run.task, run.id, &triage)?;
+    if let (Some(confidence), Some(rationale)) = (confidence, &rationale) {
+        tx.execute(
+            "INSERT INTO result_confidence (run, confidence, rationale) VALUES (?1, ?2, ?3)",
+            params![run.id, confidence.as_str(), rationale],
+        )?;
+    }
+    crate::plan::reply(tx, run.id, &replies)?;
+    if let Some(record) = step.record.as_deref() {
+        let worktree: Option<String> = tx.query_row(
+            "SELECT worktree FROM tasks WHERE id = ?1",
+            [run.task],
+            |row| row.get(0),
+        )?;
+        let at = commit.clone().or_else(|| {
+            worktree
+                .zip(own.as_deref())
+                .and_then(|(worktree, branch)| head(Path::new(&worktree), branch))
+        });
+        crate::evidence::owe(tx, run.id, run.task, record, at.as_deref())?;
+    }
+    for ((_, column), value) in PLAN_FIELDS.iter().zip(&plan) {
+        tx.execute(
+            &format!("UPDATE tasks SET {column} = coalesce(?2, {column}) WHERE id = ?1"),
+            params![run.task, value],
+        )?;
+    }
+    if let Some(branches) = branches {
+        tx.execute(
+            "INSERT INTO result_branches (run, branches) VALUES (?1, ?2)",
+            params![run.id, Value::from(branches).to_string()],
+        )?;
+    }
+    Ok(Ok(format!(
+        "result stored: the task moves to {next} when this turn ends"
+    )))
+}
+
+// `inbox_by_pull` indexes this expression.
+const PULL: &str = "'github:' || json_extract(data, '$.repo') || '#'
+  || coalesce(json_extract(data, '$.pull_request'), json_extract(data, '$.issue'))";
+
+const SEEN: &str =
+    "outcome IN ('kept', 'ignored', 'woke') AND json_extract(data, '$.pull_request') IS NOT NULL";
+
+/// The latest pull request other than `?1` whose head an inbox event carried `?2` as.
+/// `inbox_by_head` indexes the head, and a state test checks the plan uses it.
+pub(crate) fn other_pull_request_of_head() -> String {
+    format!(
+        "SELECT {PULL} FROM inbox WHERE {SEEN} AND json_extract(data, '$.head_sha') = ?2
+         AND {PULL} != ?1 ORDER BY seq DESC LIMIT 1"
+    )
+}
+
+/// Why `commit` cannot be the head of `resource`, when the inbox knows another head for it, never saw
+/// `commit` on it, and saw `commit` as the head of another pull request. A commit the inbox never
+/// saw passes, since the intake may not have heard the push yet.
+fn on_another_pull_request(
+    tx: &Transaction,
+    resource: &str,
+    commit: &str,
+) -> rusqlite::Result<Option<String>> {
+    let head: Option<String> = tx
+        .query_row(
+            &format!(
+                "SELECT json_extract(data, '$.head_sha') FROM inbox WHERE {SEEN} AND {PULL} = ?1
+                 AND json_extract(data, '$.head_sha') IS NOT NULL ORDER BY seq DESC LIMIT 1"
+            ),
+            [resource],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(head) = head.filter(|head| head != commit) else {
+        return Ok(None);
+    };
+    let ours: bool = tx.query_row(
+        &format!(
+            "SELECT EXISTS (SELECT 1 FROM inbox WHERE {SEEN} AND {PULL} = ?1
+             AND json_extract(data, '$.head_sha') = ?2)"
+        ),
+        [resource, commit],
+        |row| row.get(0),
+    )?;
+    if ours {
+        return Ok(None);
+    }
+    let other: Option<String> = tx
+        .query_row(&other_pull_request_of_head(), [resource, commit], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    Ok(other.map(|other| {
+        format!(
+            "commit {commit} is not on {resource}, whose head is {head}: it is the head of {other}. Send the commit you pushed to {resource}; if you just pushed {commit} there, send the result again once the intake sees the push"
+        )
+    }))
+}
+
+/// The outcomes of a risk step, lowest first: its verdict on the finished change.
+pub const RISK_LEVELS: [&str; 3] = ["low", "medium", "high"];
+
+/// What a risk step grades the change on, one line each.
+pub const RISK_DIMENSIONS: [&str; 5] = [
+    "ask",
+    "blast_radius",
+    "verification",
+    "rollback",
+    "detection",
+];
+
+/// The merge risk a result with `outcome` and `risk` stores, as JSON: the verdict and the line of
+/// each dimension. `risk` needs the outcome its highest line has; without it, nothing is stored.
+fn merge_risk(outcome: &str, risk: &Value) -> Result<Option<String>, String> {
+    if risk.is_null() {
+        return Ok(None);
+    }
+    let Some(verdict) = RISK_LEVELS.iter().position(|level| *level == outcome) else {
+        return Err("risk needs a low, medium or high outcome: its verdict".to_owned());
+    };
+    let shape = format!(
+        "risk must be an object with one line per dimension, {}, each its level, a colon and why, on one line",
+        RISK_DIMENSIONS.join(", ")
+    );
+    let Some(lines) = risk.as_object() else {
+        return Err(shape);
+    };
+    if lines.len() != RISK_DIMENSIONS.len() {
+        return Err(shape);
+    }
+    let mut highest = 0;
+    for dimension in RISK_DIMENSIONS {
+        let level = lines
+            .get(dimension)
+            .and_then(Value::as_str)
+            .filter(|line| !line.contains(['\n', '\r', '\t']))
+            .and_then(|line| line.split_once(": "))
+            .filter(|(_, why)| !why.trim().is_empty())
+            .and_then(|(level, _)| RISK_LEVELS.iter().position(|known| *known == level));
+        let Some(level) = level else {
+            return Err(shape);
+        };
+        highest = highest.max(level);
+    }
+    if highest != verdict {
+        return Err(format!(
+            "outcome {outcome} must be the highest level of risk's lines: {}",
+            RISK_LEVELS[highest]
+        ));
+    }
+    let mut stored = lines.clone();
+    stored.insert("verdict".to_owned(), outcome.into());
+    Ok(Some(Value::Object(stored).to_string()))
+}
+
+/// The longest line, in characters, that a human step's question keeps of a summary its task's
+/// Brief or Plan section already shows.
+pub(super) const SUMMARY_LINE: usize = 160;
+
+/// The task's plan brief and verification, then its latest merge risk, as an ask's Markdown body.
+pub(super) fn ask_text(tx: &Transaction, task: i64) -> rusqlite::Result<Option<String>> {
+    let parts = [plan_text(tx, task)?, risk_text(tx, task)?];
+    let parts: Vec<_> = parts.into_iter().flatten().collect();
+    Ok((!parts.is_empty()).then(|| parts.join("\n\n")))
+}
+
+/// The fields a plan result may carry beside its summary, with the task column each is kept in, in
+/// the order an approval shows them.
+const PLAN_FIELDS: [(&str, &str); 4] = [
+    ("goal", "plan_goal"),
+    ("testing", "plan_testing"),
+    ("brief", "plan_brief"),
+    ("verification", "verification"),
+];
+
+/// The plan fields a plan result proposed, as Markdown, if it sent any.
+pub(crate) fn plan_text(tx: &Transaction, task: i64) -> rusqlite::Result<Option<String>> {
+    let columns: Vec<_> = PLAN_FIELDS.iter().map(|(_, column)| *column).collect();
+    let stored: Vec<Option<String>> = tx.query_row(
+        &format!("SELECT {} FROM tasks WHERE id = ?1", columns.join(", ")),
+        [task],
+        |row| (0..columns.len()).map(|at| row.get(at)).collect(),
+    )?;
+    let lines: Vec<_> = PLAN_FIELDS
+        .iter()
+        .zip(stored)
+        .filter_map(|((name, _), text)| {
+            let (first, rest) = name.split_at(1);
+            Some(format!("{}{rest}: {}", first.to_uppercase(), text?))
+        })
+        .collect();
+    Ok((!lines.is_empty()).then(|| lines.join("\n\n")))
+}
+
+/// The prompt that entering `step` queues: the step's own, then the verification the plan promised.
+pub(crate) fn entry_prompt(tx: &Transaction, task: i64, step: &Step) -> rusqlite::Result<String> {
+    let verification: Option<String> = tx.query_row(
+        "SELECT verification FROM tasks WHERE id = ?1",
+        [task],
+        |row| row.get(0),
+    )?;
+    let prompt = step_prompt(step);
+    Ok(match verification {
+        Some(verification) => format!("{prompt}\nProve the change with: {verification}"),
+        None => prompt,
+    })
+}
+
+/// The task's latest merge risk as an ask's Markdown body, if it has one.
+fn risk_text(tx: &Transaction, task: i64) -> rusqlite::Result<Option<String>> {
+    let stored: Option<String> = tx.query_row(
+        "SELECT merge_risk FROM tasks WHERE id = ?1",
+        [task],
+        |row| row.get(0),
+    )?;
+    Ok(stored
+        .and_then(|stored| serde_json::from_str::<Value>(&stored).ok())
+        .map(|risk| {
+            let lines = RISK_DIMENSIONS.map(|dimension| {
+                format!(
+                    "- {dimension}: {}",
+                    risk[dimension].as_str().unwrap_or_default()
+                )
+            });
+            format!(
+                "Merge risk: {}\n\n{}",
+                risk["verdict"].as_str().unwrap_or_default(),
+                lines.join("\n")
+            )
+        }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(512))]
+
+        #[test]
+        fn risk_lines_of_any_shape_are_stored_or_refused_without_panicking(
+            outcome in "(low|medium|high|\\PC{0,8})",
+            lines in proptest::collection::vec(
+                prop_oneof![
+                    "(low|medium|high|): \\PC{0,20}",
+                    "\\PC{0,30}",
+                    "(low|medium|high): [a-z]{1,5}[\\t\\n\\r][a-z]{0,5}",
+                ],
+                0..7,
+            ),
+        ) {
+            let risk: serde_json::Map<String, Value> = RISK_DIMENSIONS
+                .iter()
+                .zip(lines)
+                .map(|(dimension, line)| ((*dimension).to_owned(), line.into()))
+                .collect();
+            if let Ok(Some(stored)) = merge_risk(&outcome, &Value::Object(risk)) {
+                let stored: Value = serde_json::from_str(&stored).unwrap();
+                prop_assert_eq!(stored["verdict"].as_str(), Some(outcome.as_str()));
+            }
+        }
+    }
+}

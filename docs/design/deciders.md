@@ -48,7 +48,7 @@ command, as it runs a sweep script or a `command` scorer.
   `done` ([waits.md](../daemon/waits.md#feedback-on-a-pull-request)).
 - One kind of feedback already wakes nothing: a review whose `state` is `approved` or `dismissed`
   asks the agent for nothing, so it fires no wait and no gate, and reopens no done task
-  (`settles` in `crates/priory-core/src/tools.rs`).
+  (`settles` in `crates/priory-core/src/tools/checks.rs`).
 - A judge scorer's verdict counts only once `priory score --calibrate` has stored its agreement
   with a person's labeled cases, at or above its `agreement`, as a `factory.scorer.calibrated`
   record that holds the hashes of its prompt and cases ([score.md](../daemon/score.md#calibration)).

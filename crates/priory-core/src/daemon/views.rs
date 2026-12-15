@@ -1,0 +1,157 @@
+use super::*;
+
+pub(super) fn view(
+    factory: &Factory,
+    diocese: bool,
+    metrics: metrics::Pending,
+) -> Result<(), Error> {
+    let watch = reload::Watch::new(factory);
+    let machine = room::hostname();
+    let viewer = runners::viewer(factory, machine.as_deref())?;
+    // The lock keeps a second daemon of this `PRIORY_HOME` off the state, and off its migration.
+    let lock = runtime::lock(&runtime::home())?;
+    let mut db = state::migrate()?;
+    metrics.start()?;
+    let bus = log::open(factory.log())?;
+    let trace = Trace {
+        factory,
+        revision: runtime::revision(&factory.dir),
+        runner: None,
+        machine,
+        usage: transcript::usage,
+    };
+    // The listings add every runner's asks and tasks once this state file names its machine.
+    runners::name(&db, Some(&viewer), true)?;
+    let consumer = runners::view_consumer(&viewer);
+    let listening = runtime::listen(&runtime::home(), lock)?;
+    // The key exists before the view serves, so its first `/api/push/key` finds it.
+    let home = runtime::home();
+    let keys = push::keys(&home);
+    if let Err(error) = &keys {
+        eprintln!("priory daemon: notifications are off: {error}");
+    }
+    let server = match factory.serve() {
+        Some(config) => Some(crate::serve::start(factory, config.listen)?),
+        None => None,
+    };
+    let serving = server.is_some();
+    let mut pushing = push::Sending::default();
+    let mut live = Live::new(factory, watch, trace.revision.clone(), server);
+    let mut link = Link::default();
+    let mut beat = None;
+    loop {
+        if runtime::stopping() {
+            return listening.stop(|line| seen(&mut db, factory, line));
+        }
+        live.poll(&mut db, &trace, false)?;
+        let trace = live.trace(&trace);
+        let mut behind = false;
+        if link.due() {
+            if diocese {
+                let pushes = push::announced(&db, &keys, serving)?;
+                runners::heartbeat(&*bus, &viewer, intake::now()?, pushes, &mut beat);
+            }
+            let drained = view_drain(&*bus, &consumer, &mut db, &viewer, &trace);
+            metered(&*bus, drained.as_ref().map(|_| ()));
+            behind = matches!(drained, Ok(false));
+            link.tried(&db, drained.map(drop))?;
+        }
+        push::tick(&db, &home, &mut pushing)?;
+        let wait = if behind { Duration::ZERO } else { EVERY };
+        match listening.lines.recv_timeout(wait) {
+            Ok(line) => seen(&mut db, trace.factory, line)?,
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return Err("the signal socket closed".into()),
+        }
+    }
+}
+
+/// Answers a line on a view-only machine, where since you looked and a person's autopilot `off` are
+/// its own, an added task goes to the log for a runner to claim, and the rest is refused.
+fn seen(db: &mut Connection, factory: &Factory, line: Line) -> Result<(), Error> {
+    let reply = match serde_json::from_str::<Input>(&calls::inner(&line.text)) {
+        Ok(Input::Seen(line)) => state::seen(db, &line.seen).map_err(|error| error.to_string()),
+        Ok(Input::AutopilotOff(_)) => autopilot_off(db, factory, room::hostname().as_deref()),
+        Ok(Input::Push(line)) => push::change(db, &line)?,
+        Ok(Input::Add(line)) => view_add(db, factory, &line.add)?,
+        Ok(Input::Outside(line)) if line.outside.tool == "add" => {
+            match crate::outside::request(&line.outside) {
+                Ok(add) => view_add(db, factory, &add)?,
+                Err(refused) => Err(refused),
+            }
+        }
+        _ => Err(VIEW_ONLY.to_owned()),
+    };
+    let reply = serde_json::to_string(&reply).expect("a result serializes");
+    let _ = line.applied.send(reply);
+    Ok(())
+}
+
+/// Publishes `add` from a view-only machine, as `priory add` does, for the runner whose filters
+/// accept it to claim: `{"key": ..., "id": null, "outcome": "published"}`, with `reason` while no
+/// runner accepts it yet. A request no runner ever accepts is refused, and nothing is published. A
+/// repeated text adds `error`, which says nothing was added, in place of `outcome`.
+fn view_add(
+    db: &Connection,
+    factory: &Factory,
+    add: &priory_intake::request::Add,
+) -> Result<Result<String, String>, Error> {
+    use priory_intake::request::Refused;
+    if let Some(missing) = crate::relate::missing(db, &add.relates)? {
+        return Ok(Err(missing));
+    }
+    let labels = match priory_intake::request::labels(&add.labels) {
+        Ok(labels) => labels,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    let reason = match runners::accepting(factory, &[labels], intake::now()?) {
+        runners::Accepting::Now => None,
+        runners::Accepting::Later(why) => Some(why),
+        runners::Accepting::Never => {
+            return Ok(Err(
+                "no runner's filters accept this request, so nothing was added".to_owned(),
+            ));
+        }
+    };
+    let reply = match priory_intake::request::add(factory, add) {
+        Ok(key) => {
+            let mut reply = serde_json::json!({ "key": key, "id": null, "outcome": "published" });
+            if let Some(reason) = reason {
+                reply["reason"] = serde_json::json!(reason);
+            }
+            reply
+        }
+        Err(Refused::Invalid(refused)) => return Ok(Err(refused)),
+        Err(Refused::Repeated(key)) => {
+            let error = Refused::Repeated(key.clone()).to_string();
+            serde_json::json!({ "key": key, "id": null, "error": error })
+        }
+    };
+    Ok(Ok(reply.to_string()))
+}
+
+/// A person's autopilot `off` from the web view, as `priory autopilot off` does it: its reply is the
+/// JSON of `autopilot::Off`.
+pub(super) fn autopilot_off(
+    db: &mut Connection,
+    factory: &Factory,
+    host: Option<&str>,
+) -> Result<String, String> {
+    crate::autopilot::off(db, Some(factory), host)
+        .map(|off| serde_json::to_string(&off).expect("an off serializes"))
+}
+
+/// Reads the messages past the view's cursor into its mirrors, as `drain_some` does, and returns
+/// whether none is left.
+fn view_drain(
+    bus: &dyn Log,
+    consumer: &str,
+    db: &mut Connection,
+    viewer: &str,
+    trace: &Trace,
+) -> Result<bool, Error> {
+    some(bus, consumer, true, &mut |delivery| {
+        let message = runners::clocked(delivery.message.clone(), delivery.logged);
+        runners::view(db, &message, viewer, trace)
+    })
+}

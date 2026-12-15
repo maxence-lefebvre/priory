@@ -22,16 +22,18 @@ decide.
 - A step has one decider, `code`, `model` or `human` (`crates/priory-factory/src/factory.rs:1405`),
   and a model step has one agent (`factory.rs:1286`). A run holds at most one result
   ([runs.md](../daemon/runs.md)).
-- One agent reaches another in one place only. Under `hands-off`, the daemon routes an ask to a
-  lead agent, which answers once with `result` (`crates/priory-core/src/tools.rs:2381`, `:2448`).
-  The lead gives one answer per routed ask, and the two agents share no channel.
+- One agent reaches another in one place only. Under `hands-off`, the daemon routes an ask to a lead
+  agent, which answers once with `result` (`lead_of` and `lead_answer` in
+  `crates/priory-core/src/tools/leads.rs`). The lead gives one answer per routed ask, and the two
+  agents share no channel.
 - A risk step is a second agent's verdict on the first one's work, "a fresh look at the diff"
   ([tools.md](../reference/tools.md#merge-risk)). It gives one opinion, with nobody to answer it.
 - A prompt reaches an agent through the outbox, typed only when the agent is idle
   ([outbox.md](../daemon/outbox.md)). An agent that waits holds no process (Principle 3).
 - A workflow can mix harnesses: each step starts its own agent's harness
   ([runs.md](../daemon/runs.md), [codex.md](../daemon/codex.md)).
-- A result's `evidence` is one string (`tools.rs:265`), and a stored result never changes.
+- A result's `evidence` is one string (`result` in `tools/results.rs`), and a stored result never
+  changes.
 - A step's `timeout` bounds one turn. Cost is reported after the fact from token counts and
   `prices.toml`, and nothing stops a step at a cap. Priory reads no token count from a Codex run
   yet ([trace.md](../daemon/trace.md#costs), [codex.md](../daemon/codex.md)). A step that ran two

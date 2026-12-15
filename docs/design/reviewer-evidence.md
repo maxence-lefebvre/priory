@@ -23,10 +23,11 @@ narrow where a secret could come from, and the model below says where that line 
 
 ## What existed when this note was written
 
-- A result's `evidence` is one optional string (`crates/priory-core/src/tools.rs:265`), stored in
-  the `results` table, which nothing can update or delete (`crates/priory-core/src/state.rs:77`).
+- A result's `evidence` is one optional string (`result` in
+  `crates/priory-core/src/tools/results.rs`), stored in the `results` table, which nothing can
+  update or delete (`crates/priory-core/src/state.rs:77`).
 - `open-pr` writes the pull request body as the summary, a blank line, then that string
-  (`crates/priory-core/src/daemon.rs:1704`), through `gh pr create --body`
+  (`open_pr` in `crates/priory-core/src/daemon/pull_requests.rs`), through `gh pr create --body`
   (`crates/priory-runtime/src/runtime.rs:394`).
 - The task page's API gives each result's `evidence` as text
   ([serve.md](../reference/serve.md#task-in-detail)).
