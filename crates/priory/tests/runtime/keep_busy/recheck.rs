@@ -399,3 +399,88 @@ fn without_a_linear_key_the_step_starts_unread() {
     assert_eq!(ends(&setup)[0].0, "running");
     assert!(!read_claims(&setup));
 }
+
+/// A picked task of ENG-5 waiting on its human step after its first run, and its branch.
+fn waiting_after_its_run(name: &str) -> (Setup, String) {
+    let mut setup = Setup::pooled(name);
+    fs::write(
+        setup.dir.join("factory/workflows/implement.toml"),
+        WORK_THEN_REVIEW,
+    )
+    .unwrap();
+    setup.calls(&[passed_with_evidence()]);
+    setup.enter("ENG-5", &["zone:yellow"], json!({}));
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+    setup.until("asks", |rows| rows.len() == 1);
+    let branch = task_db(&setup)
+        .query_row("SELECT branch FROM tasks WHERE id = 1", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    (setup, branch)
+}
+
+fn task_db(setup: &Setup) -> rusqlite::Connection {
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(10)).unwrap();
+    db
+}
+
+/// Links pull request #12, open from `head`, to ENG-5 and answers the task's ask.
+fn link_and_answer(setup: &Setup, head: &str) {
+    claims_linking(
+        setup,
+        "unstarted",
+        json!(null),
+        vec![json!({
+            "url": "https://github.com/acme/app/pull/12",
+            "metadata": { "status": "open", "branch": head },
+        })],
+    );
+    let answered = setup.priory(&["answer", "1", "go", "--revision", "1"]);
+    assert!(answered.status.success(), "{answered:?}");
+}
+
+#[test]
+fn a_pull_request_the_task_owns_but_did_not_open_leaves_its_next_step_to_start() {
+    let (setup, _) = waiting_after_its_run("pool-owned-pull");
+    task_db(&setup)
+        .execute(
+            "INSERT INTO owns (task, resource) VALUES (1, 'github:acme/app#12')",
+            [],
+        )
+        .unwrap();
+    link_and_answer(&setup, "eng-5-bridge");
+
+    until_runs(&setup, 2);
+    assert_eq!(ends(&setup)[0].0, "running");
+    assert!(read_claims(&setup));
+}
+
+#[test]
+fn a_pull_request_based_on_the_tasks_branch_leaves_its_next_step_to_start() {
+    let (setup, branch) = waiting_after_its_run("pool-stacked-pull");
+    fs::write(setup.dir.join("fake/pr-base"), format!("{branch}\n")).unwrap();
+    link_and_answer(&setup, "eng-5-bridge");
+
+    until_runs(&setup, 2);
+    assert_eq!(ends(&setup)[0].0, "running");
+    let calls = fs::read_to_string(setup.dir.join("fake/gh.log")).unwrap();
+    assert!(calls.contains("baseRefName"), "{calls}");
+}
+
+#[test]
+fn a_pull_request_from_an_unrelated_branch_on_an_unrelated_base_ends_the_task() {
+    let (setup, _) = waiting_after_its_run("pool-unrelated-pull");
+    fs::write(setup.dir.join("fake/pr-base"), "main\n").unwrap();
+    link_and_answer(&setup, "someone-else");
+
+    assert_eq!(
+        until_ended(&setup),
+        [(
+            "dropped".to_owned(),
+            "duplicate: pull request github:acme/app#12 is linked to ENG-5".to_owned()
+        )]
+    );
+    assert_eq!(run_starts(&setup).len(), 1);
+}

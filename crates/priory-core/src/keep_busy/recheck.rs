@@ -1,11 +1,11 @@
 use super::*;
 
 /// Reads the issue of `task`, when keep-busy picked it, again before its next step starts, and ends
-/// the task as a duplicate when someone else took the issue: an open pull request that no task of
-/// its key opened is linked to it, or, before the task holds a pull request, a person moved it to a
-/// started state. A pull request from the branch of a task of its key, or a branch stacked on it,
-/// is that task's own even before its GitHub event arrives. True when it ended the task. A failed
-/// read lets the step start.
+/// the task as a duplicate when someone else took the issue: an open pull request that is no work
+/// of a task of its key is linked to it, or, before the task holds a pull request, a person moved
+/// it to a started state. A pull request a task of its key opened or owns, from the branch of such
+/// a task or a branch stacked on it, or based on one, is that task's own even before its GitHub
+/// event arrives. True when it ended the task. A failed read lets the step start.
 pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> {
     let key: Option<String> = db
         .query_row(
@@ -26,29 +26,25 @@ pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> 
         }
         Some(Ok(claims)) => claims,
     };
-    let own: Vec<(i64, String)> = db
+    let own: Vec<String> = db
         .prepare(
-            "SELECT pull_requests.task, lower(pull_requests.resource) FROM pull_requests
-             JOIN tasks ON tasks.id = pull_requests.task WHERE tasks.key = ?1",
+            "SELECT lower(pull_requests.resource) FROM pull_requests
+             JOIN tasks ON tasks.id = pull_requests.task WHERE tasks.key = ?1
+             UNION SELECT lower(owns.resource) FROM owns
+             JOIN tasks ON tasks.id = owns.task WHERE tasks.key = ?1",
         )?
-        .query_map([key.as_deref()], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .query_map([key.as_deref()], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     let branches: Vec<String> = db
         .prepare("SELECT branch FROM tasks WHERE key = ?1 AND branch IS NOT NULL")?
         .query_map([key.as_deref()], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    let holds_one = own.iter().any(|(of, _)| *of == task);
-    let foreign = claims
-        .pull_requests
-        .iter()
-        .filter(|pull| {
-            !pull
-                .branch
-                .as_deref()
-                .is_some_and(|head| branches.iter().any(|own| ours(own, head)))
-        })
-        .map(|pull| &pull.resource)
-        .find(|pull| !own.iter().any(|(_, own)| *own == pull.to_lowercase()));
+    let holds_one: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pull_requests WHERE task = ?1)",
+        [task],
+        |row| row.get(0),
+    )?;
+    let foreign = foreign(db, &claims.pull_requests, &own, &branches)?;
     // A person moves the issue to review once the task's own pull request is up.
     let started = match claims.started {
         Some(_) if holds_one => None,
@@ -59,7 +55,12 @@ pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> 
     };
     let reason = match (started, foreign) {
         (Some(state), _) => format!("duplicate: a person moved {issue} to {state}"),
-        (None, Some(pull)) => format!("duplicate: pull request {pull} is linked to {issue}"),
+        (None, Some(pull)) => {
+            format!(
+                "duplicate: pull request {} is linked to {issue}",
+                pull.resource
+            )
+        }
         (None, None) => return Ok(false),
     };
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -70,6 +71,84 @@ pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> 
     }
     Ok(true)
 }
+
+/// The first of `linked` that is no work of a task with the key: not in `own`, the pull requests
+/// and `owns` rows of those tasks, with a head on none of their `branches`, and based on none of
+/// them nor on the head of a linked pull request that is theirs. A base the daemon cannot read
+/// counts as no one's.
+fn foreign<'a>(
+    db: &Connection,
+    linked: &'a [priory_intake::intake::LinearLinked],
+    own: &[String],
+    branches: &[String],
+) -> rusqlite::Result<Option<&'a priory_intake::intake::LinearLinked>> {
+    let on_a_branch = |name: &str| branches.iter().any(|own| ours(own, name));
+    let (mut theirs, mut left): (Vec<_>, Vec<_>) = linked.iter().partition(|pull| {
+        own.contains(&pull.resource.to_lowercase())
+            || pull.branch.as_deref().is_some_and(on_a_branch)
+    });
+    let mut bases = std::collections::HashMap::new();
+    'stacks: while !left.is_empty() {
+        let heads: Vec<&str> = theirs
+            .iter()
+            .filter_map(|pull| pull.branch.as_deref())
+            .collect();
+        for at in 0..left.len() {
+            let pull: &'a priory_intake::intake::LinearLinked = left[at];
+            let resource = pull.resource.as_str();
+            if !bases.contains_key(resource) {
+                bases.insert(resource, base(db, resource)?);
+            }
+            if bases[resource]
+                .as_deref()
+                .is_some_and(|base| on_a_branch(base) || heads.contains(&base))
+            {
+                theirs.push(left.remove(at));
+                continue 'stacks;
+            }
+        }
+        break;
+    }
+    Ok(left.first().copied())
+}
+
+/// The base branch of pull request `resource`, `github:owner/name#number`: from its pull request
+/// row, else from its newest GitHub event, else read on GitHub within a few seconds.
+fn base(db: &Connection, resource: &str) -> rusqlite::Result<Option<String>> {
+    let Some((repo, number)) = resource
+        .strip_prefix("github:")
+        .and_then(|rest| rest.rsplit_once('#'))
+        .and_then(|(repo, number)| Some((repo, number.parse::<u64>().ok()?)))
+    else {
+        return Ok(None);
+    };
+    let known: Option<String> = db
+        .query_row(
+            "SELECT base FROM pull_requests WHERE lower(resource) = lower(?1)
+             UNION ALL SELECT * FROM (SELECT json_extract(data, '$.base_branch') FROM inbox
+               WHERE type LIKE 'github.pull_request%' AND lower(json_extract(data, '$.repo')) = lower(?2)
+                 AND json_extract(data, '$.pull_request') = ?3
+                 AND json_extract(data, '$.base_branch') IS NOT NULL
+               ORDER BY seq DESC LIMIT 1)
+             LIMIT 1",
+            params![resource, repo, number as i64],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if known.is_some() {
+        return Ok(known);
+    }
+    match priory_runtime::runtime::pull_request_base(repo, number, BASE_READ) {
+        Ok(base) => Ok(Some(base)),
+        Err(error) => {
+            eprintln!("priory daemon: keep busy: reading the base of {resource}: {error}");
+            Ok(None)
+        }
+    }
+}
+
+/// How long the read of a linked pull request's base may take: it runs on the daemon's tick.
+const BASE_READ: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Whether `head` is the branch `own` or a branch of a stack named after it, such as `own-api`.
 fn ours(own: &str, head: &str) -> bool {
