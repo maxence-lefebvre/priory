@@ -114,33 +114,91 @@ pub fn run_marker_of(proc: &Path, peer: u32, own: u32, slices: &[String]) -> Opt
 }
 
 /// The run session a line from `peer` comes from: the `PRIORY_SESSION` of its run's pane, the
-/// outermost process that sets it. None for a person's process, a spool and a peer the daemon
-/// cannot read. `Err` says which nearer process sets another session.
+/// process whose parent is the daemon's tmux server. None for a person's process, a spool and a
+/// peer the daemon cannot read. `Err` says which process claims a session its pane does not hold.
 pub fn session_of(peer: Peer) -> Result<Option<String>, String> {
     let Peer::Process(pid) = peer else {
         return Ok(None);
     };
-    session_in(Path::new("/proc"), pid, std::process::id())
+    session_in(Path::new("/proc"), pid, std::process::id(), server)
 }
 
-/// The `PRIORY_SESSION` that the outermost of process `peer` and its parents below the daemon
-/// `own`'s ancestors sets in `proc`: the pane the daemon started, whose environment a run cannot
-/// change. `Err` when the peer or a nearer parent sets another one.
-pub fn session_in(proc: &Path, peer: u32, own: u32) -> Result<Option<String>, String> {
+thread_local! {
+    static STAND_IN: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+}
+
+/// Runs `run` with process `server` standing in for the daemon's tmux server on this thread, as a
+/// test substitutes its terminal host.
+pub fn with_server<T>(server: u32, run: impl FnOnce() -> T) -> T {
+    let before = STAND_IN.replace(Some(server));
+    let result = run();
+    STAND_IN.set(before);
+    result
+}
+
+/// The daemon's tmux server, or this thread's stand-in for it.
+fn server() -> Option<u32> {
+    STAND_IN
+        .get()
+        .or_else(|| crate::runtime::server_pid()?.parse().ok())
+}
+
+/// The `PRIORY_SESSION` of the pane above process `peer` in `proc`: the process whose parent is the
+/// tmux server that `server` finds. The daemon gave the pane that variable, and a run cannot change
+/// it. The walk stops at the pane, init and the daemon `own`'s ancestors, so nothing above the
+/// pane counts. `Err` when a process below the pane holds another value, and when one sets it but
+/// the walk meets no pane, or uses up its depth first.
+pub fn session_in(
+    proc: &Path,
+    peer: u32,
+    own: u32,
+    server: impl FnOnce() -> Option<u32>,
+) -> Result<Option<String>, String> {
     let stop = ancestors(proc, own);
-    let mut set = Vec::new();
+    let mut chain = Vec::new();
     let mut pid = Some(peer);
     for _ in 0..DEPTH {
         let Some(id) = pid.filter(|id| *id > 1 && !stop.contains(id)) else {
             break;
         };
-        set.extend(session_value(proc, id).map(|value| (id, value)));
-        pid = parent(proc, &id.to_string());
+        let above = parent(proc, &id.to_string());
+        chain.push((id, session_value(proc, id), above));
+        pid = above;
     }
-    let Some((pane, session)) = set.last() else {
-        return Ok(None);
+    let ended = pid.is_none_or(|id| id <= 1 || stop.contains(&id));
+    let deep = || format!("the walk from process {peer} passed {DEPTH} processes before its pane");
+    let Some(first) = chain.iter().find(|(_, value, _)| value.is_some()) else {
+        return if ended { Ok(None) } else { Err(deep()) };
     };
-    if let Some((other, _)) = set.iter().find(|(_, value)| value != session) {
+    let first = first.0;
+    // Only a line that claims a session asks tmux for its server.
+    let server = server();
+    let Some(index) = chain
+        .iter()
+        .position(|(_, _, above)| above.is_some() && *above == server)
+    else {
+        return Err(if ended {
+            format!(
+                "process {first} sets PRIORY_SESSION outside a pane of the daemon's tmux server"
+            )
+        } else {
+            deep()
+        });
+    };
+    let below = &chain[..=index];
+    let (pane, session, _) = &below[index];
+    let Some(session) = session else {
+        return match below.iter().find(|(_, value, _)| value.is_some()) {
+            Some((other, _, _)) => Err(format!(
+                "process {other} sets PRIORY_SESSION under a pane that sets none, process {pane}"
+            )),
+            None => Ok(None),
+        };
+    };
+    if let Some((other, _, _)) = below
+        .iter()
+        .find(|(_, value, _)| value.as_ref().is_some_and(|value| value != session))
+    {
         return Err(format!(
             "process {other} sets PRIORY_SESSION to another session than its run's pane, process {pane}"
         ));
@@ -240,8 +298,9 @@ mod tests {
             run_marker_of(&self.0, peer, own, &[DAEMON_SLICE.to_owned()])
         }
 
-        fn session(&self, peer: u32, own: u32) -> Result<Option<String>, String> {
-            session_in(&self.0, peer, own)
+        /// The session of `peer` for the daemon 10, under the tmux server 3.
+        fn session(&self, peer: u32) -> Result<Option<String>, String> {
+            session_in(&self.0, peer, 10, || Some(3))
         }
     }
 
@@ -286,37 +345,103 @@ mod tests {
         );
     }
 
+    /// The daemon 10 and the tmux server 3, both under the user manager 2. The server holds
+    /// `server`, as one started from a shell that sets `PRIORY_SESSION` does.
+    fn tmux(name: &str, server: &[&str]) -> Proc {
+        let proc = daemon(name);
+        proc.process(3, 2, server, USER);
+        proc
+    }
+
     #[test]
-    fn a_peers_session_is_its_run_panes_and_never_the_daemons() {
-        let proc = Proc::new("session-of");
-        proc.process(5, 1, &["PRIORY_SESSION=outer"], USER)
-            .process(10, 5, &[], USER)
-            .process(20, 5, &["PRIORY_SESSION=t3 abc"], USER)
+    fn a_peers_session_is_its_panes_and_nothing_above_the_pane_counts() {
+        let proc = tmux("session-of", &["PRIORY_SESSION=server"]);
+        proc.process(20, 3, &["PRIORY_SESSION=t3 abc"], USER)
             .unreadable(21, 20)
             .process(22, 21, &["PATH=/bin"], USER)
             .process(23, 22, &["PRIORY_SESSION=t3 abc"], USER)
-            .process(30, 5, &["PATH=/bin"], USER);
-        assert_eq!(proc.session(20, 10), Ok(Some("t3 abc".to_owned())));
-        assert_eq!(proc.session(22, 10), Ok(Some("t3 abc".to_owned())));
-        assert_eq!(proc.session(23, 10), Ok(Some("t3 abc".to_owned())));
-        assert_eq!(proc.session(30, 10), Ok(None));
+            .process(30, 3, &["PATH=/bin"], USER)
+            .process(31, 30, &[], USER);
+        assert_eq!(proc.session(20), Ok(Some("t3 abc".to_owned())));
+        assert_eq!(proc.session(22), Ok(Some("t3 abc".to_owned())));
+        assert_eq!(proc.session(23), Ok(Some("t3 abc".to_owned())));
+        assert_eq!(proc.session(30), Ok(None));
+        assert_eq!(proc.session(31), Ok(None));
         assert_eq!(session_of(Peer::Spool), Ok(None));
         assert_eq!(session_of(Peer::Unread), Ok(None));
     }
 
     #[test]
     fn a_child_that_sets_another_runs_session_is_refused() {
-        let proc = daemon("spoof");
-        proc.process(20, 2, &["PRIORY_SESSION=a"], USER)
+        let proc = tmux("spoof", &[]);
+        proc.process(20, 3, &["PRIORY_SESSION=a"], USER)
             .process(21, 20, &["PRIORY_SESSION=b"], USER)
             .unreadable(22, 21)
-            .process(23, 22, &["PATH=/bin"], USER);
+            .process(23, 22, &["PATH=/bin"], USER)
+            .process(30, 3, &["PATH=/bin"], USER)
+            .process(31, 30, &["PRIORY_SESSION=b"], USER);
         let refused = Err(
             "process 21 sets PRIORY_SESSION to another session than its run's pane, process 20"
                 .to_owned(),
         );
-        assert_eq!(proc.session(21, 10), refused);
-        assert_eq!(proc.session(23, 10), refused);
+        assert_eq!(proc.session(21), refused);
+        assert_eq!(proc.session(23), refused);
+        assert_eq!(
+            proc.session(31),
+            Err(
+                "process 31 sets PRIORY_SESSION under a pane that sets none, process 30".to_owned()
+            )
+        );
+    }
+
+    #[test]
+    fn a_chain_deeper_than_the_walk_is_refused() {
+        let proc = tmux("deep", &[]);
+        proc.process(20, 3, &["PRIORY_SESSION=a"], USER);
+        // A run's child that sets another run's session, then nests more shells than the walk reads.
+        for pid in 100..=165 {
+            proc.process(
+                pid,
+                if pid == 100 { 20 } else { pid - 1 },
+                &["PRIORY_SESSION=b"],
+                USER,
+            );
+        }
+        // A run's own deep chain within the walk.
+        for pid in 200..=240 {
+            proc.process(
+                pid,
+                if pid == 200 { 20 } else { pid - 1 },
+                &["PRIORY_SESSION=a"],
+                USER,
+            );
+        }
+        assert_eq!(
+            proc.session(165),
+            Err("the walk from process 165 passed 64 processes before its pane".to_owned())
+        );
+        assert_eq!(proc.session(240), Ok(Some("a".to_owned())));
+    }
+
+    #[test]
+    fn an_orphan_that_sets_a_session_is_refused() {
+        let proc = tmux("orphan", &[]);
+        proc.process(40, 1, &["PRIORY_SESSION=b"], USER)
+            .process(41, 2, &["PRIORY_SESSION=b"], USER)
+            .process(42, 41, &["PATH=/bin"], USER)
+            .process(43, 1, &["PATH=/bin"], USER);
+        let outside = |pid: u32| {
+            Err(format!(
+                "process {pid} sets PRIORY_SESSION outside a pane of the daemon's tmux server"
+            ))
+        };
+        assert_eq!(proc.session(40), outside(40));
+        assert_eq!(proc.session(41), outside(41));
+        assert_eq!(proc.session(42), outside(41));
+        assert_eq!(proc.session(43), Ok(None));
+        // With no tmux server running, no process is a pane.
+        proc.process(20, 3, &["PRIORY_SESSION=a"], USER);
+        assert_eq!(session_in(&proc.0, 20, 10, || None), outside(20));
     }
 
     #[test]

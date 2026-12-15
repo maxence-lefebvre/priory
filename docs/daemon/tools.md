@@ -136,13 +136,20 @@ line costs it nothing. A memory gate only waits for room, so `priory memory acqu
 
 A report comment or reply passes from a run only when its session is the session the daemon reads
 from the sending process, as `priory report reply` sends from a run's pane. The daemon reads that
-session from the run's pane: the outermost process below the daemon's own parents that holds
-`PRIORY_SESSION`. The daemon gave the pane that variable when it started the run, and a run cannot
-change the environment of a process above its own. When the sender, or a process between it and
-the pane, holds another `PRIORY_SESSION`, the daemon refuses the line and names that process:
+session from the run's pane: the process whose parent is the daemon's tmux server. The daemon gave
+the pane that variable when it started the run, and a run cannot change the environment of a
+process above its own. The daemon walks up from the sender and stops at the pane, so nothing above
+the pane counts, not even the tmux server's own environment. It refuses the line and names the
+process in these cases:
+
+- The sender, or a process between it and the pane, holds another `PRIORY_SESSION`.
+- A process sets `PRIORY_SESSION`, but the walk reaches init, the daemon's own parents or a user
+  manager without meeting a pane of the daemon's tmux server. An orphan that `setsid` detached is
+  one such process.
+- The walk passes 64 processes before it meets the pane.
 
 ```text
-comment: only a person calls it, and this call comes from a run (process 4120 sets PRIORY_SESSION to another session than its run's pane, process 4096). Priory changed nothing.
+comment: the process that sent it claims another run's session (process 4120 sets PRIORY_SESSION to another session than its run's pane, process 4096). Priory changed nothing.
 ```
 
 So a run cannot comment as another run's agent by starting a child with that run's session. The
@@ -155,13 +162,14 @@ the server as a person, never from a run.
 
 A shell keeps the environment of the terminal server it runs in. When a run started that server,
 for example a tmux server, the server holds `PRIORY_SESSION`, and the daemon refuses a person's
-write from every shell in it. The server is then the outermost process that holds it, so the
-daemon also refuses a run's comment from a pane in it. Restart the server from a person's shell.
+write from every shell in it. Restart the server from a person's shell. A run's comment from a pane
+in it still passes, since the walk stops at the pane.
 
 The check holds for a [jailed](sandboxes.md) run: the jail's own process namespace keeps every
 process under the run's pane, and the jail shows no cgroup files to move a process out of the
 slice. An agent without a jail runs as the person's user, so it can leave both marks, for example
-by starting a process with `systemd-run --user` that `setsid` detaches. The same agent can start a
+by starting a process with `systemd-run --user` that `setsid` detaches. Such a process reads as a
+person when it holds no `PRIORY_SESSION`, and is refused when it holds one. The same agent can start a
 process outside its pane with another run's session, for example with `tmux new-session -e
 PRIORY_SESSION=...`, and comment as that run's agent. That agent can also
 open the state file directly, so only the jail draws the line there. Off Linux the daemon cannot

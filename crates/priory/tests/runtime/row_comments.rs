@@ -211,12 +211,9 @@ fn a_reply_by_the_tasks_own_agent_is_stored_and_does_not_wake_the_task() {
     let session = runs.iter().find(|row| row[6] == "-").unwrap()[4].clone();
     let prompts = setup.rows("outbox").len();
 
-    let replied = setup
-        .command(env!("CARGO_BIN_EXE_priory"))
-        .env("PRIORY_SESSION", &session)
-        .args(["report", "reply", "1", "Because the release is cut today"])
-        .output()
-        .unwrap();
+    let mut reply = setup.command(env!("CARGO_BIN_EXE_priory"));
+    reply.args(["report", "reply", "1", "Because the release is cut today"]);
+    let replied = setup.in_pane(&session, &reply).output();
 
     assert!(replied.status.success(), "{replied:?}");
     assert_eq!(

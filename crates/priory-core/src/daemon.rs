@@ -1665,7 +1665,7 @@ fn checked(line: &str, peer: Peer) -> Result<Option<String>, String> {
     let Input::Comment(comment) = &input else {
         return refused(kind, peer).map_or(Ok(None), Err);
     };
-    let run = run_session(comment, peer).map_err(|why| refusal(kind, &why))?;
+    let run = run_session(comment, peer).map_err(|why| claimed(kind, &why))?;
     if matches!(
         comment.comment,
         sections::Remark::Comment | sections::Remark::Reply
@@ -1688,8 +1688,17 @@ fn refusal(kind: SocketLine, why: &str) -> String {
     serde_json::to_string(&Err::<String, _>(refused)).expect("a result serializes")
 }
 
+/// The reply that refuses a `kind` line whose process claims another run's session, for `why`.
+fn claimed(kind: SocketLine, why: &str) -> String {
+    let refused = format!(
+        "{}: the process that sent it claims another run's session ({why}). Priory changed nothing.",
+        kind.name()
+    );
+    serde_json::to_string(&Err::<String, _>(refused)).expect("a result serializes")
+}
+
 /// The session of the run that sent `comment` from `peer`, read from its run's pane. `Err` when a
-/// process below the pane sets another session. Off Linux, where the daemon cannot read the
+/// process claims a session its pane does not hold. Off Linux, where the daemon cannot read the
 /// sender, the session the line names.
 fn run_session(comment: &sections::Comment, peer: Peer) -> Result<Option<String>, String> {
     match peer {
@@ -5320,7 +5329,8 @@ mod tests {
         let peer = Peer::Process(sender.id());
         let line = r#"{"comment":"comment","on":"r","text":"Done","session":"s"}"#;
 
-        let run = checked(line, peer);
+        // This test process stands in for the tmux server, so the sender is a pane.
+        let run = peer::with_server(std::process::id(), || checked(line, peer));
         sender.kill().unwrap();
         sender.wait().unwrap();
         assert_eq!(peer::session_of(peer), Ok(None), "the sender still runs");
@@ -5364,14 +5374,16 @@ mod tests {
             .unwrap();
         let line = r#"{"memory":"release","grant":1}"#;
 
-        let taken = take(
-            &mut db,
-            line,
-            Peer::Process(sender.id()),
-            &trace,
-            None,
-            Default::default(),
-        );
+        let taken = peer::with_server(std::process::id(), || {
+            take(
+                &mut db,
+                line,
+                Peer::Process(sender.id()),
+                &trace,
+                None,
+                Default::default(),
+            )
+        });
         sender.kill().unwrap();
         sender.wait().unwrap();
 
