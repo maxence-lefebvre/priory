@@ -116,8 +116,9 @@ message type still keeps the row, with the outcome `ignored`
   file counts each record once.
 - A view-only machine reads `inbox` only. It holds no `trace` record with a cost, since it runs
   nothing.
-- A new cost row in `inbox` raises the state revision, like an ask post does, so `/api/events`
-  wakes an open Costs page when another runner's cost arrives.
+- A new cost row in `inbox` raises the state revision through the `revision_inbox_insert`
+  trigger, which every `inbox` insert fires. So `/api/events` wakes an open Costs page when another
+  runner's cost arrives. The fold records the row as `noted` (slice 1) and adds no bump of its own.
 - `priory.step.cost` stays out of `NAMED`, the list of messages a machine refuses from a runner
   without a runner file ([runners.md](../daemon/runners.md)). So a machine that joins after a
   runner left still counts the spend that runner published.
@@ -152,7 +153,9 @@ machines list it as a runner with no cost reported. See the Costs page below.
 ## The `machine` split and `/api/costs`
 
 `priory costs` and `/api/costs` count the rows of `trace` and the `priory.step.cost` rows of
-`inbox` together, through the same windows, days, splits and pricing.
+`inbox` together, through the same windows, days, splits and pricing. An `inbox` row counts at the
+record's own time, `json_extract(data, '$.time')`, for both its window and its day. `inbox.time`
+is the send time, so a backfilled row would otherwise land on the day its runner upgraded.
 
 - `--by machine` reads each row's `machine`. A null `machine` reads `-` today. A cost row with no
   `machine` reads its runner's name instead. On a factory with one runner per machine, the split
@@ -211,7 +214,11 @@ Each slice ships alone.
     `docs/reference/examples/events/`, and its row in `events.md`.
   - A hook in `trace::append` that queues the message in `sends` for each priced record. It
     publishes only when `trace.runner` is set, so a factory with no runner files publishes nothing.
-  - No `inbox` change, and no read change.
+  - The hook and the backfill set the message id to the trace record's UUID. They do not use
+    `stamped()`, which assigns a v5 id.
+  - The intake fold handles `priory.step.cost`: it records the row in `inbox` as `noted`. The
+    existing `revision_inbox_insert` trigger raises the revision, so an open Costs page wakes. No
+    schema change to `inbox`, and no read change.
   - The `compact_role` SQL a later compaction rule would need: its `DELETE` policy lists
     `priory.step.cost` with the journal types. This slice adds no such rule.
   - No row-policy change: runners publish with their own role, and the intake and gateway roles
@@ -230,11 +237,13 @@ Each slice ships alone.
 ### 3. Count every runner in `priory costs` and `/api/costs`
 
 - **Code.** The costs query reads `trace` and the `priory.step.cost` rows of `inbox`, whatever their
-  outcome, minus the ids already in `trace`. `/api/costs` gains `runners`.
+  outcome, minus the ids already in `trace`. It windows and buckets days for those rows by
+  `json_extract(data, '$.time')`, the record's own time. `/api/costs` gains `runners`.
   `trace.md` and `serve.md` describe both.
 - **Tests.** A view-only machine's `priory costs --by machine --json` lists each runner's spend, with
   the same totals as the sum of each runner's own page. A receiver that upgrades last, after it
   kept a runner's backfill as `ignored`, counts that backfill. A runner counts its own record once.
+  A backfilled row lands on its record's original day, not on the day it was sent.
 
 ### 4. The Costs page
 
