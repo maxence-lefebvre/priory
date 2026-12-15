@@ -95,7 +95,7 @@ pub const COMMANDS: &[Command] = &[
         verb: "request",
         summary: "Asks for a task with a key of your own",
         usage: &[
-            "priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--hold <reason> [CONDITION]...] <text>",
+            "priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--hold <reason> [CONDITION]...] <text>",
         ],
         about: "Asks for a task with a key of your own, and every field as a flag. A second request with the same key reaches the same task.",
         flags: &[
@@ -117,6 +117,10 @@ pub const COMMANDS: &[Command] = &[
                 "records a relation to another task; repeatable",
             ),
             ("--label KEY=VALUE", "sets a label; repeatable"),
+            (
+                "--issue <ID>",
+                "the Linear issue the task is about; its close drops the task",
+            ),
             (
                 "--hold <reason>",
                 "holds the task until its conditions are met",

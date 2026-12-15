@@ -61,6 +61,9 @@ pub struct Request {
     repo: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hold: Option<Hold>,
+    /// The Linear issue the task is about, such as `ENG-7`: its close drops the task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    issue: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tldr: Option<String>,
     /// How the new task relates to existing ones.
@@ -88,7 +91,7 @@ pub struct Request {
 
 pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
     let (mut workflow, mut key, mut band, mut lane, mut repo) = (None, None, None, None, None);
-    let (mut tldr, mut intervention, mut auto_answer) = (None, None, None);
+    let (mut tldr, mut intervention, mut auto_answer, mut issue) = (None, None, None, None);
     let (mut reason, mut until, mut if_closed) = (None, None, None);
     let (mut after, mut merge, mut relates) = (vec![], vec![], vec![]);
     let mut labels = vec![];
@@ -107,6 +110,7 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
             "--lane" => &mut lane,
             "--repo" => &mut repo,
             "--tldr" => &mut tldr,
+            "--issue" => &mut issue,
             "--intervention" => &mut intervention,
             "--auto-answer" => &mut auto_answer,
             "--hold" => &mut reason,
@@ -161,6 +165,7 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
         lane,
         repo,
         hold,
+        issue: issue.map(team_upper),
         tldr,
         relates,
         intervention: intervention_of(intervention)?,
@@ -520,12 +525,7 @@ fn issue_key(factory: &Factory, issue: &str) -> Result<(String, Vec<String>), St
     if let [key] = &keys[..] {
         return Ok((key.clone(), repos));
     }
-    let linear = issue.split_once('-').is_some_and(|(team, number)| {
-        !team.is_empty()
-            && team.chars().all(|c| c.is_ascii_alphanumeric())
-            && number.parse::<u64>().is_ok()
-    });
-    if linear {
+    if linear_issue(issue) {
         return Ok((format!("linear:{issue}"), Vec::new()));
     }
     if let Some((repo, number)) = issue.split_once('#')
@@ -537,6 +537,23 @@ fn issue_key(factory: &Factory, issue: &str) -> Result<(String, Vec<String>), St
     Err(format!(
         "`{issue}` is not an issue: give ENG-7, owner/name#42 or a URL"
     ))
+}
+
+/// `issue` with its team part uppercased, as Linear writes identifiers: `eng-7` is `ENG-7`.
+fn team_upper(issue: String) -> String {
+    match issue.split_once('-') {
+        Some((team, number)) => format!("{}-{number}", team.to_ascii_uppercase()),
+        None => issue,
+    }
+}
+
+/// Whether `issue` is a Linear identifier, such as `ENG-7`.
+fn linear_issue(issue: &str) -> bool {
+    issue.split_once('-').is_some_and(|(team, number)| {
+        !team.is_empty()
+            && team.chars().all(|c| c.is_ascii_alphanumeric())
+            && number.parse::<u64>().is_ok()
+    })
 }
 
 /// Publishes `add` as a request under `key`, such as a Slack thread's `slack:<channel>:<ts>`, with
@@ -601,6 +618,7 @@ fn quick(factory: &Factory, add: &Add, repo: Option<String>) -> Result<Request, 
         lane: add.lane.clone(),
         repo: add.repo.clone().or(repo),
         hold: None,
+        issue: None,
         tldr: None,
         relates: add.relates.clone(),
         intervention: add.intervention,
@@ -801,6 +819,15 @@ pub fn check(factory: &Factory, request: &Request) -> Result<(), String> {
         );
     }
     labels(&request.labels)?;
+    if let Some(issue) = request
+        .issue
+        .as_deref()
+        .filter(|issue| !linear_issue(issue))
+    {
+        return Err(format!(
+            "--issue `{issue}` is not a Linear issue: give one such as ENG-7"
+        ));
+    }
     let trigger_repo = trigger.and_then(|trigger| trigger.repo.as_ref());
     if request.repo.is_none() && trigger_repo.is_none() {
         return Err(
@@ -840,6 +867,7 @@ pub fn adopt(
             parked: true,
             ..Hold::default()
         }),
+        issue: None,
         tldr: Some(title.to_owned()).filter(|title| !title.trim().is_empty()),
         relates: Vec::new(),
         intervention: None,
@@ -930,6 +958,9 @@ fn task(request: &Request, key: &str, source: &Message) -> Message {
     if let Some(tldr) = &request.tldr {
         data["tldr"] = json!(tldr);
     }
+    if let Some(issue) = &request.issue {
+        data["issue"] = json!(issue);
+    }
     if !request.relates.is_empty() {
         data["relates"] = json!(request.relates);
     }
@@ -996,6 +1027,7 @@ mod tests {
         let word = prop_oneof![
             Just("--workflow".to_owned()),
             Just("--key".to_owned()),
+            Just("--issue".to_owned()),
             Just("--hold".to_owned()),
             Just("--until".to_owned()),
             Just("--after".to_owned()),
@@ -1031,6 +1063,34 @@ mod tests {
         ) {
             pull_requests(&text);
             linked(&Factory::default(), &text);
+        }
+    }
+
+    #[test]
+    fn the_issue_flag_reaches_the_task_request_and_only_a_linear_identifier_is_one() {
+        let args = [
+            "--workflow",
+            "w",
+            "--key",
+            "OPS-12",
+            "--issue",
+            "ENG-7",
+            "Fix it",
+        ];
+        let (_, request) = parse(args.map(str::to_owned).to_vec()).unwrap();
+        let source = source(&request, &request.task_key(), "name");
+
+        let task = task(&request, &request.task_key(), &source);
+
+        assert_eq!(task.data["key"], "cli:OPS-12");
+        assert_eq!(task.data["issue"], "ENG-7");
+        let mut lower = args.map(str::to_owned).to_vec();
+        lower[5] = "eng-7".to_owned();
+        let (_, request) = parse(lower).unwrap();
+        assert_eq!(request.issue.as_deref(), Some("ENG-7"));
+        assert!(linear_issue("ENG-7"));
+        for issue in ["eng 7", "ENG-", "-7", "owner/name#7", "ENG-7a"] {
+            assert!(!linear_issue(issue), "{issue}");
         }
     }
 }

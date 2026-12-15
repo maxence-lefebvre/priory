@@ -9,6 +9,7 @@ pub mod breaker;
 pub mod bulk;
 mod calls;
 pub mod capture;
+mod closed_issue;
 pub mod cloud;
 mod command;
 pub mod compact;
