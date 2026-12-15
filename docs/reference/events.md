@@ -1295,6 +1295,45 @@ the runner's name for that one-time list.
 }
 ```
 
+### `priory.step.cost`
+
+A runner says what one priced record of its trace spent: a model step's end, a debate turn, a
+handler call or a summarizer call. Only a factory with runner files sends it. Every machine keeps
+it, and `priory costs` prices it with that machine's `prices.toml`
+([trace.md](../daemon/trace.md#costs)). Its id is the record's own id, so a repeat adds nothing.
+After the upgrade that brought this message, a runner also sends its earlier records, 200 a tick.
+Subject: the task's key.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner that wrote the record |
+| `type` | string | The record's type: `factory.step.ended`, `factory.debate.turn_ended`, `factory.handler.called` or `factory.summarizer.called` |
+| `time` | string | The record's `time`, RFC 3339 |
+| `key` | string or null | The task's key |
+| `workflow`, `step` | string or null | As the record names them |
+| `agent` | string or null | The run's agent, or `handler` or `summarizer` for those calls |
+| `model` | string or null | The record's model |
+| `machine` | string or null | The record's machine |
+| `repo`, `lane` | string or null | The task's repository and lane when the record committed |
+| `tokens` | object or null | `input`, `output`, `cache_read` and `cache_write`, as the record holds them. Null when the record has none |
+
+```json
+{
+  "runner": "server",
+  "type": "factory.step.ended",
+  "time": "2026-12-15T09:12:00.000Z",
+  "key": "github:owner/name#42",
+  "workflow": "implement",
+  "step": "build",
+  "agent": "implementer",
+  "model": "claude-opus-5-5",
+  "machine": "server",
+  "repo": "owner/name",
+  "lane": null,
+  "tokens": { "input": 1200, "output": 300, "cache_read": 40000, "cache_write": 2000 }
+}
+```
+
 ### `priory.key.claimed`
 
 A person holds a task key, with `priory claim` or a session's `claim` tool. Every factory publishes

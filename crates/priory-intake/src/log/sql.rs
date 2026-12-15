@@ -121,11 +121,14 @@ COMMIT;
 }
 
 /// The SQL an admin runs once on the log's database, as `restricted_role` says, to create `role`
-/// for `priory log compact`: it reads every message and cursor, and deletes only journal messages.
-/// It publishes nothing and moves no cursor.
+/// for `priory log compact`: it reads every message and cursor, and deletes only journal and cost
+/// messages. It publishes nothing and moves no cursor.
 pub fn compact_role(role: &str) -> Result<String, String> {
     let head = role_head(role)?;
-    let types = quoted(&super::compact::JOURNAL_TYPES);
+    let mut types = super::compact::JOURNAL_TYPES.to_vec();
+    // No compaction deletes cost messages yet: a later rule may, with this role unchanged.
+    types.push(crate::intake::STEP_COST);
+    let types = quoted(&types);
     Ok(format!(
         "{head}
 GRANT SELECT, DELETE ON priory_log_messages TO {role};

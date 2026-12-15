@@ -170,14 +170,28 @@ workflow	scorer	pass	fail	error	not_applicable
 implement	gate	11	3	1	0
 ```
 
-It reads and prices the same records as `report --cost`.
+It reads and prices the same records as `report --cost`, plus the costs other runners sent.
+
+- In a factory with [runner files](runners.md), each runner sends a `priory.step.cost` message for
+  each priced record it writes, under the record's own id
+  ([events.md](../reference/events.md#priorystepcost)). Every machine keeps it in its `inbox`, and
+  `priory costs` counts those rows with its own trace, priced with its own `prices.toml`. So a
+  [view-only machine](runners.md#a-machine-that-only-views) counts every runner, and a runner
+  counts each of its own records once, since it skips each row whose id is in its trace.
+- A cost message counts at its record's `time`, for its window and its day, not when it was sent.
+- The first ticks after the upgrade that brought cost messages send each earlier priced record,
+  200 a tick, oldest first. A machine that upgrades after another runner sent them counts them
+  too: a build before cost messages kept each one in its `inbox` as `ignored`.
+- A runner on a build before cost messages sends none, so its costs show on its own machine only.
 
 - Without `--since`, the current window starts this Monday at 00:00 local time (`TZ`) and ends
   now, and the previous window is the week before. With `--since`, which must start before now,
   the previous window has the current one's length and ends where it starts.
 - Days are local dates. A day appears once it has a record or a merge.
 - `--by` defaults to `workflow`. `agent` reads `handler` or `summarizer` for those calls, and
-  `lane` is the lane the task has now. A record with no value reads `-`.
+  `lane` is the lane the task has now. Another runner's record keeps the lane its task had when
+  the record committed. A record with no `machine` reads its runner's name, and any other record
+  with no value reads `-`.
 - A `notes` cell names what has no cost, such as `price missing for m2: 1500 tokens` or
   `tokens unknown for 1 record`. A row whose records were all unpriced or had no tokens costs `-`,
   never `$0`.

@@ -6,9 +6,9 @@ exists, two routes with their costs and failure modes, the recommended message, 
 stores, the backfill, the `machine` split, the Costs page's design change, the slices and the open
 questions with a recommendation each. The note builds nothing.
 
-Status: designed, not built. No slice is on main: no message carries a step's cost, and each
-machine prices only the records of its own state file
-([trace.md](../daemon/trace.md#costs)).
+Status: slices 1 to 3 are on main: each runner sends `priory.step.cost`, backfills its earlier
+records once, and `priory costs` and `/api/costs` count every runner
+([trace.md](../daemon/trace.md#costs)). Slice 4, the Costs page, is not built.
 
 ## Why
 

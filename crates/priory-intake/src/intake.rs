@@ -57,6 +57,8 @@ pub const KEY_RELEASED: &str = "priory.key.released";
 pub const POOL_RELEASED: &str = "priory.pool.released";
 /// A runner served task requests itself, with no claim, so no other machine lists them as waiting.
 pub const REQUEST_SETTLED: &str = "priory.request.settled";
+/// A runner says what one priced record of its trace spent, so every machine counts it.
+pub const STEP_COST: &str = "priory.step.cost";
 /// A runner renews its lease.
 pub const RUNNER_ALIVE: &str = "priory.runner.alive";
 /// A runner lists the waits, holds, subscriptions and task branches its intake would watch.
@@ -306,6 +308,7 @@ pub fn output() -> Output {
             TASK_HELD,
             POOL_RELEASED,
             REQUEST_SETTLED,
+            STEP_COST,
             RUNNER_ALIVE,
             WATCH_POSTED,
             DIOCESE_ALIVE,

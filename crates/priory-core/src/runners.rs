@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+mod costs;
 mod settled;
 
 pub(crate) use settled::served;
@@ -226,6 +227,8 @@ pub(crate) fn handle(
             settled::apply(tx, &message.data, me)?;
             "noted"
         }
+        // `priory costs` reads every cost row of the inbox, whatever its outcome.
+        intake::STEP_COST => "noted",
         POSTED => {
             if text("runner") != me {
                 mirror(tx, message)?;
@@ -1571,6 +1574,7 @@ pub(crate) fn tick(
     adopt(db, me)?;
     let tx = db.transaction()?;
     settled::backfill(&tx, me)?;
+    costs::backfill(&tx, me)?;
     let minute = now.as_second().div_euclid(60);
     if *said != Some(minute) {
         let alive = stamped(
@@ -2049,7 +2053,7 @@ pub(crate) fn with_remote_asks(
 
 /// When runner `runner` was last alive, from its last alive or held message. A claim renews no
 /// lease, so it does not count.
-fn last_seen(db: &Connection, runner: &str) -> rusqlite::Result<Option<String>> {
+pub(crate) fn last_seen(db: &Connection, runner: &str) -> rusqlite::Result<Option<String>> {
     Ok(db
         .query_row(
             "SELECT alive FROM leases WHERE runner = ?1",

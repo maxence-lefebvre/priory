@@ -848,3 +848,12 @@ pub(super) const SCHEMA_191: &str = "CREATE TABLE IF NOT EXISTS issue_links (
 CREATE INDEX IF NOT EXISTS issue_links_by_resource ON issue_links (resource);
 PRAGMA user_version = 191;
 ";
+
+/// One row until a runner sent the cost of each priced record it wrote before it sent them live:
+/// those up to `until`, past `next`.
+pub(super) const SCHEMA_192: &str =
+    "CREATE TABLE IF NOT EXISTS cost_backfill (next INTEGER NOT NULL, until INTEGER NOT NULL);
+INSERT INTO cost_backfill (next, until) SELECT 0, coalesce(max(seq), 0) FROM trace
+WHERE NOT EXISTS (SELECT 1 FROM cost_backfill);
+PRAGMA user_version = 192;
+";

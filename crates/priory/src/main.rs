@@ -1803,7 +1803,14 @@ fn costs(args: Vec<String>) -> ExitCode {
         let caps = priory_core::spend::report(&db, &priory_core::spend::Book::new(&factory), &now)
             .map_err(|error| error.to_string())?;
         let held = priory_core::spend::held(&db).map_err(|error| error.to_string())?;
-        let costs = report::costs(&db, &factory.prices, &window, &by)?.with_caps(caps, held);
+        let costs = report::costs(
+            &db,
+            &factory.prices,
+            &factory.runners.keys().cloned().collect::<Vec<_>>(),
+            &window,
+            &by,
+        )?
+        .with_caps(caps, held);
         match json {
             true => state::emit(&costs.json().to_string()),
             false => costs.print(),

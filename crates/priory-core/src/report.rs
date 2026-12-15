@@ -1,4 +1,5 @@
 use priory_factory::factory::Price;
+use priory_intake::intake::STEP_COST;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -6,6 +7,7 @@ use std::collections::BTreeMap;
 pub mod asks;
 pub mod attention;
 pub mod consults;
+mod costs;
 pub mod debates;
 pub mod intake;
 
@@ -397,6 +399,8 @@ pub struct Costs {
     caps: Vec<Value>,
     /// Each task held at a spend cap now.
     held: Vec<Value>,
+    /// Each runner of the factory, when it was last seen and the time of its newest cost here.
+    runners: Vec<Value>,
 }
 
 /// The current window, from `start` to `until`, and the previous one, from `previous` to `start`.
@@ -466,6 +470,7 @@ const MERGED: &str = "WITH merged AS (
 pub fn costs(
     db: &Connection,
     prices: &BTreeMap<String, Price>,
+    runners: &[String],
     window: &Window,
     by: &str,
 ) -> Result<Costs, String> {
@@ -477,10 +482,21 @@ pub fn costs(
                ELSE coalesce(runs.agent, '-') END"
         }
         "model" => "coalesce(json_extract(trace.event, '$.data.model'), '-')",
-        "machine" => "coalesce(json_extract(trace.event, '$.data.machine'), '-')",
+        "machine" => {
+            "coalesce(json_extract(trace.event, '$.data.machine'),
+               (SELECT name FROM runner WHERE id = 1), '-')"
+        }
         "repo" => "coalesce(tasks.repo, '-')",
         "lane" => "coalesce(tasks.lane, '-')",
         _ => return Err(format!("--by {by:?} is none of {}", BY.join(", "))),
+    };
+    // A cost message names its split values itself, and a machine it lacks by its runner.
+    let sent = match by {
+        "machine" => {
+            "coalesce(json_extract(data, '$.machine'), json_extract(data, '$.runner'), '-')"
+                .to_owned()
+        }
+        _ => format!("coalesce(json_extract(data, '$.{by}'), '-')"),
     };
     let error = |error: rusqlite::Error| error.to_string();
     let Window {
@@ -504,7 +520,9 @@ pub fn costs(
         scores: Vec::new(),
         caps: Vec::new(),
         held: Vec::new(),
+        runners: costs::runners(db, runners).map_err(error)?,
     };
+    // Another runner's cost counts at its record's own time: `inbox.time` is when it was sent.
     let mut statement = db
         .prepare(&format!(
             "SELECT date(trace.time, 'localtime'), trace.time >= ?2, {key},
@@ -522,7 +540,19 @@ pub fn costs(
                  'factory.debate.turn_ended')
                OR (trace.type = 'factory.step.ended'
                AND json_extract(trace.event, '$.data.decider') = 'model'
-               AND json_extract(trace.event, '$.data.debate') IS NULL))"
+               AND json_extract(trace.event, '$.data.debate') IS NULL))
+             UNION ALL
+             SELECT date(json_extract(data, '$.time'), 'localtime'),
+               json_extract(data, '$.time') >= ?2, {sent},
+               coalesce(json_extract(data, '$.model'), '-'),
+               json_extract(data, '$.tokens') IS NOT NULL,
+               coalesce(json_extract(data, '$.tokens.input'), 0),
+               coalesce(json_extract(data, '$.tokens.output'), 0),
+               coalesce(json_extract(data, '$.tokens.cache_read'), 0),
+               coalesce(json_extract(data, '$.tokens.cache_write'), 0)
+             FROM inbox WHERE type = '{STEP_COST}'
+             AND json_extract(data, '$.time') >= ?1 AND json_extract(data, '$.time') < ?3
+             AND id NOT IN (SELECT id FROM trace)"
         ))
         .map_err(error)?;
     let mut rows = statement.query([previous, start, until]).map_err(error)?;
@@ -657,6 +687,7 @@ impl Costs {
             }).collect::<Vec<_>>(),
             "caps": self.caps,
             "held": self.held,
+            "runners": self.runners,
         })
     }
 

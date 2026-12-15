@@ -633,3 +633,106 @@ fn costs_list_each_task_held_at_a_spend_cap() {
         ])
     );
 }
+
+/// Keeps the cost message runner `runner` sent at `sent` for a record at `time`, as a view-only
+/// machine does.
+fn sent_cost(
+    setup: &Setup,
+    runner: &str,
+    machine: Option<&str>,
+    time: &str,
+    sent: &str,
+    input: i64,
+) {
+    let data = json!({
+        "runner": runner, "type": "factory.handler.called", "time": time, "key": "cli:7",
+        "workflow": "implement", "step": "implement", "agent": "handler", "model": "m1",
+        "machine": machine, "repo": null, "lane": null,
+        "tokens": { "input": input, "output": 0, "cache_read": 0, "cache_write": 0 },
+    });
+    setup
+        .db()
+        .execute(
+            "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+             VALUES (lower(hex(randomblob(16))), 'priory.step.cost', 'cli:7', ?1, ?2, '[]', 'noted')",
+            [sent, &data.to_string()],
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_view_only_machine_counts_each_runners_costs_on_the_day_of_their_record() {
+    let setup = Setup::new("runners");
+    for runner in ["a", "b"] {
+        let file = setup.dir.join(format!("factory/runners/{runner}.toml"));
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "platform = { os = \"linux\" }\n").unwrap();
+    }
+    // `a` upgraded on Tuesday and sent its Monday and last-week records then.
+    let tuesday = "2026-11-17T10:00:00.000Z";
+    sent_cost(
+        &setup,
+        "a",
+        None,
+        "2026-11-16T09:00:00.000Z",
+        tuesday,
+        1_000_000,
+    );
+    sent_cost(
+        &setup,
+        "a",
+        None,
+        "2026-11-10T09:00:00.000Z",
+        tuesday,
+        4_000_000,
+    );
+    sent_cost(
+        &setup,
+        "b",
+        Some("box"),
+        "2026-11-17T08:00:00.000Z",
+        tuesday,
+        2_000_000,
+    );
+
+    let costs = setup.costs_json(&["--by", "machine"]);
+
+    let usd = |rows: &Value, field: &str| -> Vec<(String, f64)> {
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                (
+                    row[field].as_str().unwrap().to_owned(),
+                    row["cost_usd"].as_f64().unwrap(),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        (
+            &costs["current"]["cost_usd"],
+            &costs["previous"]["cost_usd"]
+        ),
+        (&json!(3.0), &json!(4.0))
+    );
+    assert_eq!(
+        usd(&costs["days"], "day"),
+        [
+            ("2026-11-10".to_owned(), 4.0),
+            ("2026-11-16".to_owned(), 1.0),
+            ("2026-11-17".to_owned(), 2.0)
+        ]
+    );
+    assert_eq!(
+        usd(&costs["split"], "machine"),
+        [("a".to_owned(), 1.0), ("box".to_owned(), 2.0)]
+    );
+    assert_eq!(
+        costs["runners"],
+        json!([
+            { "runner": "a", "last_seen": null, "last_cost": "2026-11-16T09:00:00.000Z" },
+            { "runner": "b", "last_seen": null, "last_cost": "2026-11-17T08:00:00.000Z" },
+        ])
+    );
+}

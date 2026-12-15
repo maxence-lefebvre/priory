@@ -892,7 +892,8 @@ all merged or dropped, with at least one merged, is `merged`.
 `/api/costs` prices from the `prices.toml` of the factory `serve` runs, as of its last [reload](../daemon/reload.md). Both
 parameters are optional: `since` takes an RFC 3339 instant or a duration such as `30 days`, and `by`
 one of `workflow` (the default), `agent`, `model`, `machine`, `repo` and `lane`. See
-[trace.md](../daemon/trace.md#costs) for the windows and what each dimension reads.
+[trace.md](../daemon/trace.md#costs) for the windows, what each dimension reads, and how every
+runner's costs reach each machine.
 
 | Field | Value |
 | ----- | ----- |
@@ -903,6 +904,7 @@ one of `workflow` (the default), `agent`, `model`, `machine`, `repo` and `lane`.
 | `scores` | One entry per value and scorer of the current window's scores, sorted: the value under the dimension's name, `scorer`, then the count of each verdict, `pass`, `fail`, `error` and `not_applicable`. A run counts once per scorer, with its latest score in the window |
 | `caps` | One entry per spend cap: `scope` (`factory`, `trigger <name>` or `lane <lane>`), `period` (`task`, `day` or `week`), `cap_usd`, `spent_usd` and `task`. A `day` or `week` cap's `spent_usd` is what its window spent up to now, and `task` is null. A `task` cap's is the most an active task under it spent, and `task` names that task; both are null with no such task. See [spend.md](../daemon/spend.md) |
 | `held` | One entry per task held at a spend cap now, by task: `task`, its `key`, the cap it reached as `scope` and `period`, `cap_usd`, and `spent_usd`, what the cap counted when the task was held: the task's spend for a `task` cap, its window's for a `day` or `week` cap. See [spend.md](../daemon/spend.md#held-with-one-ask) |
+| `runners` | One entry per runner of the factory, sorted: `runner`, `last_seen`, when its lease was last renewed, or null, and `last_cost`, the `time` of its newest priced record this machine counts, or null. A view uses them to say whose costs may be late. Empty in a factory with no runner files |
 
 ### Cost total
 
