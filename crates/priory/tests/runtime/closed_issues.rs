@@ -232,13 +232,91 @@ fn a_baseline_or_older_done_after_a_reopen_drops_nothing() {
 }
 
 #[test]
-fn a_task_that_owns_a_branch_but_no_claimed_pull_request_is_not_dropped() {
+fn a_task_held_on_overlap_after_its_run_drops_when_its_issue_is_canceled() {
+    let mut request = requested(43);
+    request.data["issue"] = json!("ENG-21");
+    let setup = super::overlap::overlapping_as(
+        "closed-issue-overlap",
+        &request,
+        "name = \"demo\"",
+        |_| {},
+        |setup| {
+            setup.commit(2, "shared.txt");
+        },
+    );
+    setup.until("tasks", |rows| {
+        rows.iter().any(|row| row[0] == "2" && row[4] == "held")
+    });
+    // Its run claimed its branch, as every run does before it pushes.
+    assert!(
+        setup
+            .rows("owns")
+            .iter()
+            .any(|row| row[0] == "2" && row[1].starts_with("github:owner/repo@")),
+        "{:?}",
+        setup.rows("owns")
+    );
+
+    setup.publish(&moved("ENG-21", "Canceled", "canceled"));
+
+    setup.until("tasks", |rows| {
+        rows.iter().any(|row| row[0] == "2" && row[4] == "dropped")
+    });
+    assert_eq!(
+        held_as(&setup, "2")[1],
+        "dropped: its issue ENG-21 moved to Canceled"
+    );
+}
+
+#[test]
+fn a_task_whose_branch_has_a_pull_request_the_inbox_saw_is_not_dropped() {
     let setup = held_on("closed-issue-branch", "ENG-19");
     owns(&setup, "github:owner/repo@priory/1-fix");
+    rusqlite::Connection::open(setup.dir.join("priory.db"))
+        .unwrap()
+        .execute(
+            "INSERT INTO inbox (id, type, subject, time, data, links, outcome) VALUES
+               ('opened-9', 'github.pull_request.opened', 'owner/repo#9', '2026-11-17T10:00:00Z',
+                json_object('repo', 'owner/repo', 'pull_request', 9,
+                  'head_branch', 'priory/1-fix'), '[]', 'ignored')",
+            [],
+        )
+        .unwrap();
 
     setup.publish(&moved("ENG-19", "Done", "completed"));
 
+    setup.until("inbox", |rows| rows.len() == 3);
+    let claimed: i64 = rusqlite::Connection::open(setup.dir.join("priory.db"))
+        .unwrap()
+        .query_row("SELECT count(*) FROM pull_requests", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(claimed, 0);
+    assert_eq!(held_as(&setup, "1")[0], "held");
+}
+
+#[test]
+fn a_close_with_no_time_drops_nothing() {
+    let setup = held_on("closed-issue-no-time", "ENG-22");
+    let mut canceled = moved("ENG-22", "Canceled", "canceled");
+    canceled.data.as_object_mut().unwrap().remove("time");
+
+    setup.publish(&canceled);
+
     setup.until("inbox", |rows| rows.len() == 2);
+    assert_eq!(held_as(&setup, "1")[0], "held");
+}
+
+#[test]
+fn a_task_requested_after_a_done_with_a_malformed_time_is_not_dropped() {
+    let mut setup = Setup::new("closed-issue-bad-time");
+    let mut done = moved("ENG-23", "Done", "completed");
+    done.data["time"] = json!("not a time");
+    setup.publish(&done);
+    requested_for(&setup, "bad-time", "ENG-23");
+
+    setup.start();
+
+    setup.until("tasks", |rows| rows.len() == 1);
     assert_eq!(held_as(&setup, "1")[0], "held");
 }
 

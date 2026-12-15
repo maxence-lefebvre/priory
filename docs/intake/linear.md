@@ -91,6 +91,8 @@ current state:
 - It ignores a change from the intake's baseline, the first poll of its stream.
 - It ignores a change when it recorded another change of the issue with a later `time`, such as an
   old Done that a delayed poll delivers after the issue was reopened.
+- It ignores a change whose `time` is missing or not a time, since it cannot tell whether the
+  change is current.
 
 These tied tasks stay:
 
@@ -98,8 +100,10 @@ These tied tasks stay:
   its next push and its result once (see [News during a turn](../daemon/routing.md#news-during-a-turn)).
 - A task that waits on the issue, or whose wait this change fired, wakes instead.
 - A task that claims the issue without being keyed on it, as a wait on it does.
-- A task that owns a branch, such as `github:owner/repo@priory/7-fix`, or that opened, waits on or
-  is keyed on a pull request. Its own merge moves its issue to Done, and a cancel fires its checks
+- A task that opened, waits on or is keyed on a pull request, or whose branch, such as
+  `github:owner/repo@priory/7-fix`, is the head of a pull request the intake saw and has not seen
+  closed. Every run claims its branch before it pushes, so a branch alone keeps no task: a task
+  that an overlap holds after its first run still drops. Its own merge moves its issue to Done, and a cancel fires its checks
   gate, so its agent wakes and deals with the pull request (see
   [News during a turn](../daemon/routing.md#news-during-a-turn)). A `--merge` hold on another
   task's pull request does not keep a task.
@@ -113,7 +117,7 @@ A change to any other type, such as back to Todo, drops nothing.
 
 The daemon drops a new task when it creates it only for `priory request --issue`. It drops it when
 the issue's newest recorded state change, by `time`, moved it to a `completed` or `canceled` type
-before the request was made. The reason then reads `dropped: its issue ENG-7 was already Done`. A
+before the request was made. A recorded change whose `time` is not a time drops nothing. The reason then reads `dropped: its issue ENG-7 was already Done`. A
 task that a trigger requests, such as a comment on a Done issue, is never dropped when created, and
 neither is a task that a runner re-creates after the issue closed.
 

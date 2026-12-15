@@ -30,7 +30,8 @@ pub(crate) fn created(
            min(strftime('%Y-%m-%dT%H:%M:%SZ', ?3, 'unixepoch'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now')))",
         params![id, resource, time.as_second()],
     )?;
-    let newest: Option<(Option<String>, Option<String>, bool)> = tx
+    // An unreadable time compares as NULL, which neither drops nor fails the request.
+    let newest: Option<(Option<String>, Option<String>, Option<bool>)> = tx
         .query_row(
             "SELECT json_extract(data, '$.to'), json_extract(data, '$.to_type'),
                julianday(json_extract(data, '$.time')) < julianday(?3)
@@ -40,7 +41,7 @@ pub(crate) fn created(
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
-    let Some((Some(to), Some(to_type), true)) = newest else {
+    let Some((Some(to), Some(to_type), Some(true))) = newest else {
         return Ok(());
     };
     if !CLOSING.contains(&to_type.as_str()) {
@@ -65,8 +66,9 @@ pub(crate) fn closed(tx: &Transaction, message: &Message) -> rusqlite::Result<Ve
     if message.kind != STATE_CHANGED || !CLOSING.contains(&to_type) || data["baseline"] == true {
         return Ok(Vec::new());
     }
+    // A missing or malformed time cannot show the close is current, so it drops nothing.
     let newer: bool = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM inbox WHERE type = ?1 AND id != ?2
+        "SELECT julianday(?4) IS NULL OR EXISTS (SELECT 1 FROM inbox WHERE type = ?1 AND id != ?2
            AND json_extract(data, '$.issue') = ?3 AND json_extract(data, '$.baseline') IS NOT 1
            AND julianday(json_extract(data, '$.time')) > julianday(?4))",
         params![
@@ -96,8 +98,10 @@ pub(crate) fn closed(tx: &Transaction, message: &Message) -> rusqlite::Result<Ve
 
 /// The active tasks tied to the Linear issue `issue`. With `event`, the id of the change that
 /// closed it, only those it may drop: not running, with no wait on the issue open or fired by that
-/// event, no claim on the issue beyond their key, no branch, and no pull request they opened, wait
-/// on or are keyed on. A task that a close of the same issue requested stays too.
+/// event, no claim on the issue beyond their key, and no pull request they opened, wait on or are
+/// keyed on. A branch keeps a task only when the inbox saw a pull request from it that it has not
+/// seen closed, since every run claims its branch before it pushes. A task that a close of the
+/// same issue requested stays too.
 fn tied(tx: &Transaction, issue: &str, event: Option<&str>) -> rusqlite::Result<Vec<i64>> {
     tx.prepare(
         "SELECT id FROM tasks WHERE state NOT IN ('done', 'failed', 'dropped')
@@ -109,7 +113,15 @@ fn tied(tx: &Transaction, issue: &str, event: Option<&str>) -> rusqlite::Result<
                OR inbox = (SELECT seq FROM inbox WHERE id = ?2)))
            AND NOT EXISTS (SELECT 1 FROM owns WHERE task = tasks.id AND (
              (resource = ?1 AND resource != tasks.key)
-             OR resource GLOB 'github:*@*'
+             OR (resource GLOB 'github:*@*' AND EXISTS (SELECT 1 FROM inbox opened
+               WHERE opened.type GLOB 'github.pull_request*'
+                 AND 'github:' || json_extract(opened.data, '$.repo') || '@'
+                   || json_extract(opened.data, '$.head_branch') = resource
+                 AND NOT EXISTS (SELECT 1 FROM inbox shut
+                   WHERE shut.type = 'github.pull_request.closed'
+                     AND json_extract(shut.data, '$.repo') = json_extract(opened.data, '$.repo')
+                     AND json_extract(shut.data, '$.pull_request')
+                       = json_extract(opened.data, '$.pull_request'))))
              OR (resource GLOB 'github:*#*' AND (resource != tasks.key
                OR EXISTS (SELECT 1 FROM inbox WHERE type GLOB 'github.pull_request*'
                  AND 'github:' || json_extract(data, '$.repo') || '#'
