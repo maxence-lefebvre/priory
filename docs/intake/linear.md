@@ -93,6 +93,9 @@ state, such as `dropped: its issue ENG-7 moved to Canceled`. Two tasks stay:
   cancel fires its checks gate, so its agent wakes and deals with the pull request (see
   [News during a turn](../daemon/routing.md#news-during-a-turn)).
 
+A duplicate whose `duplicate_of` names an issue that another active task is tied to drops nothing:
+the daemon tells the two tasks to agree which of them continues.
+
 A change to any other type, such as back to Todo, drops nothing.
 
 When the daemon creates a tied task, it reads the newest state change it recorded for the issue. If

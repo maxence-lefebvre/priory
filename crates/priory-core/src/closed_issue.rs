@@ -57,8 +57,9 @@ pub(crate) fn created(
 /// Drops each active task tied to the Linear issue of `message`, a state change to a completed or
 /// canceled state, as `priory cancel` does. A running task hears it as news during its turn instead
 /// (see `news`). A task that opened or waits on a pull request stays: a merge moves its issue to
-/// Done, and a cancel fires its checks gate, so its agent closes what it opened. Returns the tmux
-/// session of each run it ended.
+/// Done, and a cancel fires its checks gate, so its agent closes what it opened. A duplicate of an
+/// issue that another active task is tied to drops nothing: the two tasks agree which continues.
+/// Returns the tmux session of each run it ended.
 pub(crate) fn closed(tx: &Transaction, message: &Message) -> rusqlite::Result<Vec<String>> {
     let data = &message.data;
     let to_type = data["to_type"].as_str().unwrap_or_default();
@@ -68,21 +69,34 @@ pub(crate) fn closed(tx: &Transaction, message: &Message) -> rusqlite::Result<Ve
     if message.kind != STATE_CHANGED || !CLOSING.contains(&to_type) {
         return Ok(Vec::new());
     }
-    let tied: Vec<i64> = tx
-        .prepare(
-            "SELECT id FROM tasks WHERE state NOT IN ('done', 'failed', 'dropped', 'running')
-             AND (key = ?1 OR id IN (SELECT task FROM issue_links WHERE resource = ?1))
-             AND NOT EXISTS (SELECT 1 FROM pull_requests WHERE task = tasks.id)
-             AND NOT EXISTS (SELECT 1 FROM owns WHERE task = tasks.id
-               AND resource GLOB 'github:*#*' AND resource != tasks.key)
-             ORDER BY id",
-        )?
-        .query_map([format!("linear:{issue}")], |row| row.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
+    if let Some(original) = data["duplicate_of"].as_str()
+        && !tied(tx, original, false)?.is_empty()
+    {
+        return Ok(Vec::new());
+    }
+    let tied = tied(tx, issue, true)?;
     let why = format!("dropped: its issue {issue} moved to {to}");
     let mut kill = Vec::new();
     for task in tied {
         kill.extend(crate::tools::cancel(tx, task, &why)?);
     }
     Ok(kill)
+}
+
+/// The active tasks tied to the Linear issue `issue`; when `droppable`, only those not running and
+/// with no pull request they opened or wait on.
+fn tied(tx: &Transaction, issue: &str, droppable: bool) -> rusqlite::Result<Vec<i64>> {
+    tx.prepare(
+        "SELECT id FROM tasks WHERE state NOT IN ('done', 'failed', 'dropped')
+         AND (key = ?1 OR id IN (SELECT task FROM issue_links WHERE resource = ?1))
+         AND (NOT ?2 OR (state != 'running'
+           AND NOT EXISTS (SELECT 1 FROM pull_requests WHERE task = tasks.id)
+           AND NOT EXISTS (SELECT 1 FROM owns WHERE task = tasks.id
+             AND resource GLOB 'github:*#*' AND resource != tasks.key)))
+         ORDER BY id",
+    )?
+    .query_map(params![format!("linear:{issue}"), droppable], |row| {
+        row.get(0)
+    })?
+    .collect()
 }
