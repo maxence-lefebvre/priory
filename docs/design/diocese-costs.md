@@ -53,30 +53,30 @@ day. A `factory.step.ended` row averages 864 bytes in the state file, and at mos
 
 | | A. A cost message on the log | B. The hub reads OpenObserve |
 | - | - | - |
-| How | Each runner publishes `priory.step.cost` when a priced record commits. Every machine mirrors it and prices it with `prices.toml` | The view-only daemon queries OpenObserve's search API for step spans and prices their tokens with `prices.toml` |
-| New parts | One message type, one mirror table, one backfill, a second source in the costs query | An HTTP client and a credential for OpenObserve on the hub, a query in OpenObserve's dialect, a second costs code path |
-| Volume | One message per priced record, about 60 a day per runner on the measured factory, an estimated 600 bytes each: about 13 MB a year per runner on the log and in each mirror | None on the log. OpenObserve already stores the spans |
+| How | Each runner publishes `priory.step.cost` when a priced record commits. Every machine keeps it in its `inbox` and prices it with `prices.toml` | The view-only daemon queries OpenObserve's search API for step spans and prices their tokens with `prices.toml` |
+| New parts | One message type, one backfill, a second source in the costs query: the `inbox` rows of that type | An HTTP client and a credential for OpenObserve on the hub, a query in OpenObserve's dialect, a second costs code path |
+| Volume | One message per priced record, about 60 a day per runner on the measured factory, an estimated 600 bytes each: about 13 MB a year per runner on the log and in each machine's `inbox` | None on the log. OpenObserve already stores the spans |
 | Works without the diocese | Yes. A factory on herdr-bus or a Postgres log on a desktop works the same | No. It needs OpenObserve, and `[telemetry] otlp` on every runner |
-| Records it misses | None: it reads the same rows `priory costs` reads | Handler calls, which are not exported. Batches the exporter skipped after 3 unseen sends. Every runner whose export is off |
+| Records it misses | None: it reads the same rows `priory costs` reads | Handler calls and debate turns, which are not exported. Batches the exporter skipped after 3 unseen sends. Every runner whose export is off |
 | A runner cut off | Its messages wait in its `sends` table and arrive when the link is back. Views show the runner's last seen time | Its spans wait in its export cursor. The hub cannot tell late spans from none |
 | History | A runner publishes its earlier records once, on its first tick with the slice | Only what reached OpenObserve, whatever its retention keeps |
-| Same numbers everywhere | Every machine runs the same query on the same rows | The hub's numbers come from another query than a runner's own page, so they can disagree |
+| Same numbers everywhere | Every machine runs the same query on the same rows, priced with its own `prices.toml`. That file prices by model name only, so a viewer whose factory copy lacks a runner's model, or names it by another alias, shows "price missing" for those rows | The hub's numbers come from another query than a runner's own page, so they can disagree |
 
-Recommendation: route A. It reuses the mirror pattern of asks
+Recommendation: route A. It reuses rows every machine already keeps, the `inbox` copy of each
+log message
 ([views-from-any-machine.md](views-from-any-machine.md#reads-each-runner-mirrors-what-the-others-publish)),
 keeps `prices.toml` as the one price source, and gives every machine the same numbers from the same
 query. Route B adds a credential and a dependency on the diocese for a view that the log can already
-carry, and it would still miss handler calls.
+carry, and it would still miss handler calls and debate turns.
 
 ## The message
 
-`priory.step.cost`, published by the runner whose trace holds the record. Subject: the task's key,
-or the runner's name for a handler or summarizer call with no task.
+`priory.step.cost`, published by the runner whose trace holds the record. Subject: the task's key.
+Every priced record has a task: handler and summarizer calls carry the task of their run.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `runner` | string | The runner that wrote the record |
-| `seq` | integer | The record's `seq` in that runner's `trace` table |
 | `type` | string | The record's type: `factory.step.ended`, `factory.debate.turn_ended`, `factory.handler.called` or `factory.summarizer.called` |
 | `time` | string | The record's `time`, RFC 3339 |
 | `key` | string or null | The task's key |
@@ -87,7 +87,9 @@ or the runner's name for a handler or summarizer call with no task.
 | `repo`, `lane` | string or null | The task's repository and lane when the record committed |
 | `tokens` | object or null | `input`, `output`, `cache_read` and `cache_write`, as the record holds them. Null when the record has no `tokens` |
 
-- The message id derives from `runner` and `seq`, so a repeat adds nothing.
+- The message id is the trace record's own `id`, the v4 UUID that `trace::append` sets. A repeat
+  adds nothing. Ids do not derive from `runner` and the record's `seq`: `seq` restarts when a
+  state file is rebuilt, so such ids would collide and drop new records as repeats.
 - It carries no price, no prompt, no output and no task text. A price is applied where the cost is
   read.
 - The runner stores the message in its `sends` table in the transaction that appends the record, as
@@ -95,51 +97,68 @@ or the runner's name for a handler or summarizer call with no task.
 - Only priced record types and only `factory.step.ended` of a model step that is no debate are
   sent: the same filter the costs query applies today.
 
-`lane` is the one value that differs from a runner's own page: `--by lane` reads the lane a task
-has now, and the message carries the lane at the record's time. A mirrored row keeps it, since a
-viewer does not know the task's later lanes.
+`lane` is copied from the step record, which holds the task's lane when it committed. It is the one
+value that differs from a runner's own page: `--by lane` reads the lane a task has now, and the
+message carries the lane at the record's time. A viewer keeps it, since it does not know the
+task's later lanes.
 
 ## What each machine stores
 
-Every machine, runner or view-only, keeps the messages of the other runners in a `remote_costs`
-table of its state file, one row per message, keyed by `runner` and `seq`. A runner skips its own
-messages: its `trace` table already holds them.
+Nothing new. Every machine, runner or view-only, already writes each log message it reads to the
+`inbox` table of its state file, once per message id, with its data. A build that does not know a
+message type still keeps the row, with the outcome `ignored`
+([runners.md](../daemon/runners.md)). The costs query reads the rows of
+`inbox WHERE type = 'priory.step.cost'`, whatever their outcome. No copy table holds them.
 
-- A runner stores its own records in `trace`, as today, and the others' in `remote_costs`.
-- A view-only machine stores `remote_costs` only. It holds no `trace` record with a cost, since it
-  runs nothing.
-- A mirror row raises the state revision, like an ask post does, so `/api/events` wakes an open
-  Costs page when another runner's cost arrives.
+- A runner reads its own records from `trace`, as today, and the others' from `inbox`. It skips
+  every `inbox` row whose id is already in its `trace`: those are its own messages, read back
+  from the log. The skip goes by id, not by runner name, so a renamed runner or a rebuilt state
+  file counts each record once.
+- A view-only machine reads `inbox` only. It holds no `trace` record with a cost, since it runs
+  nothing.
+- A new cost row in `inbox` raises the state revision, like an ask post does, so `/api/events`
+  wakes an open Costs page when another runner's cost arrives.
+- `priory.step.cost` stays out of `NAMED`, the list of messages a machine refuses from a runner
+  without a runner file ([runners.md](../daemon/runners.md)). So a machine that joins after a
+  runner left still counts the spend that runner published.
 
-Retention follows the log and the trace: the log keeps every message, and `remote_costs` keeps
-every row, as `trace` keeps every record. At about 13 MB a year per runner, no pruning is needed in
-the first slices. A later `priory log compact` rule can drop cost messages older than a horizon,
-once a factory measures the growth.
+Retention follows the log and the trace: the log keeps every message, `inbox` keeps every cost
+row, and `trace` keeps every record. The one `inbox` prune today deletes only alive and diocese
+heartbeats. At about 13 MB a year per runner, no pruning is needed in the first slices. A later
+`priory log compact` rule can drop cost messages older than a horizon, once a factory measures the
+growth.
 
 ## Backfill
 
-Two cases differ:
+Three cases differ:
 
 - **A machine that joins.** A new runner or view-only machine reads the log from the start, so it
   reads every cost message ever published. It needs no backfill of its own.
 - **A runner that upgrades.** Records written before its build had the slice never went to the log.
   On its first tick with the slice, the runner publishes every earlier priced record, oldest first,
-  200 per tick, and keeps the highest `seq` it sent in its state file. A restart carries on from
-  there, and a repeat adds nothing, since ids derive from `runner` and `seq`. `priory.request.settled`
-  uses the same first-tick rule ([runners.md](../daemon/runners.md)).
+  200 per tick, and keeps a cursor in its state file. The cursor stops at the first record the
+  live hook already sent, so no record goes out twice by design. A restart carries on from the
+  cursor, and a repeat adds nothing, since a message's id is its record's id.
+  `priory.request.settled` uses the same first-tick rule ([runners.md](../daemon/runners.md)).
+- **A machine that upgrades after another runner's backfill.** Its older build read those cost
+  messages and kept them in `inbox` as `ignored`. The new build counts them at once, since the
+  query reads every outcome. Machines can upgrade in any order. A copy table would not: an older
+  build moves its log cursor past a message it ignored, so the copy would stay empty, the bug that
+  `settled::replay` fixes for settles.
 
 A runner still on an older build publishes nothing. Its costs show on its own page only, and other
 machines list it as a runner with no cost reported. See the Costs page below.
 
 ## The `machine` split and `/api/costs`
 
-`priory costs` and `/api/costs` count the rows of `trace` and `remote_costs` together, through the
-same windows, days, splits and pricing.
+`priory costs` and `/api/costs` count the rows of `trace` and the `priory.step.cost` rows of
+`inbox` together, through the same windows, days, splits and pricing.
 
-- `--by machine` reads each row's `machine`, and the runner's name when `machine` is null. On a
-  factory with one runner per machine, the split shows one row per runner.
+- `--by machine` reads each row's `machine`. A null `machine` reads `-` today. A cost row with no
+  `machine` reads its runner's name instead. On a factory with one runner per machine, the split
+  shows one row per runner.
 - `--by workflow`, `agent`, `model`, `repo` and `lane` count every runner's rows too. `repo` and
-  `lane` of a mirrored row come from the message.
+  `lane` of an `inbox` row come from the message.
 - `/api/costs` gains `runners`: one entry per runner of the factory, with `runner`, `last_seen`
   from `leases`, and `last_cost`, the `time` of its newest row this machine holds, or null. A view
   uses it to say whose costs may be late.
@@ -172,35 +191,50 @@ Before the UI slice, a person reviews a Claude Design artifact that shows:
 | Failure | What happens |
 | ------- | ------------ |
 | A runner is cut off from the log | Its messages wait in `sends`. Views count what arrived and name the runner as late |
-| A viewer's `prices.toml` lacks a model | The cost reads `price missing for <model>`, as today. A machine whose factory folder is behind prices with its own copy until it pulls ([factory-sync.md](factory-sync.md)) |
-| Two runners share one hostname | `--by machine` merges their rows. Rows stay apart in `remote_costs`, keyed by runner |
-| A message is published twice | Its id repeats, so the log and the mirror keep one |
+| A viewer's `prices.toml` lacks a model | The cost reads `price missing for <model>`, as today. Prices match by model name only, so runners with different factory copies or model aliases show this on a viewer. A machine whose factory folder is behind prices with its own copy until it pulls ([factory-sync.md](factory-sync.md)) |
+| Two runners share one hostname | `--by machine` merges their rows. Rows stay apart in `inbox`, each with its runner |
+| A message is published twice | Its id repeats, so the log and each `inbox` keep one |
 | A runner's clock is off | A record keeps its runner's `time`, so a day can shift. The same holds today on that runner's own page |
-| A runner leaves the factory | Its rows stay, so past windows keep its spend. It no longer appears in `runners` once its runner file is gone |
+| A runner leaves the factory | Its rows stay, so past windows keep its spend. A machine that joins later counts them too, since `priory.step.cost` is not in `NAMED`. It no longer appears in `runners` once its runner file is gone |
 
 ## Slices
 
 Each slice ships alone.
 
-### 1. Publish and mirror
+### 1. Publish
 
-- **Code.** `priory.step.cost` in `events.md`, sent through `sends` with each priced record.
-  `remote_costs` on every machine, filled from the log. No read changes.
-- **Tests.** A record on one runner yields one message with the fields above. A second runner and a
-  view-only machine store one row each, and a repeat stores none. A runner skips its own message.
+- **Code.**
+  - A state schema bump for the backfill cursor of slice 2.
+  - The `STEP_COST` constant for `priory.step.cost`, and its entry in the known types of
+    `priory-intake/src/intake.rs`.
+  - `docs/schemas/events/priory.step.cost.json`, its example under
+    `docs/reference/examples/events/`, and its row in `events.md`.
+  - A hook in `trace::append` that queues the message in `sends` for each priced record. It
+    publishes only when `trace.runner` is set, so a factory with no runner files publishes nothing.
+  - No `inbox` change, and no read change.
+  - The `compact_role` SQL a later compaction rule would need: its `DELETE` policy lists
+    `priory.step.cost` with the journal types. This slice adds no such rule.
+  - No row-policy change: runners publish with their own role, and the intake and gateway roles
+    never publish this type.
+- **Tests.** A record on a runner yields one message with the fields above and the record's id. A
+  factory with no runner files sends none. A second runner and a view-only machine keep one
+  `inbox` row each, and a repeat keeps none.
 
 ### 2. Backfill on upgrade
 
-- **Code.** The first-tick publish of earlier records, 200 per tick, with its cursor.
+- **Code.** The first-tick publish of earlier records, 200 per tick. Its cursor stops at the first
+  record the live hook sent.
 - **Tests.** A state file with records from before the slice publishes each once, across a restart
-  in the middle.
+  in the middle, and sends no record the hook already sent.
 
 ### 3. Count every runner in `priory costs` and `/api/costs`
 
-- **Code.** The costs query reads `trace` and `remote_costs`. `/api/costs` gains `runners`.
+- **Code.** The costs query reads `trace` and the `priory.step.cost` rows of `inbox`, whatever their
+  outcome, minus the ids already in `trace`. `/api/costs` gains `runners`.
   `trace.md` and `serve.md` describe both.
 - **Tests.** A view-only machine's `priory costs --by machine --json` lists each runner's spend, with
-  the same totals as the sum of each runner's own page.
+  the same totals as the sum of each runner's own page. A receiver that upgrades last, after it
+  kept a runner's backfill as `ignored`, counts that backfill. A runner counts its own record once.
 
 ### 4. The Costs page
 
