@@ -261,3 +261,70 @@ fn a_runner_that_upgrades_last_applies_the_settles_its_older_build_ignored() {
     );
     assert!(!waits(&pair.dbs[1], PULL_REQUEST).unwrap());
 }
+
+/// A view-only machine, `v`, that read every message on the pair's log so far.
+fn view_only(pair: &Pair) -> rusqlite::Connection {
+    let mut db = crate::state::memory();
+    crate::runners::name(&db, Some("v"), true).unwrap();
+    let trace = crate::trace::Trace {
+        factory: &pair.factories[1],
+        revision: None,
+        machine: None,
+        runner: None,
+        usage: |_, _| None,
+    };
+    for message in &pair.log {
+        crate::runners::view(&mut db, message, "v", &trace).unwrap();
+    }
+    db
+}
+
+fn view_outcome(db: &rusqlite::Connection, id: &str) -> String {
+    db.query_row("SELECT outcome FROM inbox WHERE id = ?1", [id], |row| {
+        row.get(0)
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_view_only_machine_applies_the_settles_its_older_build_ignored_on_start() {
+    let mut pair = pair(&[]);
+    owns_the_pull_request(&mut pair);
+    let id = comment(&mut pair);
+    let mut view = view_only(&pair);
+    assert_eq!(view_outcome(&view, &id), "elsewhere");
+    // As a build before settles left it: the settle `ignored`, and the request waiting.
+    view.execute(
+        "UPDATE inbox SET outcome = 'ignored' WHERE type = 'priory.request.settled'",
+        [],
+    )
+    .unwrap();
+    view.execute(
+        "UPDATE inbox SET outcome = 'unaccepted' WHERE id = ?1",
+        [&id],
+    )
+    .unwrap();
+    assert!(waits(&view, PULL_REQUEST).unwrap());
+
+    crate::runners::replay_settles(&mut view, "v").unwrap();
+
+    assert_eq!(view_outcome(&view, &id), "elsewhere");
+    assert!(!waits(&view, PULL_REQUEST).unwrap());
+    let sends = |db: &rusqlite::Connection| -> i64 {
+        db.query_row("SELECT count(*) FROM sends", [], |row| row.get(0))
+            .unwrap()
+    };
+    assert_eq!(sends(&view), 0);
+
+    // A second start finds nothing left to replay, even a request that waits again.
+    view.execute(
+        "UPDATE inbox SET outcome = 'unaccepted' WHERE id = ?1",
+        [&id],
+    )
+    .unwrap();
+    crate::runners::replay_settles(&mut view, "v").unwrap();
+    assert_eq!(
+        (view_outcome(&view, &id), sends(&view)),
+        ("unaccepted".to_owned(), 0)
+    );
+}

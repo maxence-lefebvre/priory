@@ -1958,6 +1958,13 @@ pub(crate) fn name(db: &Connection, me: Option<&str>, viewing: bool) -> rusqlite
     Ok(())
 }
 
+/// On a view-only machine's start: applies the settles its older build ignored, and sends nothing.
+pub(crate) fn replay_settles(db: &mut Connection, viewer: &str) -> rusqlite::Result<()> {
+    let tx = db.transaction()?;
+    settled::replay(&tx, viewer)?;
+    tx.commit()
+}
+
 /// The runner this state file belongs to, in a factory of several.
 pub fn me(db: &Connection) -> rusqlite::Result<Option<String>> {
     db.query_row("SELECT name FROM runner WHERE id = 1", [], |row| row.get(0))
@@ -3277,6 +3284,8 @@ mod tests {
     pub(super) struct Pair {
         pub(super) dbs: [Connection; 2],
         pub(super) factories: [Factory; 2],
+        /// Every message put on the log, in order, for a machine that reads it later.
+        pub(super) log: Vec<Message>,
         dir: std::path::PathBuf,
     }
 
@@ -3324,6 +3333,7 @@ mod tests {
             Pair {
                 dbs,
                 factories,
+                log: Vec::new(),
                 dir,
             }
         }
@@ -3333,6 +3343,7 @@ mod tests {
             let mut log = vec![message];
             while !log.is_empty() {
                 for message in std::mem::take(&mut log) {
+                    self.log.push(message.clone());
                     for ((db, factory), runner) in
                         self.dbs.iter_mut().zip(&self.factories).zip(RUNNERS)
                     {
