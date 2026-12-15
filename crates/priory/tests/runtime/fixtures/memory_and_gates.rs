@@ -554,3 +554,93 @@ pub(crate) fn pre_review(setup: &Setup, memory: &str, answers: &[&str]) {
     judge_answers(setup, &queued);
     assert!(calibrate(setup, &["--budget", "1"]).status.success());
 }
+
+/// A command running in a pane of a setup's tmux server, which writes its output to `dir`.
+pub(crate) struct Pane {
+    dir: PathBuf,
+}
+
+impl Pane {
+    /// Waits for the command to exit, and returns its exit code and output.
+    pub(crate) fn output(self) -> Exit {
+        use std::os::unix::process::ExitStatusExt;
+        let code = self.dir.join("code");
+        let deadline = Instant::now() + Duration::from_secs(120);
+        while !code.exists() {
+            assert!(
+                Instant::now() < deadline,
+                "the command in {code:?} never exited"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let code: i32 = fs::read_to_string(code).unwrap().trim().parse().unwrap();
+        Exit {
+            status: std::process::ExitStatus::from_raw(code << 8),
+            stdout: fs::read(self.dir.join("out")).unwrap(),
+            stderr: fs::read(self.dir.join("err")).unwrap(),
+        }
+    }
+}
+
+/// `text` quoted for a POSIX shell.
+fn quoted(text: &std::ffi::OsStr) -> String {
+    format!("'{}'", text.to_string_lossy().replace('\'', r"'\''"))
+}
+
+impl Setup {
+    /// Starts `command` in a new pane of this setup's tmux server whose `PRIORY_SESSION` is
+    /// `session`, as a process of that run's own pane runs, since the daemon reads a run's session
+    /// only from a pane of its tmux server.
+    pub(crate) fn in_pane(&self, session: &str, command: &Command) -> Pane {
+        static PANES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = PANES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = self.dir.join(format!("pane-{n}"));
+        fs::create_dir_all(&dir).unwrap();
+        let mut unset = Vec::new();
+        let mut set = Vec::new();
+        for (name, value) in command.get_envs() {
+            match value {
+                Some(value) => {
+                    let mut pair = name.to_owned();
+                    pair.push("=");
+                    pair.push(value);
+                    set.push(quoted(&pair));
+                }
+                // The command inherits the pane's session, as a run's own process does.
+                None if name == "PRIORY_SESSION" => {}
+                None => unset.extend(["-u".to_owned(), quoted(name)]),
+            }
+        }
+        let run = std::iter::once("env".to_owned())
+            .chain(unset)
+            .chain(set)
+            .chain(std::iter::once(quoted(command.get_program())))
+            .chain(command.get_args().map(quoted))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let cwd = command
+            .get_current_dir()
+            .map_or_else(|| std::env::current_dir().unwrap(), Path::to_path_buf);
+        let at = |file: &str| quoted(dir.join(file).as_os_str());
+        let script = format!(
+            "cd {} && {run} >{} 2>{}; echo $? >{} && mv {} {}",
+            quoted(cwd.as_os_str()),
+            at("out"),
+            at("err"),
+            at("code.part"),
+            at("code.part"),
+            at("code"),
+        );
+        let name = format!("pane-{n}");
+        let pane = format!("PRIORY_SESSION={session}");
+        // A server whose last session just ended exits under a new client: the next one starts
+        // a server on the same socket, which the daemon reads.
+        let started = (0..5).any(|_| {
+            self.tmux(&["new-session", "-d", "-s", &name, "-e", &pane, &script])
+                .status
+                .success()
+        });
+        assert!(started, "tmux never started the pane {name}");
+        Pane { dir }
+    }
+}

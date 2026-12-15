@@ -893,27 +893,22 @@ fn a_grant_inside_a_run_does_not_wait_for_that_run_own_promise() {
     let session = runs[0][4].clone();
 
     // 20 GB free keeps 6.4 GB: 12 GB fits only without the run's own 4 GB promise.
-    let gated = |session: Option<&str>| {
-        let mut command = setup.command(env!("CARGO_BIN_EXE_priory"));
-        if let Some(session) = session {
-            command.env("PRIORY_SESSION", session);
-        }
-        command
-            .args([
-                "memory",
-                "acquire",
-                "--gb",
-                "12",
-                "--timeout",
-                "2s",
-                "--",
-                "true",
-            ])
-            .output()
-            .unwrap()
-    };
-    let inside = gated(Some(&session));
-    let outside = gated(None);
+    let mut gated = setup.command(env!("CARGO_BIN_EXE_priory"));
+    gated.args([
+        "memory",
+        "acquire",
+        "--gb",
+        "12",
+        "--timeout",
+        "2s",
+        "--",
+        "true",
+    ]);
+    // In a pane of the daemon's tmux server, as the run's own process.
+    let inside = setup.in_pane(&session, &gated).output();
+    let outside = gated.output().unwrap();
+    // A process outside the tmux server that claims the run's session owns no grant.
+    let claimed = gated.env("PRIORY_SESSION", &session).output().unwrap();
     setup.release("hold-stop");
 
     assert!(
@@ -921,5 +916,15 @@ fn a_grant_inside_a_run_does_not_wait_for_that_run_own_promise() {
         "stderr: {}",
         String::from_utf8_lossy(&inside.stderr)
     );
+    assert!(
+        setup.rows("memory").is_empty(),
+        "the run released its grant"
+    );
     assert_eq!(outside.status.code(), Some(125));
+    let stderr = String::from_utf8_lossy(&claimed.stderr);
+    assert!(
+        !claimed.status.success()
+            && stderr.contains("sets PRIORY_SESSION outside a pane of the daemon's tmux server"),
+        "{stderr}"
+    );
 }

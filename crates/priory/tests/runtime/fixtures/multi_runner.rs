@@ -46,11 +46,9 @@ impl Setup {
     /// Runs `priory gate` as the agent of task 1 would, from its pane.
     pub(crate) fn gate(&self) -> Exit {
         let session = &self.rows("runs")[0][4];
-        self.command(env!("CARGO_BIN_EXE_priory"))
-            .env("PRIORY_SESSION", session)
-            .arg("gate")
-            .output()
-            .unwrap()
+        let mut gate = self.command(env!("CARGO_BIN_EXE_priory"));
+        gate.arg("gate");
+        self.in_pane(session, &gate).output()
     }
 
     /// Lets the held agent send its result and returns the reply.
