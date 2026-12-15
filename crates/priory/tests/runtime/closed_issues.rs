@@ -44,7 +44,7 @@ fn held_on(name: &str, issue: &str) -> Setup {
 #[test]
 fn a_held_cli_task_for_an_issue_drops_when_the_issue_is_canceled() {
     let mut setup = Setup::new("closed-issue-cli");
-    requested_for(&setup, "AGE-734", "ENG-7");
+    requested_for(&setup, "OPS-12", "ENG-7");
     setup.start();
     setup.until("tasks", |rows| rows.len() == 1 && rows[0][4] == "held");
 

@@ -1064,7 +1064,7 @@ mod tests {
             "--workflow",
             "w",
             "--key",
-            "AGE-734",
+            "OPS-12",
             "--issue",
             "ENG-7",
             "Fix it",
@@ -1074,7 +1074,7 @@ mod tests {
 
         let task = task(&request, &request.task_key(), &source);
 
-        assert_eq!(task.data["key"], "cli:AGE-734");
+        assert_eq!(task.data["key"], "cli:OPS-12");
         assert_eq!(task.data["issue"], "ENG-7");
         assert!(linear_issue("ENG-7"));
         for issue in ["eng 7", "ENG-", "-7", "owner/name#7", "ENG-7a"] {
