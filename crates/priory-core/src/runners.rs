@@ -223,7 +223,7 @@ pub(crate) fn handle(
             "noted"
         }
         SETTLED => {
-            settled::apply(tx, message, me)?;
+            settled::apply(tx, &message.data, me)?;
             "noted"
         }
         POSTED => {

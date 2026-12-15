@@ -19,13 +19,14 @@ pub(crate) fn served(tx: &Transaction, me: &str, request: &Message) -> rusqlite:
     send(tx, &settled.subject(key.as_deref().unwrap_or(me)))
 }
 
-/// Applies another runner's settle: its requests that wait here go to it. A request this machine
-/// claimed meanwhile keeps its claim, whose outcome the log decides.
-pub(crate) fn apply(tx: &Transaction, message: &Message, me: &str) -> rusqlite::Result<()> {
-    if message.data["runner"].as_str() == Some(me) {
+/// Applies another runner's settle, its message `data`: its requests that wait here go to it. A
+/// request this machine claimed or dropped meanwhile keeps that outcome, so applying it again
+/// changes nothing.
+pub(crate) fn apply(tx: &Transaction, data: &Value, me: &str) -> rusqlite::Result<()> {
+    if data["runner"].as_str() == Some(me) {
         return Ok(());
     }
-    let requests = message.data["requests"].as_array().into_iter().flatten();
+    let requests = data["requests"].as_array().into_iter().flatten();
     for id in requests.filter_map(Value::as_str) {
         tx.execute(
             "UPDATE inbox SET outcome = 'elsewhere', reason = NULL
@@ -37,10 +38,20 @@ pub(crate) fn apply(tx: &Transaction, message: &Message, me: &str) -> rusqlite::
 }
 
 /// Once, after the upgrade that brought settles: says on the log which requests runner `me` served
-/// itself before, so the other runners stop listing them as waiting.
+/// itself before, so the other runners stop listing them as waiting. Then applies every settle
+/// this inbox already holds, which a build before settles recorded as `ignored`: a runner that
+/// upgraded first sent its own then, and they clear what waits here whatever the upgrade order.
 pub(crate) fn backfill(tx: &Transaction, me: &str) -> rusqlite::Result<()> {
     if tx.execute("DELETE FROM settle_backfill", [])? == 0 {
         return Ok(());
+    }
+    let read = tx
+        .prepare("SELECT seq, data FROM inbox WHERE type = ?1 ORDER BY seq")?
+        .query_map([SETTLED], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<Vec<(i64, String)>>>()?;
+    for (seq, data) in read {
+        apply(tx, &serde_json::from_str(&data).unwrap_or_default(), me)?;
+        tx.execute("UPDATE inbox SET outcome = 'noted' WHERE seq = ?1", [seq])?;
     }
     let served = tx
         .prepare(

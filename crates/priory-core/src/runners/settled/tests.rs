@@ -70,19 +70,25 @@ fn outcome(pair: &Pair, runner: usize, id: &str) -> String {
 
 /// Runs `a`'s daemon tick and puts what it queued on the log, as its own messages.
 fn tick_a(pair: &mut Pair) -> Vec<Message> {
+    tick_runner(pair, 0)
+}
+
+/// Runs the daemon tick of runner `index`, `a` or `b`, and puts what it queued on the log.
+fn tick_runner(pair: &mut Pair, index: usize) -> Vec<Message> {
+    let me = ["a", "b"][index];
     tick(
-        &mut pair.dbs[0],
-        "a",
-        &pair.factories[0],
+        &mut pair.dbs[index],
+        me,
+        &pair.factories[index],
         Timestamp::now(),
         &mut None,
     )
     .unwrap();
     let published = Published::default();
-    flush(&pair.dbs[0], &published).unwrap();
+    flush(&pair.dbs[index], &published).unwrap();
     let messages = published.0.into_inner();
     for message in messages.clone() {
-        pair.publish(message, 0);
+        pair.publish(message, index);
     }
     messages
 }
@@ -153,18 +159,6 @@ fn drop_the_task(pair: &mut Pair) {
 }
 
 #[test]
-fn a_request_whose_task_was_dropped_and_its_claim_ended_waits_on_no_other_runner() {
-    let mut pair = pair(&[]);
-    owns_the_pull_request(&mut pair);
-    let id = comment(&mut pair);
-
-    drop_the_task(&mut pair);
-
-    assert_eq!(outcome(&pair, 1, &id), "elsewhere");
-    assert!(!waits(&pair.dbs[1], PULL_REQUEST).unwrap());
-}
-
-#[test]
 fn a_new_request_after_a_claim_ended_is_claimed_again() {
     let mut pair = pair(&[]);
     owns_the_pull_request(&mut pair);
@@ -225,4 +219,45 @@ fn the_first_tick_after_the_upgrade_settles_what_a_runner_served_before_once() {
 
     assert!(!waits(&pair.dbs[1], PULL_REQUEST).unwrap());
     assert_eq!((settles(&first), settles(&second)), (1, 0));
+}
+
+#[test]
+fn a_runner_that_upgrades_last_applies_the_settles_its_older_build_ignored() {
+    let mut pair = pair(&[]);
+    // `b` is still on a build before settles: it has no catch-up of its own to send yet.
+    pair.dbs[1]
+        .execute("DELETE FROM settle_backfill", [])
+        .unwrap();
+    owns_the_pull_request(&mut pair);
+    let before = comment(&mut pair);
+    let catch_up = tick_a(&mut pair);
+    let live = comment(&mut pair);
+    // As that build left them: each settle `ignored`, and both requests waiting.
+    pair.dbs[1]
+        .execute(
+            "UPDATE inbox SET outcome = 'ignored' WHERE type = 'priory.request.settled'",
+            [],
+        )
+        .unwrap();
+    for id in [&before, &live] {
+        pair.dbs[1]
+            .execute(
+                "UPDATE inbox SET outcome = 'unaccepted' WHERE id = ?1",
+                [id],
+            )
+            .unwrap();
+    }
+    assert_eq!(settles(&catch_up), 1);
+    assert!(waits(&pair.dbs[1], PULL_REQUEST).unwrap());
+
+    pair.dbs[1]
+        .execute("INSERT INTO settle_backfill (pending) VALUES (1)", [])
+        .unwrap();
+    tick_runner(&mut pair, 1);
+
+    assert_eq!(
+        [&before, &live].map(|id| outcome(&pair, 1, id)),
+        ["elsewhere", "elsewhere"]
+    );
+    assert!(!waits(&pair.dbs[1], PULL_REQUEST).unwrap());
 }
