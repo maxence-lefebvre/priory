@@ -1346,6 +1346,17 @@ pub struct PoolReleased {
     pub runner: String,
 }
 
+/// A runner served task requests itself, with no claim: it joined or coalesced them into a task of
+/// its own, or kept them in a pool it picks. Every other machine stops listing them as waiting.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RequestSettled {
+    /// The runner that served them.
+    pub runner: String,
+    /// The `id` of each task request it served.
+    pub requests: Vec<String>,
+}
+
 /// A person holds a task key, with `priory claim` or a session's `claim` tool: keep-busy passes over
 /// it and no task of it starts its first step until `until`.
 #[derive(JsonSchema)]

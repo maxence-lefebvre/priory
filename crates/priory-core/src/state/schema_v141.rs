@@ -832,3 +832,10 @@ CREATE TRIGGER IF NOT EXISTS grant_owners_end AFTER DELETE ON grants
 BEGIN DELETE FROM grant_owners WHERE grant_id = old.id; END;
 PRAGMA user_version = 189;
 ";
+
+/// One row until a runner sent the settles of the requests it served before it sent them live.
+pub(super) const SCHEMA_190: &str =
+    "CREATE TABLE IF NOT EXISTS settle_backfill (pending INTEGER NOT NULL);
+INSERT INTO settle_backfill (pending) VALUES (1);
+PRAGMA user_version = 190;
+";

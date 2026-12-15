@@ -77,6 +77,10 @@ pub(crate) fn fill(
     )?;
     if !seen {
         keep(tx, &keep_busy.value.zones, &pool.name, key, message, true)?;
+        // Every runner keeps the item of a shared pool, but only this one that of its pinned pool.
+        if let Some(me) = runner.filter(|_| factory.runners.len() > 1 && pool.runner.is_some()) {
+            crate::runners::served(tx, me, message)?;
+        }
     }
     crate::state::record(tx, message, None, POOLED, None)?;
     Ok(true)

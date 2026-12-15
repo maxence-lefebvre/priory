@@ -1,0 +1,89 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.request.settled.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    },
+    "RequestSettled": {
+      "additionalProperties": false,
+      "description": "A runner served task requests itself, with no claim: it joined or coalesced them into a task of\nits own, or kept them in a pool it picks. Every other machine stops listing them as waiting.",
+      "properties": {
+        "requests": {
+          "description": "The `id` of each task request it served.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "runner": {
+          "description": "The runner that served them.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "runner",
+        "requests"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A runner served task requests itself, with no claim: it joined or coalesced them into a task of\nits own, or kept them in a pool it picks. Every other machine stops listing them as waiting.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/RequestSettled"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.request.settled",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.request.settled",
+  "type": "object"
+}

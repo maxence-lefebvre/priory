@@ -8,15 +8,19 @@ use priory_factory::filters::{self, Labels};
 use priory_intake::intake::{
     self, ASK_ANSWERED as ANSWERED, ASK_APPLIED as APPLIED, ASK_COMMENTED as COMMENTED,
     ASK_DISMISSED as DISMISSED, ASK_POSTED as POSTED, ASK_UNCOMMENTED as UNCOMMENTED,
-    DIOCESE_ALIVE, OUTPUT, POOL_RELEASED, RUNNER_ALIVE as ALIVE, TASK_ACTED as ACTED,
-    TASK_APPLIED as ACT_APPLIED, TASK_CLAIMED as CLAIMED, TASK_DROPPED as DROPPED,
-    TASK_HELD as HELD,
+    DIOCESE_ALIVE, OUTPUT, POOL_RELEASED, REQUEST_SETTLED as SETTLED, RUNNER_ALIVE as ALIVE,
+    TASK_ACTED as ACTED, TASK_APPLIED as ACT_APPLIED, TASK_CLAIMED as CLAIMED,
+    TASK_DROPPED as DROPPED, TASK_HELD as HELD,
 };
 use priory_intake::log::Log;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use uuid::Uuid;
+
+mod settled;
+
+pub(crate) use settled::served;
 
 /// How long a runner's lease lasts past its last alive message.
 pub(crate) const LEASE: SignedDuration = SignedDuration::from_mins(30);
@@ -136,7 +140,7 @@ pub(crate) fn view(
 }
 
 /// The messages that name the runner they come from or go to, refused for a runner without a file.
-const NAMED: [&str; 11] = [
+const NAMED: [&str; 12] = [
     ALIVE,
     HELD,
     POSTED,
@@ -148,6 +152,7 @@ const NAMED: [&str; 11] = [
     ACTED,
     ACT_APPLIED,
     POOL_RELEASED,
+    SETTLED,
 ];
 
 /// Handles `message` when ownership decides it, and returns the tmux sessions to kill. `None` leaves
@@ -215,6 +220,10 @@ pub(crate) fn handle(
         CLAIMED => return claimed(tx, message, me, trace, counter).map(Some),
         POOL_RELEASED => {
             crate::keep_busy::released(tx, trace.factory, message)?;
+            "noted"
+        }
+        SETTLED => {
+            settled::apply(tx, &message.data, me)?;
             "noted"
         }
         POSTED => {
@@ -716,7 +725,18 @@ fn requested(
     let Some(key) = crate::route::resources(message).into_iter().next() else {
         return Ok(None);
     };
+    let held_here = |owner: Option<Owned>| {
+        owner.is_some_and(|owner| {
+            owner.hold != Hold::Ended && Some(owner.runner.as_str()) == trace.runner.as_deref()
+        })
+    };
     if crate::state::keyed(tx, Some(&key))?.is_some() {
+        // A key this runner holds needs no settle: its claim tells the others.
+        if let Some(me) = trace.runner.as_deref()
+            && !held_here(owner(tx, &key)?)
+        {
+            served(tx, me, message)?;
+        }
         return Ok(None);
     }
     // A picked request is the picking runner's: its pool's items and checks are there.
@@ -738,6 +758,9 @@ fn requested(
         _ if crate::route::feedback(message, trace.factory)
             && crate::state::joins(tx, message, trace.factory)? =>
         {
+            if let Some(me) = trace.runner.as_deref() {
+                served(tx, me, message)?;
+            }
             Ok(None)
         }
         _ if crate::route::feedback(message, trace.factory)
@@ -1547,6 +1570,7 @@ pub(crate) fn tick(
 ) -> rusqlite::Result<()> {
     adopt(db, me)?;
     let tx = db.transaction()?;
+    settled::backfill(&tx, me)?;
     let minute = now.as_second().div_euclid(60);
     if *said != Some(minute) {
         let alive = stamped(
@@ -2621,7 +2645,7 @@ mod tests {
 
     /// A log that only takes publishes, in order.
     #[derive(Default)]
-    struct Published(RefCell<Vec<Message>>);
+    pub(super) struct Published(pub(super) RefCell<Vec<Message>>);
 
     impl Log for Published {
         fn declare(&self, _: &Output) -> priory_intake::log::Result<()> {
@@ -3250,9 +3274,9 @@ mod tests {
 
     /// Runners `a` and `b`, each with its state file, reading one log in order. The factory has a
     /// comment trigger, `feedback`.
-    struct Pair {
-        dbs: [Connection; 2],
-        factory: Factory,
+    pub(super) struct Pair {
+        pub(super) dbs: [Connection; 2],
+        pub(super) factories: [Factory; 2],
         dir: std::path::PathBuf,
     }
 
@@ -3270,34 +3294,50 @@ mod tests {
 
         /// A pair whose comment trigger ends with `extra`.
         fn with(extra: &str) -> Pair {
-            let dir = std::env::temp_dir().join(format!("priory-feedback-{}", Uuid::new_v4()));
-            let trigger = format!(
-                "source = \"github\"\nrepo = \"owner/name\"\non = \"pull_request.comment\"\n\
-                 filter = {{ author = \"sam\" }}\nworkflow = \"implement\"\n{extra}"
-            );
-            for (path, text) in [
-                ("factory.toml", "name = \"feedback\"\n"),
-                ("runners/a.toml", "platform = { os = \"linux\" }\n"),
+            let trigger = feedback(extra);
+            let files = [
                 ("runners/b.toml", "platform = { os = \"linux\" }\n"),
                 ("triggers/feedback.toml", trigger.as_str()),
-            ] {
-                let file = dir.join(path);
-                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-                std::fs::write(file, text).unwrap();
-            }
-            let factory = priory_factory::factory::load(&dir).0;
+            ];
+            Pair::split(&files, &files)
+        }
+
+        /// A pair whose runners each read their own copy of the factory: its `factory.toml` and
+        /// `runners/a.toml`, then `a`'s or `b`'s files over them.
+        pub(super) fn split(a: &[(&str, &str)], b: &[(&str, &str)]) -> Pair {
+            let dir = std::env::temp_dir().join(format!("priory-feedback-{}", Uuid::new_v4()));
+            let factories = [("a", a), ("b", b)].map(|(runner, files)| {
+                let base = [
+                    ("factory.toml", "name = \"feedback\"\n"),
+                    ("runners/a.toml", "platform = { os = \"linux\" }\n"),
+                ];
+                for (path, text) in base.iter().chain(files) {
+                    let file = dir.join(runner).join(path);
+                    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                    std::fs::write(file, text).unwrap();
+                }
+                let (factory, problems) = priory_factory::factory::load(&dir.join(runner));
+                assert!(problems.is_empty(), "{problems:?}");
+                factory
+            });
             let dbs = [crate::state::memory(), crate::state::memory()];
-            Pair { dbs, factory, dir }
+            Pair {
+                dbs,
+                factories,
+                dir,
+            }
         }
 
         /// Puts `message` on the log: each runner reads it, then what each queued, `first`'s first.
-        fn publish(&mut self, message: Message, first: usize) {
+        pub(super) fn publish(&mut self, message: Message, first: usize) {
             let mut log = vec![message];
             while !log.is_empty() {
                 for message in std::mem::take(&mut log) {
-                    for (db, runner) in self.dbs.iter_mut().zip(RUNNERS) {
+                    for ((db, factory), runner) in
+                        self.dbs.iter_mut().zip(&self.factories).zip(RUNNERS)
+                    {
                         let trace = Trace {
-                            factory: &self.factory,
+                            factory,
                             revision: None,
                             machine: None,
                             runner: Some(runner.to_owned()),
@@ -3332,7 +3372,7 @@ mod tests {
         }
 
         /// Each runner's tasks keyed `key`.
-        fn keyed(&self, key: &str) -> [i64; 2] {
+        pub(super) fn keyed(&self, key: &str) -> [i64; 2] {
             self.dbs.each_ref().map(|db| {
                 db.query_row("SELECT count(*) FROM tasks WHERE key = ?1", [key], |row| {
                     row.get(0)
@@ -3354,15 +3394,23 @@ mod tests {
         }
     }
 
+    /// A comment trigger, `feedback`, that ends with `extra`.
+    pub(super) fn feedback(extra: &str) -> String {
+        format!(
+            "source = \"github\"\nrepo = \"owner/name\"\non = \"pull_request.comment\"\n\
+             filter = {{ author = \"sam\" }}\nworkflow = \"implement\"\n{extra}"
+        )
+    }
+
     impl Drop for Pair {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.dir);
         }
     }
 
-    const PULL_REQUEST: &str = "github:owner/name#3";
-    const TASK_REQUESTED: &str = "factory.task.requested";
-    const COMMENTED: &str = "github.pull_request.comment";
+    pub(super) const PULL_REQUEST: &str = "github:owner/name#3";
+    pub(super) const TASK_REQUESTED: &str = "factory.task.requested";
+    pub(super) const COMMENTED: &str = "github.pull_request.comment";
 
     #[test]
     fn a_comment_on_a_pull_request_a_task_on_another_runner_owns_reaches_that_task() {
