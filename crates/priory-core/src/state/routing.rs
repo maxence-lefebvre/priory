@@ -148,6 +148,10 @@ pub(crate) fn renamed(
         params![from, to],
     )?;
     tx.execute(
+        "UPDATE issue_links SET resource = ?2 WHERE resource = ?1",
+        params![from, to],
+    )?;
+    tx.execute(
         "UPDATE holds SET resource = ?2 WHERE resource = ?1 AND released IS NULL",
         params![from, to],
     )
@@ -350,6 +354,14 @@ pub(crate) fn route_in(
             if let Some(batch) = &new.batch {
                 crate::batch::created(tx, id, &new.key, batch)?;
             }
+            crate::closed_issue::created(
+                tx,
+                id,
+                &new.key,
+                new.issue.as_deref(),
+                &new.source,
+                message.time.as_second(),
+            )?;
             (Some(id), "created")
         }
         // A parked task's release starts its first run, which reads the events it kept.
@@ -550,6 +562,8 @@ pub(crate) fn route_in(
             [resources.first()],
         )?;
     }
+    // After the delivery above, which may have woken the task it drops.
+    kill.extend(crate::closed_issue::closed(tx, message)?);
     Ok(kill)
 }
 

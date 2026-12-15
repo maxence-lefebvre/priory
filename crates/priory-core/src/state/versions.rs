@@ -25,7 +25,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
     SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176, SCHEMA_177,
     SCHEMA_178, SCHEMA_179, SCHEMA_180, SCHEMA_181, SCHEMA_182, SCHEMA_183, SCHEMA_184, SCHEMA_185,
-    SCHEMA_186, SCHEMA_187, SCHEMA_188, SCHEMA_189, SCHEMA_190,
+    SCHEMA_186, SCHEMA_187, SCHEMA_188, SCHEMA_189, SCHEMA_190, SCHEMA_191,
 ];
 
 /// What a migration does to the releases before it.
@@ -182,6 +182,8 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // person's, and ends with its holder.
     Kind::Additive,
     // 190 only adds `settle_backfill`: a release before it sends no settles, as before.
+    Kind::Additive,
+    // 191 only adds `issue_links`: a release before it drops no task when its linked issue closes.
     Kind::Additive,
 ];
 

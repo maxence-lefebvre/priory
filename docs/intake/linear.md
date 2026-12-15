@@ -62,7 +62,8 @@ Their fields and examples are in [events.md](../reference/events.md#linear).
 | `linear.comment.created` | comment on an issue |
 | `linear.issue.blockers` | issue that another issue blocks, each time the blocker changes |
 
-The daemon routes a Linear event to the active task whose key is `linear:<issue>`.
+The daemon routes a Linear event to the active task whose key is `linear:<issue>`, and to each
+task requested with `priory request --issue <issue>`.
 
 ### State changes
 
@@ -75,6 +76,28 @@ relations; the poll's copy of the same change is then dropped as a repeat, unles
 The daemon hands a change to `canceled` or `completed` to the running task that owns the issue
 during its turn (see [News during a turn](../daemon/routing.md#news-during-a-turn)). A change to
 any other type, such as In Review, waits for the end of the turn.
+
+### Closed issues
+
+A task is tied to a Linear issue when its key is `linear:<issue>`, or when `priory request --issue`
+named the issue (see [cli.md](cli.md#usage)). The daemon reads no issue from any other key, such as
+`cli:ENG-7`, since a person types that key as free text.
+
+A `linear.issue.state_changed` to a `completed` or `canceled` type drops each tied task that is
+queued, ready, held, asleep or blocked, as `priory cancel` does. Its reason names the issue and its
+state, such as `dropped: its issue ENG-7 moved to Canceled`. Two tasks stay:
+
+- A running task hears the change during its turn, as above, and its turn goes on. The news holds
+  its next push and its result once (see [News during a turn](../daemon/routing.md#news-during-a-turn)).
+- On a `completed` type, a task that owns a pull request stays, since its own merge moves its issue
+  to Done.
+
+A change to any other type, such as back to Todo, drops nothing.
+
+When the daemon creates a tied task, it reads the newest state change it recorded for the issue. If
+that change moved the issue to a `completed` or `canceled` type, the daemon drops the new task, with
+a reason such as `dropped: its issue ENG-7 was already Done`. A task that this change itself
+requested, as a trigger on `issue.state_changed` with `state = "Done"` does, stays.
 
 ### Descriptions
 

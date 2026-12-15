@@ -95,6 +95,7 @@ source event's id.
 | `team`, `project` | the Linear issue, for a Linear source only |
 | `repo` | `priory request --repo`, or a review request's pull request; otherwise the daemon uses the trigger's `repo`. A GitHub `owner/name`: the intake drops a review request whose repository is not, and a task whose `repo` is not blocks before its first run |
 | `hold` | the trigger's `hold`, or `priory request --hold` |
+| `issue` | `priory request --issue`. The daemon ties the task to that Linear issue (see [linear.md](linear.md#closed-issues)) |
 | `tldr` | `priory request --tldr`. The summarizer then skips the task (see [search.md](../daemon/search.md)) |
 | `relates` | `priory request` or `priory add --relates`. The daemon records each relation when it creates the task (see [relations.md](../daemon/relations.md)) |
 | `title`, `text`, `context`, `pre` | the trigger's `pre` script (see [pre.md](pre.md)) |
