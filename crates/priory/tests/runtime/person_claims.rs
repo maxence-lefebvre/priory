@@ -181,9 +181,9 @@ fn session_end(setup: &Setup, run: Option<&str>) -> std::process::Output {
         hook.env("PRIORY_SESSION", run);
     }
     let mut hook = hook.spawn().unwrap();
-    // In a run the hook exits without reading its input, which can break the pipe.
-    let _ = std::io::Write::write_all(
-        &mut hook.stdin.take().unwrap(),
+    // In a run the hook exits without reading its input.
+    feed(
+        &mut hook,
         br#"{"session_id": "8f3c", "hook_event_name": "SessionEnd"}"#,
     );
     hook.wait_with_output().unwrap()

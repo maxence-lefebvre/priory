@@ -609,6 +609,15 @@ pub(crate) fn write_atomic(path: &Path, content: &str) {
     fs::rename(partial, path).unwrap();
 }
 
+/// Writes `input` to `child`'s stdin and closes it. A hook may exit before it reads its input, so
+/// a broken pipe is not a failure; the caller's checks on its exit and output still run.
+pub(crate) fn feed(child: &mut std::process::Child, input: &[u8]) {
+    let written = std::io::Write::write_all(&mut child.stdin.take().unwrap(), input);
+    if let Err(error) = written {
+        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe, "{error}");
+    }
+}
+
 impl Drop for Setup {
     fn drop(&mut self) {
         self.crash();
