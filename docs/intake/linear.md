@@ -85,23 +85,37 @@ named the issue (see [cli.md](cli.md#usage)). The daemon reads no issue from any
 
 A `linear.issue.state_changed` to a `completed` or `canceled` type drops each tied task that is
 queued, ready, held, asleep or blocked, as `priory cancel` does. Its reason names the issue and its
-state, such as `dropped: its issue ENG-7 moved to Canceled`. Two tasks stay:
+state, such as `dropped: its issue ENG-7 moved to Canceled`. The daemon acts only on the issue's
+current state:
+
+- It ignores a change from the intake's baseline, the first poll of its stream.
+- It ignores a change when it recorded another change of the issue with a later `time`, such as an
+  old Done that a delayed poll delivers after the issue was reopened.
+
+These tied tasks stay:
 
 - A running task hears the change during its turn, as above, and its turn goes on. The news holds
   its next push and its result once (see [News during a turn](../daemon/routing.md#news-during-a-turn)).
-- A task that opened or waits on a pull request stays. Its own merge moves its issue to Done, and a
-  cancel fires its checks gate, so its agent wakes and deals with the pull request (see
-  [News during a turn](../daemon/routing.md#news-during-a-turn)).
+- A task that waits on the issue, or whose wait this change fired, wakes instead.
+- A task that claims the issue without being keyed on it, as a wait on it does.
+- A task that owns a branch, such as `github:owner/repo@priory/7-fix`, or that opened, waits on or
+  is keyed on a pull request. Its own merge moves its issue to Done, and a cancel fires its checks
+  gate, so its agent wakes and deals with the pull request (see
+  [News during a turn](../daemon/routing.md#news-during-a-turn)). A `--merge` hold on another
+  task's pull request does not keep a task.
+- A task that a close of the same issue requested, as a trigger on `issue.state_changed` with
+  `state = "Done"` does. A later Released or a second copy of the change does not drop it.
 
 A duplicate whose `duplicate_of` names an issue that another active task is tied to drops nothing:
 the daemon tells the two tasks to agree which of them continues.
 
 A change to any other type, such as back to Todo, drops nothing.
 
-When the daemon creates a tied task, it reads the newest state change it recorded for the issue. If
-that change moved the issue to a `completed` or `canceled` type, the daemon drops the new task, with
-a reason such as `dropped: its issue ENG-7 was already Done`. A task that this change itself
-requested, as a trigger on `issue.state_changed` with `state = "Done"` does, stays.
+The daemon drops a new task when it creates it only for `priory request --issue`. It drops it when
+the issue's newest recorded state change, by `time`, moved it to a `completed` or `canceled` type
+before the request was made. The reason then reads `dropped: its issue ENG-7 was already Done`. A
+task that a trigger requests, such as a comment on a Done issue, is never dropped when created, and
+neither is a task that a runner re-creates after the issue closed.
 
 ### Descriptions
 

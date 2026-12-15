@@ -354,14 +354,7 @@ pub(crate) fn route_in(
             if let Some(batch) = &new.batch {
                 crate::batch::created(tx, id, &new.key, batch)?;
             }
-            crate::closed_issue::created(
-                tx,
-                id,
-                &new.key,
-                new.issue.as_deref(),
-                &new.source,
-                message.time.as_second(),
-            )?;
+            crate::closed_issue::created(tx, id, new.issue.as_deref(), message.time)?;
             (Some(id), "created")
         }
         // A parked task's release starts its first run, which reads the events it kept.

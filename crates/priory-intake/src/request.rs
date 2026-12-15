@@ -165,7 +165,7 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
         lane,
         repo,
         hold,
-        issue,
+        issue: issue.map(team_upper),
         tldr,
         relates,
         intervention: intervention_of(intervention)?,
@@ -537,6 +537,14 @@ fn issue_key(factory: &Factory, issue: &str) -> Result<(String, Vec<String>), St
     Err(format!(
         "`{issue}` is not an issue: give ENG-7, owner/name#42 or a URL"
     ))
+}
+
+/// `issue` with its team part uppercased, as Linear writes identifiers: `eng-7` is `ENG-7`.
+fn team_upper(issue: String) -> String {
+    match issue.split_once('-') {
+        Some((team, number)) => format!("{}-{number}", team.to_ascii_uppercase()),
+        None => issue,
+    }
 }
 
 /// Whether `issue` is a Linear identifier, such as `ENG-7`.
@@ -1076,6 +1084,10 @@ mod tests {
 
         assert_eq!(task.data["key"], "cli:OPS-12");
         assert_eq!(task.data["issue"], "ENG-7");
+        let mut lower = args.map(str::to_owned).to_vec();
+        lower[5] = "eng-7".to_owned();
+        let (_, request) = parse(lower).unwrap();
+        assert_eq!(request.issue.as_deref(), Some("ENG-7"));
         assert!(linear_issue("ENG-7"));
         for issue in ["eng 7", "ENG-", "-7", "owner/name#7", "ENG-7a"] {
             assert!(!linear_issue(issue), "{issue}");

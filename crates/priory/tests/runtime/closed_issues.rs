@@ -11,22 +11,33 @@ fn moved(issue: &str, to: &str, to_type: &str) -> Message {
 
 /// Requests a held task with key `cli:<key>` about the Linear issue `issue`.
 fn requested_for(setup: &Setup, key: &str, issue: &str) {
+    requested_with(setup, key, issue, &[]);
+}
+
+/// `requested_for` with the request's `extra` arguments.
+fn requested_with(setup: &Setup, key: &str, issue: &str, extra: &[&str]) {
     let factory = setup.dir.join("factory");
-    let output = setup.priory(&[
-        "request",
-        factory.to_str().unwrap(),
-        "--workflow",
-        "implement",
-        "--key",
-        key,
-        "--issue",
-        issue,
-        "--hold",
-        "waits for a person",
-        "--repo",
-        "owner/repo",
-        "Fix the thing",
-    ]);
+    let output = setup.priory(
+        &[
+            "request",
+            factory.to_str().unwrap(),
+            "--workflow",
+            "implement",
+            "--key",
+            key,
+            "--issue",
+            issue,
+            "--hold",
+            "waits for a person",
+            "--repo",
+            "owner/repo",
+        ]
+        .iter()
+        .chain(extra)
+        .chain(&["Fix the thing"])
+        .copied()
+        .collect::<Vec<_>>(),
+    );
     assert!(output.status.success(), "{output:?}");
 }
 
@@ -93,8 +104,8 @@ fn a_held_task_stays_held_when_its_issue_goes_back_to_todo() {
 
     setup.publish(&moved("ENG-10", "Todo", "unstarted"));
 
+    // The drop runs in the transaction that records the event, so its row shows the decision.
     setup.until("inbox", |rows| rows.len() == 2);
-    std::thread::sleep(Duration::from_millis(1100));
     assert_eq!(held_as(&setup, "1")[0], "held");
 }
 
@@ -133,6 +144,116 @@ fn an_asleep_task_whose_pull_request_merged_survives_its_issue_done() {
     setup.publish(&moved("ENG-7", "Done", "completed"));
 
     setup.until("inbox", |rows| rows.len() == 2);
-    std::thread::sleep(Duration::from_millis(1100));
     assert_ne!(held_as(&setup, "1")[0], "dropped");
+}
+
+/// `moved` at `time`, from the intake's baseline when `baseline`.
+fn moved_at(
+    issue: &str,
+    to: &str,
+    to_type: &str,
+    time: herdr_bus::Timestamp,
+    baseline: bool,
+) -> Message {
+    let mut message = moved(issue, to, to_type);
+    message.data["linear_id"] = json!(format!("{issue}-{to}-{time}"));
+    message.data["time"] = json!(time.to_string());
+    message.data["baseline"] = json!(baseline);
+    message
+}
+
+/// Gives task 1 the claim `resource`, as a run does, while the daemon runs.
+fn owns(setup: &Setup, resource: &str) {
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute(
+        "INSERT INTO owns (task, resource) VALUES (1, ?1)",
+        [resource],
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_task_held_on_another_tasks_pull_request_drops_when_its_issue_is_canceled() {
+    let mut setup = Setup::new("closed-issue-merge-hold");
+    requested_with(&setup, "OPS-15", "ENG-15", &["--merge", "owner/repo#7"]);
+    setup.start();
+    setup.until("tasks", |rows| rows.len() == 1 && rows[0][4] == "held");
+
+    setup.publish(&moved("ENG-15", "Canceled", "canceled"));
+
+    setup.until("tasks", |rows| rows[0][4] == "dropped");
+    assert_eq!(
+        held_as(&setup, "1")[1],
+        "dropped: its issue ENG-15 moved to Canceled"
+    );
+}
+
+#[test]
+fn a_task_asleep_on_its_own_issue_reaching_done_wakes_and_is_not_dropped() {
+    let mut setup = Setup::new("closed-issue-wait");
+    setup.calls(&[wait(
+        json!({ "type": "linear_state", "issue": "ENG-16", "state": "Done" }),
+    )]);
+    setup.publish(&linear_requested("ENG-16", "source"));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+
+    setup.publish(&moved("ENG-16", "Done", "completed"));
+
+    setup.until("runs", |rows| rows.len() == 2);
+    assert_ne!(held_as(&setup, "1")[0], "dropped");
+}
+
+#[test]
+fn a_task_a_comment_requested_on_a_done_issue_is_not_dropped() {
+    let mut setup = Setup::new("closed-issue-comment");
+    setup.memory(0);
+    setup.publish(&moved("ENG-17", "Done", "completed"));
+    setup.publish(&linear_requested("ENG-17", "comment-17"));
+
+    setup.start();
+
+    setup.until("tasks", |rows| rows.len() == 1);
+    assert_eq!(held_as(&setup, "1")[0], "queued");
+}
+
+#[test]
+fn a_baseline_or_older_done_after_a_reopen_drops_nothing() {
+    let setup = held_on("closed-issue-reopened", "ENG-18");
+    let now = herdr_bus::Timestamp::now();
+    let hour_ago = now - jiff::SignedDuration::from_hours(1);
+    setup.publish(&moved_at("ENG-18", "Todo", "unstarted", now, false));
+
+    setup.publish(&moved_at("ENG-18", "Done", "completed", now, true));
+    setup.publish(&moved_at("ENG-18", "Done", "completed", hour_ago, false));
+
+    setup.until("inbox", |rows| rows.len() == 4);
+    assert_eq!(held_as(&setup, "1")[0], "held");
+}
+
+#[test]
+fn a_task_that_owns_a_branch_but_no_claimed_pull_request_is_not_dropped() {
+    let setup = held_on("closed-issue-branch", "ENG-19");
+    owns(&setup, "github:owner/repo@priory/1-fix");
+
+    setup.publish(&moved("ENG-19", "Done", "completed"));
+
+    setup.until("inbox", |rows| rows.len() == 2);
+    assert_eq!(held_as(&setup, "1")[0], "held");
+}
+
+#[test]
+fn a_task_its_issue_done_requested_survives_the_move_to_released() {
+    let mut setup = Setup::new("closed-issue-released");
+    setup.memory(0);
+    let done = moved("ENG-20", "Done", "completed");
+    setup.publish(&done);
+    setup.publish(&linear_requested("ENG-20", &done.id.to_string()));
+    setup.start();
+    setup.until("tasks", |rows| rows.len() == 1);
+
+    setup.publish(&moved("ENG-20", "Released", "completed"));
+
+    setup.until("inbox", |rows| rows.len() == 3);
+    assert_eq!(held_as(&setup, "1")[0], "queued");
 }
