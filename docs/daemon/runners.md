@@ -129,6 +129,14 @@ runner checks its unaccepted requests again at its own alive message, once a min
 first request of each key its filters accept by then. Once a runner wins a key, or holds it again
 after feedback reopened its task, every unaccepted request of that key goes to its task.
 
+A runner can serve a request with no claim: it joins or coalesces the request into a task of its
+own, or keeps it in a pool pinned to it. The other runners see no claim, and those whose filters
+refuse the request would list it as waiting forever. So the runner that served it publishes
+[`priory.request.settled`](../reference/events.md#prioryrequestsettled) with the request's id, and
+every other machine records that request as `elsewhere`. The message names request ids, never a key,
+so a later request of the same key still waits or is claimed as usual. A runner that upgrades to a
+build with this message sends it once for every request it served before.
+
 `priory cancel [DIR] KEY` drops such a request on every machine through `priory.task.dropped`. The
 close of the key's issue or pull request, the removal of a review request the reviewer did not
 answer, and a Linear issue that leaves its view drop them too. A drop takes each machine's

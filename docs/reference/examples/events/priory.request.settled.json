@@ -1,0 +1,13 @@
+{
+  "id": "8d4b2e17-3c5a-5f91-a6e0-7b8c9d0e1f2a",
+  "type": "priory.request.settled",
+  "subject": "github:owner/name#42",
+  "time": "2026-12-15T09:12:00Z",
+  "data": {
+    "runner": "server",
+    "requests": [
+      "5f0c3a28-1b9d-5e47-8a6c-0d1e2f3a4b5c"
+    ]
+  },
+  "links": []
+}

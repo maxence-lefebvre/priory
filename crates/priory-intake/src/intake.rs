@@ -55,6 +55,8 @@ pub const KEY_CLAIMED: &str = "priory.key.claimed";
 pub const KEY_RELEASED: &str = "priory.key.released";
 /// A runner releases a pick of a shared pool whose picker lost its lease before claiming it.
 pub const POOL_RELEASED: &str = "priory.pool.released";
+/// A runner served task requests itself, with no claim, so no other machine lists them as waiting.
+pub const REQUEST_SETTLED: &str = "priory.request.settled";
 /// A runner renews its lease.
 pub const RUNNER_ALIVE: &str = "priory.runner.alive";
 /// A runner lists the waits, holds, subscriptions and task branches its intake would watch.
@@ -303,6 +305,7 @@ pub fn output() -> Output {
             TASK_CLAIMED,
             TASK_HELD,
             POOL_RELEASED,
+            REQUEST_SETTLED,
             RUNNER_ALIVE,
             WATCH_POSTED,
             DIOCESE_ALIVE,

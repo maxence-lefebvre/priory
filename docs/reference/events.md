@@ -1272,6 +1272,29 @@ runner sends it under one id, so the log keeps one. Subject: the item's key.
 }
 ```
 
+### `priory.request.settled`
+
+A runner served task requests itself, with no claim: it joined or coalesced them into a task of its
+own, or kept them in a pool pinned to it. Every other machine records each of those requests that
+waits there as `elsewhere`, so no desk lists it as waiting for a claim. A runner sends one for each
+request as it serves it, under one id per request. After the upgrade that brought this message, it
+also sends, once, the requests it served before, 200 to a message. Subject: the request's key, or
+the runner's name for that one-time list.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner that served them |
+| `requests` | array of UUID strings | The `id` of each task request it served |
+
+```json
+{
+  "runner": "server",
+  "requests": [
+    "5f0c3a28-1b9d-5e47-8a6c-0d1e2f3a4b5c"
+  ]
+}
+```
+
 ### `priory.key.claimed`
 
 A person holds a task key, with `priory claim` or a session's `claim` tool. Every factory publishes
