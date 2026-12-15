@@ -56,6 +56,22 @@ fn summary(steps: &[Value]) -> Vec<(String, String, Vec<String>)> {
         .collect()
 }
 
+/// Each step's id, in runbook order.
+fn ids(steps: &[Value]) -> Vec<String> {
+    steps
+        .iter()
+        .map(|step| step["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Each step's title, in runbook order.
+fn titles(steps: &[Value]) -> Vec<&str> {
+    steps
+        .iter()
+        .map(|step| step["title"].as_str().unwrap())
+        .collect()
+}
+
 #[test]
 fn a_step_and_a_gate_added_on_one_runner_reach_the_other_which_reads_their_move_and_done() {
     let mut a = runner("runbook", "a", None);
@@ -78,23 +94,23 @@ fn a_step_and_a_gate_added_on_one_runner_reach_the_other_which_reads_their_move_
             "terraform apply",
         ],
     );
-    a.until_steps(|steps| steps.len() == 1);
+    let first = ids(&a.until_steps(|steps| steps.len() == 1)).remove(0);
     a.runbook(
         "add",
         &["--title", "Turn the quota flag on", "--kind", "flag"],
     );
-    a.until_steps(|steps| steps.len() == 2);
-    a.runbook("gate", &["s2", "--after", "s1"]);
+    let second = ids(&a.until_steps(|steps| steps.len() == 2)).remove(1);
+    a.runbook("gate", &[&second, "--after", &first]);
 
     let steps = b.until_steps(|steps| summary(steps).iter().any(|step| !step.2.is_empty()));
     assert_eq!(
         summary(&steps),
         [
-            ("s1".into(), "to do".into(), vec![]),
+            (first.clone(), "to do".into(), vec![]),
             (
-                "s2".into(),
+                second.clone(),
                 "to do".into(),
-                vec![r#""s1" "start" false"#.to_owned()]
+                vec![format!(r#""{first}" "start" false"#)]
             ),
         ]
     );
@@ -113,21 +129,21 @@ fn a_step_and_a_gate_added_on_one_runner_reach_the_other_which_reads_their_move_
         ]
     );
 
-    a.runbook("move", &["s2", "--top"]);
-    a.runbook("done", &["s1", "--version", "v2026.11.21"]);
+    a.runbook("move", &[&second, "--top"]);
+    a.runbook("done", &[&first, "--version", "v2026.11.21"]);
 
     let steps = b.until_steps(|steps| {
-        steps.len() == 2 && steps[0]["id"] == "s2" && steps[1]["status"] == "done"
+        steps.len() == 2 && steps[0]["id"] == second && steps[1]["status"] == "done"
     });
     assert_eq!(
         summary(&steps),
         [
             (
-                "s2".into(),
+                second.clone(),
                 "to do".into(),
-                vec![r#""s1" "start" true"#.to_owned()]
+                vec![format!(r#""{first}" "start" true"#)]
             ),
-            ("s1".into(), "done".into(), vec![]),
+            (first.clone(), "done".into(), vec![]),
         ]
     );
     assert_eq!(
@@ -137,14 +153,54 @@ fn a_step_and_a_gate_added_on_one_runner_reach_the_other_which_reads_their_move_
 }
 
 #[test]
+fn two_adds_published_back_to_back_keep_both_steps() {
+    let mut a = runner("runbook-burst", "a", None);
+    // Both go on the log before the daemon folds either.
+    a.runbook("add", &["--title", "Apply the quota table"]);
+    a.runbook("add", &["--title", "Turn the quota flag on"]);
+    a.start();
+
+    let steps = a.until_steps(|steps| steps.len() == 2);
+    assert_eq!(
+        titles(&steps),
+        ["Apply the quota table", "Turn the quota flag on"]
+    );
+    assert_ne!(steps[0]["id"], steps[1]["id"]);
+}
+
+#[test]
+fn two_runners_adding_at_once_both_keep_their_steps_and_end_with_equal_runbooks() {
+    let mut a = runner("runbook-both", "a", None);
+    let mut b = runner("runbook-both", "b", Some(&a));
+    a.start();
+    b.start();
+    listening(&a);
+    listening(&b);
+
+    a.runbook("add", &["--title", "Apply the quota table"]);
+    b.runbook("add", &["--title", "Turn the quota flag on"]);
+
+    let on_a = a.until_steps(|steps| steps.len() == 2);
+    let on_b = b.until_steps(|steps| steps.len() == 2);
+    assert_eq!(on_a, on_b);
+    let mut both = titles(&on_a);
+    both.sort_unstable();
+    assert_eq!(both, ["Apply the quota table", "Turn the quota flag on"]);
+}
+
+#[test]
 fn a_runbook_message_from_a_runner_without_a_runner_file_is_refused() {
     let mut b = runner("runbook-unknown", "b", None);
-    for (runner, step) in [("c", "s1"), ("a", "s2")] {
-        b.publish(&Message::new(
+    let mut kept = String::new();
+    for runner in ["c", "a"] {
+        let message = Message::new(
             "priory.runbook.step",
-            json!({ "batch": BATCH, "by": "ana", "runner": runner, "step": step,
-                    "kind": "command", "title": "Run the backfill" }),
-        ));
+            json!({ "batch": BATCH, "by": "ana", "runner": runner, "kind": "command",
+                    "title": "Run the backfill" }),
+        );
+        let hex = message.id.simple().to_string();
+        kept = format!("s{}", &hex[hex.len() - 6..]);
+        b.publish(&message);
     }
     b.start();
 
@@ -162,5 +218,5 @@ fn a_runbook_message_from_a_runner_without_a_runner_file_is_refused() {
         .collect();
     assert_eq!(outcomes, ["refused", "noted"], "{inbox:?}");
     let steps = b.until_steps(|steps| !steps.is_empty());
-    assert_eq!(summary(&steps), [("s2".into(), "to do".into(), vec![])]);
+    assert_eq!(summary(&steps), [(kept, "to do".into(), vec![])]);
 }

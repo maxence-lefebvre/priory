@@ -126,8 +126,12 @@ fn a_runbook_lists_the_operational_step_and_gate_a_person_wrote_among_its_stacks
         "priory-migrate up",
         "--top",
     ]);
-    runbook(&["gate", "e1", "--after", "s1", "--merge"]);
-    runbook(&["done", "s1"]);
+    let shown = setup.priory(&["runbook", "show", "batch:1", "--json"]);
+    succeeded(&shown);
+    let shown: serde_json::Value = serde_json::from_slice(&shown.stdout).unwrap();
+    let id = shown["steps"][0]["id"].as_str().unwrap().to_owned();
+    runbook(&["gate", "e1", "--after", &id, "--merge"]);
+    runbook(&["done", &id]);
     let address = setup.start(&["serve", &setup.factory()]);
     let read = api(&address, "/api/runbooks");
 
@@ -142,7 +146,7 @@ fn a_runbook_lists_the_operational_step_and_gate_a_person_wrote_among_its_stacks
         (
             &json!("e1"),
             &json!(2),
-            &json!([{ "after": "s1", "after_position": 1, "moment": "merge", "met": true }])
+            &json!([{ "after": id, "after_position": 1, "moment": "merge", "met": true }])
         )
     );
     let mut first = steps[0].clone();
@@ -152,7 +156,7 @@ fn a_runbook_lists_the_operational_step_and_gate_a_person_wrote_among_its_stacks
         first,
         json!({
             "position": 1,
-            "id": "s1",
+            "id": id,
             "kind": "operational",
             "operation": "migration",
             "title": "Migrate the quotas",

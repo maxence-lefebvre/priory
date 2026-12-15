@@ -23,7 +23,7 @@
     },
     "RunbookNote": {
       "additionalProperties": false,
-      "description": "A person writes or removes a note of a batch's runbook.",
+      "description": "A person writes or removes a note of a batch's runbook. A new note names no `note`: its id is\n`n` and the last 6 hex digits of the message's id.",
       "properties": {
         "batch": {
           "description": "The batch's key.",
@@ -34,8 +34,18 @@
           "type": "string"
         },
         "note": {
-          "description": "The note's id, such as `n1`.",
-          "type": "string"
+          "description": "The note's id, such as `n7c20e4`. Absent from a new note.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "remove": {
+          "description": "True removes note `note`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "runner": {
           "description": "The runner that published it; null from a view-only machine or in a factory of one runner.",
@@ -45,7 +55,7 @@
           ]
         },
         "text": {
-          "description": "Its text, at most 4,000 bytes. Absent or null removes the note.",
+          "description": "Its text, at most 4,000 bytes. Absent from a removal.",
           "type": [
             "string",
             "null"
@@ -54,14 +64,13 @@
       },
       "required": [
         "batch",
-        "note",
         "by",
         "runner"
       ],
       "type": "object"
     }
   },
-  "description": "A person writes or removes a note of a batch's runbook.",
+  "description": "A person writes or removes a note of a batch's runbook. A new note names no `note`: its id is\n`n` and the last 6 hex digits of the message's id.",
   "properties": {
     "data": {
       "$ref": "#/definitions/RunbookNote"

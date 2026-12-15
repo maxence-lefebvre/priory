@@ -6,7 +6,7 @@
   "data": {
     "batch": "batch:2026-11-21-1",
     "step": "e2",
-    "after": "s1",
+    "after": "s3f9a1c",
     "moment": "merge",
     "by": "ana",
     "runner": "desktop"

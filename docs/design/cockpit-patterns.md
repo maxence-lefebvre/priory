@@ -191,14 +191,17 @@ planning agent writes it, so each change is one message, as a hold is
 
 | Message | Carries |
 | ------- | ------- |
-| `priory.runbook.step` | the batch, the step id, kind, title, environment, command, its place, who; a second one with the same id replaces the step, and one with no title removes it |
+| `priory.runbook.step` | the batch, kind, title, environment, command, its place, who; an add takes its id from the message's id, an edit names its id, and a removal names its id with `remove` |
 | `priory.runbook.gate` | the batch, the step that waits, the step it waits on, `start` or `merge`, who; or its removal |
 | `priory.runbook.done` | the batch, the step id, who, when, and an optional version |
-| `priory.runbook.note` | the batch, the note id and its text, or none to remove it |
+| `priory.runbook.note` | the batch and the text, its id taken from the message's id; or a note id with `remove` |
 | `priory.runbook.order` | the batch, every step id in order, who |
 
 The daemon publishes the planning agent's proposal as these messages, with `by` the planning task.
-Each runner folds them into its state on its tick, as it does claims. Deleting a runbook publishes
+Each runner folds them into its state on its tick, as it does claims. An id taken from the
+message's id is the same on every machine, so two people who add at once never write the same
+step. A machine whose older build ignored these messages applies them in log order at its first
+start on a build that reads them. Deleting a runbook publishes
 the removal of its operational steps, gates and notes; the batch and its tasks stay. Every write
 has a `priory runbook` command and an endpoint under `/api/runbooks`, and the view writes through
 the endpoint, as Say does.

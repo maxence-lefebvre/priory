@@ -1959,10 +1959,16 @@ pub(crate) fn name(db: &Connection, me: Option<&str>, viewing: bool) -> rusqlite
     Ok(())
 }
 
-/// On a view-only machine's start: applies the settles its older build ignored, and sends nothing.
-pub(crate) fn replay_settles(db: &mut Connection, viewer: &str) -> rusqlite::Result<()> {
+/// On a view-only machine's start: applies the settles and runbook messages its older build
+/// ignored, and sends nothing.
+pub(crate) fn replay_ignored(
+    db: &mut Connection,
+    viewer: &str,
+    factory: &Factory,
+) -> rusqlite::Result<()> {
     let tx = db.transaction()?;
     settled::replay(&tx, viewer)?;
+    crate::runbook::fold::replay_in(&tx, factory)?;
     tx.commit()
 }
 

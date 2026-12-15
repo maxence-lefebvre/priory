@@ -1,7 +1,7 @@
 //! A person's writes to a batch's runbook, from `priory runbook`: each is checked against this
 //! machine's state, then published on the log for every runner to fold.
 
-use super::fold::{self, step_id};
+use super::fold::{self, minted};
 use herdr_bus::Message;
 use priory_factory::factory::Factory;
 use priory_intake::intake::{
@@ -59,18 +59,20 @@ impl<'a> Runbook<'a> {
             return Err("a new step needs a title".to_owned());
         }
         let steps = self.steps()?;
-        let id = next_id(&steps, "s");
+        // Last after an operational step goes without `after`, so adds that race land in log order.
         let after = match place {
             None => steps
                 .last()
-                .map(|step| step["id"].clone())
-                .unwrap_or(Value::Null),
-            Some(None) => Value::Null,
-            Some(Some(after)) => json!(self.find(&steps, &after)?["id"]),
+                .filter(|step| step["kind"] == "stack")
+                .map(|step| step["id"].clone()),
+            Some(None) => Some(Value::Null),
+            Some(Some(after)) => Some(json!(self.find(&steps, &after)?["id"])),
         };
-        let mut data = self.step_data(&id, fields.kind.as_deref().unwrap_or("command"), &fields);
-        data["after"] = after;
-        self.send(RUNBOOK_STEP, data)?;
+        let mut data = self.step_data(fields.kind.as_deref().unwrap_or("command"), &fields);
+        if let Some(after) = after {
+            data["after"] = after;
+        }
+        let id = minted("s", self.send(RUNBOOK_STEP, data)?);
         Ok(format!("step {id} added to {}: {SENT}", self.batch))
     }
 
@@ -87,7 +89,8 @@ impl<'a> Runbook<'a> {
             environment: kept(fields.environment, "environment"),
             command: kept(fields.command, "command"),
         };
-        let data = self.step_data(step, fields.kind.as_deref().unwrap_or("command"), &fields);
+        let mut data = self.step_data(fields.kind.as_deref().unwrap_or("command"), &fields);
+        data["step"] = json!(step);
         self.send(RUNBOOK_STEP, data)?;
         Ok(format!("step {step} of {} edited: {SENT}", self.batch))
     }
@@ -95,7 +98,7 @@ impl<'a> Runbook<'a> {
     /// Removes operational step `step`, with its gates.
     pub fn remove(&self, step: &str) -> Result<String, String> {
         self.operational(&self.steps()?, step)?;
-        self.send(RUNBOOK_STEP, json!({ "step": step }))?;
+        self.send(RUNBOOK_STEP, json!({ "step": step, "remove": true }))?;
         Ok(format!("step {step} of {} removed: {SENT}", self.batch))
     }
 
@@ -172,12 +175,7 @@ impl<'a> Runbook<'a> {
 
     /// Writes a new note.
     pub fn note(&self, text: &str) -> Result<String, String> {
-        let notes = self.show()?["notes"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        let id = next_id(&notes, "n");
-        self.send(RUNBOOK_NOTE, json!({ "note": id, "text": text }))?;
+        let id = minted("n", self.send(RUNBOOK_NOTE, json!({ "text": text }))?);
         Ok(format!("note {id} added to {}: {SENT}", self.batch))
     }
 
@@ -190,7 +188,7 @@ impl<'a> Runbook<'a> {
         if !notes.iter().any(|other| other["id"] == note) {
             return Err(format!("{} has no note {note}", self.batch));
         }
-        self.send(RUNBOOK_NOTE, json!({ "note": note }))?;
+        self.send(RUNBOOK_NOTE, json!({ "note": note, "remove": true }))?;
         Ok(format!("note {note} of {} removed: {SENT}", self.batch))
     }
 
@@ -230,9 +228,8 @@ impl<'a> Runbook<'a> {
         Ok(step)
     }
 
-    fn step_data(&self, id: &str, kind: &str, fields: &Fields) -> Value {
+    fn step_data(&self, kind: &str, fields: &Fields) -> Value {
         json!({
-            "step": id,
             "kind": kind,
             "title": fields.title,
             "environment": fields.environment,
@@ -240,16 +237,17 @@ impl<'a> Runbook<'a> {
         })
     }
 
-    /// Publishes `data` as a message of `kind`, once the fold would apply it.
-    fn send(&self, kind: &str, mut data: Value) -> Result<(), String> {
+    /// Publishes `data` as a message of `kind`, once the fold would apply it, and returns its id.
+    fn send(&self, kind: &str, mut data: Value) -> Result<uuid::Uuid, String> {
         data["batch"] = json!(self.batch);
         data["by"] = json!(self.by);
         data["runner"] = json!(publisher(self.db).map_err(|error| error.to_string())?);
-        let known = |runner: &str| self.factory.runners.contains_key(runner);
-        fold::parse(kind, &data, &known)?;
-        crate::link::refuse_while_unreachable(self.db)?;
         let message = Message::new(kind, data).subject(self.batch.clone());
-        crate::runners::publish(self.factory.log(), &message).map_err(|why| why.said("runbook"))
+        let known = |runner: &str| self.factory.runners.contains_key(runner);
+        fold::parse(kind, &message.data, message.id, &known)?;
+        crate::link::refuse_while_unreachable(self.db)?;
+        crate::runners::publish(self.factory.log(), &message).map_err(|why| why.said("runbook"))?;
+        Ok(message.id)
     }
 }
 
@@ -279,22 +277,4 @@ fn publisher(db: &Connection) -> rusqlite::Result<Option<String>> {
         .optional()?
         .is_some();
     Ok(crate::runners::me(db)?.filter(|_| !viewing))
-}
-
-/// The next free id `<prefix><n>` after every such id of `items`.
-fn next_id(items: &[Value], prefix: &str) -> String {
-    let highest = items
-        .iter()
-        .filter_map(|item| {
-            item["id"]
-                .as_str()?
-                .strip_prefix(prefix)?
-                .parse::<u64>()
-                .ok()
-        })
-        .max()
-        .unwrap_or(0);
-    let id = format!("{prefix}{}", highest + 1);
-    debug_assert!(step_id(&id));
-    id
 }

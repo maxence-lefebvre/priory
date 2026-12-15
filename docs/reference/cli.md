@@ -192,11 +192,12 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory runbook show BATCH [--json]`: prints a batch's runbook, one row per step in order: its
   number, id, kind, environment, status, title and the steps it waits on. `BATCH` is a batch key,
   such as `batch:2026-11-21-1`, or a batch id here. On a machine that does not hold the batch, it
-  lists only the operational steps. `--json` prints the runbook as
-  [`/api/runbooks`](serve.md#runbooks) shows it, with its notes.
+  lists only the operational steps. When this machine holds batches and none has that key, it also
+  warns that the key matches no batch here: `priory batch show` lists the batches. `--json` prints
+  the runbook as [`/api/runbooks`](serve.md#runbooks) shows it, with its notes.
 - `priory runbook add [DIR] BATCH --title TEXT [--kind KIND] [--env TAG] [--command TEXT] [--top | --after STEP] [--by NAME]`:
   adds an operational step, last unless `--top` or `--after` says otherwise, and prints its id,
-  such as `s1`. `KIND` is `command` (the default), `apply`, `migration`, `flag`, `deploy` or
+  such as `s3f9a1c`. The id comes from the message's own id, so two adds never share one. `KIND` is `command` (the default), `apply`, `migration`, `flag`, `deploy` or
   `watch`.
 - `priory runbook edit [DIR] BATCH STEP [--title TEXT] [--kind KIND] [--env TAG] [--command TEXT] [--by NAME]`:
   changes the fields it names of an operational step, which keeps its place.
@@ -209,7 +210,7 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory runbook done [DIR] BATCH STEP [--version VERSION] [--by NAME]`: marks an operational step
   done, with the version a deploy shipped.
 - `priory runbook note [DIR] BATCH (TEXT | --remove NOTE) [--by NAME]`: writes a note under the
-  steps, or removes one.
+  steps and prints its id, such as `n7c20e4`, or removes one.
 
   Each write but `show` is checked against this machine's state, then published on the log as a
   [`priory.runbook.*` message](events.md#runbooks), and every runner applies it as it reads the log.

@@ -5,7 +5,7 @@
   "time": "2026-11-21T16:45:00Z",
   "data": {
     "batch": "batch:2026-11-21-1",
-    "steps": ["e1", "s1", "e2"],
+    "steps": ["e1", "s3f9a1c", "e2"],
     "by": "ana",
     "runner": "desktop"
   },

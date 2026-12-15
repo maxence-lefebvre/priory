@@ -150,6 +150,14 @@ fn usage_of(verb: &str) -> String {
 fn show(batch: &str, json: bool) -> ExitCode {
     let shown = state::read_only().and_then(|db| {
         let key = priory_core::runbook::write::key(&db, batch)?;
+        if let Some(held) =
+            priory_core::runbook::unmatched(&db, &key).map_err(|error| error.to_string())?
+        {
+            eprintln!(
+                "priory runbook show: warning: this machine holds {held} batches and none is \
+                 {key}: `priory batch show` lists them"
+            );
+        }
         priory_core::runbook::show(&db, &key).map_err(|error| error.to_string())
     });
     let shown = shown.map(|shown| {

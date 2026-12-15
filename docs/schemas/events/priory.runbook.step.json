@@ -23,10 +23,10 @@
     },
     "RunbookStep": {
       "additionalProperties": false,
-      "description": "A person adds, edits or removes an operational step of a batch's runbook, with `priory runbook`.\nA second one with the same `step` replaces the step; one with no `title` removes it and its gates.",
+      "description": "A person adds, edits or removes an operational step of a batch's runbook, with `priory runbook`.\nAn add names no `step`: its id is `s` and the last 6 hex digits of the message's id. An edit names\n`step` and no `after`. A removal names `step` with `remove` true, and removes its gates too.",
       "properties": {
         "after": {
-          "description": "The step it goes after, or null for first. Absent keeps its place, or puts a new step last.",
+          "description": "An add's place: the step it goes after, or null for first. Absent puts it last.",
           "type": [
             "string",
             "null"
@@ -61,6 +61,13 @@
             "null"
           ]
         },
+        "remove": {
+          "description": "True removes the step.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "runner": {
           "description": "The runner that published it; null from a view-only machine or in a factory of one runner.",
           "type": [
@@ -69,11 +76,14 @@
           ]
         },
         "step": {
-          "description": "The step's id in the runbook, such as `s1`.",
-          "type": "string"
+          "description": "The step's id in the runbook, such as `s3f9a1c`. Absent from an add.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "title": {
-          "description": "Its title, at most 200 bytes. Absent or null removes the step.",
+          "description": "Its title, at most 200 bytes. Absent from a removal.",
           "type": [
             "string",
             "null"
@@ -82,14 +92,13 @@
       },
       "required": [
         "batch",
-        "step",
         "by",
         "runner"
       ],
       "type": "object"
     }
   },
-  "description": "A person adds, edits or removes an operational step of a batch's runbook, with `priory runbook`.\nA second one with the same `step` replaces the step; one with no `title` removes it and its gates.",
+  "description": "A person adds, edits or removes an operational step of a batch's runbook, with `priory runbook`.\nAn add names no `step`: its id is `s` and the last 6 hex digits of the message's id. An edit names\n`step` and no `after`. A removal names `step` with `remove` true, and removes its gates too.",
   "properties": {
     "data": {
       "$ref": "#/definitions/RunbookStep"

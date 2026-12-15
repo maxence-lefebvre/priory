@@ -185,7 +185,8 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 191 only adds `issue_links`: a release before it drops no task when its linked issue closes.
     Kind::Additive,
-    // 192 only adds the `runbook_*` tables: a release before it refuses no runbook message.
+    // 192 only adds the `runbook_*` tables: a release before it ignores runbook messages, and the
+    // first start after it applies them.
     Kind::Additive,
 ];
 

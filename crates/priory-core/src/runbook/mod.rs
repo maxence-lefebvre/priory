@@ -3,6 +3,8 @@
 //! (docs/design/cockpit-patterns.md).
 
 pub mod fold;
+#[cfg(test)]
+mod states;
 pub mod write;
 
 use crate::{batch, listing, stack};
@@ -75,6 +77,16 @@ pub fn show(db: &Connection, key: &str) -> rusqlite::Result<Value> {
         "steps": steps,
         "notes": notes(db, key)?,
     }))
+}
+
+/// How many batches this machine holds, when it holds some and none has key `key`.
+pub fn unmatched(db: &Connection, key: &str) -> rusqlite::Result<Option<i64>> {
+    db.query_row(
+        "SELECT count(*), count(*) FILTER (WHERE key = ?1) FROM batches",
+        [key],
+        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+    )
+    .map(|(held, matched)| (held > 0 && matched == 0).then_some(held))
 }
 
 fn done(steps: &[Value]) -> usize {

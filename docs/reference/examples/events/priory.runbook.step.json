@@ -5,7 +5,6 @@
   "time": "2026-11-21T16:30:00Z",
   "data": {
     "batch": "batch:2026-11-21-1",
-    "step": "s1",
     "kind": "apply",
     "title": "Apply the quota table",
     "environment": "infra",

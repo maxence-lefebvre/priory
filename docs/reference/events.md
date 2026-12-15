@@ -1927,22 +1927,29 @@ can name it. Every message carries these fields:
 
 ### `priory.runbook.step`
 
-A person adds, edits or removes an operational step. A second message with the same `step` replaces
-the step and keeps when it was done. One with no `title` removes the step and its gates.
+A person adds, edits or removes an operational step. Each runner and view-only machine does the
+following in log order:
+
+- An add carries no `step`. Its id is `s` and the last 6 hex digits of the message's id, such as
+  `s3f9a1c`. Every machine reads the same id from the same message. An add whose id already exists is
+  `refused` and changes nothing.
+- An edit names `step` and carries no `after`. It replaces the kind, title, environment and command,
+  and keeps the step's place and when it was done. An edit of a step that does not exist is `refused`.
+- A removal names `step` with `remove` true. It removes the step and its gates.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
-| `step` | string | The step's id, such as `s1`: up to 64 visible characters |
+| `step` | string, absent from an add | The step's id, such as `s3f9a1c`: up to 64 visible characters |
 | `kind` | string, absent from a removal | `command`, `apply`, `migration`, `flag`, `deploy` or `watch` |
-| `title` | string, absent to remove | The title, at most 200 bytes |
+| `title` | string, absent from a removal | The title, at most 200 bytes |
 | `environment` | string or null, optional | Where it runs, such as `prod`, `infra` or `logs`, at most 32 bytes |
 | `command` | string or null, optional | The command a person or agent runs, at most 4,000 bytes. Untrusted text |
-| `after` | string or null, optional | The step it goes after, or null for first. Absent keeps its place, or puts a new step last |
+| `after` | string or null, add only | The step it goes after, or null for first. Absent puts it last. A step id no runbook holds puts it last |
+| `remove` | boolean, optional | True removes the step |
 
 ```json
 {
   "batch": "batch:2026-11-21-1",
-  "step": "s1",
   "kind": "apply",
   "title": "Apply the quota table",
   "environment": "infra",
@@ -1962,12 +1969,12 @@ only shows it.
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `step` | string | The step that waits |
-| `after` | string | The step it waits on |
+| `after` | string | The step it waits on. Each operational step it names must exist, or the gate is `refused` |
 | `moment` | string, absent from a removal | `start` or `merge` |
 | `remove` | boolean, optional | True removes the gate |
 
 ```json
-{ "batch": "batch:2026-11-21-1", "step": "e2", "after": "s1", "moment": "merge", "by": "ana", "runner": "desktop" }
+{ "batch": "batch:2026-11-21-1", "step": "e2", "after": "s3f9a1c", "moment": "merge", "by": "ana", "runner": "desktop" }
 ```
 
 ### `priory.runbook.done`
@@ -1980,20 +1987,22 @@ A person marks an operational step done. The message's `time` is when.
 | `version` | string or null | The version a deploy shipped, at most 64 bytes |
 
 ```json
-{ "batch": "batch:2026-11-21-1", "step": "s1", "version": null, "by": "ana", "runner": null }
+{ "batch": "batch:2026-11-21-1", "step": "s3f9a1c", "version": null, "by": "ana", "runner": null }
 ```
 
 ### `priory.runbook.note`
 
-A person writes a note under the steps, or removes one.
+A person writes a note under the steps, or removes one. A new note carries no `note`: its id is `n`
+and the last 6 hex digits of the message's id, such as `n7c20e4`.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
-| `note` | string | The note's id, such as `n1` |
-| `text` | string, absent to remove | The note, at most 4,000 bytes |
+| `note` | string, absent from a new note | The note's id |
+| `text` | string, absent from a removal | The note, at most 4,000 bytes |
+| `remove` | boolean, optional | True removes note `note` |
 
 ```json
-{ "batch": "batch:2026-11-21-1", "note": "n1", "text": "Apply the table in the morning, before the traffic peak.", "by": "ana", "runner": "desktop" }
+{ "batch": "batch:2026-11-21-1", "text": "Apply the table in the morning, before the traffic peak.", "by": "ana", "runner": "desktop" }
 ```
 
 ### `priory.runbook.order`
@@ -2006,5 +2015,5 @@ its place among the stack steps it names, and an operational step it leaves out 
 | `steps` | array of strings | Every step's id in order, at most 500, each once |
 
 ```json
-{ "batch": "batch:2026-11-21-1", "steps": ["e1", "s1", "e2"], "by": "ana", "runner": "desktop" }
+{ "batch": "batch:2026-11-21-1", "steps": ["e1", "s3f9a1c", "e2"], "by": "ana", "runner": "desktop" }
 ```
