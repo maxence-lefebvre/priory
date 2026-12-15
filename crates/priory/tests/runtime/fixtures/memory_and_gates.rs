@@ -606,6 +606,8 @@ impl Setup {
                     pair.push(value);
                     set.push(quoted(&pair));
                 }
+                // The command inherits the pane's session, as a run's own process does.
+                None if name == "PRIORY_SESSION" => {}
                 None => unset.extend(["-u".to_owned(), quoted(name)]),
             }
         }
@@ -631,7 +633,14 @@ impl Setup {
         );
         let name = format!("pane-{n}");
         let pane = format!("PRIORY_SESSION={session}");
-        self.tmux_out(&["new-session", "-d", "-s", &name, "-e", &pane, &script]);
+        // A server whose last session just ended exits under a new client: the next one starts
+        // a server on the same socket, which the daemon reads.
+        let started = (0..5).any(|_| {
+            self.tmux(&["new-session", "-d", "-s", &name, "-e", &pane, &script])
+                .status
+                .success()
+        });
+        assert!(started, "tmux never started the pane {name}");
         Pane { dir }
     }
 }

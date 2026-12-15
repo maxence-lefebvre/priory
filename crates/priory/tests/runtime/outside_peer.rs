@@ -42,8 +42,8 @@ fn raw_line(setup: &Setup, in_run: bool, line: &serde_json::Value) -> Result<Str
     raw_from(setup, in_run.then_some("run-session"), line)
 }
 
-/// The daemon's reply to `line` written raw by a process of its own, which holds `PRIORY_SESSION`
-/// `session` when given.
+/// The daemon's reply to `line` written raw by a process of its own, which runs in a pane whose
+/// `PRIORY_SESSION` is `session` when given.
 fn raw_from(
     setup: &Setup,
     session: Option<&str>,
@@ -56,10 +56,10 @@ fn raw_from(
         .args(["--test-threads", "1"])
         .env("RAW_SOCKET", setup.socket())
         .env("RAW_LINE", line.to_string());
-    if let Some(session) = session {
-        client.env("PRIORY_SESSION", session);
-    }
-    let output = client.output().unwrap();
+    let output = match session {
+        Some(session) => setup.in_pane(session, &client).output(),
+        None => client.output().unwrap(),
+    };
     let stdout = String::from_utf8_lossy(&output.stdout);
     // libtest prints the test's name on the same line first.
     let reply = stdout
