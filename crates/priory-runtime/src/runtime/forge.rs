@@ -1,0 +1,467 @@
+use super::*;
+
+/// Runs `phase` of a worktree's start, and times it for the metrics by how it ended.
+pub(super) fn phased<T>(
+    phase: &'static str,
+    step: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let started = std::time::Instant::now();
+    let done = step();
+    let outcome = match &done {
+        Ok(_) => "ok",
+        Err(error) if timed_out(error) => "timeout",
+        Err(_) => "error",
+    };
+    crate::ticks::timed_as(
+        PHASE,
+        &[("priory.phase", phase), ("outcome", outcome)],
+        started.elapsed(),
+    );
+    done
+}
+
+/// The metric that times each phase of a worktree's start.
+pub const PHASE: &str = "priory.worktree.phase.duration";
+
+/// The commit `branch` points to, read from Priory's clone under `home` when `worktree` is gone, as
+/// after a retirement or a sweep.
+pub fn kept_head(home: &Path, worktree: &Path, branch: &str) -> Option<String> {
+    if worktree.exists() {
+        return head(worktree, branch);
+    }
+    let repo = worktree
+        .parent()?
+        .strip_prefix(home.join("worktrees"))
+        .ok()?;
+    head(&home.join("repos").join(repo), branch)
+}
+
+/// The commit Priory's clone under `home` last pushed `branch` to, or fetched it at, on origin:
+/// its remote-tracking branch, as the worktree `worktree` of that clone shares it. A git that runs
+/// past `loop_timeout` is an error.
+pub fn pushed_head(home: &Path, worktree: &Path, branch: &str) -> Result<Option<String>, String> {
+    let Some(repo) = worktree
+        .parent()
+        .and_then(|parent| parent.strip_prefix(home.join("worktrees")).ok())
+    else {
+        return Ok(None);
+    };
+    let commit = format!("refs/remotes/origin/{branch}^{{commit}}");
+    match soon(git(&home.join("repos").join(repo)).args([
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        &commit,
+    ])) {
+        Ok(head) => Ok(Some(head.trim().to_owned())),
+        Err(error) if timed_out(&error) => Err(error),
+        Err(_) => Ok(None),
+    }
+}
+
+/// `worktree`, or Priory's clone of its repository under `home` when it is gone.
+fn repository(home: &Path, worktree: &Path) -> Result<PathBuf, String> {
+    if worktree.exists() {
+        return Ok(worktree.to_path_buf());
+    }
+    worktree
+        .parent()
+        .and_then(|parent| parent.strip_prefix(home.join("worktrees")).ok())
+        .map(|repo| home.join("repos").join(repo))
+        .ok_or_else(|| format!("{} is gone", worktree.display()))
+}
+
+/// The branches a task stacks on its own, `own`, named after it: `priory/7-api` for `priory/7`.
+pub fn stacked(home: &Path, worktree: &Path, own: &str) -> Result<Vec<String>, String> {
+    let dir = repository(home, worktree)?;
+    let named = format!("refs/heads/{own}-*");
+    let found = run(git(&dir).args(["for-each-ref", "--format=%(refname:strip=2)", &named]))?;
+    Ok(found.lines().map(str::to_owned).collect())
+}
+
+/// The ones of `branches` that origin has, or why another task could not take over all the work of
+/// `worktree` from origin: a changed or untracked file, a commit of the checkout or of a branch that
+/// no branch of origin reaches, or a branch that is gone. Read from Priory's clone under `home` when
+/// the worktree is gone.
+pub fn unpushed(home: &Path, worktree: &Path, branches: &[String]) -> Result<Vec<String>, String> {
+    let live = worktree.exists();
+    let dir = repository(home, worktree)?;
+    let mut heads = Vec::new();
+    if live {
+        let status = run(git(&dir).args(["status", "--porcelain=v1", "--untracked-files=all"]))?;
+        let changed = changes(&status);
+        if !changed.is_empty() {
+            return Err(format!(
+                "the worktree has {changed}: commit and push them first, since the other task takes over only what is pushed"
+            ));
+        }
+    }
+    let mut pushed = Vec::new();
+    for branch in branches {
+        let reference = format!("refs/remotes/origin/{branch}^{{commit}}");
+        let on_origin =
+            run(git(&dir).args(["rev-parse", "--verify", "--quiet", &reference])).is_ok();
+        if on_origin {
+            pushed.push(branch.clone());
+        }
+        match head(&dir, branch) {
+            Some(head) => heads.push((format!("branch {branch}"), head)),
+            None if !on_origin => {
+                return Err(format!(
+                    "branch {branch} is gone, here and on origin: push its work first, since the other task takes over only what is pushed"
+                ));
+            }
+            None => {}
+        }
+    }
+    if live {
+        heads.extend(checked_out(&dir).map(|head| ("the checkout".to_owned(), head)));
+    }
+    for (name, head) in heads {
+        let missing = run(git(&dir).args([
+            "rev-list",
+            "--max-count=1",
+            &head,
+            "--not",
+            "--remotes=origin",
+        ]))?;
+        if !missing.trim().is_empty() {
+            return Err(format!(
+                "{name} has commits origin lacks: push it first, or delete what you abandoned, since the other task takes over only what is pushed"
+            ));
+        }
+    }
+    Ok(pushed)
+}
+
+/// The files `branch` changes against the default branch, read as `kept_head` reads, or `None`
+/// when git cannot say.
+pub fn changed_files(home: &Path, worktree: &Path, branch: &str) -> Option<Vec<String>> {
+    let dir = if worktree.exists() {
+        worktree.to_path_buf()
+    } else {
+        let repo = worktree
+            .parent()?
+            .strip_prefix(home.join("worktrees"))
+            .ok()?;
+        home.join("repos").join(repo)
+    };
+    let range = format!("origin/HEAD...refs/heads/{branch}");
+    run(git(&dir).args(["diff", "--name-only", "-z", &range]))
+        .ok()
+        .map(|names| {
+            names
+                .split('\0')
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+}
+
+/// The commit `branch` points to in the repository of `worktree`.
+pub fn head(worktree: &Path, branch: &str) -> Option<String> {
+    let commit = format!("refs/heads/{branch}^{{commit}}");
+    run(git(worktree).args(["rev-parse", "--verify", "--quiet", &commit]))
+        .ok()
+        .map(|head| head.trim().to_owned())
+}
+
+/// The commit checked out in `dir`, or `None` outside git or before any commit.
+pub fn checked_out(dir: &Path) -> Option<String> {
+    run(git(dir).args(["rev-parse", "--verify", "--quiet", "HEAD"]))
+        .ok()
+        .map(|head| head.trim().to_owned())
+}
+
+/// The last commit that changed the files under `dir`, or `None` outside git or before any commit.
+pub fn revision(dir: &Path) -> Option<String> {
+    run(git(dir).args(["log", "-1", "--format=%H", "--", "."]))
+        .ok()
+        .map(|commit| commit.trim().to_owned())
+        .filter(|commit| !commit.is_empty())
+}
+
+/// The URL of an open pull request of `repo` whose title, body or branch names `term` as
+/// `names_id` reads it, if one does. GitHub's search for the quoted term finds the candidates by
+/// title and body, since it splits a bare `ENG-6` into `ENG` and `6`; the branches come from the
+/// 200 newest open ones. Both reads share the daemon loop's timeout.
+pub fn pull_request_naming(repo: &str, term: &str) -> Result<Option<String>, String> {
+    as_one(|| naming(repo, term))
+}
+
+fn naming(repo: &str, term: &str) -> Result<Option<String>, String> {
+    let list = |extra: &[&str]| -> Result<Vec<serde_json::Value>, String> {
+        let open = soon(
+            Command::new("gh")
+                .args(["pr", "list", "-R", repo, "--state", "open"])
+                .args(extra),
+        )?;
+        serde_json::from_str(&open).map_err(|error| format!("gh pr list printed {open:?}: {error}"))
+    };
+    let url = |pull: &serde_json::Value| match pull["url"].as_str() {
+        Some(url) => url.to_owned(),
+        None => format!("{repo}#{}", pull["number"]),
+    };
+    let named = |pull: &&serde_json::Value| {
+        ["title", "body", "headRefName"].iter().any(|field| {
+            pull[field]
+                .as_str()
+                .is_some_and(|text| names_id(text, term))
+        })
+    };
+    let fields = "number,url,title,body,headRefName";
+    let phrase = format!("\"{term}\"");
+    let searched = list(&["--search", &phrase, "--json", fields, "--limit", "20"])?;
+    if let Some(pull) = searched.iter().find(named) {
+        return Ok(Some(url(pull)));
+    }
+    let branches = list(&["--json", "number,url,headRefName", "--limit", "200"])?;
+    Ok(branches.iter().find(named).map(url))
+}
+
+/// Whether `text` names `id`, ignoring case: an occurrence with the start, the end or a character
+/// other than a letter or digit on each side. `abc-1` names `max/abc-1-fix`, not `abc-12`.
+pub(super) fn names_id(text: &str, id: &str) -> bool {
+    if id.is_empty() {
+        return false;
+    }
+    let (text, id) = (text.to_lowercase(), id.to_lowercase());
+    let apart = |c: Option<char>| !c.is_some_and(char::is_alphanumeric);
+    text.match_indices(&id).any(|(at, _)| {
+        apart(text[..at].chars().next_back()) && apart(text[at + id.len()..].chars().next())
+    })
+}
+
+/// Pushes `commit` to `branch` on the origin of `worktree`, then returns the open pull request from
+/// `branch` and its base: the one `gh pr list` finds, which must be on `base` when given, else one
+/// it creates on `base`, or on the default branch with no `base`.
+pub fn open_pull_request(
+    worktree: &Path,
+    repo: &str,
+    branch: &str,
+    commit: &str,
+    base: Option<&str>,
+    title: &str,
+    body: &str,
+) -> Result<(u64, String), String> {
+    let target = format!("{commit}:refs/heads/{branch}");
+    run(git(worktree).args(["push", "--quiet", "origin", &target]))?;
+    let open = run(Command::new("gh").args([
+        "pr",
+        "list",
+        "-R",
+        repo,
+        "--head",
+        branch,
+        "--state",
+        "open",
+        "--json",
+        "number,baseRefName",
+    ]))?;
+    let open: Vec<serde_json::Value> = serde_json::from_str(&open)
+        .map_err(|error| format!("gh pr list printed {open:?}: {error}"))?;
+    if let Some(pull) = open.first()
+        && let (Some(number), Some(found)) = (pull["number"].as_u64(), pull["baseRefName"].as_str())
+    {
+        if let Some(base) = base.filter(|base| *base != found) {
+            return Err(format!(
+                "pull request #{number} from {branch} is based on {found}, not {base}"
+            ));
+        }
+        return Ok((number, found.to_owned()));
+    }
+    let base = match base {
+        Some(base) => base.to_owned(),
+        None => default_branch(worktree)?,
+    };
+    let url = run(Command::new("gh").args([
+        "pr", "create", "-R", repo, "--base", &base, "--head", branch, "--title", title, "--body",
+        body,
+    ]))?;
+    url.trim()
+        .rsplit('/')
+        .next()
+        .and_then(|number| number.parse().ok())
+        .map(|number| (number, base))
+        .ok_or_else(|| format!("gh pr create printed {url:?}, not a pull request URL"))
+}
+
+/// The default branch of `origin`, in the repository of `worktree`.
+pub fn default_branch(worktree: &Path) -> Result<String, String> {
+    Ok(
+        run(git(worktree).args(["rev-parse", "--abbrev-ref", "origin/HEAD"]))?
+            .trim()
+            .trim_start_matches("origin/")
+            .to_owned(),
+    )
+}
+
+/// Whether commit `below` is `commit` or one of its ancestors, in the repository of `worktree`. A
+/// git that runs past `loop_timeout` is an error, which is not a no.
+pub fn is_ancestor(worktree: &Path, below: &str, commit: &str) -> Result<bool, String> {
+    match soon(git(worktree).args(["merge-base", "--is-ancestor", below, commit])) {
+        Ok(_) => Ok(true),
+        Err(error) if timed_out(&error) => Err(error),
+        Err(_) => Ok(false),
+    }
+}
+
+/// As `is_ancestor`, with an error when git could not tell.
+pub(crate) fn descends(worktree: &Path, below: &str, commit: &str) -> Result<bool, String> {
+    let mut command = git(worktree);
+    command.args(["merge-base", "--is-ancestor", below, commit]);
+    let output = fed_within(&mut command, None, command_timeout())
+        .map_err(|error| format!("{command:?}: {error}"))?
+        .ok_or_else(|| format!("{command:?}: timed out"))?;
+    match output.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => Err(format!(
+            "{command:?}: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )),
+    }
+}
+
+/// The origin branches, as last pushed or fetched, that hold every commit of the local branch
+/// `branch` of `worktree`'s clone, or the other way round. A branch already in the trunk has none.
+/// `None` when git cannot say.
+pub fn in_line(home: &Path, worktree: &Path, branch: &str) -> Option<Vec<String>> {
+    let repo = worktree
+        .parent()?
+        .strip_prefix(home.join("worktrees"))
+        .ok()?;
+    let clone = home.join("repos").join(repo);
+    let head = kept_head(home, worktree, branch)?;
+    if is_ancestor(&clone, &head, "origin/HEAD").ok()? {
+        return Some(Vec::new());
+    }
+    let refs = |filter: &[&str]| {
+        run(git(&clone)
+            .args(["for-each-ref", "--format=%(refname:lstrip=3)"])
+            .args(filter)
+            .arg("refs/remotes/origin"))
+        .ok()
+    };
+    let ahead = refs(&["--contains", &head])?;
+    let behind = refs(&["--merged", &head, "--no-merged", "origin/HEAD"])?;
+    Some(
+        ahead
+            .lines()
+            .chain(behind.lines())
+            .map(str::to_owned)
+            .collect(),
+    )
+}
+
+/// The open pull requests of `repo` that `author` opened, or every open one without an author,
+/// each with its `number`, `title`, `url`, `headRefName` and `isCrossRepository`.
+pub fn open_pull_requests(
+    repo: &str,
+    author: Option<&str>,
+) -> Result<Vec<serde_json::Value>, String> {
+    let mut command = Command::new("gh");
+    command.args([
+        "pr",
+        "list",
+        "-R",
+        repo,
+        "--state",
+        "open",
+        "--limit",
+        "1000",
+        "--json",
+        "number,title,url,headRefName,isCrossRepository",
+    ]);
+    if let Some(author) = author {
+        command.args(["--author", author]);
+    }
+    let open = run(&mut command)?;
+    serde_json::from_str(&open).map_err(|error| format!("gh pr list printed {open:?}: {error}"))
+}
+
+/// The state of pull request `number` on `repo`: OPEN, CLOSED or MERGED.
+pub fn pull_request_state(repo: &str, number: u64) -> Result<String, String> {
+    let number = number.to_string();
+    run(Command::new("gh").args([
+        "pr", "view", &number, "-R", repo, "--json", "state", "--jq", ".state",
+    ]))
+    .map(|state| state.trim().to_owned())
+}
+
+/// The line that marks a comment an agent wrote, since agents post as the person's `gh` login.
+pub const AGENT_COMMENT: &str = "<!-- agent-comment -->";
+
+/// Writes `body` as a new comment on pull request `number` of `repo`, marked as an agent's, and
+/// returns its URL.
+pub fn comment_on_pull_request(repo: &str, number: u64, body: &str) -> Result<String, String> {
+    let number = number.to_string();
+    let body = format!("{body}\n\n{AGENT_COMMENT}\n");
+    fed(
+        Command::new("gh").args(["pr", "comment", &number, "-R", repo, "--body-file", "-"]),
+        Some(body.into_bytes()),
+    )
+    .map(|url| url.trim().to_owned())
+}
+
+/// Sets the commit status `context` of commit `sha` of `repo` to `state`, with `description`.
+pub fn set_commit_status(
+    repo: &str,
+    sha: &str,
+    state: &str,
+    context: &str,
+    description: &str,
+) -> Result<(), String> {
+    run(Command::new("gh").args([
+        "api",
+        &format!("repos/{repo}/statuses/{sha}"),
+        "--method",
+        "POST",
+        "-f",
+        &format!("state={state}"),
+        "-f",
+        &format!("context={context}"),
+        "-f",
+        &format!("description={description}"),
+    ]))
+    .map(drop)
+}
+
+/// Opens an issue on `repo` and returns its number. `mark`, a unique line the body ends with, finds
+/// the issue that an earlier attempt opened before a crash, in any state, so none opens twice.
+pub fn open_issue(repo: &str, title: &str, body: &str, mark: &str) -> Result<u64, String> {
+    let found = run(Command::new("gh").args([
+        "issue",
+        "list",
+        "-R",
+        repo,
+        "--state",
+        "all",
+        "--search",
+        &format!("\"{mark}\" in:body"),
+        "--json",
+        "number,body",
+    ]))?;
+    let found: Vec<serde_json::Value> = serde_json::from_str(&found)
+        .map_err(|error| format!("gh issue list printed {found:?}: {error}"))?;
+    if let Some(number) = found
+        .iter()
+        .find(|issue| {
+            issue["body"]
+                .as_str()
+                .is_some_and(|text| text.contains(mark))
+        })
+        .and_then(|issue| issue["number"].as_u64())
+    {
+        return Ok(number);
+    }
+    let body = format!("{body}\n\n{mark}");
+    let url = run(Command::new("gh").args([
+        "issue", "create", "-R", repo, "--title", title, "--body", &body,
+    ]))?;
+    url.trim()
+        .rsplit('/')
+        .next()
+        .and_then(|number| number.parse().ok())
+        .ok_or_else(|| format!("gh issue create printed {url:?}, not an issue URL"))
+}

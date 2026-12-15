@@ -1,0 +1,238 @@
+use super::*;
+
+/// The MCP server that serves Priory's tools to the run, `priory mcp --session <id>`, and the
+/// servers its agent names.
+pub(super) fn mcp_config(exe: &Path, launch: &Launch) -> String {
+    let mut servers = launch.servers.defined.clone();
+    servers.insert(
+        "priory".to_owned(),
+        json!({
+            "command": exe,
+            "args": mcp_args(launch),
+            "env": mcp_env(launch.home),
+        }),
+    );
+    json!({ "mcpServers": servers }).to_string()
+}
+
+/// Writes `text` to `file`, readable by its owner alone, even when an older file was not.
+pub(crate) fn write_private(file: &Path, text: &[u8]) -> std::io::Result<()> {
+    fs::create_dir_all(file.parent().expect("the file has a parent"))?;
+    let mut written = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(file)?;
+    written.set_permissions(fs::Permissions::from_mode(0o600))?;
+    written.write_all(text)
+}
+
+/// `priory mcp --session <id>`, with `--debate` for a debate turn, `--gives-up` when the memory gate has
+/// a limit and the flag of its tool set, if any.
+pub(super) fn mcp_args<'a>(launch: &Launch<'a>) -> Vec<&'a str> {
+    let mut args = vec!["mcp", "--session", launch.session];
+    if launch.debate {
+        args.push("--debate");
+    }
+    if launch.gives_up {
+        args.push("--gives-up");
+    }
+    args.extend(launch.tools.flag());
+    args
+}
+
+/// What `priory mcp` needs from the daemon: its home, and its state file as an absolute path, since
+/// the bridge reads that file itself from the agent's worktree.
+pub(super) fn mcp_env(home: &Path) -> serde_json::Value {
+    let mut env = json!({ "PRIORY_HOME": home });
+    if let Some(run) = std::env::var_os("XDG_RUNTIME_DIR").filter(|run| !run.is_empty()) {
+        env["XDG_RUNTIME_DIR"] = json!(run.to_string_lossy());
+    }
+    if let Some(db) = std::env::var_os("PRIORY_DB").and_then(|db| std::path::absolute(db).ok()) {
+        env["PRIORY_DB"] = json!(db);
+    }
+    env
+}
+
+pub(super) fn quote(exe: &Path) -> String {
+    format!("'{}'", exe.display().to_string().replace('\'', r"'\''"))
+}
+
+/// The hook group that asks Priory's tool guard about each call `matcher` matches. Its timeout
+/// stays well above the hook's own deadline, since a hook Claude kills lets the call through.
+pub(super) fn guard(quoted: &str, matcher: Option<&str>) -> serde_json::Value {
+    let mut group = json!({ "hooks": [{
+        "type": "command",
+        "command": format!("{quoted} hook PreToolUse"),
+        "timeout": 30,
+    }] });
+    if let Some(matcher) = matcher {
+        group["matcher"] = matcher.into();
+    }
+    group
+}
+
+/// The Claude tools whose calls reach `priory hook PreToolUse`: the guard reads the commands and
+/// MCP calls, and the file tools bring in the skills and memories whose `paths` match their file.
+const CLAUDE_HOOKED: &str = "Bash|mcp__.*|Read|Edit|Write|MultiEdit|NotebookEdit";
+
+pub(super) const ASK_INSTEAD: &str = r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Priory runs this session unattended. Call the ask tool of the priory MCP server instead."}}"#;
+
+pub(super) const DENY: &str = r#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Priory runs this session unattended and never approves a permission prompt, so it denied this one. Go on without it. If the task cannot go on without it, call the ask or result tool of the priory MCP server."}}}"#;
+
+/// Claude Code settings whose hooks call `priory hook <event>`, that allow Priory's tools, deny the
+/// built-in question tool in favour of `ask` (R6.4), deny every permission request (R7.2), report
+/// a permission prompt that shows anyway, and turn off the auto mode setup offer.
+pub(super) fn settings(exe: &Path, permissions: &serde_json::Value) -> String {
+    let quoted = quote(exe);
+    let hooks: serde_json::Map<_, _> = ["SessionStart", "UserPromptSubmit", "Stop"]
+        .into_iter()
+        .map(|event| {
+            let command = format!("{quoted} hook {event}");
+            (
+                event.to_owned(),
+                json!([{ "hooks": [{ "type": "command", "command": command }] }]),
+            )
+        })
+        .collect();
+    let mut hooks = hooks;
+    hooks.insert(
+        "PreToolUse".to_owned(),
+        json!([
+            {
+                "matcher": "AskUserQuestion",
+                "hooks": [{ "type": "command", "command": format!("printf '%s' '{ASK_INSTEAD}'") }],
+            },
+            guard(&quoted, Some(CLAUDE_HOOKED)),
+        ]),
+    );
+    hooks.insert(
+        "PermissionRequest".to_owned(),
+        json!([{
+            "hooks": [{ "type": "command", "command": format!("printf '%s' '{DENY}'") }],
+        }]),
+    );
+    hooks.insert(
+        "Notification".to_owned(),
+        json!([{
+            "matcher": "permission_prompt",
+            "hooks": [{ "type": "command", "command": format!("{quoted} hook PermissionPrompt") }],
+        }]),
+    );
+    let mut permissions = permissions.clone();
+    permissions["allow"]
+        .as_array_mut()
+        .expect("allow is an array")
+        .insert(0, "mcp__priory".into());
+    // Claude Code's auto mode setup offer is a panel that holds the session until a key closes it.
+    json!({
+        "hooks": hooks,
+        "permissions": permissions,
+        "skillOverrides": { "auto-mode-setup": "off" },
+        "statusLine": { "type": "command", "command": format!("{quoted} hook StatusLine") },
+    })
+    .to_string()
+}
+
+/// Starts a headless `claude -p` call of `model` on `prompt`, in `dir`, with no settings or MCP
+/// servers of the user's, so it cannot be granted a tool that needs permission. It starts with
+/// `env`. Its JSON answer goes to `<id>.json` in `dir`, which [`answer`] reads.
+pub fn ask_claude(
+    dir: &Path,
+    id: i64,
+    model: &str,
+    prompt: &str,
+    env: &crate::script::Env,
+    timeout: Duration,
+) -> Result<crate::script::Script, String> {
+    let file = |extension: &str| dir.join(format!("{id}.{extension}"));
+    fs::create_dir_all(dir)
+        .and_then(|()| fs::write(file("prompt"), prompt))
+        .map_err(|error| format!("{}: {error}", dir.display()))?;
+    let unset: String = NESTED.iter().map(|name| format!("-u {name} ")).collect();
+    let run = format!(
+        "exec env {unset}claude -p --output-format json --model {} --no-session-persistence \
+         --strict-mcp-config --setting-sources project < {} > {}",
+        quote(Path::new(model)),
+        quote(&file("prompt")),
+        quote(&file("json"))
+    );
+    crate::script::spawn(&run, env, dir, &file("log"), timeout)
+}
+
+/// Starts a one-word `claude -p` call on the cheapest model, in `dir`, whose stream-json output
+/// carries the plan's `rate_limit_event`. The stream goes to `stream`, which the caller reads once
+/// the script ended. It starts with `env`.
+pub fn probe_claude(
+    dir: &Path,
+    stream: &Path,
+    env: &crate::script::Env,
+    timeout: Duration,
+) -> Result<crate::script::Script, String> {
+    fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let unset: String = NESTED.iter().map(|name| format!("-u {name} ")).collect();
+    let run = format!(
+        "exec env {unset}claude -p --output-format stream-json --verbose --model haiku \
+         --no-session-persistence --strict-mcp-config --setting-sources project hi \
+         < /dev/null > {}",
+        quote(stream)
+    );
+    crate::script::spawn(&run, env, dir, &dir.join("probe.log"), timeout)
+}
+
+/// Whether the person's `claude`, run in `dir`, finds the MCP server `server`, as
+/// `claude mcp get <server>` does: `Ok(false)` when it says it has no server of that name. Its
+/// output is never kept, since for a server of the person's config it prints headers and env
+/// values. It starts with `env`. Past `timeout`, it is killed with its children.
+pub fn claude_finds(
+    dir: &Path,
+    server: &str,
+    env: &crate::script::Env,
+    timeout: Duration,
+) -> Result<bool, String> {
+    let mut command = env.command("claude");
+    for name in NESTED {
+        command.env_remove(name);
+    }
+    let child = command
+        .current_dir(dir)
+        .args(["mcp", "get", server])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .map_err(|error| format!("cannot start: {error}"))?;
+    let pid = child.id();
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || sender.send(child.wait_with_output()));
+    match receiver.recv_timeout(timeout) {
+        Ok(Ok(output)) if output.status.success() => Ok(true),
+        Ok(Ok(output)) => {
+            let said = |text: &[u8]| String::from_utf8_lossy(text).contains("No MCP server named");
+            if said(&output.stderr) || said(&output.stdout) {
+                Ok(false)
+            } else {
+                Err(format!("ended with {}", output.status))
+            }
+        }
+        Ok(Err(error)) => Err(error.to_string()),
+        Err(_) => {
+            crate::script::kill(pid);
+            Err(format!("did not answer within {}s", timeout.as_secs()))
+        }
+    }
+}
+
+/// The JSON answer of handler call `id` in `dir`, if it wrote one.
+pub fn answer(dir: &Path, id: i64) -> Option<String> {
+    fs::read_to_string(dir.join(format!("{id}.json"))).ok()
+}
+
+/// Removes the files of handler call `id` in `dir`, once its answer is recorded.
+pub fn forget(dir: &Path, id: i64) {
+    for extension in ["prompt", "json", "log"] {
+        let _ = fs::remove_file(dir.join(format!("{id}.{extension}")));
+    }
+}
