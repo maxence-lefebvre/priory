@@ -30,13 +30,14 @@ fi
 # A copy of this branch whose state gains a table, as an additive release does.
 mkdir "$work/new"
 git -C "$root" ls-files -z | (cd "$root" && xargs -0 cp --parents -t "$work/new")
-python3 - "$work/new/crates/priory-core/src/state.rs" <<'PY'
+python3 - "$work/new/crates/priory-core/src/state.rs" "$work/new/crates/priory-core/src/state/versions.rs" <<'PY'
 import re, sys
-path = sys.argv[1]
-text = open(path).read()
+root, path = sys.argv[1], sys.argv[2]
+text = open(root).read()
 version = int(re.search(r"const VERSION: i64 = (\d+);", text).group(1))
 new = version + 1
-text = text.replace(f"const VERSION: i64 = {version};", f"const VERSION: i64 = {new};", 1)
+open(root, "w").write(text.replace(f"const VERSION: i64 = {version};", f"const VERSION: i64 = {new};", 1))
+text = open(path).read()
 text = text.replace("/// Each schema change in order", f'''const SCHEMA_{new}: &str = "
 CREATE TABLE IF NOT EXISTS live_upgrade (id INTEGER PRIMARY KEY, note TEXT);
 ALTER TABLE inbox ADD COLUMN live_upgrade TEXT DEFAULT 'x';

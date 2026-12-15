@@ -1,0 +1,196 @@
+use super::*;
+
+/// Each schema change in order: a file at version `n` applies those from index `n` on.
+pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
+    SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9,
+    SCHEMA_10, SCHEMA_11, SCHEMA_12, SCHEMA_13, SCHEMA_14, SCHEMA_15, SCHEMA_16, SCHEMA_17,
+    SCHEMA_18, SCHEMA_19, SCHEMA_20, SCHEMA_21, SCHEMA_22, SCHEMA_23, SCHEMA_24, SCHEMA_25,
+    SCHEMA_26, SCHEMA_27, SCHEMA_28, SCHEMA_29, SCHEMA_30, SCHEMA_31, SCHEMA_32, SCHEMA_33,
+    SCHEMA_34, SCHEMA_35, SCHEMA_36, SCHEMA_37, SCHEMA_38, SCHEMA_39, SCHEMA_40, SCHEMA_41,
+    SCHEMA_42, SCHEMA_43, SCHEMA_44, SCHEMA_45, SCHEMA_46, SCHEMA_47, SCHEMA_48, SCHEMA_49,
+    SCHEMA_50, SCHEMA_51, SCHEMA_52, SCHEMA_53, SCHEMA_54, SCHEMA_55, SCHEMA_56, SCHEMA_57,
+    SCHEMA_58, SCHEMA_59, SCHEMA_60, SCHEMA_61, SCHEMA_62, SCHEMA_63, SCHEMA_64, SCHEMA_65,
+    SCHEMA_66, SCHEMA_67, SCHEMA_68, SCHEMA_69, SCHEMA_70, SCHEMA_71, SCHEMA_72, SCHEMA_73,
+    SCHEMA_74, SCHEMA_75, SCHEMA_76, SCHEMA_77, SCHEMA_78, SCHEMA_79, SCHEMA_80, SCHEMA_81,
+    SCHEMA_82, SCHEMA_83, SCHEMA_84, SCHEMA_85, SCHEMA_86, SCHEMA_87, SCHEMA_88, SCHEMA_89,
+    SCHEMA_90, SCHEMA_91, SCHEMA_92, SCHEMA_93, SCHEMA_94, SCHEMA_95, SCHEMA_96, SCHEMA_97,
+    SCHEMA_98, SCHEMA_99, SCHEMA_100, SCHEMA_101, SCHEMA_102, SCHEMA_103, SCHEMA_104, SCHEMA_105,
+    SCHEMA_106, SCHEMA_107, SCHEMA_108, SCHEMA_109, SCHEMA_110, SCHEMA_111, SCHEMA_112, SCHEMA_113,
+    SCHEMA_114, SCHEMA_115, SCHEMA_116, SCHEMA_117, SCHEMA_118, SCHEMA_119, SCHEMA_120, SCHEMA_121,
+    SCHEMA_122, SCHEMA_123, SCHEMA_124, SCHEMA_125, SCHEMA_126, SCHEMA_127, SCHEMA_128, SCHEMA_129,
+    SCHEMA_130, SCHEMA_131, SCHEMA_132, SCHEMA_133, SCHEMA_134, SCHEMA_135, SCHEMA_136, SCHEMA_137,
+    SCHEMA_138, SCHEMA_139, SCHEMA_140, SCHEMA_141, SCHEMA_142, SCHEMA_143, SCHEMA_144, SCHEMA_145,
+    SCHEMA_146, SCHEMA_147, SCHEMA_148, SCHEMA_149, SCHEMA_150, SCHEMA_151, SCHEMA_152, SCHEMA_153,
+    SCHEMA_154, SCHEMA_155, SCHEMA_156, SCHEMA_157, SCHEMA_158, SCHEMA_159, SCHEMA_160, SCHEMA_161,
+    SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
+    SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176, SCHEMA_177,
+    SCHEMA_178, SCHEMA_179, SCHEMA_180, SCHEMA_181, SCHEMA_182, SCHEMA_183, SCHEMA_184, SCHEMA_185,
+    SCHEMA_186, SCHEMA_187, SCHEMA_188, SCHEMA_189,
+];
+
+/// What a migration does to the releases before it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[allow(dead_code)]
+pub(super) enum Kind {
+    /// It adds tables, indexes, and columns that are null or have a default. The release before it
+    /// also understands every value this one writes into the old columns.
+    Additive,
+    /// Anything else: no release before it may open the file.
+    Rebuild,
+}
+
+/// The last migration of the releases that know no `Kind`.
+pub(super) const UNDECLARED: usize = 123;
+
+/// The kind of each migration after `UNDECLARED`, in order. One without it does not compile.
+pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
+    // 124 fills its table from the inbox once: a release before it would not keep it current.
+    Kind::Rebuild,
+    Kind::Additive,
+    // 126 swaps a column of `asks`, and writes a reason no release before it knows.
+    Kind::Rebuild,
+    Kind::Additive,
+    Kind::Additive,
+    Kind::Additive,
+    // 130, 132, 133 and 134 mirror the log: a release before them would leave them behind.
+    Kind::Rebuild,
+    Kind::Additive,
+    Kind::Rebuild,
+    Kind::Rebuild,
+    Kind::Rebuild,
+    // 135 adds triggers on `remote_asks`, which a release before it writes.
+    Kind::Rebuild,
+    Kind::Additive,
+    // 137 fills `report_writes` from `reports` once: a release before it would not keep it current.
+    Kind::Rebuild,
+    // 138 fills `cloud_firsts` from `runs` once, so a cloud run a release before it starts is missing.
+    Kind::Rebuild,
+    // 139 keys `attach_prompts` by outbox id, which a release before it merges and deletes alone.
+    Kind::Rebuild,
+    // 140 rebuilds `run_grants`.
+    Kind::Rebuild,
+    Kind::Additive,
+    // 142 records the branches a cloud sweep kept, which a release before it would not keep current.
+    Kind::Rebuild,
+    // 143 rewrites rows of `ask_versions` and `remote_asks`.
+    Kind::Rebuild,
+    // 144 rebuilds `consults`.
+    Kind::Rebuild,
+    Kind::Additive,
+    // 146 marks a trial task in `staged_tasks`, which a release before it would run as a real one.
+    Kind::Rebuild,
+    // 147 only adds `replies`, which no release before it reads.
+    Kind::Additive,
+    // 148 adds a trigger on `tasks`, and a release before it would neither raise a woken task nor
+    // end the raise on a move.
+    Kind::Rebuild,
+    // 149 only adds `restarted`, which no release before it reads.
+    Kind::Additive,
+    // 150 only adds `says`, which a release before it leaves empty.
+    Kind::Additive,
+    // 151 only adds `claim_holds`: a release before it gives a held task without its hold, as before.
+    Kind::Additive,
+    // 152 adds triggers on `tasks` that fill `task_touches`, and fills it once.
+    Kind::Rebuild,
+    // 153 keys `intake_sources` by host, which a release before it cannot write.
+    Kind::Rebuild,
+    // 154 only adds the pools' tables, which no release before it reads.
+    Kind::Additive,
+    // 155 only adds `pool_reads`, which no release before it reads.
+    Kind::Additive,
+    // 156 only adds an inbox index.
+    Kind::Additive,
+    // 157 only adds `pool_pick_zones`, which no release before it reads.
+    Kind::Additive,
+    // 158 only adds the skips, off pools and the picker's status, which no release before it reads.
+    Kind::Additive,
+    // 159 only adds `pool_claims` and its index, which no release before it reads.
+    Kind::Additive,
+    // 160 only adds an index on `pool_claims`.
+    Kind::Additive,
+    // 161 only replays the journal clock's value, which a release before it reads and moves alike,
+    // except that it sets a still unset clock with no bound, as before.
+    Kind::Additive,
+    // 162 only adds `pause_ends`: a release before it keeps the pause until `unpause`.
+    Kind::Additive,
+    // 163 only adds `redirects`: a release before it shows a redirect as a plain answer.
+    Kind::Additive,
+    // 164 only adds `result_confidence`, `audits` and `audit_blocks`: a release before it shows an
+    // audited ask's confidence.
+    Kind::Additive,
+    // 165 only adds `notices`: a release before it may send a budget notice again.
+    Kind::Additive,
+    // 166 only adds `kept_runs`: a release before it reads a kept run as ended, and its start
+    // kills the kept process as an ended run's.
+    Kind::Additive,
+    // 167 only adds `task_stops` and fills it: its triggers live in the file, so a release before
+    // it keeps the table current, and they write no table that release reads.
+    Kind::Additive,
+    // 168 only adds `pattern_least`: a release before it shows a pattern from 2 tasks, as before.
+    Kind::Additive,
+    // 169 only adds `parked_gates`: a release before it times a parked gate out and asks.
+    Kind::Additive,
+    // 170 only adds `lane_weights`, `lane_holds` and an index: a release before it orders lanes
+    // unweighted, and releases a lane's holds one task at a time.
+    Kind::Additive,
+    // 171 only adds `ask_comment_replies` and `remote_comment_submissions`.
+    Kind::Additive,
+    // 172 only adds `memory_takeovers`: a release before it lets accepted candidates override the
+    // kit, as before.
+    Kind::Additive,
+    // 173 only adds `export_sends`: a release before it rebuilds a batch in flight from the
+    // cursor, as before.
+    Kind::Additive,
+    // 174 only adds `acks`: a release before it shows every desk item unacknowledged.
+    Kind::Additive,
+    // 175 only adds `task_state_changes` and the trigger that counts into it: a release before it
+    // keeps an acknowledgement through a refailure inside one second, as before.
+    Kind::Additive,
+    // 176 only adds the index `inbox_by_subject`.
+    Kind::Additive,
+    // 177 only adds `stall_alarms`. This release drops the row queued at a stall's start unsent,
+    // so a release before it sends a stall's push only from a start row still in the queue: a
+    // stall this release already saw may push nothing after a downgrade.
+    Kind::Additive,
+    // 178 only adds `repeats` and `quiet`: a release before it repeats nothing and ignores quiet.
+    Kind::Additive,
+    // 179 only adds `overlap_holds`: a release before it places overlap holds without a row there,
+    // and this release's sweep leaves such a later hold alone.
+    Kind::Additive,
+    // 180 only adds the index `consults_by_step`.
+    Kind::Additive,
+    // 181 only adds `consult_reuses`: a release before it counts a reuse as a fresh report.
+    Kind::Additive,
+    // 182 only adds `picked_tasks`: a release before it marks no pick, so this release does not
+    // re-read the issue of a task that release picked.
+    Kind::Additive,
+    // 183 only adds `review_limits` and the index `pull_requests_open`: a release before it records
+    // no reach and shows no notice.
+    Kind::Additive,
+    // 184 only adds `intake_repos`: a release before it records no repository's poll.
+    Kind::Additive,
+    // 185 only adds `undelegable_asks`: a release before it records no step there.
+    Kind::Additive,
+    // 186 only adds `ask_weighs`: a release before it shows a weighed ask to the person.
+    Kind::Additive,
+    // 187 only adds `person_claims`: a release before it ignores a person's claim.
+    Kind::Additive,
+    // 188 only adds `written_steps` and an index on `task_ends`: a release before it lists no
+    // `takes_text`.
+    Kind::Additive,
+    // 189 only adds `grant_owners` and its trigger: a grant a release before it acquires reads as a
+    // person's, and ends with its holder.
+    Kind::Additive,
+];
+
+/// The oldest schema that opens a file once the migrations `from` to `VERSION` ran on it, when
+/// `floor` was the oldest before, or 0 for none.
+pub(super) fn floor_after(from: i64, floor: i64) -> i64 {
+    let rebuilt = KINDS.iter().rposition(|kind| *kind == Kind::Rebuild);
+    let rebuilt = rebuilt.map_or(UNDECLARED, |at| UNDECLARED + at + 1) as i64;
+    match floor {
+        _ if from < rebuilt => rebuilt,
+        0 => from,
+        floor => floor,
+    }
+}

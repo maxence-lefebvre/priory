@@ -1,0 +1,377 @@
+use super::*;
+
+/// A queued task the daemon may start a run for.
+pub(crate) struct Admission {
+    pub task: i64,
+    pub workflow: String,
+    pub step: String,
+    pub trigger: String,
+    pub repo: Option<String>,
+    /// Queued, not ready: its run is the task's first and gets the step's prompt.
+    pub fresh: bool,
+    /// The head task this task's last run was stopped for, until its next result, ask or wait.
+    pub preempted: Option<i64>,
+    /// The task's lane, whose `max_running` may hold its start.
+    pub lane: Option<String>,
+    /// From `priory trigger try`: no irreversible step runs, whatever the trigger says.
+    pub staged: bool,
+    /// Ready again after a lifted hold or a revive, with no run since.
+    pub restarted: bool,
+    /// Its run starts in its kept process, which the room already counts.
+    pub kept: bool,
+    pub band: Option<String>,
+    pub batch: Option<i64>,
+}
+
+/// One pass over the queue.
+pub(crate) struct Pass {
+    /// The task to start, if any. The pass stops at it.
+    pub admission: Option<Admission>,
+    /// What live runs and held grants reserved in this pass.
+    pub promised: room::Need,
+    /// The tasks passed that wait for room, by what their queue's head lacks.
+    pub waiting: BTreeMap<&'static str, u64>,
+}
+
+/// The first queued or ready task at a model step, in start order, that fits in the runner's room.
+/// Each one before it gets the reason it waits.
+pub(crate) fn admissible<'r>(
+    db: &Connection,
+    factory: &Factory,
+    runner: Option<&str>,
+    share: &Share,
+    room: impl Fn() -> &'r Result<Room, String>,
+    watched: &dyn Fn(&str) -> bool,
+    checking: &dyn Fn(&Admission) -> Option<String>,
+) -> rusqlite::Result<Pass> {
+    crate::milestones::place(db)?;
+    let mut statement = db.prepare(&format!(
+        "SELECT id, workflow, step, trigger, state = 'queued', repo, preempted, lane,
+           EXISTS (SELECT 1 FROM staged_tasks WHERE staged_tasks.task = tasks.id),
+           EXISTS (SELECT 1 FROM restarted WHERE restarted.task = tasks.id
+             AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id
+               AND runs.id > restarted.after)), band, batch FROM tasks
+             WHERE state IN ('queued', 'ready')
+             -- A task marked to be held while it ran is held on the next tick.
+             AND NOT EXISTS (SELECT 1 FROM holds WHERE holds.task = tasks.id
+               AND holds.released IS NULL)
+             -- A task waits while a recipe runs in its worktree, or a teardown is owed there.
+             AND NOT EXISTS (SELECT 1 FROM recipes WHERE recipes.task = tasks.id
+               AND recipes.ended IS NULL
+               AND (recipes.started IS NOT NULL OR recipes.moment = 'teardown'))
+             -- With several runners, only a task whose key the log gives this one, and not one
+             -- whose `kept`, or `waiting` after one, it waits to read back. A lead task stays on its ask's runner.
+             AND (?1 IS NULL OR tasks.trigger IN (?2, 'priory/consult') OR EXISTS (SELECT 1 FROM claims WHERE claims.key = tasks.key
+               AND claims.runner = ?1
+               AND NOT (claims.hold != 'kept' AND claims.published IS 'kept')
+               AND NOT (claims.hold = 'kept' AND claims.published IS 'waiting')))
+             ORDER BY {START_ORDER}"
+    ))?;
+    let queued = statement
+        .query_map(params![runner, crate::tools::LEAD_TRIGGER], |row| {
+            Ok(Admission {
+                task: row.get(0)?,
+                workflow: row.get(1)?,
+                step: row.get(2)?,
+                trigger: row.get(3)?,
+                fresh: row.get(4)?,
+                repo: row.get(5)?,
+                preempted: row.get(6)?,
+                lane: row.get(7)?,
+                staged: row.get(8)?,
+                restarted: row.get(9)?,
+                band: row.get(10)?,
+                batch: row.get(11)?,
+                kept: false,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let promised = promised(db, factory)?;
+    let checks = crate::starts::Checks::new(db, factory, runner)?;
+    // The first task that waits for room: no task behind it starts, so it is never starved.
+    let mut head = None;
+    let mut waiting = BTreeMap::new();
+    let mut stall = None;
+    let mut planned = false;
+    for admission in queued {
+        let Some(step) = factory
+            .workflows
+            .get(&admission.workflow)
+            .and_then(|workflow| workflow.value.step(&admission.step))
+            .filter(|step| step.decides == priory_factory::factory::Decider::Model)
+        else {
+            continue;
+        };
+        let kept = crate::kept::of(db, admission.task)?
+            .is_some_and(|kept| crate::kept::carries(factory, &kept, step));
+        if kept {
+            let harness = step
+                .agent
+                .as_ref()
+                .and_then(|name| factory.agents.get(name))
+                .map(|agent| &agent.value.harness);
+            let waits = checks.wake(
+                db,
+                admission.task,
+                (&admission.trigger, admission.lane.as_deref()),
+                harness,
+                || checking(&admission),
+            )?;
+            let Some(reason) = waits else {
+                return Ok(Pass {
+                    admission: Some(Admission {
+                        kept: true,
+                        ..admission
+                    }),
+                    promised,
+                    waiting,
+                });
+            };
+            db.execute(
+                "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
+                params![admission.task, reason],
+            )?;
+            continue;
+        }
+        let helper = [crate::tools::LEAD_TRIGGER, crate::consult::TRIGGER]
+            .contains(&admission.trigger.as_str());
+        let speaker = match &step.debate {
+            Some(debate) => Some(crate::debate::speaker_of(db, admission.task, step, debate)?),
+            None => None,
+        };
+        let agent = speaker
+            .as_ref()
+            .or(step.agent.as_ref())
+            .and_then(|name| Some((name, &factory.agents.get(name)?.value)));
+        let busy = match agent {
+            Some((name, agent)) if matches!(agent.session, Session::Shared) => serving(db, name)?
+                .map(|task| {
+                    format!("waits for agent {name}: its shared session serves task {task}")
+                })
+                .or(crate::idle::compacting(db, name)?.then(|| {
+                    format!("waits for agent {name}: its shared session is being compacted")
+                })),
+            _ => None,
+        };
+        // A lead's or an investigator's task finishes a task that already ran, so no hold for new
+        // work applies to it.
+        let new_work = admission.fresh && !helper;
+        // A pause holds new and restarted tasks: a woken or resumed one is `ready` and goes on.
+        let restarted = admission.restarted && !helper;
+        let busy = match busy {
+            Some(reason) => Some(reason),
+            None => checks
+                .waits(
+                    db,
+                    &crate::starts::Start {
+                        who: crate::starts::Who::Queued(admission.task),
+                        trigger: &admission.trigger,
+                        lane: admission.lane.as_deref(),
+                        band: admission.band.as_deref(),
+                        batch: admission.batch,
+                        harness: agent.map(|(_, agent)| &agent.harness),
+                        new_work,
+                        restarted,
+                        helper,
+                    },
+                    || checking(&admission),
+                )?
+                .map(|wait| wait.reason),
+        };
+        let busy = match (busy, agent) {
+            (None, Some((_, agent))) if crate::cloud::is_cloud(agent) => {
+                crate::cloud::waits(db, factory, admission.task)?
+            }
+            (busy, _) => busy,
+        };
+        let waits = match (busy, head) {
+            (Some(reason), _) => Some(reason),
+            // The sweeper frees the room the queue waits for, so it never waits for room itself.
+            (None, _) if admission.trigger == crate::stall::TRIGGER => None,
+            // A cloud run takes no room here, so it never waits for it or behind a task that does.
+            (None, _) if agent.is_some_and(|(_, agent)| crate::cloud::is_cloud(agent)) => None,
+            (None, Some((head, cause))) => {
+                *waiting.entry(cause).or_default() += 1;
+                Some(format!("waits behind task {head}, which waits for room"))
+            }
+            (None, None) => {
+                let need = room::need(agent.map(|(_, agent)| agent));
+                match room() {
+                    Ok(measured) => {
+                        let short = room::wait(measured, share, promised, need);
+                        let mut reason = short.as_ref().map(|short| short.reason.clone());
+                        // A lead that can never fit never answers: dropping it returns its ask.
+                        if let Some(reason) = reason
+                            .as_ref()
+                            .filter(|_| helper && !room::fits_ever(measured, share, need))
+                        {
+                            db.execute(
+                                "UPDATE tasks SET state = 'dropped', reason = ?2 WHERE id = ?1",
+                                params![admission.task, reason],
+                            )?;
+                            continue;
+                        }
+                        if let Some(short) = &short {
+                            *waiting.entry(short.cause()).or_default() += 1;
+                        }
+                        // A task that can never fit would hold the queue forever.
+                        if let Some(short) = short
+                            .as_ref()
+                            .filter(|_| room::fits_ever(measured, share, need))
+                        {
+                            head = Some((admission.task, short.cause()));
+                            // Waiting only for live runs to end is backpressure, not a stall.
+                            stall = room::wait(measured, share, room::Need::default(), need)
+                                .map(|short| (admission.task, short));
+                            // Only memory and declared disk are promises a stop gives back.
+                            if short.resource != "CPU" {
+                                planned = true;
+                                let urgent = crate::preempt::Head {
+                                    task: admission.task,
+                                    need,
+                                    measured,
+                                    promised,
+                                };
+                                if let Some(plan) =
+                                    crate::preempt::plan(db, factory, share, &urgent, watched)?
+                                {
+                                    reason = reason.map(|reason| format!("{reason}; {plan}"));
+                                }
+                            }
+                        }
+                        reason
+                    }
+                    Err(error) => {
+                        head = Some((admission.task, room::UNMEASURED));
+                        *waiting.entry(room::UNMEASURED).or_default() += 1;
+                        Some(format!("waits for room: cannot measure it: {error}"))
+                    }
+                }
+            }
+        };
+        let Some(mut reason) = waits else {
+            return Ok(Pass {
+                admission: Some(admission),
+                promised,
+                waiting,
+            });
+        };
+        // A stopped task waits for the room its stop made; its own plan, if any, says more.
+        if let Some(head) = admission.preempted
+            && (reason.starts_with("waits behind")
+                || reason.starts_with("waits for room") && !reason.contains("; "))
+        {
+            let (band, _) = crate::preempt::prompt(db, factory, head)?;
+            reason = format!("stopped for task {head} ({band}); resumes when there is room");
+        }
+        db.execute(
+            "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
+            params![admission.task, reason],
+        )?;
+    }
+    if !planned {
+        crate::preempt::withdraw(db)?;
+    }
+    crate::stall::record(db, stall.as_ref().map(|(task, short)| (*task, short)))?;
+    Ok(Pass {
+        admission: None,
+        promised,
+        waiting,
+    })
+}
+
+/// Why this runner's filters hold `task` now, if they do. They hold only a task that never ran a
+/// step, since one that started stays on its runner, and never a lead's, an investigator's or a sweeper's. A
+/// factory of one runner has no runner name, so its one runner file applies.
+pub(crate) fn filtered(
+    db: &Connection,
+    factory: &Factory,
+    runner: Option<&str>,
+    task: i64,
+) -> rusqlite::Result<Option<String>> {
+    let Some(runner) = runner.or_else(|| match factory.runners.keys().collect::<Vec<_>>()[..] {
+        [one] => Some(one.as_str()),
+        _ => None,
+    }) else {
+        return Ok(None);
+    };
+    let (labels, started): (Option<String>, bool) = db.query_row(
+        "SELECT labels, trigger IN (?2, ?3, ?4) OR EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id)
+           OR EXISTS (SELECT 1 FROM actions WHERE actions.task = tasks.id)
+         FROM tasks WHERE id = ?1",
+        params![
+            task,
+            crate::tools::LEAD_TRIGGER,
+            crate::consult::TRIGGER,
+            crate::stall::TRIGGER
+        ],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    if started {
+        return Ok(None);
+    }
+    let labels = labels
+        .and_then(|labels| serde_json::from_str(&labels).ok())
+        .unwrap_or_default();
+    Ok(refused(factory, Some(runner), &labels))
+}
+
+/// Why this runner's filters refuse a task with `labels` that never ran a step, if they do.
+pub(crate) fn refused(
+    factory: &Factory,
+    runner: Option<&str>,
+    labels: &priory_factory::filters::Labels,
+) -> Option<String> {
+    let runner = runner.or_else(|| match factory.runners.keys().collect::<Vec<_>>()[..] {
+        [one] => Some(one.as_str()),
+        _ => None,
+    })?;
+    let now = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    crate::runners::refusal(factory, runner, labels, now)
+}
+
+/// Why a task waits for its lane's or trigger's `max_running`, as `waits for its lane: 2 of 2
+/// running`. A lane's cap is the one in force now. A run counts from its start to its end.
+pub(crate) fn crowded(
+    db: &Connection,
+    factory: &Factory,
+    trigger: &str,
+    lane: Option<&str>,
+) -> rusqlite::Result<Option<String>> {
+    let now = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    let lane = lane.and_then(|lane| {
+        let max = factory.lanes().lane.get(lane)?.cap(now)?;
+        Some(("lane", lane, max))
+    });
+    let trigger = factory
+        .triggers
+        .get(trigger)
+        .and_then(|loaded| loaded.value.max_running)
+        .map(|max| ("trigger", trigger, max));
+    for (kind, name, max) in lane.into_iter().chain(trigger) {
+        let running = running_in(db, kind, name)?;
+        if running >= i64::from(max) {
+            return Ok(Some(format!(
+                "waits for its {kind}: {running} of {max} running"
+            )));
+        }
+    }
+    Ok(None)
+}
+
+/// How many tasks of a `lane` or `trigger` named `name` have a live run.
+pub(crate) fn running_in(db: &Connection, kind: &str, name: &str) -> rusqlite::Result<i64> {
+    let column = if kind == "lane" {
+        "tasks.lane"
+    } else {
+        "tasks.trigger"
+    };
+    db.query_row(
+        &format!(
+            "SELECT count(*) FROM runs JOIN tasks ON tasks.id = runs.task
+             WHERE runs.ended IS NULL AND {column} = ?1"
+        ),
+        [name],
+        |row| row.get(0),
+    )
+}

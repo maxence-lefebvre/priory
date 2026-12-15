@@ -1,0 +1,288 @@
+use super::*;
+
+/// The pane of the tmux session `name` that runs the harness session `session`, if its process
+/// lives. A tmux with `remain-on-exit` keeps a dead pane, which counts as gone.
+pub fn pane(name: &str, session: &str) -> Option<String> {
+    let panes = run(tmux().args([
+        "list-panes",
+        "-s",
+        "-t",
+        &format!("={name}:"),
+        "-F",
+        "#{pane_id} #{pane_dead} #{@priory}",
+    ]))
+    .ok()?;
+    panes.lines().find_map(|line| {
+        let mut fields = line.splitn(3, ' ');
+        let (pane, dead, tag) = (fields.next()?, fields.next()?, fields.next()?);
+        (dead == "0" && tag == session).then(|| pane.to_owned())
+    })
+}
+
+/// The process id of the live pane of the tmux session `name` that runs the harness session
+/// `session`. A scope execs the agent in place, so it is the scope's process.
+pub fn pane_pid(name: &str, session: &str) -> Option<u32> {
+    let panes = run(tmux().args([
+        "list-panes",
+        "-s",
+        "-t",
+        &format!("={name}:"),
+        "-F",
+        "#{pane_pid} #{pane_dead} #{@priory}",
+    ]))
+    .ok()?;
+    panes.lines().find_map(|line| {
+        let mut fields = line.splitn(3, ' ');
+        let (pid, dead, tag) = (fields.next()?, fields.next()?, fields.next()?);
+        (dead == "0" && tag == session)
+            .then(|| pid.parse().ok())
+            .flatten()
+    })
+}
+
+/// Every tmux session with a pane Priory tagged, and that pane's harness session id.
+pub fn tagged() -> Vec<(String, String)> {
+    let panes = run(tmux().args(["list-panes", "-a", "-F", "#{session_name} #{@priory}"]))
+        .unwrap_or_default();
+    panes
+        .lines()
+        .filter_map(|line| {
+            let (name, tag) = line.rsplit_once(' ')?;
+            (!tag.is_empty()).then(|| (name.to_owned(), tag.to_owned()))
+        })
+        .collect()
+}
+
+/// The last 30 non-empty lines on the active pane of the tmux session `name`, each wrapped row
+/// joined to the row it continues so a secret that wraps reads whole, or none once it is gone.
+pub fn screen(name: &str) -> Vec<String> {
+    shown(&format!("={name}:"), true)
+}
+
+/// The last 30 non-empty lines on the pane of the tmux session `name` that runs the harness session
+/// `session`, whichever pane is active, or none once it is gone.
+pub fn agent_screen(name: &str, session: &str) -> Vec<String> {
+    pane(name, session).map_or_else(Vec::new, |pane| shown(&pane, false))
+}
+
+pub(super) fn shown(target: &str, joined: bool) -> Vec<String> {
+    let mut capture = tmux();
+    capture.args(["capture-pane", "-p", "-t", target]);
+    if joined {
+        capture.arg("-J");
+    }
+    let shown = run(&mut capture).unwrap_or_default();
+    let lines: Vec<_> = shown
+        .lines()
+        .map(str::trim_end)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect();
+    lines[lines.len().saturating_sub(30)..].to_vec()
+}
+
+/// What a pane shows: its size, its cursor unless hidden, how many rows of scrollback it keeps, and
+/// each row with its SGR colour codes, trailing spaces trimmed: `earlier` rows of scrollback, then
+/// the screen.
+pub struct Snapshot {
+    pub width: u16,
+    pub height: u16,
+    pub cursor: Option<(u16, u16)>,
+    pub scrollback: usize,
+    pub earlier: usize,
+    pub lines: Vec<String>,
+}
+
+/// The screen of the live pane of the tmux session `name` that runs the harness session `session`,
+/// after up to `history` rows of its scrollback, read by that pane's id, or none once it is gone or
+/// when tmux takes longer than `deadline`.
+pub fn snapshot(name: &str, session: &str, history: usize, deadline: Duration) -> Option<Snapshot> {
+    let end = std::time::Instant::now() + deadline;
+    let within = |command: &mut Command| {
+        let left = end.saturating_duration_since(std::time::Instant::now());
+        let output = fed_within(command, None, left).ok()??;
+        output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+    };
+    let panes = within(tmux().args([
+        "list-panes",
+        "-s",
+        "-t",
+        &format!("={name}:"),
+        "-F",
+        "#{pane_id} #{pane_dead} #{pane_width} #{pane_height} #{cursor_flag} #{cursor_x} #{cursor_y} #{history_size} #{@priory}",
+    ]))?;
+    let (pane, mut snapshot) = tagged_pane(&panes, session)?;
+    snapshot.earlier = history.min(snapshot.scrollback);
+    let start = format!("-{}", snapshot.earlier);
+    let shown = within(tmux().args(["capture-pane", "-p", "-e", "-S", &start, "-t", pane]))?;
+    snapshot.lines = shown
+        .lines()
+        .map(|line| line.trim_end().to_owned())
+        .collect();
+    snapshot.lines.resize(
+        snapshot.earlier + usize::from(snapshot.height),
+        String::new(),
+    );
+    Some(snapshot)
+}
+
+/// The live pane running the harness session `session` in a `list-panes` listing of id, dead flag,
+/// width, height, cursor flag, cursor x and y, scrollback rows and tag: its id, its size, its cursor
+/// unless hidden and its scrollback, with no rows yet.
+pub(super) fn tagged_pane<'a>(panes: &'a str, session: &str) -> Option<(&'a str, Snapshot)> {
+    panes.lines().find_map(|line| {
+        let fields: Vec<_> = line.splitn(9, ' ').collect();
+        let [pane, "0", width, height, shown, x, y, scrollback, tag] = fields[..] else {
+            return None;
+        };
+        if tag != session {
+            return None;
+        }
+        let cursor = match shown {
+            "1" => Some((x.parse().ok()?, y.parse().ok()?)),
+            "0" => None,
+            _ => return None,
+        };
+        let (width, height) = (width.parse().ok()?, height.parse().ok()?);
+        let scrollback = scrollback.parse().ok()?;
+        let lines = Vec::new();
+        Some((
+            pane,
+            Snapshot {
+                width,
+                height,
+                cursor,
+                scrollback,
+                earlier: 0,
+                lines,
+            },
+        ))
+    })
+}
+
+/// The command that attaches a tmux client to the session `name`, through the socket of the server
+/// that runs it, or none unless a live pane there runs the harness session `session`. A
+/// `read_only` client cannot type, and sizes the window only while no other client does.
+pub fn attach(name: &str, session: &str, read_only: bool) -> Option<Vec<String>> {
+    let panes = run(tmux().args([
+        "list-panes",
+        "-s",
+        "-t",
+        &format!("={name}:"),
+        "-F",
+        "#{pane_dead} #{@priory} #{socket_path}",
+    ]))
+    .ok()?;
+    let socket = panes.lines().find_map(|line| {
+        let mut fields = line.splitn(3, ' ');
+        let (dead, tag, socket) = (fields.next()?, fields.next()?, fields.next()?);
+        (dead == "0" && tag == session).then_some(socket)
+    })?;
+    let read_only: &[&str] = if read_only {
+        &["-f", "read-only,ignore-size"]
+    } else {
+        &[]
+    };
+    Some(
+        ["tmux", "-S", socket, "attach-session"]
+            .into_iter()
+            .chain(read_only.iter().copied())
+            .chain(["-t", &format!("={name}")])
+            .map(str::to_owned)
+            .collect(),
+    )
+}
+
+/// How many tmux clients that can type are attached to the session `name`, or none when tmux
+/// cannot tell.
+pub fn clients(name: &str) -> Option<usize> {
+    run(tmux().args([
+        "list-clients",
+        "-t",
+        &format!("={name}"),
+        "-F",
+        "#{client_readonly}",
+    ]))
+    .ok()
+    .map(|clients| clients.lines().filter(|line| *line == "0").count())
+}
+
+/// Kills the tmux session `name`, if it still exists.
+pub fn kill(name: &str) {
+    let _ = run(tmux().args(["kill-session", "-t", &format!("={name}")]));
+}
+
+/// The clone a worktree belongs to: the folder holding its common `.git`.
+pub fn clone_of(worktree: &Path) -> Option<PathBuf> {
+    let common =
+        run(git(worktree).args(["rev-parse", "--path-format=absolute", "--git-common-dir"]))
+            .ok()?;
+    Path::new(common.trim()).parent().map(Path::to_path_buf)
+}
+
+/// Pastes `text` into `pane` as one bracketed paste, then presses Enter. tmux reads the text from
+/// stdin, so none of it is taken for key names.
+pub fn type_text(pane: &str, text: &str) -> Result<(), String> {
+    paste(pane, text)?;
+    press(pane, "Enter")
+}
+
+/// `text` without its control characters, newline and tab kept: an escape sequence would end a
+/// bracketed paste, and what follows would reach the terminal as keystrokes.
+pub fn typable(text: &str) -> String {
+    text.replace(|c: char| c.is_control() && !matches!(c, '\n' | '\t'), "")
+}
+
+/// Pastes the `typable` part of `text` into `pane` as one bracketed paste, read from stdin so no
+/// part of it is an argument tmux could take for a key name or a command.
+pub fn paste(pane: &str, text: &str) -> Result<(), String> {
+    let buffer = format!("priory{pane}");
+    fed(
+        tmux().args(["load-buffer", "-b", &buffer, "-"]),
+        Some(typable(text).into_bytes()),
+    )?;
+    run(tmux().args(["paste-buffer", "-p", "-d", "-b", &buffer, "-t", pane]))?;
+    Ok(())
+}
+
+/// Presses the key tmux names `key`, such as `Enter` or `C-c`, in `pane`.
+pub fn press(pane: &str, key: &str) -> Result<(), String> {
+    match run(tmux().args(["send-keys", "-t", pane, key])) {
+        // tmux 3.8 refuses send-keys while the client it picks is read-only, as a view's is.
+        Err(error) if error.contains("client is read-only") => {
+            let bytes = key_bytes(key).ok_or(error)?;
+            let buffer = format!("priorykey{pane}");
+            fed(
+                tmux().args(["load-buffer", "-b", &buffer, "-"]),
+                Some(bytes),
+            )?;
+            run(tmux().args(["paste-buffer", "-d", "-r", "-b", &buffer, "-t", pane]))?;
+            Ok(())
+        }
+        pressed => pressed.map(drop),
+    }
+}
+
+/// The bytes a terminal sends for the tmux key `key`, for the keys the daemon and the keyboard press.
+pub fn key_bytes(key: &str) -> Option<Vec<u8>> {
+    let bytes: &[u8] = match key {
+        "Enter" => b"\r",
+        "Escape" => b"\x1b",
+        "Tab" => b"\t",
+        "BTab" => b"\x1b[Z",
+        "Up" => b"\x1b[A",
+        "Down" => b"\x1b[B",
+        "Right" => b"\x1b[C",
+        "Left" => b"\x1b[D",
+        "PageUp" => b"\x1b[5~",
+        "PageDown" => b"\x1b[6~",
+        "C-c" => b"\x03",
+        "C-d" => b"\x04",
+        _ if key.len() == 1 && key.is_ascii() => key.as_bytes(),
+        _ => return None,
+    };
+    Some(bytes.to_vec())
+}
