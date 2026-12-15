@@ -191,14 +191,17 @@ planning agent writes it, so each change is one message, as a hold is
 
 | Message | Carries |
 | ------- | ------- |
-| `priory.runbook.step` | the batch, the step id, kind, title, environment, command, its place, who; a second one with the same id replaces the step, and one with no title removes it |
+| `priory.runbook.step` | the batch, kind, title, environment, command, its place, who; an add takes its id from the message's id, an edit names its id, and a removal names its id with `remove` |
 | `priory.runbook.gate` | the batch, the step that waits, the step it waits on, `start` or `merge`, who; or its removal |
 | `priory.runbook.done` | the batch, the step id, who, when, and an optional version |
-| `priory.runbook.note` | the batch, the note id and its text, or none to remove it |
+| `priory.runbook.note` | the batch and the text, its id taken from the message's id; or a note id with `remove` |
 | `priory.runbook.order` | the batch, every step id in order, who |
 
 The daemon publishes the planning agent's proposal as these messages, with `by` the planning task.
-Each runner folds them into its state on its tick, as it does claims. Deleting a runbook publishes
+Each runner folds them into its state on its tick, as it does claims. An id taken from the
+message's id is the same on every machine, so two people who add at once never write the same
+step. A machine whose older build ignored these messages applies them in log order at its first
+start on a build that reads them. Deleting a runbook publishes
 the removal of its operational steps, gates and notes; the batch and its tasks stay. Every write
 has a `priory runbook` command and an endpoint under `/api/runbooks`, and the view writes through
 the endpoint, as Say does.
@@ -367,8 +370,14 @@ reviews the boards. Smallest first within each change; change 1 first.
 1. Built. Runbooks, change 1: a read-only Runbooks page, one tab per going batch, with its stack steps,
    their pull requests, review states and checks, the header, progress bar and filter. It reads
    `GET /api/runbooks`, built from the batches and tasks listings.
-2. Not built. Runbooks, change 1: the `priory.runbook.*` messages, their fold into each runner's state, and the
-   `priory runbook` command for operational steps, gates, notes, order and done.
+2. Built ([events.md](../reference/events.md#runbooks), [cli.md](../reference/cli.md#asking-for-work),
+   [serve.md](../reference/serve.md#runbooks)). Runbooks, change 1: the `priory.runbook.*` messages, their fold
+   into each runner's state, and the `priory runbook` command for operational steps, gates, notes, order
+   and done. `/api/runbooks` lists the operational steps among the stack steps, each step with its
+   gates, and the notes. The page shows an operational step's number, status and title only; slice 3
+   adds the gate rows, the command and its environment tag, and counts a `done` step as done in the
+   tab. A factory of several runners still refuses batches, so a runbook shows on the page only on
+   the batch's own runner.
 3. Not built. Runbooks, change 1: operational steps, gates and notes in the view: Add a step, Edit, Move, Add a
    gate, Done, Delete, and the step detail with Copy.
 4. Not built. Runbooks, change 1: ready steps: the desk item, its count in the line, the push, and snooze.

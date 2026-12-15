@@ -189,6 +189,33 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory batch show [BATCH] [--json]`: prints each batch, or one batch with its entries.
 - `priory batch edit BATCH --expected REVISION (--drop ENTRY [--with-successors] | --move ENTRY (--top | --before OTHER | --after OTHER) | --moment ENTRY OTHER MOMENT)`:
   drops or moves an entry of a plan, or changes when an entry starts, before the go.
+- `priory runbook show BATCH [--json]`: prints a batch's runbook, one row per step in order: its
+  number, id, kind, environment, status, title and the steps it waits on. `BATCH` is a batch key,
+  such as `batch:2026-11-21-1`, or a batch id here. On a machine that does not hold the batch, it
+  lists only the operational steps. When this machine holds batches and none has that key, it also
+  warns that the key matches no batch here: `priory batch show` lists the batches. `--json` prints
+  the runbook as [`/api/runbooks`](serve.md#runbooks) shows it, with its notes.
+- `priory runbook add [DIR] BATCH --title TEXT [--kind KIND] [--env TAG] [--command TEXT] [--top | --after STEP] [--by NAME]`:
+  adds an operational step, last unless `--top` or `--after` says otherwise, and prints its id,
+  such as `s3f9a1c`. The id comes from the message's own id, so two adds never share one. `KIND` is `command` (the default), `apply`, `migration`, `flag`, `deploy` or
+  `watch`.
+- `priory runbook edit [DIR] BATCH STEP [--title TEXT] [--kind KIND] [--env TAG] [--command TEXT] [--by NAME]`:
+  changes the fields it names of an operational step, which keeps its place.
+- `priory runbook remove [DIR] BATCH STEP [--by NAME]`: removes an operational step and its gates.
+- `priory runbook move [DIR] BATCH STEP (--top | --before OTHER | --after OTHER) [--by NAME]`: moves
+  a step of either kind.
+- `priory runbook gate [DIR] BATCH STEP --after OTHER [--merge | --remove] [--by NAME]`: makes
+  `STEP` wait on `OTHER`, at its start, or at its merge with `--merge`. `--remove` removes the gate.
+  A gate that closes a loop is refused.
+- `priory runbook done [DIR] BATCH STEP [--version VERSION] [--by NAME]`: marks an operational step
+  done, with the version a deploy shipped.
+- `priory runbook note [DIR] BATCH (TEXT | --remove NOTE) [--by NAME]`: writes a note under the
+  steps and prints its id, such as `n7c20e4`, or removes one.
+
+  Each write but `show` is checked against this machine's state, then published on the log as a
+  [`priory.runbook.*` message](events.md#runbooks), and every runner applies it as it reads the log.
+  `--by` names who wrote it, `$USER` by default. A stack step's id is its bottom entry's, such as
+  `e1`: it can move and take gates, but its pull requests say when it is done.
 - `priory post SOURCE LINE`: stores one report line on the inbox for a person to read. Only
   Priory itself posts as `autopilot`, `cli`, `factory`, `github`, `intake`, `keep-busy`, `linear`,
   `priory`, `schedule`, `slack`, `stall` or `upgrade`, so the command refuses those sources.

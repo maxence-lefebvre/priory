@@ -22,7 +22,7 @@ pub(super) fn view(
     };
     // The listings add every runner's asks and tasks once this state file names its machine.
     runners::name(&db, Some(&viewer), true)?;
-    runners::replay_settles(&mut db, &viewer)?;
+    runners::replay_ignored(&mut db, &viewer, factory)?;
     let consumer = runners::view_consumer(&viewer);
     let listening = runtime::listen(&runtime::home(), lock)?;
     // The key exists before the view serves, so its first `/api/push/key` finds it.

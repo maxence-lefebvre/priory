@@ -1,0 +1,646 @@
+//! The `priory.runbook.*` messages: what each carries, and their fold into this state, on every
+//! runner and view-only machine in log order (docs/reference/events.md#runbooks).
+
+use herdr_bus::Message;
+use priory_factory::factory::Factory;
+use priory_intake::intake::{
+    RUNBOOK_DONE, RUNBOOK_GATE, RUNBOOK_NOTE, RUNBOOK_ORDER, RUNBOOK_STEP,
+};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use serde_json::Value;
+use std::collections::BTreeSet;
+use uuid::Uuid;
+
+/// What an operational step is.
+pub const KINDS: [&str; 6] = ["command", "apply", "migration", "flag", "deploy", "watch"];
+/// What a gate holds of the step that waits: its start, or its merge.
+pub const MOMENTS: [&str; 2] = ["start", "merge"];
+const LONGEST_ORDER: usize = 500;
+const TYPES: [&str; 5] = [
+    RUNBOOK_STEP,
+    RUNBOOK_GATE,
+    RUNBOOK_DONE,
+    RUNBOOK_NOTE,
+    RUNBOOK_ORDER,
+];
+
+/// One runbook message, read.
+#[derive(Debug, PartialEq)]
+pub(super) struct Said {
+    pub batch: String,
+    pub by: String,
+    pub write: Write,
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) enum Write {
+    /// A new step, whose id comes from the message's id.
+    Add {
+        id: String,
+        step: Step,
+        place: Place,
+    },
+    /// New fields of an existing step, which keeps its place and when it was done.
+    Edit {
+        id: String,
+        step: Step,
+    },
+    Remove {
+        id: String,
+    },
+    /// `moment` none removes the gate.
+    Gate {
+        step: String,
+        after: String,
+        moment: Option<String>,
+    },
+    Done {
+        step: String,
+        version: Option<String>,
+    },
+    /// A new note, whose id comes from the message's id, or `text` none to remove one.
+    Note {
+        id: String,
+        text: Option<String>,
+    },
+    Order(Vec<String>),
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) struct Step {
+    pub kind: String,
+    pub title: String,
+    pub environment: Option<String>,
+    pub command: Option<String>,
+}
+
+/// Where a new step goes in the runbook's order.
+#[derive(Debug, PartialEq)]
+pub(super) enum Place {
+    Last,
+    Top,
+    After(String),
+}
+
+/// Whether `key` names a batch, such as `batch:2026-11-21-1`.
+pub fn batch_key(key: &str) -> bool {
+    key.len() <= 100
+        && !key.chars().any(char::is_whitespace)
+        && key
+            .strip_prefix("batch:")
+            .is_some_and(|rest| !rest.is_empty())
+}
+
+/// Whether `id` can name a step or a note: up to 64 visible characters.
+pub fn step_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|char| char.is_ascii_graphic())
+}
+
+/// The id of the step or note that message `message` adds: `prefix` and the last 6 hex digits of the
+/// message's id, which a UUIDv7 draws at random. Every machine reads the same id from it.
+pub(super) fn minted(prefix: &str, message: Uuid) -> String {
+    let hex = message.simple().to_string();
+    format!("{prefix}{}", &hex[hex.len() - 6..])
+}
+
+/// Whether `id` is shaped as an operational step's id. Any other id names a stack step, whose
+/// entries only the machine holding the batch knows.
+fn operational_id(id: &str) -> bool {
+    id.strip_prefix('s')
+        .is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
+/// Reads runbook message `message`. Anyone can publish on the log, so a malformed one is refused, as is
+/// one from a runner `known` says has no runner file.
+pub(super) fn parse(
+    kind: &str,
+    data: &Value,
+    message: Uuid,
+    known: &dyn Fn(&str) -> bool,
+) -> Result<Said, String> {
+    match &data["runner"] {
+        Value::Null => {}
+        Value::String(runner) if known(runner) => {}
+        Value::String(runner) => return Err(format!("runner {runner} has no runner file")),
+        _ => return Err("runner must be a string".to_owned()),
+    }
+    let text = |field: &str, longest: usize| -> Result<Option<String>, String> {
+        match &data[field] {
+            Value::Null => Ok(None),
+            Value::String(text) if !text.trim().is_empty() && text.len() <= longest => {
+                Ok(Some(text.clone()))
+            }
+            _ => Err(format!("{field} must be text of at most {longest} bytes")),
+        }
+    };
+    let id = |field: &str| id_in(data, field);
+    let remove = match data["remove"] {
+        Value::Bool(remove) => remove,
+        Value::Null => false,
+        _ => return Err("remove must be a boolean".to_owned()),
+    };
+    let named = |field: &str| !data[field].is_null();
+    let batch = data["batch"]
+        .as_str()
+        .filter(|key| batch_key(key))
+        .ok_or("no well-formed batch")?
+        .to_owned();
+    let by = text("by", 100)?.ok_or("no by")?;
+    let write = match kind {
+        RUNBOOK_STEP => {
+            let step = || -> Result<Step, String> {
+                Ok(Step {
+                    kind: data["kind"]
+                        .as_str()
+                        .filter(|kind| KINDS.contains(kind))
+                        .ok_or_else(|| format!("kind must be one of {}", KINDS.join(", ")))?
+                        .to_owned(),
+                    title: text("title", 200)?.ok_or("a step needs a title")?,
+                    environment: text("environment", 32)?,
+                    command: text("command", 4000)?,
+                })
+            };
+            match (named("step"), remove) {
+                (false, false) => {
+                    let place = match data.get("after") {
+                        None => Place::Last,
+                        Some(Value::Null) => Place::Top,
+                        Some(_) => Place::After(id_in(data, "after")?),
+                    };
+                    Write::Add {
+                        id: minted("s", message),
+                        step: step()?,
+                        place,
+                    }
+                }
+                (true, false) if data.get("after").is_some() => {
+                    return Err("an edit keeps the step's place: an order moves it".to_owned());
+                }
+                (true, false) => Write::Edit {
+                    id: id("step")?,
+                    step: step()?,
+                },
+                (true, true) => Write::Remove { id: id("step")? },
+                (false, true) => return Err("a removal names its step".to_owned()),
+            }
+        }
+        RUNBOOK_GATE => {
+            let (step, after) = (id("step")?, id("after")?);
+            if step == after {
+                return Err("a step cannot wait on itself".to_owned());
+            }
+            let moment = match remove {
+                true => None,
+                false => Some(
+                    data["moment"]
+                        .as_str()
+                        .filter(|moment| MOMENTS.contains(moment))
+                        .ok_or("moment must be start or merge")?
+                        .to_owned(),
+                ),
+            };
+            Write::Gate {
+                step,
+                after,
+                moment,
+            }
+        }
+        RUNBOOK_DONE => Write::Done {
+            step: id("step")?,
+            version: text("version", 64)?,
+        },
+        RUNBOOK_NOTE => match (named("note"), remove) {
+            (false, false) => Write::Note {
+                id: minted("n", message),
+                text: Some(text("text", 4000)?.ok_or("a note needs a text")?),
+            },
+            (true, true) => Write::Note {
+                id: id("note")?,
+                text: None,
+            },
+            (true, false) => return Err("a note is never edited: remove it".to_owned()),
+            (false, true) => return Err("a removal names its note".to_owned()),
+        },
+        RUNBOOK_ORDER => {
+            let steps = data["steps"].as_array().ok_or("steps must be a list")?;
+            let ids: Vec<String> = steps
+                .iter()
+                .filter_map(|id| id.as_str().filter(|id| step_id(id)).map(str::to_owned))
+                .collect();
+            let unique: BTreeSet<&String> = ids.iter().collect();
+            if ids.len() != steps.len() || unique.len() != ids.len() || ids.len() > LONGEST_ORDER {
+                return Err(format!(
+                    "steps must be at most {LONGEST_ORDER} different step ids"
+                ));
+            }
+            Write::Order(ids)
+        }
+        _ => return Err(format!("{kind} is no runbook message")),
+    };
+    Ok(Said { batch, by, write })
+}
+
+fn id_in(data: &Value, field: &str) -> Result<String, String> {
+    data[field]
+        .as_str()
+        .filter(|id| step_id(id))
+        .map(str::to_owned)
+        .ok_or_else(|| format!("no well-formed {field}"))
+}
+
+/// Applies a runbook message read from the log, or records it `refused`. `None` for any other
+/// message.
+pub(crate) fn handle(
+    tx: &Transaction,
+    factory: &Factory,
+    message: &Message,
+) -> rusqlite::Result<Option<()>> {
+    if !TYPES.contains(&message.kind.as_str()) {
+        return Ok(None);
+    }
+    let outcome = fold(tx, factory, message)?;
+    crate::state::record(tx, message, None, outcome, None)?;
+    Ok(Some(()))
+}
+
+/// Applies `message`, and says its outcome: `noted`, or `refused`.
+fn fold(tx: &Transaction, factory: &Factory, message: &Message) -> rusqlite::Result<&'static str> {
+    let known = |runner: &str| factory.runners.contains_key(runner);
+    let applied = match parse(&message.kind, &message.data, message.id, &known) {
+        Ok(said) => apply(tx, &said, &message.time.to_string())?,
+        Err(_) => false,
+    };
+    Ok(if applied { "noted" } else { "refused" })
+}
+
+/// On a daemon's start: applies every runbook message a build before runbooks recorded as
+/// `ignored` here, in log order, and notes its outcome, so a second start finds none left.
+pub(crate) fn replay(db: &mut Connection, factory: &Factory) -> rusqlite::Result<()> {
+    let tx = db.transaction()?;
+    replay_in(&tx, factory)?;
+    tx.commit()
+}
+
+pub(crate) fn replay_in(tx: &Transaction, factory: &Factory) -> rusqlite::Result<()> {
+    let ignored = tx
+        .prepare(
+            "SELECT seq, id, type, time, data FROM inbox
+             WHERE outcome = 'ignored' AND type IN (?1, ?2, ?3, ?4, ?5) ORDER BY seq",
+        )?
+        .query_map(TYPES, |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (seq, id, kind, time, data) in ignored {
+        let mut message = Message::new(kind, serde_json::from_str(&data).unwrap_or_default());
+        let outcome = match (id.parse(), time.parse()) {
+            (Ok(id), Ok(time)) => {
+                (message.id, message.time) = (id, time);
+                fold(tx, factory, &message)?
+            }
+            _ => "refused",
+        };
+        tx.execute(
+            "UPDATE inbox SET outcome = ?2 WHERE seq = ?1",
+            params![seq, outcome],
+        )?;
+    }
+    Ok(())
+}
+
+/// Applies `said`, written at `time`. False when it names a step, gate or note that does not exist,
+/// or a gate that would make a loop.
+fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
+    let batch = &said.batch;
+    match &said.write {
+        Write::Remove { id } => {
+            let removed = tx.execute(
+                "DELETE FROM runbook_steps WHERE batch = ?1 AND id = ?2",
+                params![batch, id],
+            )?;
+            if removed == 0 {
+                return Ok(false);
+            }
+            tx.execute(
+                "DELETE FROM runbook_gates WHERE batch = ?1 AND (step = ?2 OR after = ?2)",
+                params![batch, id],
+            )?;
+            let mut order = order(tx, batch)?;
+            order.retain(|other| other != id);
+            set_order(tx, batch, &order)?;
+        }
+        Write::Add { id, step, place } => {
+            let added = tx.execute(
+                "INSERT INTO runbook_steps (batch, id, kind, title, environment, command, by, written)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT (batch, id) DO NOTHING",
+                params![
+                    batch,
+                    id,
+                    step.kind,
+                    step.title,
+                    step.environment,
+                    step.command,
+                    said.by,
+                    time
+                ],
+            )?;
+            if added == 0 {
+                return Ok(false);
+            }
+            let mut order = order(tx, batch)?;
+            placed(&mut order, id, place);
+            set_order(tx, batch, &order)?;
+        }
+        Write::Edit { id, step } => {
+            let edited = tx.execute(
+                "UPDATE runbook_steps SET kind = ?3, title = ?4, environment = ?5, command = ?6,
+                   by = ?7, written = ?8
+                 WHERE batch = ?1 AND id = ?2",
+                params![
+                    batch,
+                    id,
+                    step.kind,
+                    step.title,
+                    step.environment,
+                    step.command,
+                    said.by,
+                    time
+                ],
+            )?;
+            return Ok(edited == 1);
+        }
+        Write::Gate {
+            step,
+            after,
+            moment: None,
+        } => {
+            let removed = tx.execute(
+                "DELETE FROM runbook_gates WHERE batch = ?1 AND step = ?2 AND after = ?3",
+                params![batch, step, after],
+            )?;
+            return Ok(removed == 1);
+        }
+        Write::Gate {
+            step,
+            after,
+            moment: Some(moment),
+        } => {
+            for id in [step, after] {
+                if operational_id(id) && !stored(tx, batch, id)? {
+                    return Ok(false);
+                }
+            }
+            if loops(&gates(tx, batch)?, step, after) {
+                return Ok(false);
+            }
+            tx.execute(
+                "INSERT INTO runbook_gates (batch, step, after, moment, by) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT (batch, step, after) DO UPDATE SET moment = excluded.moment, by = excluded.by",
+                params![batch, step, after, moment, said.by],
+            )?;
+        }
+        Write::Done { step, version } => {
+            let done = tx.execute(
+                "UPDATE runbook_steps SET done_by = ?3, done_at = ?4, version = ?5
+                 WHERE batch = ?1 AND id = ?2",
+                params![batch, step, said.by, time, version],
+            )?;
+            return Ok(done == 1);
+        }
+        Write::Note { id, text: None } => {
+            let removed = tx.execute(
+                "DELETE FROM runbook_notes WHERE batch = ?1 AND id = ?2",
+                params![batch, id],
+            )?;
+            return Ok(removed == 1);
+        }
+        Write::Note {
+            id,
+            text: Some(text),
+        } => {
+            let added = tx.execute(
+                "INSERT INTO runbook_notes (batch, id, text, by, written) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT (batch, id) DO NOTHING",
+                params![batch, id, text, said.by, time],
+            )?;
+            return Ok(added == 1);
+        }
+        Write::Order(steps) => set_order(tx, batch, steps)?,
+    }
+    Ok(true)
+}
+
+/// Puts new step `id` at `place` in `order`. A step placed after a stack step the order lacks goes
+/// last, after it; one placed after an operational step the order lacks goes last.
+fn placed(order: &mut Vec<String>, id: &str, place: &Place) {
+    order.retain(|other| other != id);
+    match place {
+        Place::Last => order.push(id.to_owned()),
+        Place::Top => order.insert(0, id.to_owned()),
+        Place::After(after) => match order.iter().position(|other| other == after) {
+            Some(at) => order.insert(at + 1, id.to_owned()),
+            None if operational_id(after) => order.push(id.to_owned()),
+            None => order.extend([after.clone(), id.to_owned()]),
+        },
+    }
+}
+
+/// Whether batch `batch` has operational step `id`.
+fn stored(tx: &Transaction, batch: &str, id: &str) -> rusqlite::Result<bool> {
+    Ok(tx
+        .query_row(
+            "SELECT 1 FROM runbook_steps WHERE batch = ?1 AND id = ?2",
+            params![batch, id],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+/// Whether a gate `step` after `after` closes a loop: `after` already waits on `step`, through
+/// `gates`, each `(step, after)`.
+pub(super) fn loops(gates: &[(String, String)], step: &str, after: &str) -> bool {
+    let mut seen = BTreeSet::new();
+    let mut next = vec![after];
+    while let Some(at) = next.pop() {
+        if at == step {
+            return true;
+        }
+        if seen.insert(at) {
+            next.extend(
+                gates
+                    .iter()
+                    .filter(|(waits, _)| waits == at)
+                    .map(|(_, on)| on.as_str()),
+            );
+        }
+    }
+    false
+}
+
+/// The stored order of batch `batch`'s steps, which may lack its stack steps.
+pub(super) fn order(db: &Connection, batch: &str) -> rusqlite::Result<Vec<String>> {
+    let stored: Option<String> = db
+        .query_row(
+            "SELECT steps FROM runbook_orders WHERE batch = ?1",
+            [batch],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(stored
+        .and_then(|steps| serde_json::from_str(&steps).ok())
+        .unwrap_or_default())
+}
+
+fn set_order(tx: &Transaction, batch: &str, steps: &[String]) -> rusqlite::Result<()> {
+    tx.execute(
+        "INSERT INTO runbook_orders (batch, steps) VALUES (?1, ?2)
+         ON CONFLICT (batch) DO UPDATE SET steps = excluded.steps",
+        params![batch, serde_json::to_string(steps).expect("ids serialize")],
+    )?;
+    Ok(())
+}
+
+/// Every gate of batch `batch`, as `(step, after)`.
+pub(super) fn gates(db: &Connection, batch: &str) -> rusqlite::Result<Vec<(String, String)>> {
+    db.prepare("SELECT step, after FROM runbook_gates WHERE batch = ?1 ORDER BY step, after")?
+        .query_map([batch], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+    use serde_json::json;
+
+    fn value() -> impl Strategy<Value = Value> {
+        let leaf = prop_oneof![
+            Just(Value::Null),
+            any::<bool>().prop_map(Value::from),
+            any::<i64>().prop_map(Value::from),
+            "(batch:1|s[0-9]|e[0-9]|start|merge|migration|a|b| |[a-z: #/-]{0,10})"
+                .prop_map(Value::from),
+        ];
+        leaf.prop_recursive(3, 32, 6, |inner| {
+            prop_oneof![
+                proptest::collection::vec(inner.clone(), 0..4).prop_map(Value::from),
+                proptest::collection::btree_map(
+                    "(batch|by|runner|step|after|kind|title|environment|command|moment|remove|version|note|text|steps)",
+                    inner,
+                    0..8
+                )
+                .prop_map(|map| Value::Object(map.into_iter().collect())),
+            ]
+        })
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(512))]
+
+        #[test]
+        fn a_runbook_message_of_any_shape_is_read_or_refused_without_panicking(data in value()) {
+            let known = |runner: &str| runner == "a";
+            for kind in [RUNBOOK_STEP, RUNBOOK_GATE, RUNBOOK_DONE, RUNBOOK_NOTE, RUNBOOK_ORDER] {
+                let _ = parse(kind, &data, Uuid::now_v7(), &known);
+            }
+        }
+    }
+
+    #[test]
+    fn a_gate_that_closes_a_loop_is_refused_and_one_beside_it_is_not() {
+        let gates =
+            [("s3", "s2"), ("s2", "e1")].map(|(step, after)| (step.to_owned(), after.to_owned()));
+
+        assert!(loops(&gates, "e1", "s3"), "e1 after s3 closes s3, s2, e1");
+        assert!(loops(&gates, "s2", "s3"));
+        assert!(!loops(&gates, "s4", "s3"));
+        assert!(!loops(&gates, "s3", "e1"), "a second path to e1 is no loop");
+    }
+
+    #[test]
+    fn a_gate_from_a_runner_without_a_file_or_on_itself_is_refused() {
+        let known = |runner: &str| runner == "a";
+        let gate = |runner: &str, after: &str| {
+            json!({ "batch": "batch:1", "by": "ana", "runner": runner, "step": "s2",
+                    "after": after, "moment": "start" })
+        };
+
+        let id = Uuid::now_v7();
+        assert!(parse(RUNBOOK_GATE, &gate("a", "s1"), id, &known).is_ok());
+        assert_eq!(
+            parse(RUNBOOK_GATE, &gate("c", "s1"), id, &known),
+            Err("runner c has no runner file".to_owned())
+        );
+        assert!(parse(RUNBOOK_GATE, &gate("a", "s2"), id, &known).is_err());
+    }
+
+    #[test]
+    fn a_new_step_lands_after_a_step_the_order_holds_or_last_after_an_unknown_one() {
+        let mut order = vec!["e1".to_owned(), "e2".to_owned()];
+
+        placed(&mut order, "sa00001", &Place::After("e1".to_owned()));
+        placed(&mut order, "sa00002", &Place::Top);
+        placed(&mut order, "sa00003", &Place::Last);
+        placed(&mut order, "sa00004", &Place::After("e9".to_owned()));
+        placed(&mut order, "sa00005", &Place::After("sdead00".to_owned()));
+
+        assert_eq!(
+            order,
+            [
+                "sa00002", "e1", "sa00001", "e2", "sa00003", "e9", "sa00004", "sa00005"
+            ],
+            "a stack step the order lacks is kept, a removed operational step is not"
+        );
+    }
+
+    #[test]
+    fn a_step_write_reads_as_an_add_an_edit_or_a_removal_only_when_it_says_so() {
+        let known = |_: &str| true;
+        let id = Uuid::now_v7();
+        let step = |extra: Value| {
+            let mut data = json!({ "batch": "batch:1", "by": "ana", "runner": null });
+            data.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            parse(RUNBOOK_STEP, &data, id, &known).map(|said| said.write)
+        };
+
+        assert_eq!(
+            step(json!({ "kind": "apply", "title": "Apply" })),
+            Ok(Write::Add {
+                id: minted("s", id),
+                step: Step {
+                    kind: "apply".to_owned(),
+                    title: "Apply".to_owned(),
+                    environment: None,
+                    command: None,
+                },
+                place: Place::Last,
+            })
+        );
+        assert_eq!(
+            step(json!({ "step": "sa00001", "kind": "apply" })),
+            Err("a step needs a title".to_owned()),
+            "a kind with no title is no removal"
+        );
+        assert_eq!(
+            step(json!({ "step": "sa00001", "remove": true })),
+            Ok(Write::Remove {
+                id: "sa00001".to_owned()
+            })
+        );
+        assert!(
+            step(json!({ "step": "sa00001", "kind": "apply", "title": "A", "after": null }))
+                .is_err()
+        );
+        assert!(step(json!({ "remove": true })).is_err());
+    }
+}

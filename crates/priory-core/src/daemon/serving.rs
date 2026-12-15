@@ -57,6 +57,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     }
     let mut posted = crate::watches::Posted::default();
     runners::name(&db, trace.runner.as_deref(), false)?;
+    crate::runbook::fold::replay(&mut db, factory)?;
     // What came before writes the state alone, which a rollback puts back. A dispatch reaches further.
     let held = match lock {
         Some(lock) if !once && upgrade::held(&home) => Held::Listening(hold(factory, &home, lock)?),

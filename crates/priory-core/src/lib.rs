@@ -84,7 +84,7 @@ pub mod review;
 pub mod risk;
 mod room;
 mod route;
-mod runbook;
+pub mod runbook;
 pub mod runners;
 mod scoped;
 pub mod score;
