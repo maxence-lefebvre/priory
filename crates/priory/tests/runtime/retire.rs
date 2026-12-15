@@ -446,9 +446,8 @@ fn a_held_memory_grant_keeps_its_task_build_output_after_the_run_sleeps() {
     setup.start();
     let runs = setup.until("runs", |rows| rows.len() == 1);
     setup.hold("hold-g");
-    let grant = setup
-        .command(env!("CARGO_BIN_EXE_priory"))
-        .env("PRIORY_SESSION", &runs[0][4])
+    let mut grant = setup.command(env!("CARGO_BIN_EXE_priory"));
+    grant
         .args([
             "memory",
             "acquire",
@@ -459,9 +458,8 @@ fn a_held_memory_grant_keeps_its_task_build_output_after_the_run_sleeps() {
             "-c",
             &held("g"),
         ])
-        .current_dir(setup.dir.join("fake"))
-        .spawn()
-        .unwrap();
+        .current_dir(setup.dir.join("fake"));
+    let grant = setup.in_pane(&runs[0][4], &grant);
     setup.until("memory", |rows| rows.len() == 1 && rows[0][2] == "held");
     setup.release("hold-stop");
     setup.until("runs", |rows| rows[0][7] == "asleep");
@@ -472,7 +470,7 @@ fn a_held_memory_grant_keeps_its_task_build_output_after_the_run_sleeps() {
     assert!(target.exists());
 
     setup.release("hold-g");
-    assert!(grant.wait_with_output().unwrap().status.success());
+    assert!(grant.output().status.success());
     until_record(&setup, "factory.worktree.reclaimed");
     assert!(!target.exists());
 }

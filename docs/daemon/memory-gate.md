@@ -39,14 +39,27 @@ command that cannot start exits 127, or 126 when it is not executable.
 A grant belongs to whoever acquired it. The daemon reads the sender of each gate line from its
 process, as it does for a run's comment:
 
-- A grant acquired inside a run belongs to that run's session.
+- A grant acquired inside a run belongs to that run's session, which the daemon reads from the
+  run's pane: the process whose parent is the daemon's tmux server (see
+  [tools.md](tools.md#who-calls-a-persons-tool)).
 - A grant acquired outside every run belongs to a person.
 
 The daemon refuses a release, a hand-over or a poll of a grant from any other sender, and leaves
 the grant as it was, as `grant 4 belongs to another run`. So a run that writes a raw line with a
-guessed id cannot end, take or give up another run's grant, or a person's. A line for a grant that
-no longer exists changes nothing, as before. A process inside a run whose session the daemon cannot
-read owns no grant, so its `acquire` fails at once, as `cannot tell which run asks: <reason>`.
+guessed id, or from a child that sets another run's `PRIORY_SESSION`, cannot end, take or give up
+another run's grant, or a person's. A line for a grant that no longer exists changes nothing, as
+before. A process inside a run whose session the daemon cannot read owns no grant, so its
+`acquire` fails at once, as `cannot tell which run asks: <reason>`. That covers a process whose
+own `PRIORY_SESSION`, or a parent's, differs from its run's pane: its release, hand-over or poll
+fails as `grant 4 is not yours: process 4120 sets PRIORY_SESSION to another session than its
+run's pane, process 4096`. It also covers a process that sets `PRIORY_SESSION` outside every pane
+of the daemon's tmux server, such as an orphan under init, and a process more than 64 levels
+below its pane.
+
+A run that starts a process outside both the daemon's tmux server and the agents slice, with no
+`PRIORY_SESSION`, reads as a person, so that process can end a person's grant. An agent without a jail can do so, for example
+with `systemd-run --user` that `setsid` detaches. A [jail](sandboxes.md) keeps every process under
+the run's pane.
 
 Off Linux, the daemon cannot read the sender. There every sender owns every grant, and the session
 the command sends names its task.

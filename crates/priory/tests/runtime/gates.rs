@@ -332,12 +332,9 @@ fn the_first_failure_after_an_answer_asks_nobody() {
     assert!(answered.status.success(), "{answered:?}");
     setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "-");
     let session = &setup.rows("runs")[1][4];
-    let gate = setup
-        .command(env!("CARGO_BIN_EXE_priory"))
-        .env("PRIORY_SESSION", session)
-        .arg("gate")
-        .output()
-        .unwrap();
+    let mut gate = setup.command(env!("CARGO_BIN_EXE_priory"));
+    gate.arg("gate");
+    let gate = setup.in_pane(session, &gate).output();
     let stderr = String::from_utf8_lossy(&gate.stderr);
     assert_eq!(gate.status.code(), Some(1), "{stderr}");
     assert!(!stderr.contains("A person decides"), "{stderr}");

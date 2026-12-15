@@ -129,14 +129,32 @@ reply, as `answer:` or `move:`. Every line on the socket is a run's, a person's 
 |---|---|
 | A run | `guard`, `private`, `evidence`, `connector_used`, `usage`, `scoped`, `news`, `gauge`, `budget`, a hook's signal, a tool call, `proof` |
 | A person | `answer`, `dismiss`, `act`, `overturn`, `lane_act`, `autopilot_off`, `seen`, `read`, `snooze`, `ack`, a report pick and comment, `plan_comment`, `plan_uncomment`, `push`, `subscribe`, `unsubscribe`, `todo`, `label`, `batch_edit`, `move`, `handover`, `deliver`, `keyboard`, `keyboard_return`, `keys`, `attach_issued` |
-| Either | `version`, `progress`, a memory gate, `add`, `outside` (each tool by its own rule) |
+| Either | `version`, `progress`, a [memory gate](memory-gate.md#who-owns-a-grant), `add`, `outside` (each tool by its own rule) |
 
 A run hands an ask over with its `hand_over` tool, which is a tool call, so the refused `handover`
 line costs it nothing. A memory gate only waits for room, so `priory memory acquire` works in both.
 
 A report comment or reply passes from a run only when its session is the session the daemon reads
-from the sending process, as `priory report reply` sends from a run's pane. The daemon stores it as
-the agent's, and only on the report of that run's own task while the run is live. It refuses a run's
+from the sending process, as `priory report reply` sends from a run's pane. The daemon reads that
+session from the run's pane: the process whose parent is the daemon's tmux server. The daemon gave
+the pane that variable when it started the run, and a run cannot change the environment of a
+process above its own. The daemon walks up from the sender and stops at the pane, so nothing above
+the pane counts, not even the tmux server's own environment. It refuses the line and names the
+process in these cases:
+
+- The sender, or a process between it and the pane, holds another `PRIORY_SESSION`.
+- A process sets `PRIORY_SESSION`, but the walk reaches init, the daemon's own parents or a user
+  manager without meeting a pane of the daemon's tmux server. An orphan that `setsid` detached is
+  one such process.
+- The walk passes 64 processes before it meets the pane.
+
+```text
+comment: the process that sent it claims another run's session (process 4120 sets PRIORY_SESSION to another session than its run's pane, process 4096). Priory changed nothing.
+```
+
+So a run cannot comment as another run's agent by starting a child with that run's session. The
+daemon stores a passing comment as the agent's, and only on the report of that run's own task
+while the run is live. It refuses a run's
 `resolve` and `reopen`, and a run's comment on any other task's report. A person's comment is
 stored as the person's, whatever session its line names. `desk`, `asks`, `task`, `ask` and `add`
 work from a run as from a person. The web view writes through `priory serve`, so the daemon reads the server's process: start
@@ -144,12 +162,16 @@ the server as a person, never from a run.
 
 A shell keeps the environment of the terminal server it runs in. When a run started that server,
 for example a tmux server, the server holds `PRIORY_SESSION`, and the daemon refuses a person's
-write from every shell in it. Restart the server from a person's shell.
+write from every shell in it. Restart the server from a person's shell. A run's comment from a pane
+in it still passes, since the walk stops at the pane.
 
 The check holds for a [jailed](sandboxes.md) run: the jail's own process namespace keeps every
 process under the run's pane, and the jail shows no cgroup files to move a process out of the
 slice. An agent without a jail runs as the person's user, so it can leave both marks, for example
-by starting a process with `systemd-run --user` that `setsid` detaches. That agent can also
+by starting a process with `systemd-run --user` that `setsid` detaches. Such a process reads as a
+person when it holds no `PRIORY_SESSION`, and is refused when it holds one. The same agent can start a
+process outside its pane with another run's session, for example with `tmux new-session -e
+PRIORY_SESSION=...`, and comment as that run's agent. That agent can also
 open the state file directly, so only the jail draws the line there. Off Linux the daemon cannot
 read the sender, and only the checks in `priory` apply. `priory-factory`'s `OutsideTool` lists
 which tools only a person calls, and its `SocketLine` lists who sends each line. The guard, `priory`
