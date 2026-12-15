@@ -1,0 +1,118 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.runbook.gate.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    },
+    "RunbookGate": {
+      "additionalProperties": false,
+      "description": "A person makes one step of a batch's runbook wait on another, or removes that gate.",
+      "properties": {
+        "after": {
+          "description": "The step it waits on.",
+          "type": "string"
+        },
+        "batch": {
+          "description": "The batch's key.",
+          "type": "string"
+        },
+        "by": {
+          "description": "Who wrote it.",
+          "type": "string"
+        },
+        "moment": {
+          "description": "What the gate holds: `start` or `merge`. Absent from a removal.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "remove": {
+          "description": "True removes the gate.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "runner": {
+          "description": "The runner that published it; null from a view-only machine or in a factory of one runner.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "step": {
+          "description": "The step that waits: an operational step's id, or a stack step's, its bottom entry's id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "batch",
+        "step",
+        "after",
+        "by",
+        "runner"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A person makes one step of a batch's runbook wait on another, or removes that gate.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/RunbookGate"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.runbook.gate",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.runbook.gate",
+  "type": "object"
+}

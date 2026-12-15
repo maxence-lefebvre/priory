@@ -367,8 +367,14 @@ reviews the boards. Smallest first within each change; change 1 first.
 1. Built. Runbooks, change 1: a read-only Runbooks page, one tab per going batch, with its stack steps,
    their pull requests, review states and checks, the header, progress bar and filter. It reads
    `GET /api/runbooks`, built from the batches and tasks listings.
-2. Not built. Runbooks, change 1: the `priory.runbook.*` messages, their fold into each runner's state, and the
-   `priory runbook` command for operational steps, gates, notes, order and done.
+2. Built ([events.md](../reference/events.md#runbooks), [cli.md](../reference/cli.md#asking-for-work),
+   [serve.md](../reference/serve.md#runbooks)). Runbooks, change 1: the `priory.runbook.*` messages, their fold
+   into each runner's state, and the `priory runbook` command for operational steps, gates, notes, order
+   and done. `/api/runbooks` lists the operational steps among the stack steps, each step with its
+   gates, and the notes. The page shows an operational step's number, status and title only; slice 3
+   adds the gate rows, the command and its environment tag, and counts a `done` step as done in the
+   tab. A factory of several runners still refuses batches, so a runbook shows on the page only on
+   the batch's own runner.
 3. Not built. Runbooks, change 1: operational steps, gates and notes in the view: Add a step, Edit, Move, Add a
    gate, Done, Delete, and the step detail with Copy.
 4. Not built. Runbooks, change 1: ready steps: the desk item, its count in the line, the push, and snooze.

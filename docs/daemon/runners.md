@@ -42,8 +42,8 @@ The daemon stores each claim, hold, alive, post and applied message in its state
 publishes it, so a crash between the two publishes it at the next start. The log keeps the first
 message of each id, so a message published twice adds nothing.
 
-A runner refuses an alive, hold, post, applied, answer, dismiss, task action or pool release
-message, or a claim, that names a runner with no file in `runners/`. It records the message as
+A runner refuses an alive, hold, post, applied, answer, dismiss, task action, pool release or
+runbook message, or a claim, that names a runner with no file in `runners/`. It records the message as
 `refused`, so a runner name the factory lacks owns no task and shows nothing on any desk.
 
 No runner checks who wrote a message. Write access to the log equals a person's approval on every

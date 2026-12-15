@@ -1,0 +1,14 @@
+{
+  "id": "5b1e8c2a-7d40-4f9e-a3b6-1c2d3e4f5a64",
+  "type": "priory.runbook.note",
+  "subject": "batch:2026-11-21-1",
+  "time": "2026-11-21T16:40:00Z",
+  "data": {
+    "batch": "batch:2026-11-21-1",
+    "note": "n1",
+    "text": "Apply the table in the morning, before the traffic peak.",
+    "by": "ana",
+    "runner": "desktop"
+  },
+  "links": []
+}
