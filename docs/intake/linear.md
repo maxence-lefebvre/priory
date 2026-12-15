@@ -89,8 +89,9 @@ state, such as `dropped: its issue ENG-7 moved to Canceled`. Two tasks stay:
 
 - A running task hears the change during its turn, as above, and its turn goes on. The news holds
   its next push and its result once (see [News during a turn](../daemon/routing.md#news-during-a-turn)).
-- On a `completed` type, a task that owns a pull request stays, since its own merge moves its issue
-  to Done.
+- A task that opened or waits on a pull request stays. Its own merge moves its issue to Done, and a
+  cancel fires its checks gate, so its agent wakes and deals with the pull request (see
+  [News during a turn](../daemon/routing.md#news-during-a-turn)).
 
 A change to any other type, such as back to Todo, drops nothing.
 

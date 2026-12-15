@@ -842,7 +842,7 @@ PRAGMA user_version = 190;
 
 /// The Linear issue each task was requested for with `--issue`, as `linear:<ID>`.
 pub(super) const SCHEMA_191: &str = "CREATE TABLE IF NOT EXISTS issue_links (
-  task     INTEGER PRIMARY KEY REFERENCES tasks (id),
+  task     INTEGER PRIMARY KEY,
   resource TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS issue_links_by_resource ON issue_links (resource);

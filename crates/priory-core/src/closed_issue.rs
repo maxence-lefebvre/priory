@@ -56,8 +56,9 @@ pub(crate) fn created(
 
 /// Drops each active task tied to the Linear issue of `message`, a state change to a completed or
 /// canceled state, as `priory cancel` does. A running task hears it as news during its turn instead
-/// (see `news`). A completed state leaves a task that owns a pull request, whose merge moves its
-/// issue to Done. Returns the tmux session of each run it ended.
+/// (see `news`). A task that opened or waits on a pull request stays: a merge moves its issue to
+/// Done, and a cancel fires its checks gate, so its agent closes what it opened. Returns the tmux
+/// session of each run it ended.
 pub(crate) fn closed(tx: &Transaction, message: &Message) -> rusqlite::Result<Vec<String>> {
     let data = &message.data;
     let to_type = data["to_type"].as_str().unwrap_or_default();
@@ -71,12 +72,12 @@ pub(crate) fn closed(tx: &Transaction, message: &Message) -> rusqlite::Result<Ve
         .prepare(
             "SELECT id FROM tasks WHERE state NOT IN ('done', 'failed', 'dropped', 'running')
              AND (key = ?1 OR id IN (SELECT task FROM issue_links WHERE resource = ?1))
-             AND (?2 = 'canceled' OR NOT EXISTS (SELECT 1 FROM pull_requests WHERE task = tasks.id))
+             AND NOT EXISTS (SELECT 1 FROM pull_requests WHERE task = tasks.id)
+             AND NOT EXISTS (SELECT 1 FROM owns WHERE task = tasks.id
+               AND resource GLOB 'github:*#*' AND resource != tasks.key)
              ORDER BY id",
         )?
-        .query_map(params![format!("linear:{issue}"), to_type], |row| {
-            row.get(0)
-        })?
+        .query_map([format!("linear:{issue}")], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     let why = format!("dropped: its issue {issue} moved to {to}");
     let mut kill = Vec::new();
