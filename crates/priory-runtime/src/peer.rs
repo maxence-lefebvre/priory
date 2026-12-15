@@ -123,24 +123,60 @@ pub fn session_of(peer: Peer) -> Result<Option<String>, String> {
     session_in(Path::new("/proc"), pid, std::process::id(), server)
 }
 
+/// Where `server` asks for the daemon's tmux server: a test's stand-in, else tmux.
+type Lookup = std::rc::Rc<dyn Fn() -> Option<u32>>;
+
 thread_local! {
-    static STAND_IN: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+    static LOOKUP: std::cell::RefCell<Option<Lookup>> = const { std::cell::RefCell::new(None) };
+    /// The server this tick found, with its start time, so a restarted server never passes for it.
+    static KNOWN: std::cell::Cell<Option<(u32, u64)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Starts a daemon tick: the next line that claims a session asks tmux for its server again.
+pub fn new_tick() {
+    KNOWN.set(None);
 }
 
 /// Runs `run` with process `server` standing in for the daemon's tmux server on this thread, as a
 /// test substitutes its terminal host.
 pub fn with_server<T>(server: u32, run: impl FnOnce() -> T) -> T {
-    let before = STAND_IN.replace(Some(server));
+    with_lookup(move || Some(server), run)
+}
+
+/// Runs `run` with `lookup` answering in place of tmux which process is the daemon's tmux server
+/// on this thread, so a test can change the server and count how often it is asked.
+pub fn with_lookup<T>(lookup: impl Fn() -> Option<u32> + 'static, run: impl FnOnce() -> T) -> T {
+    let before = LOOKUP.replace(Some(std::rc::Rc::new(lookup)));
+    let known = KNOWN.take();
     let result = run();
-    STAND_IN.set(before);
+    LOOKUP.set(before);
+    KNOWN.set(known);
     result
 }
 
-/// The daemon's tmux server, or this thread's stand-in for it.
+/// The daemon's tmux server: the one this tick found while that process still runs, else the one
+/// tmux or this thread's stand-in names now. No server is never kept, so the next line asks again.
 fn server() -> Option<u32> {
-    STAND_IN
-        .get()
-        .or_else(|| crate::runtime::server_pid()?.parse().ok())
+    if let Some((pid, started)) = KNOWN.get()
+        && start_of(pid) == Some(started)
+    {
+        return Some(pid);
+    }
+    let pid = match LOOKUP.with_borrow(Clone::clone) {
+        Some(lookup) => lookup(),
+        None => crate::runtime::server_pid().and_then(|pid| pid.parse().ok()),
+    };
+    KNOWN.set(pid.and_then(|pid| Some((pid, start_of(pid)?))));
+    pid
+}
+
+/// When process `pid` started, in clock ticks after boot, while it runs and is no zombie.
+fn start_of(pid: u32) -> Option<u64> {
+    let stat = fs::read_to_string(Path::new("/proc").join(pid.to_string()).join("stat")).ok()?;
+    // The fields after the command name, which may hold spaces, start at its last `)`.
+    let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
+    (fields.first() != Some(&"Z")).then_some(())?;
+    fields.get(19)?.parse().ok()
 }
 
 /// The `PRIORY_SESSION` of the pane above process `peer` in `proc`: the process whose parent is the
@@ -516,5 +552,54 @@ mod tests {
     fn the_peer_of_a_socket_pair_is_this_process() {
         let (one, _other) = UnixStream::pair().unwrap();
         assert_eq!(of(&one), Peer::Process(std::process::id()));
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_dead_server_is_asked_for_again_and_no_server_is_never_kept() {
+        use std::cell::Cell;
+        use std::process::Command;
+        use std::rc::Rc;
+        let mut first = Command::new("sleep").arg("30").spawn().unwrap();
+        let mut second = Command::new("sleep").arg("30").spawn().unwrap();
+        let (first_pid, second_pid) = (first.id(), second.id());
+        let asked = Rc::new(Cell::new(0));
+        let answer = Rc::new(Cell::new(Some(first_pid)));
+        let lookup = {
+            let (asked, answer) = (asked.clone(), answer.clone());
+            move || {
+                asked.set(asked.get() + 1);
+                answer.get()
+            }
+        };
+        let proc = tmux("restart", &[]);
+        proc.process(20, 3, &["PRIORY_SESSION=a"], USER);
+
+        with_lookup(lookup, || {
+            assert_eq!((server(), server()), (Some(first_pid), Some(first_pid)));
+            assert_eq!(asked.get(), 1, "one tick asks tmux once");
+            first.kill().unwrap();
+            first.wait().unwrap();
+            answer.set(Some(second_pid));
+            assert_eq!(
+                server(),
+                Some(second_pid),
+                "a dead server is asked for again"
+            );
+            assert_eq!(asked.get(), 2);
+            new_tick();
+            answer.set(None);
+            assert_eq!(
+                session_in(&proc.0, 20, 10, server),
+                Err(
+                    "process 20 sets PRIORY_SESSION outside a pane of the daemon's tmux server"
+                        .to_owned()
+                )
+            );
+            assert_eq!(server(), None);
+            assert_eq!(asked.get(), 4, "no server is never kept");
+        });
+        second.kill().unwrap();
+        second.wait().unwrap();
     }
 }
