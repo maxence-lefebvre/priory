@@ -208,6 +208,25 @@ fn a_view_only_machine_whose_older_build_ignored_the_runbook_shows_the_same_runb
 }
 
 #[test]
+fn a_trial_flagged_runbook_message_folds_the_same_on_a_runner_and_a_view_only_machine() {
+    let folder = Folder::new();
+    let mut trial = said("priory.runbook.step", step("Rotate the signing key"));
+    trial.data["trial"] = json!(true);
+    let log = [writes(), vec![trial]].concat();
+    let mut on_runner = runner(&folder, &log);
+    let mut on_view = view_only(&folder, &log);
+    assert_eq!(outcomes(&on_runner).last().unwrap(), "noted");
+    assert_eq!(tables(&on_runner), tables(&on_view));
+
+    // A restart replays only what an older build ignored, which neither machine has.
+    let before = tables(&on_runner);
+    fold::replay(&mut on_runner, &folder.factory).unwrap();
+    crate::runners::replay_ignored(&mut on_view, "v", &folder.factory).unwrap();
+    assert_eq!(tables(&on_runner), before);
+    assert_eq!(tables(&on_view), before);
+}
+
+#[test]
 fn a_gate_on_a_removed_step_and_an_add_whose_id_exists_are_refused() {
     let folder = Folder::new();
     let log = writes();
