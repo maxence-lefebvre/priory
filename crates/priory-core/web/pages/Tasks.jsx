@@ -1,6 +1,6 @@
 // Tasks (DESIGN.md, Tasks panel): every task, by saved view, facets and search; each row opens its page.
 import { memo, useEffect, useRef } from "react";
-import { TASK_VIEWS, filtered, olderPart, remoteId, runnerLine, runningNow, searched, taskFacets, taskViews } from "../tasks.js";
+import { TASK_VIEWS, filtered, olderPart, remoteId, runKey, runnerLine, runningNow, searched, taskFacets, taskViews } from "../tasks.js";
 import { askFor, asked } from "../data.js";
 import { searchOf } from "../frame.js";
 import { replace } from "../router.js";
@@ -10,7 +10,8 @@ import { PageState } from "../components/PageState.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { SavedViews } from "../components/SavedViews.jsx";
 import { RunningListRow, RunningTableRow, TaskListRow, TaskTableRow } from "../components/TaskRows.jsx";
-import { useRuns, useStore, useTasks } from "../hooks/useData.js";
+import { useStore, useTasks } from "../hooks/useData.js";
+import { useLiveRuns } from "../hooks/useLiveRuns.js";
 import { usePlace } from "./place.js";
 
 const EMPTY = {
@@ -35,8 +36,9 @@ function useTaskList() {
   useEffect(() => {
     if (current !== "ended" && wanted.all.tasks) askFor({ all: { ...wanted.all, tasks: false } });
   }, [current, wanted]);
-  // Running now's live runs, which also count on its chip in every view.
-  const { data: live, error: runsError } = useRuns(wanted);
+  // Running now's live runs, which also count on its chip in every view. A page's own read of the
+  // live runs alone, so a failure stays on Running now and the events poll goes on.
+  const { data: live, error: runsError } = useLiveRuns();
   return { ...useTasks(wanted), runs: live?.runs, runsError, href, current };
 }
 
@@ -90,10 +92,10 @@ const TaskSearch = memo(function TaskSearch({ query, base }) {
 
 // Running now's rows: one per live run, with its task's title, step, agent and model, runner and age.
 function runningRows(running, { query, wide, runners }) {
-  if (!wide) return running.map(({ run, task }) => <RunningListRow key={run.run} run={run} task={task} query={query} runners={runners} />);
+  if (!wide) return running.map(({ run, task }) => <RunningListRow key={runKey(run)} run={run} task={task} query={query} runners={runners} />);
   return (
     <table className="tbl tasks running"><thead><tr><th>State</th><th>Task</th><th>Title</th><th>Step</th><th>Agent and model</th>{runners ? <th>Runner</th> : null}<th className="r">Age</th><th className="go"><span className="sr">Open</span></th></tr></thead>
-      <tbody>{running.map(({ run, task }) => <RunningTableRow key={run.run} run={run} task={task} query={query} runners={runners} />)}</tbody></table>
+      <tbody>{running.map(({ run, task }) => <RunningTableRow key={runKey(run)} run={run} task={task} query={query} runners={runners} />)}</tbody></table>
   );
 }
 

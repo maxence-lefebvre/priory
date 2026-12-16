@@ -112,7 +112,8 @@ fn a_task_endpoint_names_the_batch_of_a_batch_entry() {
 }
 
 #[test]
-fn the_runs_endpoint_lists_the_runs_of_the_last_week_newest_first_with_outcome_model_and_tokens() {
+fn the_runs_endpoint_lists_the_runs_of_the_last_week_newest_first_with_outcome_model_and_tokens_and_the_live_ones_alone()
+ {
     let mut setup = Setup::new("runs", SERVE);
     setup.seed();
     let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
@@ -158,6 +159,25 @@ fn the_runs_endpoint_lists_the_runs_of_the_last_week_newest_first_with_outcome_m
     );
     assert_eq!(runs["older"], 1);
     assert!(runs["revision"].is_i64());
+    // Running now's read: the live runs alone, with no trace read and no count of older runs.
+    let live = api(&address, "/api/runs?live=1");
+    assert_eq!(
+        live["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|run| json!([
+                run["run"],
+                run["task"],
+                run["key"],
+                run["step"],
+                run["model"]
+            ]))
+            .collect::<Vec<_>>(),
+        [json!([93, 2, "cli:docs-2", "implement", null])]
+    );
+    assert_eq!(live["older"], Value::Null);
+    assert!(live["revision"].is_i64());
     let all = api(&address, "/api/runs?all=1");
     assert_eq!(all["runs"].as_array().unwrap().len(), 3);
     let output = setup.priory(&["runs", "--json"]);

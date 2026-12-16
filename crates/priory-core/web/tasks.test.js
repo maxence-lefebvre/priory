@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TASK_FACETS, TASK_VIEWS, elsewhere, filtered, hits, olderPart, remoteActs, remoteId, remoteSent, rowKey, runKey, runnerLine, searched, taskFacets, taskHref, taskLabel, taskViews, triageWords, workStep } from "./tasks.js";
+import { TASK_FACETS, TASK_VIEWS, elsewhere, filtered, hits, olderPart, remoteActs, remoteId, remoteSent, rowKey, runKey, runnerLine, runningNow, searched, taskFacets, taskHref, taskLabel, taskViews, triageWords, workStep } from "./tasks.js";
 
 // `/api/tasks` as the server sends it: in start order, ended tasks in it too.
 const tasks = [
@@ -153,4 +153,17 @@ test("one fresh runner of every remote row is said once, else each row says its 
   assert.equal(runnerLine([remote("a", "desktop", null)], ago, now), null, "never seen alive");
   assert.equal(runnerLine(tasks, ago, now), null, "local only");
   assert.equal(runnerLine([], ago, now), null);
+});
+
+test("Running now pairs each live run with its task: this runner's by id, another runner's by runner and key", () => {
+  const remote = { key: "linear:ENG-262", runner: "laptop", hold: "kept" };
+  const runs = [
+    { run: 4, task: null, runner: "laptop", key: "linear:ENG-262", step: "implement" },
+    { run: 5, task: null, runner: "server", key: "linear:ENG-262", step: "implement" },
+    { run: 30, task: 12, key: "ENG-244", step: "review" },
+    { run: 29, task: 3, key: "ENG-224", step: "implement", ended: "2026-11-21T09:00:00Z" },
+  ];
+  const running = runningNow([...tasks, remote], runs);
+  assert.deepEqual(running.map(({ run, task }) => [run.run, task.id ?? task.runner]), [[4, "laptop"], [30, 12]]);
+  assert.deepEqual(runningNow(tasks, runs).map(({ run }) => run.run), [30], "a remote task the search dropped drops its run");
 });

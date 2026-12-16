@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { QueriesObserver, QueryObserver } from "@tanstack/react-query";
+import { liveRuns } from "./reads/live.js";
 import { client, heldRevision, keyOf, moved, oldestRead, params, refreshMounted, restore, snapshot, staleAll, stuck, unread } from "./queries.js";
 
 // A server whose listings the test changes, which records each path read.
@@ -327,6 +328,17 @@ test("a page is stuck while a listing it shows failed with nothing live to draw"
   failing.set("runs", 500);
   await moved(cache);
   assert.equal(stuck(cache), false, "the poll reads a page that landed once");
+});
+
+test("a failed read of the live runs, which Tasks makes, leaves the page's poll going", async (t) => {
+  const { cache, failing, paths } = start(t);
+  failing.set("runs", 500);
+  const observer = new QueryObserver(cache, liveRuns());
+  t.after(observer.subscribe(() => {}));
+  await mount(t, cache, [["desk"], keyOf("tasks")]);
+  assert.equal(observer.getCurrentResult().status, "error");
+  assert.deepEqual(paths.sort(), ["/api/desk", "/api/runs?live=1", "/api/tasks"]);
+  assert.equal(stuck(cache), false);
 });
 
 test("a listing the device kept, whose live read fails, is stuck too", async (t) => {

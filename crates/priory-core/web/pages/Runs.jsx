@@ -54,7 +54,9 @@ function useRunList() {
     if (run) replace(runHref(run));
     else if (older) askFor({ all: { ...wanted.all, runs: true } });
   }, [run, older, wanted]);
-  return { ...read, href, current, missing: id !== null && read.data && !run && !older ? id : null };
+  // Until the read settles, a linked run shows the loading state, never "No run N" before it moves on.
+  const settling = id !== null && (Boolean(run) || older || read.isPlaceholderData);
+  return { ...read, href, current, settling, missing: id !== null && read.data && !settling ? id : null };
 }
 
 function body({ data, href, current, missing }, wide) {
@@ -82,7 +84,7 @@ function body({ data, href, current, missing }, wide) {
 export const RunsList = memo(function RunsList() {
   const read = useRunList();
   const { size } = usePlace();
-  if (!read.data) return <RowsList label="Runs" href={read.href}><PageState what="runs" error={read.error} /></RowsList>;
+  if (!read.data || read.settling) return <RowsList label="Runs" href={read.href}><PageState what="runs" error={read.error} /></RowsList>;
   const { head, rows } = body(read, size === "wide");
   return <RowsList label="Runs" href={read.href} views={head}>{rows}</RowsList>;
 });
@@ -90,7 +92,7 @@ export const RunsList = memo(function RunsList() {
 /** Runs alone on a phone. */
 export const RunsPage = memo(function RunsPage() {
   const read = useRunList();
-  if (!read.data) return <RowsPage label="Runs" href={read.href}><PageState what="runs" error={read.error} /></RowsPage>;
+  if (!read.data || read.settling) return <RowsPage label="Runs" href={read.href}><PageState what="runs" error={read.error} /></RowsPage>;
   const { head, rows } = body(read, false);
   return <RowsPage label="Runs" href={read.href} views={head}>{rows}</RowsPage>;
 });

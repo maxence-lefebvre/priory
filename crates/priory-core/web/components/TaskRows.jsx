@@ -169,14 +169,14 @@ const agentModel = (run) => [run.agent, run.model].filter(Boolean).join(", ") ||
 export const RunningListRow = memo(function RunningListRow({ run, task, query, runners }) {
   return (
     <div className="row" data-href={runHref(run)}><Tile state="running" />
-      <span className="l1"><a className="mono" href={runHref(run)} title={`task ${task.id}, run ${run.run}`}><Hit text={taskLabel(task.key)} query={query} /></a><span><Hit text={run.step} query={query} /></span><span>running</span><span className="age"><Time iso={run.started} /></span></span>
+      <span className="l1"><a className="mono" href={runHref(run)} title={task.id == null ? `task on ${task.runner}, run ${run.run}` : `task ${task.id}, run ${run.run}`}><Hit text={taskLabel(task.key)} query={query} /></a><span><Hit text={run.step} query={query} /></span><span>running</span><span className="age"><Time iso={run.started} /></span></span>
       <Title task={task} query={query} className="l2 r" /><span className="l3"><span>{agentModel(run)}</span>{runners && task.runner ? <span>{task.runner}</span> : null}<span>{`run ${run.run}`}</span></span><span className="chev"><Icon name="chevron-right" size="s15" /></span></div>
   );
 });
 
 export const RunningTableRow = memo(function RunningTableRow({ run, task, query, runners }) {
   return (
-    <tr data-href={runHref(run)}><td><StateWord state="running" /></td><td className="mono"><a href={runHref(run)} title={`task ${task.id}, run ${run.run}`}><Hit text={taskLabel(task.key)} query={query} /></a></td>
+    <tr data-href={runHref(run)}><td><StateWord state="running" /></td><td className="mono"><a href={runHref(run)} title={task.id == null ? `task on ${task.runner}, run ${run.run}` : `task ${task.id}, run ${run.run}`}><Hit text={taskLabel(task.key)} query={query} /></a></td>
       <td className="q full"><span className="line"><Title task={task} query={query} /></span></td><td><Hit text={run.step} query={query} /></td><td>{`${run.agent || "no agent"} `}<span className="t3">{run.model || ""}</span></td>
       {runners ? <td>{task.runner ?? ""}</td> : null}<td className="r"><Time iso={run.started} /></td><td className="go"><Icon name="chevron-right" size="s15" /></td></tr>
   );

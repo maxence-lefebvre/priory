@@ -747,6 +747,9 @@ fn route(
             }),
             Err(reply) => return reply,
         },
+        "/api/runs" if query == "live=1" => listing::revised(db, "runs", |db| {
+            listing::live_runs(db, Some(&served.runners)).map(Some)
+        }),
         "/api/runs" => match since(query) {
             Ok(since) => listing::revised(db, "runs", |db| {
                 listing::recent_runs(db, since.as_deref(), Some(&served.runners)).map(Some)

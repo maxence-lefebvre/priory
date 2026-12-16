@@ -152,6 +152,15 @@ fn a_view_only_machine_lists_another_runners_runs_recent_and_live() {
     let live = keyed(&queue["running"], ASKED_KEY);
     assert_eq!(live.len(), 1, "{queue}");
     assert_eq!(live[0]["run"], json!(run + 1), "{queue}");
+    // Running now's read lists the live run alone, with its runner and key and no task here.
+    let (_, live) = runner_http(&address, "GET", "/api/runs?live=1", "");
+    let live = keyed(&live["runs"], ASKED_KEY);
+    assert_eq!(
+        live.iter()
+            .map(|run| (&run["run"], &run["runner"], &run["task"]))
+            .collect::<Vec<_>>(),
+        [(&json!(run + 1), &json!("a"), &json!(null))],
+    );
     // Its runner lists its own run once, from its runs table only.
     let theirs = json_of(&a, &["runs", "--json"]);
     assert_eq!(keyed(&theirs["runs"], ASKED_KEY).len(), 1, "{theirs}");

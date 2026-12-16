@@ -51,3 +51,13 @@ test("/runs/<id> of a run no listing holds says so over the runs", (t) => {
   assert.match(html, /<p class="note" role="status">No run 7\. These are the runs Priory still lists\.<\/p><div class="scroll"><table class="tbl runs">/);
   assert.ok(!draw(t, RunsList, { href: "/runs/11", data: { [K("runs")]: RUNS } }).includes("No run"), "a listed run moves on to its task");
 });
+
+test("/runs/<id> shows the loading state, never No run, until the read of every run settles", (t) => {
+  // The week's runs hold no run 7 and leave 2 out: the page reads them all before it says so.
+  const week = draw(t, RunsList, { href: "/runs/7", data: { [K("runs")]: RUNS } });
+  assert.ok(!week.includes("No run"));
+  assert.ok(!week.includes("<table"), "no rows before the run moves on");
+  assert.match(week, /<div class="list" role="region" aria-label="Runs"><div class="lhead"><h1>Runs<\/h1><\/div><div class="scroll"><\/div><\/div>$/);
+  // A listed run draws nothing while it moves on to its task.
+  assert.ok(!draw(t, RunsPage, { href: "/runs/11", size: "compact", data: { [K("runs")]: RUNS } }).includes("<div class=\"row\""));
+});
