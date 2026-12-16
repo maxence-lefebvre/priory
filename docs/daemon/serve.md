@@ -238,7 +238,7 @@ subscribes:
 - for a [queue stall](room.md) once its desk row turns an alarm, after 5 minutes, so a stall the
   sweep scripts end tells nobody. The daemon records that it queued the push, so a stall sends one
   across a restart;
-- for a [queue jam](room.md#a-jammed-queue) once its head waited `[queue] jam_after`, once per jam,
+- for a [queue jam](room.md#jams) once its head waited `[queue] jam_after`, once per jam,
   under the `jam` kind;
 - for a `day` or `week` [spend cap](spend.md#new-runs-wait) once its window reaches it, and again
   only after the cap stopped being reached.
