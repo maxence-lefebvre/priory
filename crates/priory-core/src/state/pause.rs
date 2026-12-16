@@ -139,9 +139,10 @@ pub struct Visit {
 }
 
 /// Records that `person` looked at the desk at `at`, so its Since you looked starts there, or at
-/// task `task`, which clears that task's changed mark. Whole seconds, as inbox times are: the desk
-/// lists events from the visit's second on, so an event in that second shows again rather than
-/// never.
+/// task `task`, which clears that task's changed mark. A time no later than the visit changes
+/// nothing, so a stale client cannot move it back and a repeat bumps no revision. Whole seconds,
+/// as inbox times are: the desk lists events from the visit's second on, so an event in that
+/// second shows again rather than never.
 pub fn seen(db: &Connection, visit: &Visit) -> rusqlite::Result<String> {
     let (person, at) = (
         &visit.person,
@@ -150,14 +151,14 @@ pub fn seen(db: &Connection, visit: &Visit) -> rusqlite::Result<String> {
     let Some(task) = visit.task else {
         db.execute(
             "INSERT INTO visits (person, seen) VALUES (?1, ?2)
-             ON CONFLICT (person) DO UPDATE SET seen = ?2",
+             ON CONFLICT (person) DO UPDATE SET seen = excluded.seen WHERE excluded.seen > seen",
             [person, &at],
         )?;
         return Ok(format!("{person} looked at {at}"));
     };
     db.execute(
         "INSERT INTO task_visits (person, task, seen) VALUES (?1, ?2, ?3)
-         ON CONFLICT (person, task) DO UPDATE SET seen = ?3",
+         ON CONFLICT (person, task) DO UPDATE SET seen = excluded.seen WHERE excluded.seen > seen",
         params![person, task, at],
     )?;
     Ok(format!("{person} looked at task {task} at {at}"))
