@@ -812,6 +812,9 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .tbl.tasks td.q > .line > .tag { flex: none; }
 .tbl.tasks td.go { padding: 0 4px; text-align: center; color: var(--text-3); overflow: visible; }
 .tbl.tasks tr.remote .chev { vertical-align: middle; }
+/* Running now: Step, Agent and model, then Runner or Age, Age, and the chevron. */
+.tbl.running th:nth-child(4) { width: 150px; } .tbl.running th:nth-child(5) { width: 250px; } .tbl.running th:nth-child(6) { width: 140px; }
+.tbl.running th:nth-child(7) { width: 90px; } .tbl.running th.go { width: 32px; }
 .row .l2.t3 { color: var(--text-3); font-weight: 400; }
 .note.runners { padding: 8px var(--gutter) 0; color: var(--text-3); }
 .wide .note.runners { padding: 6px 20px 0; }

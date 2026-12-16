@@ -1,8 +1,10 @@
-// Runs (DESIGN.md, Runs panel): the runs of the last 7 days, newest first; each row opens its task.
+// Runs (DESIGN.md, Runs panel): the runs of the last 7 days, newest first; each row opens its task at
+// the run. The nav does not offer it, and `/runs/<id>` moves on to the run's task page.
 import { memo, useEffect } from "react";
-import { RUN_FACETS, RUN_VIEWS, duration, runState, runViews, tokenText } from "../runs.js";
+import { RUN_FACETS, RUN_VIEWS, duration, linkedRun, runHref, runState, runViews, tokenText } from "../runs.js";
 import { filtered, olderPart, taskLabel } from "../tasks.js";
 import { askFor, asked } from "../data.js";
+import { replace } from "../router.js";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
 import { Facets, OlderRow, RowsList, RowsPage, facetPicks, facetQuery, listView } from "../components/Lists.jsx";
 import { PageState } from "../components/PageState.jsx";
@@ -13,12 +15,12 @@ import { useMinute } from "../hooks/useScreen.js";
 import { usePlace } from "./place.js";
 
 // A table's cell is the mono one, a list's link.
-const KeyLink = ({ run, cell }) => <a className={cell ? undefined : "mono"} href={`/tasks/${run.task}`} title={`task ${run.task}`}>{taskLabel(run.key)}</a>;
+const KeyLink = ({ run, cell }) => <a className={cell ? undefined : "mono"} href={runHref(run)} title={`task ${run.task}`}>{taskLabel(run.key)}</a>;
 
 const RunListRow = memo(function RunListRow({ run, now }) {
   const tokens = tokenText(run.tokens);
   return (
-    <div className="row" data-href={`/tasks/${run.task}`}><Tile state={runState(run)} />
+    <div className="row" data-href={runHref(run)}><Tile state={runState(run)} />
       <span className="l1"><KeyLink run={run} /><span>{run.step}</span><span>{runState(run)}</span><span className="age"><Time iso={run.started} /></span></span>
       <span className="l2 r">{[run.agent, run.model].filter(Boolean).join(", ") || "no agent"}</span>
       <span className="l3"><span>{`run ${run.run}`}</span>{run.outcome ? <span>{run.outcome}</span> : null}<span>{duration(run, now)}</span>{tokens ? <span>{`${tokens} tokens`}</span> : null}</span>
@@ -28,7 +30,7 @@ const RunListRow = memo(function RunListRow({ run, now }) {
 
 const RunTableRow = memo(function RunTableRow({ run, now }) {
   return (
-    <tr data-href={`/tasks/${run.task}`}><td><StateWord state={runState(run)} /></td><td className="r">{run.run}</td><td className="mono"><KeyLink run={run} cell /></td><td>{run.step}</td>
+    <tr data-href={runHref(run)}><td><StateWord state={runState(run)} /></td><td className="r">{run.run}</td><td className="mono"><KeyLink run={run} cell /></td><td>{run.step}</td>
       <td>{`${run.agent || ""} `}<span className="t3">{run.model || ""}</span></td><td>{run.outcome || ""}</td><td className="r">{duration(run, now)}</td><td className="r">{tokenText(run.tokens)}</td><td className="r"><Time iso={run.started} /></td></tr>
   );
 });
@@ -43,10 +45,19 @@ function useRunList() {
   useEffect(() => {
     if (current !== "recent" && wanted.all.runs) askFor({ all: { ...wanted.all, runs: false } });
   }, [current, wanted]);
-  return { ...useRuns(wanted), href, current };
+  const read = useRuns(wanted);
+  // `/runs/<id>` opens the run on its task's page, once the runs read holds it, the older ones too.
+  const id = linkedRun(href);
+  const run = id === null ? null : read.data?.runs?.find((each) => each.run === id);
+  const older = id !== null && !run && current === "recent" && read.data?.older > 0 && !wanted.all.runs;
+  useEffect(() => {
+    if (run) replace(runHref(run));
+    else if (older) askFor({ all: { ...wanted.all, runs: true } });
+  }, [run, older, wanted]);
+  return { ...read, href, current, missing: id !== null && read.data && !run && !older ? id : null };
 }
 
-function body({ data, href, current }, wide) {
+function body({ data, href, current, missing }, wide) {
   const picks = facetPicks(href, RUN_FACETS);
   const all = data.runs ?? [];
   const views = runViews(filtered(all, picks, RUN_FACETS));
@@ -55,7 +66,8 @@ function body({ data, href, current }, wide) {
     { key: "recent", label: "Recent", count: views.recent.length + counted, on: current === "recent" },
     { key: "live", label: "Live", count: views.live.length, on: current === "live" },
   ];
-  const head = <><SavedViews views={chips} base="/runs" facets={facetQuery(picks)} /><Facets view={current} picks={picks} specs={RUN_FACETS} base="/runs" items={all} /></>;
+  const note = missing === null ? null : <p className="note" role="status">{`No run ${missing}. These are the runs Priory still lists.`}</p>;
+  const head = <><SavedViews views={chips} base="/runs" facets={facetQuery(picks)} /><Facets view={current} picks={picks} specs={RUN_FACETS} base="/runs" items={all} />{note}</>;
   const list = views[current];
   const empty = current === "live" ? "No run is live. A run shows here while an agent works on a step." : "No run in the last 7 days. A run shows here once a task's step starts an agent.";
   if (!list.length && !unloaded) return { head, rows: <p className="empty">{empty}</p> };

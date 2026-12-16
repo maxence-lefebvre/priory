@@ -18,11 +18,11 @@ export async function check({ hooked, evaluate, until, sleep, change, screen }) 
     const found = await evaluate(`({ same: ${HELD}.row === held.row, open: document.querySelector("#app details.facet").open, scroll: ${LIST}.scrollTop })`);
     return found.same && found.open && found.scroll === scroll ? true : { ...found, before: scroll };
   });
-  await hooked("a row of Runs opens its task", "/runs", `${LIST}?.querySelector("tr[data-href] td:nth-child(4)")`, {}, async () => {
+  await hooked("a row of Runs opens its task at the run", "/runs", `${LIST}?.querySelector("tr[data-href] td:nth-child(4)")`, {}, async () => {
     const href = await evaluate(`${LIST}.querySelector("tr[data-href]").dataset.href`);
     await evaluate(`${LIST}.querySelector("tr[data-href] td:nth-child(4)").click()`);
     await until('location.pathname.startsWith("/tasks/")', "the task");
-    return (await evaluate("location.pathname")) === href || href;
+    return (await evaluate("location.pathname + location.hash")) === href || href;
   });
   await hooked("Runs whose first read fails says why in the list's place, and draws its rows once it reads", "/runs", 'document.querySelector("#app .pagestate")', { cold: true, fails: ["/api/runs"] }, async () => {
     const said = await evaluate('document.querySelector("#app .pagestate")?.innerText ?? ""');

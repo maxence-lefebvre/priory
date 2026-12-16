@@ -199,7 +199,7 @@ export const Run = memo(function Run({ id, run, scores, context }) {
   return (
     <li id={id}>
       <Tile state={run.ended ? run.end || "moved" : "running"} size="sm" />
-      <span><b>{run.step}</b>, run <span className="mono">{run.id}</span>{`, ${minutes} min${run.outcome ? `, ${run.outcome}` : ""}${tokens ? `, ${tokens} tokens` : ""}`}
+      <span><b>{run.step}</b>, run <span className="mono">{run.id}</span>{`${[run.agent, run.model].filter(Boolean).map((part) => `, ${part}`).join("")}, ${minutes} min${run.outcome ? `, ${run.outcome}` : ""}${tokens ? `, ${tokens} tokens` : ""}`}
         {scores.length ? <ol className="scores" aria-label={`Scores of run ${run.id}`}>{scores.map((score) => (
           <li key={score.scorer}><Tile state={score.verdict} size="sm" /><span><span className="mono">{score.scorer}</span> <span className={`v t-${role(score.verdict)}`}>{score.verdict}</span><span className="meta">{score.reason}</span></span></li>
         ))}</ol> : null}

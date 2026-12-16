@@ -374,7 +374,7 @@ fn task_json_prints_the_task_endpoints_body() {
 }
 
 #[test]
-fn a_task_endpoint_shows_its_brief_plan_pull_request_and_each_runs_tokens() {
+fn a_task_endpoint_shows_its_brief_plan_pull_request_and_each_runs_model_and_tokens() {
     let mut setup = Setup::new("task-detail", SERVE);
     setup.seed();
     let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
@@ -398,7 +398,7 @@ fn a_task_endpoint_shows_its_brief_plan_pull_request_and_each_runs_tokens() {
         .unwrap();
     }
     let ended = json!({ "type": "factory.step.ended",
-        "data": { "task": "1", "run": "3", "step": "plan", "tokens": serde_json::from_str::<Value>(tokens).unwrap() } });
+        "data": { "task": "1", "run": "3", "step": "plan", "model": "claude-opus-5-5", "tokens": serde_json::from_str::<Value>(tokens).unwrap() } });
     db.execute(
         "INSERT INTO trace (id, type, time, event) VALUES ('e1', 'factory.step.ended', '2026-11-17T10:30:00Z', ?1)",
         [ended.to_string()],
@@ -491,7 +491,9 @@ fn a_task_endpoint_shows_its_brief_plan_pull_request_and_each_runs_tokens() {
         run["tokens"],
         serde_json::from_str::<Value>(tokens).unwrap()
     );
+    assert_eq!(run["model"], "claude-opus-5-5");
     assert_eq!(task["runs"][0]["tokens"], Value::Null);
+    assert_eq!(task["runs"][0]["model"], Value::Null);
 }
 
 /// The plan a task endpoint returns once task 1 has a passed result for each of `steps`, in order.

@@ -239,10 +239,12 @@ async function holds(name, path, ready, script) {
 }
 const SETTLE = (ms) => `await new Promise((done) => setTimeout(done, ${ms}));`;
 const ROW = 'document.querySelector(".row")';
+// Follows a link to PATH, as a click on one the page drew: the nav offers no Runs.
+const FOLLOW = (path) => `{ const link = Object.assign(document.createElement("a"), { href: "${path}" }); document.body.append(link); link.click(); link.remove(); }`;
 const TITLE = (name) => `document.querySelector("#app h1")?.textContent === "${name}"`;
 
 await holds("Back and forward draw the page of their address", "/queue", TITLE("Queue"),
-  `(async () => { document.querySelector('a[href="/runs"]').click(); ${SETTLE(500)} const there = ${TITLE("Runs")} && location.pathname === "/runs";
+  `(async () => { ${FOLLOW("/runs")} ${SETTLE(500)} const there = ${TITLE("Runs")} && location.pathname === "/runs";
     history.back(); ${SETTLE(500)} const back = ${TITLE("Queue")}; history.forward(); ${SETTLE(500)} return there && back && ${TITLE("Runs")}; })()`);
 await holds("a search string stays as it is written", "/tasks?view=ended&band=now", TITLE("Tasks"),
   'location.href.endsWith("/tasks?view=ended&band=now")');
@@ -366,7 +368,7 @@ await hooked("a first read that failed is read again within 6 s", "/runs", 'docu
 });
 await hooked("a first read that fails after a move from a page that polls is read again within 8 s", "/more", 'document.querySelector("#app nav")', { cold: true, fails: ["/api/runs"] }, async () => {
   await sleep(2500);
-  await evaluate(`document.querySelector('a[href="/runs"]').click()`);
+  await evaluate(FOLLOW("/runs"));
   await sleep(1000);
   await evaluate("hook.fails = []");
   await sleep(8000);
@@ -543,7 +545,7 @@ await hooked("a refused answer's ask stays, also once the page is left and opene
   }
   await until(`${REVISION} === "99"`, "the refused ask's revision");
   await sleep(5000);
-  await evaluate(`document.querySelector('a[href="/runs"]').click()`);
+  await evaluate(FOLLOW("/runs"));
   await until(TITLE("Runs"), "Runs");
   await evaluate("history.back()");
   await until('document.querySelector(".drawer .opt")', "the ask");

@@ -92,7 +92,7 @@ export function taskTabs(task, tasks, open, wide) {
     (open || answeredAsks(task.asks || [], task.id).length) && ["asks", "Asks", open || null, "t-wait"],
     pr && ["pr", pr[1], ran.length ? `${passed}/${ran.length}` : null, sum && `t-${STATES[sum.state][0]}`, ran.length ? `${pr[1]}, ${passed} of ${ran.length} checks passed` : null],
     activity > 0 && ["activity", "Activity", activity, "t-dim"],
-    task.runs?.length > 0 && ["runs", "Runs", task.runs.length, "t-dim"],
+    task.runs?.length > 0 && [`run-${task.runs.at(-1).id}`, "Runs", task.runs.length, "t-dim"],
     wide && terminalRun(task) && ["terminal", "Terminal"],
   ].filter(Boolean);
 }

@@ -222,8 +222,10 @@ and the rubric red `--count`.
 
 - A view file (R8.2) describes the wide layout. On compact screens, each leaf panel becomes a tab
   in the tree's order. The bottom bar shows the first four and a "More" tab for the rest.
-- The default view puts the desk first, then asks, tasks and runs, then the inbox, the queue,
-  reports, flows and costs. On a phone, these last five sit under "More". The queue is also a
+- The default view puts the desk first, then asks and tasks, then the inbox, the queue,
+  reports, flows and costs. On a phone, these last five sit under "More". The nav never offers
+  the `runs` panel, even when a view file names it: a run opens from its task's page, and the
+  Tasks panel's Running now view lists the live ones. See [Runs panel](#runs-panel). The queue is also a
   saved view of the desk on wide screens, and the Desk's Up next strip links to its panel.
   A view file that names the `terminal` panel adds Terminal, which lists the running tasks, each a
   link to its task page's terminal. The default view leaves it out.
@@ -243,7 +245,7 @@ and the rubric red `--count`.
   Add lives beside the Answer capsule instead, in the thumb's reach (see [Add](#add)).
   It stays sticky below the safe-area inset.
 - **Tab bar**, `--tab-bar` (60 px plus the bottom safe area), on `--bar`: Desk, Asks, Tasks,
-  Runs, More, each an icon and a label. The active tab sits on `--raised` in `--text`, with
+  Inbox, More, each an icon and a label. The active tab sits on `--raised` in `--text`, with
   `--radius-md`. The Desk tab carries the open-ask count as an 11 px mono numeral in `--count`,
   with no fill.
 - The page never scrolls sideways. Only tables, diagrams and the terminal scroll inside their own
@@ -253,12 +255,12 @@ and the rubric red `--count`.
 
 - **Top bar**: the factory name, the connection state while it is lost, and the [Add](#add)
   button on the right.
-- **Rail**, `--rail` (72 px) on `--bar`: the default view's panels (Desk, Asks, Tasks, Runs,
+- **Rail**, `--rail` (72 px) on `--bar`: the default view's panels (Desk, Asks, Tasks,
   Inbox, Queue, Reports, Flows and Costs), each an icon over a label, then Runbooks, Journals and
   Settings at the bottom. The active item sits on `--raised` in `--text`. The Desk item carries the open-ask
   count as on the tab bar.
 - **List**: the selected view as an explorer list (below), at least 600 px wide at 1440 px. It
-  holds no facet column and no histogram: facets are chips, and the histogram lives in Runs.
+  holds no facet column and no histogram: facets are chips.
 - **Drawer**, `--drawer` (640 px) on `--surface`: the selected ask, task or run. It opens beside
   the list and never covers it. A person who arrives on the Desk's Needs me view finds its oldest
   ask open in the drawer, its row marked; once they close it, the drawer stays empty until they
@@ -1004,7 +1006,7 @@ open Priory window when there is one.
   person on every device, which clears its dot until its next change. Another runner's task has
   none. The Asks list marks an ask the same way, by its task.
 - A live run shows its duration counting up once per minute, not per second. Tapping a run opens
-  its task's page, which holds the runs table and the terminal.
+  its task's page at that run, which holds its Activity timeline and the terminal.
 - Tokens add up input, output and cache tokens: "640", "1.5k", "312k", "3.3M". The task page's
   trace and the Costs panel use the same format.
 - Another runner's task row shows its hold's tile and word in place of the state, and its workflow
@@ -1043,7 +1045,8 @@ It adds no token: it reuses `.task-acts`, `.acts-note`, `.writeform`, `--action-
 
 ### Tasks panel
 
-Every task. Saved views: Active (not `done`, `failed` or `dropped`, in start order), Changed (each
+Every task. Saved views: Active (not `done`, `failed` or `dropped`, in start order), Running now
+(below), Changed (each
 task that changed since the person last looked at the Desk, ended ones too, newest change first),
 Blocked, and Ended (newest first), each with a count. Changed opens with one line in `--text-3`:
 "Changed since you looked at 23:12, newest change first.", with the date when the visit was not
@@ -1065,12 +1068,26 @@ Runner facet then offers each runner with its count, as the Asks list's does: th
   matches them. `/` focuses the box, unless the person types in a field such as the Say box, and
   `Esc` in the box clears it; a `kbd` hint shows which, hidden on touch screens. No match reads
   "No task matches “q”." in place of the view's empty text.
+- **Running now**: one row per live run of `/api/runs`, newest first, whose task the view's facets
+  and search keep. Its chip counts them once the runs are read. The wide table's columns are
+  State (`running`), Task, Title, Step, Agent and model, then Runner in a factory of several
+  runners, and Age, the time since the run started. A phone row puts the key, step, `running` and
+  age on line 1, the title on line 2, and the agent and model, runner and run id on line 3. A row
+  opens its task's page at the run, `/tasks/<task>#run-<id>`. Empty: "No run is live. A run shows
+  here while an agent works on a step." Before the runs are read it shows the page's loading
+  state.
 - **Runner line**: when every shown row of another runner has one runner, seen alive in the last
   10 minutes, one line over the rows in `--text-3` reads "54 run on desktop, last seen just now.",
   counting those rows only, and the rows drop their own. Otherwise each row keeps its line. A list
   of this runner's tasks only, or an empty one, shows no line.
 
 ### Runs panel
+
+No nav item, key or More row opens it. It answers `/runs`, so old links and a view file's tree
+still draw it, and its rows open their task's page at the run, `/tasks/<task>#run-<id>`.
+`/runs/<id>` moves on to that address once the runs listing holds the run, reading the runs older
+than 7 days when it has to. For a run the listing does not hold, a note over the rows reads "No
+run 7. These are the runs Priory still lists."
 
 The runs of the last 7 days, newest first. Saved views: Recent and Live. Facet chips: Outcome, Agent and
 Step. A run's outcome is both its state from the [State tile](#state-tile) table (`running` while
@@ -1120,7 +1137,8 @@ What starts next and why. Saved views: Waiting, Held and Last day, each with a c
 - **Section tabs**: the ask detail's section chips, as in-page links: Task, Issue, Asks, PR,
   Activity, Runs and Terminal. A tab jumps to its section and marks the one in view. The task keeps one address,
   `/tasks/<id>`. Task always shows. Each other tab shows only when its section does, and Terminal
-  only on a wide screen. Runs jumps to the newest run in the Activity timeline. With no open ask,
+  only on a wide screen. Runs jumps to the newest run in the Activity timeline. Each run row there
+  has the id `run-<id>`, so `/tasks/<task>#run-<id>` opens the page at that run. With no open ask,
   Asks jumps to the newest answered ask there.
 - A tab's counter follows its label in 400 weight. Asks counts open asks in `--count`, with no
   counter at 0. PR reads passed of the checks that ran, "2/2", in the checks' sum state color, and a
@@ -1182,7 +1200,7 @@ What starts next and why. Saved views: Waiting, Held and Last day, each with a c
   otherwise), the type
   in plain words in bold, as in the Inbox panel, and the subject, then what it did under them in `--text-2`, worded as `priory task ID`
   prints it: "kept, still queued" or "woke, delivered as prompt, fired wait 3".
-- A **run** row shows its step in bold, its id in mono, its minutes, outcome and tokens. Under it, one row per scorer
+- A **run** row shows its step in bold, its id in mono, its agent and model, its minutes, outcome and tokens. Under it, one row per scorer
   with the run's latest score: its verdict tile, the scorer in mono, the verdict word in its role's
   text color, and the reason under them in `--text-2`. A run with no score shows no row.
   After them, one plain text row per context record, with no tile and its time in mono: "Context
@@ -1635,7 +1653,7 @@ run.
   `9` pick an option of the open ask (twice for a command), `n` adds a task, `Esc` closes. `s`
   snoozes the open ask for 1 h when it is open, not snoozed, belongs to a task on this runner, and
   the page is online with no answer sending. `t` opens the open ask's task. `/` searches the list. `g` then a letter opens a
-  panel: `d` Desk, `a` Asks, `t` Tasks, `r` Runs, `i` Inbox, `q` Queue. `g` then `n` opens the
+  panel: `d` Desk, `a` Asks, `t` Tasks, `i` Inbox, `q` Queue. `g` then `n` opens the
   next ask: the open ask that ranks first, the one the Answer capsule opens. With no open ask it
   opens Asks, which says so. The chord waits 1.5 s for its letter. Any other key ends the chord and acts as itself, so `g` then `Esc` still closes. Single-key shortcuts never fire inside an input or an open sheet.
 - **Shortcuts sheet.** `?` opens it at any width. It is a modal `dialog` over `--scrim`, like Add's:

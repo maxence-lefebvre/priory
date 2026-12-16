@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { RUN_FACETS, RUN_VIEWS, duration, runState, runViews, tokenText } from "./runs.js";
+import { RUN_FACETS, RUN_VIEWS, duration, linkedRun, runHref, runState, runViews, tokenText } from "./runs.js";
 import { filtered } from "./tasks.js";
 
 // `/api/runs` as the server sends it: newest first.
@@ -45,4 +45,9 @@ test("a run's tokens add up its four counts in thousands or millions, and none s
   assert.equal(tokenText({ input: 640, output: 0 }), "640");
   assert.equal(tokenText({ input: 1_100_000, output: 150_000, cache_read: 2_000_000, cache_write: 0 }), "3.3M");
   assert.equal(tokenText(null), "");
+});
+
+test("a run opens its task's page at the run, and /runs/<id> names it", () => {
+  assert.equal(runHref(runs[1]), "/tasks/12#run-30");
+  assert.deepEqual(["/runs/30", "/runs/30?view=live", "/runs", "/runs/x", "/tasks/30"].map(linkedRun), [30, 30, null, null, 30]);
 });

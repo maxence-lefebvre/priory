@@ -14,7 +14,7 @@ const tasks = [
 const ids = (list) => list.map((task) => task.id);
 
 test("the saved views split the tasks into active in start order, blocked, and ended newest first", () => {
-  assert.deepEqual(TASK_VIEWS, ["active", "changed", "blocked", "ended"]);
+  assert.deepEqual(TASK_VIEWS, ["active", "running", "changed", "blocked", "ended"]);
   const views = taskViews(tasks);
   assert.deepEqual(ids(views.active), [3, 12, 7]);
   assert.deepEqual(ids(views.changed), []);

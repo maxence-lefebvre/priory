@@ -46,13 +46,13 @@ const Answered = memo(function Answered({ id, ask, live, level }) {
   );
 });
 
-/** `anchors` maps a row's key to the id a tab jumps to. */
+/** `anchors` maps a row's key to the id a tab jumps to. Each run is `run-<id>`, which `/runs/<id>` and the Runs tab open. */
 const Row = memo(function Row({ row, task, nameOf, anchors }) {
   const id = anchors[row.key];
   if (row.kind === "ask") return <Answered id={id} ask={row.item} live={!ENDED.includes(task.state)} level={task.auto_answer} />;
   if (row.kind === "event") return <InboxRow event={row.item} task={task.id} nameOf={nameOf} />;
   const run = String(row.item.id);
-  return <Run id={id} run={row.item} scores={(task.scores || []).filter((score) => score.run === run)} context={(task.context || []).filter((line) => line.run === run)} />;
+  return <Run id={`run-${run}`} run={row.item} scores={(task.scores || []).filter((score) => score.run === run)} context={(task.context || []).filter((line) => line.run === run)} />;
 });
 
 /** `askAnchor`: the newest answered ask takes the Asks tab's jump, when the task has no open ask. */
@@ -71,8 +71,7 @@ export const Activity = memo(function Activity({ task, tasks, askAnchor }) {
   const rows = activityOf(task);
   if (!rows.length) return null;
   const nameOf = taskNamer(tasks);
-  const newest = (kind) => rows.find((row) => row.kind === kind)?.key;
-  const anchors = { [newest("run")]: "runs", ...(askAnchor ? { [newest("ask")]: "asks" } : {}) };
+  const anchors = askAnchor ? { [rows.find((row) => row.kind === "ask")?.key]: "asks" } : {};
   const row = (each) => <Row key={each.key} row={each} task={task} nameOf={nameOf} anchors={anchors} />;
   return (
     <Section id="activity" icon="history" title="Activity" meta="newest first">

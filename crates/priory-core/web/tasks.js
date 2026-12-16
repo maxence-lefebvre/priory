@@ -2,7 +2,7 @@
 
 const ENDED = ["done", "failed", "dropped"];
 
-export const TASK_VIEWS = ["active", "changed", "blocked", "ended"];
+export const TASK_VIEWS = ["active", "running", "changed", "blocked", "ended"];
 
 /**
  * `/api/tasks` in start order as each saved view lists it: changed tasks newest change first, ended
@@ -15,6 +15,16 @@ export function taskViews(tasks) {
     blocked: tasks.filter((task) => task.state === "blocked"),
     ended: tasks.filter((task) => ENDED.includes(task.state)).sort((a, b) => b.since.localeCompare(a.since)),
   };
+}
+
+/**
+ * Running now: each live run of `/api/runs` whose task `tasks` holds, newest first, as { run, task }.
+ * `tasks` is the listing after its facets and search, so they keep or drop the run with its task.
+ * @param {any[]} tasks @param {any[]} runs
+ */
+export function runningNow(tasks, runs) {
+  const byId = new Map(tasks.filter((task) => task.id != null).map((task) => [task.id, task]));
+  return runs.filter((run) => !run.ended && byId.has(run.task)).map((run) => ({ run, task: byId.get(run.task) }));
 }
 
 /** A task's name in the views: its key without the source, `linear:ENG-245` as "ENG-245". @param {string | null | undefined} key */

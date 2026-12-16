@@ -38,10 +38,16 @@ test("Runs draws its table and list rows as before React", (t) => {
   const html = draw(t, RunsList, { href: "/runs", data: { [K("runs")]: RUNS } });
   assert.match(html, /<a href="\/runs\?view=recent" aria-current="true">Recent<span class="num">4<\/span><\/a><a href="\/runs\?view=live" aria-current="false">Live<span class="num">1<\/span><\/a>/);
   assert.match(html, /<table class="tbl runs"><thead><tr><th>State<\/th><th class="r">Run<\/th><th>Task<\/th><th>Step<\/th><th>Agent and model<\/th><th>Outcome<\/th><th class="r">Duration<\/th><th class="r">Tokens<\/th><th class="r">Started<\/th><\/tr><\/thead>/);
-  assert.match(html, /<tr data-href="\/tasks\/2"><td><span class="sti t-[a-z]+"><svg[^>]*>.*?<\/svg>moved<\/span><\/td><td class="r">10<\/td><td class="mono"><a href="\/tasks\/2" title="task 2">ENG-2<\/a><\/td><td>plan<\/td><td> <span class="t3"><\/span><\/td><td>planned<\/td><td class="r">1 h 5 min<\/td><td class="r"><\/td><td class="r"><time/);
+  assert.match(html, /<tr data-href="\/tasks\/2#run-10"><td><span class="sti t-[a-z]+"><svg[^>]*>.*?<\/svg>moved<\/span><\/td><td class="r">10<\/td><td class="mono"><a href="\/tasks\/2#run-10" title="task 2">ENG-2<\/a><\/td><td>plan<\/td><td> <span class="t3"><\/span><\/td><td>planned<\/td><td class="r">1 h 5 min<\/td><td class="r"><\/td><td class="r"><time/);
   assert.match(html, /<tr class="grp" data-older="runs"><td colSpan="9">Loading older runs…<\/td><\/tr><\/tbody><\/table><\/div><\/div>$/);
   const phone = draw(t, RunsPage, { href: "/runs?view=live", size: "compact", data: { [K("runs")]: RUNS } });
   assert.match(phone, /<span class="l2 r">claude, opus<\/span><span class="l3"><span>run 11<\/span><span>\d+ (min|h \d+ min)<\/span><span>12k tokens<\/span><\/span>/);
   assert.ok(!phone.includes("data-older"));
   assert.match(draw(t, RunsList, { href: "/runs?view=live", data: { [K("runs")]: { runs: [] } } }), /<p class="empty">No run is live. A run shows here while an agent works on a step.<\/p>/);
+});
+
+test("/runs/<id> of a run no listing holds says so over the runs", (t) => {
+  const html = draw(t, RunsList, { href: "/runs/7", data: { [K("runs")]: { runs: RUNS.runs, older: 0 } } });
+  assert.match(html, /<p class="note" role="status">No run 7\. These are the runs Priory still lists\.<\/p><div class="scroll"><table class="tbl runs">/);
+  assert.ok(!draw(t, RunsList, { href: "/runs/11", data: { [K("runs")]: RUNS } }).includes("No run"), "a listed run moves on to its task");
 });
