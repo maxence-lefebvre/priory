@@ -1,11 +1,11 @@
 use super::*;
 
 /// Reads the issue of `task`, when keep-busy picked it, again before its next step starts, and ends
-/// the task as a duplicate when someone else took the issue: an open pull request that no task of
-/// its key opened is linked to it, or, before the task holds a pull request, a person moved it to a
-/// started state. A pull request from the branch of a task of its key, or a branch stacked on it,
-/// is that task's own even before its GitHub event arrives. True when it ended the task. A failed
-/// read lets the step start.
+/// the task as a duplicate when someone else took the issue: an open pull request that is no work
+/// of a task of its key is linked to it, or, before the task holds a pull request, a person moved
+/// it to a started state. A pull request a task of its key opened, from the branch of such a task
+/// or a branch stacked on it, or based on one, is that task's own even before its GitHub event
+/// arrives. A pull request the task only waits on is not its own. True when it ended the task. A failed read lets the step start.
 pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> {
     let key: Option<String> = db
         .query_row(
@@ -26,29 +26,23 @@ pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> 
         }
         Some(Ok(claims)) => claims,
     };
-    let own: Vec<(i64, String)> = db
+    let own: Vec<String> = db
         .prepare(
-            "SELECT pull_requests.task, lower(pull_requests.resource) FROM pull_requests
+            "SELECT lower(pull_requests.resource) FROM pull_requests
              JOIN tasks ON tasks.id = pull_requests.task WHERE tasks.key = ?1",
         )?
-        .query_map([key.as_deref()], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .query_map([key.as_deref()], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     let branches: Vec<String> = db
         .prepare("SELECT branch FROM tasks WHERE key = ?1 AND branch IS NOT NULL")?
         .query_map([key.as_deref()], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    let holds_one = own.iter().any(|(of, _)| *of == task);
-    let foreign = claims
-        .pull_requests
-        .iter()
-        .filter(|pull| {
-            !pull
-                .branch
-                .as_deref()
-                .is_some_and(|head| branches.iter().any(|own| ours(own, head)))
-        })
-        .map(|pull| &pull.resource)
-        .find(|pull| !own.iter().any(|(_, own)| *own == pull.to_lowercase()));
+    let holds_one: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pull_requests WHERE task = ?1)",
+        [task],
+        |row| row.get(0),
+    )?;
+    let foreign = foreign(db, &claims.pull_requests, &own, &branches)?;
     // A person moves the issue to review once the task's own pull request is up.
     let started = match claims.started {
         Some(_) if holds_one => None,
@@ -59,7 +53,12 @@ pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> 
     };
     let reason = match (started, foreign) {
         (Some(state), _) => format!("duplicate: a person moved {issue} to {state}"),
-        (None, Some(pull)) => format!("duplicate: pull request {pull} is linked to {issue}"),
+        (None, Some(pull)) => {
+            format!(
+                "duplicate: pull request {} is linked to {issue}",
+                pull.resource
+            )
+        }
         (None, None) => return Ok(false),
     };
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -70,6 +69,85 @@ pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> 
     }
     Ok(true)
 }
+
+/// The first of `linked` that is no work of a task with the key: not in `own`, the pull requests
+/// those tasks opened, with a head on none of their `branches`, and based on none of
+/// them nor on the head of a linked pull request that is theirs. A base the daemon cannot read
+/// counts as no one's.
+fn foreign<'a>(
+    db: &Connection,
+    linked: &'a [priory_intake::intake::LinearLinked],
+    own: &[String],
+    branches: &[String],
+) -> rusqlite::Result<Option<&'a priory_intake::intake::LinearLinked>> {
+    let on_a_branch = |name: &str| branches.iter().any(|own| ours(own, name));
+    let (mut theirs, mut left): (Vec<_>, Vec<_>) = linked.iter().partition(|pull| {
+        own.contains(&pull.resource.to_lowercase())
+            || pull.branch.as_deref().is_some_and(on_a_branch)
+    });
+    let mut bases = std::collections::HashMap::new();
+    'stacks: while !left.is_empty() {
+        let heads: Vec<&str> = theirs
+            .iter()
+            .filter_map(|pull| pull.branch.as_deref())
+            .collect();
+        for at in 0..left.len() {
+            let pull: &'a priory_intake::intake::LinearLinked = left[at];
+            let resource = pull.resource.as_str();
+            if !bases.contains_key(resource) {
+                bases.insert(resource, base(db, resource)?);
+            }
+            if bases[resource]
+                .as_deref()
+                .is_some_and(|base| on_a_branch(base) || heads.contains(&base))
+            {
+                theirs.push(left.remove(at));
+                continue 'stacks;
+            }
+        }
+        break;
+    }
+    Ok(left.first().copied())
+}
+
+/// The base branch of pull request `resource`, `github:owner/name#number`: from its pull request
+/// row, else from its newest GitHub event, else read on GitHub within a few seconds.
+fn base(db: &Connection, resource: &str) -> rusqlite::Result<Option<String>> {
+    let Some((repo, number)) = resource
+        .strip_prefix("github:")
+        .and_then(|rest| rest.rsplit_once('#'))
+        .and_then(|(repo, number)| Some((repo, number.parse::<u64>().ok()?)))
+    else {
+        return Ok(None);
+    };
+    let known: Option<String> = db
+        .query_row(KNOWN_BASE, [resource], |row| row.get(0))
+        .optional()?;
+    if known.is_some() {
+        return Ok(known);
+    }
+    match priory_runtime::runtime::pull_request_base(repo, number, BASE_READ) {
+        Ok(base) => Ok(Some(base)),
+        Err(error) => {
+            eprintln!("priory daemon: keep busy: reading the base of {resource}: {error}");
+            Ok(None)
+        }
+    }
+}
+
+/// The base of pull request `?1` the daemon already knows. The inbox half repeats the expression
+/// of the `inbox_by_pull_nocase` index, so it seeks the index instead of scanning the inbox.
+const KNOWN_BASE: &str = "SELECT base FROM pull_requests WHERE lower(resource) = lower(?1)
+     UNION ALL SELECT * FROM (SELECT json_extract(data, '$.base_branch') FROM inbox
+       WHERE ('github:' || json_extract(data, '$.repo') || '#' || json_extract(data, '$.pull_request'))
+           COLLATE NOCASE = ?1
+         AND json_extract(data, '$.pull_request') IS NOT NULL
+         AND type LIKE 'github.pull_request%' AND json_extract(data, '$.base_branch') IS NOT NULL
+       ORDER BY seq DESC LIMIT 1)
+     LIMIT 1";
+
+/// How long the read of a linked pull request's base may take: it runs on the daemon's tick.
+const BASE_READ: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Whether `head` is the branch `own` or a branch of a stack named after it, such as `own-api`.
 fn ours(own: &str, head: &str) -> bool {
@@ -95,4 +173,35 @@ fn during_a_run(
         params![key, at],
         |row| row.get(0),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_known_base_is_read_from_the_inbox_by_a_seek_in_any_case() {
+        let db = crate::state::memory();
+        db.execute(
+            "INSERT INTO inbox (id, type, time, data, links, outcome)
+             VALUES ('e1', 'github.pull_request.opened', '2026-01-01T00:00:00Z', ?1, '[]', 'noted')",
+            [json!({ "repo": "Acme/App", "pull_request": 12, "base_branch": "priory/1-fix" })
+                .to_string()],
+        )
+        .unwrap();
+
+        assert_eq!(
+            base(&db, "github:acme/app#12").unwrap().as_deref(),
+            Some("priory/1-fix")
+        );
+        let plan = crate::state::query_plan(&db, KNOWN_BASE);
+        assert!(
+            plan.contains("SEARCH inbox USING INDEX inbox_by_pull_nocase (<expr>=?)")
+                && !plan.contains("SCAN inbox"),
+            "{plan}"
+        );
+        db.execute_batch("DROP INDEX inbox_by_pull_nocase").unwrap();
+        let plan = crate::state::query_plan(&db, KNOWN_BASE);
+        assert!(plan.contains("SCAN inbox"), "{plan}");
+    }
 }
