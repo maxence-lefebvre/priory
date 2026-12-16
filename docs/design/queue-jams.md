@@ -32,6 +32,17 @@ and `[queue] jam_agent`, its desk row kind is `jam`, and its event is `priory.qu
 `[queue] jam_after` defaults to 30 minutes. The signal is on by default, since it only adds a row
 and one push. An agent starts only when `jam_agent` names one.
 
+The default comes from the `priory_room_tasks_waiting` gauge over 4 weeks on two runners. An
+episode is a run of consecutive minutes with a task waiting for room.
+
+| Runner | Episodes | Median | p90 | p95 | p99 | Max | Reached 30 min | Reached 60 min |
+| ------ | -------- | ------ | --- | --- | --- | --- | -------------- | -------------- |
+| Busiest | 145 | 2 min | 9 min | 21 min | 78 min | 284 min | 4 | 2 |
+| Second | | | | 8 min | | 13 min | 0 | 0 |
+
+30 minutes sits above the busiest runner's p95, so a jam fires about once a week there, and never on
+the second runner.
+
 ### A new row kind, not a wider stall
 
 A stall means "short even with no live run". It drives the sweep scripts, which free disk or
