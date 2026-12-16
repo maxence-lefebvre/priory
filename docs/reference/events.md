@@ -1430,9 +1430,10 @@ Runners hold their leases across a gap in these, as
 | ----- | ---- | ------- |
 | `diocese` | string | The diocese's machine, named by its hostname |
 | `pushes` | boolean | The diocese serves the web view, a browser subscribes there, and it sends ask notifications, so a runner sends none for its asks while it hears the diocese. A reader takes a message without it as false |
+| `pushes_notes` | boolean | The diocese also sends the notifications of runners' notes, so a runner sends none for its own notes while it hears the diocese. A reader takes a message without it as false, and keeps sending its notes |
 
 ```json
-{ "diocese": "diocese", "pushes": true }
+{ "diocese": "diocese", "pushes": true, "pushes_notes": true }
 ```
 
 ### `priory.ask.answered`
@@ -1579,6 +1580,28 @@ never posted. Subject: `<runner>:<ask>`.
     "revisions": [],
     "refused": []
   }
+}
+```
+
+### `priory.notify.posted`
+
+A runner posts a note one of its tasks sent with the [`notify` tool](tools.md#notifytitle-text).
+Only a view-only machine keeps it, as a report on its desk, and notifies for it once, as it does
+for another runner's ask. Subject: `<runner>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner whose task sent the note |
+| `key` | string | The key of the task that sent it |
+| `title` | string | The note's title, at most 120 characters: the notification shows only this |
+| `text` | string or null | The note's detail, for the desk only |
+
+```json
+{
+  "runner": "desktop",
+  "key": "github:acme/widgets#42",
+  "title": "Pull request #43 is green and ready for review",
+  "text": null
 }
 ```
 

@@ -905,3 +905,12 @@ INSERT INTO cost_backfill (next, until) SELECT 0, NULL
 WHERE NOT EXISTS (SELECT 1 FROM cost_backfill);
 PRAGMA user_version = 193;
 ";
+
+// The time of the newest diocese heartbeat that said it sends the notifications of runners' notes.
+// An older diocese says `pushes` but drops notes, so a runner keeps sending its own until this.
+pub(super) const SCHEMA_194: &str = "CREATE TABLE IF NOT EXISTS diocese_notes (
+  id   INTEGER PRIMARY KEY CHECK (id = 1),
+  last INTEGER NOT NULL
+);
+PRAGMA user_version = 194;
+";

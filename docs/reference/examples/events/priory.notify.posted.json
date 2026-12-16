@@ -1,0 +1,13 @@
+{
+  "id": "6b2d9e41-7c3a-5f18-a0b9-c1d2e3f4a5b6",
+  "type": "priory.notify.posted",
+  "subject": "desktop",
+  "time": "2026-11-21T10:00:03Z",
+  "data": {
+    "runner": "desktop",
+    "key": "github:acme/widgets#42",
+    "title": "Pull request #43 is green and ready for review",
+    "text": null
+  },
+  "links": []
+}

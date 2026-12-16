@@ -1,0 +1,99 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.notify.posted.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    },
+    "NotifyPosted": {
+      "additionalProperties": false,
+      "description": "A runner posts a note one of its tasks sent with the `notify` tool. Only a view-only machine\nkeeps it, as a report on its desk, and notifies for it as it does for another runner's ask.",
+      "properties": {
+        "key": {
+          "description": "The key of the task that sent it.",
+          "type": "string"
+        },
+        "runner": {
+          "description": "The runner whose task sent the note.",
+          "type": "string"
+        },
+        "text": {
+          "description": "The note's detail, for the desk only, or null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "The note's one-line title, at most 120 characters: the notification shows only this.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "runner",
+        "key",
+        "title",
+        "text"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A runner posts a note one of its tasks sent with the `notify` tool. Only a view-only machine\nkeeps it, as a report on its desk, and notifies for it as it does for another runner's ask.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/NotifyPosted"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.notify.posted",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.notify.posted",
+  "type": "object"
+}

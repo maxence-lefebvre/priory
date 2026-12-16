@@ -218,7 +218,7 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   `e1`: it can move and take gates, but its pull requests say when it is done.
 - `priory post SOURCE LINE`: stores one report line on the inbox for a person to read. Only
   Priory itself posts as `autopilot`, `cli`, `factory`, `github`, `intake`, `keep-busy`, `linear`,
-  `priory`, `schedule`, `slack`, `stall` or `upgrade`, so the command refuses those sources.
+  `notify`, `priory`, `schedule`, `slack`, `stall` or `upgrade`, so the command refuses those sources.
   `SOURCE` is 1 to 32 lowercase letters, digits or hyphens, and `LINE` is one line, cut at 500
   characters. It prints the line's inbox seq. See [desk.md](../daemon/desk.md#reports).
 

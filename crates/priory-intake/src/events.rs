@@ -1478,6 +1478,10 @@ pub struct DioceseAlive {
     /// notifications, so runners send none for asks while it is heard. Absent means false.
     #[serde(default)]
     pub pushes: bool,
+    /// The diocese also sends the notifications of runners' notes, so a runner sends none for
+    /// its own notes while it is heard. Absent means false: an older diocese sends none.
+    #[serde(default)]
+    pub pushes_notes: bool,
 }
 
 /// A person answers an ask of another runner, with `priory answer RUNNER:ASK`. Only that runner
@@ -1560,6 +1564,21 @@ pub struct AskPosted {
     /// `plan_file`, or null. An older runner leaves it out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan_file: Option<serde_json::Value>,
+}
+
+/// A runner posts a note one of its tasks sent with the `notify` tool. Only a view-only machine
+/// keeps it, as a report on its desk, and notifies for it as it does for another runner's ask.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NotifyPosted {
+    /// The runner whose task sent the note.
+    pub runner: String,
+    /// The key of the task that sent it.
+    pub key: String,
+    /// The note's one-line title, at most 120 characters: the notification shows only this.
+    pub title: String,
+    /// The note's detail, for the desk only, or null.
+    pub text: Option<String>,
 }
 
 /// A person comments on lines of the plan an ask of another runner shows, with

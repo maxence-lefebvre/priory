@@ -370,6 +370,15 @@ fn take_line(
             replied(search::tldr(db, &call.session, &call.arguments, counter)),
             None,
         )),
+        Ok(Input::Call(call)) if call.tool == "notify" => Ok((
+            replied(crate::notes::tool(
+                db,
+                &call,
+                trace.runner.as_deref(),
+                crate::stall::clock(),
+            )?),
+            None,
+        )),
         Ok(Input::Call(call)) if call.tool == "progress" => {
             Ok((replied(progress::tool(db, &call, trace)?), None))
         }
