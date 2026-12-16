@@ -141,7 +141,7 @@ fn push_kind(item: &Value) -> &'static str {
     match item["kind"].as_str().unwrap_or_default() {
         "ask" => "ask",
         "prompt" | "command" => "uncertain",
-        "stall" => "stall",
+        "stall" | "jam" => "stall",
         "report" if what.starts_with("intake: ") => "intake",
         "report" if what.starts_with("priory: landed wrong: ") => "landed",
         _ => "stopped",

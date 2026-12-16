@@ -902,6 +902,19 @@
           ],
           "description": "`lane` or `trigger`: what the queue takes turns between inside a band; oldest first when\nunset."
         },
+        "jam_after": {
+          "default": null,
+          "description": "How long the head of the queue waits for room, for any cause, before the queue is jammed:\nthe desk shows an alarm and a push goes out; 30 minutes when unset.",
+          "pattern": "^0*[1-9][0-9]*[smhd]$",
+          "type": "string"
+        },
+        "jam_agent": {
+          "description": "The agent of the built-in `jam` workflow, which decides what to do about a jam; no agent\nstarts without one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "overlap": {
           "default": true,
           "description": "Whether a task waits for an earlier active task that changes the same files; true when unset.",

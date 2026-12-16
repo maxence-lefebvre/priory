@@ -924,3 +924,26 @@ CREATE TRIGGER IF NOT EXISTS grant_runs_end AFTER DELETE ON grants
 BEGIN DELETE FROM grant_runs WHERE grant_id = old.id; END;
 PRAGMA user_version = 195;
 ";
+
+// The queue's jams: its head waited for room, for any cause, from `since`. A jam turns an alarm at
+// `alarmed`, with the push in `push_queue` row `row`, and starts the jam agent task `agent` once.
+pub(super) const SCHEMA_196: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS jams (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  task     INTEGER NOT NULL REFERENCES tasks (id),
+  resource TEXT NOT NULL,
+  missing  TEXT,
+  holders  TEXT NOT NULL DEFAULT '[]',
+  line     TEXT NOT NULL DEFAULT '',
+  since    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  alarmed  TEXT,
+  row      INTEGER,
+  agent    INTEGER REFERENCES tasks (id),
+  ended    TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_jam ON jams ((ended IS NULL)) WHERE ended IS NULL;
+",
+    bumps!("jams"),
+    "PRAGMA user_version = 196;
+"
+);

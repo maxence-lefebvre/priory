@@ -369,13 +369,13 @@ pub(super) fn guard_env(factory: &Factory) -> impl Iterator<Item = String> {
 }
 
 /// The repository a task works in: its own, else its trigger's for a task stored before tasks
-/// had one; a sweeper's is the `[sweep]` repository.
+/// had one; a sweeper's and a jam agent's is the `[sweep]` repository.
 pub(crate) fn repo_of<'f>(
     factory: &'f Factory,
     trigger: &str,
     repo: Option<&'f str>,
 ) -> Option<&'f str> {
-    if trigger == stall::TRIGGER {
+    if trigger == stall::TRIGGER || trigger == crate::jam::TRIGGER {
         return Some(factory.sweep().repo());
     }
     repo.or_else(|| factory.triggers.get(trigger)?.value.repo.as_deref())

@@ -114,6 +114,23 @@ fn queue_age_takes_a_duration() {
 }
 
 #[test]
+fn a_jam_agent_must_exist() {
+    let good = "name = \"demo\"\n\n[queue]\njam_after = \"45m\"\njam_agent = \"implementer\"\n";
+    let ok = check(&factory("jam-ok", &with("factory.toml", good)));
+    let unknown = good.replace("\"implementer\"", "\"unblocker\"");
+    let unknown = check(&factory("jam-agent", &with("factory.toml", &unknown)));
+
+    assert_eq!((ok.code, ok.stderr.as_str()), (0, ""));
+    assert_eq!(
+        (unknown.code, unknown.stderr.as_str()),
+        (
+            1,
+            "factory.toml:3: the jam agent `unblocker` does not exist\n"
+        )
+    );
+}
+
+#[test]
 fn overlap_ignore_takes_path_globs() {
     let good =
         "name = \"demo\"\n\n[queue]\noverlap_ignore = [\"pnpm-lock.yaml\", \"**/Cargo.lock\"]\n";

@@ -92,6 +92,8 @@ pub(crate) fn admissible<'r>(
     let mut head = None;
     let mut waiting = BTreeMap::new();
     let mut stall = None;
+    // The head that waits for room, and what it lacks, for the queue's jam.
+    let mut jammed = None;
     let mut planned = false;
     for admission in queued {
         let Some(step) = factory
@@ -186,8 +188,14 @@ pub(crate) fn admissible<'r>(
         };
         let waits = match (busy, head) {
             (Some(reason), _) => Some(reason),
-            // The sweeper frees the room the queue waits for, so it never waits for room itself.
-            (None, _) if admission.trigger == crate::stall::TRIGGER => None,
+            // The sweeper and the jam agent free the room the queue waits for, so neither waits
+            // for room itself.
+            (None, _)
+                if admission.trigger == crate::stall::TRIGGER
+                    || admission.trigger == crate::jam::TRIGGER =>
+            {
+                None
+            }
             // A cloud run takes no room here, so it never waits for it or behind a task that does.
             (None, _) if agent.is_some_and(|(_, agent)| crate::cloud::is_cloud(agent)) => None,
             (None, Some((head, cause))) => {
@@ -220,6 +228,14 @@ pub(crate) fn admissible<'r>(
                             .filter(|_| room::fits_ever(measured, share, need))
                         {
                             head = Some((admission.task, short.cause()));
+                            jammed = Some((
+                                admission.task,
+                                room::Short {
+                                    resource: short.resource,
+                                    missing: short.missing.clone(),
+                                    reason: String::new(),
+                                },
+                            ));
                             // Waiting only for live runs to end is backpressure, not a stall.
                             stall = room::wait(measured, share, room::Need::default(), need)
                                 .map(|short| (admission.task, short));
@@ -243,6 +259,14 @@ pub(crate) fn admissible<'r>(
                     }
                     Err(error) => {
                         head = Some((admission.task, room::UNMEASURED));
+                        jammed = Some((
+                            admission.task,
+                            room::Short {
+                                resource: room::UNMEASURED,
+                                missing: "unknown".to_owned(),
+                                reason: String::new(),
+                            },
+                        ));
                         *waiting.entry(room::UNMEASURED).or_default() += 1;
                         Some(format!("waits for room: cannot measure it: {error}"))
                     }
@@ -273,6 +297,11 @@ pub(crate) fn admissible<'r>(
         crate::preempt::withdraw(db)?;
     }
     crate::stall::record(db, stall.as_ref().map(|(task, short)| (*task, short)))?;
+    crate::jam::record(
+        db,
+        factory,
+        jammed.as_ref().map(|(task, short)| (*task, short)),
+    )?;
     Ok(Pass {
         admission: None,
         promised,
@@ -296,14 +325,15 @@ pub(crate) fn filtered(
         return Ok(None);
     };
     let (labels, started): (Option<String>, bool) = db.query_row(
-        "SELECT labels, trigger IN (?2, ?3, ?4) OR EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id)
+        "SELECT labels, trigger IN (?2, ?3, ?4, ?5) OR EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id)
            OR EXISTS (SELECT 1 FROM actions WHERE actions.task = tasks.id)
          FROM tasks WHERE id = ?1",
         params![
             task,
             crate::tools::LEAD_TRIGGER,
             crate::consult::TRIGGER,
-            crate::stall::TRIGGER
+            crate::stall::TRIGGER,
+            crate::jam::TRIGGER
         ],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;

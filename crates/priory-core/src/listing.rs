@@ -104,13 +104,13 @@ fn ask_order() -> String {
 }
 
 /// A desk item's priority in the desk alerts model (`docs/design/desk-alerts.md`), from its kind
-/// alone, except a stall that `stall::escalate` turns into an alarm. The desk ranks by it (see `rank`).
+/// alone, except a stall or a jam that `stall::escalate` turns into an alarm. The desk ranks by it (see `rank`).
 const PRIORITY: &str = "CASE
        WHEN desk.kind IN ('blocked', 'failed', 'prompt', 'command', 'delivery', 'base')
          OR desk.kind = 'report' AND (desk.what LIKE 'intake: %'
            OR desk.what LIKE 'priory: landed wrong: %' OR desk.what LIKE 'stall: %')
          THEN 'alarm'
-       WHEN desk.kind IN ('ask', 'pattern', 'stall', 'review')
+       WHEN desk.kind IN ('ask', 'pattern', 'stall', 'jam', 'review')
          OR desk.kind = 'memory' AND desk.what LIKE 'holds %'
          THEN 'warning'
        WHEN desk.kind IN ('held', 'retired', 'memory') THEN 'caution'
@@ -133,6 +133,9 @@ const DESK_TITLE: &str = concat!(
          WHEN desk.kind = 'delivery' THEN 'an answer did not reach its session'
          WHEN desk.kind = 'stall' THEN (SELECT 'the queue is stalled: short of ' || resource
            FROM stalls WHERE stalls.id = desk.id)
+         WHEN desk.kind = 'jam' THEN (SELECT 'the queue is jammed: task ' || task || ' waits for '
+             || CASE resource WHEN 'unmeasured' THEN 'room' ELSE resource END
+           FROM jams WHERE jams.id = desk.id)
          WHEN desk.kind = 'review' THEN (SELECT scope || CASE WHEN lane IS NULL AND batch IS NULL
              THEN ' stay at their' ELSE ' stays at its' END || ' review limit'
            FROM review_limits WHERE review_limits.id = desk.id)
@@ -277,6 +280,11 @@ const DESK: &str = concat!(
                  'short of ' || stalls.resource || ' by ' || stalls.missing || '; task '
                    || stalls.task || ' waits for room'
                FROM stalls LEFT JOIN tasks ON tasks.id = stalls.task WHERE stalls.ended IS NULL
+               UNION ALL
+               SELECT 0, jams.since, 'jam', jams.id, jams.task, tasks.lane, jams.line
+               FROM jams LEFT JOIN tasks ON tasks.id = jams.task
+               WHERE jams.ended IS NULL AND jams.alarmed IS NOT NULL
+                 AND NOT EXISTS (SELECT 1 FROM stalls WHERE stalls.ended IS NULL)
                UNION ALL
                SELECT 0, reached, 'review', id, NULL, lane,
                  scope || ' stayed at ' || their || ' review limit since ' || reached || ': '

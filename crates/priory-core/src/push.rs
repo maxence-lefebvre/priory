@@ -147,7 +147,8 @@ impl Kind {
             (_, "prompt" | "command") => Some(Kind::Uncertain),
             (_, "cap") => Some(Kind::Cap),
             (_, "landed") => Some(Kind::Landed),
-            (_, "stall") => Some(Kind::Stall),
+            // A jam is the queue's other alarm, so the stall choice covers it.
+            (_, "stall" | "jam") => Some(Kind::Stall),
             _ => None,
         }
     }
@@ -745,6 +746,13 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
                 .map(|(title, _)| (title, "/queue".to_owned())),
             None => None,
         }
+    } else if state.as_deref() == Some("jam") {
+        // Only the row the alarm queued sends.
+        match crate::jam::pushed(db, item, row)? {
+            true => crate::listing::alarm(db, "jam", &serde_json::json!(item), now)?
+                .map(|(title, _)| (title, "/queue".to_owned())),
+            false => None,
+        }
     } else if state.as_deref() == Some("delivery") {
         // Only the ask's latest delivery stands on the desk, under the ask's name.
         let name = db
@@ -821,7 +829,7 @@ fn repeated(
     Ok(item.map(|item| {
         let url = match (kind.as_str(), item["task"].as_i64()) {
             ("ask", _) => ask_page(&id),
-            ("stall", _) => "/queue".to_owned(),
+            ("stall" | "jam", _) => "/queue".to_owned(),
             (_, Some(task)) => task_page(task),
             _ => "/".to_owned(),
         };

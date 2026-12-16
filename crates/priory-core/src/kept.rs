@@ -191,12 +191,13 @@ pub(crate) fn stop(
 /// investigator's or a sweeper's task stays on its runner, so no filter excludes it.
 fn excluded(db: &Connection, trace: &Trace, task: i64) -> rusqlite::Result<Option<String>> {
     let (labels, exempt): (Option<String>, bool) = db.query_row(
-        "SELECT labels, trigger IN (?2, ?3, ?4) FROM tasks WHERE id = ?1",
+        "SELECT labels, trigger IN (?2, ?3, ?4, ?5) FROM tasks WHERE id = ?1",
         params![
             task,
             crate::tools::LEAD_TRIGGER,
             crate::consult::TRIGGER,
-            crate::stall::TRIGGER
+            crate::stall::TRIGGER,
+            crate::jam::TRIGGER
         ],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
