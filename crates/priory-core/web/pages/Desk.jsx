@@ -1,9 +1,9 @@
 // The Desk (DESIGN.md, Desk): what needs a person, the one next thing, Up next and Since you looked,
 // by saved view. A wide Desk draws a table; a phone's ends with the Answer capsule.
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { askHeading, cardOptions, routedMark, runnerOf } from "../asks.js";
 import { asked, cache, deskReadAt, deskShownAt, refresh } from "../data.js";
-import { actionNote, autopilotView, batchParts, capsuleWords, countHead, countWords, deskModel, dueParts, mergeSince, nextLink, onRoom, plural, rowAction, sinceGroups, taskRepo } from "../desk.js";
+import { actionNote, autopilotView, batchParts, capsuleWords, countHead, countWords, deskModel, dueParts, folds, mergeSince, nextLink, onRoom, plural, rowAction, sinceGroups, taskRepo } from "../desk.js";
 import { DESK_VIEWS } from "../frame.js";
 import { role } from "../icons.js";
 import { droppedNote, sinceWords, unheardNote, unroutedNote } from "../inbox.js";
@@ -233,6 +233,7 @@ function itemActs(item, revision, prefix) {
 }
 
 const ItemRow = memo(function ItemRow({ item, tasks, revision }) {
+  const [whole, setWhole] = useState(false);
   if (item.kind === "memories") return <MemoriesRow item={item} />;
   // An uncertain command, like an uncertain prompt, waits on a person to check what happened.
   const kind = ["prompt", "command"].includes(item.kind) ? "prompt" : ["blocked", "failed", "held", "batch"].includes(item.kind) ? item.kind : "queued";
@@ -244,7 +245,8 @@ const ItemRow = memo(function ItemRow({ item, tasks, revision }) {
     <div className="row">
       <Tile state={kind} />
       <span className="l1">{key}<span>{item.step || ""}</span><span>{item.kind}</span>{item.task && item.kind !== "batch" ? <PrsTag task={{}} id={item.task} tasks={tasks} /> : null}<span className="age"><Time iso={item.since} /></span></span>
-      <span className={`l2 r t-${role(kind)}`}><Linked text={line} repo={repo} /></span>{next ? <span className="l3"><Linked text={next} repo={repo} /></span> : null}{itemActs(item, revision, "")}</div>
+      <span className={`l2 r t-${role(kind)}${whole ? " whole" : ""}`}><Linked text={line} repo={repo} /></span>{next ? <span className="l3"><Linked text={next} repo={repo} /></span> : null}
+      {item.kind === "report" && folds(line) ? <button type="button" className="ghost line-more" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? "Less" : "More"}</button> : null}{itemActs(item, revision, "")}</div>
   );
 });
 
@@ -381,7 +383,7 @@ const DeskTable = memo(function DeskTable({ model, tasks, revision, selected }) 
         {model.stopped.length ? [group("Stopped", model.stopped.length), ...model.stopped.map(itemLine)] : null}
         {model.todos.length ? [group("To-dos", model.todos.length), ...model.todos.map(todoLine)] : null}
         {model.other.length ? [group("Also waiting", model.other.length), ...model.other.map(itemLine)] : null}
-        {model.reports.length ? [group("Reports", model.reports.length), ...model.reports.map(itemLine)] : null}
+        {model.reports.length ? [group("Notes", model.reports.length), ...model.reports.map(itemLine)] : null}
       </tbody></table>
   );
 });
@@ -410,7 +412,7 @@ function NeedsMe({ model, data, wide, selected }) {
       {unrouted ? <CountRow href="/inbox?view=unrouted" state="queued" text={unrouted} n={counts.unrouted} /> : null}
       {unheard ? <CountRow href="/inbox?view=unrouted#unheard" state="asleep" text={unheard} n={counts.unheard} /> : null}
       {dropped ? <CountRow href="/inbox?view=unrouted#dropped" state="dropped" text={dropped} n={counts.dropped} /> : null}
-      {!wide && model.reports.length ? <><div className="sec">Reports<span>{model.reports.length}</span></div>{model.reports.map((item) => <ItemRow key={`${item.kind}-${item.id}`} item={item} tasks={tasks} revision={desk.revision} />)}</> : null}
+      {!wide && model.reports.length ? <><div className="sec">Notes<span>{model.reports.length}</span></div>{model.reports.map((item) => <ItemRow key={`${item.kind}-${item.id}`} item={item} tasks={tasks} revision={desk.revision} />)}</> : null}
     </>
   );
 }

@@ -61,11 +61,20 @@ test("a wide Desk draws a table whose keys link their task or batch, and each ac
   assert.match(html, /<a class="row one calm" href="\/inbox\?view=unrouted">/);
 });
 
+test("a phone Desk lists notes under Notes, and a long one offers More to read it whole", (t) => {
+  const text = `notify: Found it: ${"word ".repeat(40)}So the fix lands next.`;
+  const items = [{ kind: "report", id: 9, what: text, since: "2026-11-25T07:00:00Z" }, { kind: "report", id: 10, what: "backup: done", since: "2026-11-25T07:00:00Z" }];
+  const html = draw(t, DeskPage, { size: "compact", desk: { ...DESK, items } });
+  assert.match(html, /<div class="sec">Notes<span>2<\/span><\/div>/);
+  assert.match(html, /So the fix lands next\./, "the row holds the whole text");
+  assert.equal(html.match(/<button type="button" class="ghost line-more" aria-expanded="false">More<\/button>/g).length, 1, "only the long note folds");
+});
+
 test("a wide Desk lists each report its count names as a row of its table", (t) => {
   const report = { kind: "report", id: 9, key: "schedule:weekly", what: "Weekly report", since: "2026-11-25T07:00:00Z" };
   const html = draw(t, DeskList, { desk: { ...DESK, items: [DESK.items[0], report] } });
-  assert.match(html, /Also 1 report\./);
-  assert.match(html, /<tr class="grp"><td colSpan="6">Reports<span>1<\/span><\/td><\/tr><tr><td>.*report.*<\/td><td class="mono">schedule:weekly<\/td>/);
+  assert.match(html, /Also 1 note\./);
+  assert.match(html, /<tr class="grp"><td colSpan="6">Notes<span>1<\/span><\/td><\/tr><tr><td>.*report.*<\/td><td class="mono">schedule:weekly<\/td>/);
   assert.equal(html.match(/Weekly report/g).length, 1, "the report shows once, in the table");
 });
 

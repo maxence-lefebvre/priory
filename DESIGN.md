@@ -407,7 +407,7 @@ The desk is the "Needs me" view. It lists, top to bottom:
 
 1. **Count**: the number of open asks in `--type-count` and `--count`, beside "asks need you" in
    `--type-hero` and a line in `--text-3`: "Oldest waits 42 min. Also 2 stopped and 1 waiting."
-   The line names every other item the Needs me view counts, stopped, to-dos, reports and also
+   The line names every other item the Needs me view counts, stopped, to-dos, notes and also
    waiting, so the count and the Needs me chip add up. On wide screens the count sits at the
    right of the list header in `--type-count-wide`. With no open ask the desk stays quiet: no
    number, and "No asks need you" in `--type-body` and `--text-2`, over the same line, which
@@ -457,8 +457,11 @@ The desk is the "Needs me" view. It lists, top to bottom:
    batch row stands for its entries' held rows. On the phone list, its title and counts are the
    main line and the `Next: ...` sentence a caption below; the wide table and the Herdr Desk keep the
    line whole, as board 3 shows. Its key opens the [batch page](#batch-page-and-lane-graph). A held task's row carries a
-   Release button in `.btn secondary`, and a report row under **Reports** a Read button. Release
-   sends the revision the page drew (`POST /api/tasks/{id}/release`), Read sends `POST /api/inbox/{seq}/read`.
+   Release button in `.btn secondary`, and a report row under **Notes** a Read button. The section
+   is Notes, not Reports, so it is not taken for the Reports page. On the phone list, a report row
+   whose line runs past two lines ends in a "More" ghost button that opens the whole line in place,
+   and reads "Less" while it is open; the wide table and a selected Herdr row show the line whole.
+   Release sends the revision the page drew (`POST /api/tasks/{id}/release`), Read sends `POST /api/inbox/{seq}/read`.
    A refused action keeps the row and shows why under it, in the row's note.
 7. **Up next**: a strip with the next 3 runs, queued or scheduled, as in the Herdr Queue panel.
    Each line shows when, the task and why, and opens the task. A queued task waiting for its place

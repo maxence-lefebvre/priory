@@ -485,7 +485,8 @@ export default class PrioryDesk extends View {
             .when(Boolean(row.prs), (el) => el.child(div().flex_none().text_color(t["text-2"]).child(String(row.prs))))
             .child(div().flex_1())
             .child(div().flex_none().text_color(t["text-3"]).child(row.count != null ? String(row.count) : row.age ?? "")))
-          .child(div().whitespace_normal().max_h(2 * S["type-body"][1]).overflow_hidden().text_size(S["type-body"][0])
+          // A selected row shows its whole line, such as a note's text past two lines.
+          .child(div().whitespace_normal().when(!selected, (el) => el.max_h(2 * S["type-body"][1]).overflow_hidden()).text_size(S["type-body"][0])
             .text_color(row.kind === "ask" ? t.text : reasonColor).child(text))
           .when(Boolean(row.sent), (el) => el.child(div().text_size(S["type-caption"][0]).text_color(row.sent?.refused ? t["warn-text"] : t["action-text"]).child(row.sent?.text ?? "")))
           .when(Boolean(row.away) && !row.sent, (el) => el.child(div().text_size(S["type-caption"][0]).text_color(t["warn-text"]).child(`${row.runner} ${row.away}`)))

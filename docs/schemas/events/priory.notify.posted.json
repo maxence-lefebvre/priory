@@ -33,8 +33,16 @@
           "description": "The runner whose task sent the note.",
           "type": "string"
         },
+        "seq": {
+          "description": "The note's inbox sequence number on its runner, which a read names. An older runner leaves\nit out.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "text": {
-          "description": "The note's detail, for the desk only, or null.",
+          "description": "The note's detail, for the desk only, or null: at most 4,000 characters.",
           "type": [
             "string",
             "null"

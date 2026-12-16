@@ -94,6 +94,9 @@ export function rowAction(item, revision) {
   return null;
 }
 
+/** Whether a desk row's line runs past the two lines a phone row shows, so the row offers More. @param {string} line */
+export const folds = (line) => String(line ?? "").length > 90;
+
 /** Why a row action did not apply, for the note under the row. @param {string} label @param {number} status @param {any} body */
 export function actionNote(label, status, body) {
   if (status === 409) return "The state changed since this page loaded. Read the task again, then tap again.";
@@ -139,7 +142,7 @@ export function countWords({ oldest, stopped, todos, reports, other }) {
   const rest = [
     stopped && `${stopped} stopped`,
     todos && plural(todos, "to-do"),
-    reports && plural(reports, "report"),
+    reports && plural(reports, "note"),
     other && `${other} waiting`,
   ].filter(Boolean);
   const also = rest.length > 1 ? `Also ${rest.slice(0, -1).join(", ")} and ${rest.at(-1)}.` : rest.length ? `Also ${rest[0]}.` : "";

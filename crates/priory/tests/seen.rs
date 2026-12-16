@@ -129,31 +129,47 @@ fn since_you_looked_leaves_out_the_events_no_task_took() {
 }
 
 #[test]
-fn since_you_looked_leaves_out_the_runners_noted_heartbeats() {
+fn since_you_looked_leaves_out_the_runners_heartbeats_and_claim_bookkeeping() {
     let setup = Setup::new("noted");
     setup.post("kept");
     next_second();
     let db = setup.db();
-    for (n, kind) in [
-        "priory.runner.alive",
-        "priory.diocese.alive",
-        "priory.step.cost",
+    for (n, (kind, outcome)) in [
+        ("priory.runner.alive", "noted"),
+        ("priory.diocese.alive", "noted"),
+        ("priory.step.cost", "noted"),
+        ("factory.task.requested", "elsewhere"),
+        ("factory.task.requested", "pooled elsewhere"),
+        ("factory.task.requested", "claiming"),
+        ("factory.task.requested", "unaccepted"),
+        ("priory.task.claimed", "claimed"),
+        ("priory.task.claimed", "refused"),
+        ("factory.task.requested", "created"),
+        ("priory.ask.answered", "refused"),
     ]
     .iter()
     .enumerate()
     {
         db.execute(
             "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
-             VALUES (?1, ?2, 'workstation', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), '{}', '[]',
-               'noted')",
-            [format!("noted-{n}"), kind.to_string()],
+             VALUES (?1, ?2, 'schedule:dev-break', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), '{}',
+               '[]', ?3)",
+            [format!("noted-{n}"), kind.to_string(), outcome.to_string()],
         )
         .unwrap();
     }
 
-    let looked = setup.looked(&[]);
+    let mut looked = setup.looked(&[]);
+    looked.sort();
 
-    assert_eq!(looked, ["systemd: kept"]);
+    assert_eq!(
+        looked,
+        [
+            "factory.task.requested schedule:dev-break: created",
+            "priory.ask.answered schedule:dev-break: refused",
+            "systemd: kept",
+        ]
+    );
 }
 
 #[test]

@@ -157,10 +157,16 @@ ID`, and the row leaves once none waits. See [skills.md](skills.md#memories-agen
 sequence number. The daemon routes it to no task. `SOURCE` matches `[a-z0-9-]{1,32}`, and the
 sources the intake and the daemon publish under, such as `github`, `intake`, `stall` or `attention`
 ([attention notices](trace.md#attention-notices)), are refused,
-so a script cannot pass for an event. `LINE` is one line, cut at 500 characters.
+so a script cannot pass for an event. `LINE` is one line of at most 4,000 characters: a longer
+one is refused. A report Priory posts itself, such as an intake error, is cut at 4,000 characters,
+ending in `…`.
 
-An unread report shows on the desk as a `report` row. `priory inbox read SEQ`, or the web Desk's
-Read button, marks it read, and it leaves the desk. The intake marks a `landed wrong` report of a
+An unread report shows on the desk as a `report` row, under **Notes** with the notes agents send
+with [`notify`](../reference/tools.md#notifytitle-text). The desk calls them notes, so they differ from
+the structured reports of the Reports page. A row shows its whole line: on a phone, a line past two
+lines folds, and More opens it. `priory inbox read SEQ`, or the Desk's Read button, marks it read,
+and it leaves the desk. A note's read goes to every machine that holds a copy (see
+[runners.md](runners.md#a-machine-that-only-views)). The intake marks a `landed wrong` report of a
 red merge read once the base branch recovers (see
 [pull-requests.md](../intake/pull-requests.md#when-the-base-branch-recovers)). A revert's report
 stays until a person marks it read.
@@ -466,7 +472,11 @@ It writes the state file, so it works while the daemon is stopped.
 `since_you_looked`, newest first, at most 50; without a visit, the latest 50. An event in the same
 second as the visit shows again rather than never. An event is a trace record or an inbox entry:
 each step that ended, repair, snooze or label, and each message and report the inbox took. A message
-routed to no task is left out, so a busy repository does not fill the list. Each event's `what`
+routed to no task is left out, so a busy repository does not fill the list. So are the outcomes no
+person acts on: `noted` heartbeats and costs, and the claim bookkeeping `elsewhere`,
+`pooled elsewhere`, `claiming`, `unaccepted`, `claimed`, and `refused` on a lost
+`priory.task.claimed`. Every other outcome stays, such as `created`, `kept`, `woke`, `coalesced`,
+`said`, `answered`, `applied`, `dropped`, `outsider`, `report`, and `refused` on an answer. Each event's `what`
 names the record's type, step and outcome, the message's type, subject and outcome, or a report's
 line. An ask answered without a person says by whom: `by auto (<confidence>): <rationale>` (see
 [waits.md](waits.md#answered-by-auto)), or `by session <session>` (see

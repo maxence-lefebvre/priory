@@ -417,6 +417,16 @@ test("a report's bare URL and owner/repo#N draw as links, and a press on the row
   assert.equal(panel.selected, "report:12");
 });
 
+test("a narrow row clamps its line at two lines until it is selected, so a long note reads whole", async () => {
+  const { draw, all, text } = await import("./kit.js");
+  const long = `notify: Found it: ${"word ".repeat(80)}So the fix lands next.`;
+  const { panel, cx } = await deskPanel([], { ...data.desk, items: [...data.desk.items, { ...data.desk.items[0], id: 12, what: long }] });
+  const clamp = () => all(draw(panel, cx), "div").find((node) => node.calls.whitespace_normal && node.kids.length === 1 && text(node).includes("So the fix"));
+  assert.ok(clamp().calls.max_h, "a row not selected shows two lines");
+  panel.selected = "report:12";
+  assert.equal(clamp().calls.max_h, undefined, "the selected row shows the whole line");
+});
+
 test("the next thing's why and Since you looked draw their URLs as links", () => {
   const next = { ...data.desk.next, why: "see https://ci.example.com/r/7" };
   const since = [{ ...data.desk.since_you_looked[0], what: "report https://ci.example.com/r/8" }];

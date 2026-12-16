@@ -219,8 +219,8 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory post SOURCE LINE`: stores one report line on the inbox for a person to read. Only
   Priory itself posts as `autopilot`, `cli`, `factory`, `github`, `intake`, `keep-busy`, `linear`,
   `notify`, `priory`, `schedule`, `slack`, `stall` or `upgrade`, so the command refuses those sources.
-  `SOURCE` is 1 to 32 lowercase letters, digits or hyphens, and `LINE` is one line, cut at 500
-  characters. It prints the line's inbox seq. See [desk.md](../daemon/desk.md#reports).
+  `SOURCE` is 1 to 32 lowercase letters, digits or hyphens, and `LINE` is one line of at most 4,000
+  characters: a longer one is refused. It prints the line's inbox seq. See [desk.md](../daemon/desk.md#reports).
 
 ## The desk and its asks
 
@@ -425,7 +425,8 @@ See [Columns](#columns).
 
 - `priory inbox [--unrouted] [--since SEQ] [--json]`: prints the inbox, or the events that reached
   no task. See [routing.md](../daemon/routing.md#events-that-reach-no-task).
-- `priory inbox read SEQ`: marks a report line read, so it leaves the desk.
+- `priory inbox read SEQ`: marks a report line read, so it leaves the desk. On a runner of several,
+  a note of its own leaves the desks of view-only machines too.
 - `priory runs [--json]`: prints every run.
 - `priory outbox`: prints every prompt. See [outbox.md](../daemon/outbox.md).
 - `priory waits`: prints each open wait. See [waits.md](../daemon/waits.md#waits).

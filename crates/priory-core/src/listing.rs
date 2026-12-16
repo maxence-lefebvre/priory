@@ -329,8 +329,13 @@ const DESK: &str = concat!(
                    || ' when its wait fires'
                FROM tasks WHERE state = 'asleep' AND retired IS NOT NULL
                UNION ALL
+               -- A note stored before notes kept their whole text holds it whole in text only.
                SELECT 0, time, 'report', seq, json_extract(data, '$.task'), NULL,
-                 subject || ': ' || json_extract(data, '$.line')
+                 subject || ': ' || CASE WHEN subject = 'notify' AND data ->> '$.text' IS NOT NULL
+                   THEN coalesce('task ' || (data ->> '$.key') || ' on ' || (data ->> '$.runner')
+                       || ': ', '') || (data ->> '$.title') || ': '
+                     || replace(replace(data ->> '$.text', char(13), ' '), char(10), ' ')
+                   ELSE json_extract(data, '$.line') END
                FROM inbox WHERE type = 'priory.report' AND read IS NULL
                UNION ALL
                SELECT 0, created, 'todo', id, NULL, NULL,
@@ -1774,7 +1779,8 @@ fn parse_back_early(item: &mut Value) {
 pub const ME: &str = "me";
 
 /// The trace records and inbox entries after `person`'s last visit, newest first, at most 50,
-/// without the events no task took or a runner only noted.
+/// without the events no task took, a runner only noted, or that only record which runner claims a
+/// task.
 fn since_you_looked(db: &Connection, person: &str) -> rusqlite::Result<Value> {
     rows(
         db,
@@ -1813,13 +1819,20 @@ fn since_you_looked(db: &Connection, person: &str) -> rusqlite::Result<Value> {
                      || json_extract(data, '$.session'), '') ELSE '' END END,
                1, seq
              FROM inbox WHERE julianday(time) >= (SELECT at FROM visited)
-             -- Events no task took, and the runners' heartbeats and bookkeeping, crowd out the rest.
-             AND coalesce(outcome, '') NOT IN ('ignored', 'noted')
+             -- Events no task took, and the runners' heartbeats and claim bookkeeping, crowd out the rest.
+             AND coalesce(outcome, '') NOT IN ('ignored', 'noted', 'elsewhere', 'pooled elsewhere',
+               'claiming', 'unaccepted', 'claimed')
+             AND NOT (type = ?4 AND outcome = 'refused')
              ORDER BY julianday(time) DESC, seq DESC LIMIT 50))
          SELECT time, task, (SELECT key FROM tasks WHERE tasks.id = events.task) AS key, what
          FROM events
          ORDER BY julianday(time) DESC, source DESC, seq DESC LIMIT 50",
-        params![person, post::REPORT, crate::route::TASK_REQUESTED],
+        params![
+            person,
+            post::REPORT,
+            crate::route::TASK_REQUESTED,
+            priory_intake::intake::TASK_CLAIMED
+        ],
     )
 }
 

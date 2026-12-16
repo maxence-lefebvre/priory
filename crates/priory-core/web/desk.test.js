@@ -149,8 +149,8 @@ test("the Desk's count line names every item Needs me counts besides the asks", 
   const none = { stopped: 0, todos: 0, reports: 0, other: 0 };
   assert.equal(countWords({ ...none, oldest: "5 min" }), "Oldest waits 5 min.");
   assert.equal(countWords({ ...none, oldest: "3 h", stopped: 1, other: 2 }), "Oldest waits 3 h. Also 1 stopped and 2 waiting.");
-  assert.equal(countWords({ oldest: null, stopped: 0, todos: 2, reports: 1, other: 0 }), "Also 2 to-dos and 1 report.");
-  assert.equal(countWords({ oldest: null, stopped: 2, todos: 1, reports: 3, other: 1 }), "Also 2 stopped, 1 to-do, 3 reports and 1 waiting.");
+  assert.equal(countWords({ oldest: null, stopped: 0, todos: 2, reports: 1, other: 0 }), "Also 2 to-dos and 1 note.");
+  assert.equal(countWords({ oldest: null, stopped: 2, todos: 1, reports: 3, other: 1 }), "Also 2 stopped, 1 to-do, 3 notes and 1 waiting.");
   assert.equal(countWords({ ...none, oldest: null }), "");
 });
 

@@ -2777,7 +2777,7 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
         };
         return exit(
             "inbox read",
-            state::open().and_then(|db| post::read(&db, seq)),
+            state::open().and_then(|mut db| post::read_by_person(&mut db, seq).map(drop)),
         );
     }
     let json = args

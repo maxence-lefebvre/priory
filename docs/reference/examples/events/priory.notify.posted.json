@@ -7,7 +7,8 @@
     "runner": "desktop",
     "key": "github:acme/widgets#42",
     "title": "Pull request #43 is green and ready for review",
-    "text": null
+    "text": null,
+    "seq": 812
   },
   "links": []
 }

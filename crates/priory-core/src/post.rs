@@ -31,10 +31,11 @@ const DAEMON_SOURCES: [&str; 14] = [
 /// The source of the reports the intake posts when a poll fails.
 const INTAKE: &str = "intake";
 
-const LINE_MAX: usize = 500;
+/// The longest report line, and the longest text of a note, in characters.
+pub(crate) const LINE_MAX: usize = 4_000;
 
-/// Stores one report line from `source` and returns its inbox sequence number. A line past 500
-/// characters is cut there.
+/// Stores one report line from `source` and returns its inbox sequence number. Refuses a line
+/// past `LINE_MAX` characters, so a person never reads a cut one.
 pub fn post(db: &Connection, source: &str, line: &str) -> Result<i64, String> {
     let valid = !source.is_empty()
         && source.len() <= 32
@@ -50,13 +51,19 @@ pub fn post(db: &Connection, source: &str, line: &str) -> Result<i64, String> {
     if line.contains(['\n', '\r']) {
         return Err("the line must be one line".into());
     }
+    let count = line.chars().count();
+    if count > LINE_MAX {
+        return Err(format!(
+            "the line has {count} characters, past the {LINE_MAX} a report keeps"
+        ));
+    }
     report(db, source, line)?;
     Ok(db.last_insert_rowid())
 }
 
-/// Stores one report line from `source`, which may be one of Priory's own sources.
+/// Stores one report line from `source`, which may be one of Priory's own sources, cut as `cut`.
 pub(crate) fn report(db: &Connection, source: &str, line: &str) -> Result<(), String> {
-    let line: String = line.chars().take(LINE_MAX).collect();
+    let line = cut(line);
     db.execute(
         "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
          VALUES (lower(hex(randomblob(16))), ?1, ?2, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
@@ -65,6 +72,14 @@ pub(crate) fn report(db: &Connection, source: &str, line: &str) -> Result<(), St
     )
     .map_err(|error| error.to_string())?;
     Ok(())
+}
+
+/// `line` cut to `LINE_MAX` characters, ending in "…" when it was longer.
+fn cut(line: &str) -> String {
+    match line.char_indices().nth(LINE_MAX - 1) {
+        Some((at, _)) if line[at..].chars().nth(1).is_some() => format!("{}…", &line[..at]),
+        _ => line.to_owned(),
+    }
 }
 
 /// Records a poll of intake `source` by the intake on `host` at `at`. Once the source has failed for
@@ -262,7 +277,7 @@ pub fn pre_ran(db: &mut Connection, trigger: &str, failure: Option<&str>) -> Res
         )
         .optional()
         .map_err(|error| error.to_string())?;
-    let line = failure.map(|failure| failure.chars().take(LINE_MAX).collect::<String>());
+    let line = failure.map(cut);
     let line = line.map(|line| line.replace(['\n', '\r'], " "));
     if unread.as_ref().map(|(_, said)| said) == line.as_ref() {
         return Ok(());
@@ -313,6 +328,18 @@ pub struct ReadLine {
     pub read: i64,
 }
 
+/// `priory inbox read SEQ`: marks report `seq` read. A runner of several also sends the read of a
+/// note of its own to the log, so the copies on view-only machines leave their desks.
+pub fn read_by_person(db: &mut Connection, seq: i64) -> Result<String, String> {
+    let error = |error: rusqlite::Error| error.to_string();
+    let (_, viewing) = crate::runners::local_consumer(db).map_err(error)?;
+    let me = match viewing {
+        true => None,
+        false => crate::runners::me(db).map_err(error)?,
+    };
+    crate::notes::read(db, seq, me.as_deref()).map_err(error)?
+}
+
 /// Marks report `seq` read, so it leaves the desk. Marking it again keeps the first time.
 pub fn read(db: &Connection, seq: i64) -> Result<(), String> {
     let changed = db
@@ -356,6 +383,29 @@ mod tests {
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap()
+    }
+
+    #[test]
+    fn a_posted_line_keeps_4000_characters_and_one_past_is_refused() {
+        let db = crate::state::memory();
+        let full = "a".repeat(LINE_MAX);
+
+        post(&db, "backup", &full).unwrap();
+        let refused = post(&db, "backup", &format!("{full}b")).unwrap_err();
+
+        assert_eq!(unread(&db), [full]);
+        assert!(refused.contains("4001 characters"), "{refused}");
+    }
+
+    #[test]
+    fn priorys_own_long_line_is_cut_with_an_ellipsis() {
+        let db = crate::state::memory();
+
+        report(&db, "priory", &"a".repeat(LINE_MAX + 10)).unwrap();
+
+        let line = unread(&db).remove(0);
+        assert_eq!(line.chars().count(), LINE_MAX);
+        assert!(line.ends_with("a…"), "{line}");
     }
 
     #[test]

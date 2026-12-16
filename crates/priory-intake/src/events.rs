@@ -1642,8 +1642,23 @@ pub struct NotifyPosted {
     pub key: String,
     /// The note's one-line title, at most 120 characters: the notification shows only this.
     pub title: String,
-    /// The note's detail, for the desk only, or null.
+    /// The note's detail, for the desk only, or null: at most 4,000 characters.
     pub text: Option<String>,
+    /// The note's inbox sequence number on its runner, which a read names. An older runner leaves
+    /// it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seq: Option<i64>,
+}
+
+/// A person read a note on some machine. The note's runner marks its own copy read, and every
+/// view-only machine marks its copy read, so each desk drops it.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NotifyRead {
+    /// The runner whose task sent the note.
+    pub runner: String,
+    /// The note's inbox sequence number on that runner.
+    pub seq: i64,
 }
 
 /// A runner posts its queue's jam when the jam turns an alarm, and again when it ends. Only a
