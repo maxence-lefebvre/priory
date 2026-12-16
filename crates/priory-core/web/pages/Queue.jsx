@@ -4,12 +4,12 @@ import { Fragment, memo, useEffect } from "react";
 import { refresh } from "../data.js";
 import { actionNote, onRoom } from "../desk.js";
 import { searchOf } from "../frame.js";
-import { QUEUE_SECTIONS, closedSections, keepClosed, laneCap, moveOptions, queueBands, waitReason } from "../queue.js";
+import { QUEUE_SECTIONS, closedSections, idleText, keepClosed, laneCap, moveOptions, noneWaitText, queueBands, waitReason } from "../queue.js";
 import { go } from "../router.js";
 import { post, refuse } from "../session.js";
 import { store } from "../store.js";
-import { taskLabel } from "../tasks.js";
-import { clock, today } from "../times.js";
+import { elsewhere, rowKey, runKey, taskHref, taskLabel } from "../tasks.js";
+import { ago, clock, today } from "../times.js";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
 import { RowsList, RowsPage } from "../components/Lists.jsx";
 import { PageState } from "../components/PageState.jsx";
@@ -76,20 +76,25 @@ const MoveNote = memo(function MoveNote({ task }) {
 });
 
 // A table's cell is the mono one, a list's link.
-const KeyLink = ({ task, cell }) => <a className={cell ? undefined : "mono"} href={`/tasks/${task.id}`} title={`task ${task.id}`}>{taskLabel(task.key)}</a>;
+const KeyLink = ({ task, cell }) => <a className={cell ? undefined : "mono"} href={taskHref(task.id, task.key)} title={task.id == null ? `task on ${task.runner}` : `task ${task.id}`}>{taskLabel(task.key)}</a>;
+
+// Another runner's waiting task has no place or Move here: its row says where it runs.
+const place = (task) => (task.band_position == null ? "" : `#${task.band_position}`);
+const why = (task, bands) => (task.id == null ? elsewhere(task, ago) : waitReason(task, bands));
+const Move = ({ task, bands, queue }) => (task.id == null ? null : <MoveMenu task={task} bands={bands} queue={queue} />);
 
 const QueueListRow = memo(function QueueListRow({ task, bands, queue }) {
   return (
-    <div className="row qrow" data-href={`/tasks/${task.id}`}><Tile state={task.state} />
-      <span className="l1"><span className="num">{`#${task.band_position}`}</span><KeyLink task={task} /><span>{task.state}</span><span className="age"><Time iso={task.since} /></span></span>
-      <span className="l2 r">{task.title || ""}</span><span className="l3 wrap">{waitReason(task, bands)}</span><MoveMenu task={task} bands={bands} queue={queue} /><MoveNote task={task} /></div>
+    <div className="row qrow" data-href={taskHref(task.id, task.key)}><Tile state={task.state} />
+      <span className="l1"><span className="num">{place(task)}</span><KeyLink task={task} /><span>{task.state}</span><span className="age"><Time iso={task.since} /></span></span>
+      <span className="l2 r">{task.title || ""}</span><span className="l3 wrap">{why(task, bands)}</span><Move task={task} bands={bands} queue={queue} /><MoveNote task={task} /></div>
   );
 });
 
 const QueueTableRow = memo(function QueueTableRow({ task, bands, queue }) {
   return (
-    <tr data-href={`/tasks/${task.id}`}><td className="r">{`#${task.band_position}`}</td><td><StateWord state={task.state} /></td><td className="mono"><KeyLink task={task} cell /></td>
-      <td className="q full"><span>{task.title || ""}</span><span className="why t3">{waitReason(task, bands)}</span><MoveNote task={task} /></td><td className="act"><MoveMenu task={task} bands={bands} queue={queue} /></td></tr>
+    <tr data-href={taskHref(task.id, task.key)}><td className="r">{place(task)}</td><td><StateWord state={task.state} /></td><td className="mono"><KeyLink task={task} cell /></td>
+      <td className="q full"><span>{task.title || ""}</span><span className="why t3">{why(task, bands)}</span><MoveNote task={task} /></td><td className="act"><Move task={task} bands={bands} queue={queue} /></td></tr>
   );
 });
 
@@ -124,23 +129,24 @@ const LaneCaps = memo(function LaneCaps({ lanes = [] }) {
 // Held and Last day draw task rows, which name a task's pull requests from the tasks listing.
 const TaskRows = memo(function TaskRows({ tasks }) {
   const stacks = new Map((useTasks().data?.tasks ?? []).map((task) => [task.id, task.stack]));
-  return tasks.map((task) => <TaskListRow key={task.id} task={task} stack={task.stack ?? stacks.get(task.id)} />);
+  return tasks.map((task) => <TaskListRow key={rowKey(task)} task={task} stack={task.stack ?? stacks.get(task.id)} />);
 });
 // An empty section reads no tasks listing.
 const TasksOr = ({ tasks, empty }) => (tasks.length ? <TaskRows tasks={tasks} /> : <p className="empty">{empty}</p>);
 
 // A live run opens its task at the newest run, which is this one: a run has no page of its own.
-const runHref = (run) => `/tasks/${run.task}#runs`;
-const RunKey = ({ run, cell }) => <a className={cell ? undefined : "mono"} href={runHref(run)} title={`run ${run.run}`}>{taskLabel(run.key)}</a>;
+// Another runner's run has no task id here, so it opens a search for its key.
+export const runHref = (run) => (run.task == null ? taskHref(null, run.key) : `/tasks/${run.task}#runs`);
+const RunKey = ({ run, cell }) => <a className={cell ? undefined : "mono"} href={runHref(run)} title={run.task == null ? `run ${run.run} on ${run.runner}` : `run ${run.run}`}>{taskLabel(run.key)}</a>;
 
 const RunningRows = memo(function RunningRows({ running, wide }) {
   if (wide) {
     return <table className="tbl qrun"><thead><tr><th><span className="sr">State</span></th><th>Task</th><th>Title</th><th>Band</th><th>Step</th><th>Runner</th><th className="r">Running for</th></tr></thead><tbody>{running.map((run) => (
-      <tr key={run.run} data-href={runHref(run)}><td><Tile state="running" /></td><td className="mono"><RunKey run={run} cell /></td><td>{run.title || ""}</td><td>{run.band ?? ""}</td><td>{run.step}</td><td className="mono">{run.runner ?? ""}</td><td className="r"><Time iso={run.started} /></td></tr>
+      <tr key={runKey(run)} data-href={runHref(run)}><td><Tile state="running" /></td><td className="mono"><RunKey run={run} cell /></td><td>{run.title || ""}</td><td>{run.band ?? ""}</td><td>{run.step}</td><td className="mono">{run.runner ?? ""}</td><td className="r"><Time iso={run.started} /></td></tr>
     ))}</tbody></table>;
   }
   return running.map((run) => (
-    <div key={run.run} className="row" data-href={runHref(run)}><Tile state="running" />
+    <div key={runKey(run)} className="row" data-href={runHref(run)}><Tile state="running" />
       <span className="l1"><RunKey run={run} /><span>{run.step}</span>{run.band ? <span>{`band ${run.band}`}</span> : null}<span className="age"><Time iso={run.started} /></span></span>
       <span className="l2 r">{run.title || ""}</span>{run.runner ? <span className="l3">{`on ${run.runner}`}</span> : null}</div>
   ));
@@ -149,11 +155,11 @@ const RunningRows = memo(function RunningRows({ running, wide }) {
 const WaitingRows = memo(function WaitingRows({ bands, queue, wide }) {
   if (wide) {
     return <table className="tbl q"><thead><tr><th className="r">#</th><th>State</th><th>Task</th><th>Title and why it waits</th><th><span className="sr">Move</span></th></tr></thead><tbody>{bands.map((group) => (
-      <Fragment key={group.band}><tr className="grp"><td colSpan={5}>{`Band ${group.band}`}<span>{group.tasks.length}</span></td></tr>{group.tasks.map((task) => <QueueTableRow key={task.id} task={task} bands={bands} queue={queue} />)}</Fragment>
+      <Fragment key={group.band}><tr className="grp"><td colSpan={5}>{`Band ${group.band}`}<span>{group.tasks.length}</span></td></tr>{group.tasks.map((task) => <QueueTableRow key={rowKey(task)} task={task} bands={bands} queue={queue} />)}</Fragment>
     ))}</tbody></table>;
   }
   return bands.map((group) => (
-    <Fragment key={group.band}><div className="sec">{`Band ${group.band}`}<span>{group.tasks.length}</span></div>{group.tasks.map((task) => <QueueListRow key={task.id} task={task} bands={bands} queue={queue} />)}</Fragment>
+    <Fragment key={group.band}><div className="sec">{`Band ${group.band}`}<span>{group.tasks.length}</span></div>{group.tasks.map((task) => <QueueListRow key={rowKey(task)} task={task} bands={bands} queue={queue} />)}</Fragment>
   ));
 });
 
@@ -190,12 +196,11 @@ function body(queue, named, wide, shut) {
   const running = queue.running ?? [];
   const upNext = (queue.up_next ?? []).slice(0, 3);
   const section = (name, label, count, children, side) => <Section name={name} label={label} count={count} side={side} open={name === named || !shut.has(name)} named={named}>{children}</Section>;
-  const idle = waiting ? "No task runs now. The first waiting task starts when a runner has room." : "The factory is idle: no task runs or waits. Add a task, or wait for the next schedule below.";
   return (
     <>
       {named ? <ToSection name={named} /> : null}
-      {section("running", "Running", running.length, <>{running.length ? <RunningRows running={running} wide={wide} /> : <p className="empty">{idle}</p>}<LaneCaps lanes={queue.lanes} /></>)}
-      {section("waiting", "Waiting", waiting, bands.length ? <WaitingRows bands={bands} queue={queue} wide={wide} /> : <p className="empty">Nothing waits. A new task starts as soon as a runner has room.</p>)}
+      {section("running", "Running", running.length, <>{running.length ? <RunningRows running={running} wide={wide} /> : <p className="empty">{idleText(queue)}</p>}<LaneCaps lanes={queue.lanes} /></>)}
+      {section("waiting", "Waiting", waiting, bands.length ? <WaitingRows bands={bands} queue={queue} wide={wide} /> : <p className="empty">{noneWaitText(queue)}</p>)}
       {section("up_next", "Up next", upNext.length, <UpNext runs={upNext} />, "next 3 runs")}
       {section("held", "Held", held.length, <TasksOr tasks={held.map((task) => ({ ...task, reason: task.reason || "held" }))} empty="No task is held. A task waits here while a person or a condition holds it." />)}
       {section("ended", "Last day", queue.ended.length, <TasksOr tasks={queue.ended.map((task) => ({ ...task, since: task.ended }))} empty="No task ended in the last day." />)}

@@ -10,6 +10,7 @@ export const PUSH_KINDS = [
   ["cap", "Spend caps", "A day or week cap is reached."],
   ["landed", "Landed wrong", "A merged change turned red or was reverted."],
   ["stall", "Queue stalls", "No task can start until the machine has room."],
+  ["jam", "Queue jams", "The next task has waited too long for room, and an agent acts on it."],
 ];
 
 /**

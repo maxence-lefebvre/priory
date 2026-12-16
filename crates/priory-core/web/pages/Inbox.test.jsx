@@ -44,7 +44,7 @@ function draw(t, Part, { inbox, tasks, size = "wide", error } = {}) {
 
 test("the Inbox draws each kind of group, agent text escaped", (t) => {
   const html = draw(t, InboxList, { inbox: INBOX });
-  assert.match(html, /^<div class="list inbox" role="region" aria-label="Inbox"><div class="lhead"><h1>Inbox<\/h1><\/div><nav class="views" aria-label="Saved views"><a href="\/inbox\?view=unrouted" aria-current="true">Unrouted<span class="num">8<\/span><\/a><\/nav><div class="scroll">/);
+  assert.match(html, /^<div class="list inbox" role="region" aria-label="Unrouted events"><div class="lhead"><h1>Unrouted events<\/h1><\/div><nav class="views" aria-label="Saved views"><a href="\/inbox\?view=unrouted" aria-current="true">Unrouted<span class="num">8<\/span><\/a><\/nav><div class="scroll">/);
   assert.deepEqual([...html.matchAll(/<div class="sec"( id="\w+")?>(\w+)/g)].map((found) => found[2]), ["Unheard", "Dropped", "Unrouted"]);
   assert.match(html, /<b title="github.pr_review">GitHub pr review<\/b> &lt;script&gt;<span class="meta">&lt;b&gt;said&lt;\/b&gt;<\/span>/);
   assert.match(html, /<p class="meta">and 1 older<\/p>/);
@@ -70,7 +70,7 @@ test("a Subscribe in flight is off, and its note shows under its group", (t) => 
 });
 
 test("the Inbox loads, fails, and keeps its groups through a failed re-read", (t) => {
-  assert.match(draw(t, InboxList), /<h1>Inbox<\/h1><\/div><nav class="views".*Unrouted<\/a><\/nav><div class="scroll"><\/div>/, "nothing for 300 ms under the head");
+  assert.match(draw(t, InboxList), /<h1>Unrouted events<\/h1><\/div><nav class="views".*Unrouted<\/a><\/nav><div class="scroll"><\/div>/, "nothing for 300 ms under the head");
   assert.match(draw(t, InboxList, { error: "the connection dropped" }), /<div class="scroll"><div class="pagestate" role="alert"><svg.*<\/svg><h2>Could not load the inbox<\/h2><p>The connection dropped. Check that <code>priory serve<\/code> or the daemon runs, then retry.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><\/div><\/div>/);
   const kept = draw(t, InboxList, { inbox: INBOX, error: "the connection dropped" });
   assert.match(kept, /Could not read the unrouted events/);
@@ -80,7 +80,7 @@ test("the Inbox loads, fails, and keeps its groups through a failed re-read", (t
 test("an Inbox with nothing unrouted says so, and a phone draws its page", (t) => {
   const empty = { revision: 1, unrouted: { owned: [], other: [] } };
   assert.match(draw(t, InboxList, { inbox: empty, size: "medium" }), /<div class="scroll"><p class="empty">No event of a task&#x27;s resource went unrouted.[^<]*<\/p><\/div><\/div>$/);
-  assert.match(draw(t, InboxPage, { inbox: empty }), /^<div class="top"><h1>Inbox<\/h1><span class="sp"><\/span>.*<div class="panel" role="region" aria-label="Inbox"><div class="scroll"><nav class="views"/);
+  assert.match(draw(t, InboxPage, { inbox: empty }), /^<div class="top"><h1>Unrouted events<\/h1><span class="sp"><\/span>.*<div class="panel" role="region" aria-label="Unrouted events"><div class="scroll"><nav class="views"/);
 });
 
 test("the Terminal panel lists the running tasks", (t) => {

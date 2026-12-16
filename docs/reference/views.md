@@ -65,17 +65,21 @@ runner through the log, and the row then shows "Sent to laptop: cancel", or what
 
 ![Runs on a phone in dark mode.](../images/web-view-runs-390-dark.png)
 
-The Inbox panel groups unrouted events by resource and offers actions to subscribe an existing task or request a new one. Above them, it lists the events a sleeping task kept that no agent read, with a Say that tells the task to read them. Then it lists the requests a trigger's `pre` script dropped, each with why.
+The `inbox` panel, Unrouted events, opens from the Desk's Unrouted, Unheard and Dropped rows: the web view's nav does not offer it, and the Herdr layout keeps it as a tab. It groups unrouted events by resource and offers actions to subscribe an existing task or request a new one. Above them, it lists the events a sleeping task kept that no agent read, with a Say that tells the task to read them. Then it lists the requests a trigger's `pre` script dropped, each with why.
 
-![The inbox on a 1440 px screen in light mode: first the events sleeping tasks kept that no agent read, each task with a Say or a route button, then the unrouted events grouped by resource.](../images/web-view-inbox-1440-light.png)
+![Unrouted events, then called the Inbox, on a 1440 px screen in light mode: first the events sleeping tasks kept that no agent read, each task with a Say or a route button, then the unrouted events grouped by resource.](../images/web-view-inbox-1440-light.png)
 
-![The inbox on a phone in dark mode.](../images/web-view-inbox-390-dark.png)
+![Unrouted events, then called the Inbox, on a phone in dark mode.](../images/web-view-inbox-390-dark.png)
 
 The Queue panel, under More on a phone, shows its sections on one page: Running, with each live
 run's task, band, step, runner and age, then Waiting, Up next, Held and Last day. Each header opens
 or closes its section, and the browser keeps that choice. Waiting lists each band's tasks in the
 order they start, with why each one waits. Its Move menu moves a task to the top of its band, up or down
 one, or to another band, as `priory move` does. `priory queue` prints the same queue.
+
+Running lists every runner's live runs: another runner's run opens a search for its task's key. When
+none runs, Running says so for this runner, or for every runner on a view-only machine. It says the
+factory is idle only when no task runs, waits, is held or is asleep, and every runner was heard from.
 
 ![The queue on a 1440 px screen in light mode: the Running section with the live run's task, band, step, runner and age, then Waiting with the bands today and later, each task with its place, state, key, title, why it waits and a Move button, then Up next, Held and a closed Last day.](../images/web-view-queue-1440-light.png)
 

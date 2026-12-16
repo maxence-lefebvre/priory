@@ -655,3 +655,32 @@ fn an_upgrade_from_122_adds_the_indexes_over_the_rows_it_keeps() {
         .unwrap();
     assert_eq!(found, (3, 1, 1));
 }
+
+#[test]
+fn an_upgrade_to_197_reads_merges_and_step_ends_from_8_days_back() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(&MIGRATIONS[..196].concat()).unwrap();
+    db.execute_batch(
+        "INSERT INTO inbox (id, type, subject, time, data, links, outcome) VALUES
+           ('old', 'github.pull_request.closed', 'owner/repo#1',
+            strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-9 days'), '{\"merged\":true}', '[]', 'stored'),
+           ('new', 'github.pull_request.closed', 'owner/repo#2',
+            strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-7 days'), '{\"merged\":true}', '[]', 'stored');
+         INSERT INTO trace (id, type, time, event) VALUES
+           ('old', 'factory.step.ended', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-9 days'), '{}'),
+           ('new', 'factory.step.ended', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-7 days'), '{}');",
+    )
+    .unwrap();
+
+    apply(&mut db, false).unwrap();
+
+    let read = |sql: &str| db.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
+    assert_eq!(
+        read("SELECT next FROM merge_posts"),
+        read("SELECT seq FROM inbox WHERE id = 'old'")
+    );
+    assert_eq!(
+        read("SELECT next FROM run_reads"),
+        read("SELECT seq FROM trace WHERE id = 'old'")
+    );
+}

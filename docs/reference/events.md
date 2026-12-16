@@ -1233,6 +1233,9 @@ key.
 | `spec` | object or null | The task's open hold, null when it has none. The owner publishes it again when it changes. A runner given the task holds it so; a message without it leaves the hold to the task's request |
 | `spec.reason` | string | Why the task waits |
 | `spec.conditions` | array | Its unmet conditions, each with `kind`: `person`, `time` with `until`, `task` with the other task's `key`, `merge` with `resource` and `if_closed`, `blockers`, `issue` or `parked` with `resource`. A batch entry's edge stays behind, and a hold left with none waits for a person |
+| `state` | string, optional | The task's state, such as `queued`, `running`, `asleep`, `done` or `dropped`. The owner publishes it again when the state or the step changes. Every other machine shows the task in this state, and lists it as ended once it is `done`, `failed` or `dropped`. A build before it sends none |
+| `step` | string, optional | The task's step. Left out before its first |
+| `changed` | string, optional | When the task's state last changed, RFC 3339. An ended task counts as ended at this time |
 
 ```json
 {
@@ -1334,6 +1337,73 @@ Subject: the task's key.
 }
 ```
 
+### `priory.run.posted`
+
+A runner posts one of its runs when it starts, when it ends and when its result or its tokens are
+recorded. Only a factory with runner files sends it. Every other machine keeps the newest post of
+each run and lists it in `/api/runs` and, while it is live, in `/api/queue`'s `running`, with its
+runner. A live run of a runner that left the factory or whose lease is over shows nowhere, since
+that runner can post no end. A runner posts a run's end whenever the run started. After the upgrade
+that brought this message, a runner also posts its live runs and the runs that ended in the last 8
+days, 200 a tick. Subject: the task's key.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner that started the run |
+| `run` | integer | The run's id on that runner |
+| `key` | string | The task's key |
+| `title` | string or null | The task's title |
+| `step` | string | The step the run works on |
+| `agent` | string or null | The run's agent |
+| `started` | string | When the run started, RFC 3339 |
+| `ended` | string or null | When it ended, null while it is live |
+| `end` | string or null | How it ended, such as `exited`, null while it is live |
+| `outcome` | string or null | Its result's outcome |
+| `model` | string or null | The model its step's end recorded |
+| `tokens` | object or null | `input`, `output`, `cache_read` and `cache_write`, as its step's end recorded them |
+
+```json
+{
+  "runner": "server",
+  "run": 1276,
+  "key": "github:owner/name#42",
+  "title": "Fix the login redirect",
+  "step": "build",
+  "agent": "implementer",
+  "started": "2026-12-15T09:00:00Z",
+  "ended": "2026-12-15T09:12:00Z",
+  "end": "exited",
+  "outcome": "passed",
+  "model": "m1",
+  "tokens": { "input": 1200, "output": 300, "cache_read": 40000, "cache_write": 2000 }
+}
+```
+
+### `priory.pr.merged`
+
+A runner says that a pull request one of its tasks owned merged. Only a factory with runner files
+sends it. Every machine keeps one per pull request, and `priory costs`, `/api/costs` and the
+attention report count it with the merges of its own tasks, once per pull request. After the
+upgrade that brought this message, a runner also says each merge its inbox got in the last 8 days,
+200 a tick.
+Its id derives from the pull request, so a repeat adds nothing. Subject: the pull request.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner whose task owned the pull request |
+| `key` | string or null | The task's key |
+| `pull_request` | string | The pull request, such as `owner/name#7` |
+| `time` | string | When it merged, RFC 3339 |
+
+```json
+{
+  "runner": "server",
+  "key": "github:owner/name#42",
+  "pull_request": "owner/name#43",
+  "time": "2026-12-15T10:02:00.000Z"
+}
+```
+
 ### `priory.key.claimed`
 
 A person holds a task key, with `priory claim` or a session's `claim` tool. Every factory publishes
@@ -1383,9 +1453,10 @@ message's `time`. Subject: the runner.
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `runner` | string | The runner, named by its hostname |
+| `jam` | boolean, optional | Whether its queue is jammed, with the jam an alarm. A diocese ends its copy of the runner's jam when it is `false`. An older runner sends none |
 
 ```json
-{ "runner": "desktop" }
+{ "runner": "desktop", "jam": false }
 ```
 
 ### `priory.watch.posted`
@@ -1431,9 +1502,10 @@ Runners hold their leases across a gap in these, as
 | `diocese` | string | The diocese's machine, named by its hostname |
 | `pushes` | boolean | The diocese serves the web view, a browser subscribes there, and it sends ask notifications, so a runner sends none for its asks while it hears the diocese. A reader takes a message without it as false |
 | `pushes_notes` | boolean | The diocese also sends the notifications of runners' notes, so a runner sends none for its own notes while it hears the diocese. A reader takes a message without it as false, and keeps sending its notes |
+| `pushes_jams` | boolean | The diocese also sends the notifications of runners' queue jams, so a runner sends none for its own jam while it hears the diocese. A reader takes a message without it as false, and keeps sending its jams |
 
 ```json
-{ "diocese": "diocese", "pushes": true, "pushes_notes": true }
+{ "diocese": "diocese", "pushes": true, "pushes_notes": true, "pushes_jams": true }
 ```
 
 ### `priory.ask.answered`
@@ -1602,6 +1674,34 @@ for another runner's ask. Subject: `<runner>`.
   "key": "github:acme/widgets#42",
   "title": "Pull request #43 is green and ready for review",
   "text": null
+}
+```
+
+### `priory.jam.posted`
+
+A runner posts its queue's [jam](../daemon/room.md#jams) when it turns an alarm, and again when it
+ends. Only a view-only machine keeps it, on its desk, and notifies for one that reaches it within 3
+minutes. Subject: `<runner>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner whose queue jammed |
+| `state` | string | `opened` when the jam turned an alarm, `ended` when no head waits for room |
+| `key` | string | The key of the task at the head of the queue |
+| `resource` | string | The resource the head lacks, or `unmeasured` |
+| `missing` | string or null | How much of it the head lacks |
+| `line` | string | The runner's desk line for the jam |
+| `since` | RFC 3339 | When the head started to wait |
+
+```json
+{
+  "runner": "desktop",
+  "state": "opened",
+  "key": "github:acme/widgets#42",
+  "resource": "memory",
+  "missing": "6.0 GB",
+  "line": "task 3 waits for memory, short 6.0 GB; held by task 7 holds a 10.0 GB grant since 08:12",
+  "since": "2026-11-21T09:30:00Z"
 }
 ```
 

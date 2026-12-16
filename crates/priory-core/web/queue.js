@@ -31,6 +31,40 @@ export function queueBands(queue) {
   return order.map((band) => ({ band, tasks: waiting.filter((/** @type {any} */ task) => task.band === band) })).filter((group) => group.tasks.length);
 }
 
+const names = (list) => (list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`);
+
+/** A sentence on the tasks `/api/queue` holds that wait for no room, held then asleep, or "". @param {any} queue */
+function parked(queue) {
+  const held = queue.waiting.filter((/** @type {any} */ task) => task.state === "held").length;
+  const asleep = (queue.asleep ?? []).length;
+  if (!held && !asleep) return "";
+  const parts = [held ? `${held} held` : "", asleep ? `${asleep} asleep` : ""].filter(Boolean).join(", ");
+  const total = held + asleep;
+  return `${total} ${total === 1 ? "task waits" : "tasks wait"} for a person or a condition: ${parts}.`;
+}
+
+/**
+ * The Running section's text when no run is live. A runner speaks for itself, a view-only machine
+ * for the runners it hears from. Only when every runner is heard from and none runs or holds a task
+ * is the factory idle. A daemon from before `view_only` and `unheard` reads as a runner. @param {any} queue
+ */
+export function idleText(queue) {
+  const where = queue.view_only ? "on any runner" : "on this runner";
+  const unheard = queue.unheard ?? [];
+  if (queueBands(queue).length) return `No task runs ${where} now. The first waiting task starts when a runner has room.`;
+  if (unheard.length) return `No task runs ${where} now. This machine has not heard from ${names(unheard)} lately, so ${unheard.length === 1 ? "it" : "they"} may still run tasks.`;
+  const waits = parked(queue);
+  if (waits) return `No task runs ${where} now. ${waits}`;
+  return "The factory is idle: no task runs or waits. Add a task, or wait for the next schedule below.";
+}
+
+/** The Waiting section's text when no task waits for room, counting the held and asleep ones. @param {any} queue */
+export function noneWaitText(queue) {
+  const waits = parked(queue);
+  if (waits) return `No task waits for room. ${waits}`;
+  return "Nothing waits. A new task starts as soon as a runner has room.";
+}
+
 /**
  * A capped lane of `/api/queue`'s `lanes`: its live runs against the cap in force now, then the
  * cap and its window, as `priory queue` prints it. @param {any} lane

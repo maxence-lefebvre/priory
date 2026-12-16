@@ -11,7 +11,8 @@ fn another_runners_task_is_listed_with_its_runner_hold_and_last_alive_time() {
     .unwrap();
 
     assert_eq!(task["id"], json!(null), "{task}");
-    assert_eq!(task["state"], json!(null), "{task}");
+    // Its runner says its state on the log with its hold.
+    assert!(task["state"].is_string(), "{task}");
     assert_eq!(task["workflow"], "approve", "{task}");
     assert!(task["last_seen"].is_string(), "{task}");
     assert!(task["since"].is_string(), "{task}");
@@ -64,7 +65,7 @@ fn another_runners_task_and_ask_carry_a_null_changed_mark_after_a_visit() {
 }
 
 #[test]
-fn another_runners_task_leaves_the_listing_once_it_ends() {
+fn another_runners_task_shows_as_ended_once_it_ends() {
     let (a, _b, ask, address) = asked_on_a("remote-task-ends");
     let key = "github:owner/repo#1";
     until_task(&address, key, "a", |task| task.is_some());
@@ -76,7 +77,14 @@ fn another_runners_task_leaves_the_listing_once_it_ends() {
         String::from_utf8_lossy(&answered.stderr)
     );
 
-    until_task(&address, key, "a", |task| task.is_none());
+    until_task(&address, key, "a", |task| {
+        task.is_some_and(|task| task["state"] == "done" && task["hold"] == "ended")
+    });
+}
+
+/// Whether another runner's listed task ended as dropped.
+fn dropped(task: Option<&serde_json::Value>) -> bool {
+    task.is_some_and(|task| task["state"] == "dropped" && task["hold"] == "ended")
 }
 
 /// The writes sent to a listed task, from any machine.
@@ -110,8 +118,8 @@ fn a_cancel_sent_to_another_runners_task_is_applied_by_its_runner_and_a_revive_b
         "priory.task.applied",
         json!({ "submission": submission, "outcome": "applied", "key": ASKED_KEY }),
     );
-    // A cancel that applies ends the task, so its row leaves the list.
-    until_task(&address, ASKED_KEY, "a", |task| task.is_none());
+    // A cancel that applies ends the task, so its row shows it dropped.
+    until_task(&address, ASKED_KEY, "a", dropped);
 
     let factory = b.dir.join("factory");
     let revived = b.priory(&[
@@ -319,7 +327,7 @@ fn a_write_sent_while_the_tasks_runner_is_away_is_applied_once_when_it_starts_ag
     );
 
     a.until("tasks", |rows| rows[0][4] == "dropped");
-    until_task(&address, ASKED_KEY, "a", |task| task.is_none());
+    until_task(&address, ASKED_KEY, "a", dropped);
     assert_eq!(on_log(&a, "priory.task.applied").len(), 1);
 }
 
@@ -635,7 +643,7 @@ fn a_cancel_sent_from_a_view_only_machine_is_applied_by_its_runner() {
         "priory.task.applied",
         json!({ "submission": submission, "outcome": "applied", "key": ASKED_KEY }),
     );
-    until_task(&address, ASKED_KEY, "a", |task| task.is_none());
+    until_task(&address, ASKED_KEY, "a", dropped);
 }
 
 #[test]

@@ -20,7 +20,7 @@ const { client } = await import("../queries.js");
 // The theme previews read the Desk's listings.
 const renderToStaticMarkup = (part) => markup(<QueryClientProvider client={client({ api: async () => ({}) })}>{part}</QueryClientProvider>);
 
-const DEFAULTS = { ask: true, stopped: true, intake: true, uncertain: true, cap: true, landed: false, stall: false };
+const DEFAULTS = { ask: true, stopped: true, intake: true, uncertain: true, cap: true, landed: false, stall: false, jam: true };
 const checked = (html) => [...html.matchAll(/id="push-kind-(\w+)"[^>]*checked=""/g)].map(([, kind]) => kind);
 const at = (section, size) => renderToStaticMarkup(<Place.Provider value={{ section, size }}><Settings /></Place.Provider>);
 
@@ -28,7 +28,7 @@ test("each kind the daemon has draws a named checkbox, checked as it is stored",
   const html = renderToStaticMarkup(<KindBoxes kinds={DEFAULTS} busy={false} />);
   assert.equal(html.match(/type="checkbox"/g).length, PUSH_KINDS.length);
   for (const [, name] of PUSH_KINDS) assert.ok(html.includes(`<b>${name}</b>`), name);
-  assert.deepEqual(checked(html), ["ask", "stopped", "intake", "uncertain", "cap"]);
+  assert.deepEqual(checked(html), ["ask", "stopped", "intake", "uncertain", "cap", "jam"]);
   assert.ok(!html.includes("Nothing is chosen"));
   assert.ok(renderToStaticMarkup(<KindBoxes kinds={DEFAULTS} busy />).includes('aria-disabled="true"'));
 });

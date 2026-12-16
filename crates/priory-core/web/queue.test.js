@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { QUEUE_SECTIONS, closedSections, keepClosed, laneCap, moveOptions, queueBands, waitReason } from "./queue.js";
+import { QUEUE_SECTIONS, closedSections, idleText, keepClosed, laneCap, moveOptions, noneWaitText, queueBands, waitReason } from "./queue.js";
 
 // `/api/queue` as the server sends it: waiting tasks in start order, then the held ones.
 const queue = {
@@ -68,4 +68,16 @@ test("a capped lane reads its live runs against the cap in force, then the cap a
   assert.deepEqual(laneCap({ ...lane, running: 3, cap: null }), { lane: "OSS/priory", now: "3 running, no cap now", cap: "max_running 2 mon-fri 08:00-18:00, no cap outside", full: false });
   assert.deepEqual(laneCap({ ...lane, running: 1, cap: 6, max_running_outside: 6 }), { lane: "OSS/priory", now: "1 of 6 running", cap: "max_running 2 mon-fri 08:00-18:00, 6 outside", full: false });
   assert.equal(laneCap({ ...lane, window: null }).cap, "max_running 2");
+});
+
+test("the factory reads idle only when every runner is heard from and none runs, waits or holds a task", () => {
+  const none = { bands: ["now"], waiting: [], asleep: [], running: [] };
+  const idle = "The factory is idle: no task runs or waits. Add a task, or wait for the next schedule below.";
+  assert.equal(idleText(none), idle);
+  assert.equal(idleText({ ...none, view_only: true, unheard: [] }), idle);
+  assert.equal(idleText({ ...none, unheard: ["laptop", "server", "desk"] }), "No task runs on this runner now. This machine has not heard from laptop, server and desk lately, so they may still run tasks.");
+  assert.equal(idleText({ ...none, view_only: true, waiting: [{ state: "queued", band: "now" }] }), "No task runs on any runner now. The first waiting task starts when a runner has room.");
+  assert.equal(idleText({ ...none, asleep: [{}] }), "No task runs on this runner now. 1 task waits for a person or a condition: 1 asleep.");
+  assert.equal(noneWaitText({ ...none, waiting: [{ state: "held" }, { state: "held" }] }), "No task waits for room. 2 tasks wait for a person or a condition: 2 held.");
+  assert.equal(noneWaitText(none), "Nothing waits. A new task starts as soon as a runner has room.");
 });

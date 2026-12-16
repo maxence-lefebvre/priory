@@ -519,10 +519,21 @@ impl Setup {
 
     /// Sends `lines` to `priory mcp --session <session>` and returns its replies.
     pub(crate) fn mcp(&self, session: &str, lines: &[serde_json::Value]) -> Vec<serde_json::Value> {
+        self.mcp_with(session, &[], lines)
+    }
+
+    /// `mcp` with the server's `flags`, such as `--jam`.
+    pub(crate) fn mcp_with(
+        &self,
+        session: &str,
+        flags: &[&str],
+        lines: &[serde_json::Value],
+    ) -> Vec<serde_json::Value> {
         let input: String = lines.iter().map(|line| format!("{line}\n")).collect();
         let mut mcp = self
             .command(env!("CARGO_BIN_EXE_priory"))
             .args(["mcp", "--session", session])
+            .args(flags)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .spawn()

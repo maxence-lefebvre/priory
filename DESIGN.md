@@ -222,8 +222,9 @@ and the rubric red `--count`.
 
 - A view file (R8.2) describes the wide layout. On compact screens, each leaf panel becomes a tab
   in the tree's order. The bottom bar shows the first four and a "More" tab for the rest.
-- The default view puts the desk first, then asks, tasks and runs, then the inbox, the queue,
-  reports, flows and costs. On a phone, these last five sit under "More". The queue is also a
+- The default view puts the desk first, then asks, tasks and runs, then the queue, reports, flows
+  and costs. On a phone, these last four sit under "More". The nav never offers the `inbox` panel,
+  even when a view file names it: the Desk's Unrouted rows open its page, [Unrouted events](#unrouted-events). The queue is also a
   saved view of the desk on wide screens, and the Desk's Up next strip links to its panel.
   A view file that names the `terminal` panel adds Terminal, which lists the running tasks, each a
   link to its task page's terminal. The default view leaves it out.
@@ -254,7 +255,7 @@ and the rubric red `--count`.
 - **Top bar**: the factory name, the connection state while it is lost, and the [Add](#add)
   button on the right.
 - **Rail**, `--rail` (72 px) on `--bar`: the default view's panels (Desk, Asks, Tasks, Runs,
-  Inbox, Queue, Reports, Flows and Costs), each an icon over a label, then Runbooks, Journals and
+  Queue, Reports, Flows and Costs), each an icon over a label, then Runbooks, Journals and
   Settings at the bottom. The active item sits on `--raised` in `--text`. The Desk item carries the open-ask
   count as on the tab bar.
 - **List**: the selected view as an explorer list (below), at least 600 px wide at 1440 px. It
@@ -262,12 +263,12 @@ and the rubric red `--count`.
 - **Drawer**, `--drawer` (640 px) on `--surface`: the selected ask, task or run. It opens beside
   the list and never covers it. A person who arrives on the Desk's Needs me view finds its oldest
   ask open in the drawer, its row marked; once they close it, the drawer stays empty until they
-  leave the Desk. Tasks, Runs and Queue have no drawer, nor has the Inbox in a plain tabs
-  layout: the list takes the width.
-- **Page width**: the task, batch and memories pages, and the Inbox's groups, are at most 960 px
+  leave the Desk. Tasks, Runs and Queue have no drawer, nor has Unrouted events in a plain
+  tabs layout: the list takes the width.
+- **Page width**: the task, batch and memories pages, and the groups of Unrouted events, are at most 960 px
   wide, against the rail. The Tasks, Runs and Queue tables keep the full width.
 - **Back link**: its chevron lines up with the context line under it.
-- **Key hint bar** at the bottom of the Desk, Asks and Inbox lists, 40 px: `J` `K` move, `Enter`
+- **Key hint bar** at the bottom of the Desk, Asks and Unrouted events lists, 40 px: `J` `K` move, `Enter`
   open, `Esc` close, `N` add, `?` all keys. It sits at `--gutter`, as the list's rows do. "? all
   keys" is a button that opens the shortcuts sheet, so the sheet's setting stays reachable while
   single-key shortcuts are off. The Appearance screen holds the same setting for every other
@@ -465,18 +466,21 @@ The desk is the "Needs me" view. It lists, top to bottom:
    and Held live.
 8. **Since you looked**: a strip with the events since the person's last visit, one group per
    task, the task with the newest event first. Each group opens with the task's key, which opens
-   the task page, then each event's time and what: the event type in plain words, as the Inbox
-   panel says it, then its subject ("GitHub pull request review submitted acme/shop#245: kept").
+   the task page, then each event's time and what: the event type in plain words, as Unrouted
+   events says it, then its subject ("GitHub pull request review submitted acme/shop#245: kept").
    Repeats do not fold: each event keeps its own line. The heading's note says "since 09:12", or
-   "latest 50" before a first visit. With none, the strip says "Nothing happened since you
-   looked." Once the strip is drawn, the page records the visit (`POST /api/seen`) and keeps the
+   "latest 50" before a first visit. The strip leaves out the events no task took and the
+   runners' `noted` heartbeats and bookkeeping, such as `priory.runner.alive` and
+   `priory.step.cost`. With none, the strip says "Nothing happened since you looked." Each time
+   the strip's heading comes on screen in a visible page, and after each desk read while it stays
+   there, the page records the visit (`POST /api/seen`) as of the last desk read. It keeps the
    events it opened on until it reloads.
 9. **Asleep**: one row, "9 tasks asleep on waits", that opens the Asleep view. Each of its rows
    says what the task waits on and since when: "Waits on review github:o/r#7, 2 h", and opens
    the task page.
 10. **Unrouted**: when events reached no task in the last 24 hours, one calm row under Asleep,
    "3 events reached no task in the last 24 hours", with the `queued` tile and the count, that
-   opens the [Inbox](#inbox) panel's Unrouted view. It never ranks and never takes an alarm color.
+   opens [Unrouted events](#unrouted-events). It never ranks and never takes an alarm color.
    Under it, when a task kept events no agent read (`counts.unheard`), one more calm row, "2 events
    kept by a sleeping task reached no agent", with the `asleep` tile and the count, that opens the
    same view at its Unheard section. Under that, when a pre script dropped requests
@@ -523,9 +527,11 @@ the page shows everything a person needs before they tap:
 - With none waiting: "No memory candidate waits. Agents write them with the remember and forget
   tools."
 
-### Inbox
+### Unrouted events
 
-The Inbox panel, in the rail and under More on a phone, is an [explorer list](#explorer-list) with
+Unrouted events, the `inbox` panel, opens from the Desk's Unrouted, Unheard and Dropped rows.
+The nav does not offer it. Its header and page title read "Unrouted events", and a tabs node of a
+view file labels it "Unrouted". It is an [explorer list](#explorer-list) with
 one saved view, **Unrouted**, which counts the events of a task's resources it lists. It lists the
 `owned` groups of `/api/inbox?unrouted=1`, one per resource, newest first. A group shows the
 resource in mono with its event count, then its task as a caption line: state tile, "task 12"
@@ -1191,7 +1197,7 @@ scrolls to it.
 - An **event** row shows a tile for its prompt (`done` delivered, `queued` still queued, `running`
   being typed, `prompt` unconfirmed, `dropped` withdrawn, `asleep` kept for the next run, `ready`
   otherwise), the type
-  in plain words in bold, as in the Inbox panel, and the subject, then what it did under them in `--text-2`, worded as `priory task ID`
+  in plain words in bold, as in Unrouted events, and the subject, then what it did under them in `--text-2`, worded as `priory task ID`
   prints it: "kept, still queued" or "woke, delivered as prompt, fired wait 3".
 - A **run** row shows its step in bold, its id in mono, its minutes, outcome and tokens. Under it, one row per scorer
   with the run's latest score: its verdict tile, the scorer in mono, the verdict word in its role's
@@ -1646,7 +1652,7 @@ run.
   `9` pick an option of the open ask (twice for a command), `n` adds a task, `Esc` closes. `s`
   snoozes the open ask for 1 h when it is open, not snoozed, belongs to a task on this runner, and
   the page is online with no answer sending. `t` opens the open ask's task. `/` searches the list. `g` then a letter opens a
-  panel: `d` Desk, `a` Asks, `t` Tasks, `r` Runs, `i` Inbox, `q` Queue. `g` then `n` opens the
+  panel: `d` Desk, `a` Asks, `t` Tasks, `r` Runs, `q` Queue. `g` then `n` opens the
   next ask: the open ask that ranks first, the one the Answer capsule opens. With no open ask it
   opens Asks, which says so. The chord waits 1.5 s for its letter. Any other key ends the chord and acts as itself, so `g` then `Esc` still closes. Single-key shortcuts never fire inside an input or an open sheet.
 - **Shortcuts sheet.** `?` opens it at any width. It is a modal `dialog` over `--scrim`, like Add's:
@@ -1777,7 +1783,7 @@ The calm count, then the one next thing, then the explorer list.
 
 1. **Count** in `--type-pane-count`, as the web desk's: "2 asks need you. Oldest waits 42 min. 1
    stopped. 2 snoozed. 3 events reached no task in 24 h. 2 events no agent read. 1 request a script
-   dropped in 24 h." Each of the last three sentences shows only when its count is above zero. The Unrouted view is the [Inbox](#inbox-1) panel.
+   dropped in 24 h." Each of the last three sentences shows only when its count is above zero. The Unrouted view is the [Inbox](#inbox) panel.
 2. **The next thing**: a card on `--surface` with the desk's `next`: an alarm or the ask that ranks
    first, why it ranks first, its recommendation, and the buttons Answer… (primary, for an ask),
    Open task, Attach and Snooze 1 h. Answer… opens the
@@ -1938,7 +1944,7 @@ open it.
 
 ### Inbox
 
-The web's [Inbox](#inbox) panel, as a tab in the center stack.
+The web's [Unrouted events](#unrouted-events) page, as a tab in the center stack.
 
 - A 44 px header with "Inbox" and the Unrouted chip with its count, selected, since it is the one
   saved view.

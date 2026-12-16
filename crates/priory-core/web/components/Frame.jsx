@@ -1,7 +1,7 @@
 // The frame around a page: the stale strip, the top bar, the navigation and the grid the page sits in.
 import { memo, useCallback, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { leaves } from "../frame.js";
+import { navPanels } from "../frame.js";
 import { PANELS } from "../pages.js";
 import { oldestRead, unread } from "../queries.js";
 import { failureWords, session } from "../session.js";
@@ -62,7 +62,7 @@ const Tab = memo(function Tab({ panel, current, open }) {
 
 /** The navigation: a rail on a wide screen, else a bar of the first four panels and More. */
 export const Nav = memo(function Nav({ layout, current, rail, open }) {
-  const panels = [...new Set(leaves(layout))];
+  const panels = navPanels(layout);
   const shown = rail ? panels : panels.slice(0, 4);
   const tabs = shown.map((panel) => <Tab key={panel} panel={panel} current={current} open={open} />);
   if (rail) return <nav className="rail" aria-label="Panels">{tabs}<a className="runbooks" href="/runbooks" aria-current={current === "runbooks" ? "page" : "false"}><Icon name="book-open" size="s20" />Runbooks</a><a className="journals" href="/journals" aria-current={current === "journals" ? "page" : "false"}><Icon name="journal" size="s20" />Journals</a><a className="settings" href="/settings/appearance" aria-current={current === "settings" ? "page" : "false"}><Icon name="settings" size="s20" />Settings</a></nav>;

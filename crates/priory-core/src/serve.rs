@@ -749,7 +749,7 @@ fn route(
         },
         "/api/runs" => match since(query) {
             Ok(since) => listing::revised(db, "runs", |db| {
-                listing::recent_runs(db, since.as_deref()).map(Some)
+                listing::recent_runs(db, since.as_deref(), Some(&served.runners)).map(Some)
             }),
             Err(reply) => return reply,
         },
@@ -763,6 +763,7 @@ fn route(
                     offered,
                     default_workflow,
                     &served.lanes,
+                    Some(&served.runners),
                     now,
                 )
                 .map(Some)

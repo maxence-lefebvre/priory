@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { confirmPush, saveKinds } from "./push.js";
 
-const DEFAULTS = { ask: true, stopped: true, intake: true, uncertain: true, cap: true, landed: false, stall: false };
+const DEFAULTS = { ask: true, stopped: true, intake: true, uncertain: true, cap: true, landed: false, stall: false, jam: true };
 const ASKS = Object.fromEntries(Object.keys(DEFAULTS).map((kind) => [kind, kind === "ask"]));
 const phone = { endpoint: "https://web.push.apple.com/phone", keys: { p256dh: "p", auth: "a" } };
 

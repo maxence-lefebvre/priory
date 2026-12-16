@@ -4,7 +4,8 @@
   "subject": "desktop",
   "time": "2026-11-21T10:00:00Z",
   "data": {
-    "runner": "desktop"
+    "runner": "desktop",
+    "jam": false
   },
   "links": []
 }

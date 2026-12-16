@@ -63,6 +63,7 @@ A duration is a whole number followed by `s`, `m`, `h` or `d`, such as `"90s"`, 
 See [runs.md](../daemon/runs.md#overlapping-files) for how the overlap hold works,
 [room.md](../daemon/room.md#urgent-wakes) for how `preempt` stops a run,
 [runs.md](../daemon/runs.md#aging) for how `age` moves a waiting task up,
+[room.md](../daemon/room.md#jams) for how `jam_after` and `jam_agent` signal a jammed queue,
 [runs.md](../daemon/runs.md#turns-between-lanes) for how `fair` orders a band, and
 [runs.md](../daemon/runs.md#review-limit) for how `review_limit` holds new starts and when
 `review_limit_notice` shows it on the desk. A lane's cap on
@@ -78,6 +79,8 @@ picker fills an idle queue from, and the zones that set how each picked task run
 | `age` | duration | no | none: no task moves | How long a task waits in the queue for each band it moves up in start order, up to the highest band not in `preempt` | `"24h"` |
 | `review_limit` | integer, at least 1 | no | no limit | How many pull requests of a lane, or of a batch, may wait for a person before its new tasks wait to start. A lane's own [`review_limit`](lanes.md#lane-keys) replaces it for that lane. A task of the first band never waits | `5` |
 | `review_limit_notice` | duration | no | `"1d"` | How long a lane's or a batch's count stays at its review limit before the desk shows a `review` row. See [runs.md](../daemon/runs.md#a-limit-held-too-long) | `"12h"` |
+| `jam_after` | duration | no | `"30m"` | How long the head of the queue waits for room, for any cause, before the desk shows a `jam` alarm and a push goes out | `"45m"` |
+| `jam_agent` | agent name | no | none: no agent starts | The agent of the built-in `jam` workflow, which a jam starts once to decide what to do | `"unjammer"` |
 | `fair` | `lane` or `trigger` | no | oldest first | What the queue takes turns between inside a band, among the tasks no person ordered. A lane's [`weight`](lanes.md#lane-keys) counts only under `lane` | `"lane"` |
 
 ## `[patterns]`

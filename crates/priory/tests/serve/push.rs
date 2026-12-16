@@ -227,11 +227,11 @@ fn each_subscription_gets_the_kinds_it_chose() {
     setup.subscribe(&address, LAPTOP);
     assert_eq!(
         kinds(resend(LAPTOP, None)),
-        json!({ "ask": true, "stopped": true, "intake": true, "uncertain": true, "cap": true, "landed": false, "stall": false })
+        json!({ "ask": true, "stopped": true, "intake": true, "uncertain": true, "cap": true, "landed": false, "stall": false, "jam": true })
     );
     assert_eq!(
         kinds(resend(PHONE, None)),
-        json!({ "ask": true, "stopped": false, "intake": false, "uncertain": false, "cap": false, "landed": false, "stall": false })
+        json!({ "ask": true, "stopped": false, "intake": false, "uncertain": false, "cap": false, "landed": false, "stall": false, "jam": true })
     );
     let urls = |from: usize, count: usize| {
         setup.until_pushes(from + count);

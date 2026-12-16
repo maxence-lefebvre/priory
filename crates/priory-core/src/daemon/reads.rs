@@ -379,6 +379,27 @@ fn take_line(
             )?),
             None,
         )),
+        Ok(Input::Call(call)) if call.tool == "queue_move" => Ok((
+            replied(crate::jam::tools::queue_move(
+                db,
+                &call,
+                peer,
+                trace.runner.as_deref(),
+                crate::stall::clock(),
+            )?),
+            None,
+        )),
+        Ok(Input::Call(call)) if call.tool == "ask_release" => Ok((
+            replied(crate::jam::tools::ask_release(
+                db,
+                &call,
+                peer,
+                trace.factory,
+                trace.runner.as_deref(),
+                crate::stall::clock(),
+            )?),
+            None,
+        )),
         Ok(Input::Call(call)) if call.tool == "progress" => {
             Ok((replied(progress::tool(db, &call, trace)?), None))
         }

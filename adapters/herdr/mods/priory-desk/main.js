@@ -115,9 +115,10 @@ export default class PrioryDesk extends View {
     this.theme = "graphite";
     this.chain = 0;
     this.reading = false;
-    /** @type {string | null} */
-    this.opened = null;
-    this.seenSent = false;
+    /** @type {string | null} when the last read that succeeded began */
+    this.shown = null;
+    // Whether the visit of the current focus went, so the next focus records a new one.
+    this.looking = false;
     /** @type {string | null} the key `priory add` returned, selected once a read lists it */
     this.addedKey = null;
     this.adding = new AddForm(async () => (await (this.client ??= connect())).client, (key) => {
@@ -151,17 +152,15 @@ export default class PrioryDesk extends View {
         this.client ??= connect().catch((error) => { this.client = null; throw error; });
         ({ theme: this.theme, links: this.links, client } = await this.client);
         this.reading = true;
-        // Taken before the first read, so an event between that read and `priory seen` still shows next time.
+        // Taken before the read, so an event between that read and `priory seen` still shows next time.
         const read = new Date().toISOString().replace(/\.\d+Z$/, "Z");
         const [desk, asks, tasks, queue] = await Promise.all([client.desk({ all: true }), client.asks(), client.tasks(), client.queue()])
           .finally(() => { this.reading = false; });
         // Only `priory memories DIR` says what memory each candidate replaces, so it is read while one waits.
         const memories = desk.items.some((/** @type {any} */ item) => item.kind === "memories") ? await client.memories() : null;
         if (chain !== this.chain) return null;
-        if (!this.data) {
-          this.sinceFrom = desk.last_visit;
-          this.opened = read;
-        }
+        if (!this.data) this.sinceFrom = desk.last_visit;
+        this.shown = read;
         this.since = mergeSince(this.since, desk.since_you_looked);
         this.data = { desk, asks, tasks, queue, memories };
         this.adding.offer(addChoices(queue, tasks.tasks));
@@ -180,13 +179,18 @@ export default class PrioryDesk extends View {
     }));
   }
 
-  // Records the visit once Since you looked is drawn, which happens only from WIDE.
-  /** @param {import("gpui-kit").Context} cx */
-  seen(cx) {
-    if (this.seenSent || !this.opened || !this.client) return;
-    this.seenSent = true;
+  // Records a visit each time the pane takes the focus with Since you looked drawn, which happens only
+  // from WIDE, as of the last read. A pane Herdr opens without focus records none.
+  /** @param {import("gpui-kit").Context} cx @param {boolean} looks */
+  seen(cx, looks) {
+    if (!looks) {
+      this.looking = false;
+      return;
+    }
+    if (this.looking || !this.shown || !this.client) return;
+    this.looking = true;
     const client = this.client;
-    const at = this.opened;
+    const at = this.shown;
     cx.spawn(async (cx) => {
       try {
         await (await client).client.seen({ at });
@@ -349,7 +353,7 @@ export default class PrioryDesk extends View {
     if (added) [this.selected, this.addedKey] = [added.id, null];
     if (!rows.some((row) => row.id === this.selected)) this.selected = rows[0]?.id ?? null;
     const wide = this.width >= WIDE;
-    if (wide) this.seen(cx);
+    this.seen(cx, wide && this.focus.is_focused());
     // The wide table needs --pane-split beside the column, or its question column has no room.
     const table = wide && this.width - COLUMN >= S["pane-split"];
     const summary = v_flex().gap(S["space-3"]).flex_none()
