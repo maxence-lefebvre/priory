@@ -1,0 +1,209 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.step.cost.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "CostTokens": {
+      "additionalProperties": false,
+      "description": "The tokens of a priced record.",
+      "properties": {
+        "cache_read": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cache_write": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "input": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "output": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "input",
+        "output",
+        "cache_read",
+        "cache_write"
+      ],
+      "type": "object"
+    },
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    },
+    "StepCost": {
+      "additionalProperties": false,
+      "description": "A runner says what one priced record of its trace spent: a model step's end, a debate turn, a\nhandler call or a summarizer call. Every machine keeps it, and prices it with its own\n`prices.toml`, so `priory costs` counts every runner.",
+      "properties": {
+        "agent": {
+          "description": "The run's agent, or `handler` or `summarizer` for those calls.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key": {
+          "description": "The task's key.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lane": {
+          "description": "The task's lane when the record committed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "machine": {
+          "description": "The record's machine.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "description": "The record's model.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "repo": {
+          "description": "The task's repository when the record committed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runner": {
+          "description": "The runner that wrote the record.",
+          "type": "string"
+        },
+        "step": {
+          "description": "The task's step.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "time": {
+          "description": "The record's `time`.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "tokens": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CostTokens"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The record's tokens, or null when it has none."
+        },
+        "type": {
+          "description": "The record's type, such as `factory.step.ended`.",
+          "type": "string"
+        },
+        "workflow": {
+          "description": "The task's workflow.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "runner",
+        "type",
+        "time",
+        "key",
+        "workflow",
+        "step",
+        "agent",
+        "model",
+        "machine",
+        "repo",
+        "lane",
+        "tokens"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A runner says what one priced record of its trace spent: a model step's end, a debate turn, a\nhandler call or a summarizer call. Every machine keeps it, and prices it with its own\n`prices.toml`, so `priory costs` counts every runner.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/StepCost"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.step.cost",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.step.cost",
+  "type": "object"
+}

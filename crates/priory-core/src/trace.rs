@@ -4,6 +4,8 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
 use std::path::Path;
 
+pub(crate) mod cost;
+
 /// What every step record names besides the step: the factory, its revision and the machine. With
 /// `usage`, which reads a harness transcript from a byte offset.
 pub struct Trace<'a> {
@@ -1643,7 +1645,7 @@ fn append(
         "INSERT INTO trace (id, type, time, event) VALUES (?1, ?2, ?3, ?4)",
         params![id, kind, time, event.to_string()],
     )?;
-    Ok(())
+    cost::publish(tx, trace, &id, kind, time, &event["data"])
 }
 
 /// The task's step as it ends, read in one query.

@@ -896,3 +896,12 @@ CREATE TABLE IF NOT EXISTS runbook_orders (
     "PRAGMA user_version = 192;
 "
 );
+
+/// One row until a runner sent the cost of each priced record it wrote before it sent them live:
+/// those up to `until`, past `next`. A runner's first tick sets `until`: a lone daemon sends none.
+pub(super) const SCHEMA_193: &str =
+    "CREATE TABLE IF NOT EXISTS cost_backfill (next INTEGER NOT NULL, until INTEGER);
+INSERT INTO cost_backfill (next, until) SELECT 0, NULL
+WHERE NOT EXISTS (SELECT 1 FROM cost_backfill);
+PRAGMA user_version = 193;
+";

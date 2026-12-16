@@ -1357,6 +1357,50 @@ pub struct RequestSettled {
     pub requests: Vec<String>,
 }
 
+/// A runner says what one priced record of its trace spent: a model step's end, a debate turn, a
+/// handler call or a summarizer call. Every machine keeps it, and prices it with its own
+/// `prices.toml`, so `priory costs` counts every runner.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StepCost {
+    /// The runner that wrote the record.
+    pub runner: String,
+    /// The record's type, such as `factory.step.ended`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// The record's `time`.
+    #[schemars(extend("format" = "date-time"))]
+    pub time: String,
+    /// The task's key.
+    pub key: Option<String>,
+    /// The task's workflow.
+    pub workflow: Option<String>,
+    /// The task's step.
+    pub step: Option<String>,
+    /// The run's agent, or `handler` or `summarizer` for those calls.
+    pub agent: Option<String>,
+    /// The record's model.
+    pub model: Option<String>,
+    /// The record's machine.
+    pub machine: Option<String>,
+    /// The task's repository when the record committed.
+    pub repo: Option<String>,
+    /// The task's lane when the record committed.
+    pub lane: Option<String>,
+    /// The record's tokens, or null when it has none.
+    pub tokens: Option<CostTokens>,
+}
+
+/// The tokens of a priced record.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CostTokens {
+    pub input: Option<i64>,
+    pub output: Option<i64>,
+    pub cache_read: Option<i64>,
+    pub cache_write: Option<i64>,
+}
+
 /// A person holds a task key, with `priory claim` or a session's `claim` tool: keep-busy passes over
 /// it and no task of it starts its first step until `until`.
 #[derive(JsonSchema)]

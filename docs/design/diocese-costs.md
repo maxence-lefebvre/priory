@@ -6,9 +6,9 @@ exists, two routes with their costs and failure modes, the recommended message, 
 stores, the backfill, the `machine` split, the Costs page's design change, the slices and the open
 questions with a recommendation each. The note builds nothing.
 
-Status: designed, not built. No slice is on main: no message carries a step's cost, and each
-machine prices only the records of its own state file
-([trace.md](../daemon/trace.md#costs)).
+Status: slices 1 to 3 are on main: each runner sends `priory.step.cost`, backfills its earlier
+records once, and `priory costs` and `/api/costs` count every runner
+([trace.md](../daemon/trace.md#costs)). Slice 4, the Costs page, is not built.
 
 ## Why
 
@@ -136,10 +136,12 @@ Three cases differ:
 - **A machine that joins.** A new runner or view-only machine reads the log from the start, so it
   reads every cost message ever published. It needs no backfill of its own.
 - **A runner that upgrades.** Records written before its build had the slice never went to the log.
-  On its first tick with the slice, the runner publishes every earlier priced record, oldest first,
-  200 per tick, and keeps a cursor in its state file. The cursor stops at the first record the
-  live hook already sent, so no record goes out twice by design. A restart carries on from the
-  cursor, and a repeat adds nothing, since a message's id is its record's id.
+  On its first tick as a runner with the slice, it publishes every earlier priced record, oldest
+  first, 200 per tick, and keeps a cursor in its state file. That first tick, not the upgrade,
+  fixes where the cursor stops: a lone daemon sends no cost, so the records it wrote before a
+  second runner joined count as earlier too. The cursor may reach a few records the live hook
+  already sent. A restart carries on from the cursor, and a repeat adds nothing, since a message's
+  id is its record's id.
   `priory.request.settled` uses the same first-tick rule ([runners.md](../daemon/runners.md)).
 - **A machine that upgrades after another runner's backfill.** Its older build read those cost
   messages and kept them in `inbox` as `ignored`. The new build counts them at once, since the

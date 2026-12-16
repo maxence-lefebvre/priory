@@ -475,6 +475,8 @@ struct Served {
     prices: BTreeMap<String, Price>,
     /// The spend caps and what prices them, for `GET /api/costs`.
     book: crate::spend::Book,
+    /// The factory's runners, whose costs `GET /api/costs` counts.
+    runners: Vec<String>,
     /// The usage caps, for `GET /api/usage`.
     usage: BTreeMap<priory_factory::usage::PlanWindow, priory_factory::usage::UsageCap>,
     terminal: Terminal,
@@ -514,6 +516,7 @@ impl Served {
             .to_string(),
             prices: factory.prices.clone(),
             book: crate::spend::Book::new(factory),
+            runners: factory.runners.keys().cloned().collect(),
             usage: crate::plan_usage::caps(factory),
             terminal,
             secrets: screen::secrets(&factory.secret_envs()),
@@ -2117,7 +2120,7 @@ fn costs(db: &Connection, served: &Served, query: &str) -> Reply {
         Ok(spend) => spend,
         Err(error) => return Reply::error(500, &error.to_string()),
     };
-    match report::costs(db, &served.prices, &window, &by) {
+    match report::costs(db, &served.prices, &served.runners, &window, &by) {
         Ok(costs) => Reply::json(200, costs.with_caps(caps, held).json().to_string()),
         Err(error) => Reply::error(500, &error),
     }
