@@ -306,7 +306,7 @@ fn a_view_only_machine_applies_the_settles_its_older_build_ignored_on_start() {
     .unwrap();
     assert!(waits(&view, PULL_REQUEST).unwrap());
 
-    crate::runners::replay_settles(&mut view, "v").unwrap();
+    crate::runners::replay_ignored(&mut view, "v", &pair.factories[1]).unwrap();
 
     assert_eq!(view_outcome(&view, &id), "elsewhere");
     assert!(!waits(&view, PULL_REQUEST).unwrap());
@@ -322,7 +322,7 @@ fn a_view_only_machine_applies_the_settles_its_older_build_ignored_on_start() {
         [&id],
     )
     .unwrap();
-    crate::runners::replay_settles(&mut view, "v").unwrap();
+    crate::runners::replay_ignored(&mut view, "v", &pair.factories[1]).unwrap();
     assert_eq!(
         (view_outcome(&view, &id), sends(&view)),
         ("unaccepted".to_owned(), 0)

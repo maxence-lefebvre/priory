@@ -848,3 +848,51 @@ pub(super) const SCHEMA_191: &str = "CREATE TABLE IF NOT EXISTS issue_links (
 CREATE INDEX IF NOT EXISTS issue_links_by_resource ON issue_links (resource);
 PRAGMA user_version = 191;
 ";
+
+// Each batch's runbook as people write it on the log: its operational steps, gates, notes and the
+// order of its steps. Stack steps are read from the batch's entries, never stored.
+pub(super) const SCHEMA_192: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS runbook_steps (
+  batch       TEXT NOT NULL,
+  id          TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  environment TEXT,
+  command     TEXT,
+  by          TEXT NOT NULL,
+  written     TEXT NOT NULL,
+  done_by     TEXT,
+  done_at     TEXT,
+  version     TEXT,
+  PRIMARY KEY (batch, id)
+);
+CREATE TABLE IF NOT EXISTS runbook_gates (
+  batch  TEXT NOT NULL,
+  step   TEXT NOT NULL,
+  after  TEXT NOT NULL,
+  moment TEXT NOT NULL,
+  by     TEXT NOT NULL,
+  PRIMARY KEY (batch, step, after)
+);
+CREATE TABLE IF NOT EXISTS runbook_notes (
+  batch   TEXT NOT NULL,
+  id      TEXT NOT NULL,
+  text    TEXT NOT NULL,
+  by      TEXT NOT NULL,
+  written TEXT NOT NULL,
+  PRIMARY KEY (batch, id)
+);
+CREATE TABLE IF NOT EXISTS runbook_orders (
+  batch TEXT PRIMARY KEY,
+  steps TEXT NOT NULL
+);
+",
+    bumps!(
+        "runbook_steps",
+        "runbook_gates",
+        "runbook_notes",
+        "runbook_orders"
+    ),
+    "PRAGMA user_version = 192;
+"
+);

@@ -1,0 +1,14 @@
+{
+  "id": "5b1e8c2a-7d40-4f9e-a3b6-1c2d3e4f5a63",
+  "type": "priory.runbook.done",
+  "subject": "batch:2026-11-21-1",
+  "time": "2026-11-21T17:05:00Z",
+  "data": {
+    "batch": "batch:2026-11-21-1",
+    "step": "s3f9a1c",
+    "version": null,
+    "by": "ana",
+    "runner": null
+  },
+  "links": []
+}

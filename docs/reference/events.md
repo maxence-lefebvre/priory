@@ -1906,3 +1906,114 @@ records as `refused` one with no `trigger` or `person`, a `before` that is no RF
 ```json
 { "trigger": "daily-report", "before": "2026-08-28T09:00:00Z", "person": "a-person", "keep": "90d" }
 ```
+
+## Runbooks
+
+`priory runbook` publishes these when a person writes a batch's runbook: its operational steps, the
+gates between steps, notes, and the order of its steps. Every runner and view-only machine applies
+them in log order, whether or not it holds the batch. A runner records one as `refused` when it is
+malformed, names a runner with no file in `runners/`, names a step, gate or note that does not exist,
+or adds a gate that closes a loop. `GET /api/runbooks` and `priory runbook show` read the result (see
+[serve.md](serve.md#runbooks) and [cli.md](cli.md#asking-for-work)). Subject: the batch's key.
+
+A stack step is never stored. Its id is its bottom entry's id, such as `e1`, so a gate or an order
+can name it. Every message carries these fields:
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `batch` | string | The batch's key, such as `batch:2026-11-21-1` |
+| `by` | string | The person who wrote it |
+| `runner` | string or null | The runner that published it; null from a view-only machine or in a factory of one runner |
+
+### `priory.runbook.step`
+
+A person adds, edits or removes an operational step. Each runner and view-only machine does the
+following in log order:
+
+- An add carries no `step`. Its id is `s` and the last 6 hex digits of the message's id, such as
+  `s3f9a1c`. Every machine reads the same id from the same message. An add whose id already exists is
+  `refused` and changes nothing.
+- An edit names `step` and carries no `after`. It replaces the kind, title, environment and command,
+  and keeps the step's place and when it was done. An edit of a step that does not exist is `refused`.
+- A removal names `step` with `remove` true. It removes the step and its gates.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `step` | string, absent from an add | The step's id, such as `s3f9a1c`: up to 64 visible characters |
+| `kind` | string, absent from a removal | `command`, `apply`, `migration`, `flag`, `deploy` or `watch` |
+| `title` | string, absent from a removal | The title, at most 200 bytes |
+| `environment` | string or null, optional | Where it runs, such as `prod`, `infra` or `logs`, at most 32 bytes |
+| `command` | string or null, optional | The command a person or agent runs, at most 4,000 bytes. Untrusted text |
+| `after` | string or null, add only | The step it goes after, or null for first. Absent puts it last. A step id no runbook holds puts it last |
+| `remove` | boolean, optional | True removes the step |
+
+```json
+{
+  "batch": "batch:2026-11-21-1",
+  "kind": "apply",
+  "title": "Apply the quota table",
+  "environment": "infra",
+  "command": "terraform apply",
+  "after": "e1",
+  "by": "ana",
+  "runner": "desktop"
+}
+```
+
+### `priory.runbook.gate`
+
+A person makes one step wait on another, or removes that gate. A gate holds the waiting step's start
+or its merge until the step it waits on is done or merged. It never blocks an agent yet: the runbook
+only shows it.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `step` | string | The step that waits |
+| `after` | string | The step it waits on. Each operational step it names must exist, or the gate is `refused` |
+| `moment` | string, absent from a removal | `start` or `merge` |
+| `remove` | boolean, optional | True removes the gate |
+
+```json
+{ "batch": "batch:2026-11-21-1", "step": "e2", "after": "s3f9a1c", "moment": "merge", "by": "ana", "runner": "desktop" }
+```
+
+### `priory.runbook.done`
+
+A person marks an operational step done. The message's `time` is when.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `step` | string | The operational step's id |
+| `version` | string or null | The version a deploy shipped, at most 64 bytes |
+
+```json
+{ "batch": "batch:2026-11-21-1", "step": "s3f9a1c", "version": null, "by": "ana", "runner": null }
+```
+
+### `priory.runbook.note`
+
+A person writes a note under the steps, or removes one. A new note carries no `note`: its id is `n`
+and the last 6 hex digits of the message's id, such as `n7c20e4`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `note` | string, absent from a new note | The note's id |
+| `text` | string, absent from a removal | The note, at most 4,000 bytes |
+| `remove` | boolean, optional | True removes note `note` |
+
+```json
+{ "batch": "batch:2026-11-21-1", "text": "Apply the table in the morning, before the traffic peak.", "by": "ana", "runner": "desktop" }
+```
+
+### `priory.runbook.order`
+
+A person moves a step. The list replaces the runbook's order. A stack step the list leaves out keeps
+its place among the stack steps it names, and an operational step it leaves out goes last.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `steps` | array of strings | Every step's id in order, at most 500, each once |
+
+```json
+{ "batch": "batch:2026-11-21-1", "steps": ["e1", "s3f9a1c", "e2"], "by": "ana", "runner": "desktop" }
+```

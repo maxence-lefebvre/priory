@@ -18,6 +18,7 @@ mod bulk;
 mod claim;
 mod follow;
 mod help;
+mod runbook;
 mod tokens;
 
 fn main() -> ExitCode {
@@ -254,6 +255,9 @@ fn main() -> ExitCode {
             _ => usage(),
         },
         Some("claim") => claim::run(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
+        Some("runbook") => {
+            runbook::run(args.map(|arg| arg.to_string_lossy().into_owned()).collect())
+        }
         Some("give") => {
             let mut args: Vec<String> = args.map(|arg| arg.to_string_lossy().into_owned()).collect();
             let before = args.len();

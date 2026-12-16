@@ -845,28 +845,34 @@ A held task lists each condition of its hold, in the order it was given, under `
 
 ## Runbooks
 
-A runbook lists what is left to ship one going batch, read from its entries and their pull
-requests on each request. Nothing of it is stored. See
+A runbook lists what is left to ship one going batch. Its stack steps are read from its entries and
+their pull requests on each request, and are never stored. Its operational steps, gates, notes and
+order come from the [`priory.runbook.*` messages](events.md#runbooks) that `priory runbook`
+publishes. See
 [docs/design/cockpit-patterns.md](../design/cockpit-patterns.md#the-runbooks-page).
 
 | Field | Meaning |
 | ----- | ------- |
 | `batch` | The batch: `id`, `key`, `title`, `repo`, `lane` and `went` |
-| `done` | How many steps have status `merged`. A `dropped` step does not count |
+| `done` | How many steps have status `merged` or `done`. A `dropped` step does not count |
 | `total` | How many steps the runbook has |
 | `updated` | The latest `changed` time among the batch's entry tasks, or null |
 | `steps` | The steps in order, each a [step](#runbook-steps) |
+| `notes` | Each note, oldest first: `id`, `text`, `by` and `written` |
 
 ### Runbook steps
 
 Entries joined by `waiting` edges make one stack step, bottom first. A batch whose entries never
-stack has one step per entry. Steps go in the plan order of their bottom entries.
+stack has one step per entry. Stack steps go in the plan order of their bottom entries, unless a
+person moved them. Operational steps go where a person put them.
 
 | Field | Meaning |
 | ----- | ------- |
 | `position` | The step's number, from 1 |
-| `kind` | `stack` |
-| `title` | The bottom entry's title |
+| `id` | A stack step's bottom entry id, such as `e1`, or an operational step's id, such as `s1` |
+| `kind` | `stack` or `operational` |
+| `gates` | Each step it waits on: `after` (its id), `after_position`, `moment` (`start` or `merge`) and `met`, true once that step is `merged` or `done` |
+| `title` | The bottom entry's title, or the operational step's |
 | `status` | What the step waits on: see below |
 | `entries` | Each entry of the stack, bottom first: `entry`, `issue`, `title`, `task`, `key` and `stage`, as `/api/batches/{id}` shows them. `task` and `key` are null before the batch went |
 | `pull_requests` | Every pull request of the entries' tasks, bottom first: `entry`, `pull_request`, `number`, `url`, `title`, `state` (`open`, `merged` or `closed`), `review` (the latest review's state, or null) and `checks`, each check run on the latest head as `name`, `conclusion` (null while it runs) and `at` |
@@ -886,6 +892,17 @@ With no open pull request, the first entry not merged or dropped gives it: `in p
 started or waiting entry, `failed` for a failed one, and `to do` for one planned, queued or
 blocked. A step whose entries all dropped is `dropped`, and one whose entries
 all merged or dropped, with at least one merged, is `merged`.
+
+An operational step's `entries` and `pull_requests` are empty, its `status` is `to do` or `done`,
+and it has these fields too:
+
+| Field | Meaning |
+| ----- | ------- |
+| `operation` | `command`, `apply`, `migration`, `flag`, `deploy` or `watch` |
+| `environment` | Where it runs, such as `prod`, or null |
+| `command` | The command a person or agent runs, or null. Untrusted text |
+| `by` | Who last wrote it |
+| `done_by`, `done_at`, `version` | Who marked it done, when, and the version a deploy shipped; null until it is done |
 
 ## Costs
 

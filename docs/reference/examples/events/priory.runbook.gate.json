@@ -1,0 +1,15 @@
+{
+  "id": "5b1e8c2a-7d40-4f9e-a3b6-1c2d3e4f5a62",
+  "type": "priory.runbook.gate",
+  "subject": "batch:2026-11-21-1",
+  "time": "2026-11-21T16:31:00Z",
+  "data": {
+    "batch": "batch:2026-11-21-1",
+    "step": "e2",
+    "after": "s3f9a1c",
+    "moment": "merge",
+    "by": "ana",
+    "runner": "desktop"
+  },
+  "links": []
+}

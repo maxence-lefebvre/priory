@@ -1,8 +1,14 @@
-//! Runbooks: what is left to ship each going batch, read on each request from its entries and
-//! their pull requests. Nothing here is stored (docs/design/cockpit-patterns.md).
+//! Runbooks: what is left to ship each going batch. Stack steps are read on each request from its
+//! entries and their pull requests; operational steps, gates and notes come from the log
+//! (docs/design/cockpit-patterns.md).
+
+pub mod fold;
+#[cfg(test)]
+mod states;
+pub mod write;
 
 use crate::{batch, listing, stack};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
 /// Every going batch's runbook, oldest batch first, as `GET /api/runbooks` serves it.
@@ -24,14 +30,12 @@ pub fn list(db: &Connection) -> rusqlite::Result<Value> {
 /// The runbook of batch `shown`, as `batch::one` shows it with its entries.
 fn runbook(db: &Connection, shown: &Value) -> rusqlite::Result<Value> {
     let entries = shown["entries"].as_array().cloned().unwrap_or_default();
-    let mut steps = Vec::new();
-    for chain in chains(&entries) {
-        steps.push(step(db, steps.len() + 1, &chain)?);
-    }
-    let done = steps
+    let stacks = chains(&entries)
         .iter()
-        .filter(|step| step["status"] == "merged")
-        .count();
+        .map(|chain| step(db, chain))
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let key = shown["key"].as_str().unwrap_or_default();
+    let steps = ordered(db, key, stacks)?;
     let updated: Option<String> = db.query_row(
         "SELECT max(changed) FROM tasks WHERE batch = ?1 AND id != ?2",
         rusqlite::params![shown["id"].as_i64(), shown["task"].as_i64()],
@@ -46,11 +50,162 @@ fn runbook(db: &Connection, shown: &Value) -> rusqlite::Result<Value> {
             "lane": shown["lane"],
             "went": shown["went"],
         },
-        "done": done,
+        "done": done(&steps),
         "total": steps.len(),
         "updated": updated,
         "steps": steps,
+        "notes": notes(db, key)?,
     }))
+}
+
+/// Batch `key`'s runbook as `priory runbook show` prints it: the whole runbook when this machine
+/// holds the batch, else the operational steps, gates and notes the log carried here.
+pub fn show(db: &Connection, key: &str) -> rusqlite::Result<Value> {
+    let id: Option<i64> = db
+        .query_row("SELECT id FROM batches WHERE key = ?1", [key], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    if let Some(id) = id {
+        return runbook(db, &batch::one(db, id, true)?);
+    }
+    let steps = ordered(db, key, Vec::new())?;
+    Ok(json!({
+        "batch": { "key": key },
+        "done": done(&steps),
+        "total": steps.len(),
+        "steps": steps,
+        "notes": notes(db, key)?,
+    }))
+}
+
+/// How many batches this machine holds, when it holds some and none has key `key`.
+pub fn unmatched(db: &Connection, key: &str) -> rusqlite::Result<Option<i64>> {
+    db.query_row(
+        "SELECT count(*), count(*) FILTER (WHERE key = ?1) FROM batches",
+        [key],
+        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+    )
+    .map(|(held, matched)| (held > 0 && matched == 0).then_some(held))
+}
+
+fn done(steps: &[Value]) -> usize {
+    steps
+        .iter()
+        .filter(|step| ["merged", "done"].contains(&step["status"].as_str().unwrap_or_default()))
+        .count()
+}
+
+/// Batch `key`'s steps in runbook order, numbered from 1, each with the gates it waits on: `stacks`
+/// in plan order, and the operational steps people wrote.
+fn ordered(db: &Connection, key: &str, stacks: Vec<Value>) -> rusqlite::Result<Vec<Value>> {
+    let mut all = stacks;
+    all.extend(operational(db, key)?);
+    let id = |step: &Value| step["id"].as_str().unwrap_or_default().to_owned();
+    let (stack_ids, operational_ids): (Vec<String>, Vec<String>) = (
+        all.iter()
+            .filter(|step| step["kind"] == "stack")
+            .map(id)
+            .collect(),
+        all.iter()
+            .filter(|step| step["kind"] != "stack")
+            .map(id)
+            .collect(),
+    );
+    let order = arrange(&fold::order(db, key)?, &stack_ids, &operational_ids);
+    let mut steps: Vec<Value> = order
+        .iter()
+        .filter_map(|wanted| all.iter().find(|step| id(step) == *wanted).cloned())
+        .collect();
+    let gates: Vec<(String, String, String)> = db
+        .prepare(
+            "SELECT step, after, moment FROM runbook_gates WHERE batch = ?1 ORDER BY step, after",
+        )?
+        .query_map([key], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let met: Vec<(String, bool)> = steps
+        .iter()
+        .map(|step| {
+            (
+                id(step),
+                ["merged", "done"].contains(&step["status"].as_str().unwrap_or_default()),
+            )
+        })
+        .collect();
+    for (at, step) in steps.iter_mut().enumerate() {
+        let waits: Vec<Value> = gates
+            .iter()
+            .filter(|(waits, _, _)| *waits == id(step))
+            .filter_map(|(_, after, moment)| {
+                let position = met.iter().position(|(other, _)| other == after)?;
+                Some(json!({
+                    "after": after,
+                    "after_position": position + 1,
+                    "moment": moment,
+                    "met": met[position].1,
+                }))
+            })
+            .collect();
+        step["position"] = json!(at + 1);
+        step["gates"] = json!(waits);
+    }
+    Ok(steps)
+}
+
+/// The ids of every step in runbook order: the `stored` order, then each stack step it leaves out
+/// before the next stack step it names, then each operational step it leaves out.
+fn arrange(stored: &[String], stacks: &[String], operational: &[String]) -> Vec<String> {
+    let mut order: Vec<String> = Vec::new();
+    for id in stored {
+        if (stacks.contains(id) || operational.contains(id)) && !order.contains(id) {
+            order.push(id.clone());
+        }
+    }
+    for (at, id) in stacks.iter().enumerate().rev() {
+        if order.contains(id) {
+            continue;
+        }
+        let next = stacks[at + 1..]
+            .iter()
+            .find_map(|later| order.iter().position(|placed| placed == later));
+        order.insert(next.unwrap_or(order.len()), id.clone());
+    }
+    for id in operational {
+        if !order.contains(id) {
+            order.push(id.clone());
+        }
+    }
+    order
+}
+
+/// Batch `key`'s operational steps, as the runbook lists them.
+fn operational(db: &Connection, key: &str) -> rusqlite::Result<Vec<Value>> {
+    db.prepare(
+        "SELECT json_object('id', id, 'kind', 'operational', 'operation', kind, 'title', title,
+           'status', CASE WHEN done_at IS NULL THEN 'to do' ELSE 'done' END,
+           'environment', environment, 'command', command, 'by', by,
+           'done_by', done_by, 'done_at', done_at, 'version', version,
+           'entries', json_array(), 'pull_requests', json_array())
+         FROM runbook_steps WHERE batch = ?1 ORDER BY written, id",
+    )?
+    .query_map([key], |row| {
+        let step: String = row.get(0)?;
+        Ok(serde_json::from_str(&step).expect("SQLite writes JSON"))
+    })?
+    .collect()
+}
+
+/// Batch `key`'s notes, oldest first.
+fn notes(db: &Connection, key: &str) -> rusqlite::Result<Vec<Value>> {
+    db.prepare(
+        "SELECT json_object('id', id, 'text', text, 'by', by, 'written', written)
+         FROM runbook_notes WHERE batch = ?1 ORDER BY written, id",
+    )?
+    .query_map([key], |row| {
+        let note: String = row.get(0)?;
+        Ok(serde_json::from_str(&note).expect("SQLite writes JSON"))
+    })?
+    .collect()
 }
 
 /// The entries joined by `waiting` edges, one chain per stack, each bottom first. An entry waits
@@ -87,8 +242,9 @@ fn chains(entries: &[Value]) -> Vec<Vec<&Value>> {
     chains
 }
 
-/// Step `position`: one stack of entries, with every pull request of their tasks, bottom first.
-fn step(db: &Connection, position: usize, chain: &[&Value]) -> rusqlite::Result<Value> {
+/// One stack of entries, with every pull request of their tasks, bottom first. Its id is its
+/// bottom entry's.
+fn step(db: &Connection, chain: &[&Value]) -> rusqlite::Result<Value> {
     let mut shown = Vec::new();
     let mut status = None;
     for entry in chain {
@@ -136,7 +292,7 @@ fn step(db: &Connection, position: usize, chain: &[&Value]) -> rusqlite::Result<
         })
         .collect();
     Ok(json!({
-        "position": position,
+        "id": chain[0]["entry"],
         "kind": "stack",
         "title": chain[0]["title"],
         "status": status.unwrap_or_else(|| ended(chain).to_owned()),
@@ -186,7 +342,7 @@ fn pull_status(review: Option<&str>, checks: &[Value]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{chains, pull_status};
+    use super::{arrange, chains, pull_status};
     use serde_json::json;
 
     #[test]
@@ -250,5 +406,18 @@ mod tests {
             .collect();
 
         assert_eq!(ids, [vec!["e1"], vec!["e3", "e2", "e5", "e4"]]);
+    }
+
+    #[test]
+    fn stack_steps_the_stored_order_leaves_out_keep_their_place_among_the_ones_it_names() {
+        let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+
+        let order = arrange(
+            &ids(&["s2", "e1", "s1", "gone", "e3"]),
+            &ids(&["e1", "e2", "e3", "e4"]),
+            &ids(&["s1", "s2", "s3"]),
+        );
+
+        assert_eq!(order, ["s2", "e1", "s1", "e2", "e3", "e4", "s3"]);
     }
 }
