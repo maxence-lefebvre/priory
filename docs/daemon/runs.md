@@ -407,7 +407,12 @@ issue again with `LINEAR_API_KEY`. Only tasks the picker created are read: a per
 The task tells its own changes apart this way. A pull request is its own when the `pull_requests`
 rows of any task with the issue's key hold it, or when its head branch is the branch of such a task
 or a branch of a stack named after it, such as `priory/7-api`. The branch covers a pull request an
-agent opens in its run, which Linear links at once and GitHub's event only records later. Only a link
+agent opens in its run, which Linear links at once and GitHub's event only records later. A pull
+request whose base is such a branch, or the head of a pull request that is the task's own, is the
+task's own too, whatever its head is called. The daemon takes that base from the task's own records
+or the pull request's GitHub events, and else reads it on GitHub, for up to 5 seconds. A base it
+cannot read counts as no task's. A pull request the task only waits on, such as a person's
+competing one, is not its own. Only a link
 whose Linear metadata says it is open counts: Linear keeps closed and merged pull requests linked, and
 a link with no status, such as a plain URL attached by hand, is unknown, and both are ignored. Once the task holds a pull request, moves stop counting: a person who reviews
 it moves the issue to a state such as In Review. A move is its own when the factory's own login made

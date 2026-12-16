@@ -389,6 +389,29 @@ pub fn pull_request_state(repo: &str, number: u64) -> Result<String, String> {
     .map(|state| state.trim().to_owned())
 }
 
+/// The base branch of pull request `number` on `repo`, giving up after `timeout`.
+pub fn pull_request_base(repo: &str, number: u64, timeout: Duration) -> Result<String, String> {
+    let number = number.to_string();
+    let mut command = Command::new("gh");
+    command.args([
+        "pr",
+        "view",
+        &number,
+        "-R",
+        repo,
+        "--json",
+        "baseRefName",
+        "--jq",
+        ".baseRefName",
+    ]);
+    let out = fed_raw_within(&mut command, None, timeout)?;
+    let base = String::from_utf8_lossy(&out).trim().to_owned();
+    if base.is_empty() {
+        return Err(format!("gh pr view {number} -R {repo} printed no base"));
+    }
+    Ok(base)
+}
+
 /// The line that marks a comment an agent wrote, since agents post as the person's `gh` login.
 pub const AGENT_COMMENT: &str = "<!-- agent-comment -->";
 
