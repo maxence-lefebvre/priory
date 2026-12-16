@@ -1,6 +1,28 @@
-// The web Queue panel's pure parts: its bands, why each task waits and the Move menu. No drawing, no IO.
+// The web Queue panel's pure parts: its sections, its bands, why each task waits and the Move menu. No drawing.
 
-export const QUEUE_VIEWS = ["waiting", "held", "ended"];
+/** The Queue's collapsible sections, in drawing order. `?view=` names one, as the saved views did. */
+export const QUEUE_SECTIONS = ["running", "waiting", "up_next", "held", "ended"];
+const CLOSED = "priory.queue.closed";
+
+/** The sections this browser closed; Last day until a person opens it. Storage may be missing or throw. @param {Storage | undefined} storage */
+export function closedSections(storage) {
+  try {
+    const kept = JSON.parse(storage?.getItem(CLOSED) ?? "null");
+    if (Array.isArray(kept)) return new Set(kept.filter((name) => QUEUE_SECTIONS.includes(name)));
+  } catch {
+    // A private window or blocked storage keeps the defaults.
+  }
+  return new Set(["ended"]);
+}
+
+/** Keeps the closed sections in this browser, when it allows. @param {Storage | undefined} storage @param {Set<string>} closed */
+export function keepClosed(storage, closed) {
+  try {
+    storage?.setItem(CLOSED, JSON.stringify([...closed]));
+  } catch {
+    // The page still draws them closed until it reloads.
+  }
+}
 
 /** `/api/queue`'s queued and ready tasks by band, in the factory's band order, each in admission order. @param {any} queue */
 export function queueBands(queue) {

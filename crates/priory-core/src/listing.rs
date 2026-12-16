@@ -1318,12 +1318,12 @@ pub fn queue(
         "running": rows(
             db,
             &format!(
-                "SELECT runs.id AS run, runs.task, tasks.key, {TITLE}, runs.step, runs.agent,
-                   runs.started
+                "SELECT runs.id AS run, runs.task, tasks.key, {TITLE}, tasks.band, runs.step,
+                   runs.agent, ?1 AS runner, runs.started
                  FROM runs JOIN tasks ON tasks.id = runs.task WHERE runs.ended IS NULL
                  ORDER BY runs.id"
             ),
-            [],
+            [crate::runners::me(db)?],
         )?,
         "ended": rows(
             db,
@@ -2594,6 +2594,27 @@ mod tests {
                     "io_read": null, "io_write": null, "disk": 9000 })
         );
         assert_eq!(runs["runs"][1]["usage"], task["runs"][1]["usage"]);
+    }
+
+    #[test]
+    fn the_queue_names_each_live_runs_band_and_runner() {
+        let db = state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (key, workflow, step, state, trigger, source, band)
+               VALUES ('k', 'w', 'build', 'running', 't', 'e', 'today');
+             INSERT INTO runs (task, step, tmux, session) VALUES (1, 'build', 't', 's');",
+        )
+        .unwrap();
+        let running = |db: &Connection| {
+            queue(db, &[], None, None, &BTreeMap::new(), Timestamp::now()).unwrap()["running"][0]
+                .clone()
+        };
+
+        assert_eq!(running(&db)["band"], "today");
+        assert_eq!(running(&db)["runner"], Value::Null);
+        db.execute("INSERT INTO runner (id, name) VALUES (1, 'desk')", [])
+            .unwrap();
+        assert_eq!(running(&db)["runner"], "desk");
     }
 
     #[test]

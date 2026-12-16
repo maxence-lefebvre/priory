@@ -1,17 +1,18 @@
-// Queue (DESIGN.md, Queue panel): the waiting tasks by band in admission order, why each waits, and a
-// Move menu that sends `priory move` at the revision the page drew.
-import { Fragment, memo } from "react";
+// Queue (DESIGN.md, Queue panel): collapsible sections of the live runs, the waiting tasks by band in
+// admission order with why each waits and a Move menu, Up next, the held tasks and the last day's ends.
+import { Fragment, memo, useEffect } from "react";
 import { refresh } from "../data.js";
 import { actionNote, onRoom } from "../desk.js";
-import { QUEUE_VIEWS, laneCap, moveOptions, queueBands, waitReason } from "../queue.js";
+import { searchOf } from "../frame.js";
+import { QUEUE_SECTIONS, closedSections, keepClosed, laneCap, moveOptions, queueBands, waitReason } from "../queue.js";
+import { go } from "../router.js";
 import { post, refuse } from "../session.js";
 import { store } from "../store.js";
 import { taskLabel } from "../tasks.js";
 import { clock, today } from "../times.js";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
-import { RowsList, RowsPage, listView } from "../components/Lists.jsx";
+import { RowsList, RowsPage } from "../components/Lists.jsx";
 import { PageState } from "../components/PageState.jsx";
-import { SavedViews } from "../components/SavedViews.jsx";
 import { TaskListRow } from "../components/TaskRows.jsx";
 import { Time } from "../components/Text.jsx";
 import { useQueue, useStore, useTasks } from "../hooks/useData.js";
@@ -101,14 +102,9 @@ const UpNext = memo(function UpNext({ runs = [] }) {
     return today(run.at) ? time : `${time} ${new Date(run.at).toLocaleDateString("en", { weekday: "short" })}`;
   };
   const what = (run) => <><span className="mono">{run.key ? taskLabel(run.key) : run.trigger}</span>{` ${run.why}`}</>;
-  return (
-    <>
-      <div className="sec">Up next<span>next 3 runs</span></div>
-      {next.length
-        ? <div className="strip"><ol>{next.map((run, at) => <li key={at}><Time iso={run.at} text={when(run)} />{run.task ? <a href={`/tasks/${run.task}`} title={`task ${run.task}`}>{what(run)}</a> : <span>{what(run)}</span>}</li>)}</ol></div>
-        : <p className="empty">Nothing is queued or scheduled to run next.</p>}
-    </>
-  );
+  return next.length
+    ? <div className="strip"><ol>{next.map((run, at) => <li key={at}><Time iso={run.at} text={when(run)} />{run.task ? <a href={`/tasks/${run.task}`} title={`task ${run.task}`}>{what(run)}</a> : <span>{what(run)}</span>}</li>)}</ol></div>
+    : <p className="empty">Nothing is queued or scheduled to run next.</p>;
 });
 
 // A daemon from before lane caps sends no `lanes`.
@@ -125,55 +121,105 @@ const LaneCaps = memo(function LaneCaps({ lanes = [] }) {
   );
 });
 
-const Empty = ({ rows, text }) => (rows.length ? rows : <p className="empty">{text}</p>);
-
-// The Held and Last day views draw task rows, which name a task's pull requests from the tasks listing.
-const TaskRows = memo(function TaskRows({ tasks, empty }) {
+// Held and Last day draw task rows, which name a task's pull requests from the tasks listing.
+const TaskRows = memo(function TaskRows({ tasks }) {
   const stacks = new Map((useTasks().data?.tasks ?? []).map((task) => [task.id, task.stack]));
-  return <Empty rows={tasks.map((task) => <TaskListRow key={task.id} task={task} stack={task.stack ?? stacks.get(task.id)} />)} text={empty} />;
+  return tasks.map((task) => <TaskListRow key={task.id} task={task} stack={task.stack ?? stacks.get(task.id)} />);
+});
+// An empty section reads no tasks listing.
+const TasksOr = ({ tasks, empty }) => (tasks.length ? <TaskRows tasks={tasks} /> : <p className="empty">{empty}</p>);
+
+// A live run opens its task at the newest run, which is this one: a run has no page of its own.
+const runHref = (run) => `/tasks/${run.task}#runs`;
+const RunKey = ({ run, cell }) => <a className={cell ? undefined : "mono"} href={runHref(run)} title={`run ${run.run}`}>{taskLabel(run.key)}</a>;
+
+const RunningRows = memo(function RunningRows({ running, wide }) {
+  if (wide) {
+    return <table className="tbl qrun"><thead><tr><th><span className="sr">State</span></th><th>Task</th><th>Title</th><th>Band</th><th>Step</th><th>Runner</th><th className="r">Running for</th></tr></thead><tbody>{running.map((run) => (
+      <tr key={run.run} data-href={runHref(run)}><td><Tile state="running" /></td><td className="mono"><RunKey run={run} cell /></td><td>{run.title || ""}</td><td>{run.band ?? ""}</td><td>{run.step}</td><td className="mono">{run.runner ?? ""}</td><td className="r"><Time iso={run.started} /></td></tr>
+    ))}</tbody></table>;
+  }
+  return running.map((run) => (
+    <div key={run.run} className="row" data-href={runHref(run)}><Tile state="running" />
+      <span className="l1"><RunKey run={run} /><span>{run.step}</span>{run.band ? <span>{`band ${run.band}`}</span> : null}<span className="age"><Time iso={run.started} /></span></span>
+      <span className="l2 r">{run.title || ""}</span>{run.runner ? <span className="l3">{`on ${run.runner}`}</span> : null}</div>
+  ));
 });
 
-function body(queue, current, wide) {
+const WaitingRows = memo(function WaitingRows({ bands, queue, wide }) {
+  if (wide) {
+    return <table className="tbl q"><thead><tr><th className="r">#</th><th>State</th><th>Task</th><th>Title and why it waits</th><th><span className="sr">Move</span></th></tr></thead><tbody>{bands.map((group) => (
+      <Fragment key={group.band}><tr className="grp"><td colSpan={5}>{`Band ${group.band}`}<span>{group.tasks.length}</span></td></tr>{group.tasks.map((task) => <QueueTableRow key={task.id} task={task} bands={bands} queue={queue} />)}</Fragment>
+    ))}</tbody></table>;
+  }
+  return bands.map((group) => (
+    <Fragment key={group.band}><div className="sec">{`Band ${group.band}`}<span>{group.tasks.length}</span></div>{group.tasks.map((task) => <QueueListRow key={task.id} task={task} bands={bands} queue={queue} />)}</Fragment>
+  ));
+});
+
+// Which sections this browser closed. `?view=` opens the section it names, as the saved views did.
+const storage = () => (typeof localStorage === "undefined" ? undefined : localStorage);
+export const closed = store(closedSections(storage()));
+
+function toggle(name, open, named) {
+  const next = new Set(closed.get());
+  next[open ? "add" : "delete"](name);
+  closed.set(next);
+  keepClosed(storage(), next);
+  if (open && name === named) go("/queue");
+}
+
+const Section = memo(function Section({ name, label, count, side, open, named, children }) {
+  return (
+    <section className="qsec" id={`queue-${name}`}>
+      <h2 className="qhead"><button type="button" aria-expanded={open} aria-controls={`queue-${name}-body`} onClick={() => toggle(name, open, named)}><Icon name={open ? "chevron-down" : "chevron-right"} size="s15" />{label}<span className="num">{count}</span></button>{side ? <span>{side}</span> : null}</h2>
+      <div id={`queue-${name}-body`} hidden={!open}>{open ? children : null}</div>
+    </section>
+  );
+});
+
+const ToSection = memo(function ToSection({ name }) {
+  useEffect(() => document.getElementById(`queue-${name}`)?.scrollIntoView({ block: "start" }), [name]);
+  return null;
+});
+
+function body(queue, named, wide, shut) {
   const bands = queueBands(queue);
   const held = queue.waiting.filter((task) => task.state === "held");
   const waiting = bands.reduce((sum, group) => sum + group.tasks.length, 0);
-  const views = <SavedViews views={[
-    { key: "waiting", label: "Waiting", count: waiting, on: current === "waiting" },
-    { key: "held", label: "Held", count: held.length, on: current === "held" },
-    { key: "ended", label: "Last day", count: queue.ended.length, on: current === "ended" },
-  ]} base="/queue" />;
-  if (current === "held") return { views, rows: <TaskRows tasks={held.map((task) => ({ ...task, reason: task.reason || "held" }))} empty="No task is held. A task waits here while a person or a condition holds it." /> };
-  if (current === "ended") return { views, rows: <TaskRows tasks={queue.ended.map((task) => ({ ...task, since: task.ended }))} empty="No task ended in the last day." /> };
-  const strip = <><UpNext runs={queue.up_next} /><LaneCaps lanes={queue.lanes} /></>;
-  if (!bands.length) return { views, rows: <>{strip}<p className="empty">The queue is empty. A task waits here for its turn once it is added.</p></> };
-  if (wide) {
-    return { views, rows: <>{strip}<table className="tbl q"><thead><tr><th className="r">#</th><th>State</th><th>Task</th><th>Title and why it waits</th><th><span className="sr">Move</span></th></tr></thead><tbody>{bands.map((group) => (
-      <Fragment key={group.band}><tr className="grp"><td colSpan={5}>{`Band ${group.band}`}<span>{group.tasks.length}</span></td></tr>{group.tasks.map((task) => <QueueTableRow key={task.id} task={task} bands={bands} queue={queue} />)}</Fragment>
-    ))}</tbody></table></> };
-  }
-  return { views, rows: <>{strip}{bands.map((group) => (
-    <Fragment key={group.band}><div className="sec">{`Band ${group.band}`}<span>{group.tasks.length}</span></div>{group.tasks.map((task) => <QueueListRow key={task.id} task={task} bands={bands} queue={queue} />)}</Fragment>
-  ))}</> };
+  const running = queue.running ?? [];
+  const upNext = (queue.up_next ?? []).slice(0, 3);
+  const section = (name, label, count, children, side) => <Section name={name} label={label} count={count} side={side} open={name === named || !shut.has(name)} named={named}>{children}</Section>;
+  const idle = waiting ? "No task runs now. The first waiting task starts when a runner has room." : "The factory is idle: no task runs or waits. Add a task, or wait for the next schedule below.";
+  return (
+    <>
+      {named ? <ToSection name={named} /> : null}
+      {section("running", "Running", running.length, <>{running.length ? <RunningRows running={running} wide={wide} /> : <p className="empty">{idle}</p>}<LaneCaps lanes={queue.lanes} /></>)}
+      {section("waiting", "Waiting", waiting, bands.length ? <WaitingRows bands={bands} queue={queue} wide={wide} /> : <p className="empty">Nothing waits. A new task starts as soon as a runner has room.</p>)}
+      {section("up_next", "Up next", upNext.length, <UpNext runs={upNext} />, "next 3 runs")}
+      {section("held", "Held", held.length, <TasksOr tasks={held.map((task) => ({ ...task, reason: task.reason || "held" }))} empty="No task is held. A task waits here while a person or a condition holds it." />)}
+      {section("ended", "Last day", queue.ended.length, <TasksOr tasks={queue.ended.map((task) => ({ ...task, since: task.ended }))} empty="No task ended in the last day." />)}
+    </>
+  );
 }
 
 function useQueuePage() {
   const { href } = usePlace();
-  return { ...useQueue(), href, current: listView(href, QUEUE_VIEWS) };
+  const named = new URLSearchParams(searchOf(href)).get("view");
+  return { ...useQueue(), href, named: QUEUE_SECTIONS.includes(named) ? named : null, shut: useStore(closed) };
 }
 
 /** The Queue beside other panels. */
 export const QueueList = memo(function QueueList() {
-  const { data, error, href, current } = useQueuePage();
+  const { data, error, href, named, shut } = useQueuePage();
   const { size } = usePlace();
   if (!data) return <RowsList label="Queue" href={href}><PageState what="the queue" error={error} /></RowsList>;
-  const { views, rows } = body(data, current, size === "wide");
-  return <RowsList label="Queue" href={href} views={views}>{rows}</RowsList>;
+  return <RowsList label="Queue" href={href}>{body(data, named, size === "wide", shut)}</RowsList>;
 });
 
 /** The Queue alone on a phone. */
 export const QueuePage = memo(function QueuePage() {
-  const { data, error, href, current } = useQueuePage();
+  const { data, error, href, named, shut } = useQueuePage();
   if (!data) return <RowsPage label="Queue" href={href}><PageState what="the queue" error={error} /></RowsPage>;
-  const { views, rows } = body(data, current, false);
-  return <RowsPage label="Queue" href={href} views={views}>{rows}</RowsPage>;
+  return <RowsPage label="Queue" href={href}>{body(data, named, false, shut)}</RowsPage>;
 });

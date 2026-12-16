@@ -1083,15 +1083,25 @@ and each opens its task's page.
 
 ### Queue panel
 
-What starts next and why. Saved views: Waiting, Held and Last day, each with a count.
+What runs now, what starts next and why. One page of sections, in this order: Running, Waiting, Up
+next, Held and Last day. Each section's header is a button with a chevron, its name and its count. It
+opens or closes the section, and the browser keeps which sections are closed. Last day starts
+closed. A `?view=` link (`running`, `waiting`, `up_next`, `held` or `ended`) opens that section and
+scrolls to it.
 
-- **Waiting** opens with the Up next strip, as on the desk, then one section per band in the
-  factory's band order, leaving out empty bands. Each band lists its queued and ready tasks in
+- **Running** lists each live run, oldest first: a `running` tile, the key in mono, the title, the
+  task's band, the step, the runner and how long it has run. A row opens its task at its runs. With
+  no live run it says "No task runs now. The first waiting task starts when a runner has room.", or
+  "The factory is idle: no task runs or waits. Add a task, or wait for the next schedule below."
+  when nothing waits either. The Lane caps strip ends the section.
+- **Waiting** has one group per band in the
+  factory's band order, leaving out empty bands. With none it says "Nothing waits. A new task
+  starts as soon as a runner has room." Each band lists its queued and ready tasks in
   admission order. A row shows its place in the band (`#2`), key, state and age, its title, and why
   it waits in `--text-3`, as a row's third line: the daemon's reason when it has one ("waits: priory is paused"), else
   "Ready: starts when a runner has room.", "Waits behind ENG-240 in band later.", "Waits behind
   band today." or "Waits for its turn: first in band today.".
-- **Lane caps**, a strip under Up next, has one line per lane with a `max_running`: the lane in
+- **Lane caps**, a strip under the running runs, has one line per lane with a `max_running`: the lane in
   mono, then its live runs against the cap in force ("2 of 2 running", in `--warn-text` at the cap,
   or "3 running, no cap now"). Under them, in `--text-3`, the cap and its window: "max_running 2
   mon-fri 08:00-18:00, no cap outside". With no capped lane, the strip is left out.
@@ -1101,10 +1111,11 @@ What starts next and why. Saved views: Waiting, Held and Last day, each with a c
   factory's other bands, by name. A tap sends `POST /api/tasks/{id}/move` with the revision the
   page drew, as `priory move --expected` does. A refused move keeps the row and shows why under
   it, with the `circle-x` icon in `--warn-text`; a stale revision says to read again.
+- **Up next** is the strip of the next 3 runs, as on the desk.
 - **Held** lists each held task with its hold's reason. **Last day** lists the tasks that ended in
   the last day. Both use task rows that open the task page.
-- On wide screens Waiting is a table: place, state, key, title with why it waits, and the Move
-  menu, grouped by band.
+- On wide screens Running is a table: state, key, title, band, step, runner and running for. Waiting
+  is a table too: place, state, key, title with why it waits, and the Move menu, grouped by band.
 
 ### Task detail and workflow grid
 

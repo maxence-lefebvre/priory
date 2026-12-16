@@ -1,6 +1,6 @@
-// What the page reads once the revision moves, sorted. The Waiting view names no pull request, so it reads no tasks.
+// What the page reads once the revision moves, sorted. The demo's held task names its pull requests from the tasks.
 export const reads = [
-  ["/queue", "/api/desk /api/queue"],
+  ["/queue", "/api/desk /api/queue /api/tasks"],
   ["/queue?view=held", "/api/desk /api/queue /api/tasks"],
 ];
 

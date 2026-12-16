@@ -71,11 +71,13 @@ The Inbox panel groups unrouted events by resource and offers actions to subscri
 
 ![The inbox on a phone in dark mode.](../images/web-view-inbox-390-dark.png)
 
-The Queue panel, under More on a phone, shows Up next, then each band's waiting tasks in the order
-they start, with why each one waits. Its Move menu moves a task to the top of its band, up or down
+The Queue panel, under More on a phone, shows its sections on one page: Running, with each live
+run's task, band, step, runner and age, then Waiting, Up next, Held and Last day. Each header opens
+or closes its section, and the browser keeps that choice. Waiting lists each band's tasks in the
+order they start, with why each one waits. Its Move menu moves a task to the top of its band, up or down
 one, or to another band, as `priory move` does. `priory queue` prints the same queue.
 
-![The queue on a 1440 px screen in light mode: Up next with three runs, then the bands today and later, each task with its place, state, key, title, why it waits, and a Move button.](../images/web-view-queue-1440-light.png)
+![The queue on a 1440 px screen in light mode: the Running section with the live run's task, band, step, runner and age, then Waiting with the bands today and later, each task with its place, state, key, title, why it waits and a Move button, then Up next, Held and a closed Last day.](../images/web-view-queue-1440-light.png)
 
 A workflow can write a report for you, such as a morning dossier: `priory report show` prints the
 last one, and `priory report list` lists the earlier ones. The web view's Reports panel shows it, and takes its picks and row comments as

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { QUEUE_VIEWS, laneCap, moveOptions, queueBands, waitReason } from "./queue.js";
+import { QUEUE_SECTIONS, closedSections, keepClosed, laneCap, moveOptions, queueBands, waitReason } from "./queue.js";
 
 // `/api/queue` as the server sends it: waiting tasks in start order, then the held ones.
 const queue = {
@@ -14,8 +14,22 @@ const queue = {
   ],
 };
 
-test("the saved views are Waiting, Held and Last day", () => {
-  assert.deepEqual(QUEUE_VIEWS, ["waiting", "held", "ended"]);
+test("the sections are Running, Waiting, Up next, Held and Last day", () => {
+  assert.deepEqual(QUEUE_SECTIONS, ["running", "waiting", "up_next", "held", "ended"]);
+});
+
+test("a browser keeps which sections it closed, Last day until opened, and storage that throws keeps the defaults", () => {
+  const kept = new Map();
+  const storage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
+  assert.deepEqual([...closedSections(storage)], ["ended"]);
+  keepClosed(storage, new Set(["running", "held"]));
+  assert.deepEqual([...closedSections(storage)], ["running", "held"]);
+  kept.set("priory.queue.closed", '["held", "gone"]');
+  assert.deepEqual([...closedSections(storage)], ["held"]);
+  const blocked = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); } };
+  keepClosed(blocked, new Set());
+  assert.deepEqual([...closedSections(blocked)], ["ended"]);
+  assert.deepEqual([...closedSections(undefined)], ["ended"]);
 });
 
 test("the waiting tasks group by band in the factory's order, each in admission order, without held tasks or empty bands", () => {
