@@ -238,6 +238,8 @@ subscribes:
 - for a [queue stall](room.md) once its desk row turns an alarm, after 5 minutes, so a stall the
   sweep scripts end tells nobody. The daemon records that it queued the push, so a stall sends one
   across a restart;
+- for a [queue jam](room.md#a-jammed-queue) once its head waited `[queue] jam_after`, once per jam,
+  under the `jam` kind;
 - for a `day` or `week` [spend cap](spend.md#new-runs-wait) once its window reaches it, and again
   only after the cap stopped being reached.
 
@@ -247,7 +249,7 @@ its default.
 
 The daemon sends the queue one notification at a time. Before each send it reads the item again,
 and sends nothing when the ask closed, the task left that state, a cap is no longer reached, a
-failed delivery was queued again or cleared, a stall ended, or a person snoozed it. A notification
+failed delivery was queued again or cleared, a stall or a jam ended, or a person snoozed it. A notification
 leaves the queue once every browser got it or the daemon gave up on that browser, so a queue left
 by a stopped daemon goes out when the next one starts.
 
@@ -256,17 +258,20 @@ by a stopped daemon goes out when the next one starts.
 A view-only daemon, such as the diocese's, stores subscriptions too, and notifies them for each ask
 another runner posts: once when the ask first reaches it open, and once for each new revision.
 Before it sends, it reads the runner's last post again, and sends nothing when the ask closed, was
-asked again, or its runner snoozed it. It cannot notify for another runner's alarms, since it does
-not read their task states. A runner notifies for none of the asks it mirrors. Each runner also posts its tasks' notes, and the
-view-only daemon keeps each as a report and notifies for it once, as for an ask.
+asked again, or its runner snoozed it. It cannot notify for another runner's other alarms, since it
+does not read their task states. A runner notifies for none of the asks it mirrors. Each runner
+also posts its tasks' notes, and the view-only daemon keeps each as a report and notifies for it
+once, as for an ask. Each runner also posts its queue's jam as `priory.jam.posted` when it turns an
+alarm and when it ends. The view-only daemon shows the jam on its desk as `the queue on <runner> is
+jammed`, notifies for it once, and drops it when its end arrives.
 
 Subscribe on the diocese only. While the diocese serves the web view and a browser subscribes there,
-its heartbeat says it sends the notifications of asks and notes. Each runner that heard that
-heartbeat in the last 3 minutes sends none for its own asks and notes, so a browser subscribed on
-both gets each once. A diocese on a release before notes says it sends asks only, so each runner
-keeps sending its own notes. A note the diocese reads more than 3 minutes late, after an outage,
-stays on its desk without a notification, since its runner sent one. A runner still sends its
-alarms. Since each runner decides when it sends, an ask queued as the diocese stops
+its heartbeat says it sends the notifications of asks, notes and jams. Each runner that heard that
+heartbeat in the last 3 minutes sends none for its own asks, notes and jams, so a browser
+subscribed on both gets each once. A diocese on an older release says it sends asks only, or asks
+and notes, so each runner keeps sending what that diocese does not. A note or a jam the diocese
+reads more than 3 minutes late, after an outage, stays on its desk without a notification, since
+its runner sent one. A runner still sends its other alarms. Since each runner decides when it sends, an ask queued as the diocese stops
 or comes back within those 3 minutes can reach a browser twice, or not at all.
 
 ### Each notification

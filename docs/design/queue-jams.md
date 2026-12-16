@@ -71,21 +71,28 @@ agent's own run is never stopped by an urgent wake, as the sweeper's is not.
 At `jam_after`, `priory desk` and the web Desk show one `jam` alarm. It names the head, the
 resource and how much is missing, and each holder with its task and start: a live run with its
 agent's declared `memory`, or a held grant. The row's start is the jam's, so its age is how long the
-head waited. One Web Push goes out, under the browser's choice for stalls, since both are the queue's
-alarms. `priory ack jam <id>` turns the row into a warning. Each action of the agent reaches a person
-through `notify`, and its result lists them.
+head waited. One Web Push goes out, under the browser's `jam` choice, on by default, so a person who
+never opened the notification settings hears of it. `priory ack jam <id>` turns the row into a
+warning. Each action of the agent posts a note, and its result lists them.
+
+With several runners, a person usually subscribes on the diocese only. A runner posts its jam as
+`priory.jam.posted` when it turns an alarm and when it ends. The diocese keeps it on its desk, sends
+its push, and its heartbeat says `pushes_jams`, so a runner that hears it sends no push of its own.
 
 ### The agent and its actions
 
-The agent reuses the sweeper's machinery: one active task for the key `priory:jam`, the highest
-band, and no room check. Its built-in workflow has one model step, `decide`, which is `reversible`
-and `autonomous`, since waiting for a person would keep the queue jammed. Its prompt allows:
+The agent reuses the sweeper's machinery: one active task per runner for the key
+`priory:jam:<runner>`, the highest band, and no room check. Its built-in workflow has one model step,
+`decide`, which is `reversible` and `autonomous`, since waiting for a person would keep the queue
+jammed. A run is refused `priory move` and `priory say`, which only a person runs, so the jam agent's
+run gets tools of its own on its MCP server:
 
 - waiting, when a holder is about to end or a marked run stops at its turn end;
-- `priory move`, to move or re-band queued tasks;
-- `priory say`, to ask a run that holds a grant to finish or release it.
+- `queue_move`, to move or re-band a queued task, with the rules of `priory move`;
+- `ask_release`, to ask the live run of a task that holds a grant to finish or release it.
 
-It never cancels, holds or kills a run, and never removes files.
+Each tool posts a note. The daemon serves them only to a run whose task has the trigger
+`priory/jam`. It never cancels, holds or kills a run, and never removes files.
 
 ### Acting once
 
@@ -104,7 +111,9 @@ until an earlier jam agent ends.
 
 ## Known limits
 
-- The prompt, not the daemon, keeps the agent to its actions, as with the sweeper.
+- The prompt keeps the agent from cancelling through `priory cancel`, which a run is refused anyway.
+- A pass that admits a task ahead of the waiting head, such as the jam agent itself, leaves the jam
+  as it was until the next pass that reads the head.
 - A holder's memory is its agent's declared `memory`, not what the run still does not use.
 - A head that waits and starts on alternate ticks restarts the clock each time.
 - The agent works in the `[sweep] repo`, so its worktree takes some disk.

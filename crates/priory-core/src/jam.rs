@@ -2,27 +2,42 @@
 //! See `docs/design/queue-jams.md`.
 
 use crate::room::Short;
+use herdr_bus::Message;
 use jiff::Timestamp;
 use priory_factory::factory::{Factory, JAM};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use priory_intake::intake::JAM_POSTED;
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::time::Duration;
 
+pub(crate) mod tools;
+
 /// The trigger a jam agent's task names. No trigger file has a `/` in its name, so none collides.
 pub const TRIGGER: &str = "priory/jam";
-/// The key of every jam agent's task, so at most one is active.
-const KEY: &str = "priory:jam";
+
+/// The key of the jam agent's task on `runner`, so at most one is active per runner, and one
+/// runner's claim never drops another runner's agent.
+fn key(runner: Option<&str>) -> String {
+    match runner {
+        Some(runner) => format!("priory:jam:{runner}"),
+        None => "priory:jam".to_owned(),
+    }
+}
+
+/// This machine's own open jam: a jam with a runner is another runner's, kept from the log.
+const OWN: &str = "runner IS NULL AND ended IS NULL";
 
 const GB: f64 = (1u64 << 30) as f64;
 
 /// What holds the room: each live run's memory promise and each held memory grant, oldest first.
-/// The sweeper's and the jam agent's own runs free room, so they hold none.
+/// It names every run the room counts, the sweeper's and the jam agent's too, with `is` set on
+/// those two, so the list adds up to what the head lacks.
 fn holders(db: &Connection, factory: &Factory) -> rusqlite::Result<Vec<Value>> {
     let mut runs = db.prepare(
-        "SELECT runs.task, tasks.band, runs.step, runs.agent, runs.started, runs.marked IS NOT NULL
+        "SELECT runs.task, tasks.band, runs.step, runs.agent, runs.started, runs.marked IS NOT NULL,
+           CASE tasks.trigger WHEN ?1 THEN 'sweeper' WHEN ?2 THEN 'jam agent' END
          FROM runs JOIN tasks ON tasks.id = runs.task
          WHERE runs.ended IS NULL AND runs.harness IS NOT 'claude-cloud'
-           AND tasks.trigger NOT IN (?1, ?2)
          ORDER BY runs.started, runs.id",
     )?;
     let mut holders = runs
@@ -34,16 +49,17 @@ fn holders(db: &Connection, factory: &Factory) -> rusqlite::Result<Vec<Value>> {
                 row.get::<_, Option<String>>(3)?,
                 row.get::<_, String>(4)?,
                 row.get::<_, bool>(5)?,
+                row.get::<_, Option<String>>(6)?,
             ))
         })?
         .map(|run| {
-            let (task, band, step, agent, since, marked) = run?;
+            let (task, band, step, agent, since, marked, is) = run?;
             let declared = agent.as_ref().and_then(|name| factory.agents.get(name));
             let memory = crate::room::need(declared.map(|agent| &agent.value)).memory;
             Ok(json!({
                 "holds": "run", "task": task, "band": band, "step": step, "agent": agent,
                 "memory": format!("{:.1} GB", memory as f64 / GB), "since": since,
-                "marked": marked,
+                "marked": marked, "is": is,
             }))
         })
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -80,7 +96,11 @@ fn holder_line(holder: &Value) -> String {
             } else {
                 ""
             };
-            format!("task {task}'s run promises {memory} since {since}{marked}")
+            let is = holder["is"]
+                .as_str()
+                .map(|is| format!(" ({is})"))
+                .unwrap_or_default();
+            format!("task {task}{is}'s run promises {memory} since {since}{marked}")
         }
     }
 }
@@ -103,16 +123,28 @@ fn line(task: i64, short: &Short, holders: &[Value]) -> String {
     )
 }
 
-/// Opens, updates or ends the queue's jam. A jam keeps its start while some head waits for room,
-/// whichever task heads the queue and whatever it lacks, and ends when no head waits.
+/// Opens, updates or ends this machine's jam. A jam keeps its start while some head waits for
+/// room, whichever task heads the queue and whatever it lacks, and ends when no head waits. On a
+/// runner, the end of a jam that turned an alarm goes on the log.
 pub(crate) fn record(
     db: &Connection,
     factory: &Factory,
+    runner: Option<&str>,
     head: Option<(i64, &Short)>,
 ) -> rusqlite::Result<()> {
     let Some((task, short)) = head else {
+        let alarmed: Option<i64> = db
+            .query_row(
+                &format!("SELECT id FROM jams WHERE {OWN} AND alarmed IS NOT NULL"),
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let (Some(me), Some(jam)) = (runner, alarmed) {
+            post(db, me, jam, "ended")?;
+        }
         db.execute(
-            "UPDATE jams SET ended = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE ended IS NULL",
+            &format!("UPDATE jams SET ended = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE {OWN}"),
             [],
         )?;
         return Ok(());
@@ -122,25 +154,110 @@ pub(crate) fn record(
     let holders = Value::from(holders).to_string();
     // Writing only a change keeps the state revision still while the queue stays jammed.
     db.execute(
-        "UPDATE jams SET task = ?1, resource = ?2, missing = ?3, holders = ?4, line = ?5
-         WHERE ended IS NULL AND (task IS NOT ?1 OR resource IS NOT ?2 OR missing IS NOT ?3
-           OR holders IS NOT ?4 OR line IS NOT ?5)",
+        &format!(
+            "UPDATE jams SET task = ?1, resource = ?2, missing = ?3, holders = ?4, line = ?5
+             WHERE {OWN} AND (task IS NOT ?1 OR resource IS NOT ?2 OR missing IS NOT ?3
+               OR holders IS NOT ?4 OR line IS NOT ?5)"
+        ),
         params![task, short.resource, short.missing, holders, line],
     )?;
     db.execute(
-        "INSERT INTO jams (task, resource, missing, holders, line) SELECT ?1, ?2, ?3, ?4, ?5
-         WHERE NOT EXISTS (SELECT 1 FROM jams WHERE ended IS NULL)",
+        &format!(
+            "INSERT INTO jams (task, resource, missing, holders, line) SELECT ?1, ?2, ?3, ?4, ?5
+             WHERE NOT EXISTS (SELECT 1 FROM jams WHERE {OWN})"
+        ),
         params![task, short.resource, short.missing, holders, line],
     )?;
+    Ok(())
+}
+
+/// Queues jam `jam` of runner `me` for the log as `state`, `opened` or `ended`, so a diocese shows
+/// it.
+fn post(db: &Connection, me: &str, jam: i64, state: &str) -> rusqlite::Result<()> {
+    let data = db.query_row(
+        "SELECT coalesce(tasks.key, ''), jams.resource, jams.missing, jams.line, jams.since
+         FROM jams LEFT JOIN tasks ON tasks.id = jams.task WHERE jams.id = ?1",
+        [jam],
+        |row| {
+            Ok(json!({
+                "runner": me, "state": state, "key": row.get::<_, String>(0)?,
+                "resource": row.get::<_, String>(1)?, "missing": row.get::<_, Option<String>>(2)?,
+                "line": row.get::<_, String>(3)?, "since": row.get::<_, String>(4)?,
+            }))
+        },
+    )?;
+    let posted =
+        crate::runners::stamped(JAM_POSTED, data, &format!("jam/{me}/{jam}/{state}")).subject(me);
+    crate::runners::send(db, &posted)
+}
+
+/// Keeps another runner's posted jam on this view-only machine's desk, at `now`. An opened jam
+/// queues its push only when it is fresh: one older than `GAP` came from a backlog after an
+/// outage, when its runner sent the push itself. An ended jam leaves the desk.
+pub(crate) fn mirror(tx: &Transaction, message: &Message, now: Timestamp) -> rusqlite::Result<()> {
+    let data = &message.data;
+    let (Some(runner), Some(key), Some(resource), Some(line), Some(since)) = (
+        data["runner"].as_str(),
+        data["key"].as_str(),
+        data["resource"].as_str(),
+        data["line"].as_str(),
+        data["since"].as_str(),
+    ) else {
+        return Ok(());
+    };
+    // A new posted jam ends the one before it, whose end may be lost or still on its way.
+    tx.execute(
+        "UPDATE jams SET ended = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+         WHERE runner = ?1 AND ended IS NULL",
+        [runner],
+    )?;
+    if data["state"] != "opened" {
+        return Ok(());
+    }
+    let alarmed = message.time.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
+    tx.execute(
+        "INSERT INTO jams (runner, task, resource, missing, line, since, alarmed)
+         VALUES (?1, coalesce((SELECT id FROM tasks WHERE key = ?2), 0), ?3, ?4, ?5, ?6, ?7)",
+        params![
+            runner,
+            key,
+            resource,
+            data["missing"].as_str(),
+            format!("on {runner}: {line}"),
+            since,
+            alarmed
+        ],
+    )?;
+    let jam = tx.last_insert_rowid();
+    if now.duration_since(message.time) > crate::runners::GAP {
+        return Ok(());
+    }
+    let queued = tx.execute(
+        "INSERT INTO push_queue (kind, item, state) SELECT 'alarm', ?1, 'jam'
+         WHERE EXISTS (SELECT 1 FROM push_subscriptions)",
+        [jam],
+    )?;
+    if queued > 0 {
+        tx.execute(
+            "UPDATE jams SET row = ?2 WHERE id = ?1",
+            params![jam, tx.last_insert_rowid()],
+        )?;
+    }
     Ok(())
 }
 
 /// No stall is open: a stall has its own alarm and its sweeper, so a jam stays silent during one.
 const UNSTALLED: &str = "NOT EXISTS (SELECT 1 FROM stalls WHERE stalls.ended IS NULL)";
 
-/// Turns the open jam into an alarm once its head waited `after` at `now`, with no stall open,
-/// and queues its one push. `alarmed` outlives a restart, so the push is queued once.
-pub(crate) fn alarm(db: &Connection, after: Duration, now: Timestamp) -> rusqlite::Result<()> {
+/// Turns this machine's open jam into an alarm once its head waited `after` at `now`, with no stall
+/// open, and queues its one push. On a runner, the jam goes on the log. `alarmed` outlives a
+/// restart, so the push is queued once.
+pub(crate) fn alarm(
+    db: &Connection,
+    runner: Option<&str>,
+    after: Duration,
+    now: Timestamp,
+) -> rusqlite::Result<()> {
     let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
     let due = (now - jiff::SignedDuration::try_from(after).unwrap_or_default())
         .strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -148,7 +265,7 @@ pub(crate) fn alarm(db: &Connection, after: Duration, now: Timestamp) -> rusqlit
     let jam: Option<i64> = tx
         .query_row(
             &format!(
-                "SELECT id FROM jams WHERE ended IS NULL AND alarmed IS NULL AND since <= ?1
+                "SELECT id FROM jams WHERE {OWN} AND alarmed IS NULL AND since <= ?1
                    AND {UNSTALLED}"
             ),
             [due],
@@ -171,23 +288,29 @@ pub(crate) fn alarm(db: &Connection, after: Duration, now: Timestamp) -> rusqlit
             (queued > 0).then(|| tx.last_insert_rowid())
         ],
     )?;
+    if let Some(me) = runner {
+        post(&tx, me, jam, "opened")?;
+    }
     tx.commit()
 }
 
-/// Whether `push_queue` row `row` is the push jam `jam` queued when it turned an alarm.
-pub(crate) fn pushed(db: &Connection, jam: i64, row: i64) -> rusqlite::Result<bool> {
+/// Whether jam `jam` is this machine's own, when `push_queue` row `row` is the push it queued on
+/// turning an alarm, or on a diocese, on coming from the log. None for any other row.
+pub(crate) fn pushed(db: &Connection, jam: i64, row: i64) -> rusqlite::Result<Option<bool>> {
     db.query_row(
-        "SELECT EXISTS (SELECT 1 FROM jams WHERE id = ?1 AND row = ?2)",
+        "SELECT runner IS NULL FROM jams WHERE id = ?1 AND row = ?2",
         params![jam, row],
         |row| row.get(0),
     )
+    .optional()
 }
 
-/// Starts the jam agent's task at `start` of the `jam` workflow for the alarmed jam, once, unless a
-/// stall is open. While an earlier jam agent is active, the jam waits for it to end. Its source
-/// event carries the jam's facts, so the first prompt names them.
+/// Starts the jam agent's task at `start` of the `jam` workflow for this machine's alarmed jam,
+/// once, unless a stall is open. While an earlier jam agent of this runner is active, the jam waits
+/// for it to end. Its source event carries the jam's facts, so the first prompt names them.
 pub(crate) fn call_agent(
     db: &mut Connection,
+    runner: Option<&str>,
     band: Option<&str>,
     start: &str,
     now: Timestamp,
@@ -196,12 +319,12 @@ pub(crate) fn call_agent(
     let due: Option<i64> = tx
         .query_row(
             &format!(
-                "SELECT id FROM jams WHERE ended IS NULL AND alarmed IS NOT NULL
+                "SELECT id FROM jams WHERE {OWN} AND alarmed IS NOT NULL
                    AND agent IS NULL AND {UNSTALLED}
                    AND NOT EXISTS (SELECT 1 FROM tasks WHERE key = ?1
                      AND state NOT IN ('done', 'failed', 'dropped'))"
             ),
-            [KEY],
+            [key(runner)],
             |row| row.get(0),
         )
         .optional()?;
@@ -214,12 +337,12 @@ pub(crate) fn call_agent(
            (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered)
          VALUES (?1, ?2, ?3, 'queued', ?4, 'priory/jam', 0, ?5, ?6,
            strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
-        params![KEY, JAM, start, band, TRIGGER, source],
+        params![key(runner), JAM, start, band, TRIGGER, source],
     )?;
     let task = tx.last_insert_rowid();
     tx.execute(
         "INSERT INTO owns (task, resource) VALUES (?1, ?2)",
-        params![task, KEY],
+        params![task, key(runner)],
     )?;
     let now = now.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
     tx.execute(

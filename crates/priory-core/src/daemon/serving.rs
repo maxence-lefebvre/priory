@@ -504,7 +504,12 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         deliver::tick(&db, factory, &home, &mut deliveries)?;
         crate::attach::tick(&mut db, &trace, &mut attaching)?;
         stall::alarm(&db, stall::clock())?;
-        crate::jam::alarm(&db, factory.jam_after(), stall::clock())?;
+        crate::jam::alarm(
+            &db,
+            trace.runner.as_deref(),
+            factory.jam_after(),
+            stall::clock(),
+        )?;
         crate::review::record(&db, factory, stall::clock())?;
         let again = crate::repeat::tick(&db, factory.desk_repeat(), stall::clock())?;
         push::tick(&db, &home, &mut pushing)?;
@@ -538,7 +543,13 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             (factory.jam_agent(), factory.workflows.get(factory::JAM))
         {
             let band = factory.bands().first().copied();
-            crate::jam::call_agent(&mut db, band, &workflow.value.start, stall::clock())?;
+            crate::jam::call_agent(
+                &mut db,
+                trace.runner.as_deref(),
+                band,
+                &workflow.value.start,
+                stall::clock(),
+            )?;
         }
         if held.is_none_or(|at| at.elapsed() >= HELD) {
             held = Some(Instant::now());

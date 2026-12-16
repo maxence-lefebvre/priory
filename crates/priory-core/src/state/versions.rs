@@ -195,7 +195,8 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 195 only adds `grant_runs`: a release before it counts every held grant in full, as before.
     Kind::Additive,
-    // 196 only adds `jams`: a release before it shows no jam and starts no jam agent.
+    // 196 only adds `jams` and `diocese_jams`: a release before it shows no jam and starts no jam
+    // agent.
     Kind::Additive,
 ];
 

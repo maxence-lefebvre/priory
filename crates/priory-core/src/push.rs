@@ -119,10 +119,11 @@ pub enum Kind {
     Cap,
     Landed,
     Stall,
+    Jam,
 }
 
 impl Kind {
-    const ALL: [Kind; 7] = [
+    const ALL: [Kind; 8] = [
         Kind::Ask,
         Kind::Stopped,
         Kind::Intake,
@@ -130,6 +131,7 @@ impl Kind {
         Kind::Cap,
         Kind::Landed,
         Kind::Stall,
+        Kind::Jam,
     ];
 
     /// The kind of a `push_queue` row, from its `kind` and `state`.
@@ -147,8 +149,8 @@ impl Kind {
             (_, "prompt" | "command") => Some(Kind::Uncertain),
             (_, "cap") => Some(Kind::Cap),
             (_, "landed") => Some(Kind::Landed),
-            // A jam is the queue's other alarm, so the stall choice covers it.
-            (_, "stall" | "jam") => Some(Kind::Stall),
+            (_, "stall") => Some(Kind::Stall),
+            (_, "jam") => Some(Kind::Jam),
             _ => None,
         }
     }
@@ -747,11 +749,18 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
             None => None,
         }
     } else if state.as_deref() == Some("jam") {
-        // Only the row the alarm queued sends.
+        // Only the row the alarm queued sends. While a diocese sends jams' pushes, a runner sends
+        // none for its own: the diocese sends it from the log.
         match crate::jam::pushed(db, item, row)? {
-            true => crate::listing::alarm(db, "jam", &serde_json::json!(item), now)?
+            Some(true) if diocese_pushes_jams(db)? => {
+                eprintln!(
+                    "priory daemon: the diocese sends the push of jam {item}, not this runner"
+                );
+                None
+            }
+            Some(_) => crate::listing::alarm(db, "jam", &serde_json::json!(item), now)?
                 .map(|(title, _)| (title, "/queue".to_owned())),
-            false => None,
+            None => None,
         }
     } else if state.as_deref() == Some("delivery") {
         // Only the ask's latest delivery stands on the desk, under the ask's name.
@@ -870,6 +879,17 @@ fn diocese_pushes(db: &Connection) -> rusqlite::Result<bool> {
 pub(crate) fn diocese_pushes_notes(db: &Connection) -> rusqlite::Result<bool> {
     db.query_row(
         "SELECT EXISTS (SELECT 1 FROM diocese JOIN diocese_notes USING (last)
+           WHERE last > unixepoch() - ?1)",
+        [crate::runners::GAP.as_secs()],
+        |row| row.get(0),
+    )
+}
+
+/// Whether a diocese heard within `GAP` sends the notifications of jams, so this runner sends none
+/// for its own. An older diocese drops jams, so it does not count.
+pub(crate) fn diocese_pushes_jams(db: &Connection) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM diocese JOIN diocese_jams USING (last)
            WHERE last > unixepoch() - ?1)",
         [crate::runners::GAP.as_secs()],
         |row| row.get(0),
@@ -1151,6 +1171,7 @@ mod tests {
         sources.push(include_str!("spend.rs").to_owned());
         sources.push(include_str!("deliver.rs").to_owned());
         sources.push(include_str!("notes.rs").to_owned());
+        sources.push(include_str!("jam.rs").to_owned());
         let mut states = Vec::new();
         for source in sources {
             for queued in source.split("'alarm', ").skip(1) {
@@ -1169,6 +1190,7 @@ mod tests {
             }
         }
         states.sort();
+        states.dedup();
         states
     }
 
@@ -1178,8 +1200,8 @@ mod tests {
         assert_eq!(
             states,
             [
-                "blocked", "cap", "command", "delivery", "failed", "landed", "notify", "prompt",
-                "report", "stall"
+                "blocked", "cap", "command", "delivery", "failed", "jam", "landed", "notify",
+                "prompt", "report", "stall"
             ]
         );
         for state in &states {
@@ -1215,14 +1237,15 @@ mod tests {
     #[test]
     fn each_kind_takes_its_own_rows_and_a_kind_not_chosen_takes_its_default() {
         let today = [
-            "ask", "blocked", "cap", "command", "delivery", "failed", "notify", "prompt", "report",
+            "ask", "blocked", "cap", "command", "delivery", "failed", "jam", "notify", "prompt",
+            "report",
         ];
         assert_eq!(gets(None), today);
         assert_eq!(gets(Some("{}")), today);
         assert_eq!(
             gets(Some(r#"{"ask":false}"#)),
             [
-                "blocked", "cap", "command", "delivery", "failed", "prompt", "report"
+                "blocked", "cap", "command", "delivery", "failed", "jam", "prompt", "report"
             ]
         );
         for (only, rows) in [
@@ -1233,6 +1256,7 @@ mod tests {
             (Kind::Cap, &["cap"]),
             (Kind::Landed, &["landed"]),
             (Kind::Stall, &["stall"]),
+            (Kind::Jam, &["jam"]),
         ] {
             let choice: Choice = Kind::ALL.map(|kind| (kind, kind == only)).into();
             assert_eq!(
@@ -1243,6 +1267,69 @@ mod tests {
         }
         let none: Choice = Kind::ALL.map(|kind| (kind, false)).into();
         assert!(gets(Some(&serde_json::json!(none).to_string())).is_empty());
+    }
+
+    #[test]
+    fn a_subscription_that_never_chose_is_a_target_of_a_jam_push() {
+        for stored in [None, Some("{}"), Some(r#"{"stall":false,"landed":false}"#)] {
+            let db = crate::state::memory();
+            db.execute(
+                "INSERT INTO push_subscriptions (endpoint, p256dh, auth, kinds)
+                 VALUES ('e', 'k', 'a', ?1)",
+                [stored],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO push_queue (kind, item, state) VALUES ('alarm', 1, 'jam')",
+                [],
+            )
+            .unwrap();
+            let row = db.last_insert_rowid();
+            assert_eq!(
+                targets(&db, row).unwrap(),
+                [("e".to_owned(), "k".to_owned(), "a".to_owned())],
+                "{stored:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_runner_sends_no_push_of_its_own_jam_while_a_diocese_says_it_sends_them() {
+        for (jams, sends) in [(false, true), (true, false)] {
+            let db = crate::state::memory();
+            db.execute_batch(
+                "INSERT INTO push_subscriptions (endpoint, p256dh, auth) VALUES ('e', 'k', 'a');
+                 INSERT INTO tasks (id, key, workflow, step, state, band, trigger, source)
+                   VALUES (3, 'cli:head', 'build', 'code', 'queued', 'today', 'cli', 'a');
+                 INSERT INTO jams (task, resource, missing, line, since)
+                   VALUES (3, 'memory', '6.0 GB', 'task 3 waits for memory',
+                     strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-40 minutes'));
+                 INSERT INTO diocese (id, last, back) VALUES (1, unixepoch() - 60, 0);
+                 INSERT INTO diocese_pushes (id, last) VALUES (1, unixepoch() - 60);",
+            )
+            .unwrap();
+            if jams {
+                db.execute(
+                    "INSERT INTO diocese_jams (id, last) VALUES (1, unixepoch() - 60)",
+                    [],
+                )
+                .unwrap();
+            }
+            crate::jam::alarm(
+                &db,
+                None,
+                std::time::Duration::from_secs(60),
+                jiff::Timestamp::now(),
+            )
+            .unwrap();
+            let row: i64 = db
+                .query_row("SELECT row FROM jams", [], |row| row.get(0))
+                .unwrap();
+
+            let sent = notice(&db, row).unwrap();
+
+            assert_eq!(sent.is_some(), sends, "the diocese sends jams: {jams}");
+        }
     }
 
     /// An open stall that began 6 minutes ago, for task 1.

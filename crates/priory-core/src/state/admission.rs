@@ -274,6 +274,11 @@ pub(crate) fn admissible<'r>(
             }
         };
         let Some(mut reason) = waits else {
+            // The tasks behind this one were not read, so a head found waiting keeps the jam
+            // current, and none found leaves it open.
+            if let Some((task, short)) = &jammed {
+                crate::jam::record(db, factory, runner, Some((*task, short)))?;
+            }
             return Ok(Pass {
                 admission: Some(admission),
                 promised,
@@ -300,6 +305,7 @@ pub(crate) fn admissible<'r>(
     crate::jam::record(
         db,
         factory,
+        runner,
         jammed.as_ref().map(|(task, short)| (*task, short)),
     )?;
     Ok(Pass {

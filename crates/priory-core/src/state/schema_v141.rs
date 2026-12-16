@@ -927,10 +927,13 @@ PRAGMA user_version = 195;
 
 // The queue's jams: its head waited for room, for any cause, from `since`. A jam turns an alarm at
 // `alarmed`, with the push in `push_queue` row `row`, and starts the jam agent task `agent` once.
-// No column references `tasks`, so a release before it can still delete a task.
+// A jam with a `runner` is another runner's, which a diocese keeps from the log. No column
+// references `tasks`, so a release before it can still delete a task. `diocese_jams` holds the time
+// of the newest diocese heartbeat that said it sends the notifications of runners' jams.
 pub(super) const SCHEMA_196: &str = concat!(
     "CREATE TABLE IF NOT EXISTS jams (
   id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  runner   TEXT,
   task     INTEGER NOT NULL,
   resource TEXT NOT NULL,
   missing  TEXT,
@@ -942,7 +945,11 @@ pub(super) const SCHEMA_196: &str = concat!(
   agent    INTEGER,
   ended    TEXT
 );
-CREATE UNIQUE INDEX IF NOT EXISTS one_open_jam ON jams ((ended IS NULL)) WHERE ended IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_jam ON jams (coalesce(runner, '')) WHERE ended IS NULL;
+CREATE TABLE IF NOT EXISTS diocese_jams (
+  id   INTEGER PRIMARY KEY CHECK (id = 1),
+  last INTEGER NOT NULL
+);
 ",
     bumps!("jams"),
     "PRAGMA user_version = 196;

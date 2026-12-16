@@ -1480,9 +1480,9 @@ The event below names the head task, the resource it lacks, how long it has wait
 the room: each live run's memory promise and each held memory grant, with their tasks and since \
 when. Diagnose the hold with `priory queue`, `priory tasks` and `priory desk`, then act on your \
 own. You may: wait, when a holder is about to end or a run marked for an urgent wake stops at its \
-turn end; move or re-band queued tasks with `priory move`; ask a run that holds a grant to finish \
-or release it with `priory say`. Never cancel, hold or kill a run, and never remove files. After \
-each action, call the `notify` tool with what you did and why. End with `acted` when you took an \
+turn end; move or re-band a queued task with the `queue_move` tool; ask a run that holds a grant \
+to finish or release it with the `ask_release` tool. Each of those tools posts a note a person \
+sees. Never cancel, hold or kill a run, and never remove files. End with `acted` when you took an \
 action, or `waited` when you only waited, with a summary that lists each action and its reason."""
 effect = "reversible"
 autonomous = "it only moves queued tasks or messages runs, and a person sees each action"

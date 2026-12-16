@@ -133,7 +133,8 @@ const DESK_TITLE: &str = concat!(
          WHEN desk.kind = 'delivery' THEN 'an answer did not reach its session'
          WHEN desk.kind = 'stall' THEN (SELECT 'the queue is stalled: short of ' || resource
            FROM stalls WHERE stalls.id = desk.id)
-         WHEN desk.kind = 'jam' THEN (SELECT 'the queue is jammed: task ' || task || ' waits for '
+         WHEN desk.kind = 'jam' THEN (SELECT 'the queue' || coalesce(' on ' || runner, '')
+             || ' is jammed: task ' || task || ' waits for '
              || CASE resource WHEN 'unmeasured' THEN 'room' ELSE resource END
            FROM jams WHERE jams.id = desk.id)
          WHEN desk.kind = 'review' THEN (SELECT scope || CASE WHEN lane IS NULL AND batch IS NULL
