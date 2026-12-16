@@ -310,8 +310,11 @@ pub(super) fn tend(
         let room = last.unwrap_or_else(|| room::measure(home));
         // The metric shows what runs alone promise, beside the grants' own points.
         let none = state::Grants::None;
-        let runs = state::promised_with(db, factory, None, none, crate::usage::memory)?;
-        metrics::sample_room(db, share, &room, runs.memory, waiting);
+        let tree = |_, _| 0;
+        match state::promised_with(db, factory, None, none, crate::usage::memory, tree) {
+            Ok(runs) => metrics::sample_room(db, share, &room, runs.memory, waiting),
+            Err(error) => eprintln!("priory daemon: room metric: {error}"),
+        }
     }
     // A marked run idle between turns has no turn end to wait for.
     for session in crate::hold::idle(db)? {
@@ -371,6 +374,7 @@ fn disk_short(
         Some(run.task),
         state::Grants::All,
         crate::usage::memory,
+        |_, pid| priory_runtime::room::tree(pid, &mut std::collections::BTreeSet::new()),
     )?;
     Ok(room::measure(home)
         .ok()

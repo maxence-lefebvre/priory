@@ -12,7 +12,8 @@ MCP server's instructions tell every agent to wrap its heavy commands this way.
    measured free memory, minus the memory live runs and their held grants promised and do not use
    yet, and minus N, stays at or above `(1 - memory share) × MemTotal`, as the room check for runs
    does (see [Room](room.md)). A grant leaves out the promise of its own task's run, which would
-   otherwise wait for itself.
+   otherwise wait for itself. That run's grants that already started still count, each for what
+   its command does not use yet.
 3. The command polls the daemon every 250 ms. A poll that gets no reply, because the daemon is busy,
    restarting or gone, does not end the wait: the daemon keeps a waiting grant for as long as its
    `acquire` process lives, so the grant keeps its id and its place through a restart. An
@@ -141,9 +142,9 @@ usual time of a command, and nothing stops a flagged grant.
 
 ## Known limits
 
-- A held grant counts in full until its command takes it over. After that it counts only the part
-  of its run's promise and grants that the run's scope does not use yet. A command that asks for
-  more than its peak still holds the rest of that room for its whole life.
+- A held grant counts in full until its command takes it over. After that it counts the part its
+  command's process tree does not use yet. A command that asks for more than its peak still holds
+  the rest of that room for its whole life.
 - The prediction misses shared memory, memory above the grant's GB and a process that left the
   tree, so smaller grants can still overtake a large head. Shared pages count once per process, so
   it can also hold grants back for a head that will not fit. It finds descendants only with the

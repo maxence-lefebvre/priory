@@ -5,6 +5,7 @@ use priory_runtime::peer::{self, Peer};
 use priory_runtime::room::{Room, TOOL, tool};
 use priory_runtime::runtime::fed_within;
 use rusqlite::{Connection, OptionalExtension, params};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::{Command, Output};
@@ -591,22 +592,26 @@ fn admit(
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut measured = Measured {
+    let measured = RefCell::new(Measured {
         uses,
         seen: BTreeSet::new(),
         trees: BTreeMap::new(),
         runs: BTreeMap::new(),
-    };
+    });
     for (id, bytes, task, overdue, starving) in waiting {
-        let promised =
-            state::promised_with(db, factory, task, Grants::All, |run, tmux, session| {
-                measured.run(run, tmux, session)
-            })?
-            .memory;
+        let promised = state::promised_with(
+            db,
+            factory,
+            task,
+            Grants::All,
+            |run, tmux, session| measured.borrow_mut().run(run, tmux, session),
+            |grant, pid| measured.borrow_mut().tree(grant, pid),
+        )?
+        .memory;
         if !room::fits(room, share, promised, bytes) {
             if !overdue
                 || (starving && {
-                    let (room, promised) = released(db, factory, room, now, task, &mut measured)?;
+                    let (room, promised) = released(db, factory, room, now, task, &measured)?;
                     room::fits(&room, share, promised, bytes)
                 })
             {
@@ -630,7 +635,7 @@ fn released(
     room: &Room,
     now: &str,
     task: Option<i64>,
-    measured: &mut Measured,
+    measured: &RefCell<Measured>,
 ) -> rusqlite::Result<(Room, u64)> {
     // A nested grant is the newer one, so its processes count for it and not for its parent's.
     let mut statement = db.prepare(
@@ -645,7 +650,7 @@ fn released(
     while let Some(row) = held.next()? {
         let bytes = row.get::<_, i64>(0)? as u64;
         let id = row.get(3)?;
-        let used = measured.tree(id, row.get(1)?);
+        let used = measured.borrow_mut().tree(id, row.get(1)?);
         releasable.insert(id);
         // Copied-on-write pages count once per process, so a tree can sum to more than it holds.
         returned += used.min(bytes);
@@ -659,12 +664,13 @@ fn released(
         .collect::<rusqlite::Result<BTreeMap<i64, i64>>>()?;
     // A build runs inside its run's scope, so its end gives the run its unused promise back.
     let ended = Grants::Except(&releasable);
-    let promised = state::promised_with(db, factory, task, ended, |run, tmux, session| {
-        let used = measured.run(run, tmux, session)?;
+    let used = |run, tmux: &str, session: &str| {
+        let used = measured.borrow_mut().run(run, tmux, session)?;
         let build = tasks.get(&run).and_then(|task| of_tasks.get(task));
         Some(used.saturating_sub(*build.unwrap_or(&0)))
-    })?
-    .memory;
+    };
+    let tree = |grant, pid| measured.borrow_mut().tree(grant, pid);
+    let promised = state::promised_with(db, factory, task, ended, used, tree)?.memory;
     let room = Room {
         memory_free: room.memory_free.saturating_add(returned),
         ..*room

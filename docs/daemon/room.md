@@ -22,12 +22,13 @@ run does not use yet: `max(0, memory - use)`. A run's use is the `anon` plus `sh
 file cache as free. A run with no scope, or whose use cannot be read, keeps its whole promise. Disk
 promises count in full, since no run reports its disk use.
 
-A held [memory grant](memory-gate.md) runs its command inside its run's scope, so the room counts
-it with its run: `max(0, memory + held grants - use)`. A grant counts in full when its command has
-not taken it over yet, since that command has not allocated. It also counts in full when it belongs
-to a person or to a run that ended, or when its run's use cannot be read. So two runs admitted in
-turn cannot take the same free room, and no run starts into memory a build holds or is about to
-take.
+A held [memory grant](memory-gate.md) runs its command inside its run's scope. Once the command
+takes the grant over, the room counts the grant on its own as `max(0, bytes - tree use)`, where tree
+use is the anonymous memory of the command's process and its descendants. The run then counts
+`max(0, memory - (use - its grants' tree use))`, so an agent above its `memory` takes nothing off a
+grant. A grant counts in full when its command has not taken it over yet, when it belongs to a
+person, or when its tree cannot be read. So two runs admitted in turn cannot take the same free
+room, and no run starts into memory a build holds or is about to take.
 
 A task that does not fit stays `queued` or `ready`, and `priory tasks` shows its reason, such as
 `waits for room: load 7.50 on 8 CPUs, keeps it under 7.20`. The first task waiting for room holds
@@ -131,10 +132,8 @@ stop appends a [`factory.run.preempted`](../trace-schema.md#factoryrunpreempted)
 The daemon can export these measurements (see [metrics.md](metrics.md#the-room-group)).
 
 - A run without a scope counts twice: its use lowers measured free memory, and its whole promise
-  counts again on top. A grant whose run's use cannot be read counts twice the same way. Both err
+  counts again on top. A grant whose tree cannot be read counts twice the same way. Both err
   toward starting fewer runs.
-- A run counts its agent and its grants against one use. An agent that grows past its `memory`
-  takes that excess off what its started grants still count.
 - An agent that grows past its declared `memory` can still crowd the machine. The
   [memory gate](memory-gate.md) covers builds an agent wraps in it, and the agents slice slows the
   rest down.
