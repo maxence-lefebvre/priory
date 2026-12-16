@@ -3,9 +3,9 @@ use super::*;
 /// Reads the issue of `task`, when keep-busy picked it, again before its next step starts, and ends
 /// the task as a duplicate when someone else took the issue: an open pull request that is no work
 /// of a task of its key is linked to it, or, before the task holds a pull request, a person moved
-/// it to a started state. A pull request a task of its key opened or owns, from the branch of such
-/// a task or a branch stacked on it, or based on one, is that task's own even before its GitHub
-/// event arrives. True when it ended the task. A failed read lets the step start.
+/// it to a started state. A pull request a task of its key opened, from the branch of such a task
+/// or a branch stacked on it, or based on one, is that task's own even before its GitHub event
+/// arrives. A pull request the task only waits on is not its own. True when it ended the task. A failed read lets the step start.
 pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> {
     let key: Option<String> = db
         .query_row(
@@ -29,9 +29,7 @@ pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> 
     let own: Vec<String> = db
         .prepare(
             "SELECT lower(pull_requests.resource) FROM pull_requests
-             JOIN tasks ON tasks.id = pull_requests.task WHERE tasks.key = ?1
-             UNION SELECT lower(owns.resource) FROM owns
-             JOIN tasks ON tasks.id = owns.task WHERE tasks.key = ?1",
+             JOIN tasks ON tasks.id = pull_requests.task WHERE tasks.key = ?1",
         )?
         .query_map([key.as_deref()], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
@@ -73,7 +71,7 @@ pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> 
 }
 
 /// The first of `linked` that is no work of a task with the key: not in `own`, the pull requests
-/// and `owns` rows of those tasks, with a head on none of their `branches`, and based on none of
+/// those tasks opened, with a head on none of their `branches`, and based on none of
 /// them nor on the head of a linked pull request that is theirs. A base the daemon cannot read
 /// counts as no one's.
 fn foreign<'a>(
@@ -123,17 +121,7 @@ fn base(db: &Connection, resource: &str) -> rusqlite::Result<Option<String>> {
         return Ok(None);
     };
     let known: Option<String> = db
-        .query_row(
-            "SELECT base FROM pull_requests WHERE lower(resource) = lower(?1)
-             UNION ALL SELECT * FROM (SELECT json_extract(data, '$.base_branch') FROM inbox
-               WHERE type LIKE 'github.pull_request%' AND lower(json_extract(data, '$.repo')) = lower(?2)
-                 AND json_extract(data, '$.pull_request') = ?3
-                 AND json_extract(data, '$.base_branch') IS NOT NULL
-               ORDER BY seq DESC LIMIT 1)
-             LIMIT 1",
-            params![resource, repo, number as i64],
-            |row| row.get(0),
-        )
+        .query_row(KNOWN_BASE, [resource], |row| row.get(0))
         .optional()?;
     if known.is_some() {
         return Ok(known);
@@ -146,6 +134,17 @@ fn base(db: &Connection, resource: &str) -> rusqlite::Result<Option<String>> {
         }
     }
 }
+
+/// The base of pull request `?1` the daemon already knows. The inbox half repeats the expression
+/// of the `inbox_by_pull_nocase` index, so it seeks the index instead of scanning the inbox.
+const KNOWN_BASE: &str = "SELECT base FROM pull_requests WHERE lower(resource) = lower(?1)
+     UNION ALL SELECT * FROM (SELECT json_extract(data, '$.base_branch') FROM inbox
+       WHERE ('github:' || json_extract(data, '$.repo') || '#' || json_extract(data, '$.pull_request'))
+           COLLATE NOCASE = ?1
+         AND json_extract(data, '$.pull_request') IS NOT NULL
+         AND type LIKE 'github.pull_request%' AND json_extract(data, '$.base_branch') IS NOT NULL
+       ORDER BY seq DESC LIMIT 1)
+     LIMIT 1";
 
 /// How long the read of a linked pull request's base may take: it runs on the daemon's tick.
 const BASE_READ: std::time::Duration = std::time::Duration::from_secs(5);
@@ -174,4 +173,35 @@ fn during_a_run(
         params![key, at],
         |row| row.get(0),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_known_base_is_read_from_the_inbox_by_a_seek_in_any_case() {
+        let db = crate::state::memory();
+        db.execute(
+            "INSERT INTO inbox (id, type, time, data, links, outcome)
+             VALUES ('e1', 'github.pull_request.opened', '2026-01-01T00:00:00Z', ?1, '[]', 'noted')",
+            [json!({ "repo": "Acme/App", "pull_request": 12, "base_branch": "priory/1-fix" })
+                .to_string()],
+        )
+        .unwrap();
+
+        assert_eq!(
+            base(&db, "github:acme/app#12").unwrap().as_deref(),
+            Some("priory/1-fix")
+        );
+        let plan = crate::state::query_plan(&db, KNOWN_BASE);
+        assert!(
+            plan.contains("SEARCH inbox USING INDEX inbox_by_pull_nocase (<expr>=?)")
+                && !plan.contains("SCAN inbox"),
+            "{plan}"
+        );
+        db.execute_batch("DROP INDEX inbox_by_pull_nocase").unwrap();
+        let plan = crate::state::query_plan(&db, KNOWN_BASE);
+        assert!(plan.contains("SCAN inbox"), "{plan}");
+    }
 }

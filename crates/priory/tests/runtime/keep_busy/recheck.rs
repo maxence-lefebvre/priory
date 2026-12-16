@@ -442,19 +442,43 @@ fn link_and_answer(setup: &Setup, head: &str) {
 }
 
 #[test]
-fn a_pull_request_the_task_owns_but_did_not_open_leaves_its_next_step_to_start() {
-    let (setup, _) = waiting_after_its_run("pool-owned-pull");
-    task_db(&setup)
-        .execute(
-            "INSERT INTO owns (task, resource) VALUES (1, 'github:acme/app#12')",
+fn a_persons_pull_request_the_task_waited_on_still_ends_the_task() {
+    let mut setup = Setup::pooled("pool-waited-pull");
+    fs::write(
+        setup.dir.join("factory/workflows/implement.toml"),
+        WORK_THEN_REVIEW,
+    )
+    .unwrap();
+    let review = json!({ "type": "review", "repo": "acme/app", "pull_request": 12 });
+    setup.calls(&[wait(review), passed_with_evidence()]);
+    setup.enter("ENG-5", &["zone:yellow"], json!({}));
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+    setup.until("waits", |rows| rows.len() == 1);
+    // A person reviews their own competing pull request, which wakes the agent's wait.
+    let reviewed = json!({ "repo": "acme/app", "pull_request": 12, "head_branch": "someone-else",
+        "base_branch": "main", "state": "approved" });
+    setup.publish(
+        &Message::new("github.pull_request_review.submitted", reviewed).subject("acme/app#12"),
+    );
+    setup.until("asks", |rows| rows.len() == 1);
+    let owned: i64 = task_db(&setup)
+        .query_row(
+            "SELECT count(*) FROM owns WHERE task = 1 AND resource = 'github:acme/app#12'",
             [],
+            |row| row.get(0),
         )
         .unwrap();
-    link_and_answer(&setup, "eng-5-bridge");
+    assert_eq!(owned, 1);
+    link_and_answer(&setup, "someone-else");
 
-    until_runs(&setup, 2);
-    assert_eq!(ends(&setup)[0].0, "running");
-    assert!(read_claims(&setup));
+    assert_eq!(
+        until_ended(&setup),
+        [(
+            "dropped".to_owned(),
+            "duplicate: pull request github:acme/app#12 is linked to ENG-5".to_owned()
+        )]
+    );
+    assert_eq!(run_starts(&setup).len(), 2);
 }
 
 #[test]
@@ -483,4 +507,58 @@ fn a_pull_request_from_an_unrelated_branch_on_an_unrelated_base_ends_the_task() 
         )]
     );
     assert_eq!(run_starts(&setup).len(), 1);
+}
+
+#[test]
+fn a_failed_read_of_a_linked_pull_requests_base_ends_the_task() {
+    let (setup, _) = waiting_after_its_run("pool-base-fails");
+    fs::write(setup.dir.join("fake/pr-view-fail"), "").unwrap();
+    link_and_answer(&setup, "someone-else");
+
+    assert_eq!(
+        until_ended(&setup),
+        [(
+            "dropped".to_owned(),
+            "duplicate: pull request github:acme/app#12 is linked to ENG-5".to_owned()
+        )]
+    );
+    let calls = fs::read_to_string(setup.dir.join("fake/gh.log")).unwrap();
+    assert!(calls.contains("baseRefName"), "{calls}");
+    assert_eq!(run_starts(&setup).len(), 1);
+}
+
+#[test]
+fn a_read_of_a_linked_pull_requests_base_that_hangs_ends_the_task() {
+    let (setup, _) = waiting_after_its_run("pool-base-hangs");
+    fs::write(setup.dir.join("fake/pr-view-hang"), "").unwrap();
+    link_and_answer(&setup, "someone-else");
+
+    assert_eq!(
+        until_ended(&setup),
+        [(
+            "dropped".to_owned(),
+            "duplicate: pull request github:acme/app#12 is linked to ENG-5".to_owned()
+        )]
+    );
+    let calls = fs::read_to_string(setup.dir.join("fake/gh.log")).unwrap();
+    assert!(calls.contains("baseRefName"), "{calls}");
+    assert_eq!(run_starts(&setup).len(), 1);
+}
+
+#[test]
+fn a_base_from_the_pull_requests_github_event_leaves_its_next_step_to_start() {
+    let (setup, branch) = waiting_after_its_run("pool-inbox-base");
+    let opened = json!({ "repo": "Acme/App", "pull_request": 12, "head_branch": "eng-5-bridge",
+        "base_branch": branch, "open": true });
+    setup.publish(&Message::new("github.pull_request.opened", opened).subject("Acme/App#12"));
+    setup.until("inbox", |rows| {
+        rows.iter()
+            .any(|row| row.iter().any(|cell| cell == "github.pull_request.opened"))
+    });
+    link_and_answer(&setup, "eng-5-bridge");
+
+    until_runs(&setup, 2);
+    assert_eq!(ends(&setup)[0].0, "running");
+    let calls = fs::read_to_string(setup.dir.join("fake/gh.log")).unwrap_or_default();
+    assert!(!calls.contains("baseRefName"), "{calls}");
 }
