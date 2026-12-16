@@ -152,6 +152,7 @@ export function deskModel({ desk, asks: asksListing, tasks: tasksListing, queue,
   const stopped = shown.filter((item) => STOPPED.includes(item.kind));
   const todos = shown.filter((item) => item.kind === "todo");
   const notes = shown.filter((item) => item.kind === "report");
+  const needsMe = asks.length + notes.length + stopped.length + todos.length;
   const later = shown.filter((item) => !["ask", "queue", "todo", "report"].includes(item.kind) && !STOPPED.includes(item.kind));
   const snoozed = items.filter(isSnoozed);
   const asleep = desk.counts.asleep;
@@ -191,9 +192,9 @@ export function deskModel({ desk, asks: asksListing, tasks: tasksListing, queue,
   return {
     count: { number: asks.length, label: asks.length === 1 ? "ask needs you" : "asks need you", line },
     next: desk.next ? nextThing(desk.next, desk.next.kind === "ask" ? askById.get(desk.next.id) : null, taskById.get(desk.next.task), now, links) : null,
-    empty: asks.length || stopped.length ? null : "No open asks. Agents ask here when they need you.",
+    empty: needsMe ? null : "No open asks. Agents ask here when they need you.",
     views: [
-      { id: "needs", label: "Needs me", count: asks.length + notes.length + stopped.length + todos.length },
+      { id: "needs", label: "Needs me", count: needsMe },
       { id: "running", label: "Running", count: inState("running").length },
       { id: "asleep", label: "Asleep", count: asleep },
       { id: "snoozed", label: "Snoozed", count: snoozed.length },

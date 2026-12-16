@@ -88,6 +88,17 @@ test("an empty desk has no next thing and says what appears here", () => {
   assert.equal(model.empty, "No open asks. Agents ask here when they need you.");
 });
 
+test("a desk with only a note or only a to-do lists it in Needs me and says nothing is empty", () => {
+  const note = data.desk.items.find((/** @type {any} */ item) => item.kind === "report");
+  const todo = { since: "2026-11-20T11:30:00Z", kind: "todo", id: 2, task: null, key: null, step: null, lane: null, what: "Renew the TLS cert", generation: null, snoozed_until: null, snoozed_at: null, back_early: null };
+  for (const [item, title] of [[note, "Notes"], [todo, "To-dos"]]) {
+    const desk = { ...fixture("desk-empty"), items: [item] };
+    const model = deskModel({ desk, asks: { asks: [] }, tasks: { tasks: [] }, queue: { up_next: [] } }, { now });
+    assert.equal(model.empty, null, title);
+    assert.deepEqual(model.sections("needs").map((section) => section.title), [title]);
+  }
+});
+
 test("Needs me lists the asks oldest first, then the notes, then the stopped tasks, then what needs no action", () => {
   const model = deskModel(data, { now });
   assert.deepEqual(model.views.map(({ id, label, count }) => [id, label, count]), [

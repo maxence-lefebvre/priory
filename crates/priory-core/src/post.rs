@@ -328,15 +328,19 @@ pub struct ReadLine {
     pub read: i64,
 }
 
-/// `priory inbox read SEQ`: marks report `seq` read. A runner of several also sends the read of a
-/// note of its own to the log, so the copies on view-only machines leave their desks.
+/// Whether this machine only views: `priory inbox read` then sends its `ReadLine` to the daemon,
+/// which sends the read of a note on the factory's log.
+pub fn view_only(db: &Connection) -> Result<bool, String> {
+    crate::runners::local_consumer(db)
+        .map(|(_, viewing)| viewing)
+        .map_err(|error| error.to_string())
+}
+
+/// `priory inbox read SEQ` on a runner: marks report `seq` read. A runner of several also sends the
+/// read of a note of its own to the log, so the copies on view-only machines leave their desks.
 pub fn read_by_person(db: &mut Connection, seq: i64) -> Result<String, String> {
     let error = |error: rusqlite::Error| error.to_string();
-    let (_, viewing) = crate::runners::local_consumer(db).map_err(error)?;
-    let me = match viewing {
-        true => None,
-        false => crate::runners::me(db).map_err(error)?,
-    };
+    let me = crate::runners::me(db).map_err(error)?;
     crate::notes::read(db, seq, me.as_deref()).map_err(error)?
 }
 

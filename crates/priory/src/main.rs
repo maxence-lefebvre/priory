@@ -2775,10 +2775,18 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
         let Ok(seq) = seq.parse() else {
             return usage();
         };
-        return exit(
-            "inbox read",
-            state::open().and_then(|mut db| post::read_by_person(&mut db, seq).map(drop)),
-        );
+        let mut db = match state::open() {
+            Ok(db) => db,
+            Err(error) => return exit("inbox read", Err(error)),
+        };
+        return match post::view_only(&db) {
+            Ok(true) => send(
+                "inbox read",
+                &serde_json::to_string(&post::ReadLine { read: seq }).expect("a read serializes"),
+            ),
+            Ok(false) => exit("inbox read", post::read_by_person(&mut db, seq).map(drop)),
+            Err(error) => exit("inbox read", Err(error)),
+        };
     }
     let json = args
         .iter()

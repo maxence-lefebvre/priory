@@ -62,8 +62,8 @@ fn read_on_a(a: &Setup, seq: i64) {
 }
 
 #[test]
-fn a_note_read_on_a_view_only_machine_or_on_its_runner_leaves_both_desks() {
-    let (a, _laptop, _ask, address) = asked_on_a_viewed("view-only-notes");
+fn a_note_read_on_a_view_only_machine_by_web_or_cli_or_on_its_runner_leaves_both_desks() {
+    let (a, laptop, _ask, address) = asked_on_a_viewed("view-only-notes");
     let first = noted(&a, "PR 7 is green");
     let mirrored = on_desk(&address, "PR 7 is green", true).unwrap();
 
@@ -86,4 +86,14 @@ fn a_note_read_on_a_view_only_machine_or_on_its_runner_leaves_both_desks() {
         String::from_utf8_lossy(&read.stderr)
     );
     on_desk(&address, "PR 8 is green", false);
+    let third = noted(&a, "PR 9 is green");
+    let mirrored = on_desk(&address, "PR 9 is green", true).unwrap();
+    let read = laptop.priory(&["inbox", "read", &mirrored.to_string()]);
+    assert!(
+        read.status.success(),
+        "{}",
+        String::from_utf8_lossy(&read.stderr)
+    );
+    on_desk(&address, "PR 9 is green", false);
+    read_on_a(&a, third);
 }

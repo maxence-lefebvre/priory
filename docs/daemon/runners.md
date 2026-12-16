@@ -306,7 +306,7 @@ serves them as [serve.md](serve.md#several-runners) describes.
 A view-only machine can list every runner's asks and tasks, answer or dismiss an ask as
 `<runner>:<ask>`, act on a task as `<runner>:<key>`, give a task with `priory give`, drop an
 unclaimed request with `priory cancel`, accept or drop [memory candidates](skills.md), record
-`priory seen`, mark a report read with the web Desk's Read, and notify a browser of every runner's
+`priory seen`, mark a report read with `priory inbox read` or the Desk's Read, and notify a browser of every runner's
 asks. Each write it sends names the runner
 that applies it, or names none, as a memory verdict or a request drop does.
 
@@ -319,7 +319,9 @@ publishes nothing. When none accepts it yet, the reply's `reason` says until whe
 
 A read of another runner's note goes to the log as
 [`priory.notify.read`](../reference/events.md#priorynotifyread). That runner marks its own note
-read, and each view-only machine marks its copy read, so every desk agrees. A note posted by an older
+read, and each view-only machine marks its copy read, so every desk agrees. The view-only machine
+marks its own copy read first. When the log refuses the read, the reply says the note is read there
+only, and reading it again sends it again. A note posted by an older
 runner names no seq, so a read marks only this machine's copy. A runner that reads one of its own
 notes sends the same message, so the copies on view-only machines leave their desks too.
 

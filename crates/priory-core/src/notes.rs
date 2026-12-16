@@ -206,8 +206,9 @@ pub(crate) fn read(
     Ok(Ok(format!("{seq} read")))
 }
 
-/// Marks report `seq` read on a view-only machine. Its copy of another runner's note is read once
-/// `log` takes the read, which goes to that runner and every other view-only machine.
+/// Marks report `seq` read on a view-only machine, then sends the read of a copy of another
+/// runner's note on `log`, to that runner and every other view-only machine. When `log` refuses
+/// it, the read stays here, and reading it again keeps its first time and sends it again.
 pub(crate) fn read_viewed(
     db: &mut Connection,
     log: &EventLog,
@@ -218,12 +219,15 @@ pub(crate) fn read_viewed(
         Ok(read) => read,
         Err(refused) => return Ok(Err(refused)),
     };
+    tx.commit()?;
     if let Some(message) = read
         && let Err(unsent) = crate::runners::publish(log, &message)
     {
-        return Ok(Err(unsent.said("the desk")));
+        let why = unsent.said("the desk");
+        return Ok(Err(format!(
+            "{seq} is read here only, and its runner was not told: {why}. Read it again to retry"
+        )));
     }
-    tx.commit()?;
     Ok(Ok(format!("{seq} read")))
 }
 
@@ -626,5 +630,48 @@ mod tests {
         assert_eq!(reports.len(), 1, "{reports:?}");
         assert_eq!(reports[0]["title"], "backup done");
         assert_eq!(notice(&db, seq, || Ok(false)).unwrap(), None);
+    }
+
+    #[test]
+    fn a_view_only_read_the_log_refuses_stays_read_here_and_keeps_its_first_time() {
+        let mut viewer = setup();
+        let copy = crate::runners::stamped(
+            NOTIFY_POSTED,
+            json!({ "runner": "desktop", "key": "cli:a", "title": "PR 7 is green", "seq": 4 }),
+            "notify/desktop/4",
+        );
+        let tx = viewer.transaction().unwrap();
+        mirror(&tx, &copy, Timestamp::now()).unwrap();
+        tx.commit().unwrap();
+        let seq: i64 = viewer
+            .query_row("SELECT max(seq) FROM inbox", [], |row| row.get(0))
+            .unwrap();
+        let down = EventLog {
+            backend: priory_factory::factory::Backend::Postgres,
+            url_env: Some("PRIORY_NOTES_TEST_UNSET_LOG_URL".into()),
+            timeout: None,
+        };
+        let read_at = |db: &Connection| -> Option<String> {
+            db.query_row("SELECT read FROM inbox WHERE seq = ?1", [seq], |row| {
+                row.get(0)
+            })
+            .unwrap()
+        };
+
+        let first = read_viewed(&mut viewer, &down, seq).unwrap();
+        let at = read_at(&viewer);
+        viewer
+            .execute(
+                "UPDATE inbox SET read = '2026-12-16T09:00:00Z' WHERE seq = ?1",
+                [seq],
+            )
+            .unwrap();
+        let again = read_viewed(&mut viewer, &down, seq).unwrap();
+
+        assert!(first.unwrap_err().contains("read here only"));
+        assert!(at.is_some(), "the local read stays");
+        assert!(again.is_err(), "a replay sends it again");
+        assert_eq!(read_at(&viewer).as_deref(), Some("2026-12-16T09:00:00Z"));
+        assert!(desk_reports(&viewer).is_empty());
     }
 }

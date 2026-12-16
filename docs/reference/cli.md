@@ -426,7 +426,9 @@ See [Columns](#columns).
 - `priory inbox [--unrouted] [--since SEQ] [--json]`: prints the inbox, or the events that reached
   no task. See [routing.md](../daemon/routing.md#events-that-reach-no-task).
 - `priory inbox read SEQ`: marks a report line read, so it leaves the desk. On a runner of several,
-  a note of its own leaves the desks of view-only machines too.
+  a note of its own leaves the desks of view-only machines too. On a view-only machine, the read
+  goes through its daemon, and another runner's note leaves that runner's desk and every other
+  view-only machine's.
 - `priory runs [--json]`: prints every run.
 - `priory outbox`: prints every prompt. See [outbox.md](../daemon/outbox.md).
 - `priory waits`: prints each open wait. See [waits.md](../daemon/waits.md#waits).
