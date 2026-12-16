@@ -198,7 +198,7 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 196 only adds `jams` and `diocese_jams`: a release before it shows no jam and starts no jam
     // agent.
     Kind::Additive,
-    // 197 only adds `claim_holds` columns and the run and merge mirrors: a release before it
+    // 197 only adds `held_states` and the run and merge mirrors: a release before it
     // shows another runner's task with no state and its runs and merges nowhere, as before.
     Kind::Additive,
 ];

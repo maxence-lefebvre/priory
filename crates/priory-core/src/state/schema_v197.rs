@@ -1,12 +1,17 @@
-// What another runner's held message says of its task: its state, step and when its state changed.
-// On a runner, the state and step it last said of its own task. Null from a build before them.
+// `held_states` keeps what another runner's held message says of its task: its state, step and when
+// its state changed. On a runner, it keeps the state and step it last said of its own task. A table
+// of its own, unlike ADD COLUMN, runs again on a file the upgrade tests set back to an older version.
 // `remote_runs` and `remote_merges` keep the runs and merges other runners post. `run_posts` holds
 // what this runner last said of each of its runs, and `merge_posts` how far it read the inbox's
 // merges, so it says each once.
 pub(super) const SCHEMA_197: &str = concat!(
-    "ALTER TABLE claim_holds ADD COLUMN state TEXT;
-ALTER TABLE claim_holds ADD COLUMN step TEXT;
-ALTER TABLE claim_holds ADD COLUMN changed TEXT;
+    "CREATE TABLE IF NOT EXISTS held_states (
+  key     TEXT PRIMARY KEY,
+  runner  TEXT NOT NULL,
+  state   TEXT NOT NULL,
+  step    TEXT,
+  changed TEXT
+);
 CREATE TABLE IF NOT EXISTS remote_runs (
   runner  TEXT NOT NULL,
   run     INTEGER NOT NULL,

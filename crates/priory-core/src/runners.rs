@@ -226,7 +226,7 @@ pub(crate) fn handle(
             // A build before held states sends none: another runner's task then shows no state.
             if text("runner") != me && message.data.get("state").is_some() {
                 tx.execute(
-                    "INSERT INTO claim_holds (key, runner, state, step, changed)
+                    "INSERT INTO held_states (key, runner, state, step, changed)
                      SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS
                        (SELECT 1 FROM claims WHERE key = ?1 AND runner = ?2)
                      ON CONFLICT (key) DO UPDATE SET runner = excluded.runner,
@@ -1288,6 +1288,7 @@ fn claimed(
         None => None,
     };
     tx.execute("DELETE FROM claim_holds WHERE key = ?1", [key])?;
+    tx.execute("DELETE FROM held_states WHERE key = ?1", [key])?;
     tx.execute(
         "INSERT INTO claims (key, runner, request, won, hold) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (key) DO UPDATE SET runner = excluded.runner, request = excluded.request,
@@ -1673,11 +1674,12 @@ pub(crate) fn tick(
                EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id), claims.published,
                tasks.generation, claims.published_generation, tasks.id, claims.hold,
                claims.generation IS claims.published_generation, said.published,
-               tasks.step, tasks.changed, said.state, said.step,
+               tasks.step, tasks.changed, told.state, told.step,
                tasks.changed >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-7 days')
              FROM claims JOIN tasks ON tasks.id =
                (SELECT max(id) FROM tasks WHERE tasks.key = claims.key)
                LEFT JOIN claim_holds AS said ON said.key = claims.key
+               LEFT JOIN held_states AS told ON told.key = claims.key AND told.runner = ?1
              WHERE claims.runner = ?1",
         )?
         .query_map([me], |row| {
@@ -1758,10 +1760,15 @@ pub(crate) fn tick(
             params![key, hold.as_str(), generation],
         )?;
         tx.execute(
-            "INSERT INTO claim_holds (key, published, state, step) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT (key) DO UPDATE SET published = excluded.published,
-               state = excluded.state, step = excluded.step",
-            params![key, spec.to_string(), said.state, said.step],
+            "INSERT INTO claim_holds (key, published) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET published = excluded.published",
+            params![key, spec.to_string()],
+        )?;
+        tx.execute(
+            "INSERT INTO held_states (key, runner, state, step) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (key) DO UPDATE SET runner = excluded.runner, state = excluded.state,
+               step = excluded.step",
+            params![key, me, said.state, said.step],
         )?;
     }
     tx.commit()?;
@@ -2297,7 +2304,7 @@ pub(crate) fn with_remote_tasks(
                said.state, said.step
              FROM claims LEFT JOIN inbox AS claim ON claim.seq = claims.won
                LEFT JOIN inbox AS request ON request.id = claims.request
-               LEFT JOIN claim_holds AS said ON said.key = claims.key
+               LEFT JOIN held_states AS said ON said.key = claims.key
                  AND said.runner = claims.runner
              WHERE claims.runner != ?1 AND (claims.hold != 'ended' OR (said.state IS NOT NULL
                AND (?2 IS NULL OR julianday(said.changed) >= julianday(?2))))

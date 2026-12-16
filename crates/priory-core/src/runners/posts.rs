@@ -226,7 +226,7 @@ pub(crate) fn remote_tasks_in(
         "SELECT claims.key, claims.runner, said.state, said.step, said.changed,
            json_extract(request.data, '$.workflow'), json_extract(request.data, '$.band'),
            json_extract(request.data, '$.lane'), {title}, claims.hold, claims.generation
-         FROM claims JOIN claim_holds AS said ON said.key = claims.key
+         FROM claims JOIN held_states AS said ON said.key = claims.key
            AND said.runner = claims.runner
            LEFT JOIN inbox AS request ON request.id = claims.request
          WHERE claims.runner != ?1 AND said.state IN (SELECT value FROM json_each(?2))
