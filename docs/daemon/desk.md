@@ -457,8 +457,9 @@ night is not lost.
 ## Since you looked
 
 `priory seen` records a person's visit to the desk, now or at `--at TIME`, for `--person NAME`, `me`
-by default. A name is free text: Priory has no accounts. Each person keeps one visit, and a later
-`seen` replaces it. It writes the state file, so it works while the daemon is stopped.
+by default. A name is free text: Priory has no accounts. Each person keeps one visit, the latest:
+a `seen` with an earlier or equal time changes nothing, so a client that slept cannot move it back.
+It writes the state file, so it works while the daemon is stopped.
 
 `priory desk --json` carries the visit as `last_visit` and the events from its second on as
 `since_you_looked`, newest first, at most 50; without a visit, the latest 50. An event in the same
@@ -479,9 +480,11 @@ first, since it waits on a person. The latest change is the agent's own words: P
 summary.
 
 Reading the desk records no visit, so a client calls `priory seen`, or `POST /api/seen`, once the
-person has read the events. The web Desk sends it once per page load, after it draws Since you
-looked, with the time its first read began, so an event that arrived during that read shows again
-on the next load.
+person has read the events. Each sends the time its last desk read began, so an event that arrived
+during that read shows again next time. The web Desk sends it while Since you looked is on screen in
+a visible page: when the strip comes on screen, when the page turns visible, and after each desk
+read. The Herdr Desk sends it each time its pane takes the focus, so a Desk that Herdr opens
+unfocused records no visit.
 
 ### Changed since you looked
 

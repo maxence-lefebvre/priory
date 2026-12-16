@@ -70,9 +70,10 @@ banners, the saved views, then the rows.
   words, such as "paused 12 min ago", as the web Desk does.
 - **Since you looked** names each event's type in plain words, such as "run started", with its
   time relative, as the web Desk does. It keeps the events the panel opened on, and adds each newer event to the top.
-  The first time the panel draws the list, from 1024 px, it runs `priory seen --at` once, with
-  the time it started its first read. A panel that stays narrower records no visit. `herdr-app check` runs no
-  `priory` command at all.
+  Each time the panel takes the focus while it draws the list, from 1024 px, it runs
+  `priory seen --at` once, with the time its last read started. A panel Herdr opens without the
+  focus, or one that stays narrower, records no visit. `herdr-app check` runs no `priory` command
+  at all.
 - **Acting.** Snooze 1 h, Snooze until tomorrow 09:00 and Unsnooze run `priory snooze KIND ID`
   with `--for 1h`, `--until` or `--clear`. Resume runs `priory resume TASK` for a blocked task or an
   uncertain prompt, and Revive runs `priory revive TASK` for a failed one. Done runs

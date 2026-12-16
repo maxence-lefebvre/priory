@@ -13,7 +13,8 @@ Object.assign(globalThis, {
   matchMedia: () => ({ matches: false, addEventListener() {} }),
 });
 const { client, keyOf } = await import("../queries.js");
-const { DeskList, DeskPage, DeskPreview } = await import("./Desk.jsx");
+const { DeskList, DeskPage, DeskPreview, watchLooks } = await import("./Desk.jsx");
+const { cache: liveCache } = await import("../data.js");
 const { Place } = await import("./place.js");
 const { answers, leaveCard, pressOption } = await import("./Asks.jsx");
 
@@ -150,4 +151,45 @@ test("the card's option disarms after 4 s, and leaving the card disarms its ask 
   assert.equal(answers.get().armed, null, "leaving the card disarms, so opening the ask finds nothing armed");
   pressOption(ASKS[0], 0, true);
   assert.equal(answers.get().armed, null, "an option that is off does not arm");
+});
+
+test("Since you looked counts as seen on screen in a visible page, and after each desk read while it stays there", (t) => {
+  let observed = null;
+  const listeners = new Map();
+  globalThis.IntersectionObserver = class {
+    constructor(callback) { observed = callback; }
+    observe() {}
+    disconnect() { observed = null; }
+  };
+  const page = { visibilityState: "visible", addEventListener: (name, listener) => listeners.set(name, listener), removeEventListener: (name) => listeners.delete(name) };
+  const kept = globalThis.document;
+  globalThis.document = { ...kept, ...page };
+  t.after(() => {
+    globalThis.document = kept;
+    delete globalThis.IntersectionObserver;
+  });
+  let looks = 0;
+  const read = () => liveCache.setQueryData(keyOf("desk"), { ...DESK, revision: DESK.revision + looks + 10 });
+  const stop = watchLooks({}, () => { looks += 1; });
+
+  read();
+  assert.equal(looks, 0, "a read before the strip is on screen counts no look");
+  observed([{ isIntersecting: true }]);
+  assert.equal(looks, 1);
+  read();
+  assert.equal(looks, 2, "a read while the strip is on screen counts a look");
+  globalThis.document.visibilityState = "hidden";
+  listeners.get("visibilitychange")();
+  read();
+  assert.equal(looks, 2, "a hidden page counts no look");
+  globalThis.document.visibilityState = "visible";
+  listeners.get("visibilitychange")();
+  assert.equal(looks, 3);
+  observed([{ isIntersecting: false }]);
+  read();
+  assert.equal(looks, 3, "a strip off screen counts no look");
+
+  stop();
+  assert.equal(listeners.size, 0);
+  assert.equal(observed, null);
 });

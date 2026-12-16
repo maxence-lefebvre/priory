@@ -46,13 +46,35 @@ cache.getQueryCache().subscribe((event) => {
   since.set({ ...held, ...opened, events: mergeSince(held.events, desk.since_you_looked) });
 });
 
-// Records a visit, as of the last desk read, each time Since you looked comes on screen in a visible page.
+// Records a visit as of the last desk read. A visit bumps the revision, so the read it starts must not send it again.
+let sent = null;
 async function seen() {
   const at = deskShownAt();
-  if (!at || session.get().failed) return;
+  if (!at || at === sent || session.get().failed) return;
+  sent = at;
   // One try. A visit not recorded shows the same events again next time.
   const { status, body } = await post("/api/seen", { at }).catch((error) => ({ status: 0, body: { error: error.message } }));
   if (status !== 200) console.warn(`priory: could not record the visit: ${body.error || status}`);
+}
+
+/**
+ * Calls `look` while `node` is on screen in a visible page: when it comes on screen, when the page turns
+ * visible, and after each desk read that succeeds. Returns the cleanup.
+ */
+export function watchLooks(node, look) {
+  let onScreen = false;
+  const check = () => { if (onScreen && document.visibilityState === "visible") look(); };
+  const observer = new IntersectionObserver(([entry]) => { onScreen = entry.isIntersecting; check(); });
+  observer.observe(node);
+  document.addEventListener("visibilitychange", check);
+  const unsubscribe = cache.getQueryCache().subscribe((event) => {
+    if (event.type === "updated" && event.action.type === "success" && event.query.queryKey[0] === "desk") check();
+  });
+  return () => {
+    observer.disconnect();
+    document.removeEventListener("visibilitychange", check);
+    unsubscribe();
+  };
 }
 
 /** The saved view of the Desk on screen. */
@@ -312,15 +334,7 @@ const SinceYouLooked = memo(function SinceYouLooked({ desk, tasks }) {
   useEffect(() => {
     const node = heading.current;
     if (!node || !held.opened || failed || typeof IntersectionObserver === "undefined") return;
-    let onScreen = false;
-    const look = () => { if (onScreen && document.visibilityState === "visible") seen(); };
-    const observer = new IntersectionObserver(([entry]) => { onScreen = entry.isIntersecting; look(); });
-    observer.observe(node);
-    document.addEventListener("visibilitychange", look);
-    return () => {
-      observer.disconnect();
-      document.removeEventListener("visibilitychange", look);
-    };
+    return watchLooks(node, seen);
   }, [held.opened, failed]);
   return (
     <>

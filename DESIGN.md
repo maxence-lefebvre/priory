@@ -472,8 +472,9 @@ The desk is the "Needs me" view. It lists, top to bottom:
    "latest 50" before a first visit. The strip leaves out the events no task took and the
    runners' `noted` heartbeats and bookkeeping, such as `priory.runner.alive` and
    `priory.step.cost`. With none, the strip says "Nothing happened since you looked." Each time
-   the strip's heading comes on screen in a visible page, the page records the visit
-   (`POST /api/seen`) as of the last desk read. It keeps the events it opened on until it reloads.
+   the strip's heading comes on screen in a visible page, and after each desk read while it stays
+   there, the page records the visit (`POST /api/seen`) as of the last desk read. It keeps the
+   events it opened on until it reloads.
 9. **Asleep**: one row, "9 tasks asleep on waits", that opens the Asleep view. Each of its rows
    says what the task waits on and since when: "Waits on review github:o/r#7, 2 h", and opens
    the task page.

@@ -200,6 +200,32 @@ fn two_persons_keep_separate_visits() {
 }
 
 #[test]
+fn an_older_visit_leaves_the_later_one() {
+    let setup = Setup::new("older");
+    setup.tasks(&[1]);
+    setup.post("old");
+    next_second();
+    let middle = jiff::Timestamp::now().to_string();
+    next_second();
+    setup.post("new");
+    next_second();
+    setup.stdout(&["seen"]);
+    setup.stdout(&["seen", "--task", "1"]);
+    let revision = || {
+        let desk: Value = serde_json::from_str(&setup.stdout(&["desk", "--json"])).unwrap();
+        desk["revision"].clone()
+    };
+    let before = revision();
+
+    setup.stdout(&["seen", "--at", &middle]);
+    setup.stdout(&["seen", "--task", "1", "--at", &an_hour_ago()]);
+
+    assert_eq!(setup.looked(&[]), Vec::<String>::new());
+    assert_eq!(setup.changed(), [(1, false)]);
+    assert_eq!(revision(), before, "an older visit bumps no revision");
+}
+
+#[test]
 fn the_text_desk_lists_since_you_looked_after_its_items() {
     let setup = Setup::new("text");
     setup.post("before");
