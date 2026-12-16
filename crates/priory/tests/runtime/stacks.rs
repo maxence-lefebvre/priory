@@ -611,3 +611,30 @@ fn stack_result_with_a_siblings_head_is_refused() {
     let (stored, error) = reply(&setup.replies()[2]);
     assert!(!error, "{stored}");
 }
+
+#[test]
+fn a_pull_request_the_task_waits_on_below_its_own_is_not_its_pull_request() {
+    let own = format!("8{}", "0".repeat(39));
+    let mut setup = Setup::new("stack-waited-base");
+    setup.calls(&[
+        wait(json!({ "type": "review", "repo": "owner/repo", "pull_request": 7 })),
+        json!([passed_at(&own)]),
+    ]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+    setup.made(&["priory/1-next"]);
+    setup.publish(&opened_on(7, "feature", "main"));
+    setup.publish(&opened_on(8, "priory/1-next", "feature"));
+    setup.until("inbox", |rows| rows.len() == 3);
+
+    let shown = task_json(&setup, "1")["pull_request"]["number"].clone();
+    setup.publish(&on_stack(
+        7,
+        "github.pull_request_review.submitted",
+        json!({ "state": "approved", "actor": "ana", "github_id": 300 }),
+    ));
+    setup.until("runs", |_| setup.replies().len() == 2);
+    let (stored, error) = reply(&setup.replies()[1]);
+    assert_eq!((shown, error), (json!(8), false), "{stored}");
+}

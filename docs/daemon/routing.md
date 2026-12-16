@@ -49,6 +49,13 @@ first event claims, so an `unsubscribe` holds. A head named after the task's bra
 `priory/3-api` for task 3, is claimed too when the pull request's base is the trunk (any branch
 outside `priory/`) or another branch of the task. So a stack the agent opens itself is the task's.
 
+A task owns a pull request it waits on, so the pull request's events wake it, but that pull request
+is not the task's own. The task's own pull request is the newest one of its stack. It is the
+`pull_request` that `priory task N --json` shows and the one whose head the done gate checks
+against the result's `commit`. A task with no stack falls back to the pull request its `open-pr`
+opened, then to the one its latest wait named. So a task that opens a pull request stacked on another one, and waits on that base,
+ships with its own head.
+
 The name alone claims nothing. The head must be a branch in the task's worktree, and the event's
 `head_repo`, when it has one, must be the pull request's own repository. So a pull request from a
 fork, or from a branch someone else pushed under a task's name, joins no stack, and a fork's branch
