@@ -63,8 +63,9 @@ work, and slice 4's optional task detail from another runner is not built.
 - **R8.5 is partly built.** Every runner's asks and tasks show on every desk, actions on another
   runner's task travel through the log, and `priory daemon --view-only` serves them from a machine
   with no runner file ([runners.md](../daemon/runners.md#a-machine-that-only-views)). An approval
-  ask carries its plan, so every desk shows the plan it approves. A task's other detail and its runs
-  still show only on its runner, and no view is served from a machine that stays on
+  ask carries its plan, so every desk shows the plan it approves. Every desk also shows each task's
+  state, its runs and merges, and the person's acts on every runner's asks. A task's other detail
+  still shows only on its runner, and no view is served from a machine that stays on
   ([views-from-any-machine.md](views-from-any-machine.md#later-slices)).
 - **Traces leave by OTLP.** The daemon sends its step records as spans to the `otlp` URL in
   `[telemetry]`, `http://127.0.0.1:4318` in the examples ([trace.md](../daemon/trace.md)).

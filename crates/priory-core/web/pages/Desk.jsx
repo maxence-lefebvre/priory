@@ -2,7 +2,7 @@
 // by saved view. A wide Desk draws a table; a phone's ends with the Answer capsule.
 import { memo, useEffect, useRef } from "react";
 import { askHeading, cardOptions, routedMark, runnerOf } from "../asks.js";
-import { asked, cache, deskReadAt, refresh } from "../data.js";
+import { asked, cache, deskReadAt, deskShownAt, refresh } from "../data.js";
 import { actionNote, autopilotView, batchParts, capsuleWords, countHead, countWords, deskModel, dueParts, mergeSince, nextLink, onRoom, plural, rowAction, sinceGroups, taskRepo } from "../desk.js";
 import { DESK_VIEWS } from "../frame.js";
 import { role } from "../icons.js";
@@ -10,7 +10,7 @@ import { droppedNote, sinceWords, unheardNote, unroutedNote } from "../inbox.js"
 import { post, refuse, session, writeRefusal } from "../session.js";
 import { prStack } from "../stack.js";
 import { store } from "../store.js";
-import { taskLabel, workStep } from "../tasks.js";
+import { rowKey, runKey, taskHref, taskLabel, workStep } from "../tasks.js";
 import { age, ago, clock, date, today } from "../times.js";
 import { openAdd } from "../components/AddSheet.jsx";
 import { Connection } from "../components/Frame.jsx";
@@ -33,9 +33,9 @@ import { usePlace } from "./place.js";
 const acts = store({ rowBusy: null, rowNotices: new Map(), todoBusy: null, todoNotices: new Map() });
 const set = (part) => acts.set({ ...acts.get(), ...part });
 
-// Since you looked: the events the Desk opened on and each newer one, the visit they start from, when
-// the first live read began, and whether POST /api/seen went.
-const since = store({ events: [], from: null, opened: null, sent: false });
+// Since you looked: the events the Desk opened on and each newer one, the visit they start from, and when
+// the first live read began.
+const since = store({ events: [], from: null, opened: null });
 // The visit opens on the first live read of the desk. A desk kept on this device names no revision.
 cache.getQueryCache().subscribe((event) => {
   if (event.type !== "updated" || event.action.type !== "success" || event.query.queryKey[0] !== "desk") return;
@@ -46,14 +46,35 @@ cache.getQueryCache().subscribe((event) => {
   since.set({ ...held, ...opened, events: mergeSince(held.events, desk.since_you_looked) });
 });
 
-// Records the visit once, after Since you looked is drawn, at the time the first live read began.
+// Records a visit as of the last desk read. A visit bumps the revision, so the read it starts must not send it again.
+let sent = null;
 async function seen() {
-  const held = since.get();
-  if (held.sent || !held.opened || session.get().failed) return;
-  since.set({ ...held, sent: true });
-  // As the Herdr Desk: one try. A visit not recorded shows the same events again next time.
-  const { status, body } = await post("/api/seen", { at: held.opened }).catch((error) => ({ status: 0, body: { error: error.message } }));
+  const at = deskShownAt();
+  if (!at || at === sent || session.get().failed) return;
+  sent = at;
+  // One try. A visit not recorded shows the same events again next time.
+  const { status, body } = await post("/api/seen", { at }).catch((error) => ({ status: 0, body: { error: error.message } }));
   if (status !== 200) console.warn(`priory: could not record the visit: ${body.error || status}`);
+}
+
+/**
+ * Calls `look` while `node` is on screen in a visible page: when it comes on screen, when the page turns
+ * visible, and after each desk read that succeeds. Returns the cleanup.
+ */
+export function watchLooks(node, look) {
+  let onScreen = false;
+  const check = () => { if (onScreen && document.visibilityState === "visible") look(); };
+  const observer = new IntersectionObserver(([entry]) => { onScreen = entry.isIntersecting; check(); });
+  observer.observe(node);
+  document.addEventListener("visibilitychange", check);
+  const unsubscribe = cache.getQueryCache().subscribe((event) => {
+    if (event.type === "updated" && event.action.type === "success" && event.query.queryKey[0] === "desk") check();
+  });
+  return () => {
+    observer.disconnect();
+    document.removeEventListener("visibilitychange", check);
+    unsubscribe();
+  };
 }
 
 /** The saved view of the Desk on screen. */
@@ -253,7 +274,7 @@ const TodoRow = memo(function TodoRow({ item }) {
 const AsleepRow = memo(function AsleepRow({ task, tasks }) {
   const waits = (task.waits || []).map((wait) => `${wait.kind} ${wait.on}, ${age(wait.since)}`).join("; ");
   return (
-    <a className="row" href={`/tasks/${task.id}`}>
+    <a className="row" href={taskHref(task.id, task.key)}>
       <Tile state="asleep" />
       <span className="l1"><span className="mono">{taskLabel(task.key)}</span><span>{workStep(task)}</span><span>asleep</span><PrsTag task={task} tasks={tasks} /><span className="age"><Time iso={task.since} /></span></span>
       <span className="l2 r">{task.title || task.lane || ""}</span>
@@ -276,7 +297,7 @@ const RunRow = memo(function RunRow({ run }) {
     <div className="row">
       <Tile state="running" />
       <span className="l1"><span className="mono">{taskLabel(run.key)}</span><span>{run.step}</span><span>running</span><span className="age"><Time iso={run.started} /></span></span>
-      <span className="l2 r">{`${run.agent}, run ${run.run}`}</span></div>
+      <span className="l2 r">{`${run.agent}, run ${run.run}${run.runner && run.task == null ? ` on ${run.runner}` : ""}`}</span></div>
   );
 });
 
@@ -309,12 +330,15 @@ const SinceYouLooked = memo(function SinceYouLooked({ desk, tasks }) {
   // Until the first live read, the desk kept on this device: an offline start shows its events.
   const [events, from] = held.opened ? [held.events, held.from] : [desk.since_you_looked || [], desk.last_visit];
   const groups = sinceGroups(events);
+  const heading = useRef(null);
   useEffect(() => {
-    seen();
+    const node = heading.current;
+    if (!node || !held.opened || failed || typeof IntersectionObserver === "undefined") return;
+    return watchLooks(node, seen);
   }, [held.opened, failed]);
   return (
     <>
-      <div className="sec">Since you looked<span>{from ? `since ${today(from) ? clock(from) : date(from)}` : "latest 50"}</span></div>
+      <div className="sec" ref={heading}>Since you looked<span>{from ? `since ${today(from) ? clock(from) : date(from)}` : "latest 50"}</span></div>
       {groups.length
         ? <div className="strip since" data-since>{groups.map((group, at) => (
             <div key={group.task ?? `f${at}`} className="sgroup">{group.task ? <a className="mono" href={`/tasks/${group.task}`} title={`task ${group.task}`}>{taskLabel(group.key)}</a> : <span className="mono">factory</span>}
@@ -329,7 +353,7 @@ const SinceYouLooked = memo(function SinceYouLooked({ desk, tasks }) {
 const review = <span className="task-acts"><a className="btn secondary act" href="/memories">Review</a></span>;
 
 const DeskTable = memo(function DeskTable({ model, tasks, revision, selected }) {
-  if (!model.open.length && !model.stopped.length && !model.todos.length && !model.other.length) return null;
+  if (!model.open.length && !model.stopped.length && !model.todos.length && !model.other.length && !model.reports.length) return null;
   const itemLine = (item) => {
     if (item.kind === "memories") {
       return (
@@ -357,6 +381,7 @@ const DeskTable = memo(function DeskTable({ model, tasks, revision, selected }) 
         {model.stopped.length ? [group("Stopped", model.stopped.length), ...model.stopped.map(itemLine)] : null}
         {model.todos.length ? [group("To-dos", model.todos.length), ...model.todos.map(todoLine)] : null}
         {model.other.length ? [group("Also waiting", model.other.length), ...model.other.map(itemLine)] : null}
+        {model.reports.length ? [group("Reports", model.reports.length), ...model.reports.map(itemLine)] : null}
       </tbody></table>
   );
 });
@@ -385,7 +410,7 @@ function NeedsMe({ model, data, wide, selected }) {
       {unrouted ? <CountRow href="/inbox?view=unrouted" state="queued" text={unrouted} n={counts.unrouted} /> : null}
       {unheard ? <CountRow href="/inbox?view=unrouted#unheard" state="asleep" text={unheard} n={counts.unheard} /> : null}
       {dropped ? <CountRow href="/inbox?view=unrouted#dropped" state="dropped" text={dropped} n={counts.dropped} /> : null}
-      {model.reports.length ? <><div className="sec">Reports<span>{model.reports.length}</span></div>{model.reports.map((item) => <ItemRow key={`${item.kind}-${item.id}`} item={item} tasks={tasks} revision={desk.revision} />)}</> : null}
+      {!wide && model.reports.length ? <><div className="sec">Reports<span>{model.reports.length}</span></div>{model.reports.map((item) => <ItemRow key={`${item.kind}-${item.id}`} item={item} tasks={tasks} revision={desk.revision} />)}</> : null}
     </>
   );
 }
@@ -410,10 +435,10 @@ function useDeskBody({ model, data, olderTasks }, wide) {
   const banner = [<Autopilot key="autopilot" autopilot={data.desk.autopilot} />, ...model.banners.map(({ text, icon, intake }) => <div key={text} className="banner" role="status" id={intake ? "intake" : undefined}><Icon name={icon} size="s20" /><span>{text}</span></div>)];
   const { tasks } = data;
   let rows;
-  if (current === "running") rows = model.running.length ? model.running.map((run) => <RunRow key={run.run} run={run} />) : <Empty>No run is live. Runs show here while an agent works.</Empty>;
-  else if (current === "queue") rows = model.queue.length ? model.queue.map((task) => <TaskRow key={task.id} task={task} tasks={tasks} />) : <Empty>The queue is empty. A task waits here for its turn; see <code>priory queue</code>.</Empty>;
-  else if (current === "asleep") rows = model.asleepTasks.length ? model.asleepTasks.map((task) => <AsleepRow key={task.id} task={task} tasks={tasks} />) : <Empty>No task is asleep. A task sleeps here while it waits on an event.</Empty>;
-  else if (current === "all") rows = model.tasks.length || olderTasks ? [...model.tasks.map((task) => <TaskRow key={task.id} task={task} tasks={tasks} />), <OlderRow key="older" listing="tasks" count={olderTasks} wide={false} />] : <Empty>No tasks yet. Add one with the + button, or run <code>priory add</code>.</Empty>;
+  if (current === "running") rows = model.running.length ? model.running.map((run) => <RunRow key={runKey(run)} run={run} />) : <Empty>No run is live. Runs show here while an agent works.</Empty>;
+  else if (current === "queue") rows = model.queue.length ? model.queue.map((task) => <TaskRow key={rowKey(task)} task={task} tasks={tasks} />) : <Empty>The queue is empty. A task waits here for its turn; see <code>priory queue</code>.</Empty>;
+  else if (current === "asleep") rows = model.asleepTasks.length ? model.asleepTasks.map((task) => <AsleepRow key={rowKey(task)} task={task} tasks={tasks} />) : <Empty>No task is asleep. A task sleeps here while it waits on an event.</Empty>;
+  else if (current === "all") rows = model.tasks.length || olderTasks ? [...model.tasks.map((task) => <TaskRow key={rowKey(task)} task={task} tasks={tasks} />), <OlderRow key="older" listing="tasks" count={olderTasks} wide={false} />] : <Empty>No tasks yet. Add one with the + button, or run <code>priory add</code>.</Empty>;
   else rows = <NeedsMe model={model} data={data} wide={wide} selected={at.ask} />;
   return { views, banner, rows, current, search };
 }

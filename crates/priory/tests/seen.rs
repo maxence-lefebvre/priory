@@ -129,6 +129,34 @@ fn since_you_looked_leaves_out_the_events_no_task_took() {
 }
 
 #[test]
+fn since_you_looked_leaves_out_the_runners_noted_heartbeats() {
+    let setup = Setup::new("noted");
+    setup.post("kept");
+    next_second();
+    let db = setup.db();
+    for (n, kind) in [
+        "priory.runner.alive",
+        "priory.diocese.alive",
+        "priory.step.cost",
+    ]
+    .iter()
+    .enumerate()
+    {
+        db.execute(
+            "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+             VALUES (?1, ?2, 'workstation', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), '{}', '[]',
+               'noted')",
+            [format!("noted-{n}"), kind.to_string()],
+        )
+        .unwrap();
+    }
+
+    let looked = setup.looked(&[]);
+
+    assert_eq!(looked, ["systemd: kept"]);
+}
+
+#[test]
 fn after_seen_since_you_looked_lists_only_later_events() {
     let setup = Setup::new("later");
     setup.post("before");
@@ -169,6 +197,32 @@ fn two_persons_keep_separate_visits() {
     assert_eq!(setup.looked(&["--person", "Ana Li"]), Vec::<String>::new());
     assert_eq!(setup.looked(&["--person", "bob"]), ["systemd: new"]);
     assert_eq!(setup.looked(&[]), ["systemd: new", "systemd: old"]);
+}
+
+#[test]
+fn an_older_visit_leaves_the_later_one() {
+    let setup = Setup::new("older");
+    setup.tasks(&[1]);
+    setup.post("old");
+    next_second();
+    let middle = jiff::Timestamp::now().to_string();
+    next_second();
+    setup.post("new");
+    next_second();
+    setup.stdout(&["seen"]);
+    setup.stdout(&["seen", "--task", "1"]);
+    let revision = || {
+        let desk: Value = serde_json::from_str(&setup.stdout(&["desk", "--json"])).unwrap();
+        desk["revision"].clone()
+    };
+    let before = revision();
+
+    setup.stdout(&["seen", "--at", &middle]);
+    setup.stdout(&["seen", "--task", "1", "--at", &an_hour_ago()]);
+
+    assert_eq!(setup.looked(&[]), Vec::<String>::new());
+    assert_eq!(setup.changed(), [(1, false)]);
+    assert_eq!(revision(), before, "an older visit bumps no revision");
 }
 
 #[test]

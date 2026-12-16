@@ -59,6 +59,10 @@ pub const POOL_RELEASED: &str = "priory.pool.released";
 pub const REQUEST_SETTLED: &str = "priory.request.settled";
 /// A runner says what one priced record of its trace spent, so every machine counts it.
 pub const STEP_COST: &str = "priory.step.cost";
+/// A runner posts one of its runs as it starts and as it ends, so every machine lists it.
+pub const RUN_POSTED: &str = "priory.run.posted";
+/// A runner says a pull request one of its tasks owned merged, so every machine counts it.
+pub const PR_MERGED: &str = "priory.pr.merged";
 /// A runner renews its lease.
 pub const RUNNER_ALIVE: &str = "priory.runner.alive";
 /// A runner lists the waits, holds, subscriptions and task branches its intake would watch.
@@ -323,6 +327,8 @@ pub fn output() -> Output {
             POOL_RELEASED,
             REQUEST_SETTLED,
             STEP_COST,
+            RUN_POSTED,
+            PR_MERGED,
             RUNNER_ALIVE,
             WATCH_POSTED,
             DIOCESE_ALIVE,

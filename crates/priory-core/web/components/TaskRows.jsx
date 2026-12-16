@@ -119,7 +119,7 @@ const RemoteListRow = memo(function RemoteListRow({ task, query, quiet }) {
   const where = quiet ? <><span><Hit text={task.lane || ""} query={query} /></span><span>{task.band || ""}</span></> : <span>{elsewhere(task, ago)}</span>;
   return (
     <div className="row remote" data-action="remote-open" data-task={id}><Tile state="elsewhere" />
-      <span className="l1"><span className="mono"><Hit text={label} query={query} /></span><span><Hit text={task.workflow || ""} query={query} /></span><span>{task.hold}</span><span className="age"><Time iso={task.since} /></span></span>
+      <span className="l1"><span className="mono"><Hit text={label} query={query} /></span><span><Hit text={task.workflow || ""} query={query} /></span><span>{task.state ?? task.hold}</span><span className="age"><Time iso={task.since} /></span></span>
       <Title task={task} query={query} className="l2 r" />{sent ? <span className="l3"><Sent task={task} /></span> : null}<span className="l3">{where}</span>
       <Toggle id={id} open={open} label={label} />{open ? <RemoteActions task={task} /> : null}</div>
   );
@@ -132,7 +132,7 @@ const RemoteTableRow = memo(function RemoteTableRow({ task, query, quiet }) {
   const sent = remoteSent(task);
   return (
     <>
-      <tr className="remote" data-action="remote-open" data-task={id}><td><span className="sti"><Tile state="elsewhere" size="sm" />{task.hold}</span></td><td className="mono"><Hit text={label} query={query} /></td>
+      <tr className="remote" data-action="remote-open" data-task={id}><td><span className="sti"><Tile state="elsewhere" size="sm" />{task.state ?? task.hold}</span></td><td className="mono"><Hit text={label} query={query} /></td>
         <td className="q full"><span className="line"><Title task={task} query={query} /></span>{sent ? <span className="why"><Sent task={task} /></span> : null}{quiet ? null : <span className="why t3">{elsewhere(task, ago)}</span>}</td>
         <td><Hit text={task.workflow || ""} query={query} /></td><td><Hit text={task.lane || ""} query={query} /></td><td>{task.band || ""}</td><td className="r"><Time iso={task.since} /></td><td className="go"><Toggle id={id} open={open} label={label} /></td></tr>
       {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the empty cells line the actions up under the title, as before React */}

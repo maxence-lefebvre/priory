@@ -21,7 +21,7 @@ test("? opens the shortcuts sheet", () => {
 });
 
 test("G then a letter opens its panel, and G then any other key acts as that key", () => {
-  for (const [letter, href] of [["d", "/"], ["a", "/asks"], ["t", "/tasks"], ["i", "/inbox"], ["q", "/queue"]]) {
+  for (const [letter, href] of [["d", "/"], ["a", "/asks"], ["t", "/tasks"], ["q", "/queue"]]) {
     later();
     assert.deepEqual([press("g"), (later(200), press(letter))], [[], ["prevented", href]], letter);
   }

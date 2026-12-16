@@ -25,8 +25,9 @@ export function leaves(node) {
   return Object.values(node).flat().flatMap(leaves);
 }
 
-/** The panels the nav offers, once each: a run opens from its task's page and the Tasks page's Running now. */
-export const navPanels = (layout) => [...new Set(leaves(layout))].filter((panel) => panel !== "runs");
+/** The panels the nav offers, once each: a run opens from its task's page and the Tasks page's
+ * Running now, and Unrouted events open from the Desk's counts. */
+export const navPanels = (layout) => [...new Set(leaves(layout))].filter((panel) => panel !== "runs" && panel !== "inbox");
 
 export const shownTab = (children, list) => children.find((child) => leaves(child).includes(list)) || children[0];
 

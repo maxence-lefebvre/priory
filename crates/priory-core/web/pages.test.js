@@ -7,7 +7,7 @@ test("a detail page's back link names the list the person came from", () => {
   assert.deepEqual(backTo("/?view=queue"), ["/?view=queue", "Desk"]);
   assert.deepEqual(backTo("/queue?view=held"), ["/queue?view=held", "Queue"]);
   assert.deepEqual(backTo("/tasks?view=blocked"), ["/tasks?view=blocked", "Tasks"]);
-  assert.deepEqual(backTo("/inbox"), ["/inbox", "Inbox"]);
+  assert.deepEqual(backTo("/inbox"), ["/inbox", "Unrouted"]);
   assert.deepEqual(backTo("/index.html"), ["/index.html", "Desk"]);
 });
 

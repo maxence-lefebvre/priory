@@ -2,7 +2,7 @@
 // the run. The nav does not offer it, and `/runs/<id>` moves on to the run's task page.
 import { memo, useEffect } from "react";
 import { RUN_FACETS, RUN_VIEWS, duration, linkedRun, runHref, runState, runViews, tokenText } from "../runs.js";
-import { filtered, olderPart, taskLabel } from "../tasks.js";
+import { filtered, olderPart, runKey, taskLabel } from "../tasks.js";
 import { askFor, asked } from "../data.js";
 import { replace } from "../router.js";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
@@ -15,7 +15,7 @@ import { useMinute } from "../hooks/useScreen.js";
 import { usePlace } from "./place.js";
 
 // A table's cell is the mono one, a list's link.
-const KeyLink = ({ run, cell }) => <a className={cell ? undefined : "mono"} href={runHref(run)} title={`task ${run.task}`}>{taskLabel(run.key)}</a>;
+const KeyLink = ({ run, cell }) => <a className={cell ? undefined : "mono"} href={runHref(run)} title={run.task == null ? `task on ${run.runner}` : `task ${run.task}`}>{taskLabel(run.key)}</a>;
 
 const RunListRow = memo(function RunListRow({ run, now }) {
   const tokens = tokenText(run.tokens);
@@ -23,7 +23,7 @@ const RunListRow = memo(function RunListRow({ run, now }) {
     <div className="row" data-href={runHref(run)}><Tile state={runState(run)} />
       <span className="l1"><KeyLink run={run} /><span>{run.step}</span><span>{runState(run)}</span><span className="age"><Time iso={run.started} /></span></span>
       <span className="l2 r">{[run.agent, run.model].filter(Boolean).join(", ") || "no agent"}</span>
-      <span className="l3"><span>{`run ${run.run}`}</span>{run.outcome ? <span>{run.outcome}</span> : null}<span>{duration(run, now)}</span>{tokens ? <span>{`${tokens} tokens`}</span> : null}</span>
+      <span className="l3"><span>{run.runner && run.task == null ? `run ${run.run} on ${run.runner}` : `run ${run.run}`}</span>{run.outcome ? <span>{run.outcome}</span> : null}<span>{duration(run, now)}</span>{tokens ? <span>{`${tokens} tokens`}</span> : null}</span>
       <span className="chev"><Icon name="chevron-right" size="s15" /></span></div>
   );
 });
@@ -73,8 +73,8 @@ function body({ data, href, current, missing }, wide) {
   if (!list.length && !unloaded) return { head, rows: <p className="empty">{empty}</p> };
   const now = Date.now();
   const rows = wide
-    ? <table className="tbl runs"><thead><tr><th>State</th><th className="r">Run</th><th>Task</th><th>Step</th><th>Agent and model</th><th>Outcome</th><th className="r">Duration</th><th className="r">Tokens</th><th className="r">Started</th></tr></thead><tbody>{list.map((run) => <RunTableRow key={run.run} run={run} now={now} />)}<OlderRow listing="runs" count={unloaded} wide columns={9} /></tbody></table>
-    : <>{list.map((run) => <RunListRow key={run.run} run={run} now={now} />)}<OlderRow listing="runs" count={unloaded} /></>;
+    ? <table className="tbl runs"><thead><tr><th>State</th><th className="r">Run</th><th>Task</th><th>Step</th><th>Agent and model</th><th>Outcome</th><th className="r">Duration</th><th className="r">Tokens</th><th className="r">Started</th></tr></thead><tbody>{list.map((run) => <RunTableRow key={runKey(run)} run={run} now={now} />)}<OlderRow listing="runs" count={unloaded} wide columns={9} /></tbody></table>
+    : <>{list.map((run) => <RunListRow key={runKey(run)} run={run} now={now} />)}<OlderRow listing="runs" count={unloaded} /></>;
   return { head, rows };
 }
 
