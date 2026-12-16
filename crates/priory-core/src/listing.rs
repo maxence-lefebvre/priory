@@ -136,6 +136,9 @@ const DESK_TITLE: &str = concat!(
          WHEN desk.kind = 'review' THEN (SELECT scope || CASE WHEN lane IS NULL AND batch IS NULL
              THEN ' stay at their' ELSE ' stays at its' END || ' review limit'
            FROM review_limits WHERE review_limits.id = desk.id)
+         WHEN desk.kind = 'report' AND desk.what LIKE 'notify: %'
+           THEN (SELECT coalesce(data ->> '$.title', data ->> '$.line') FROM inbox
+             WHERE inbox.seq = desk.id)
          WHEN desk.task IS NOT NULL THEN 'task '
            || (SELECT key FROM tasks WHERE tasks.id = desk.task) || ' ' || desk.kind
          WHEN desk.kind = 'report' AND desk.what LIKE 'intake: %' THEN 'the intake fails to poll '
@@ -317,7 +320,7 @@ const DESK: &str = concat!(
                    || ' when its wait fires'
                FROM tasks WHERE state = 'asleep' AND retired IS NOT NULL
                UNION ALL
-               SELECT 0, time, 'report', seq, NULL, NULL,
+               SELECT 0, time, 'report', seq, json_extract(data, '$.task'), NULL,
                  subject || ': ' || json_extract(data, '$.line')
                FROM inbox WHERE type = 'priory.report' AND read IS NULL
                UNION ALL

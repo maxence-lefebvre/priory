@@ -802,6 +802,32 @@ priory progress 7 '{"nextAction": "Wait for CI"}'
 
 `priory tasks --json`, `/api/tasks` and `/api/tasks/ID` show the stored value as `progress`.
 
+## `notify(title, text?)`
+
+`notify` tells a person news they should see soon and that needs no decision, such as a pull request
+that turned green. It does not end the turn. When a person must decide, the agent calls `ask`
+instead. A task run gets it; an investigator's run, `priory mcp --outside` and the gateway do not.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `title` | string | The news in one line of at most 120 characters. The notification shows only this |
+| `text` | string | Detail for the desk |
+
+The daemon stores the note as a report on the inbox, with `notify` as its source and the task's id
+in its data, so the desk lists it as a `report` row with the title and the task. `priory inbox read
+SEQ` clears it. The note sends one notification with the title, never the text, under the browser's
+`ask` choice ([serve.md](../daemon/serve.md#notifications)). The notification opens the task's
+page when the task's own machine sends it, and the desk when a diocese sends it for a runner. It never repeats, and
+`priory quiet` drops it unsent.
+
+The daemon refuses a title that is empty, longer than 120 characters or on two lines, and a second
+note from the same task within 10 minutes. The refusal says when the next note may go out, and
+nothing is stored. The reply names the note's inbox seq:
+
+```text
+noted as inbox 41; a person gets one notification. It does not end your turn.
+```
+
 ## `report(date, since, greeting, sections)`
 
 `report` stores the task's report: ordered sections of rows, some with a pick. It replaces the

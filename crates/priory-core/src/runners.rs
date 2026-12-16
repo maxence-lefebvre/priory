@@ -8,9 +8,9 @@ use priory_factory::filters::{self, Labels};
 use priory_intake::intake::{
     self, ASK_ANSWERED as ANSWERED, ASK_APPLIED as APPLIED, ASK_COMMENTED as COMMENTED,
     ASK_DISMISSED as DISMISSED, ASK_POSTED as POSTED, ASK_UNCOMMENTED as UNCOMMENTED,
-    DIOCESE_ALIVE, OUTPUT, POOL_RELEASED, REQUEST_SETTLED as SETTLED, RUNNER_ALIVE as ALIVE,
-    TASK_ACTED as ACTED, TASK_APPLIED as ACT_APPLIED, TASK_CLAIMED as CLAIMED,
-    TASK_DROPPED as DROPPED, TASK_HELD as HELD,
+    DIOCESE_ALIVE, NOTIFY_POSTED, OUTPUT, POOL_RELEASED, REQUEST_SETTLED as SETTLED,
+    RUNNER_ALIVE as ALIVE, TASK_ACTED as ACTED, TASK_APPLIED as ACT_APPLIED,
+    TASK_CLAIMED as CLAIMED, TASK_DROPPED as DROPPED, TASK_HELD as HELD,
 };
 use priory_intake::log::Log;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -142,10 +142,11 @@ pub(crate) fn view(
 }
 
 /// The messages that name the runner they come from or go to, refused for a runner without a file.
-const NAMED: [&str; 12] = [
+const NAMED: [&str; 13] = [
     ALIVE,
     HELD,
     POSTED,
+    NOTIFY_POSTED,
     APPLIED,
     ANSWERED,
     DISMISSED,
@@ -191,7 +192,12 @@ pub(crate) fn handle(
             "noted"
         }
         DIOCESE_ALIVE => {
-            beat(tx, message.time, message.data["pushes"] == true)?;
+            beat(
+                tx,
+                message.time,
+                message.data["pushes"] == true,
+                message.data["pushes_notes"] == true,
+            )?;
             "noted"
         }
         HELD => {
@@ -233,6 +239,13 @@ pub(crate) fn handle(
         POSTED => {
             if text("runner") != me {
                 mirror(tx, message)?;
+            }
+            "noted"
+        }
+        // Only a view-only machine keeps another runner's note: it notifies for it, as for asks.
+        NOTIFY_POSTED => {
+            if trace.runner.is_none() && text("runner") != me {
+                crate::notes::mirror(tx, message, crate::stall::clock())?;
             }
             "noted"
         }
@@ -1437,7 +1450,7 @@ fn renew(tx: &Transaction, runner: &str, time: Timestamp) -> rusqlite::Result<()
 
 /// Notes a diocese heartbeat at `time`: one after a pause longer than `GAP` starts the log's uptime.
 /// The first one ever read changes no lease, so runners that started reading at different times agree.
-fn beat(tx: &Transaction, time: Timestamp, pushes: bool) -> rusqlite::Result<()> {
+fn beat(tx: &Transaction, time: Timestamp, pushes: bool, notes: bool) -> rusqlite::Result<()> {
     tx.execute(
         "INSERT INTO diocese (id, last, back) VALUES (1, ?1, 0)
          ON CONFLICT (id) DO UPDATE SET
@@ -1449,6 +1462,13 @@ fn beat(tx: &Transaction, time: Timestamp, pushes: bool) -> rusqlite::Result<()>
     if pushes {
         tx.execute(
             "INSERT INTO diocese_pushes (id, last) VALUES (1, ?1)
+             ON CONFLICT (id) DO UPDATE SET last = max(last, excluded.last)",
+            [time.as_second()],
+        )?;
+    }
+    if pushes && notes {
+        tx.execute(
+            "INSERT INTO diocese_notes (id, last) VALUES (1, ?1)
              ON CONFLICT (id) DO UPDATE SET last = max(last, excluded.last)",
             [time.as_second()],
         )?;
@@ -1487,7 +1507,8 @@ fn diocese(db: &Connection) -> rusqlite::Result<Option<Diocese>> {
 }
 
 /// Publishes the diocese's heartbeat once a minute. A failed one is not retried: it leaves the gap
-/// that tells the runners the log was down. `pushes` tells them the diocese sends ask notifications.
+/// that tells the runners the log was down. `pushes` tells them the diocese sends the notifications
+/// of asks and of notes, which it mirrors from this build on.
 pub(crate) fn heartbeat(
     log: &dyn Log,
     me: &str,
@@ -1503,7 +1524,7 @@ pub(crate) fn heartbeat(
     let name = format!("diocese/{me}/{minute}");
     let beat = stamped(
         DIOCESE_ALIVE,
-        json!({ "diocese": me, "pushes": pushes }),
+        json!({ "diocese": me, "pushes": pushes, "pushes_notes": pushes }),
         &name,
     )
     .subject(me);
@@ -3002,6 +3023,35 @@ mod tests {
     }
 
     #[test]
+    fn a_runner_keeps_the_newest_diocese_heartbeat_that_said_it_sends_notes() {
+        let mut b = Reader::new(0);
+        let notes = |b: &Reader| -> Option<i64> {
+            b.db.query_row("SELECT last FROM diocese_notes", [], |row| row.get(0))
+                .optional()
+                .unwrap()
+        };
+        // An older diocese says it pushes asks but drops notes.
+        b.read(
+            DIOCESE_ALIVE,
+            json!({ "diocese": "d", "pushes": true }),
+            at(0),
+        );
+        assert_eq!(notes(&b), None);
+        b.read(
+            DIOCESE_ALIVE,
+            json!({ "diocese": "d", "pushes": true, "pushes_notes": true }),
+            at(1),
+        );
+        assert_eq!(notes(&b), Some(at(1).as_second()));
+        b.read(
+            DIOCESE_ALIVE,
+            json!({ "diocese": "d", "pushes": false, "pushes_notes": true }),
+            at(2),
+        );
+        assert_eq!(notes(&b), Some(at(1).as_second()));
+    }
+
+    #[test]
     fn the_diocese_publishes_one_heartbeat_a_minute_named_by_its_host() {
         let log = Published::default();
         let mut said = None;
@@ -3010,6 +3060,10 @@ mod tests {
             heartbeat(&log, "d", seconds(second), false, &mut said);
         }
         let published = log.0.into_inner();
+        assert_eq!(
+            published[0].data,
+            json!({ "diocese": "d", "pushes": false, "pushes_notes": false })
+        );
         let beats: Vec<_> = published
             .iter()
             .map(|beat| (beat.kind.as_str(), beat.data["diocese"].clone(), beat.time))

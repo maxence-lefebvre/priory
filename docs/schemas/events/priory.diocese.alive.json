@@ -15,11 +15,17 @@
           "default": false,
           "description": "The diocese serves the web view, a browser subscribes there, and it sends ask\nnotifications, so runners send none for asks while it is heard. Absent means false.",
           "type": "boolean"
+        },
+        "pushes_notes": {
+          "default": false,
+          "description": "The diocese also sends the notifications of runners' notes, so a runner sends none for\nits own notes while it is heard. Absent means false: an older diocese sends none.",
+          "type": "boolean"
         }
       },
       "required": [
         "diocese",
-        "pushes"
+        "pushes",
+        "pushes_notes"
       ],
       "type": "object"
     },
