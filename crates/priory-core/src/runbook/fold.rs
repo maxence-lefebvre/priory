@@ -274,7 +274,8 @@ fn fold(tx: &Transaction, factory: &Factory, message: &Message) -> rusqlite::Res
 }
 
 /// On a daemon's start: applies every runbook message a build before runbooks recorded as
-/// `ignored` here, in log order, and notes its outcome, so a second start finds none left.
+/// `ignored` here, in log order, and notes its outcome, so a second start finds none left. This
+/// build folds every runbook message it reads, so each `ignored` one is an older build's.
 pub(crate) fn replay(db: &mut Connection, factory: &Factory) -> rusqlite::Result<()> {
     let tx = db.transaction()?;
     replay_in(&tx, factory)?;
