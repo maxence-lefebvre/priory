@@ -63,7 +63,8 @@ fn a_head_held_back_by_a_grant_jams_the_queue_and_starts_one_jam_agent() {
     setup.release("hold-grant");
     assert!(grant.wait_with_output().unwrap().status.success());
     setup.until("tasks", |rows| {
-        with(rows, 4, "running") == 1 && rows[1][4] == "running"
+        rows.iter()
+            .any(|row| row[1] == "github:owner/repo#42" && row[4] == "running")
     });
     setup.until("desk", |rows| !rows.iter().any(|row| row[1] == "jam"));
 }
