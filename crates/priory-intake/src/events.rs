@@ -1438,6 +1438,10 @@ pub struct KeyReleased {
 pub struct RunnerAlive {
     /// The runner, named by its hostname.
     pub runner: String,
+    /// Whether the runner's queue is jammed, with its jam an alarm. A diocese ends its copy of the
+    /// runner's jam when it is false. Absent means unknown: an older runner sends none.
+    #[serde(default)]
+    pub jam: Option<bool>,
 }
 
 /// A runner lists what its intake would watch: its open waits, holds, subscriptions and task
@@ -1482,6 +1486,10 @@ pub struct DioceseAlive {
     /// its own notes while it is heard. Absent means false: an older diocese sends none.
     #[serde(default)]
     pub pushes_notes: bool,
+    /// The diocese also sends the notifications of runners' queue jams, so a runner sends none for
+    /// its own jam while it is heard. Absent means false: an older diocese sends none.
+    #[serde(default)]
+    pub pushes_jams: bool,
 }
 
 /// A person answers an ask of another runner, with `priory answer RUNNER:ASK`. Only that runner
@@ -1579,6 +1587,35 @@ pub struct NotifyPosted {
     pub title: String,
     /// The note's detail, for the desk only, or null.
     pub text: Option<String>,
+}
+
+/// A runner posts its queue's jam when the jam turns an alarm, and again when it ends. Only a
+/// view-only machine keeps it, on its desk, and notifies for a fresh one.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JamPosted {
+    /// The runner whose queue jammed.
+    pub runner: String,
+    /// `opened` when the jam turned an alarm, `ended` when no head waits for room any more.
+    pub state: JamState,
+    /// The key of the task at the head of the queue.
+    pub key: String,
+    /// The resource the head lacks, or `unmeasured`.
+    pub resource: String,
+    /// How much of it the head lacks, such as `3.2 GB`, or null.
+    pub missing: Option<String>,
+    /// The runner's desk line for the jam: the head, what it lacks and what holds the room.
+    pub line: String,
+    /// When the head started to wait.
+    pub since: String,
+}
+
+/// Whether a posted jam opened or ended.
+#[derive(JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum JamState {
+    Opened,
+    Ended,
 }
 
 /// A person comments on lines of the plan an ask of another runner shows, with
