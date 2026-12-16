@@ -125,11 +125,11 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
     Ok(id)
 }
 
-/// The pull request the task owns: the latest one its actions opened, else the one its latest wait
-/// named, else the latest one opened from its branch, else its key when a pull request event created
-/// it. One the task made, by an action, its branch or its key, comes first while an event reads it
-/// open: a wait may name another task's pull request. A review request's task reviews the pull
-/// request and does not own it.
+/// The pull request the task owns: the latest one of its stack, else the latest one its actions
+/// opened, else the one its latest wait named, else the latest one opened from its branch, else its
+/// key when a pull request event created it. One the task made, by its stack, an action, its branch
+/// or its key, comes first while an event reads it open: a wait may name another task's pull
+/// request. A review request's task reviews the pull request and does not own it.
 pub(crate) fn pull_request(tx: &Connection, task: i64) -> rusqlite::Result<Option<String>> {
     tx.query_row(&pull_request_sql(), params![task, CLOSED], |row| row.get(0))
         .optional()
@@ -139,7 +139,9 @@ pub(crate) fn pull_request(tx: &Connection, task: i64) -> rusqlite::Result<Optio
 pub(super) fn pull_request_sql() -> String {
     format!(
         "SELECT resource FROM (
-           SELECT pull_request AS resource, 3 AS rank, id AS at FROM actions
+           SELECT resource, 4 AS rank, rowid AS at FROM pull_requests WHERE task = ?1
+           UNION ALL
+           SELECT pull_request, 3, id FROM actions
              WHERE task = ?1 AND pull_request IS NOT NULL
            UNION ALL
            SELECT resource, 2, id FROM waits

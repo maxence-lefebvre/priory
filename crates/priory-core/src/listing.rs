@@ -2427,16 +2427,20 @@ fn parsed_plan(mut found: Value) -> Value {
     plan
 }
 
-/// The latest pull request task `id` owns that has stored GitHub events, as `pull_request_at`
-/// reads it.
+/// The latest pull request that has stored GitHub events of task `id`'s stack, else of those it
+/// owns, as `pull_request_at` reads it. A pull request the task waits on is owned but comes after
+/// its stack.
 fn pull_request(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
     let subject: Option<String> = db
         .query_row(
-            "SELECT substr(owns.resource, 8) FROM owns
-             WHERE owns.task = ?1 AND owns.resource LIKE 'github:%#%' AND EXISTS (
-               SELECT 1 FROM inbox WHERE inbox.subject = substr(owns.resource, 8)
+            "SELECT substr(own.resource, 8) FROM (
+               SELECT resource, 1 AS rank, rowid AS at FROM pull_requests WHERE task = ?1
+               UNION ALL SELECT resource, 0, rowid FROM owns WHERE task = ?1
+             ) AS own
+             WHERE own.resource LIKE 'github:%#%' AND EXISTS (
+               SELECT 1 FROM inbox WHERE inbox.subject = substr(own.resource, 8)
                  AND (inbox.type LIKE 'github.pull_request%' OR inbox.type LIKE 'github.check_run%'))
-             ORDER BY owns.rowid DESC LIMIT 1",
+             ORDER BY own.rank DESC, own.at DESC LIMIT 1",
             [id],
             |row| row.get(0),
         )
