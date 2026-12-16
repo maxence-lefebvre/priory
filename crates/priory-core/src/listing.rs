@@ -1676,7 +1676,7 @@ fn parse_back_early(item: &mut Value) {
 pub const ME: &str = "me";
 
 /// The trace records and inbox entries after `person`'s last visit, newest first, at most 50,
-/// without the events no task took.
+/// without the events no task took or a runner only noted.
 fn since_you_looked(db: &Connection, person: &str) -> rusqlite::Result<Value> {
     rows(
         db,
@@ -1715,8 +1715,8 @@ fn since_you_looked(db: &Connection, person: &str) -> rusqlite::Result<Value> {
                      || json_extract(data, '$.session'), '') ELSE '' END END,
                1, seq
              FROM inbox WHERE julianday(time) >= (SELECT at FROM visited)
-             -- An event no task took would crowd out the rest in a busy repository.
-             AND outcome IS NOT 'ignored'
+             -- Events no task took, and the runners' heartbeats and bookkeeping, crowd out the rest.
+             AND coalesce(outcome, '') NOT IN ('ignored', 'noted')
              ORDER BY julianday(time) DESC, seq DESC LIMIT 50))
          SELECT time, task, (SELECT key FROM tasks WHERE tasks.id = events.task) AS key, what
          FROM events

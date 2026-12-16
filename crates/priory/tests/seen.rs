@@ -129,6 +129,34 @@ fn since_you_looked_leaves_out_the_events_no_task_took() {
 }
 
 #[test]
+fn since_you_looked_leaves_out_the_runners_noted_heartbeats() {
+    let setup = Setup::new("noted");
+    setup.post("kept");
+    next_second();
+    let db = setup.db();
+    for (n, kind) in [
+        "priory.runner.alive",
+        "priory.diocese.alive",
+        "priory.step.cost",
+    ]
+    .iter()
+    .enumerate()
+    {
+        db.execute(
+            "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+             VALUES (?1, ?2, 'workstation', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), '{}', '[]',
+               'noted')",
+            [format!("noted-{n}"), kind.to_string()],
+        )
+        .unwrap();
+    }
+
+    let looked = setup.looked(&[]);
+
+    assert_eq!(looked, ["systemd: kept"]);
+}
+
+#[test]
 fn after_seen_since_you_looked_lists_only_later_events() {
     let setup = Setup::new("later");
     setup.post("before");

@@ -2,7 +2,7 @@
 // by saved view. A wide Desk draws a table; a phone's ends with the Answer capsule.
 import { memo, useEffect, useRef } from "react";
 import { askHeading, cardOptions, routedMark, runnerOf } from "../asks.js";
-import { asked, cache, deskReadAt, refresh } from "../data.js";
+import { asked, cache, deskReadAt, deskShownAt, refresh } from "../data.js";
 import { actionNote, autopilotView, batchParts, capsuleWords, countHead, countWords, deskModel, dueParts, mergeSince, nextLink, onRoom, plural, rowAction, sinceGroups, taskRepo } from "../desk.js";
 import { DESK_VIEWS } from "../frame.js";
 import { role } from "../icons.js";
@@ -33,9 +33,9 @@ import { usePlace } from "./place.js";
 const acts = store({ rowBusy: null, rowNotices: new Map(), todoBusy: null, todoNotices: new Map() });
 const set = (part) => acts.set({ ...acts.get(), ...part });
 
-// Since you looked: the events the Desk opened on and each newer one, the visit they start from, when
-// the first live read began, and whether POST /api/seen went.
-const since = store({ events: [], from: null, opened: null, sent: false });
+// Since you looked: the events the Desk opened on and each newer one, the visit they start from, and when
+// the first live read began.
+const since = store({ events: [], from: null, opened: null });
 // The visit opens on the first live read of the desk. A desk kept on this device names no revision.
 cache.getQueryCache().subscribe((event) => {
   if (event.type !== "updated" || event.action.type !== "success" || event.query.queryKey[0] !== "desk") return;
@@ -46,13 +46,12 @@ cache.getQueryCache().subscribe((event) => {
   since.set({ ...held, ...opened, events: mergeSince(held.events, desk.since_you_looked) });
 });
 
-// Records the visit once, after Since you looked is drawn, at the time the first live read began.
+// Records a visit, as of the last desk read, each time Since you looked comes on screen in a visible page.
 async function seen() {
-  const held = since.get();
-  if (held.sent || !held.opened || session.get().failed) return;
-  since.set({ ...held, sent: true });
-  // As the Herdr Desk: one try. A visit not recorded shows the same events again next time.
-  const { status, body } = await post("/api/seen", { at: held.opened }).catch((error) => ({ status: 0, body: { error: error.message } }));
+  const at = deskShownAt();
+  if (!at || session.get().failed) return;
+  // One try. A visit not recorded shows the same events again next time.
+  const { status, body } = await post("/api/seen", { at }).catch((error) => ({ status: 0, body: { error: error.message } }));
   if (status !== 200) console.warn(`priory: could not record the visit: ${body.error || status}`);
 }
 
@@ -309,12 +308,23 @@ const SinceYouLooked = memo(function SinceYouLooked({ desk, tasks }) {
   // Until the first live read, the desk kept on this device: an offline start shows its events.
   const [events, from] = held.opened ? [held.events, held.from] : [desk.since_you_looked || [], desk.last_visit];
   const groups = sinceGroups(events);
+  const heading = useRef(null);
   useEffect(() => {
-    seen();
+    const node = heading.current;
+    if (!node || !held.opened || failed || typeof IntersectionObserver === "undefined") return;
+    let onScreen = false;
+    const look = () => { if (onScreen && document.visibilityState === "visible") seen(); };
+    const observer = new IntersectionObserver(([entry]) => { onScreen = entry.isIntersecting; look(); });
+    observer.observe(node);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", look);
+    };
   }, [held.opened, failed]);
   return (
     <>
-      <div className="sec">Since you looked<span>{from ? `since ${today(from) ? clock(from) : date(from)}` : "latest 50"}</span></div>
+      <div className="sec" ref={heading}>Since you looked<span>{from ? `since ${today(from) ? clock(from) : date(from)}` : "latest 50"}</span></div>
       {groups.length
         ? <div className="strip since" data-since>{groups.map((group, at) => (
             <div key={group.task ?? `f${at}`} className="sgroup">{group.task ? <a className="mono" href={`/tasks/${group.task}`} title={`task ${group.task}`}>{taskLabel(group.key)}</a> : <span className="mono">factory</span>}
