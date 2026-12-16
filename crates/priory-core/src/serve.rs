@@ -651,20 +651,15 @@ fn route(
     let read = match path {
         "/api/batches" => return batches(db, None),
         "/api/desk" => {
-            let person = match query.split_once('=') {
-                None if query.is_empty() => listing::ME.to_owned(),
-                Some(("person", name)) if !name.contains('&') => match decode(name) {
-                    Some(name) => name,
-                    None => return Reply::error(400, "person is not percent-encoded UTF-8"),
-                },
-                _ => return Reply::error(400, "desk takes one parameter: person=NAME"),
-            };
+            if !query.is_empty() {
+                return Reply::error(400, "desk takes no parameter");
+            }
             let now = match intake::now() {
                 Ok(now) => now,
                 Err(error) => return Reply::error(500, &error),
             };
             listing::revised(db, "desk", |db| {
-                let mut desk = listing::desk(db, home, false, &person, now)?;
+                let mut desk = listing::desk(db, home, false, now)?;
                 let held = crate::memories::Held {
                     kit: served.kit.as_ref(),
                     memories: served.memories_repo.as_ref(),

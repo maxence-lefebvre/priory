@@ -8,9 +8,10 @@ use priory_factory::filters::{self, Labels};
 use priory_intake::intake::{
     self, ASK_ANSWERED as ANSWERED, ASK_APPLIED as APPLIED, ASK_COMMENTED as COMMENTED,
     ASK_DISMISSED as DISMISSED, ASK_POSTED as POSTED, ASK_UNCOMMENTED as UNCOMMENTED,
-    DIOCESE_ALIVE, JAM_POSTED, NOTIFY_POSTED, OUTPUT, POOL_RELEASED, REQUEST_SETTLED as SETTLED,
-    RUNNER_ALIVE as ALIVE, TASK_ACTED as ACTED, TASK_APPLIED as ACT_APPLIED,
-    TASK_CLAIMED as CLAIMED, TASK_DROPPED as DROPPED, TASK_HELD as HELD,
+    DIOCESE_ALIVE, JAM_POSTED, NOTIFY_POSTED, NOTIFY_READ, OUTPUT, POOL_RELEASED,
+    REQUEST_SETTLED as SETTLED, RUNNER_ALIVE as ALIVE, TASK_ACTED as ACTED,
+    TASK_APPLIED as ACT_APPLIED, TASK_CLAIMED as CLAIMED, TASK_DROPPED as DROPPED,
+    TASK_HELD as HELD,
 };
 use priory_intake::log::Log;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -145,13 +146,14 @@ pub(crate) fn view(
 }
 
 /// The messages that name the runner they come from or go to, refused for a runner without a file.
-const NAMED: [&str; 16] = [
+const NAMED: [&str; 17] = [
     intake::RUN_POSTED,
     intake::PR_MERGED,
     ALIVE,
     HELD,
     POSTED,
     NOTIFY_POSTED,
+    NOTIFY_READ,
     JAM_POSTED,
     APPLIED,
     ANSWERED,
@@ -286,6 +288,10 @@ pub(crate) fn handle(
             if trace.runner.is_none() && text("runner") != me {
                 crate::notes::mirror(tx, message, crate::stall::clock())?;
             }
+            "noted"
+        }
+        NOTIFY_READ => {
+            crate::notes::read_logged(tx, message, me)?;
             "noted"
         }
         // Only a view-only machine keeps another runner's jam, as it keeps its notes.

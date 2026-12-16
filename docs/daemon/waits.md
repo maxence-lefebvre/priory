@@ -96,7 +96,7 @@ leaves the ask to the person when the model does not agree or fails.
 The answer is recorded as answered by `auto`, with a `factory.ask.auto_answered` record
 ([trace-schema.md](../trace-schema.md#factoryaskauto_answered)), and queued as a person's answer
 would be, after the run's `Stop`. It sends no notification, and shows with its rationale on the task
-page and in the desk's [Since you looked](desk.md#since-you-looked). The irreversible step still
+page. The irreversible step still
 waits for a person, who can read the auto-answered asks first. The first answer stands, so a person
 who wants another course runs `priory overturn ASK TEXT`, which sends `TEXT` as `priory say` does
 and appends a `factory.ask.overturned` record

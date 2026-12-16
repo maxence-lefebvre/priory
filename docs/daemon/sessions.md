@@ -179,7 +179,7 @@ its pane shows Claude's input box and its slice was not throttled, the daemon:
 
 The task's next run starts a new session, and later runs resume that one: a session with an
 `unresumed` run is never resumed again, by a debate either. For a `shared` agent, the new session
-becomes the agent's shared session. The desk lists the repair under Since you looked.
+becomes the agent's shared session. The task's trace lists the repair.
 
 A resume whose pane shows no input box, or in a throttled slice, blocks its task instead, since it
 may only be slow. A new session that also sends no `SessionStart` blocks its task as

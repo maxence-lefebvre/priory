@@ -1,0 +1,87 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.notify.read.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    },
+    "NotifyRead": {
+      "additionalProperties": false,
+      "description": "A person read a note on some machine. The note's runner marks its own copy read, and every\nview-only machine marks its copy read, so each desk drops it.",
+      "properties": {
+        "runner": {
+          "description": "The runner whose task sent the note.",
+          "type": "string"
+        },
+        "seq": {
+          "description": "The note's inbox sequence number on that runner.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "runner",
+        "seq"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A person read a note on some machine. The note's runner marks its own copy read, and every\nview-only machine marks its copy read, so each desk drops it.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/NotifyRead"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.notify.read",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.notify.read",
+  "type": "object"
+}

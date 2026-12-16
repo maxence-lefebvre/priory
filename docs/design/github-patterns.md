@@ -9,7 +9,7 @@ takes interaction and information patterns only. The look stays Graphite, and
 
 Status: partly built. Slices 1 to 9 are built: the task page's pinned header, tabs and Activity
 timeline ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)), the changed rows
-([desk.md](../daemon/desk.md#changed-since-you-looked)), the checks' sum line
+([desk.md](../daemon/desk.md#changed-marks)), the checks' sum line
 ([DESIGN.md](../../DESIGN.md#pull-request-summary)) and the `?` sheet with its `g` chords. Slices
 10 to 13, the swipe, named saved views and qualifiers, are not built.
 
@@ -113,7 +113,7 @@ reviews the boards.
 2. Built. Task page, change 1: the counters on the tabs, the PR one from slice 5's sum
    ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)).
 3. Built. Rows, change 2: the daemon tells the tasks and asks listings which tasks changed since the
-   person's visit ([desk.md](../daemon/desk.md#changed-since-you-looked)).
+   person's visit ([desk.md](../daemon/desk.md#changed-marks)).
 4. Built. Rows, change 2: the dot, the semibold title and the Changed view on Tasks
    ([DESIGN.md](../../DESIGN.md#tasks-panel)).
 5. Built. Pull request summary, change 3: the sum line, failures first, the rest behind Show

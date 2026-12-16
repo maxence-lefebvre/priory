@@ -4,12 +4,11 @@ pub const COMMANDS: &[Command] = &[
     Command {
         verb: "desk",
         summary: "Lists what waits on a person",
-        usage: &["priory desk [--all] [--json] [--person NAME]"],
+        usage: &["priory desk [--all] [--json]"],
         about: "Lists what waits on a person: asks, blocked and failed tasks, reports and to-dos.",
         flags: &[
             ("--all", "includes snoozed items"),
             ("--json", "prints JSON"),
-            ("--person NAME", "whose desk, for Since you looked"),
         ],
     },
     Command {

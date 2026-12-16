@@ -97,12 +97,6 @@ fn a_resume_with_no_session_start_goes_on_in_a_new_session_that_names_the_old_tr
         repaired.contains("\"action\":\"new session\""),
         "{repaired}"
     );
-    let desk = setup.priory(&["desk"]);
-    let desk = String::from_utf8_lossy(&desk.stdout);
-    assert!(
-        desk.contains("factory.task.repaired implement: ready, new session after it did not start the resumed session"),
-        "{desk}"
-    );
 }
 
 #[test]

@@ -52,8 +52,8 @@ blocks, and its reply says whether the answer will reach the session ([asks.md](
 | No hc terminal, or no `deliver` | `stored as ask ID; no delivery is set up for this session, so read the answer with asks` |
 
 An `add` takes the same request as [`POST /api/request`](../reference/serve.md#writes). The task
-records the session as `added_by`, or `outside` without an hc terminal, and the desk's Since you
-looked ends the request's line with `, added by session <session>`.
+records the session as `added_by`, or `outside` without an hc terminal, which `priory tasks
+--json` lists.
 
 A `claim` holds a task key for the person, as `priory claim` does (see [runs.md](runs.md#a-persons-claim)).
 It names the session as `session:<session>`, and names it by its Claude session alone without an hc
@@ -444,7 +444,7 @@ these hold:
 3. The plan is not the [audit sample](waits.md#the-audit-sample).
 
 The approval ask is still stored, then answered `approved` by `auto` with the confidence and
-rationale beside it, so it shows on the task page and in the desk's Since you looked, sends no
+rationale beside it, so it shows on the task page, sends no
 notification, and appends a [`factory.ask.auto_answered`](../trace-schema.md#factoryaskauto_answered)
 record. A person can overturn it as any auto answer. The factory's `critic` grades such a plan
 first, as it does outside `plan`. Any other plan waits for a person, with its confidence shown.

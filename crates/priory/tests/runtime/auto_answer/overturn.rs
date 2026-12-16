@@ -70,18 +70,6 @@ fn overturn_of_an_auto_answer_records_it_and_the_task_hears_the_text() {
         [&first["answer"], &first["answered_by"]],
         ["sqlite", "auto"]
     );
-    let desk: serde_json::Value =
-        serde_json::from_slice(&setup.priory(&["desk", "--json"]).stdout).unwrap();
-    let lines: Vec<&str> = desk["since_you_looked"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|event| event["what"].as_str())
-        .collect();
-    assert!(
-        lines.contains(&format!("ask 1 overturned \"sqlite\" by a person: {TEXT}").as_str()),
-        "{lines:?}"
-    );
 
     let said = format!("A person says: {TEXT}");
     assert!(setup.typed_with(&said).starts_with(&said));

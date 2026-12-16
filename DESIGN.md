@@ -407,7 +407,7 @@ The desk is the "Needs me" view. It lists, top to bottom:
 
 1. **Count**: the number of open asks in `--type-count` and `--count`, beside "asks need you" in
    `--type-hero` and a line in `--text-3`: "Oldest waits 42 min. Also 2 stopped and 1 waiting."
-   The line names every other item the Needs me view counts, stopped, to-dos, reports and also
+   The line names every other item the Needs me view counts, stopped, to-dos, notes and also
    waiting, so the count and the Needs me chip add up. On wide screens the count sits at the
    right of the list header in `--type-count-wide`. With no open ask the desk stays quiet: no
    number, and "No asks need you" in `--type-body` and `--text-2`, over the same line, which
@@ -440,7 +440,13 @@ The desk is the "Needs me" view. It lists, top to bottom:
    <why>.", over Tell them again. A refused off keeps the banner, with why in its note. Offline it
    says "Autopilot was on 4 min ago, until 08:00 (high, every lane)." and its button is disabled.
 5. **Asks**: the open asks, oldest first, as ask rows. An ask routed to a lead carries the
-   [routed mark](#routed-ask) in its row and in the next thing's card.
+   [routed mark](#routed-ask) in its row and in the next thing's card. Then **Notes**: every
+   unread report, a worker's `notify` note or a posted line, with its whole text and a Read
+   button in `.btn secondary` (`POST /api/inbox/{seq}/read`). The section is Notes, not Reports,
+   so it is not taken for the Reports page. On the phone list, a note whose line runs past two
+   lines ends in a "More" ghost button that opens the whole line in place, and reads "Less" while
+   it is open; the wide table and a selected Herdr row show the line whole. The Needs me chip
+   counts every row the view lists, asks and notes included, so its count matches its rows.
 6. **Stopped**: blocked tasks, uncertain prompts (R5.4) and failed tasks, each with its reason in
    the role's text color. A blocked row carries Resume and Cancel buttons, a failed row Revive, in
    `.btn secondary` under its reason; its key opens the task page. On wide screens the Recommends
@@ -457,8 +463,8 @@ The desk is the "Needs me" view. It lists, top to bottom:
    batch row stands for its entries' held rows. On the phone list, its title and counts are the
    main line and the `Next: ...` sentence a caption below; the wide table and the Herdr Desk keep the
    line whole, as board 3 shows. Its key opens the [batch page](#batch-page-and-lane-graph). A held task's row carries a
-   Release button in `.btn secondary`, and a report row under **Reports** a Read button. Release
-   sends the revision the page drew (`POST /api/tasks/{id}/release`), Read sends `POST /api/inbox/{seq}/read`.
+   Release button in `.btn secondary`, which sends the revision the page drew
+   (`POST /api/tasks/{id}/release`).
    A refused action keeps the row and shows why under it, in the row's note.
 7. **Up next**: a strip with the next 3 runs, queued or scheduled, as in the Herdr Queue panel.
    Each line shows when, the task and why, and opens the task. A queued task waiting for its place
@@ -466,21 +472,10 @@ The desk is the "Needs me" view. It lists, top to bottom:
    plain sentence with no strip says "Nothing is queued or scheduled to run next." An "Open the
    queue" link ends the strip, or follows that sentence, and opens the Queue panel, where Move
    and Held live.
-8. **Since you looked**: a strip with the events since the person's last visit, one group per
-   task, the task with the newest event first. Each group opens with the task's key, which opens
-   the task page, then each event's time and what: the event type in plain words, as Unrouted
-   events says it, then its subject ("GitHub pull request review submitted acme/shop#245: kept").
-   Repeats do not fold: each event keeps its own line. The heading's note says "since 09:12", or
-   "latest 50" before a first visit. The strip leaves out the events no task took and the
-   runners' `noted` heartbeats and bookkeeping, such as `priory.runner.alive` and
-   `priory.step.cost`. With none, the strip says "Nothing happened since you looked." Each time
-   the strip's heading comes on screen in a visible page, and after each desk read while it stays
-   there, the page records the visit (`POST /api/seen`) as of the last desk read. It keeps the
-   events it opened on until it reloads.
-9. **Asleep**: one row, "9 tasks asleep on waits", that opens the Asleep view. Each of its rows
+8. **Asleep**: one row, "9 tasks asleep on waits", that opens the Asleep view. Each of its rows
    says what the task waits on and since when: "Waits on review github:o/r#7, 2 h", and opens
    the task page.
-10. **Unrouted**: when events reached no task in the last 24 hours, one calm row under Asleep,
+9. **Unrouted**: when events reached no task in the last 24 hours, one calm row under Asleep,
    "3 events reached no task in the last 24 hours", with the `queued` tile and the count, that
    opens [Unrouted events](#unrouted-events). It never ranks and never takes an alarm color.
    Under it, when a task kept events no agent read (`counts.unheard`), one more calm row, "2 events
@@ -488,7 +483,6 @@ The desk is the "Needs me" view. It lists, top to bottom:
    same view at its Unheard section. Under that, when a pre script dropped requests
    (`counts.dropped`), one more calm row, "1 request a pre script dropped in the last 24 hours",
    with the `dropped` tile and the count, that opens the same view at its Dropped section.
-11. Reports waiting for review, when there are any.
 On a phone, the **Answer capsule** floats above the tab bar: a full-width `--action` button,
 `--capsule` (54 px) tall, `--capsule-gap` above the tab bar, with `--radius-card`, no shadow and
 a 1 px ring in `--bg`, labelled "Answer 3 asks". It opens the detail of the ask that ranks first (see `docs/daemon/desk.md`, The next thing). A fade from
@@ -1699,7 +1693,7 @@ run.
   Confirmations reuse the verb: "Answered", "Resumed".
 - Errors say what failed, why, and what to do. No apologies, no "Oops", no exclamation marks.
 - Times: "just now" under a minute, relative under 24 h ("12 min", "3 h"), then a date ("Nov
-  18, 14:02"). Since you looked, a task's inbox and its trace follow it too. The full
+  18, 14:02"). A task's inbox and its trace follow it too. The full
   timestamp is in the element's `title` and in `<time datetime>`.
 - Sentence case for everything. No uppercase labels.
 - Plain English, short sentences, active voice, no em dashes.
@@ -1782,7 +1776,7 @@ waiting, and the daemon does nothing different.
   icon. Its detail offers Unsnooze and the other snooze.
 - A meaningful change brings the item back early: a new ask revision, a change of task state or a
   new failure. The row then shows the `rotate-ccw` icon and "Back early: new revision 2" in
-  `--action-text`, and Since you looked lists it.
+  `--action-text`.
 
 ### Desk
 
@@ -1797,16 +1791,14 @@ The calm count, then the one next thing, then the explorer list.
    ask in the Asks panel, so a person answers in one place. Open task opens the [Task](#task)
    panel; Attach opens the live run's terminal.
 3. **Saved views**: Needs me, Running, Asleep, Snoozed and All.
-4. The pause, intake and spend cap banners, then Asks, Stopped, To-dos and Later, as on the
-   web desk. The memories row's detail
+4. The pause, intake and spend cap banners, then Asks, Notes, Stopped, To-dos and Later, as on
+   the web desk. The memories row's detail
    lists each candidate as on the web's [memory candidates](#memory-candidates) page, with a Current
    text button instead of the disclosure, and an armed Accept that reads "Press again to accept".
    A routed ask shows the
    [routed mark](#routed-ask) under its question, and in the next thing's card. A selected
    to-do's detail offers Done.
-5. **Since you looked**, from 1024 px: the events since the person's last visit.
-
-From 1024 px the count, next thing, banner and Since you looked form a 440 px column; the rest is
+From 1024 px the count, next thing, banner and Up next form a 440 px column; the rest is
 the wide table with Recommends and the key hint bar (`J` `K`, `Enter`, `S`, `R`, `?`).
 
 ### Asks
