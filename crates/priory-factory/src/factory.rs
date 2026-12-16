@@ -1398,6 +1398,14 @@ pub struct Queue {
     /// `lane` or `trigger`: what the queue takes turns between inside a band; oldest first when
     /// unset.
     pub fair: Option<Fair>,
+    /// How long the head of the queue waits for room, for any cause, before the queue is jammed:
+    /// the desk shows an alarm and a push goes out; 30 minutes when unset.
+    #[serde(default, deserialize_with = "duration")]
+    #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
+    pub jam_after: Option<Duration>,
+    /// The agent of the built-in `jam` workflow, which decides what to do about a jam; no agent
+    /// starts without one.
+    pub jam_agent: Option<String>,
 }
 
 /// What the queue takes turns between inside a band.
@@ -1422,6 +1430,8 @@ impl Default for Queue {
             review_limit_notice: None,
             age: None,
             fair: None,
+            jam_after: None,
+            jam_agent: None,
         }
     }
 }
@@ -1452,6 +1462,32 @@ pub struct Script {
 
 /// The built-in workflow a sweeper task runs, unless the factory defines its own.
 pub const SWEEP: &str = "sweep";
+
+/// The built-in workflow a jam agent's task runs, unless the factory defines its own.
+pub const JAM: &str = "jam";
+
+/// How long the head of the queue waits for room before the queue is jammed, when unset.
+pub const JAM_AFTER: Duration = Duration::from_secs(30 * 60);
+
+const JAM_WORKFLOW: &str = r#"
+start = "decide"
+
+[[steps]]
+id = "decide"
+decides = "model"
+prompt = """The queue is jammed: its head has waited for room longer than `[queue] jam_after`. \
+The event below names the head task, the resource it lacks, how long it has waited, and what holds \
+the room: each live run's memory promise and each held memory grant, with their tasks and since \
+when. Diagnose the hold with `priory queue`, `priory tasks` and `priory desk`, then act on your \
+own. You may: wait, when a holder is about to end or a run marked for an urgent wake stops at its \
+turn end; move or re-band a queued task with the `queue_move` tool; ask a run that holds a grant \
+to finish or release it with the `ask_release` tool. Each of those tools posts a note a person \
+sees. Never cancel, hold or kill a run, and never remove files. End with `acted` when you took an \
+action, or `waited` when you only waited, with a summary that lists each action and its reason."""
+effect = "reversible"
+autonomous = "it only moves queued tasks or messages runs, and a person sees each action"
+next = { acted = "done", waited = "done" }
+"#;
 
 /// The built-in workflow of a task that answers an ask in the person's place, for the lead `lead`.
 /// No workflow file has a `/` in its name, so none collides.
@@ -3759,6 +3795,19 @@ impl Factory {
             .and_then(|settings| settings.value.queue.fair)
     }
 
+    /// How long the head of the queue waits for room before the queue is jammed.
+    pub fn jam_after(&self) -> Duration {
+        self.settings
+            .as_ref()
+            .and_then(|settings| settings.value.queue.jam_after)
+            .unwrap_or(JAM_AFTER)
+    }
+
+    /// The agent of the built-in `jam` workflow, if the factory names one.
+    pub fn jam_agent(&self) -> Option<&str> {
+        self.settings.as_ref()?.value.queue.jam_agent.as_deref()
+    }
+
     /// The bands whose waiting head may stop a run of a lower band.
     pub fn preempt(&self) -> &[String] {
         self.settings
@@ -4120,6 +4169,26 @@ pub fn load(dir: &Path) -> (Factory, Vec<Problem>) {
         let lines = Lines::default();
         factory.workflows.insert(
             SWEEP.to_owned(),
+            Loaded {
+                file,
+                value: workflow,
+                lines,
+            },
+        );
+    }
+    if let Some(agent) = factory.jam_agent().map(str::to_owned)
+        && factory.agents.contains_key(&agent)
+        && !factory.workflows.contains_key(JAM)
+    {
+        let mut workflow: Workflow = toml::from_str(JAM_WORKFLOW).expect("the jam workflow parses");
+        workflow.steps[0].agent = Some(agent);
+        let file = factory.settings.as_ref().map_or_else(
+            || PathBuf::from("factory.toml"),
+            |settings| settings.file.clone(),
+        );
+        let lines = Lines::default();
+        factory.workflows.insert(
+            JAM.to_owned(),
             Loaded {
                 file,
                 value: workflow,

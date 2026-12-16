@@ -539,6 +539,7 @@ pub(super) fn start(
         direnv: direnv.as_deref(),
         secrets: &secrets,
         confined,
+        jam: admission.trigger == crate::jam::TRIGGER,
     };
     let launched = launch(factory, &agent.value, &sources, home, scope, &env, &started);
     if launched.is_ok() && step.attach {

@@ -58,25 +58,38 @@ pub(crate) fn tool(
             )));
         }
     }
-    let data = json!({ "line": line(&title, text.as_deref()), "title": title, "text": text, "task": run.task });
-    let seq = store(&tx, &at, &data, true)?;
+    let seq = post(&tx, run.task, &title, text.as_deref(), runner, &at)?;
+    tx.commit()?;
+    Ok(Ok(format!(
+        "noted as inbox {seq}; a person gets one notification. It does not end your turn."
+    )))
+}
+
+/// Stores a note of `task` at `at`, which queues its notification, and sends it on the log when
+/// this daemon is `runner`. It returns the note's inbox `seq`. The caller checks the title.
+pub(crate) fn post(
+    tx: &Transaction,
+    task: i64,
+    title: &str,
+    text: Option<&str>,
+    runner: Option<&str>,
+    at: &str,
+) -> rusqlite::Result<i64> {
+    let data = json!({ "line": line(title, text), "title": title, "text": text, "task": task });
+    let seq = store(tx, at, &data, true)?;
     if let Some(me) = runner {
-        let key: String =
-            tx.query_row("SELECT key FROM tasks WHERE id = ?1", [run.task], |row| {
-                row.get(0)
-            })?;
+        let key: String = tx.query_row("SELECT key FROM tasks WHERE id = ?1", [task], |row| {
+            row.get(0)
+        })?;
         let posted = crate::runners::stamped(
             NOTIFY_POSTED,
             json!({ "runner": me, "key": key, "title": title, "text": text }),
             &format!("notify/{me}/{seq}"),
         )
         .subject(me);
-        crate::runners::send(&tx, &posted)?;
+        crate::runners::send(tx, &posted)?;
     }
-    tx.commit()?;
-    Ok(Ok(format!(
-        "noted as inbox {seq}; a person gets one notification. It does not end your turn."
-    )))
+    Ok(seq)
 }
 
 /// The title and text of a call's arguments: a title of one line, at most `TITLE_MAX` characters.

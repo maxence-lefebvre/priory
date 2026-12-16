@@ -111,6 +111,8 @@ pub(super) struct Started<'a> {
     pub(super) secrets: &'a crate::secrets::Resolved,
     /// It starts from the short list, as a staged irreversible run of a factory with `[staged]`.
     pub(super) confined: bool,
+    /// It is a jam agent's run, which gets the jam tools.
+    pub(super) jam: bool,
 }
 
 /// The MCP servers `agent` names, found in the person's own config of its harness when its run
@@ -178,6 +180,8 @@ pub(super) fn launch(
     instructions = factory::join_instructions(&instructions, &factory.consult_index(started.name));
     let tools = if agent.investigator {
         priory_runtime::mcp::Tools::Investigator
+    } else if started.jam {
+        priory_runtime::mcp::Tools::Jam
     } else if factory.consultable(started.name).is_empty() {
         priory_runtime::mcp::Tools::Worker
     } else {
@@ -338,6 +342,7 @@ pub(super) fn compact_idle(
             direnv: None,
             secrets: &secrets,
             confined: false,
+            jam: false,
         };
         let env: Vec<String> = guard_env(trace.factory).collect();
         if let Err(error) = launch(
@@ -369,13 +374,13 @@ pub(super) fn guard_env(factory: &Factory) -> impl Iterator<Item = String> {
 }
 
 /// The repository a task works in: its own, else its trigger's for a task stored before tasks
-/// had one; a sweeper's is the `[sweep]` repository.
+/// had one; a sweeper's and a jam agent's is the `[sweep]` repository.
 pub(crate) fn repo_of<'f>(
     factory: &'f Factory,
     trigger: &str,
     repo: Option<&'f str>,
 ) -> Option<&'f str> {
-    if trigger == stall::TRIGGER {
+    if trigger == stall::TRIGGER || trigger == crate::jam::TRIGGER {
         return Some(factory.sweep().repo());
     }
     repo.or_else(|| factory.triggers.get(trigger)?.value.repo.as_deref())

@@ -11,10 +11,10 @@ use std::path::Path;
 
 /// How many messages a pair of tasks may send each other in an hour, so two agents cannot wake
 /// each other without end.
-const MESSAGES_AN_HOUR: i64 = 6;
+pub(crate) const MESSAGES_AN_HOUR: i64 = 6;
 
 /// The longest text a task may send another, in characters.
-const TEXT_LIMIT: usize = crate::debate::ARGUMENT_LIMIT;
+pub(crate) const TEXT_LIMIT: usize = crate::debate::ARGUMENT_LIMIT;
 
 /// The caller's live run, its task, the task's key and whether the run is a debate turn.
 fn caller(tx: &Transaction, session: &str) -> rusqlite::Result<Option<(i64, i64, String, bool)>> {
@@ -107,7 +107,7 @@ fn read(arguments: &Value, tool: &str, field: &str) -> Result<(i64, String), Str
 /// turn, waking a sleeping task, held during a debate, or on its open step ask while a person
 /// decides. A running agent also reads it on its next tool call. A held call that reads it withdraws
 /// the prompt, unless that prompt carries more.
-fn deliver(
+pub(crate) fn deliver(
     tx: &Transaction,
     other: i64,
     state: &str,
