@@ -114,6 +114,7 @@ mod revive;
 mod risk;
 mod routing;
 mod row_comments;
+mod runbooks;
 mod runners;
 mod say_at_stop;
 mod scorers;

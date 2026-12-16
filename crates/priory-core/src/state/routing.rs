@@ -184,6 +184,7 @@ pub(crate) fn route_in(
         || crate::journals::handle(tx, message)?.is_some()
         || crate::autopilot::handle(tx, message, trace.runner.is_some())?.is_some()
         || crate::person_claims::handle(tx, message)?.is_some()
+        || crate::runbook::fold::handle(tx, factory, message)?.is_some()
     {
         return Ok(Vec::new());
     }

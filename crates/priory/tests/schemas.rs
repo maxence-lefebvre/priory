@@ -134,6 +134,11 @@ fn generated() -> Vec<(String, Value)> {
         event::<JournalPut>("priory.journal.put"),
         event::<JournalPruned>("priory.journal.pruned"),
         event::<AutopilotSet>("priory.autopilot.set"),
+        event::<RunbookStep>("priory.runbook.step"),
+        event::<RunbookGate>("priory.runbook.gate"),
+        event::<RunbookDone>("priory.runbook.done"),
+        event::<RunbookNote>("priory.runbook.note"),
+        event::<RunbookOrder>("priory.runbook.order"),
     ]
 }
 

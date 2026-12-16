@@ -25,7 +25,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_162, SCHEMA_163, SCHEMA_164, SCHEMA_165, SCHEMA_166, SCHEMA_167, SCHEMA_168, SCHEMA_169,
     SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176, SCHEMA_177,
     SCHEMA_178, SCHEMA_179, SCHEMA_180, SCHEMA_181, SCHEMA_182, SCHEMA_183, SCHEMA_184, SCHEMA_185,
-    SCHEMA_186, SCHEMA_187, SCHEMA_188, SCHEMA_189, SCHEMA_190, SCHEMA_191, SCHEMA_192,
+    SCHEMA_186, SCHEMA_187, SCHEMA_188, SCHEMA_189, SCHEMA_190, SCHEMA_191, SCHEMA_192, SCHEMA_193,
 ];
 
 /// What a migration does to the releases before it.
@@ -185,7 +185,10 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 191 only adds `issue_links`: a release before it drops no task when its linked issue closes.
     Kind::Additive,
-    // 192 only adds `cost_backfill`: a release before it sends no cost, as before.
+    // 192 only adds the `runbook_*` tables: a release before it ignores runbook messages, and the
+    // first start after it applies them.
+    Kind::Additive,
+    // 193 only adds `cost_backfill`: a release before it sends no cost, as before.
     Kind::Additive,
 ];
 

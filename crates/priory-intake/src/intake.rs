@@ -97,6 +97,16 @@ pub const JOURNAL_PUT: &str = "priory.journal.put";
 pub const JOURNAL_PRUNED: &str = "priory.journal.pruned";
 /// A person turns autopilot on or off, for every runner.
 pub const AUTOPILOT_SET: &str = "priory.autopilot.set";
+/// A person adds, edits or removes an operational step of a batch's runbook.
+pub const RUNBOOK_STEP: &str = "priory.runbook.step";
+/// A person adds or removes a gate between two steps of a batch's runbook.
+pub const RUNBOOK_GATE: &str = "priory.runbook.gate";
+/// A person marks an operational step of a batch's runbook done.
+pub const RUNBOOK_DONE: &str = "priory.runbook.done";
+/// A person writes or removes a note of a batch's runbook.
+pub const RUNBOOK_NOTE: &str = "priory.runbook.note";
+/// A person reorders the steps of a batch's runbook.
+pub const RUNBOOK_ORDER: &str = "priory.runbook.order";
 const LABELED: &str = "github.issues.labeled";
 const OPENED: &str = "github.issues.opened";
 pub const ISSUE_CLOSED: &str = "github.issues.closed";
@@ -328,6 +338,11 @@ pub fn output() -> Output {
             JOURNAL_PUT,
             JOURNAL_PRUNED,
             AUTOPILOT_SET,
+            RUNBOOK_STEP,
+            RUNBOOK_GATE,
+            RUNBOOK_DONE,
+            RUNBOOK_NOTE,
+            RUNBOOK_ORDER,
         ])
 }
 

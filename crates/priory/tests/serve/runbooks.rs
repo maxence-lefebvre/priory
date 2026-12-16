@@ -60,8 +60,11 @@ fn the_runbooks_endpoint_lists_each_going_batch_with_its_stack_and_pull_request_
             },
             "done": 0,
             "total": 1,
+            "notes": [],
             "steps": [{
                 "position": 1,
+                "id": "e1",
+                "gates": [],
                 "kind": "stack",
                 "title": "Add the quota model",
                 "status": "ready to merge",
@@ -81,6 +84,92 @@ fn the_runbooks_endpoint_lists_each_going_batch_with_its_stack_and_pull_request_
                 }],
             }],
         }])
+    );
+}
+
+#[test]
+fn a_runbook_lists_the_operational_step_and_gate_a_person_wrote_among_its_stacks() {
+    let mut setup = Setup::new("runbooks-steps", SERVE);
+    setup.seed();
+    let factory = setup.factory();
+    succeeded(&setup.priory(&[
+        "request",
+        &factory,
+        "--repo",
+        "owner/repo",
+        "--workflow",
+        "implement",
+        "--key",
+        "plan-1",
+        "Plan the quotas",
+    ]));
+    succeeded(&setup.priory(&["daemon", &factory, "--once"]));
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute_batch(STACK).unwrap();
+    let runbook = |args: &[&str]| {
+        let mut all = vec!["runbook", args[0], &factory, "batch:1"];
+        all.extend_from_slice(&args[1..]);
+        all.extend(["--by", "ana"]);
+        succeeded(&setup.priory(&all));
+        succeeded(&setup.priory(&["daemon", &factory, "--once"]));
+    };
+
+    runbook(&[
+        "add",
+        "--title",
+        "Migrate the quotas",
+        "--kind",
+        "migration",
+        "--env",
+        "prod",
+        "--command",
+        "priory-migrate up",
+        "--top",
+    ]);
+    let shown = setup.priory(&["runbook", "show", "batch:1", "--json"]);
+    succeeded(&shown);
+    let shown: serde_json::Value = serde_json::from_slice(&shown.stdout).unwrap();
+    let id = shown["steps"][0]["id"].as_str().unwrap().to_owned();
+    runbook(&["gate", "e1", "--after", &id, "--merge"]);
+    runbook(&["done", &id]);
+    let address = setup.start(&["serve", &setup.factory()]);
+    let read = api(&address, "/api/runbooks");
+
+    let runbook = &read["runbooks"][0];
+    assert_eq!(
+        (&runbook["done"], &runbook["total"]),
+        (&json!(1), &json!(2))
+    );
+    let steps = runbook["steps"].as_array().unwrap();
+    assert_eq!(
+        (&steps[1]["id"], &steps[1]["position"], &steps[1]["gates"]),
+        (
+            &json!("e1"),
+            &json!(2),
+            &json!([{ "after": id, "after_position": 1, "moment": "merge", "met": true }])
+        )
+    );
+    let mut first = steps[0].clone();
+    assert!(first["done_at"].is_string(), "{first}");
+    first.as_object_mut().unwrap().remove("done_at");
+    assert_eq!(
+        first,
+        json!({
+            "position": 1,
+            "id": id,
+            "kind": "operational",
+            "operation": "migration",
+            "title": "Migrate the quotas",
+            "status": "done",
+            "environment": "prod",
+            "command": "priory-migrate up",
+            "by": "ana",
+            "done_by": "ana",
+            "version": null,
+            "entries": [],
+            "pull_requests": [],
+            "gates": [],
+        })
     );
 }
 

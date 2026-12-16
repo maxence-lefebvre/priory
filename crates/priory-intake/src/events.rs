@@ -1834,6 +1834,115 @@ pub struct AutopilotSet {
     pub lanes: Option<Vec<String>>,
 }
 
+/// A person adds, edits or removes an operational step of a batch's runbook, with `priory runbook`.
+/// An add names no `step`: its id is `s` and the last 6 hex digits of the message's id. An edit names
+/// `step` and no `after`. A removal names `step` with `remove` true, and removes its gates too.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunbookStep {
+    /// The batch's key, such as `batch:2026-11-21-1`.
+    pub batch: String,
+    /// The step's id in the runbook, such as `s3f9a1c`. Absent from an add.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    /// What it is: `command`, `apply`, `migration`, `flag`, `deploy` or `watch`. Absent from a removal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// Its title, at most 200 bytes. Absent from a removal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Where it runs, such as `prod`, `infra` or `logs`, at most 32 bytes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub environment: Option<String>,
+    /// The command a person or agent runs, at most 4,000 bytes. Untrusted text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// An add's place: the step it goes after, or null for first. Absent puts it last.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+    /// True removes the step.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remove: Option<bool>,
+    /// Who wrote it.
+    pub by: String,
+    /// The runner that published it; null from a view-only machine or in a factory of one runner.
+    pub runner: Option<String>,
+}
+
+/// A person makes one step of a batch's runbook wait on another, or removes that gate.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunbookGate {
+    /// The batch's key.
+    pub batch: String,
+    /// The step that waits: an operational step's id, or a stack step's, its bottom entry's id.
+    pub step: String,
+    /// The step it waits on.
+    pub after: String,
+    /// What the gate holds: `start` or `merge`. Absent from a removal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moment: Option<String>,
+    /// True removes the gate.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remove: Option<bool>,
+    /// Who wrote it.
+    pub by: String,
+    /// The runner that published it; null from a view-only machine or in a factory of one runner.
+    pub runner: Option<String>,
+}
+
+/// A person marks an operational step of a batch's runbook done. The message's `time` is when.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunbookDone {
+    /// The batch's key.
+    pub batch: String,
+    /// The operational step's id.
+    pub step: String,
+    /// The version a deploy shipped, at most 64 bytes.
+    pub version: Option<String>,
+    /// Who did it.
+    pub by: String,
+    /// The runner that published it; null from a view-only machine or in a factory of one runner.
+    pub runner: Option<String>,
+}
+
+/// A person writes or removes a note of a batch's runbook. A new note names no `note`: its id is
+/// `n` and the last 6 hex digits of the message's id.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunbookNote {
+    /// The batch's key.
+    pub batch: String,
+    /// The note's id, such as `n7c20e4`. Absent from a new note.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Its text, at most 4,000 bytes. Absent from a removal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// True removes note `note`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remove: Option<bool>,
+    /// Who wrote it.
+    pub by: String,
+    /// The runner that published it; null from a view-only machine or in a factory of one runner.
+    pub runner: Option<String>,
+}
+
+/// A person reorders the steps of a batch's runbook. The list replaces the runbook's order.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunbookOrder {
+    /// The batch's key.
+    pub batch: String,
+    /// Every step's id in order, at most 500.
+    pub steps: Vec<String>,
+    /// Who moved them.
+    pub by: String,
+    /// The runner that published it; null from a view-only machine or in a factory of one runner.
+    pub runner: Option<String>,
+}
+
 /// Where a stream stands after a poll that moved it; a missing marker means the stream is still
 /// in its baseline.
 #[derive(JsonSchema)]
