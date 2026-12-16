@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TASK_FACETS, TASK_VIEWS, elsewhere, filtered, hits, olderPart, remoteActs, remoteId, remoteSent, runnerLine, searched, taskFacets, taskLabel, taskViews, triageWords, workStep } from "./tasks.js";
+import { TASK_FACETS, TASK_VIEWS, elsewhere, filtered, hits, olderPart, remoteActs, remoteId, remoteSent, rowKey, runKey, runnerLine, searched, taskFacets, taskHref, taskLabel, taskViews, triageWords, workStep } from "./tasks.js";
 
 // `/api/tasks` as the server sends it: in start order, ended tasks in it too.
 const tasks = [
@@ -79,6 +79,16 @@ test("another runner's task offers the actions its hold allows, sent to its key 
   assert.deepEqual(remoteActs({ ...remote, hold: "waiting" }), ["cancel"], "no run yet: nothing to resume, release or say to");
   assert.deepEqual(remoteActs(tasks[0]), [], "a task of this runner acts on its page");
   assert.equal(remoteId(remote), "a:github%3Aacme%2Fshop%2342", "its id in /api/tasks/{id}/{act}");
+  assert.deepEqual(remoteActs({ ...remote, hold: "ended", state: "done" }), [], "an ended task takes no action");
+});
+
+test("a row of another runner's task or run opens the Tasks list on its key, and keys apart from this runner's", () => {
+  assert.equal(taskHref(7, "linear:ENG-7"), "/tasks/7");
+  assert.equal(taskHref(null, "github:acme/shop#42"), "/tasks?q=acme%2Fshop%2342");
+  assert.equal(rowKey({ id: 7, key: "linear:ENG-7" }), 7);
+  assert.equal(rowKey({ id: null, key: "linear:ENG-7", runner: "a" }), "a:linear%3AENG-7");
+  assert.equal(runKey({ run: 12, task: 7 }), 12);
+  assert.equal(runKey({ run: 12, task: null, runner: "a" }), "a:12", "run 12 of runner a is not this runner's run 12");
 });
 
 test("another runner's task says what became of the newest action sent to it", () => {

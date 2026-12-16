@@ -316,6 +316,15 @@ publishes nothing. When none accepts it yet, the reply's `reason` says until whe
 `relates` against its own state, which holds no task, so it refuses a request with `relates` as
 `no task <id>`. Add that request on the runner that holds the related task.
 
+Its Desk, Queue, Tasks, Runs and Costs pages count every runner's work, as each runner's own do. A
+runner says each task's state in its held message, posts each run as it starts and ends, and says
+each merge of a pull request its task owned
+([events.md](../reference/events.md#prioryrunposted)). Every other machine lists those tasks in
+their state, ended tasks among the last day's, live and recent runs with their runner, and counts
+those merges. The attention report counts the person's answers and dismissals on every runner's
+asks from the asks it mirrors. A runner on an older build sends none of these, so its tasks show
+with no state, and its runs and merges show on its own machine only.
+
 It claims no task, starts no run and publishes no alive, hold, claim or post message, so no lease
 depends on it. It records a task request as `unaccepted` until a runner's claim wins its key, then
 as `elsewhere`. Its socket refuses every other write, such as `priory resume` or a snooze, with

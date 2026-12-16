@@ -2799,6 +2799,7 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
     let (mut schedules, mut offered, mut now) = (Vec::new(), None, jiff::Timestamp::now());
     let mut default_workflow = None;
     let mut lanes = std::collections::BTreeMap::new();
+    let mut runners: Option<Vec<String>> = None;
     if ["queue", "desk"].contains(&verb) || unrouted {
         now = match intake::now() {
             Ok(now) => now,
@@ -2819,6 +2820,7 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
             default_workflow = factory.request().map(|defaults| defaults.workflow.clone());
             offered = Some((factory.requestable(), factory.not_requestable()));
             lanes = factory.lanes().lane.clone();
+            runners = Some(factory.runners.keys().cloned().collect());
         }
         args.clear();
     }
@@ -2874,7 +2876,9 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
                 "desk" => listing::desk(db, &home, all, person.unwrap_or(listing::ME), now),
                 _ => {
                     let offered = offered.as_ref().map(|(yes, no)| (&yes[..], &no[..]));
-                    listing::queue(db, &schedules, offered, default_workflow.as_deref(), &lanes, now)
+                    let runners = runners.as_deref();
+                    let default_workflow = default_workflow.as_deref();
+                    listing::queue(db, &schedules, offered, default_workflow, &lanes, runners, now)
                 }
             }
             .map(Some)
@@ -5538,9 +5542,11 @@ fn task_json(task: &str) -> ExitCode {
 /// `priory runs --json`: every run with its task, outcome, model and tokens, as `/api/runs?all=1`.
 fn runs_json() -> ExitCode {
     let shown = state::open().and_then(|db| {
-        let runs = listing::revised(&db, "runs", |db| listing::recent_runs(db, None).map(Some))
-            .map_err(|error| error.to_string())?
-            .expect("a listing always reads");
+        let runs = listing::revised(&db, "runs", |db| {
+            listing::recent_runs(db, None, None).map(Some)
+        })
+        .map_err(|error| error.to_string())?
+        .expect("a listing always reads");
         state::emit(&runs.to_string());
         Ok(())
     });

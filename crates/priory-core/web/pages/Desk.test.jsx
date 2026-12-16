@@ -61,6 +61,14 @@ test("a wide Desk draws a table whose keys link their task or batch, and each ac
   assert.match(html, /<a class="row one calm" href="\/inbox\?view=unrouted">/);
 });
 
+test("a wide Desk lists each report its count names as a row of its table", (t) => {
+  const report = { kind: "report", id: 9, key: "schedule:weekly", what: "Weekly report", since: "2026-11-25T07:00:00Z" };
+  const html = draw(t, DeskList, { desk: { ...DESK, items: [DESK.items[0], report] } });
+  assert.match(html, /Also 1 report\./);
+  assert.match(html, /<tr class="grp"><td colSpan="6">Reports<span>1<\/span><\/td><\/tr><tr><td>.*report.*<\/td><td class="mono">schedule:weekly<\/td>/);
+  assert.equal(html.match(/Weekly report/g).length, 1, "the report shows once, in the table");
+});
+
 test("a phone's Desk lists its rows and ends with the Answer capsule beside Add", (t) => {
   const html = draw(t, DeskPage, { size: "compact" });
   assert.match(html, /^<div class="flat"><div class="top"><span class="fac">shop<\/span><\/div><div class="panel" role="region" aria-label="Desk"><h1 class="sr" tabindex="-1">Desk<\/h1><div class="scroll desk-end">/);

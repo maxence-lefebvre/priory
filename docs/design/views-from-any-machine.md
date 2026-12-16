@@ -191,8 +191,10 @@ Tests, on two daemons that share one herdr-bus file, as the runner tests already
 3. Built. `priory daemon --view-only`, for a machine with no runner file. It reads the log as
    `priory.view.<hostname>`, keeps the mirrors, serves them, and sends only answers, dismisses and
    task actions through the log. See [runners.md](../daemon/runners.md#a-machine-that-only-views).
-4. Not built. A task's detail and runs across machines, if linking to the owner's web view
-   proves too thin. A remote row links to no other machine's view yet either.
+4. Partly built. Each task's state, its runs, its merges and the person's acts on its asks show on
+   every machine, from `priory.task.held`'s `state`, `priory.run.posted` and `priory.pr.merged`
+   ([runners.md](../daemon/runners.md#a-machine-that-only-views)). A task's detail page, a run's
+   screen and its terminal stay on its runner. A remote row links to no other machine's view yet.
 
 ## Open questions
 

@@ -10,7 +10,7 @@ import { droppedNote, sinceWords, unheardNote, unroutedNote } from "../inbox.js"
 import { post, refuse, session, writeRefusal } from "../session.js";
 import { prStack } from "../stack.js";
 import { store } from "../store.js";
-import { taskLabel, workStep } from "../tasks.js";
+import { rowKey, runKey, taskHref, taskLabel, workStep } from "../tasks.js";
 import { age, ago, clock, date, today } from "../times.js";
 import { openAdd } from "../components/AddSheet.jsx";
 import { Connection } from "../components/Frame.jsx";
@@ -274,7 +274,7 @@ const TodoRow = memo(function TodoRow({ item }) {
 const AsleepRow = memo(function AsleepRow({ task, tasks }) {
   const waits = (task.waits || []).map((wait) => `${wait.kind} ${wait.on}, ${age(wait.since)}`).join("; ");
   return (
-    <a className="row" href={`/tasks/${task.id}`}>
+    <a className="row" href={taskHref(task.id, task.key)}>
       <Tile state="asleep" />
       <span className="l1"><span className="mono">{taskLabel(task.key)}</span><span>{workStep(task)}</span><span>asleep</span><PrsTag task={task} tasks={tasks} /><span className="age"><Time iso={task.since} /></span></span>
       <span className="l2 r">{task.title || task.lane || ""}</span>
@@ -297,7 +297,7 @@ const RunRow = memo(function RunRow({ run }) {
     <div className="row">
       <Tile state="running" />
       <span className="l1"><span className="mono">{taskLabel(run.key)}</span><span>{run.step}</span><span>running</span><span className="age"><Time iso={run.started} /></span></span>
-      <span className="l2 r">{`${run.agent}, run ${run.run}`}</span></div>
+      <span className="l2 r">{`${run.agent}, run ${run.run}${run.runner && run.task == null ? ` on ${run.runner}` : ""}`}</span></div>
   );
 });
 
@@ -353,7 +353,7 @@ const SinceYouLooked = memo(function SinceYouLooked({ desk, tasks }) {
 const review = <span className="task-acts"><a className="btn secondary act" href="/memories">Review</a></span>;
 
 const DeskTable = memo(function DeskTable({ model, tasks, revision, selected }) {
-  if (!model.open.length && !model.stopped.length && !model.todos.length && !model.other.length) return null;
+  if (!model.open.length && !model.stopped.length && !model.todos.length && !model.other.length && !model.reports.length) return null;
   const itemLine = (item) => {
     if (item.kind === "memories") {
       return (
@@ -381,6 +381,7 @@ const DeskTable = memo(function DeskTable({ model, tasks, revision, selected }) 
         {model.stopped.length ? [group("Stopped", model.stopped.length), ...model.stopped.map(itemLine)] : null}
         {model.todos.length ? [group("To-dos", model.todos.length), ...model.todos.map(todoLine)] : null}
         {model.other.length ? [group("Also waiting", model.other.length), ...model.other.map(itemLine)] : null}
+        {model.reports.length ? [group("Reports", model.reports.length), ...model.reports.map(itemLine)] : null}
       </tbody></table>
   );
 });
@@ -409,7 +410,7 @@ function NeedsMe({ model, data, wide, selected }) {
       {unrouted ? <CountRow href="/inbox?view=unrouted" state="queued" text={unrouted} n={counts.unrouted} /> : null}
       {unheard ? <CountRow href="/inbox?view=unrouted#unheard" state="asleep" text={unheard} n={counts.unheard} /> : null}
       {dropped ? <CountRow href="/inbox?view=unrouted#dropped" state="dropped" text={dropped} n={counts.dropped} /> : null}
-      {model.reports.length ? <><div className="sec">Reports<span>{model.reports.length}</span></div>{model.reports.map((item) => <ItemRow key={`${item.kind}-${item.id}`} item={item} tasks={tasks} revision={desk.revision} />)}</> : null}
+      {!wide && model.reports.length ? <><div className="sec">Reports<span>{model.reports.length}</span></div>{model.reports.map((item) => <ItemRow key={`${item.kind}-${item.id}`} item={item} tasks={tasks} revision={desk.revision} />)}</> : null}
     </>
   );
 }
@@ -434,10 +435,10 @@ function useDeskBody({ model, data, olderTasks }, wide) {
   const banner = [<Autopilot key="autopilot" autopilot={data.desk.autopilot} />, ...model.banners.map(({ text, icon, intake }) => <div key={text} className="banner" role="status" id={intake ? "intake" : undefined}><Icon name={icon} size="s20" /><span>{text}</span></div>)];
   const { tasks } = data;
   let rows;
-  if (current === "running") rows = model.running.length ? model.running.map((run) => <RunRow key={run.run} run={run} />) : <Empty>No run is live. Runs show here while an agent works.</Empty>;
-  else if (current === "queue") rows = model.queue.length ? model.queue.map((task) => <TaskRow key={task.id} task={task} tasks={tasks} />) : <Empty>The queue is empty. A task waits here for its turn; see <code>priory queue</code>.</Empty>;
-  else if (current === "asleep") rows = model.asleepTasks.length ? model.asleepTasks.map((task) => <AsleepRow key={task.id} task={task} tasks={tasks} />) : <Empty>No task is asleep. A task sleeps here while it waits on an event.</Empty>;
-  else if (current === "all") rows = model.tasks.length || olderTasks ? [...model.tasks.map((task) => <TaskRow key={task.id} task={task} tasks={tasks} />), <OlderRow key="older" listing="tasks" count={olderTasks} wide={false} />] : <Empty>No tasks yet. Add one with the + button, or run <code>priory add</code>.</Empty>;
+  if (current === "running") rows = model.running.length ? model.running.map((run) => <RunRow key={runKey(run)} run={run} />) : <Empty>No run is live. Runs show here while an agent works.</Empty>;
+  else if (current === "queue") rows = model.queue.length ? model.queue.map((task) => <TaskRow key={rowKey(task)} task={task} tasks={tasks} />) : <Empty>The queue is empty. A task waits here for its turn; see <code>priory queue</code>.</Empty>;
+  else if (current === "asleep") rows = model.asleepTasks.length ? model.asleepTasks.map((task) => <AsleepRow key={rowKey(task)} task={task} tasks={tasks} />) : <Empty>No task is asleep. A task sleeps here while it waits on an event.</Empty>;
+  else if (current === "all") rows = model.tasks.length || olderTasks ? [...model.tasks.map((task) => <TaskRow key={rowKey(task)} task={task} tasks={tasks} />), <OlderRow key="older" listing="tasks" count={olderTasks} wide={false} />] : <Empty>No tasks yet. Add one with the + button, or run <code>priory add</code>.</Empty>;
   else rows = <NeedsMe model={model} data={data} wide={wide} selected={at.ask} />;
   return { views, banner, rows, current, search };
 }
