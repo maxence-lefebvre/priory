@@ -46,11 +46,14 @@ answer. The desk's batch row opens the batch page, with each entry's state and w
 
 ![The same ask scrolled to its pull request, checks and inbox events in dark mode. The header has shrunk to the question over "ENG-212, approve-pr, revision 1", and the answer bar is fixed at the bottom: "2 options" and "open, Recommended".](../images/web-view-answer-bar-390-dark.png)
 
-The web view's Tasks panel lists every task, with the saved views Active, Changed, Blocked and Ended
-and filters by state, lane and workflow. Changed lists the tasks that [changed since you
+The web view's Tasks panel lists every task, with the saved views Active, Running now, Changed,
+Blocked and Ended and filters by state, lane and workflow. Running now lists each live run with its
+task, step, agent and model, runner and age, and opens the task's page at that run. Changed lists the tasks that [changed since you
 looked](../daemon/desk.md#changed-since-you-looked), and their rows carry a dot and a bold title; each row opens the task's page, and a batch's entries link to
-the batch. The Runs panel lists the runs of the last 7 days with their agent, model, outcome,
-duration and tokens, filtered by outcome, agent or step. `priory tasks` and `priory runs` print the
+the batch. A task's page lists each of its runs in its Activity timeline, with the agent, model,
+outcome, minutes and tokens, and `/tasks/<task>#run-<id>` opens the page at one run. The web nav
+does not offer the Runs panel. `/runs` still lists the runs of the last 7 days, filtered by
+outcome, agent or step, and `/runs/<id>` opens that run on its task's page. `priory tasks` and `priory runs` print the
 same tasks and runs, and the Herdr Tasks and Runs panels show them too. In a factory of several
 runners, both Tasks panels also list the tasks the other runners hold and filter by runner. Such a
 task's page stays on its runner, so a tap opens its row in place, with the actions its hold allows:
@@ -61,9 +64,9 @@ runner through the log, and the row then shows "Sent to laptop: cancel", or what
 
 ![Tasks on a phone in dark mode.](../images/web-view-tasks-390-dark.png)
 
-![Runs on a 1440 px screen in light mode: the saved views Recent and Live, the filters Outcome, Agent and Step, and a table of runs with their state, run, task, step, agent and model, outcome, duration, tokens and start.](../images/web-view-runs-1440-light.png)
+![Running now on a 1440 px screen in light mode: the Tasks saved views with Running now selected, and a table of live runs with their state, task, title, step, agent and model, and age.](../images/web-view-tasks-running-1440-light.png)
 
-![Runs on a phone in dark mode.](../images/web-view-runs-390-dark.png)
+![Running now on a phone in dark mode.](../images/web-view-tasks-running-390-dark.png)
 
 The `inbox` panel, Unrouted events, opens from the Desk's Unrouted, Unheard and Dropped rows: the web view's nav does not offer it, and the Herdr layout keeps it as a tab. It groups unrouted events by resource and offers actions to subscribe an existing task or request a new one. Above them, it lists the events a sleeping task kept that no agent read, with a Say that tells the task to read them. Then it lists the requests a trigger's `pre` script dropped, each with why.
 

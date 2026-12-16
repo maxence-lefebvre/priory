@@ -29,6 +29,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/tasks?pr=RESOURCE` | | `tasks`: the active tasks that hold a pull request, else the done tasks `say` reopens on it. See [Tasks that hold a pull request](#tasks-that-hold-a-pull-request) |
 | `/api/tasks/{id}` | `priory task ID --json` | one [task in detail](#task-in-detail) |
 | `/api/runs?all=1` | `priory runs --json` | `runs`: an array of [runs](#runs), newest first, and `older` |
+| `/api/runs?live=1` | | `runs`: the live [runs](#runs) only, newest first, with no `older`. It reads no trace, so each run's `outcome`, `model`, `tokens` and `usage` are null |
 | `/api/queue` | `priory queue --json` | an object: [Queue](#queue) |
 | `/api/batches` | `priory batch show --json` | `batches`: every batch, newest first, without its entries and closes. See [batches.md](../daemon/batches.md#priory-batch-show) |
 | `/api/batches/{id}` | `priory batch show ID --json` | one batch with its entries, closes and splits. `ID` is the batch's id or its key |
@@ -741,7 +742,7 @@ and these arrays, oldest first unless the table says otherwise:
 
 | Field | Each entry |
 | ----- | ---------- |
-| `runs` | `id`, `step`, `agent`, `tmux`, `session`, `thread`, `cloud_head` (the commit a cloud run's session started from, or null), `started`, `ended`, `end`, `outcome` (its result's, or null), `tokens` (the tokens its step used, as the `factory.step.ended` trace record holds them, or null), `usage` (its `cpu_usec`, `user_usec`, `system_usec`, `memory_peak`, `io_read`, `io_write` and `disk`, each null when unmeasured) |
+| `runs` | `id`, `step`, `agent`, `tmux`, `session`, `thread`, `cloud_head` (the commit a cloud run's session started from, or null), `started`, `ended`, `end`, `outcome` (its result's, or null), `model` (the model its step ran, as the `factory.step.ended` trace record names it, or null), `tokens` (the tokens its step used, as the `factory.step.ended` trace record holds them, or null), `usage` (its `cpu_usec`, `user_usec`, `system_usec`, `memory_peak`, `io_read`, `io_write` and `disk`, each null when unmeasured) |
 | `steps` | A code step's action: `id`, `step`, `action`, `status`, `pull_request`, `commit_sha`, `error`, `stdout`, `stderr`, `created` |
 | `asks` | An ask, as in [Asks](#asks): the task's own, and the open ask of another task that a gate holds this task's result on |
 | `waits` | `id`, `run`, `kind`, `resource`, `until`, `target`, `created`, `fired`, `withdrawn` (1 once withdrawn, else null), `withdrawn_reason` (see [withdrawal reasons](../daemon/waits.md#why-an-ask-or-wait-was-withdrawn)), `withdrawn_at` (when, in UTC; null for a wait withdrawn before Priory kept the time) |

@@ -38,11 +38,12 @@ function draw(t, Part, { href = "/tasks", size = "wide", data = {}, errors = {} 
   t.after(() => cache.clear());
   return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ href, size }}><Part /></Place.Provider></QueryClientProvider>);
 }
+const LIVE = JSON.stringify(["live-runs"]);
 const K = (name, all) => JSON.stringify(keyOf(name, { all: { asks: false, tasks: Boolean(all), runs: Boolean(all) } }));
 
 test("Tasks draws its views, facets and table rows as before React", (t) => {
   const html = draw(t, TasksList, { data: { [K("tasks")]: TASKS } });
-  assert.match(html, /^<div class="list" role="region" aria-label="Tasks"><div class="lhead"><h1>Tasks<\/h1><\/div><nav class="views" aria-label="Saved views"><a href="\/tasks\?view=active" aria-current="true">Active<span class="num">3<\/span><\/a><a href="\/tasks\?view=changed" aria-current="false">Changed<span class="num">0<\/span><\/a><a href="\/tasks\?view=blocked" aria-current="false">Blocked<span class="num">1<\/span><\/a><a href="\/tasks\?view=ended" aria-current="false">Ended<span class="num">4<\/span><\/a><label class="find"><svg[^>]*>.*?<\/svg><span class="sr">Search tasks<\/span><input type="search" data-search=""[^>]* placeholder="Search key, title, lane or step"[^>]*\/><kbd aria-hidden="true">\/<\/kbd><\/label><\/nav><div class="facets" aria-label="Facets"><details class="facet"><summary aria-label="Filter by state">State<svg/);
+  assert.match(html, /^<div class="list" role="region" aria-label="Tasks"><div class="lhead"><h1>Tasks<\/h1><\/div><nav class="views" aria-label="Saved views"><a href="\/tasks\?view=active" aria-current="true">Active<span class="num">3<\/span><\/a><a href="\/tasks\?view=running" aria-current="false">Running now<\/a><a href="\/tasks\?view=changed" aria-current="false">Changed<span class="num">0<\/span><\/a><a href="\/tasks\?view=blocked" aria-current="false">Blocked<span class="num">1<\/span><\/a><a href="\/tasks\?view=ended" aria-current="false">Ended<span class="num">4<\/span><\/a><label class="find"><svg[^>]*>.*?<\/svg><span class="sr">Search tasks<\/span><input type="search" data-search=""[^>]* placeholder="Search key, title, lane or step"[^>]*\/><kbd aria-hidden="true">\/<\/kbd><\/label><\/nav><div class="facets" aria-label="Facets"><details class="facet"><summary aria-label="Filter by state">State<svg/);
   assert.match(html, /<div class="scroll"><table class="tbl tasks"><thead><tr><th>State<\/th><th>Task<\/th><th>Title<\/th><th>Workflow and step<\/th><th>Lane<\/th><th>Band<\/th><th class="r">Age<\/th><th class="go"><span class="sr">Open<\/span><\/th><\/tr><\/thead><tbody><tr data-href="\/tasks\/1"><td><span class="sti t-/);
   assert.match(html, /<td class="mono"><a href="\/tasks\/1" title="task 1">ENG-1<\/a><\/td><td class="q full"><span class="line"><span>Ship &lt;it&gt;<\/span><\/span><\/td><td>build <span class="t3">implement<\/span><\/td><td>web<\/td><td>now<\/td><td class="r"><time[^>]*>[^<]*<\/time><\/td><td class="go"><svg/);
   // A task with no title says so, never its key twice. Its batch tag follows the title, outside the text the ellipsis cuts.
@@ -54,6 +55,41 @@ test("Tasks draws its views, facets and table rows as before React", (t) => {
   // Age holds the time alone: the toggle ends the row in a column of its own.
   assert.match(html, /<td class="r"><time [^>]*>[^<]*<\/time><\/td><td class="go"><button type="button" id="remote-laptop:linear%3AENG-262" class="chev" data-action="remote-open" data-task="laptop:linear%3AENG-262" aria-expanded="false" aria-label="Open the actions of ENG-262">/);
   assert.ok(!html.includes("remote-acts"));
+});
+
+test("Running now lists each live run's task, step, agent, runner and age, and opens the task at the run", (t) => {
+  const runs = { runs: [
+    { run: 12, task: 1, key: "linear:ENG-1", step: "implement", agent: "coder", model: "claude-opus-5-5", started: SINCE },
+    { run: 9, task: 2, key: "linear:ENG-2", step: "plan", agent: "planner", started: SINCE, ended: SINCE, end: "moved" },
+  ] };
+  const local = { ...TASKS, tasks: TASKS.tasks.map((one) => (one.id === 1 ? { ...one, runner: "desktop" } : one)) };
+  const wide = draw(t, TasksList, { href: "/tasks?view=running", data: { [K("tasks")]: local, [LIVE]: runs } });
+  assert.match(wide, /<a href="\/tasks\?view=active" aria-current="false">Active<span class="num">3<\/span><\/a><a href="\/tasks\?view=running" aria-current="true">Running now<span class="num">1<\/span><\/a>/);
+  assert.match(wide, /<table class="tbl tasks running"><thead><tr><th>State<\/th><th>Task<\/th><th>Title<\/th><th>Step<\/th><th>Agent and model<\/th><th>Runner<\/th><th class="r">Age<\/th>/);
+  assert.match(wide, /<tr data-href="\/tasks\/1#run-12"><td><span class="sti[^"]*">.*?running<\/span><\/td><td class="mono"><a href="\/tasks\/1#run-12" title="task 1, run 12">ENG-1<\/a><\/td><td class="q full"><span class="line"><span>Ship &lt;it&gt;<\/span><\/span><\/td><td>implement<\/td><td>coder <span class="t3">claude-opus-5-5<\/span><\/td><td>desktop<\/td><td class="r"><time/);
+  assert.ok(!wide.includes("#run-9"), "an ended run is not running now");
+  const phone = draw(t, TasksPage, { href: "/tasks?view=running&q=zzz", size: "compact", data: { [K("tasks")]: TASKS, [LIVE]: runs } });
+  assert.match(phone, /<p class="empty">No task matches “zzz”\.<\/p>/);
+  const one = draw(t, TasksPage, { href: "/tasks?view=running", size: "compact", data: { [K("tasks")]: TASKS, [LIVE]: runs } });
+  assert.match(one, /<div class="row" data-href="\/tasks\/1#run-12">.*<span class="l3"><span>coder, claude-opus-5-5<\/span><span>run 12<\/span><\/span>/);
+  assert.match(draw(t, TasksList, { href: "/tasks?view=running", data: { [K("tasks")]: TASKS, [LIVE]: { runs: [] } } }), /<p class="empty">No run is live\. A run shows here while an agent works on a step\.<\/p>/);
+});
+
+test("Running now lists another runner's live run with its task, linked by key, never /tasks/null", (t) => {
+  const runs = { runs: [{ run: 4, task: null, runner: "laptop", key: "linear:ENG-262", step: "implement", agent: "coder", started: SINCE }] };
+  const wide = draw(t, TasksList, { href: "/tasks?view=running", data: { [K("tasks")]: TASKS, [LIVE]: runs } });
+  assert.match(wide, /Running now<span class="num">1<\/span>/);
+  assert.match(wide, /<tr data-href="\/tasks\?q=ENG-262"><td>.*?<a href="\/tasks\?q=ENG-262" title="task on laptop, run 4">ENG-262<\/a><\/td><td class="q full"><span class="line"><span>Remote work<\/span>/);
+  assert.match(wide, /<td>laptop<\/td>/);
+  assert.ok(!wide.includes("/tasks/null"));
+});
+
+test("Tasks never reads the full runs listing, and a failed live read says so in Running now only", (t) => {
+  const errors = { [LIVE]: ["/api/runs?live=1", 503] };
+  const active = draw(t, TasksList, { data: { [K("tasks")]: TASKS }, errors });
+  assert.match(active, /Running now<\/a>/, "the chip shows no count");
+  assert.ok(!active.includes("pagestate"));
+  assert.match(draw(t, TasksList, { href: "/tasks?view=running", data: { [K("tasks")]: TASKS }, errors }), /<h2>Could not load runs<\/h2>.*Details: GET \/api\/runs\?live=1, 503\./);
 });
 
 test("Tasks on a phone draws rows, a picked facet and its older rows", (t) => {

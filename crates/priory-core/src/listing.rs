@@ -951,6 +951,30 @@ pub fn recent_runs(
     Ok(json!({ "runs": runs, "older": older }))
 }
 
+/// The live runs only, newest first, as `runs`, in the shape of [`recent_runs`]. It skips the trace,
+/// so a live run's model and tokens are null, as they are until its step ends. Another runner's
+/// live run shows only while it is in `runners`, when given, and its lease holds.
+pub fn live_runs(db: &Connection, runners: Option<&[String]>) -> rusqlite::Result<Value> {
+    // No run started after this time, so only the live runs pass the `since` filter.
+    const NONE_SINCE: &str = "9999-12-31T00:00:00Z";
+    let mut runs = rows(
+        db,
+        "SELECT runs.id AS run, runs.task, tasks.key, runs.step, runs.agent, runs.started,
+           runs.ended, runs.ended_as AS end, NULL AS outcome, NULL AS model, NULL AS tokens,
+           NULL AS usage
+         FROM runs JOIN tasks ON tasks.id = runs.task WHERE runs.ended IS NULL
+         ORDER BY runs.id DESC",
+        [],
+    )?;
+    let runs = runs.as_array_mut().expect("rows are an array");
+    runs.extend(crate::runners::remote_runs(db, Some(NONE_SINCE), runners)?);
+    runs.sort_by(|a, b| {
+        let started = |run: &Value| run["started"].as_str().unwrap_or_default().to_owned();
+        started(b).cmp(&started(a))
+    });
+    Ok(json!({ "runs": runs }))
+}
+
 /// Turns a run's `tokens` and `usage` from their JSON text into values.
 fn parse_run(run: &mut Value) {
     for key in ["tokens", "usage"] {
@@ -2216,6 +2240,10 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
             "SELECT id, step, agent, tmux, coalesce(thread, session) AS session, thread,
                (SELECT head FROM cloud_heads WHERE run = runs.id) AS cloud_head, started, ended,
                ended_as AS end, (SELECT outcome FROM results WHERE results.run = runs.id) AS outcome,
+               (SELECT json_extract(event, '$.data.model') FROM trace
+                WHERE type = 'factory.step.ended'
+                  AND json_extract(event, '$.data.run') = CAST(runs.id AS TEXT)
+                ORDER BY seq DESC LIMIT 1) AS model,
                (SELECT json_extract(event, '$.data.tokens') FROM trace
                 WHERE type = 'factory.step.ended'
                   AND json_extract(event, '$.data.run') = CAST(runs.id AS TEXT)
