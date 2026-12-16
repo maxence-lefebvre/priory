@@ -309,7 +309,17 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
     if launch.prompt.is_some() {
         command.arg("--");
     }
-    command.args([";", "set-option", "-p", "@priory", launch.session]);
+    // Without a target, tmux may tag the pane of the session that last took keys, not the new one.
+    let pane = format!("={}:", launch.tmux);
+    command.args([
+        ";",
+        "set-option",
+        "-p",
+        "-t",
+        &pane,
+        "@priory",
+        launch.session,
+    ]);
     for name in launch.hidden {
         command.args([";", "set-environment", "-g", "-u", name.as_str()]);
     }

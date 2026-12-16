@@ -924,3 +924,34 @@ CREATE TRIGGER IF NOT EXISTS grant_runs_end AFTER DELETE ON grants
 BEGIN DELETE FROM grant_runs WHERE grant_id = old.id; END;
 PRAGMA user_version = 195;
 ";
+
+// The queue's jams: its head waited for room, for any cause, from `since`. A jam turns an alarm at
+// `alarmed`, with the push in `push_queue` row `row`, and starts the jam agent task `agent` once.
+// A jam with a `runner` is another runner's, which a diocese keeps from the log. No column
+// references `tasks`, so a release before it can still delete a task. `diocese_jams` holds the time
+// of the newest diocese heartbeat that said it sends the notifications of runners' jams.
+pub(super) const SCHEMA_196: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS jams (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  runner   TEXT,
+  task     INTEGER NOT NULL,
+  resource TEXT NOT NULL,
+  missing  TEXT,
+  holders  TEXT NOT NULL DEFAULT '[]',
+  line     TEXT NOT NULL DEFAULT '',
+  since    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  alarmed  TEXT,
+  row      INTEGER,
+  agent    INTEGER,
+  ended    TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_jam ON jams (coalesce(runner, '')) WHERE ended IS NULL;
+CREATE TABLE IF NOT EXISTS diocese_jams (
+  id   INTEGER PRIMARY KEY CHECK (id = 1),
+  last INTEGER NOT NULL
+);
+",
+    bumps!("jams"),
+    "PRAGMA user_version = 196;
+"
+);

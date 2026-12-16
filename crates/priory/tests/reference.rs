@@ -897,6 +897,7 @@ fn the_tools_page_gives_every_tool_with_its_arguments_and_nothing_else() {
     let mut missing = Vec::new();
     for args in [
         &["--session", "s", "--consult", "--debate"][..],
+        &["--session", "s", "--jam"],
         &["--outside"],
     ] {
         for tool in listed_tools(args) {

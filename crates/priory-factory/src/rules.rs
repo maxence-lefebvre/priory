@@ -182,6 +182,19 @@ would turn the overlap hold off: set `overlap = false` instead"
         }
         if let Some(agent) = settings
             .value
+            .queue
+            .jam_agent
+            .as_ref()
+            .filter(|agent| !factory.agents.contains_key(*agent))
+        {
+            problems.push(problem(
+                settings,
+                settings.lines.field("queue"),
+                format!("the jam agent `{agent}` does not exist"),
+            ));
+        }
+        if let Some(agent) = settings
+            .value
             .sweep
             .agent
             .as_ref()

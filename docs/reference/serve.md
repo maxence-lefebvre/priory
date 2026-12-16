@@ -442,7 +442,7 @@ Each item:
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `priority` | string | `alarm`, `warning`, `caution` or `info`, from the item's kind, and for a `stall`, from its age at the time of the request. See [desk.md](../daemon/desk.md#the-next-thing) |
-| `kind` | string | `ask`, `delivery`, `blocked`, `failed`, `prompt`, `command`, `held`, `batch`, `sweep`, `memory`, `memories`, `pattern`, `stall`, `report`, `retired`, `todo`, `base`, `queue` or `worktree`. See [desk.md](../daemon/desk.md) |
+| `kind` | string | `ask`, `delivery`, `blocked`, `failed`, `prompt`, `command`, `held`, `batch`, `sweep`, `memory`, `memories`, `pattern`, `stall`, `jam`, `report`, `retired`, `todo`, `base`, `queue` or `worktree`. See [desk.md](../daemon/desk.md) |
 | `id` | integer or string | The ask, task, prompt, answer's action, hold, batch, sweep, grant, report's inbox sequence number, to-do or queue place; `memories`; a failure pattern's id; a worktree's path; the key of a `queue` item that no runner accepts |
 | `task` | integer or null | The task; for a `batch`, its planning task |
 | `key` | string or null | The task's key |
@@ -1167,6 +1167,7 @@ gets it:
 | `cap` | on | a `day` or `week` spend cap reached |
 | `landed` | off | a merge that landed wrong |
 | `stall` | off | a queue stall whose desk row turned an alarm, after 5 minutes |
+| `jam` | on | a queue jam, once its head waited `[queue] jam_after`; on a diocese, another runner's jam too |
 
 Each notification is a Web Push message encrypted as RFC 8291 says (`Content-Encoding:
 aes128gcm`), signed with VAPID (RFC 8292), with `TTL: 86400` and `Urgency: high`. Its plaintext is
@@ -1175,8 +1176,8 @@ JSON with three fields and nothing else:
 | Field | For a new ask | For an alarm |
 | ----- | ------------- | ------------ |
 | `id` | `<queued>/<row>`: when the daemon queued the notification and its row, so a service worker drops a copy | as for an ask |
-| `title` | the ask's title, cut to 120 characters; without one, `task <key> asks at <step>`, or `ask <name>` for an outside ask | `task <key> <state>`, such as `task gh:o/r#42 blocked`; for a spend cap reached, the desk's line for it, cut to 120 characters; for a stall, `the queue is stalled: short of <resource>`; for a failed delivery, `an answer did not reach its session` |
-| `url` | `/asks/<id>`, with the ask's `id` as `/api/asks` lists it: an outside ask's or the daemon's ask's name, else its number | `/tasks/<id>`, with the task's `id` as `/api/tasks` lists it, `/` for a spend cap or a report, `/queue` for a stall, or `/asks/<name>` for a failed delivery |
+| `title` | the ask's title, cut to 120 characters; without one, `task <key> asks at <step>`, or `ask <name>` for an outside ask | `task <key> <state>`, such as `task gh:o/r#42 blocked`; for a spend cap reached, the desk's line for it, cut to 120 characters; for a stall, `the queue is stalled: short of <resource>`; for a jam, `the queue is jammed: task <id> waits for <resource>`, with `on <runner>` after `queue` for another runner's jam; for a failed delivery, `an answer did not reach its session` |
+| `url` | `/asks/<id>`, with the ask's `id` as `/api/asks` lists it: an outside ask's or the daemon's ask's name, else its number | `/tasks/<id>`, with the task's `id` as `/api/tasks` lists it, `/` for a spend cap or a report, `/queue` for a stall or a jam, or `/asks/<name>` for a failed delivery |
 
 ## Report
 

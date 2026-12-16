@@ -35,6 +35,7 @@ mod held;
 mod hold;
 mod idle;
 pub mod intent;
+pub mod jam;
 pub mod journals;
 pub mod judge;
 pub mod keep_busy;

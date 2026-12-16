@@ -44,6 +44,7 @@ the terms, and the [PRD](../prd.md#milestones) holds the milestones.
 - [Comments on a plan](plan-comments.md)
 - [Pre-review against past rejections](pre-review.md)
 - [A Priory plugin for a person's own sessions](priory-plugin.md)
+- [Queue jams](queue-jams.md)
 - [Repository readiness](repository-readiness.md)
 - [Review limit](review-limit.md)
 - [Evidence a reviewer can watch](reviewer-evidence.md)

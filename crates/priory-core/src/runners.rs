@@ -8,7 +8,7 @@ use priory_factory::filters::{self, Labels};
 use priory_intake::intake::{
     self, ASK_ANSWERED as ANSWERED, ASK_APPLIED as APPLIED, ASK_COMMENTED as COMMENTED,
     ASK_DISMISSED as DISMISSED, ASK_POSTED as POSTED, ASK_UNCOMMENTED as UNCOMMENTED,
-    DIOCESE_ALIVE, NOTIFY_POSTED, OUTPUT, POOL_RELEASED, REQUEST_SETTLED as SETTLED,
+    DIOCESE_ALIVE, JAM_POSTED, NOTIFY_POSTED, OUTPUT, POOL_RELEASED, REQUEST_SETTLED as SETTLED,
     RUNNER_ALIVE as ALIVE, TASK_ACTED as ACTED, TASK_APPLIED as ACT_APPLIED,
     TASK_CLAIMED as CLAIMED, TASK_DROPPED as DROPPED, TASK_HELD as HELD,
 };
@@ -145,13 +145,14 @@ pub(crate) fn view(
 }
 
 /// The messages that name the runner they come from or go to, refused for a runner without a file.
-const NAMED: [&str; 15] = [
+const NAMED: [&str; 16] = [
     intake::RUN_POSTED,
     intake::PR_MERGED,
     ALIVE,
     HELD,
     POSTED,
     NOTIFY_POSTED,
+    JAM_POSTED,
     APPLIED,
     ANSWERED,
     DISMISSED,
@@ -186,7 +187,12 @@ pub(crate) fn handle(
             renew(tx, text("runner"), message.time)?;
             match trace.runner.as_deref() {
                 // A view-only machine has no alive message of its own, and takes nothing.
-                None => offer(tx, None, trace.factory, message.time)?,
+                None => {
+                    if message.data["jam"] == false {
+                        crate::jam::forget(tx, text("runner"))?;
+                    }
+                    offer(tx, None, trace.factory, message.time)?;
+                }
                 Some(me) if text("runner") == me => {
                     take_over(tx, me, trace.factory, message)?;
                     release_picks(tx, me, trace.factory, message)?;
@@ -202,6 +208,7 @@ pub(crate) fn handle(
                 message.time,
                 message.data["pushes"] == true,
                 message.data["pushes_notes"] == true,
+                message.data["pushes_jams"] == true,
             )?;
             "noted"
         }
@@ -278,6 +285,13 @@ pub(crate) fn handle(
         NOTIFY_POSTED => {
             if trace.runner.is_none() && text("runner") != me {
                 crate::notes::mirror(tx, message, crate::stall::clock())?;
+            }
+            "noted"
+        }
+        // Only a view-only machine keeps another runner's jam, as it keeps its notes.
+        JAM_POSTED => {
+            if trace.runner.is_none() && text("runner") != me {
+                crate::jam::mirror(tx, message, crate::stall::clock())?;
             }
             "noted"
         }
@@ -1482,7 +1496,13 @@ fn renew(tx: &Transaction, runner: &str, time: Timestamp) -> rusqlite::Result<()
 
 /// Notes a diocese heartbeat at `time`: one after a pause longer than `GAP` starts the log's uptime.
 /// The first one ever read changes no lease, so runners that started reading at different times agree.
-fn beat(tx: &Transaction, time: Timestamp, pushes: bool, notes: bool) -> rusqlite::Result<()> {
+fn beat(
+    tx: &Transaction,
+    time: Timestamp,
+    pushes: bool,
+    notes: bool,
+    jams: bool,
+) -> rusqlite::Result<()> {
     tx.execute(
         "INSERT INTO diocese (id, last, back) VALUES (1, ?1, 0)
          ON CONFLICT (id) DO UPDATE SET
@@ -1501,6 +1521,13 @@ fn beat(tx: &Transaction, time: Timestamp, pushes: bool, notes: bool) -> rusqlit
     if pushes && notes {
         tx.execute(
             "INSERT INTO diocese_notes (id, last) VALUES (1, ?1)
+             ON CONFLICT (id) DO UPDATE SET last = max(last, excluded.last)",
+            [time.as_second()],
+        )?;
+    }
+    if pushes && jams {
+        tx.execute(
+            "INSERT INTO diocese_jams (id, last) VALUES (1, ?1)
              ON CONFLICT (id) DO UPDATE SET last = max(last, excluded.last)",
             [time.as_second()],
         )?;
@@ -1540,7 +1567,7 @@ fn diocese(db: &Connection) -> rusqlite::Result<Option<Diocese>> {
 
 /// Publishes the diocese's heartbeat once a minute. A failed one is not retried: it leaves the gap
 /// that tells the runners the log was down. `pushes` tells them the diocese sends the notifications
-/// of asks and of notes, which it mirrors from this build on.
+/// of asks, of notes and of jams, which it mirrors.
 pub(crate) fn heartbeat(
     log: &dyn Log,
     me: &str,
@@ -1556,7 +1583,7 @@ pub(crate) fn heartbeat(
     let name = format!("diocese/{me}/{minute}");
     let beat = stamped(
         DIOCESE_ALIVE,
-        json!({ "diocese": me, "pushes": pushes, "pushes_notes": pushes }),
+        json!({ "diocese": me, "pushes": pushes, "pushes_notes": pushes, "pushes_jams": pushes }),
         &name,
     )
     .subject(me);
@@ -1607,7 +1634,7 @@ pub(crate) fn stamped(kind: &str, data: serde_json::Value, name: &str) -> Messag
 }
 
 /// Queues `message` for the log, in the transaction of the change it follows.
-pub(crate) fn send(tx: &Transaction, message: &Message) -> rusqlite::Result<()> {
+pub(crate) fn send(tx: &Connection, message: &Message) -> rusqlite::Result<()> {
     tx.execute(
         "INSERT INTO sends (message) VALUES (?1)",
         [serde_json::to_string(message).expect("a message serializes")],
@@ -1635,7 +1662,7 @@ pub(crate) fn tick(
     if *said != Some(minute) {
         let alive = stamped(
             ALIVE,
-            json!({ "runner": me }),
+            json!({ "runner": me, "jam": crate::jam::open(&tx)? }),
             &format!("alive/{me}/{minute}"),
         );
         send(&tx, &alive.subject(me).time(now))?;
@@ -2170,6 +2197,28 @@ pub fn away(db: &Connection, runner: &str) -> Result<Option<String>, String> {
     Ok(Some(
         alive.map_or_else(|| "never".to_owned(), |at| at.to_string()),
     ))
+}
+
+/// Whether runner `runner` is gone at `now`: retired from the factory, or lost, its lease over as
+/// `away` judges it.
+pub(crate) fn gone(
+    db: &Connection,
+    factory: &Factory,
+    runner: &str,
+    now: Timestamp,
+) -> rusqlite::Result<bool> {
+    if !factory.runners.contains_key(runner) {
+        return Ok(true);
+    }
+    let alive = db
+        .query_row(
+            "SELECT alive FROM leases WHERE runner = ?1",
+            [runner],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()?
+        .and_then(|second| Timestamp::from_second(second).ok());
+    Ok(lapsed(alive, diocese(db)?, now))
 }
 
 /// What runner `runner` made of the action sent as `submission`, once this machine read it:
@@ -3148,6 +3197,29 @@ mod tests {
     }
 
     #[test]
+    fn a_runner_keeps_the_newest_diocese_heartbeat_that_said_it_sends_jams() {
+        let mut b = Reader::new(0);
+        let jams = |b: &Reader| -> Option<i64> {
+            b.db.query_row("SELECT last FROM diocese_jams", [], |row| row.get(0))
+                .optional()
+                .unwrap()
+        };
+        // A diocese before jams says it pushes asks and notes, and drops jams.
+        b.read(
+            DIOCESE_ALIVE,
+            json!({ "diocese": "d", "pushes": true, "pushes_notes": true }),
+            at(0),
+        );
+        assert_eq!(jams(&b), None);
+        b.read(
+            DIOCESE_ALIVE,
+            json!({ "diocese": "d", "pushes": true, "pushes_notes": true, "pushes_jams": true }),
+            at(1),
+        );
+        assert_eq!(jams(&b), Some(at(1).as_second()));
+    }
+
+    #[test]
     fn the_diocese_publishes_one_heartbeat_a_minute_named_by_its_host() {
         let log = Published::default();
         let mut said = None;
@@ -3158,7 +3230,7 @@ mod tests {
         let published = log.0.into_inner();
         assert_eq!(
             published[0].data,
-            json!({ "diocese": "d", "pushes": false, "pushes_notes": false })
+            json!({ "diocese": "d", "pushes": false, "pushes_notes": false, "pushes_jams": false })
         );
         let beats: Vec<_> = published
             .iter()

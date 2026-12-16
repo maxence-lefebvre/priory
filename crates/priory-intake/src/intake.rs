@@ -77,6 +77,8 @@ pub const ASK_DISMISSED: &str = "priory.ask.dismissed";
 pub const ASK_POSTED: &str = "priory.ask.posted";
 /// A runner posts a note one of its tasks sent with `notify`, so the diocese can notify for it.
 pub const NOTIFY_POSTED: &str = "priory.notify.posted";
+/// A runner posts its queue's jam when it turns an alarm and when it ends, so the diocese shows it.
+pub const JAM_POSTED: &str = "priory.jam.posted";
 /// A runner applied or refused an answer, dismiss or comment another machine sent.
 pub const ASK_APPLIED: &str = "priory.ask.applied";
 /// A person on one runner comments on lines of the plan an ask of another shows.
@@ -334,6 +336,7 @@ pub fn output() -> Output {
             ASK_DISMISSED,
             ASK_POSTED,
             NOTIFY_POSTED,
+            JAM_POSTED,
             ASK_APPLIED,
             ASK_COMMENTED,
             ASK_UNCOMMENTED,

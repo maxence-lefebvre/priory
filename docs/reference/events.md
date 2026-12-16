@@ -1450,9 +1450,10 @@ message's `time`. Subject: the runner.
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `runner` | string | The runner, named by its hostname |
+| `jam` | boolean, optional | Whether its queue is jammed, with the jam an alarm. A diocese ends its copy of the runner's jam when it is `false`. An older runner sends none |
 
 ```json
-{ "runner": "desktop" }
+{ "runner": "desktop", "jam": false }
 ```
 
 ### `priory.watch.posted`
@@ -1498,9 +1499,10 @@ Runners hold their leases across a gap in these, as
 | `diocese` | string | The diocese's machine, named by its hostname |
 | `pushes` | boolean | The diocese serves the web view, a browser subscribes there, and it sends ask notifications, so a runner sends none for its asks while it hears the diocese. A reader takes a message without it as false |
 | `pushes_notes` | boolean | The diocese also sends the notifications of runners' notes, so a runner sends none for its own notes while it hears the diocese. A reader takes a message without it as false, and keeps sending its notes |
+| `pushes_jams` | boolean | The diocese also sends the notifications of runners' queue jams, so a runner sends none for its own jam while it hears the diocese. A reader takes a message without it as false, and keeps sending its jams |
 
 ```json
-{ "diocese": "diocese", "pushes": true, "pushes_notes": true }
+{ "diocese": "diocese", "pushes": true, "pushes_notes": true, "pushes_jams": true }
 ```
 
 ### `priory.ask.answered`
@@ -1669,6 +1671,34 @@ for another runner's ask. Subject: `<runner>`.
   "key": "github:acme/widgets#42",
   "title": "Pull request #43 is green and ready for review",
   "text": null
+}
+```
+
+### `priory.jam.posted`
+
+A runner posts its queue's [jam](../daemon/room.md#jams) when it turns an alarm, and again when it
+ends. Only a view-only machine keeps it, on its desk, and notifies for one that reaches it within 3
+minutes. Subject: `<runner>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner whose queue jammed |
+| `state` | string | `opened` when the jam turned an alarm, `ended` when no head waits for room |
+| `key` | string | The key of the task at the head of the queue |
+| `resource` | string | The resource the head lacks, or `unmeasured` |
+| `missing` | string or null | How much of it the head lacks |
+| `line` | string | The runner's desk line for the jam |
+| `since` | RFC 3339 | When the head started to wait |
+
+```json
+{
+  "runner": "desktop",
+  "state": "opened",
+  "key": "github:acme/widgets#42",
+  "resource": "memory",
+  "missing": "6.0 GB",
+  "line": "task 3 waits for memory, short 6.0 GB; held by task 7 holds a 10.0 GB grant since 08:12",
+  "since": "2026-11-21T09:30:00Z"
 }
 ```
 

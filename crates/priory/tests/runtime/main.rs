@@ -78,6 +78,7 @@ mod hub;
 mod inbox;
 mod intake_decision;
 mod intake_polls;
+mod jams;
 mod judges;
 mod keep_busy;
 mod kept;
