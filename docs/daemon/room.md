@@ -4,7 +4,7 @@ The daemon admits a run only when the machine has room for it, measured live bef
 
 | Measure | Read from | Admits when |
 | ------- | --------- | ----------- |
-| Memory | `MemAvailable` and `MemTotal` in `/proc/meminfo` | free memory, minus the memory live runs promised and do not use yet and the memory grants hold, minus the agent's `memory`, stays at or above `(1 - memory share) × MemTotal` |
+| Memory | `MemAvailable` and `MemTotal` in `/proc/meminfo` | free memory, minus the memory live runs and their held grants promised and do not use yet, minus the agent's `memory`, stays at or above `(1 - memory share) × MemTotal` |
 | Disk | `df -Pk` on `PRIORY_HOME` | free disk, minus the disk promised to live runs, minus the agent's `disk`, stays above 10 % of the disk, and at most 20 GB |
 | CPU | the 1-minute load in `/proc/loadavg`, and the online CPUs in `/proc/stat` | the load stays below `cpu share × CPUs` |
 
@@ -20,9 +20,15 @@ missing from measured free memory, so the room subtracts only the part of each m
 run does not use yet: `max(0, memory - use)`. A run's use is the `anon` plus `shmem` in the
 `memory.stat` of its scope in the [agents slice](agents-slice.md); `MemAvailable` already counts the
 file cache as free. A run with no scope, or whose use cannot be read, keeps its whole promise. Disk
-promises and held [memory grants](memory-gate.md) count in full, since no run reports its disk use
-and a granted command may not have allocated yet. So two runs admitted in turn cannot take the same
-free room, and no run starts into memory a build holds.
+promises count in full, since no run reports its disk use.
+
+A held [memory grant](memory-gate.md) runs its command inside its run's scope. Once the command
+takes the grant over, the room counts the grant on its own as `max(0, bytes - tree use)`, where tree
+use is the anonymous memory of the command's process and its descendants. The run then counts
+`max(0, memory - (use - its grants' tree use))`, so an agent above its `memory` takes nothing off a
+grant. A grant counts in full when its command has not taken it over yet, when it belongs to a
+person, or when its tree cannot be read. So two runs admitted in turn cannot take the same free
+room, and no run starts into memory a build holds or is about to take.
 
 A task that does not fit stays `queued` or `ready`, and `priory tasks` shows its reason, such as
 `waits for room: load 7.50 on 8 CPUs, keeps it under 7.20`. The first task waiting for room holds
@@ -126,8 +132,8 @@ stop appends a [`factory.run.preempted`](../trace-schema.md#factoryrunpreempted)
 The daemon can export these measurements (see [metrics.md](metrics.md#the-room-group)).
 
 - A run without a scope counts twice: its use lowers measured free memory, and its whole promise
-  counts again on top. A build that holds a memory grant inside a run's scope counts twice the same
-  way. Both err toward starting fewer runs.
+  counts again on top. A grant whose tree cannot be read counts twice the same way. Both err
+  toward starting fewer runs.
 - An agent that grows past its declared `memory` can still crowd the machine. The
   [memory gate](memory-gate.md) covers builds an agent wraps in it, and the agents slice slows the
   rest down.

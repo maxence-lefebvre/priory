@@ -1,31 +1,94 @@
 use super::*;
+use std::collections::BTreeSet;
 
-/// The memory and disk the agents of live runs declared and do not use yet, plus every held memory
-/// grant in full. A run's use is its scope's memory, which measured free memory already leaves out.
-/// A run with no scope keeps its whole declaration until it ends.
+/// The memory and disk the agents of live runs declared and do not use yet, with the held memory
+/// grants. A run's use is its scope's memory, which measured free memory already leaves out. A run
+/// with no scope keeps its whole declaration until it ends.
 pub(crate) fn promised(db: &Connection, factory: &Factory) -> rusqlite::Result<room::Need> {
     let mut live = Vec::new();
-    let promised = promised_with(db, factory, None, |run, tmux, session| {
+    let mut seen = BTreeSet::new();
+    let used = |run, tmux: &str, session: &str| {
         live.push((run, session.to_owned()));
         crate::usage::memory(run, tmux, session)
-    })?;
+    };
+    let tree = |_, pid| priory_runtime::room::tree(pid, &mut seen);
+    let promised = promised_with(db, factory, None, Grants::All, used, tree)?;
     crate::usage::keep(db, &live);
     Ok(promised)
 }
 
-/// `promised` without the runs of task `except`, with `used` measuring what a live run, its tmux
-/// session and harness session, uses.
+/// Which held memory grants `promised_with` counts.
+#[derive(Clone, Copy)]
+pub(crate) enum Grants<'a> {
+    All,
+    /// Every grant but these ids, as when they are about to end.
+    Except(&'a BTreeSet<i64>),
+    /// None: what the runs alone promise.
+    None,
+}
+
+impl Grants<'_> {
+    fn counts(self, grant: i64) -> bool {
+        match self {
+            Grants::All => true,
+            Grants::Except(ended) => !ended.contains(&grant),
+            Grants::None => false,
+        }
+    }
+}
+
+/// `promised` without the runs of task `except`, counting the held grants `grants` names, with
+/// `used` measuring what a live run, its tmux session and harness session, uses, and `tree` what a
+/// grant's process and its descendants use.
+///
+/// A grant whose command took it over counts `max(0, bytes - tree)`, and its run counts
+/// `max(0, memory - (use - its grants' trees))`, since those commands run in the run's scope. A
+/// grant counts in full when its command has not started or it belongs to a person.
 pub(crate) fn promised_with(
     db: &Connection,
     factory: &Factory,
     except: Option<i64>,
+    grants: Grants,
     mut used: impl FnMut(i64, &str, &str) -> Option<u64>,
+    mut tree: impl FnMut(i64, u32) -> u64,
 ) -> rusqlite::Result<room::Need> {
-    let held: i64 = db.query_row(
-        "SELECT coalesce(sum(bytes), 0) FROM grants WHERE state = 'held'",
-        [],
-        |row| row.get(0),
+    // A nested grant is the newer one, so its processes count for it and not for its parent's.
+    let mut statement = db.prepare(
+        "SELECT grants.id, grants.bytes, grants.pid, owner.session,
+           EXISTS (SELECT 1 FROM grant_runs WHERE grant_id = grants.id)
+         FROM grants LEFT JOIN grant_owners AS owner ON owner.grant_id = grants.id
+         WHERE grants.state = 'held' ORDER BY grants.id DESC",
     )?;
+    let held = statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)? as u64,
+                row.get::<_, u32>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, bool>(4)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut granted = 0u64;
+    // The tree use of each run's started grants, by the run's session.
+    let mut trees = BTreeMap::<String, u64>::new();
+    for (id, bytes, pid, owner, ran) in held {
+        if !grants.counts(id) {
+            continue;
+        }
+        // A tree that cannot be read measures 0, so its grant counts in full.
+        let used = match owner.filter(|_| ran) {
+            Some(session) => {
+                let used = tree(id, pid);
+                let sum = trees.entry(session).or_default();
+                *sum = sum.saturating_add(used);
+                used
+            }
+            None => 0,
+        };
+        granted = granted.saturating_add(bytes.saturating_sub(used));
+    }
     let mut statement = db.prepare(
         "SELECT id, agent, tmux, session FROM runs WHERE ended IS NULL AND task IS NOT ?1
          AND harness IS NOT 'claude-cloud'",
@@ -39,16 +102,17 @@ pub(crate) fn promised_with(
             row.get::<_, String>(3)?,
         ))
     })?;
-    // A granted command may not have allocated yet, so a held grant counts in full.
-    let held = room::Need {
-        memory: held as u64,
+    let granted = room::Need {
+        memory: granted,
         disk: 0,
     };
-    runs.try_fold(held, |sum, run| {
+    runs.try_fold(granted, |sum, run| {
         let (id, agent, tmux, session) = run?;
         let agent = agent.and_then(|name| factory.agents.get(&name));
         let need = room::need(agent.map(|agent| &agent.value));
-        Ok(sum.plus(room::unused(need, used(id, &tmux, &session))))
+        let builds = trees.get(&session).copied().unwrap_or(0);
+        let used = used(id, &tmux, &session).map(|used| used.saturating_sub(builds));
+        Ok(sum.plus(room::unused(need, used)))
     })
 }
 

@@ -308,7 +308,13 @@ pub(super) fn tend(
     }
     if metrics::wants_room(last.is_some()) {
         let room = last.unwrap_or_else(|| room::measure(home));
-        metrics::sample_room(db, share, &room, promised.memory, waiting);
+        // The metric shows what runs alone promise, beside the grants' own points.
+        let none = state::Grants::None;
+        let tree = |_, _| 0;
+        match state::promised_with(db, factory, None, none, crate::usage::memory, tree) {
+            Ok(runs) => metrics::sample_room(db, share, &room, runs.memory, waiting),
+            Err(error) => eprintln!("priory daemon: room metric: {error}"),
+        }
     }
     // A marked run idle between turns has no turn end to wait for.
     for session in crate::hold::idle(db)? {
@@ -362,7 +368,14 @@ fn disk_short(
     run: &state::LiveRun,
 ) -> rusqlite::Result<Option<String>> {
     let need = crate::room::need(factory.agents.get(&run.agent).map(|agent| &agent.value));
-    let promised = state::promised_with(db, factory, Some(run.task), crate::usage::memory)?;
+    let promised = state::promised_with(
+        db,
+        factory,
+        Some(run.task),
+        state::Grants::All,
+        crate::usage::memory,
+        |_, pid| priory_runtime::room::tree(pid, &mut std::collections::BTreeSet::new()),
+    )?;
     Ok(room::measure(home)
         .ok()
         .and_then(|room| crate::room::wait(&room, share, promised, need))
