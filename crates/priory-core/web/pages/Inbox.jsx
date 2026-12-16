@@ -1,5 +1,6 @@
-// The Inbox panel (DESIGN.md, Inbox): the events no task heard or that reached no task, each group with
-// what gets its next event to an agent. It reads `/api/inbox?unrouted=1` alone.
+// The Unrouted events page (DESIGN.md, Unrouted events), opened from the Desk's counts: the events no
+// task heard or that reached no task, each group with what gets its next event to an agent. It reads
+// `/api/inbox?unrouted=1` alone.
 import { memo } from "react";
 import { acts, writeTask } from "../acts.js";
 import { refresh } from "../data.js";
@@ -103,7 +104,7 @@ const OwnedGroup = memo(function OwnedGroup({ group, revision }) {
   );
 });
 
-// A request a pre script dropped (DESIGN.md, Inbox): its trigger, script, source event and why, with no action.
+// A request a pre script dropped (DESIGN.md, Unrouted events): its trigger, script, source event and why, with no action.
 const DroppedGroup = memo(function DroppedGroup({ drop }) {
   const events = drop.event ? [drop.event] : [];
   return (
@@ -116,7 +117,7 @@ const DroppedGroup = memo(function DroppedGroup({ drop }) {
   );
 });
 
-// One task's unheard events (DESIGN.md, Inbox), with what gets them to an agent.
+// One task's unheard events (DESIGN.md, Unrouted events), with what gets them to an agent.
 const UnheardGroup = memo(function UnheardGroup({ group, revision }) {
   const { busy } = useStore(acts);
   const { failed } = useStore(session);
@@ -176,8 +177,8 @@ export const InboxList = memo(function InboxList() {
   const { data, error, refetch } = useInbox();
   const { size } = usePlace();
   return (
-    <div className="list inbox" role="region" aria-label="Inbox">
-      <div className="lhead"><h1>Inbox</h1></div>
+    <div className="list inbox" role="region" aria-label="Unrouted events">
+      <div className="lhead"><h1>Unrouted events</h1></div>
       <Views data={data} />
       <div className="scroll"><Rows data={data} error={error} retry={() => refetch()} /></div>
       {size === "wide" ? <KeyHints /> : null}
@@ -190,8 +191,8 @@ export const InboxPage = memo(function InboxPage() {
   const { data, error, refetch } = useInbox();
   return (
     <>
-      <PageTop title="Inbox" />
-      <Panel label="Inbox"><div className="scroll"><Views data={data} /><Rows data={data} error={error} retry={() => refetch()} /></div></Panel>
+      <PageTop title="Unrouted events" />
+      <Panel label="Unrouted events"><div className="scroll"><Views data={data} /><Rows data={data} error={error} retry={() => refetch()} /></div></Panel>
     </>
   );
 });

@@ -56,7 +56,7 @@ test("a panel with only a page says it comes later, and a list says it loads bes
 
 test("a tree draws its wrappers, its tab strip and one element per panel", () => {
   const html = draw("/", { layout: TREE }).replace(/<svg.*?<\/svg>/g, "");
-  assert.equal(html, `<div class="tree tree-row">${DESK}<div class="tree tree-column">${loading("Queue")}<div class="tree-tabs"><nav class="tabbar" aria-label="Tabs"><a href="/runs" aria-current="page">Runs</a><a href="/inbox" aria-current="false">Inbox</a></nav>${loading("Runs")}</div></div></div>${DRAWER}`);
+  assert.equal(html, `<div class="tree tree-row">${DESK}<div class="tree tree-column">${loading("Queue")}<div class="tree-tabs"><nav class="tabbar" aria-label="Tabs"><a href="/runs" aria-current="page">Runs</a><a href="/inbox" aria-current="false">Unrouted</a></nav>${loading("Runs")}</div></div></div>${DRAWER}`);
 });
 
 test("a list sits in its place in the tree", (t) => {

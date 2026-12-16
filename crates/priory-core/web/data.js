@@ -3,14 +3,22 @@ import { client, heldRevision, moved, params, refreshMounted, restore, snapshot 
 import { EARLIER_SNAPSHOT, SNAPSHOT, api, failureWords, onSignOut, refuse, session, setFailed } from "./session.js";
 import { store } from "./store.js";
 
-// When the first live read of the desk began, so an event between that read and the visit still shows next time.
+// When the first live read of the desk began, and the last one that succeeded: an event between a read
+// and the visit still shows next time.
 let opened = null;
+let shown = null;
 export const deskReadAt = () => opened;
+export const deskShownAt = () => shown;
 
 export const cache = client({
   api: (path, signal) => {
-    if (path === "/api/desk") opened ??= new Date().toISOString().replace(/\.\d+Z$/, "Z");
-    return api(path, signal);
+    if (path !== "/api/desk") return api(path, signal);
+    const at = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+    opened ??= at;
+    return api(path, signal).then((reply) => {
+      shown = at;
+      return reply;
+    });
   },
   failed: (error) => setFailed(error && failureWords(error)),
   // A read from before a sign-out must not sign the new session out.

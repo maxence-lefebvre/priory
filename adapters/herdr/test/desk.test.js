@@ -314,6 +314,39 @@ test("Answer opens an Asks tab when the view has no Asks block", async () => {
   assert.deepEqual(herdr.runs, [["tab.new", { space: "space-1", name: "Asks", mod: "priory-asks" }]]);
 });
 
+test("the wide Desk records a visit only when its pane takes the focus, as of the last read", async (t) => {
+  const { draw, nodeOf, settle } = await import("./kit.js");
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-20T12:00:00Z") });
+  const { panel, cx, herdr } = await deskPanel();
+  herdr.replies.seen = {};
+  const visits = () => herdr.argv.filter((args) => args[0] === "seen");
+  nodeOf(draw(panel, cx)).on.on_size_change({ width: 1440 }, cx);
+
+  draw(panel, cx);
+  assert.deepEqual(visits(), [], "a Desk Herdr opens without focus records no visit");
+
+  herdr.command("focus");
+  await settle();
+  draw(panel, cx);
+  draw(panel, cx);
+  await settle();
+  assert.deepEqual(visits(), [["seen", "--at", "2026-11-20T12:00:00Z"]]);
+
+  herdr.focused = null;
+  draw(panel, cx);
+  t.mock.timers.setTime(Date.parse("2026-11-20T12:30:00Z"));
+  herdr.wake();
+  await settle();
+  draw(panel, cx);
+  assert.equal(visits().length, 1, "a read while the pane has no focus records no visit");
+
+  herdr.command("focus");
+  await settle();
+  draw(panel, cx);
+  await settle();
+  assert.deepEqual(visits().at(-1), ["seen", "--at", "2026-11-20T12:30:00Z"]);
+});
+
 test("Open task opens the Task panel, and Attach stays its own action", async () => {
   const { draw, press } = await import("./kit.js");
   const { panel, cx, herdr } = await deskPanel();
