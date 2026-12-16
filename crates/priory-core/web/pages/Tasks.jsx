@@ -21,6 +21,8 @@ const EMPTY = {
   ended: "No task ended in the last 7 days. A task shows here once it is done, failed or dropped.",
 };
 const keyOf = (task) => task.id ?? remoteId(task);
+// Running now reads the runs listing, which the Herdr Tasks panel that shares TASK_VIEWS does not.
+const VIEWS = [TASK_VIEWS[0], "running", ...TASK_VIEWS.slice(1)];
 const searchPart = (query) => (query ? `&q=${encodeURIComponent(query)}` : "");
 const visitLine = (visit) => (visit ? `Changed since you looked at ${today(visit) ? clock(visit) : date(visit)}, newest change first.` : null);
 
@@ -28,7 +30,7 @@ const visitLine = (visit) => (visit ? `Changed since you looked at ${today(visit
 function useTaskList() {
   const wanted = useStore(asked);
   const { href } = usePlace();
-  const current = listView(href, TASK_VIEWS);
+  const current = listView(href, VIEWS);
   // Only the Ended view shows the older rows: another view reads without them.
   useEffect(() => {
     if (current !== "ended" && wanted.all.tasks) askFor({ all: { ...wanted.all, tasks: false } });

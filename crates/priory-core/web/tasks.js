@@ -2,7 +2,7 @@
 
 const ENDED = ["done", "failed", "dropped"];
 
-export const TASK_VIEWS = ["active", "running", "changed", "blocked", "ended"];
+export const TASK_VIEWS = ["active", "changed", "blocked", "ended"];
 
 /**
  * `/api/tasks` in start order as each saved view lists it: changed tasks newest change first, ended

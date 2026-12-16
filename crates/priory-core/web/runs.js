@@ -1,6 +1,5 @@
 // The web Runs panel's pure parts: a run's state, its saved views, facets, duration and tokens.
 // No drawing, no IO.
-import { parts } from "./frame.js";
 
 /** `running` while the run is live, else how it ended (DESIGN.md, State tile). @param {any} run */
 export const runState = (run) => (run.ended ? run.end || "ended" : "running");
@@ -32,8 +31,8 @@ export const runHref = (run) => `/tasks/${run.task}#run-${run.run}`;
 
 /** The run id `/runs/<id>` names, else null. @param {string} href */
 export function linkedRun(href) {
-  const [, id] = parts(href);
-  return /^\d+$/.test(id ?? "") ? Number(id) : null;
+  const id = /^\/runs\/(\d+)(?:[?#]|$)/.exec(href)?.[1];
+  return id === undefined ? null : Number(id);
 }
 
 export { tokenText } from "./costs.js";

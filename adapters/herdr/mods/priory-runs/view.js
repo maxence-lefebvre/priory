@@ -26,4 +26,13 @@ export function duration(run, now) {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
+/** A run's place: its task's page, at the run in its Activity timeline. @param {any} run */
+export const runHref = (run) => `/tasks/${run.task}#run-${run.run}`;
+
+/** The run id `/runs/<id>` names, else null. @param {string} href */
+export function linkedRun(href) {
+  const id = /^\/runs\/(\d+)(?:[?#]|$)/.exec(href)?.[1];
+  return id === undefined ? null : Number(id);
+}
+
 export { tokenText } from "./costs.js";
