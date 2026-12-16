@@ -163,8 +163,8 @@ pub(crate) fn wants_room(measured: bool) -> bool {
         && (measured || ROOM.lock().is_ok_and(|points| points.is_none()))
 }
 
-/// Keeps the room group's points for the next request. `promised` is the memory live runs and held
-/// grants reserve. Without `waiting`, the pass did not see the whole queue. A sample the state
+/// Keeps the room group's points for the next request. `promised` is the memory live runs reserve,
+/// without the grants. Without `waiting`, the pass did not see the whole queue. A sample the state
 /// refuses is skipped, since metrics never stop the daemon.
 pub(crate) fn sample_room(
     db: &Connection,
@@ -206,16 +206,12 @@ fn room_points(
             value,
         });
     };
-    let mut held = 0;
     for state in ["waiting", "held"] {
         let (count, bytes): (i64, i64) = db.query_row(
             "SELECT count(*), coalesce(sum(bytes), 0) FROM grants WHERE state = ?1",
             [state],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
-        if state == "held" {
-            held = bytes as u64;
-        }
         let attributes = vec![("priory.grant.state", state.to_owned())];
         let count = Number::Int(count as u64);
         push("priory.room.grants", "{grant}", attributes.clone(), count);
@@ -246,8 +242,12 @@ fn room_points(
             push(name, unit, Vec::new(), value);
         }
     }
-    let runs = Number::Int(promised.saturating_sub(held));
-    push("priory.room.memory.promised", "By", Vec::new(), runs);
+    push(
+        "priory.room.memory.promised",
+        "By",
+        Vec::new(),
+        Number::Int(promised),
+    );
     if let Some(mut waiting) = waiting {
         // A room that cannot be measured adds its error to the reason.
         let (short, unmeasured): (i64, i64) = db.query_row(

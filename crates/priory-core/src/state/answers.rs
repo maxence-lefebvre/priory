@@ -1,11 +1,12 @@
 use super::*;
+use std::collections::BTreeSet;
 
-/// The memory and disk the agents of live runs declared and do not use yet, plus every held memory
-/// grant in full. A run's use is its scope's memory, which measured free memory already leaves out.
-/// A run with no scope keeps its whole declaration until it ends.
+/// The memory and disk the agents of live runs declared and do not use yet, with the held memory
+/// grants. A run's use is its scope's memory, which measured free memory already leaves out. A run
+/// with no scope keeps its whole declaration until it ends.
 pub(crate) fn promised(db: &Connection, factory: &Factory) -> rusqlite::Result<room::Need> {
     let mut live = Vec::new();
-    let promised = promised_with(db, factory, None, |run, tmux, session| {
+    let promised = promised_with(db, factory, None, Grants::All, |run, tmux, session| {
         live.push((run, session.to_owned()));
         crate::usage::memory(run, tmux, session)
     })?;
@@ -13,42 +14,100 @@ pub(crate) fn promised(db: &Connection, factory: &Factory) -> rusqlite::Result<r
     Ok(promised)
 }
 
-/// `promised` without the runs of task `except`, with `used` measuring what a live run, its tmux
-/// session and harness session, uses.
+/// Which held memory grants `promised_with` counts.
+#[derive(Clone, Copy)]
+pub(crate) enum Grants<'a> {
+    All,
+    /// Every grant but these ids, as when they are about to end.
+    Except(&'a BTreeSet<i64>),
+    /// None: what the runs alone promise.
+    None,
+}
+
+impl Grants<'_> {
+    fn counts(self, grant: i64) -> bool {
+        match self {
+            Grants::All => true,
+            Grants::Except(ended) => !ended.contains(&grant),
+            Grants::None => false,
+        }
+    }
+}
+
+/// `promised` without the runs of task `except`, counting the held grants `grants` names, with
+/// `used` measuring what a live run, its tmux session and harness session, uses.
+///
+/// A grant whose command took it over runs in its run's scope, so the run counts
+/// `max(0, memory + those grants - use)`. A grant counts in full when its command has not started,
+/// it belongs to a person or to no live run counted here, or its run's use cannot be read.
 pub(crate) fn promised_with(
     db: &Connection,
     factory: &Factory,
     except: Option<i64>,
+    grants: Grants,
     mut used: impl FnMut(i64, &str, &str) -> Option<u64>,
 ) -> rusqlite::Result<room::Need> {
-    let held: i64 = db.query_row(
-        "SELECT coalesce(sum(bytes), 0) FROM grants WHERE state = 'held'",
-        [],
-        |row| row.get(0),
+    let mut statement = db.prepare(
+        "SELECT grants.id, grants.bytes, owner.session,
+           EXISTS (SELECT 1 FROM grant_runs WHERE grant_id = grants.id)
+         FROM grants LEFT JOIN grant_owners AS owner ON owner.grant_id = grants.id
+         WHERE grants.state = 'held'",
     )?;
+    let held = statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)? as u64,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, bool>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut held: Vec<_> = held
+        .into_iter()
+        .filter(|(id, ..)| grants.counts(*id))
+        .map(|(_, bytes, owner, ran)| (bytes, owner.filter(|_| ran)))
+        .collect();
     let mut statement = db.prepare(
         "SELECT id, agent, tmux, session FROM runs WHERE ended IS NULL AND task IS NOT ?1
          AND harness IS NOT 'claude-cloud'",
     )?;
     // A run recorded before schema 5 has no agent.
-    let mut runs = statement.query_map([except], |row| {
-        Ok((
-            row.get::<_, i64>(0)?,
-            row.get::<_, Option<String>>(1)?,
-            row.get::<_, String>(2)?,
-            row.get::<_, String>(3)?,
-        ))
-    })?;
-    // A granted command may not have allocated yet, so a held grant counts in full.
-    let held = room::Need {
-        memory: held as u64,
-        disk: 0,
-    };
-    runs.try_fold(held, |sum, run| {
-        let (id, agent, tmux, session) = run?;
+    let runs = statement
+        .query_map([except], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut sum = room::Need::default();
+    for (id, agent, tmux, session) in runs {
         let agent = agent.and_then(|name| factory.agents.get(&name));
         let need = room::need(agent.map(|agent| &agent.value));
-        Ok(sum.plus(room::unused(need, used(id, &tmux, &session))))
+        let mut started = 0u64;
+        held.retain(|(bytes, owner)| {
+            let ours = owner.as_deref() == Some(session.as_str());
+            if ours {
+                started = started.saturating_add(*bytes);
+            }
+            !ours
+        });
+        let need = room::Need {
+            memory: need.memory.saturating_add(started),
+            ..need
+        };
+        sum = sum.plus(room::unused(need, used(id, &tmux, &session)));
+    }
+    // What no counted run's scope holds: a person's grant, an ended run's, or one not started yet.
+    let rest = held
+        .iter()
+        .fold(0u64, |sum, (bytes, _)| sum.saturating_add(*bytes));
+    Ok(room::Need {
+        memory: sum.memory.saturating_add(rest),
+        ..sum
     })
 }
 

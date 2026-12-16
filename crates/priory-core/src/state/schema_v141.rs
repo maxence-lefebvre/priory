@@ -914,3 +914,13 @@ pub(super) const SCHEMA_194: &str = "CREATE TABLE IF NOT EXISTS diocese_notes (
 );
 PRAGMA user_version = 194;
 ";
+
+// The held grants whose command took the grant over, so the room counts only what that command does
+// not use yet. A grant with no row counts in full, as one held across the upgrade does.
+pub(super) const SCHEMA_195: &str = "CREATE TABLE IF NOT EXISTS grant_runs (
+  grant_id INTEGER PRIMARY KEY
+);
+CREATE TRIGGER IF NOT EXISTS grant_runs_end AFTER DELETE ON grants
+BEGIN DELETE FROM grant_runs WHERE grant_id = old.id; END;
+PRAGMA user_version = 195;
+";

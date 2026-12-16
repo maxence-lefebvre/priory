@@ -1,5 +1,5 @@
 use crate::room::{self, Share};
-use crate::state;
+use crate::state::{self, Grants};
 use priory_factory::factory::Factory;
 use priory_runtime::peer::{self, Peer};
 use priory_runtime::room::{Room, TOOL, tool};
@@ -120,10 +120,16 @@ pub(crate) fn gate(
                 Ok(None) => return Ok(Err(format!("process {pid} is not running"))),
                 Err(error) => return Ok(Err(format!("cannot check process {pid}: {error}"))),
             };
-            db.execute(
+            let tx = db.transaction()?;
+            tx.execute(
                 "UPDATE grants SET pid = ?2, started = ?3 WHERE id = ?1",
                 params![grant, pid, started],
             )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO grant_runs (grant_id) SELECT id FROM grants WHERE id = ?1",
+                [grant],
+            )?;
+            tx.commit()?;
             Ok(Ok(format!("{grant} held")))
         }
         Gate::Poll { grant, waited } => {
@@ -592,10 +598,11 @@ fn admit(
         runs: BTreeMap::new(),
     };
     for (id, bytes, task, overdue, starving) in waiting {
-        let promised = state::promised_with(db, factory, task, |run, tmux, session| {
-            measured.run(run, tmux, session)
-        })?
-        .memory;
+        let promised =
+            state::promised_with(db, factory, task, Grants::All, |run, tmux, session| {
+                measured.run(run, tmux, session)
+            })?
+            .memory;
         if !room::fits(room, share, promised, bytes) {
             if !overdue
                 || (starving && {
@@ -633,11 +640,13 @@ fn released(
     )?;
     let mut held = statement.query(params![now, RELEASE])?;
     let mut of_tasks = BTreeMap::<i64, u64>::new();
-    let (mut returned, mut releasable) = (0u64, 0u64);
+    let mut releasable = BTreeSet::new();
+    let mut returned = 0u64;
     while let Some(row) = held.next()? {
         let bytes = row.get::<_, i64>(0)? as u64;
-        let used = measured.tree(row.get(3)?, row.get(1)?);
-        releasable += bytes;
+        let id = row.get(3)?;
+        let used = measured.tree(id, row.get(1)?);
+        releasable.insert(id);
         // Copied-on-write pages count once per process, so a tree can sum to more than it holds.
         returned += used.min(bytes);
         if let Some(task) = row.get::<_, Option<i64>>(2)? {
@@ -649,13 +658,13 @@ fn released(
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<BTreeMap<i64, i64>>>()?;
     // A build runs inside its run's scope, so its end gives the run its unused promise back.
-    let promised = state::promised_with(db, factory, task, |run, tmux, session| {
+    let ended = Grants::Except(&releasable);
+    let promised = state::promised_with(db, factory, task, ended, |run, tmux, session| {
         let used = measured.run(run, tmux, session)?;
         let build = tasks.get(&run).and_then(|task| of_tasks.get(task));
         Some(used.saturating_sub(*build.unwrap_or(&0)))
     })?
-    .memory
-    .saturating_sub(releasable);
+    .memory;
     let room = Room {
         memory_free: room.memory_free.saturating_add(returned),
         ..*room
@@ -1481,6 +1490,28 @@ mod tests {
             child.kill().unwrap();
             child.wait().unwrap();
         }
+    }
+
+    #[test]
+    fn a_grant_records_its_hand_over_so_the_room_counts_it_in_full_until_then() {
+        let mut db = one_run();
+        let ran = |db: &Connection| -> i64 {
+            db.query_row("SELECT count(*) FROM grant_runs", [], |row| row.get(0))
+                .unwrap()
+        };
+        let grant = id(&sent(&mut db, &run("s1"), acquire(4, "make")).unwrap());
+        assert_eq!(ran(&db), 0);
+
+        // The same acquire again finds its grant, and `owned` hands it over.
+        let (handed, mut child) = owned(&mut db, &run("s1"));
+        assert_eq!(handed, grant);
+        assert_eq!(ran(&db), 1);
+        let release = Gate::Release { grant };
+        let released = sent(&mut db, &run("s1"), release);
+        assert_eq!(released, Ok(format!("{grant} released")));
+        assert_eq!(ran(&db), 0);
+        child.kill().unwrap();
+        child.wait().unwrap();
     }
 
     #[test]
