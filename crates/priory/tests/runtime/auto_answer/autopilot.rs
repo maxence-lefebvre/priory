@@ -142,14 +142,6 @@ fn on_answers_an_ask_already_open_and_records_it_as_autopilots() {
         [&json!("high"), &json!(1)],
         "{desk}"
     );
-    assert!(
-        desk["since_you_looked"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|event| event["what"] == format!("ask 1 answered \"sqlite\" by autopilot: {why}")),
-        "{desk}"
-    );
     let report = setup.autopilot_report();
     assert_eq!(
         [

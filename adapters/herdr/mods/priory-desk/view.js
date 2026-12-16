@@ -1,6 +1,6 @@
 // The Desk panel's view model: Priory's listings in, the count, sections and rows out. No drawing, no IO.
 
-import { age, ago, askHeading, autolink, plural, prStack, routedMark, runnerOf, seenAgo, sentNote, sinceWords } from "./priory.js";
+import { age, ago, askHeading, autolink, plural, prStack, routedMark, runnerOf, seenAgo, sentNote } from "./priory.js";
 
 const STOPPED = ["blocked", "failed", "prompt", "delivery"];
 const SNOOZABLE = ["ask", "blocked", "failed", "prompt"];
@@ -151,7 +151,8 @@ export function deskModel({ desk, asks: asksListing, tasks: tasksListing, queue,
   const asks = shown.filter((item) => item.kind === "ask");
   const stopped = shown.filter((item) => STOPPED.includes(item.kind));
   const todos = shown.filter((item) => item.kind === "todo");
-  const later = shown.filter((item) => !["ask", "queue", "todo"].includes(item.kind) && !STOPPED.includes(item.kind));
+  const notes = shown.filter((item) => item.kind === "report");
+  const later = shown.filter((item) => !["ask", "queue", "todo", "report"].includes(item.kind) && !STOPPED.includes(item.kind));
   const snoozed = items.filter(isSnoozed);
   const asleep = desk.counts.asleep;
   const inState = (/** @type {string} */ state) => tasks.filter((task) => task.state === state);
@@ -169,6 +170,7 @@ export function deskModel({ desk, asks: asksListing, tasks: tasksListing, queue,
   const views = {
     needs: () => [
       { title: "Asks", note: `${asks.length}, oldest first`, rows: asks.map(itemRow) },
+      { title: "Notes", note: String(notes.length), rows: notes.map(itemRow) },
       { title: "Stopped", note: String(stopped.length), rows: stopped.map(itemRow) },
       { title: "To-dos", note: String(todos.length), rows: todos.map(itemRow) },
       {
@@ -191,7 +193,7 @@ export function deskModel({ desk, asks: asksListing, tasks: tasksListing, queue,
     next: desk.next ? nextThing(desk.next, desk.next.kind === "ask" ? askById.get(desk.next.id) : null, taskById.get(desk.next.task), now, links) : null,
     empty: asks.length || stopped.length ? null : "No open asks. Agents ask here when they need you.",
     views: [
-      { id: "needs", label: "Needs me", count: asks.length + stopped.length + todos.length },
+      { id: "needs", label: "Needs me", count: asks.length + notes.length + stopped.length + todos.length },
       { id: "running", label: "Running", count: inState("running").length },
       { id: "asleep", label: "Asleep", count: asleep },
       { id: "snoozed", label: "Snoozed", count: snoozed.length },
@@ -200,13 +202,6 @@ export function deskModel({ desk, asks: asksListing, tasks: tasksListing, queue,
     sections: (/** @type {string} */ view) => (views[view] ?? views.needs)().filter((section) => section.rows.length),
     // A stalled queue is its `stall` row in Later, so the desk's `banner` is not one.
     banners: [began(desk.paused, now), desk.intake, ...(desk.caps ?? [])].filter(Boolean),
-    since: {
-      from: desk.last_visit ? when(desk.last_visit, now) : null,
-      rows: desk.since_you_looked.map((/** @type {any} */ event) => {
-        const what = sinceWords(event.what);
-        return { key: event.key, task: event.task, what, whatSpans: autolink(what, links, taskById.get(event.task)?.repo ?? null), time: age(event.time, now) };
-      }),
-    },
     upNext: queue.up_next.map((/** @type {any} */ entry) => ({
       when: entry.kind === "queued" ? "now" : when(entry.at, now),
       key: entry.key,
@@ -246,17 +241,6 @@ function nextThing(item, ask, task, now, links) {
     ...(routedMark(item) && { routed: routedMark(item) }),
     ...(runnerOf(ask) && { runner: runnerOf(ask), away: seenAgo(ask, now, (iso) => age(iso, now)), sent: sentNote(ask) }),
   };
-}
-
-/**
- * The events the panel shows under Since you looked: those it opened on, then each newer one.
- * Its own `priory seen` moves the visit, so a later desk lists only what came after.
- * @param {any[]} kept @param {any[]} fresh `since_you_looked`, newest first
- */
-export function mergeSince(kept, fresh) {
-  const id = (/** @type {any} */ event) => `${event.time}|${event.task}|${event.what}`;
-  const known = new Set(kept.map(id));
-  return [...fresh.filter((event) => !known.has(id(event))), ...kept];
 }
 
 /** `hour`:00 local time tomorrow, for `priory snooze --until`. @param {number} hour @param {number} now */

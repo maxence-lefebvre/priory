@@ -222,8 +222,8 @@ The core serves every field that
   [serve.md](../reference/serve.md) lists each field.
 - HTTP: `priory serve` serves the same JSON, and `/api/events` waits for a change (R8.5).
 - Snooze: `priory snooze` and the snooze fields; see [desk.md](../daemon/desk.md#snooze).
-- Since you looked: `priory seen` stores a visit; see
-  [desk.md](../daemon/desk.md#since-you-looked).
+- Visits: `priory seen` stores a visit; see
+  [desk.md](../daemon/desk.md#visits-and-changed-marks).
 - Up next: each schedule's [next firing](../intake/schedule.md#next-firing), in `priory queue
   --json`.
 - Queue: each row's `title`, the factory's `bands`, and `--expected` on `move`, `hold`, `release`

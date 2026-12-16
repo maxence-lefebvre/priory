@@ -138,18 +138,6 @@ fn an_ask_at_the_tasks_level_is_answered_by_auto_and_the_task_wakes_with_its_rec
         ],
         "{data}"
     );
-    let desk: serde_json::Value =
-        serde_json::from_slice(&setup.priory(&["desk", "--json"]).stdout).unwrap();
-    let lines: Vec<&str> = desk["since_you_looked"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|event| event["what"].as_str())
-        .collect();
-    assert!(
-        lines.contains(&"ask 1 answered \"sqlite\" by auto (high): one file, no server to run"),
-        "{lines:?}"
-    );
 
     let overturned = setup.priory(&["answer", "1", "postgres", "--revision", "1"]);
 

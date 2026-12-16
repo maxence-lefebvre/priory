@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nextLink, onRoom, sinceGroups, mergeSince, progressView, sectionInView, dueText, rowAction, actionNote, batchParts, countWords, memoryNote, memoryTag, capsuleWords, countHead, deskBanners, autopilotView, arrivalAsk, plural, taskRepo } from "./desk.js";
+import { nextLink, onRoom, progressView, sectionInView, dueText, rowAction, actionNote, batchParts, countWords, memoryNote, memoryTag, capsuleWords, countHead, deskBanners, autopilotView, arrivalAsk, plural, taskRepo } from "./desk.js";
 import { linked } from "./links.js";
 
 const why = "work stopped and waits on a person";
@@ -12,30 +12,6 @@ test("the next thing opens the page that answers it", () => {
   assert.equal(nextLink({ kind: "report", id: 12, task: null, what: "intake: github: 502 Bad Gateway", why }), "#intake");
   assert.equal(nextLink({ kind: "report", id: 13, task: null, what: "backup: done" }), null);
   assert.equal(nextLink(null), null);
-});
-
-// `since_you_looked` as `/api/desk` sends it: newest first.
-const events = [
-  { time: "2026-11-21T09:40:00Z", task: 7, key: "github:acme/app#7", what: "factory.step.ended review approved" },
-  { time: "2026-11-21T09:30:00Z", task: null, key: null, what: "backup: done" },
-  { time: "2026-11-21T09:20:00Z", task: 9, key: "cli:2026-11-21-1", what: "factory.step.ended plan done" },
-  { time: "2026-11-21T09:10:00Z", task: 7, key: "github:acme/app#7", what: "factory.step.ended implement done" },
-];
-
-test("since you looked groups the events by task, the task with the newest event first", () => {
-  assert.deepEqual(sinceGroups(events).map((group) => [group.task, group.key, group.events.map((event) => event.what)]), [
-    [7, "github:acme/app#7", ["factory.step.ended review approved", "factory.step.ended implement done"]],
-    [null, null, ["backup: done"]],
-    [9, "cli:2026-11-21-1", ["factory.step.ended plan done"]],
-  ]);
-  assert.deepEqual(sinceGroups([]), []);
-});
-
-test("since you looked keeps the events it opened on after the visit is recorded, and adds newer ones", () => {
-  const opened = events.slice(1);
-  const afterSeen = [events[0], events[1]];
-  assert.deepEqual(mergeSince(opened, afterSeen), events);
-  assert.deepEqual(mergeSince([], events), events);
 });
 
 test("a task's progress shows its goal, each criterion as required or optional, its latest change and next action", () => {

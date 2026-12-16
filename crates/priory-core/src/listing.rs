@@ -1778,108 +1778,6 @@ fn parse_back_early(item: &mut Value) {
 /// The person a desk is for when no one is named.
 pub const ME: &str = "me";
 
-/// The trace records and inbox entries after `person`'s last visit, newest first, at most 50,
-/// without the events no task took, a runner only noted, or that only record which runner claims a
-/// task.
-fn since_you_looked(db: &Connection, person: &str) -> rusqlite::Result<Value> {
-    rows(
-        db,
-        "WITH visited AS (SELECT coalesce((SELECT julianday(seen) FROM visits WHERE person = ?1), 0) AS at),
-         events AS (
-           SELECT * FROM (SELECT time, CAST(json_extract(event, '$.data.task') AS INTEGER) AS task,
-               CASE type WHEN 'factory.ask.auto_answered' THEN 'ask ' || json_extract(event, '$.data.ask')
-                   || ' answered ' || json_quote(json_extract(event, '$.data.option')) || ' by auto ('
-                   || json_extract(event, '$.data.confidence') || '): '
-                   || json_extract(event, '$.data.rationale')
-                 WHEN 'factory.ask.overturned' THEN 'ask ' || json_extract(event, '$.data.ask')
-                   || ' overturned ' || json_quote(json_extract(event, '$.data.option'))
-                   || ' by a person: ' || json_extract(event, '$.data.text')
-                 WHEN 'factory.ask.autopilot_answered' THEN 'ask ' || json_extract(event, '$.data.ask')
-                   || ' answered ' || json_quote(json_extract(event, '$.data.option'))
-                   || ' by autopilot: ' || json_extract(event, '$.data.why')
-                 WHEN 'factory.ask.session_answered' THEN 'ask ' || json_extract(event, '$.data.ask')
-                   || ' answered ' || json_quote(json_extract(event, '$.data.option'))
-                   || ' by session ' || json_extract(event, '$.data.session')
-                 WHEN 'factory.ask.session_dismissed' THEN 'ask ' || json_extract(event, '$.data.ask')
-                   || ' dismissed by session ' || json_extract(event, '$.data.session')
-                 WHEN 'factory.task.repaired' THEN type || ' ' || json_extract(event, '$.data.step')
-                   || ': ' || json_extract(event, '$.data.outcome') || ', '
-                   || json_extract(event, '$.data.action') || ' after '
-                   || json_extract(event, '$.data.cause')
-                 ELSE type || coalesce(' ' || json_extract(event, '$.data.step'), '')
-                   || coalesce(': ' || json_extract(event, '$.data.outcome'), '') END AS what,
-               0 AS source, seq
-             FROM trace WHERE julianday(time) >= (SELECT at FROM visited)
-             ORDER BY julianday(time) DESC, seq DESC LIMIT 50)
-           UNION ALL
-           SELECT * FROM (SELECT time, task,
-               CASE type WHEN ?2 THEN subject || ': ' || json_extract(data, '$.line')
-                 ELSE type || coalesce(' ' || subject, '') || coalesce(': ' || outcome, '')
-                   || CASE type WHEN ?3 THEN coalesce(', added by session '
-                     || json_extract(data, '$.session'), '') ELSE '' END END,
-               1, seq
-             FROM inbox WHERE julianday(time) >= (SELECT at FROM visited)
-             -- Events no task took, and the runners' heartbeats and claim bookkeeping, crowd out the rest.
-             AND coalesce(outcome, '') NOT IN ('ignored', 'noted', 'elsewhere', 'pooled elsewhere',
-               'claiming', 'unaccepted', 'claimed')
-             AND NOT (type = ?4 AND outcome = 'refused')
-             ORDER BY julianday(time) DESC, seq DESC LIMIT 50))
-         SELECT time, task, (SELECT key FROM tasks WHERE tasks.id = events.task) AS key, what
-         FROM events
-         ORDER BY julianday(time) DESC, source DESC, seq DESC LIMIT 50",
-        params![
-            person,
-            post::REPORT,
-            crate::route::TASK_REQUESTED,
-            priory_intake::intake::TASK_CLAIMED
-        ],
-    )
-}
-
-/// One entry per task `events` lists, in the order of its newest event: its key and state, the
-/// latest change its progress reports, and what it waits on. An open ask comes before an open wait,
-/// since the ask waits on a person.
-fn since_tasks(db: &Connection, events: &Value) -> rusqlite::Result<Value> {
-    let mut ids: Vec<i64> = Vec::new();
-    for id in events
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|event| event["task"].as_i64())
-    {
-        if !ids.contains(&id) {
-            ids.push(id);
-        }
-    }
-    let mut found = rows(
-        db,
-        "SELECT id AS task, key, state,
-           CASE WHEN json_valid(progress) THEN json_extract(progress, '$.latestChange') END
-             AS latest_change,
-           coalesce(
-             (SELECT json_object('kind', 'ask', 'ask', asks.id,
-                'on', substr(coalesce(nullif(asks.title, ''), asks.question), 1, 120),
-                'since', asks.created)
-              FROM asks WHERE asks.task = tasks.id AND asks.answer IS NULL
-                AND asks.withdrawn IS NULL ORDER BY asks.id LIMIT 1),
-             (SELECT json_object('kind', kind, 'on', coalesce(resource, until,
-                'task ' || target, printf('%.1f GB free', bytes / 1073741824.0)),
-                'since', created)
-              FROM waits WHERE waits.task = tasks.id AND fired IS NULL
-                AND withdrawn IS NULL ORDER BY id LIMIT 1)) AS waits
-         FROM tasks WHERE id IN (SELECT value FROM json_each(?1))",
-        [Value::from(ids.clone()).to_string()],
-    )?;
-    let mut tasks = std::mem::take(found.as_array_mut().expect("rows are an array"));
-    tasks.iter_mut().for_each(parse_json);
-    // The query returns tasks by id; the desk wants them in the order of their newest event.
-    tasks.sort_by_key(|task| {
-        let id = task["task"].as_i64();
-        ids.iter().position(|&each| Some(each) == id)
-    });
-    Ok(Value::Array(tasks))
-}
-
 /// Why an alarm ranks first.
 const ALARM: &str = "work stopped and waits on a person";
 
@@ -2088,13 +1986,7 @@ fn routed_to(db: &Connection, items: &mut [Value]) -> rusqlite::Result<()> {
 /// The pause's line, a stalled queue's banner, the intake's banner, the asleep and snoozed counts, what waits on a person, the queue, then
 /// every worktree under `home` that stays and why. The snoozed items show only with `all`. Then
 /// `person`'s last visit and what happened since.
-pub fn desk(
-    db: &Connection,
-    home: &Path,
-    all: bool,
-    person: &str,
-    now: Timestamp,
-) -> rusqlite::Result<Value> {
+pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite::Result<Value> {
     let mut items = rows(db, &desk_items(), [])?;
     let list = items.as_array_mut().expect("rows are an array");
     stall::escalate(list, now);
@@ -2194,7 +2086,6 @@ pub fn desk(
         .as_array()
         .map_or(0, Vec::len);
     let (paused, paused_until) = state::pause_banner(db)?.unzip();
-    let looked = since_you_looked(db, person)?;
     let caps = [
         crate::spend::desk_lines(db)?,
         crate::starts::desk_lines(db)?,
@@ -2223,9 +2114,6 @@ pub fn desk(
         "aggregates": aggregates,
         "next": ranked.iter().find(|item| can_be_next(item)),
         "ranked": ranked,
-        "last_visit": visit(db, person)?,
-        "since_tasks": since_tasks(db, &looked)?,
-        "since_you_looked": looked,
     }))
 }
 

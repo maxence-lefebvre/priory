@@ -3,18 +3,15 @@ import { client, heldRevision, moved, params, refreshMounted, restore, snapshot 
 import { EARLIER_SNAPSHOT, SNAPSHOT, api, failureWords, onSignOut, refuse, session, setFailed } from "./session.js";
 import { store } from "./store.js";
 
-// When the first live read of the desk began, and the last one that succeeded: an event between a read
-// and the visit still shows next time.
-let opened = null;
+// When the last read of the desk that succeeded began: a change between that read and the visit still
+// marks its task next time.
 let shown = null;
-export const deskReadAt = () => opened;
 export const deskShownAt = () => shown;
 
 export const cache = client({
   api: (path, signal) => {
     if (path !== "/api/desk") return api(path, signal);
     const at = new Date().toISOString().replace(/\.\d+Z$/, "Z");
-    opened ??= at;
     return api(path, signal).then((reply) => {
       shown = at;
       return reply;

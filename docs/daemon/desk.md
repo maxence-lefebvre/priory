@@ -163,7 +163,8 @@ ending in `…`.
 
 An unread report shows on the desk as a `report` row, under **Notes** with the notes agents send
 with [`notify`](../reference/tools.md#notifytitle-text). The desk calls them notes, so they differ from
-the structured reports of the Reports page. A row shows its whole line: on a phone, a line past two
+the structured reports of the Reports page. In Needs me, on the web and in Herdr, Notes come right
+after Asks, so the Needs me count is every row the view lists. A row shows its whole line: on a phone, a line past two
 lines folds, and More opens it. `priory inbox read SEQ`, or the Desk's Read button, marks it read,
 and it leaves the desk. A note's read goes to every machine that holds a copy (see
 [runners.md](runners.md#a-machine-that-only-views)). The intake marks a `landed wrong` report of a
@@ -461,43 +462,21 @@ the desk.
 When the quiet ends, each alarm still unacknowledged notifies again once, so an alarm raised in the
 night is not lost.
 
-## Since you looked
+## Visits and changed marks
 
 `priory seen` records a person's visit to the desk, now or at `--at TIME`, for `--person NAME`, `me`
 by default. A name is free text: Priory has no accounts. Each person keeps one visit, the latest:
 a `seen` with an earlier or equal time changes nothing, so a client that slept cannot move it back.
 It writes the state file, so it works while the daemon is stopped.
 
-`priory desk --json` carries the visit as `last_visit` and the events from its second on as
-`since_you_looked`, newest first, at most 50; without a visit, the latest 50. An event in the same
-second as the visit shows again rather than never. An event is a trace record or an inbox entry:
-each step that ended, repair, snooze or label, and each message and report the inbox took. A message
-routed to no task is left out, so a busy repository does not fill the list. So are the outcomes no
-person acts on: `noted` heartbeats and costs, and the claim bookkeeping `elsewhere`,
-`pooled elsewhere`, `claiming`, `unaccepted`, `claimed`, and `refused` on a lost
-`priory.task.claimed`. Every other outcome stays, such as `created`, `kept`, `woke`, `coalesced`,
-`said`, `answered`, `applied`, `dropped`, `outsider`, `report`, and `refused` on an answer. Each event's `what`
-names the record's type, step and outcome, the message's type, subject and outcome, or a report's
-line. An ask answered without a person says by whom: `by auto (<confidence>): <rationale>` (see
-[waits.md](waits.md#answered-by-auto)), or `by session <session>` (see
-[tools.md](tools.md#answers-from-the-session)). A task request an outside session added ends with
-`, added by session <session>` (see [tools.md](tools.md#the-outside-server)).
-
-Beside the events, `since_tasks` holds one entry per task they name, the task with the newest event
-first. Each carries the task's state, the latest change its agent published with the
-[`progress`](../reference/tools.md#progressgoal-acceptancecriteria-latestchange-nextaction) tool,
-and what it waits on: its oldest open ask, else its oldest open wait, else null. An open ask comes
-first, since it waits on a person. The latest change is the agent's own words: Priory generates no
-summary.
-
 Reading the desk records no visit, so a client calls `priory seen`, or `POST /api/seen`, once the
-person has read the events. Each sends the time its last desk read began, so an event that arrived
-during that read shows again next time. The web Desk sends it while Since you looked is on screen in
-a visible page: when the strip comes on screen, when the page turns visible, and after each desk
-read. The Herdr Desk sends it each time its pane takes the focus, so a Desk that Herdr opens
-unfocused records no visit.
+person has looked. Each sends the time its last desk read began, so a change that arrived during
+that read still marks its task next time. The web Desk sends it while Up next is on screen in a
+visible page: when it comes on screen, when the page turns visible, and after each desk read. The
+Herdr Desk sends it each time its pane takes the focus, so a Desk that Herdr opens unfocused records
+no visit.
 
-### Changed since you looked
+### Changed marks
 
 `priory tasks --json`, `priory asks --json`, `/api/tasks` and `/api/asks` read the visit of `me`
 too. Each task, and each ask by its task, carries `changed`: the time of the task's newest change

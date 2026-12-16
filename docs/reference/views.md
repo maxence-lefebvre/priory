@@ -30,9 +30,8 @@ The panels are `desk`, `asks`, `inbox`, `queue`, `tasks`, `runs`, `terminal`, `w
 The web view's Desk shows the same desk. It opens on the next thing: the alarm or ask that ranks
 first, with why it ranks there. An ask of up to 4 options, with no command and no plan to read,
 shows its options on that card: the first tap arms one and the second sends it. A task page's open
-asks show their options the same way. Any other ask keeps Answer…, which opens it. Under the list, Since you looked shows what happened since your last
-visit, and opening the Desk records the visit as `priory seen` does. `priory desk` prints the same
-events after its list.
+asks show their options the same way. Any other ask keeps Answer…, which opens it. Under Asks, Notes lists each unread report with its whole text and Read, before Up
+next. Opening the Desk records the visit as `priory seen` does, which the changed marks count from.
 
 ![The same desk in dark mode.](../images/web-view-desk-ask-1440-dark.png)
 
@@ -49,7 +48,7 @@ answer. The desk's batch row opens the batch page, with each entry's state and w
 The web view's Tasks panel lists every task, with the saved views Active, Running now, Changed,
 Blocked and Ended and filters by state, lane and workflow. Running now lists each live run with its
 task, step, agent and model, runner and age, and opens the task's page at that run. Changed lists the tasks that [changed since you
-looked](../daemon/desk.md#changed-since-you-looked), and their rows carry a dot and a bold title; each row opens the task's page, and a batch's entries link to
+looked](../daemon/desk.md#changed-marks), and their rows carry a dot and a bold title; each row opens the task's page, and a batch's entries link to
 the batch. A task's page lists each of its runs in its Activity timeline, with the agent, model,
 outcome, minutes and tokens, and `/tasks/<task>#run-<id>` opens the page at one run. The web nav
 does not offer the Runs panel. `/runs` still lists the runs of the last 7 days, filtered by

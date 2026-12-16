@@ -323,7 +323,7 @@ mod tests {
 
     fn row(db: &Connection, now: Timestamp) -> Option<Value> {
         let home = std::env::temp_dir().join(format!("priory-stall-row-{}", std::process::id()));
-        let desk = crate::listing::desk(db, &home, true, "me", now).unwrap();
+        let desk = crate::listing::desk(db, &home, true, now).unwrap();
         desk["items"]
             .as_array()
             .unwrap()

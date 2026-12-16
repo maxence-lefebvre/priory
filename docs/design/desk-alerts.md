@@ -33,7 +33,7 @@ person. The page keeps Priory's own words for each item, and uses "alert" only f
   of the daemon itself, such as an unreachable log or a long tick.
 - **Count lines** for [unrouted events](../daemon/desk.md#unrouted-events), which never rank.
 - **Since you looked**, the events after a person's last visit
-  ([desk.md](../daemon/desk.md#since-you-looked)).
+  ([desk.md](../daemon/desk.md#visits-and-changed-marks)).
 
 ### How the desk ranks them
 

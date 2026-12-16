@@ -383,7 +383,7 @@ mod tests {
                 Some("exit 3: hc is down".to_owned())
             )
         );
-        let desk = crate::listing::desk(&db, home, true, "person", jiff::Timestamp::now()).unwrap();
+        let desk = crate::listing::desk(&db, home, true, jiff::Timestamp::now()).unwrap();
         let lines: Vec<&str> = desk["items"]
             .as_array()
             .unwrap()

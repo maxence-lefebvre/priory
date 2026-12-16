@@ -171,10 +171,6 @@ a.facet[aria-current="true"] { background: var(--action-soft); color: var(--acti
 .next .rec span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .next .btn { justify-self: start; }
 .wide .next { max-width: 440px; }
-.since .sgroup + .sgroup { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-.since .sgroup > .mono { color: var(--text); font-size: 13px; }
-.since li { padding: 4px 0; }
-.since li + li { border-top: 0; }
 .hist.crit li { grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; }
 
 /* Answer capsule */

@@ -2824,15 +2824,12 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
         }
         args.clear();
     }
-    let (mut lane, mut grade, mut since, mut person) = (None, None, None, None);
+    let (mut lane, mut grade, mut since) = (None, None, None);
     let (mut bands, mut risks, mut labels) = (Vec::new(), Vec::new(), Vec::new());
     for pair in args.chunks(2) {
         match (verb, pair) {
             ("asks", [flag, value]) if flag == "--band" => bands.extend(value.split(',')),
             ("asks", [flag, value]) if flag == "--risk" => risks.extend(value.split(',')),
-            ("desk", [flag, value]) if flag == "--person" && person.is_none() => {
-                person = Some(value.as_str())
-            }
             ("inbox", [flag, value]) if flag == "--since" && since.is_none() => {
                 let Ok(value) = value.parse() else {
                     return usage();
@@ -2873,7 +2870,7 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
                 "inbox" => listing::inbox(db, since.unwrap_or(0)),
                 "tasks" => listing::tasks(db, lane, grade, &labels, all),
                 "asks" => listing::asks(db, &bands, &risks),
-                "desk" => listing::desk(db, &home, all, person.unwrap_or(listing::ME), now),
+                "desk" => listing::desk(db, &home, all, now),
                 _ => {
                     let offered = offered.as_ref().map(|(yes, no)| (&yes[..], &no[..]));
                     let runners = runners.as_deref();
@@ -3049,7 +3046,6 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
                     ],
                     &priory_core::aggregate::desk_rows(&value),
                 );
-                print_since_you_looked(&value["since_you_looked"]);
             }
             _ => {
                 listing::print(
@@ -3075,24 +3071,6 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
         Ok(())
     });
     exit(verb, shown)
-}
-
-/// After a blank line, what happened since the person last looked, newest first, when anything did.
-fn print_since_you_looked(events: &Value) {
-    let Some(events) = events.as_array().filter(|events| !events.is_empty()) else {
-        return;
-    };
-    state::emit("");
-    state::emit("since you looked\ttask\twhat");
-    for event in events {
-        let cell = |field: &str| event[field].as_str().unwrap_or("-");
-        state::emit(&format!(
-            "{}\t{}\t{}",
-            cell("time"),
-            cell("key"),
-            cell("what")
-        ));
-    }
 }
 
 /// After a blank line, each capped lane's live runs against its cap, then the cap and its window.

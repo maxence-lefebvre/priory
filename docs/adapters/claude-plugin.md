@@ -49,7 +49,7 @@ The model may answer or dismiss an ask with the `answer` and `dismiss` tools, wh
 it to. The daemon accepts only an ask a [`hands-off` lead](../daemon/tools.md#hands-off) could
 answer: no command, no step that `approves`, and no irreversible step its answer lets run before a
 person decides again. Priory's own asks, such as a hold's or a spend cap's, stay the person's too.
-The ask, the trace, Since you looked, the web view and the Herdr panels name the session as the
+The ask, the trace, the web view and the Herdr panels name the session as the
 decider, never a person, as they name `auto` for an auto answer (see
 [tools.md](../daemon/tools.md#answers-from-the-session)).
 
@@ -94,8 +94,8 @@ says to check once when the person comes back, never in a loop.
 
 The `add` tool asks for a task as [`POST /api/request`](../reference/serve.md#writes) does. The
 task records the session that added it as `added_by`: the hc terminal and Claude session ids, or
-`outside`. The desk's Since you looked names the session on the task request's line, so the person
-sees work a session added without them.
+`outside`, which `priory tasks --json` lists, so the person sees work a session added without
+them.
 
 ## Which factory it reaches
 

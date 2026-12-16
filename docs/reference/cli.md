@@ -224,12 +224,12 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 
 ## The desk and its asks
 
-- `priory desk [--all] [--json] [--person NAME]`: lists what waits on a person. See
+- `priory desk [--all] [--json]`: lists what waits on a person. See
   [desk.md](../daemon/desk.md).
-- `priory seen [--person NAME] [--at TIME] [--task ID]`: records a person's visit to the desk, for
-  Since you looked, or with `--task` to one task, which clears its changed mark. An `--at` no
-  later than the stored visit changes nothing. See
-  [desk.md](../daemon/desk.md#since-you-looked).
+- `priory seen [--person NAME] [--at TIME] [--task ID]`: records a person's visit to the desk, which
+  each task's changed mark counts from, or with `--task` to one task, which clears its changed mark.
+  An `--at` no later than the stored visit changes nothing. See
+  [desk.md](../daemon/desk.md#visits-and-changed-marks).
 - `priory asks [--all] [--band <band>[,<band>...]]... [--risk <risk>[,<risk>...]]... [--json]`:
   prints the open asks, and with `--json` the closed ones too. See
   [waits.md](../daemon/waits.md#asks-and-answers).

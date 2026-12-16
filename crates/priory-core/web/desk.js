@@ -13,28 +13,6 @@ export function nextLink(item) {
 /** Whether an Up next run is a queued task waiting for its place, which starts on room, not for its own reason. @param {any} run */
 export const onRoom = (run) => run.kind === "queued" && /^(first in the queue|a band above it|queue position \d+)$/.test(run.why);
 
-/** `since_you_looked`, newest first, as one group per task, the task with the newest event first. @param {any[]} events */
-export function sinceGroups(events) {
-  /** @type {Map<unknown, { task: number | null, key: string | null, events: any[] }>} */
-  const groups = new Map();
-  for (const event of events) {
-    if (!groups.has(event.task)) groups.set(event.task, { task: event.task, key: event.key, events: [] });
-    groups.get(event.task)?.events.push(event);
-  }
-  return [...groups.values()];
-}
-
-/**
- * The events the Desk shows: those it opened on, then each newer one. Its own `POST /api/seen`
- * moves the visit, so a later desk lists only what came after. The Herdr Desk's `mergeSince`.
- * @param {any[]} kept @param {any[]} fresh `since_you_looked`, newest first
- */
-export function mergeSince(kept, fresh) {
-  const id = (/** @type {any} */ event) => `${event.time}|${event.task}|${event.what}`;
-  const known = new Set(kept.map(id));
-  return [...fresh.filter((event) => !known.has(id(event))), ...kept];
-}
-
 /** A task's published `progress` for its page, or null until it has a field. @param {any} progress */
 export function progressView(progress) {
   const criteria = (progress?.acceptanceCriteria ?? []).map((/** @type {any} */ criterion) => ({

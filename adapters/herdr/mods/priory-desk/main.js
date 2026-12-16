@@ -6,7 +6,7 @@ import { follow, priory, spansHtml } from "./priory.js";
 import { selectable, stateTile } from "./ui.js";
 import { addChoices } from "./add.js";
 import { AddForm } from "./add-form.js";
-import { deskModel, mergeSince, tomorrowAt } from "./view.js";
+import { deskModel, tomorrowAt } from "./view.js";
 import { FONTS, palette, STRUCTURE as S } from "./tokens.js";
 
 // DESIGN.md, Herdr adapter, Desk: from 1024 px the count column sits beside the wide table.
@@ -90,10 +90,6 @@ export default class PrioryDesk extends View {
     this.data = null;
     /** @type {{ pattern: string, url: string }[]} */
     this.links = [];
-    /** @type {any[]} */
-    this.since = [];
-    /** @type {string | null} */
-    this.sinceFrom = null;
     this.error = /** @type {string | null} */ (null);
     this.actionError = /** @type {string | null} */ (null);
     this.view = "needs";
@@ -152,16 +148,14 @@ export default class PrioryDesk extends View {
         this.client ??= connect().catch((error) => { this.client = null; throw error; });
         ({ theme: this.theme, links: this.links, client } = await this.client);
         this.reading = true;
-        // Taken before the read, so an event between that read and `priory seen` still shows next time.
+        // Taken before the read, so a change between that read and `priory seen` still marks its task next time.
         const read = new Date().toISOString().replace(/\.\d+Z$/, "Z");
         const [desk, asks, tasks, queue] = await Promise.all([client.desk({ all: true }), client.asks(), client.tasks(), client.queue()])
           .finally(() => { this.reading = false; });
         // Only `priory memories DIR` says what memory each candidate replaces, so it is read while one waits.
         const memories = desk.items.some((/** @type {any} */ item) => item.kind === "memories") ? await client.memories() : null;
         if (chain !== this.chain) return null;
-        if (!this.data) this.sinceFrom = desk.last_visit;
         this.shown = read;
-        this.since = mergeSince(this.since, desk.since_you_looked);
         this.data = { desk, asks, tasks, queue, memories };
         this.adding.offer(addChoices(queue, tasks.tasks));
         this.error = null;
@@ -179,8 +173,8 @@ export default class PrioryDesk extends View {
     }));
   }
 
-  // Records a visit each time the pane takes the focus with Since you looked drawn, which happens only
-  // from WIDE, as of the last read. A pane Herdr opens without focus records none.
+  // Records a visit, which each task's and ask's changed mark counts from, each time the pane takes the
+  // focus while drawn WIDE, as of the last read. A pane Herdr opens without focus records none.
   /** @param {import("gpui-kit").Context} cx @param {boolean} looks */
   seen(cx, looks) {
     if (!looks) {
@@ -346,8 +340,7 @@ export default class PrioryDesk extends View {
         .when(!this.error && this.slow, (el) => el.child(v_flex().p(S["space-4"]).gap(S["space-2"])
           .children([0, 1, 2].map((i) => div().id(`skeleton-${i}`).h(S["pane-row"]).rounded(S["radius-md"]).bg(t.raised)))));
     }
-    const data = { ...this.data, desk: { ...this.data.desk, since_you_looked: this.since, last_visit: this.sinceFrom } };
-    const model = deskModel(data, { now: Date.now(), links: this.links });
+    const model = deskModel(this.data, { now: Date.now(), links: this.links });
     const rows = this.rows(model);
     const added = this.addedKey && rows.find((row) => row.key === this.addedKey);
     if (added) [this.selected, this.addedKey] = [added.id, null];
@@ -370,7 +363,7 @@ export default class PrioryDesk extends View {
     const body = wide
       ? h_flex().flex_1().min_h_0().items_stretch()
         .child(v_flex().id("desk-column").w(COLUMN).flex_none().min_h_0().overflow_y_scrollbar().p(S["space-4"]).gap(S["space-4"]).border_r(1).border_color(t.line)
-          .child(summary).child(this.upNext(ui, model)).child(this.sinceYouLooked(ui, model)))
+          .child(summary).child(this.upNext(ui, model)))
         .child(v_flex().flex_1().min_w_0().min_h_0()
           .child(v_flex().id("desk-table").flex_1().min_h_0().overflow_y_scrollbar().p(S["space-4"]).child(list))
           .child(ui.hints([["J", "K", "move"], ["Enter", "answer"], ["S", "snooze 1 h"], ["R", "resume or revive"], ["N", "add"]])))
@@ -575,20 +568,6 @@ export default class PrioryDesk extends View {
         .child(div().flex_1().min_w_0().whitespace_normal().text_color(t["text-3"]).child(entry.why))));
   }
 
-  /** @param {Ui} ui @param {Model} model */
-  sinceYouLooked(ui, model) {
-    const { t } = ui;
-    return v_flex().gap(S["space-1"]).flex_none()
-      .child(h_flex().gap(S["space-2"]).text_size(S["type-caption"][0])
-        .child(div().font_weight(600).child("Since you looked"))
-        .when(Boolean(model.since.from), (el) => el.child(div().text_color(t["text-3"]).child(String(model.since.from)))))
-      .when(!model.since.rows.length, (el) => el.child(ui.note("Nothing happened since you looked. Steps that end, messages and reports show here.")))
-      .children(model.since.rows.map((/** @type {Model["since"]["rows"][number]} */ event, /** @type {number} */ i) => h_flex().id(`since-${i}`).gap(S["space-2"]).py(S["space-1"]).items_start().text_size(S["type-caption"][0])
-        .border_t(1).border_color(t.line)
-        .child(div().flex_none().child(ui.mono(event.key ?? "")))
-        .child(div().flex_1().min_w_0().whitespace_normal().text_color(t["text-2"]).child(copyable(`since-what-${i}`, event.whatSpans)))
-        .child(div().flex_none().font_family(ui.fonts.mono).text_color(t["text-3"]).child(event.time))));
-  }
 }
 
 // The Desk's small parts, drawn with Priory's tokens resolved for Herdr's appearance.
