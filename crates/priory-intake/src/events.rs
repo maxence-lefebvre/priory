@@ -1562,6 +1562,21 @@ pub struct AskPosted {
     pub plan_file: Option<serde_json::Value>,
 }
 
+/// A runner posts a note one of its tasks sent with the `notify` tool. Only a view-only machine
+/// keeps it, as a report on its desk, and notifies for it as it does for another runner's ask.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NotifyPosted {
+    /// The runner whose task sent the note.
+    pub runner: String,
+    /// The key of the task that sent it.
+    pub key: String,
+    /// The note's one-line title, at most 120 characters: the notification shows only this.
+    pub title: String,
+    /// The note's detail, for the desk only, or null.
+    pub text: Option<String>,
+}
+
 /// A person comments on lines of the plan an ask of another runner shows, with
 /// `POST /api/asks/RUNNER:ASK/comments`. Only that runner applies it, with the checks of a local
 /// comment.

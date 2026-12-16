@@ -1582,6 +1582,28 @@ never posted. Subject: `<runner>:<ask>`.
 }
 ```
 
+### `priory.notify.posted`
+
+A runner posts a note one of its tasks sent with the [`notify` tool](tools.md#notifytitle-text).
+Only a view-only machine keeps it, as a report on its desk, and notifies for it once, as it does
+for another runner's ask. Subject: `<runner>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner whose task sent the note |
+| `key` | string | The key of the task that sent it |
+| `title` | string | The note's title, at most 120 characters: the notification shows only this |
+| `text` | string or null | The note's detail, for the desk only |
+
+```json
+{
+  "runner": "desktop",
+  "key": "github:acme/widgets#42",
+  "title": "Pull request #43 is green and ready for review",
+  "text": null
+}
+```
+
 ### `priory.ask.applied`
 
 The owner of an ask applied or refused an answer, dismiss or comment another machine sent.

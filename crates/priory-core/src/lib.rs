@@ -51,6 +51,7 @@ mod milestones;
 #[cfg(feature = "model")]
 mod model;
 pub mod news;
+mod notes;
 pub mod notice;
 mod notify;
 mod otlp;

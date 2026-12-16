@@ -8,9 +8,9 @@ use priory_factory::filters::{self, Labels};
 use priory_intake::intake::{
     self, ASK_ANSWERED as ANSWERED, ASK_APPLIED as APPLIED, ASK_COMMENTED as COMMENTED,
     ASK_DISMISSED as DISMISSED, ASK_POSTED as POSTED, ASK_UNCOMMENTED as UNCOMMENTED,
-    DIOCESE_ALIVE, OUTPUT, POOL_RELEASED, REQUEST_SETTLED as SETTLED, RUNNER_ALIVE as ALIVE,
-    TASK_ACTED as ACTED, TASK_APPLIED as ACT_APPLIED, TASK_CLAIMED as CLAIMED,
-    TASK_DROPPED as DROPPED, TASK_HELD as HELD,
+    DIOCESE_ALIVE, NOTIFY_POSTED, OUTPUT, POOL_RELEASED, REQUEST_SETTLED as SETTLED,
+    RUNNER_ALIVE as ALIVE, TASK_ACTED as ACTED, TASK_APPLIED as ACT_APPLIED,
+    TASK_CLAIMED as CLAIMED, TASK_DROPPED as DROPPED, TASK_HELD as HELD,
 };
 use priory_intake::log::Log;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -142,10 +142,11 @@ pub(crate) fn view(
 }
 
 /// The messages that name the runner they come from or go to, refused for a runner without a file.
-const NAMED: [&str; 12] = [
+const NAMED: [&str; 13] = [
     ALIVE,
     HELD,
     POSTED,
+    NOTIFY_POSTED,
     APPLIED,
     ANSWERED,
     DISMISSED,
@@ -233,6 +234,13 @@ pub(crate) fn handle(
         POSTED => {
             if text("runner") != me {
                 mirror(tx, message)?;
+            }
+            "noted"
+        }
+        // Only a view-only machine keeps another runner's note: it notifies for it, as for asks.
+        NOTIFY_POSTED => {
+            if trace.runner.is_none() && text("runner") != me {
+                crate::notes::mirror(tx, message)?;
             }
             "noted"
         }

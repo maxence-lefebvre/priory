@@ -233,6 +233,8 @@ subscribes:
 - for every other item the desk ranks as an alarm: an intake report when a poll fails, a prompt or
   an answer's command that turned `uncertain`, and a merge that
   [landed wrong](desk.md#the-next-thing);
+- for a worker's note from the [`notify` tool](../reference/tools.md#notifytitle-text), once, under
+  the `ask` kind. The note stays an `info` report on the desk, so it never repeats;
 - for a [queue stall](room.md) once its desk row turns an alarm, after 5 minutes, so a stall the
   sweep scripts end tells nobody. The daemon records that it queued the push, so a stall sends one
   across a restart;
@@ -255,11 +257,12 @@ A view-only daemon, such as the diocese's, stores subscriptions too, and notifie
 another runner posts: once when the ask first reaches it open, and once for each new revision.
 Before it sends, it reads the runner's last post again, and sends nothing when the ask closed, was
 asked again, or its runner snoozed it. It cannot notify for another runner's alarms, since it does
-not read their task states. A runner notifies for none of the asks it mirrors.
+not read their task states. A runner notifies for none of the asks it mirrors. Each runner also posts its tasks' notes, and the
+view-only daemon keeps each as a report and notifies for it once, as for an ask.
 
 Subscribe on the diocese only. While the diocese serves the web view and a browser subscribes there,
 its heartbeat says it sends ask notifications. Each runner that heard that heartbeat in the last 3
-minutes sends none for its own asks, so a browser subscribed on both gets each ask once. A runner
+minutes sends none for its own asks and notes, so a browser subscribed on both gets each ask and note once. A runner
 still sends its alarms. Since each runner decides when it sends, an ask queued as the diocese stops
 or comes back within those 3 minutes can reach a browser twice, or not at all.
 
@@ -321,7 +324,8 @@ that arrived during it notifies at its one repeat.
 
 With `[notify] desktop = true`, the daemon also runs `notify-send -- <title>` on its own machine,
 never through a shell. Each second it reads the desk's `next` ([desk.md](desk.md#the-next-thing)),
-and notifies once for each ask or alarm there, with the Web Push title. A to-do, a `pattern` or a
+and notifies once for each ask or alarm there, with the Web Push title. It also notifies once for
+each unread note of its own tasks, with the note's title. A to-do, a `pattern` or a
 long `memory` grant can be `next` too, and never notifies. A snoozed item never ranks,
 so it never notifies. The state file's `notified` table records each item told, so a restarted
 daemon does not tell it again.

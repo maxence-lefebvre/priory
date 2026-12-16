@@ -1,5 +1,5 @@
 //! Desktop notifications: `notify-send` with the title of each new next item on the desk that is an
-//! ask or an alarm, and nothing else, as Web Push sends.
+//! ask or an alarm, and of each worker's note, and nothing else, as Web Push sends.
 
 use crate::listing;
 use rusqlite::{Connection, OptionalExtension};
@@ -17,8 +17,8 @@ pub(crate) struct Desktop {
 }
 
 /// Runs `notify-send` once for the desk's next item, when it is an ask or an alarm not told yet,
-/// and once for each repeat in `again`. While quiet holds, the next item counts as told and
-/// nothing runs.
+/// once for each unread note not told yet, and once for each repeat in `again`. While quiet holds,
+/// the next item and the notes count as told and nothing runs.
 pub(crate) fn tick(
     db: &Connection,
     desktop: &mut Desktop,
@@ -36,6 +36,7 @@ pub(crate) fn tick(
             }
         }
     }
+    notes(db, desktop, quiet)?;
     let Some(next) = listing::next(db, now)? else {
         return Ok(());
     };
@@ -53,6 +54,32 @@ pub(crate) fn tick(
         // A launch that failed told nobody: forget the item so a fixed `notify-send` tells it.
         forget(db, &next)?;
         log(desktop, &error);
+    }
+    Ok(())
+}
+
+/// Tells each unread note of this machine's tasks once, by its title.
+fn notes(db: &Connection, desktop: &mut Desktop, quiet: bool) -> rusqlite::Result<()> {
+    let untold = db
+        .prepare(
+            "SELECT seq, data ->> '$.title' FROM inbox
+             WHERE type = ?1 AND subject = ?2 AND read IS NULL AND data ->> '$.runner' IS NULL
+             AND NOT EXISTS (SELECT 1 FROM notified
+               WHERE notified.kind = ?2 AND notified.item = CAST(inbox.seq AS TEXT))
+             ORDER BY seq",
+        )?
+        .query_map([crate::post::REPORT, crate::notes::SOURCE], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (seq, title) in untold {
+        db.execute(
+            "INSERT OR IGNORE INTO notified (kind, item) VALUES (?1, ?2)",
+            [crate::notes::SOURCE, &seq.to_string()],
+        )?;
+        if !quiet && let Err(error) = send(desktop, &title) {
+            log(desktop, &error);
+        }
     }
     Ok(())
 }
@@ -110,4 +137,36 @@ fn told_as(db: &Connection, next: &serde_json::Value) -> rusqlite::Result<String
         next["since"].as_str().map(str::to_owned)
     };
     Ok(format!("{id}@{}", when.unwrap_or_default()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quiet_tells_a_note_as_told_and_runs_nothing() {
+        let db = crate::state::memory();
+        crate::quiet::set(&db, "2999-01-01T00:00:00Z").unwrap();
+        db.execute(
+            "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+             VALUES ('n', 'priory.report', 'notify', '2026-12-16T10:00:00Z',
+               json_object('line', 'PR 7 is green', 'title', 'PR 7 is green', 'task', 1),
+               '[]', 'report')",
+            [],
+        )
+        .unwrap();
+        let mut desktop = Desktop::default();
+
+        tick(&db, &mut desktop, &[]).unwrap();
+
+        assert!(desktop.running.is_empty());
+        let told: i64 = db
+            .query_row(
+                "SELECT count(*) FROM notified WHERE kind = 'notify'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(told, 1, "the quiet note never tells later");
+    }
 }

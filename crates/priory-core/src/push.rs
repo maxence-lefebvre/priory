@@ -142,6 +142,8 @@ impl Kind {
             ("ask", _) => Some(Kind::Ask),
             (_, "blocked" | "failed" | "delivery") => Some(Kind::Stopped),
             (_, "report") => Some(Kind::Intake),
+            // A worker's note is news a person reads as an ask's, so asks' choice covers it.
+            (_, "notify") => Some(Kind::Ask),
             (_, "prompt" | "command") => Some(Kind::Uncertain),
             (_, "cap") => Some(Kind::Cap),
             (_, "landed") => Some(Kind::Landed),
@@ -718,6 +720,8 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
             })
         })
         .transpose()?
+    } else if state.as_deref() == Some("notify") {
+        crate::notes::notice(db, item, || diocese_pushes(db))?
     } else if state.as_deref() == Some("cap") {
         // Gone once the cap's window ended or its spend fell back under it.
         db.query_row(
@@ -1114,7 +1118,7 @@ mod tests {
         priory_runtime::runtime::remove_sealed(&home);
     }
 
-    /// The alarm states the state's triggers, the spend caps and deliveries queue.
+    /// The alarm states the state's triggers, the spend caps, deliveries and notes queue.
     fn states() -> Vec<String> {
         let db = crate::state::memory();
         let mut statement = db
@@ -1127,6 +1131,7 @@ mod tests {
             .collect();
         sources.push(include_str!("spend.rs").to_owned());
         sources.push(include_str!("deliver.rs").to_owned());
+        sources.push(include_str!("notes.rs").to_owned());
         let mut states = Vec::new();
         for source in sources {
             for queued in source.split("'alarm', ").skip(1) {
@@ -1154,8 +1159,8 @@ mod tests {
         assert_eq!(
             states,
             [
-                "blocked", "cap", "command", "delivery", "failed", "landed", "prompt", "report",
-                "stall"
+                "blocked", "cap", "command", "delivery", "failed", "landed", "notify", "prompt",
+                "report", "stall"
             ]
         );
         for state in &states {
@@ -1191,13 +1196,18 @@ mod tests {
     #[test]
     fn each_kind_takes_its_own_rows_and_a_kind_not_chosen_takes_its_default() {
         let today = [
-            "ask", "blocked", "cap", "command", "delivery", "failed", "prompt", "report",
+            "ask", "blocked", "cap", "command", "delivery", "failed", "notify", "prompt", "report",
         ];
         assert_eq!(gets(None), today);
         assert_eq!(gets(Some("{}")), today);
-        assert_eq!(gets(Some(r#"{"ask":false}"#)), today[1..]);
+        assert_eq!(
+            gets(Some(r#"{"ask":false}"#)),
+            [
+                "blocked", "cap", "command", "delivery", "failed", "prompt", "report"
+            ]
+        );
         for (only, rows) in [
-            (Kind::Ask, &["ask"][..]),
+            (Kind::Ask, &["ask", "notify"][..]),
             (Kind::Stopped, &["blocked", "delivery", "failed"]),
             (Kind::Intake, &["report"]),
             (Kind::Uncertain, &["command", "prompt"]),

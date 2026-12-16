@@ -11,7 +11,7 @@ use std::time::Duration;
 pub const REPORT: &str = "priory.report";
 
 /// The first segment of every message type the intake and the daemon publish.
-const DAEMON_SOURCES: [&str; 13] = [
+const DAEMON_SOURCES: [&str; 14] = [
     "attention",
     "autopilot",
     "cli",
@@ -20,6 +20,7 @@ const DAEMON_SOURCES: [&str; 13] = [
     "intake",
     "keep-busy",
     "linear",
+    "notify",
     "priory",
     "schedule",
     "slack",
