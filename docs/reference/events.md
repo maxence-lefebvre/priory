@@ -1383,9 +1383,10 @@ message's `time`. Subject: the runner.
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `runner` | string | The runner, named by its hostname |
+| `jam` | boolean, optional | Whether its queue is jammed, with the jam an alarm. A diocese ends its copy of the runner's jam when it is `false`. An older runner sends none |
 
 ```json
-{ "runner": "desktop" }
+{ "runner": "desktop", "jam": false }
 ```
 
 ### `priory.watch.posted`

@@ -1438,6 +1438,10 @@ pub struct KeyReleased {
 pub struct RunnerAlive {
     /// The runner, named by its hostname.
     pub runner: String,
+    /// Whether the runner's queue is jammed, with its jam an alarm. A diocese ends its copy of the
+    /// runner's jam when it is false. Absent means unknown: an older runner sends none.
+    #[serde(default)]
+    pub jam: Option<bool>,
 }
 
 /// A runner lists what its intake would watch: its open waits, holds, subscriptions and task

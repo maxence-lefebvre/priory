@@ -383,6 +383,7 @@ fn take_line(
             replied(crate::jam::tools::queue_move(
                 db,
                 &call,
+                peer,
                 trace.runner.as_deref(),
                 crate::stall::clock(),
             )?),
@@ -392,6 +393,7 @@ fn take_line(
             replied(crate::jam::tools::ask_release(
                 db,
                 &call,
+                peer,
                 trace.factory,
                 trace.runner.as_deref(),
                 crate::stall::clock(),

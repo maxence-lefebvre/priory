@@ -78,6 +78,9 @@ warning. Each action of the agent posts a note, and its result lists them.
 With several runners, a person usually subscribes on the diocese only. A runner posts its jam as
 `priory.jam.posted` when it turns an alarm and when it ends. The diocese keeps it on its desk, sends
 its push, and its heartbeat says `pushes_jams`, so a runner that hears it sends no push of its own.
+A runner's own heartbeat says `jam`, whether it has a jam that turned an alarm. The diocese ends
+its copy when that heartbeat says `false`, when the runner leaves the factory, and when its lease
+ends, so a jam whose end was lost, or whose runner went away, never stays an alarm.
 
 ### The agent and its actions
 
@@ -92,7 +95,8 @@ run gets tools of its own on its MCP server:
 - `ask_release`, to ask the live run of a task that holds a grant to finish or release it.
 
 Each tool posts a note. The daemon serves them only to a run whose task has the trigger
-`priory/jam`. It never cancels, holds or kills a run, and never removes files.
+`priory/jam`. The jam agent's session is on its MCP server's command line, which any process can
+read, so the daemon also checks that the process that sends a call runs in that run's pane. It never cancels, holds or kills a run, and never removes files.
 
 ### Acting once
 
@@ -117,3 +121,9 @@ until an earlier jam agent ends.
 - A holder's memory is its agent's declared `memory`, not what the run still does not use.
 - A head that waits and starts on alternate ticks restarts the clock each time.
 - The agent works in the `[sweep] repo`, so its worktree takes some disk.
+- A jam can lose its push when the log goes down just before it turns an alarm. Its runner heard
+  the diocese within the 3 minute gap, so it sends no push. Its post reaches the diocese after
+  that gap, so the diocese takes it for a backlog and sends none either. The desk still shows it.
+- The diocese's line is the one the runner posted when its jam turned an alarm. It is not updated
+  while the jam stays open, even when the holders change.
+- A diocese that restarts within 3 minutes of a jam's post may send that jam's push a second time.

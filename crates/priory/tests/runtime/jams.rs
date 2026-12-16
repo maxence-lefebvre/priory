@@ -82,6 +82,30 @@ fn query(setup: &Setup, sql: &str) -> Vec<String> {
         .unwrap()
 }
 
+/// The replies of a jam agent's tool server to `lines`, run in the pane of the run `session`.
+fn in_pane(setup: &Setup, session: &str, lines: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    let input = setup.dir.join(format!("mcp-{session}.jsonl"));
+    let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    fs::write(&input, text).unwrap();
+    let mut mcp = setup.command("sh");
+    mcp.arg("-c")
+        .arg(r#"exec "$0" mcp --session "$1" --jam < "$2""#)
+        .arg(env!("CARGO_BIN_EXE_priory"))
+        .arg(session)
+        .arg(&input);
+    let exit = setup.in_pane(session, &mcp).output();
+    assert!(
+        exit.status.success(),
+        "{}",
+        String::from_utf8_lossy(&exit.stderr)
+    );
+    String::from_utf8(exit.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
 /// The text of a `tools/call` reply, and whether it is an error.
 fn said(reply: &serde_json::Value) -> (String, bool) {
     let text = reply["result"]["content"][0]["text"]
@@ -172,9 +196,9 @@ fn the_jam_agent_moves_a_queued_task_and_asks_a_holder_to_release_and_a_person_s
         .map(|tool| tool["name"].as_str().unwrap().to_owned())
         .collect();
     assert!(!names.contains(&"queue_move".to_owned()), "{names:?}");
-    let refused = setup.mcp_with(
+    let refused = in_pane(
+        &setup,
         &worker,
-        &["--jam"],
         &[tool_call(
             "queue_move",
             json!({ "task": last, "top": true, "why": "no" }),
@@ -187,10 +211,28 @@ fn the_jam_agent_moves_a_queued_task_and_asks_a_holder_to_release_and_a_person_s
             true
         )
     );
-
-    let replies = setup.mcp_with(
+    // The jam agent's session is on its command line: a process outside its pane that sends it
+    // is refused, and nothing moves.
+    let spoofed = setup.mcp_with(
         &jam,
         &["--jam"],
+        &[tool_call(
+            "queue_move",
+            json!({ "task": last, "top": true, "why": "Mine first." }),
+        )],
+    );
+    let (text, error) = said(&spoofed[0]);
+    assert!(
+        error
+            && text.starts_with(&format!(
+                "queue_move: the process that sent it is not session {jam}'s run"
+            )),
+        "{text}"
+    );
+
+    let replies = in_pane(
+        &setup,
+        &jam,
         &[
             tool_call(
                 "queue_move",

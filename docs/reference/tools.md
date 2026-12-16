@@ -832,7 +832,9 @@ noted as inbox 41; a person gets one notification. It does not end your turn.
 
 Only the run of a [jam agent](../daemon/room.md#jams), whose task has the trigger `priory/jam`, gets
 these two tools. The daemon refuses them to every other run with `unknown tool <name>: only a jam
-agent's run has it`. Neither ends the turn, and each posts a note, as [`notify`](#notifytitle-text)
+agent's run has it`. It reads the session of the process that sends the call from its run's pane, and
+refuses a call whose session differs, such as a worker's that names the jam agent's session:
+`<name>: the process that sent it is not session <session>'s run (<why>). Priory changed nothing.` Neither ends the turn, and each posts a note, as [`notify`](#notifytitle-text)
 does, without its 10 minute gap.
 
 `queue_move` moves a queued task as `priory move` does:

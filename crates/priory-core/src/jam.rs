@@ -206,11 +206,7 @@ pub(crate) fn mirror(tx: &Transaction, message: &Message, now: Timestamp) -> rus
         return Ok(());
     };
     // A new posted jam ends the one before it, whose end may be lost or still on its way.
-    tx.execute(
-        "UPDATE jams SET ended = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-         WHERE runner = ?1 AND ended IS NULL",
-        [runner],
-    )?;
+    forget(tx, runner)?;
     if data["state"] != "opened" {
         return Ok(());
     }
@@ -242,6 +238,45 @@ pub(crate) fn mirror(tx: &Transaction, message: &Message, now: Timestamp) -> rus
             "UPDATE jams SET row = ?2 WHERE id = ?1",
             params![jam, tx.last_insert_rowid()],
         )?;
+    }
+    Ok(())
+}
+
+/// Whether this runner has an open jam that turned an alarm, which its alive message says, so a
+/// diocese ends its copy once the runner says it has none.
+pub(crate) fn open(db: &Connection) -> rusqlite::Result<bool> {
+    db.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM jams WHERE {OWN} AND alarmed IS NOT NULL)"),
+        [],
+        |row| row.get(0),
+    )
+}
+
+/// Ends the open jam this view-only machine keeps for `runner`.
+pub(crate) fn forget(db: &Connection, runner: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE jams SET ended = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+         WHERE runner = ?1 AND ended IS NULL",
+        [runner],
+    )?;
+    Ok(())
+}
+
+/// Ends each kept jam whose runner is gone at `now`, retired or lost, since no message of its
+/// will end it.
+pub(crate) fn forget_gone(
+    db: &Connection,
+    factory: &Factory,
+    now: Timestamp,
+) -> rusqlite::Result<()> {
+    let runners: Vec<String> = db
+        .prepare("SELECT DISTINCT runner FROM jams WHERE runner IS NOT NULL AND ended IS NULL")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for runner in runners {
+        if crate::runners::gone(db, factory, &runner, now)? {
+            forget(db, &runner)?;
+        }
     }
     Ok(())
 }

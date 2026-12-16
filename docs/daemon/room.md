@@ -148,7 +148,8 @@ is on by default. `priory ack jam <id>` turns the row into a warning.
 
 With several runners, each runner keeps its own jam. A runner posts its jam on the log when it turns
 an alarm and when it ends, and a diocese shows it as `the queue on <runner> is jammed` and sends its
-push ([serve.md](serve.md#several-runners)).
+push ([serve.md](serve.md#several-runners)). The diocese also ends its copy when the runner's
+`priory.runner.alive` says `jam: false`, when the runner leaves the factory, and when its lease ends.
 
 While a stall is open, the jam shows no row, sends no push and starts no agent: the stall has its
 own alarm and sweeper. A stall that ends into backpressure shows the jam at once when it is past
@@ -169,7 +170,8 @@ queued task to a band or a place in its band, with the rules of `priory move`, a
 asks the live run of a task that holds a grant to finish or release it, as a person's `say` does.
 Each action posts a [note](../reference/tools.md#notifytitle-text), so a person sees it. It never
 cancels, holds or kills a run. It ends `acted` or `waited` with a summary that lists each action and
-its reason. The daemon refuses both tools to every other run, and offers no tool that cancels.
+its reason. The daemon refuses both tools to every other run, and to a process outside the jam agent's pane that
+names its session. It offers no tool that cancels.
 
 ## Known limits
 

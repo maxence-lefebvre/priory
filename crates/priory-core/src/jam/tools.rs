@@ -1,11 +1,13 @@
 //! The jam agent's own tools: `queue_move` moves a queued task as `priory move` does, and
 //! `ask_release` asks a run that holds a memory grant to finish or release it. Only a run of a jam
-//! agent's task may call them, and each action posts a note a person sees.
+//! agent's task may call them, from a process of that run, and each action posts a note a person
+//! sees.
 
 use crate::state::Place;
 use crate::tools::Call;
 use jiff::Timestamp;
 use priory_factory::factory::Factory;
+use priory_runtime::peer::{self, Peer};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::Value;
 
@@ -26,6 +28,23 @@ fn agent(tx: &Transaction, session: &str, tool: &str) -> rusqlite::Result<Result
             "unknown tool {tool}: only a jam agent's run has it"
         )),
     })
+}
+
+/// Why `peer` may not call `tool` as the run of `session`: its process is in no run's pane, or in
+/// another run's. Off Linux, where the daemon cannot read the sender, the session the call names.
+fn sender(peer: Peer, session: &str, tool: &str) -> Option<String> {
+    if peer == Peer::Unread && !cfg!(target_os = "linux") {
+        return None;
+    }
+    let why = match peer::session_of(peer) {
+        Ok(Some(own)) if own == session => return None,
+        Ok(Some(_)) => "it runs in another run's pane".to_owned(),
+        Ok(None) => peer::refusal(peer).unwrap_or_else(|| "it runs in no run's pane".to_owned()),
+        Err(why) => why,
+    };
+    Some(format!(
+        "{tool}: the process that sent it is not session {session}'s run ({why}). Priory changed nothing."
+    ))
 }
 
 /// The non-empty string field `name` of `arguments`, trimmed.
@@ -107,9 +126,13 @@ fn moved_to(band: Option<&str>, place: Option<&Place>) -> String {
 pub(crate) fn queue_move(
     db: &mut Connection,
     call: &Call,
+    peer: Peer,
     runner: Option<&str>,
     now: Timestamp,
 ) -> rusqlite::Result<Result<String, String>> {
+    if let Some(refused) = sender(peer, &call.session, "queue_move") {
+        return Ok(Err(refused));
+    }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let me = match agent(&tx, &call.session, "queue_move")? {
         Ok(me) => me,
@@ -150,10 +173,14 @@ pub(crate) fn queue_move(
 pub(crate) fn ask_release(
     db: &mut Connection,
     call: &Call,
+    peer: Peer,
     factory: &Factory,
     runner: Option<&str>,
     now: Timestamp,
 ) -> rusqlite::Result<Result<String, String>> {
+    if let Some(refused) = sender(peer, &call.session, "ask_release") {
+        return Ok(Err(refused));
+    }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let me = match agent(&tx, &call.session, "ask_release")? {
         Ok(me) => me,

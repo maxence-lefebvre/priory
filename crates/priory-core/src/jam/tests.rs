@@ -384,3 +384,175 @@ fn a_diocese_keeps_a_backlog_jam_older_than_the_heartbeat_gap_unpushed() {
     assert!(row(&db, at(40)).is_some(), "the desk shows it");
     assert_eq!(pushes(&db), 0, "its runner pushed it during the outage");
 }
+
+/// A process that sets `PRIORY_SESSION` to `session`, as a run's pane does.
+#[cfg(target_os = "linux")]
+fn pane(session: &str) -> std::process::Child {
+    std::process::Command::new("sleep")
+        .arg("30")
+        .env("PRIORY_SESSION", session)
+        .spawn()
+        .unwrap()
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_jam_tool_call_moves_only_from_the_jam_agents_own_pane() {
+    use priory_runtime::peer::{self, Peer};
+    let mut db = queue();
+    db.execute_batch(
+        "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+           VALUES (9, 'priory:jam', 'jam', 'unjam', 'running', 'priory/jam', 'j');
+         INSERT INTO runs (task, step, tmux, session) VALUES (9, 'unjam', 'priory-9', 'jam');",
+    )
+    .unwrap();
+    let call = crate::tools::Call {
+        tool: "queue_move".to_owned(),
+        session: "jam".to_owned(),
+        arguments: serde_json::json!({ "task": 4, "top": true, "why": "It is small." }),
+    };
+    let notes = |db: &Connection| -> i64 {
+        db.query_row("SELECT count(*) FROM inbox", [], |row| row.get(0))
+            .unwrap()
+    };
+    let (mut worker, mut agent) = (pane("s7"), pane("jam"));
+    // This test process stands in for the tmux server, so each child is a run's pane.
+    let sent = |db: &mut Connection, pid: u32| {
+        peer::with_server(std::process::id(), || {
+            tools::queue_move(db, &call, Peer::Process(pid), None, at(0)).unwrap()
+        })
+    };
+
+    let spoofed = sent(&mut db, worker.id());
+    let from_outside = tools::queue_move(
+        &mut db,
+        &call,
+        Peer::Process(std::process::id()),
+        None,
+        at(0),
+    )
+    .unwrap();
+    let before = notes(&db);
+    let moved = sent(&mut db, agent.id());
+
+    for child in [&mut worker, &mut agent] {
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+    assert_eq!(
+        spoofed,
+        Err(
+            "queue_move: the process that sent it is not session jam's run (it runs in another \
+             run's pane). Priory changed nothing."
+                .to_owned()
+        )
+    );
+    assert!(from_outside.is_err(), "{from_outside:?}");
+    assert_eq!(before, 0, "a refused call posted a note");
+    assert_eq!(
+        moved,
+        Ok("task 4 moved to the top; a person gets a note".to_owned())
+    );
+    assert_eq!(notes(&db), 1);
+}
+
+/// A factory whose runners are `runners`, loaded from a new folder.
+fn with_runners(runners: &[&str]) -> Factory {
+    let dir = std::env::temp_dir().join(format!("priory-jam-runners-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(dir.join("runners")).unwrap();
+    std::fs::write(dir.join("factory.toml"), "name = \"jams\"\n").unwrap();
+    for runner in runners {
+        let file = dir.join(format!("runners/{runner}.toml"));
+        std::fs::write(file, "platform = { os = \"linux\" }\n").unwrap();
+    }
+    let factory = priory_factory::factory::load(&dir).0;
+    let _ = std::fs::remove_dir_all(&dir);
+    factory
+}
+
+/// A diocese that keeps runner desktop's opened jam, posted a minute before `at(40)`.
+fn kept() -> Connection {
+    let mut db = queue();
+    let tx = db.transaction().unwrap();
+    mirror(&tx, &jam_posted("opened", 1), at(40)).unwrap();
+    tx.commit().unwrap();
+    db
+}
+
+/// Reads runner desktop's alive message `data` at `time` on a view-only machine.
+fn alive(db: &mut Connection, factory: &Factory, data: Value, time: Timestamp) {
+    let trace = crate::trace::Trace {
+        factory,
+        revision: None,
+        machine: None,
+        runner: None,
+        usage: |_, _| None,
+    };
+    let tx = db.transaction().unwrap();
+    let message = Message::new(priory_intake::intake::RUNNER_ALIVE, data).time(time);
+    crate::runners::handle(&tx, &message, "diocese", &trace, None).unwrap();
+    tx.commit().unwrap();
+}
+
+#[test]
+fn a_diocese_ends_a_kept_jam_only_when_its_runners_alive_says_it_has_none() {
+    let factory = with_runners(&["desktop"]);
+    let mut db = kept();
+
+    alive(&mut db, &factory, json!({ "runner": "desktop" }), at(40));
+    assert!(row(&db, at(40)).is_some(), "an older runner says nothing");
+    alive(
+        &mut db,
+        &factory,
+        json!({ "runner": "desktop", "jam": true }),
+        at(40),
+    );
+    assert!(row(&db, at(40)).is_some(), "the runner is still jammed");
+    alive(
+        &mut db,
+        &factory,
+        json!({ "runner": "desktop", "jam": false }),
+        at(41),
+    );
+    assert_eq!(row(&db, at(41)), None);
+}
+
+#[test]
+fn a_diocese_ends_a_kept_jam_whose_runner_is_retired_or_lost() {
+    let db = kept();
+    forget_gone(&db, &with_runners(&["laptop"]), at(40)).unwrap();
+    assert_eq!(row(&db, at(40)), None, "a retired runner's jam stays");
+
+    let factory = with_runners(&["desktop"]);
+    let mut db = kept();
+    alive(&mut db, &factory, json!({ "runner": "desktop" }), at(40));
+    forget_gone(&db, &factory, at(69)).unwrap();
+    assert!(row(&db, at(69)).is_some(), "the runner's lease still runs");
+    forget_gone(&db, &factory, at(70)).unwrap();
+    assert_eq!(row(&db, at(70)), None, "a lost runner's jam stays");
+}
+
+#[test]
+fn a_runners_alive_says_it_is_jammed_only_while_its_jam_is_an_alarm() {
+    let factory = with_runners(&["desktop"]);
+    let mut db = queue();
+    let said = |db: &mut Connection, minute: i64| -> Value {
+        crate::runners::tick(db, "desktop", &factory, at(minute), &mut None).unwrap();
+        let sent: String = db
+            .query_row(
+                "SELECT message FROM sends WHERE message LIKE '%runner.alive%'
+                 ORDER BY id DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        serde_json::from_str::<Value>(&sent).unwrap()["data"]["jam"].clone()
+    };
+
+    waits(&db, Some((3, &short("memory", "6.0 GB"))));
+    assert_eq!(said(&mut db, 1), json!(false), "the jam is no alarm yet");
+    alarm(&db, Some("desktop"), AFTER, at(30)).unwrap();
+    assert_eq!(said(&mut db, 30), json!(true));
+    waits(&db, None);
+    assert_eq!(said(&mut db, 31), json!(false));
+}

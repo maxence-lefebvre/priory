@@ -182,7 +182,12 @@ pub(crate) fn handle(
             renew(tx, text("runner"), message.time)?;
             match trace.runner.as_deref() {
                 // A view-only machine has no alive message of its own, and takes nothing.
-                None => offer(tx, None, trace.factory, message.time)?,
+                None => {
+                    if message.data["jam"] == false {
+                        crate::jam::forget(tx, text("runner"))?;
+                    }
+                    offer(tx, None, trace.factory, message.time)?;
+                }
                 Some(me) if text("runner") == me => {
                     take_over(tx, me, trace.factory, message)?;
                     release_picks(tx, me, trace.factory, message)?;
@@ -1623,7 +1628,7 @@ pub(crate) fn tick(
     if *said != Some(minute) {
         let alive = stamped(
             ALIVE,
-            json!({ "runner": me }),
+            json!({ "runner": me, "jam": crate::jam::open(&tx)? }),
             &format!("alive/{me}/{minute}"),
         );
         send(&tx, &alive.subject(me).time(now))?;
@@ -2134,6 +2139,28 @@ pub fn away(db: &Connection, runner: &str) -> Result<Option<String>, String> {
     Ok(Some(
         alive.map_or_else(|| "never".to_owned(), |at| at.to_string()),
     ))
+}
+
+/// Whether runner `runner` is gone at `now`: retired from the factory, or lost, its lease over as
+/// `away` judges it.
+pub(crate) fn gone(
+    db: &Connection,
+    factory: &Factory,
+    runner: &str,
+    now: Timestamp,
+) -> rusqlite::Result<bool> {
+    if !factory.runners.contains_key(runner) {
+        return Ok(true);
+    }
+    let alive = db
+        .query_row(
+            "SELECT alive FROM leases WHERE runner = ?1",
+            [runner],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()?
+        .and_then(|second| Timestamp::from_second(second).ok());
+    Ok(lapsed(alive, diocese(db)?, now))
 }
 
 /// What runner `runner` made of the action sent as `submission`, once this machine read it:

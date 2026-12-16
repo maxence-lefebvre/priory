@@ -510,6 +510,9 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             factory.jam_after(),
             stall::clock(),
         )?;
+        if trace.runner.is_none() {
+            crate::jam::forget_gone(&db, factory, stall::clock())?;
+        }
         crate::review::record(&db, factory, stall::clock())?;
         let again = crate::repeat::tick(&db, factory.desk_repeat(), stall::clock())?;
         push::tick(&db, &home, &mut pushing)?;
