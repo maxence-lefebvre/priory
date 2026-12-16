@@ -179,8 +179,9 @@ It reads and prices the same records as `report --cost`, plus the costs other ru
   [view-only machine](runners.md#a-machine-that-only-views) counts every runner, and a runner
   counts each of its own records once, since it skips each row whose id is in its trace.
 - A cost message counts at its record's `time`, for its window and its day, not when it was sent.
-- The first ticks after the upgrade that brought cost messages send each earlier priced record,
-  200 a tick, oldest first. A machine that upgrades after another runner sent them counts them
+- The first ticks of a daemon that runs as a runner on a build with cost messages send each
+  earlier priced record, 200 a tick, oldest first. That covers the records a lone daemon wrote
+  before a second runner joined, since it sends no cost while its factory has one runner. A machine that upgrades after another runner sent them counts them
   too: a build before cost messages kept each one in its `inbox` as `ignored`.
 - A runner on a build before cost messages sends none, so its costs show on its own machine only.
 

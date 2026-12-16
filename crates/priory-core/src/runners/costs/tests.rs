@@ -23,12 +23,17 @@ fn pair() -> Pair {
 /// Runner `index`'s daemon records a handler call of `input` tokens of model `m1` on a task of its
 /// own, then puts what it queued on the log.
 fn spend(pair: &mut Pair, index: usize, input: i64) {
+    spend_as(pair, index, input, Some(RUNNERS[index]));
+}
+
+/// As `spend`, from a daemon whose trace names `runner`: `None` while its factory has one runner.
+fn spend_as(pair: &mut Pair, index: usize, input: i64, runner: Option<&str>) {
     let db = &mut pair.dbs[index];
     db.execute_batch(&format!(
         "INSERT INTO tasks (key, workflow, step, state, trigger, source)
            VALUES ('cli:{input}', 'implement', 'build', 'running', 'cli', '');
          INSERT INTO runs (task, step, tmux, session)
-           VALUES (last_insert_rowid(), 'build', 'priory-{input}', 's');"
+           VALUES (last_insert_rowid(), 'build', 'priory-{input}', 's{input}');"
     ))
     .unwrap();
     let run = db.last_insert_rowid();
@@ -36,7 +41,7 @@ fn spend(pair: &mut Pair, index: usize, input: i64) {
         factory: &pair.factories[index],
         revision: None,
         machine: None,
-        runner: Some(RUNNERS[index].to_owned()),
+        runner: runner.map(str::to_owned),
         usage: |_, _| None,
     };
     let tx = db.transaction().unwrap();
@@ -221,7 +226,7 @@ fn tick_a(pair: &mut Pair) -> Vec<String> {
 fn an_upgraded_runner_sends_each_earlier_record_once_across_a_restart() {
     let mut pair = pair();
     let older = older_records(&pair.dbs[0], 450);
-    // As the upgrade left the file: every record so far predates the live sends.
+    // As the first runner tick left the file: every record so far predates the live sends.
     pair.dbs[0]
         .execute_batch(
             "DELETE FROM cost_backfill;
@@ -246,4 +251,32 @@ fn an_upgraded_runner_sends_each_earlier_record_once_across_a_restart() {
     let sent: BTreeSet<String> = std::iter::once(first).chain(rest).flatten().collect();
     assert_eq!(sent, older.into_iter().collect());
     assert!(!sent.contains(&live));
+}
+
+#[test]
+fn records_a_lone_runner_wrote_after_the_upgrade_reach_the_runner_that_joins_later() {
+    let mut pair = pair();
+    // One runner: its daemon names no runner, so it sends nothing live.
+    for input in [1_000_000, 2_000_000, 3_000_000] {
+        spend_as(&mut pair, 0, input, None);
+    }
+    assert_eq!(cost_rows(&pair.dbs[1]), 0);
+
+    // A second runner joins, and `a`'s daemon ticks as a runner.
+    tick(
+        &mut pair.dbs[0],
+        "a",
+        &pair.factories[0],
+        Timestamp::now(),
+        &mut None,
+    )
+    .unwrap();
+    for message in published(&pair.dbs[0]) {
+        pair.publish(message, 0);
+    }
+
+    assert_eq!(
+        spent(&costs(&pair.dbs[1])),
+        (6.0, vec![("a".to_owned(), 6.0)])
+    );
 }

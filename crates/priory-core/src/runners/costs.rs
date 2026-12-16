@@ -1,5 +1,5 @@
-//! After the upgrade that brought cost messages, a runner sends the cost of each priced record it
-//! wrote before, so every machine counts its earlier spend too.
+//! Once a daemon runs as a runner, it sends the cost of each priced record it wrote before, so
+//! every machine counts its earlier spend too.
 
 use crate::trace::cost::{self, PRICED_TYPES};
 use rusqlite::{OptionalExtension, Transaction, params};
@@ -11,6 +11,12 @@ const CHUNK: usize = 200;
 /// Sends the cost of the next `CHUNK` priced records that runner `me` wrote before its live sends,
 /// oldest first, and drops the cursor once none is left.
 pub(crate) fn backfill(tx: &Transaction, me: &str) -> rusqlite::Result<()> {
+    // A lone daemon sends no cost, so the records to backfill end where its first runner tick is.
+    tx.execute(
+        "UPDATE cost_backfill SET until = (SELECT coalesce(max(seq), 0) FROM trace)
+         WHERE until IS NULL",
+        [],
+    )?;
     let cursor = tx
         .query_row("SELECT next, until FROM cost_backfill", [], |row| {
             Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))

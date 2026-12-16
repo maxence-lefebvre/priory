@@ -136,10 +136,12 @@ Three cases differ:
 - **A machine that joins.** A new runner or view-only machine reads the log from the start, so it
   reads every cost message ever published. It needs no backfill of its own.
 - **A runner that upgrades.** Records written before its build had the slice never went to the log.
-  On its first tick with the slice, the runner publishes every earlier priced record, oldest first,
-  200 per tick, and keeps a cursor in its state file. The cursor stops at the first record the
-  live hook already sent, so no record goes out twice by design. A restart carries on from the
-  cursor, and a repeat adds nothing, since a message's id is its record's id.
+  On its first tick as a runner with the slice, it publishes every earlier priced record, oldest
+  first, 200 per tick, and keeps a cursor in its state file. That first tick, not the upgrade,
+  fixes where the cursor stops: a lone daemon sends no cost, so the records it wrote before a
+  second runner joined count as earlier too. The cursor may reach a few records the live hook
+  already sent. A restart carries on from the cursor, and a repeat adds nothing, since a message's
+  id is its record's id.
   `priory.request.settled` uses the same first-tick rule ([runners.md](../daemon/runners.md)).
 - **A machine that upgrades after another runner's backfill.** Its older build read those cost
   messages and kept them in `inbox` as `ignored`. The new build counts them at once, since the
