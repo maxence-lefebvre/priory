@@ -906,8 +906,13 @@ fn changes(db: &Connection, person: &str) -> rusqlite::Result<BTreeMap<i64, Stri
 
 /// The runs live or started since `since`, or every run without it, newest first, each with its
 /// task, its result's outcome and the model and tokens its `factory.step.ended` event recorded,
-/// as `runs`, with the number of runs left out as `older`.
-pub fn recent_runs(db: &Connection, since: Option<&str>) -> rusqlite::Result<Value> {
+/// as `runs`, with the number of runs left out as `older`. Another runner's live run shows only
+/// while it is in `runners`, when given, and its lease holds.
+pub fn recent_runs(
+    db: &Connection,
+    since: Option<&str>,
+    runners: Option<&[String]>,
+) -> rusqlite::Result<Value> {
     let older: i64 = db.query_row(
         "SELECT (SELECT count(*) FROM runs WHERE ended IS NOT NULL AND started < ?1)
            + (SELECT count(*) FROM remote_runs WHERE ended IS NOT NULL
@@ -938,7 +943,7 @@ pub fn recent_runs(db: &Connection, since: Option<&str>) -> rusqlite::Result<Val
         parse_run(run);
     }
     // Another runner's runs come from its posts, newest first among this runner's.
-    runs.extend(crate::runners::remote_runs(db, since)?);
+    runs.extend(crate::runners::remote_runs(db, since, runners)?);
     runs.sort_by(|a, b| {
         let started = |run: &Value| run["started"].as_str().unwrap_or_default().to_owned();
         started(b).cmp(&started(a))
@@ -1288,13 +1293,15 @@ fn asks_of(
 
 /// The factory's bands highest first, its requestable and opted-out workflows (`null` without the factory), its `[request]` workflow, the waiting tasks in start order, then the held ones with
 /// their hold, the live runs, and the tasks that ended in the last day, each with its title, and up next: the next three runs, with `schedules`' firings.
-/// `lanes` gives each capped lane's running count, cap in force and window.
+/// `lanes` gives each capped lane's running count, cap in force and window. Another runner's live run
+/// shows only while it is in `runners`, when given, and its lease holds.
 pub fn queue(
     db: &Connection,
     schedules: &[(String, Trigger)],
     offered: Option<(&[String], &[String])>,
     default_workflow: Option<&str>,
     lanes: &BTreeMap<String, Lane>,
+    runners: Option<&[String]>,
     now: Timestamp,
 ) -> rusqlite::Result<Value> {
     let waiting = format!(
@@ -1342,7 +1349,7 @@ pub fn queue(
         ),
         [],
     )?;
-    let live = crate::runners::remote_runs(db, None)?
+    let live = crate::runners::remote_runs(db, None, runners)?
         .into_iter()
         .filter(|run| run["ended"].is_null())
         .map(|run| {
@@ -2640,7 +2647,7 @@ mod tests {
         .unwrap();
 
         let task = task(&db, 1).unwrap().unwrap();
-        let runs = recent_runs(&db, None).unwrap();
+        let runs = recent_runs(&db, None, None).unwrap();
 
         assert_eq!(
             task["runs"][1]["usage"],

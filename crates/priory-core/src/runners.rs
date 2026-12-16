@@ -2214,9 +2214,11 @@ pub(crate) fn gone(
     runner: &str,
     now: Timestamp,
 ) -> rusqlite::Result<bool> {
-    if !factory.runners.contains_key(runner) {
-        return Ok(true);
-    }
+    Ok(!factory.runners.contains_key(runner) || lost(db, runner, now)?)
+}
+
+/// Whether runner `runner`'s lease is over at `now`, as `away` judges it.
+pub(crate) fn lost(db: &Connection, runner: &str, now: Timestamp) -> rusqlite::Result<bool> {
     let alive = db
         .query_row(
             "SELECT alive FROM leases WHERE runner = ?1",

@@ -223,3 +223,82 @@ fn a_view_only_machine_counts_the_persons_answer_to_another_runners_ask() {
     assert_eq!(theirs.0, json!(1), "{theirs:?}");
     assert_eq!(attention(&laptop), theirs);
 }
+
+#[test]
+fn a_runner_posts_the_end_of_a_run_it_started_9_days_ago_and_the_model_its_trace_names_later() {
+    let (a, _laptop, _ask, address) = asked_on_a_viewed("view-only-old-run");
+    let db = rusqlite::Connection::open(a.dir.join("priory.db")).unwrap();
+    let run: i64 = db
+        .query_row(
+            "INSERT INTO runs (task, step, tmux, session, started, ended, ended_as, agent)
+             VALUES (1, 'approve', 'gone', 'gone',
+               strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-9 days'),
+               strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 minute'), 'exited', 'implementer')
+             RETURNING id",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    logged(
+        &a,
+        "priory.run.posted",
+        json!({ "runner": "a", "run": run, "end": "exited", "model": null }),
+    );
+    until_get(&address, "/api/runs?all=1", |runs| {
+        keyed(&runs["runs"], ASKED_KEY)
+            .iter()
+            .any(|listed| listed["run"] == run && listed["end"] == "exited")
+    });
+
+    let event = json!({ "data": { "run": run.to_string(), "model": "m-late",
+        "tokens": { "input": 5, "output": 1, "cache_read": 0, "cache_write": 0 } } });
+    db.execute(
+        "INSERT INTO trace (id, type, time, event) VALUES ('late-end', 'factory.step.ended',
+           strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?1)",
+        [event.to_string()],
+    )
+    .unwrap();
+
+    logged(
+        &a,
+        "priory.run.posted",
+        json!({ "runner": "a", "run": run, "model": "m-late" }),
+    );
+    let runs = until_get(&address, "/api/runs?all=1", |runs| {
+        keyed(&runs["runs"], ASKED_KEY)
+            .iter()
+            .any(|listed| listed["run"] == run && listed["model"] == "m-late")
+    });
+    let listed = keyed(&runs["runs"], ASKED_KEY);
+    assert_eq!(listed[0]["tokens"]["input"], json!(5), "{runs}");
+}
+
+#[test]
+fn a_view_only_machine_drops_the_live_run_of_a_runner_retired_or_lapsed() {
+    let (a, mut laptop, _ask, address) = asked_on_a_viewed("view-only-gone-runs");
+    a.publish(&Message::new(
+        "priory.run.posted",
+        json!({
+            "runner": "a", "run": 9999, "key": ASKED_KEY, "title": null, "step": "approve",
+            "agent": "implementer", "started": T0, "ended": null, "end": null,
+            "outcome": null, "model": null, "tokens": null,
+        }),
+    ));
+    let live = |queue: &serde_json::Value| keyed(&queue["running"], ASKED_KEY).len();
+    until_get(&address, "/api/queue", |queue| live(queue) == 1);
+
+    // Runner `a` leaves the factory: it can post no end any more.
+    let file = laptop.dir.join("factory/runners/a.toml");
+    let settings = fs::read_to_string(&file).unwrap();
+    fs::remove_file(&file).unwrap();
+    until_get(&address, "/api/queue", |queue| live(queue) == 0);
+    fs::write(&file, settings).unwrap();
+    until_get(&address, "/api/queue", |queue| live(queue) == 1);
+
+    // Years on, runner `a`'s lease is over.
+    laptop.crash();
+    let address = laptop.start_viewing("2030-01-01T00:00:00Z");
+    let queue = until_get(&address, "/api/queue", |queue| live(queue) == 0);
+    let (_, runs) = runner_http(&address, "GET", "/api/runs?all=1", "");
+    assert!(keyed(&runs["runs"], ASKED_KEY).is_empty(), "{runs} {queue}");
+}

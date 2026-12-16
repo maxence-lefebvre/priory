@@ -1342,8 +1342,10 @@ Subject: the task's key.
 A runner posts one of its runs when it starts, when it ends and when its result or its tokens are
 recorded. Only a factory with runner files sends it. Every other machine keeps the newest post of
 each run and lists it in `/api/runs` and, while it is live, in `/api/queue`'s `running`, with its
-runner. After the upgrade that brought this message, a runner also posts its runs of the last 8
-days and its live runs, 200 a tick. Subject: the task's key.
+runner. A live run of a runner that left the factory or whose lease is over shows nowhere, since
+that runner can post no end. A runner posts a run's end whenever the run started. After the upgrade
+that brought this message, a runner also posts its live runs and the runs that ended in the last 8
+days, 200 a tick. Subject: the task's key.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
@@ -1382,7 +1384,8 @@ days and its live runs, 200 a tick. Subject: the task's key.
 A runner says that a pull request one of its tasks owned merged. Only a factory with runner files
 sends it. Every machine keeps one per pull request, and `priory costs`, `/api/costs` and the
 attention report count it with the merges of its own tasks, once per pull request. After the
-upgrade that brought this message, a runner also says each earlier merge in its inbox, 200 a tick.
+upgrade that brought this message, a runner also says each merge its inbox got in the last 8 days,
+200 a tick.
 Its id derives from the pull request, so a repeat adds nothing. Subject: the pull request.
 
 | Field | Type | Meaning |
