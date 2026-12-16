@@ -109,6 +109,8 @@ fn generated() -> Vec<(String, Value)> {
         event::<PoolReleased>("priory.pool.released"),
         event::<RequestSettled>("priory.request.settled"),
         event::<StepCost>("priory.step.cost"),
+        event::<RunPosted>("priory.run.posted"),
+        event::<PrMerged>("priory.pr.merged"),
         event::<KeyClaimed>("priory.key.claimed"),
         event::<KeyReleased>("priory.key.released"),
         event::<RunnerAlive>("priory.runner.alive"),

@@ -43,7 +43,7 @@ const CONDITIONS: &str = "(SELECT json_group_array(json_object('kind', kind, 'un
    HAVING count(*) > 0) AS conditions";
 
 /// A task's title: its TL;DR when set, else the first line of its request, cut to 120 characters.
-const TITLE: &str = "(SELECT substr(coalesce(nullif(task_text.tldr, ''),
+pub(crate) const TITLE: &str = "(SELECT substr(coalesce(nullif(task_text.tldr, ''),
      substr(task_text.request, 1, instr(task_text.request || char(10), char(10)) - 1)), 1, 120)
    FROM task_text WHERE task_text.task = tasks.id) AS title";
 
@@ -900,7 +900,9 @@ fn changes(db: &Connection, person: &str) -> rusqlite::Result<BTreeMap<i64, Stri
 /// as `runs`, with the number of runs left out as `older`.
 pub fn recent_runs(db: &Connection, since: Option<&str>) -> rusqlite::Result<Value> {
     let older: i64 = db.query_row(
-        "SELECT count(*) FROM runs WHERE ended IS NOT NULL AND started < ?1",
+        "SELECT (SELECT count(*) FROM runs WHERE ended IS NOT NULL AND started < ?1)
+           + (SELECT count(*) FROM remote_runs WHERE ended IS NOT NULL
+               AND runner IS NOT (SELECT name FROM runner) AND julianday(started) < julianday(?1))",
         [since],
         |row| row.get(0),
     )?;
@@ -922,9 +924,16 @@ pub fn recent_runs(db: &Connection, since: Option<&str>) -> rusqlite::Result<Val
          ORDER BY runs.id DESC",
         [since],
     )?;
-    for run in runs.as_array_mut().expect("rows are an array") {
+    let runs = runs.as_array_mut().expect("rows are an array");
+    for run in runs.iter_mut() {
         parse_run(run);
     }
+    // Another runner's runs come from its posts, newest first among this runner's.
+    runs.extend(crate::runners::remote_runs(db, since)?);
+    runs.sort_by(|a, b| {
+        let started = |run: &Value| run["started"].as_str().unwrap_or_default().to_owned();
+        started(b).cmp(&started(a))
+    });
     Ok(json!({ "runs": runs, "older": older }))
 }
 
@@ -986,7 +995,7 @@ fn tasks_since(
     }
     // Another runner's task carries no lane or grade of its own, so a filter keeps this runner's.
     if lane.is_none() && grade.is_none() {
-        crate::runners::with_remote_tasks(db, &mut tasks)?;
+        crate::runners::with_remote_tasks(db, &mut tasks, since)?;
     }
     // Another runner's task has no id here, so it gets a null `changed`.
     mark_changed(db, &mut tasks, "id")?;
@@ -1306,36 +1315,85 @@ pub fn queue(
         .expect("rows are an array")
         .iter_mut()
         .for_each(parse_json);
+    let up_next = up_next(db, &waiting, schedules, now)?;
+    // Another runner's tasks, by the state its held messages said, after this runner's own.
+    let remote = |states: &[&str], since: Option<&str>| {
+        crate::runners::remote_tasks_in(db, states, since).map(Value::from)
+    };
+    append(&mut waiting, remote(&["queued", "ready", "held"], None)?);
+    let mut asleep = asleep(db)?;
+    append(&mut asleep, remote(&["asleep"], None)?);
+    let mut running = rows(
+        db,
+        &format!(
+            "SELECT runs.id AS run, runs.task, tasks.key, {TITLE}, runs.step, runs.agent,
+               runs.started
+             FROM runs JOIN tasks ON tasks.id = runs.task WHERE runs.ended IS NULL
+             ORDER BY runs.id"
+        ),
+        [],
+    )?;
+    let live = crate::runners::remote_runs(db, None)?
+        .into_iter()
+        .filter(|run| run["ended"].is_null())
+        .map(|run| {
+            json!({ "run": run["run"], "runner": run["runner"], "task": null, "key": run["key"],
+                "title": run["title"], "step": run["step"], "agent": run["agent"],
+                "started": run["started"] })
+        })
+        .collect::<Vec<_>>();
+    append(&mut running, Value::from(live));
+    let mut ended = rows(
+        db,
+        &format!(
+            "SELECT id, key, {TITLE}, workflow, step, state, reason, changed AS ended FROM tasks
+             WHERE state IN ('done', 'failed', 'dropped')
+               AND changed >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day')
+             ORDER BY changed DESC, id DESC"
+        ),
+        [],
+    )?;
+    // A task's change time is the database clock's, as this runner's own ended tasks are read.
+    let day_ago: String = db.query_row(
+        "SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day')",
+        [],
+        |row| row.get(0),
+    )?;
+    let others =
+        crate::runners::remote_tasks_in(db, &["done", "failed", "dropped"], Some(&day_ago))?
+            .into_iter()
+            .map(|mut task| {
+                task["ended"] = task["since"].clone();
+                task["reason"] = Value::Null;
+                task
+            })
+            .collect::<Vec<_>>();
+    append(&mut ended, Value::from(others));
+    if let Some(ended) = ended.as_array_mut() {
+        ended.sort_by(|a, b| {
+            let at = |task: &Value| task["ended"].as_str().unwrap_or_default().to_owned();
+            at(b).cmp(&at(a))
+        });
+    }
     Ok(json!({
         "bands": state::band_names(db)?,
         "workflows": offered.map(|(requestable, _)| requestable),
         "opted_out": offered.map(|(_, opted_out)| opted_out),
         "default_workflow": default_workflow,
-        "up_next": up_next(db, &waiting, schedules, now)?,
+        "up_next": up_next,
         "lanes": capped_lanes(db, lanes, now)?,
         "waiting": waiting,
-        "asleep": asleep(db)?,
-        "running": rows(
-            db,
-            &format!(
-                "SELECT runs.id AS run, runs.task, tasks.key, {TITLE}, runs.step, runs.agent,
-                   runs.started
-                 FROM runs JOIN tasks ON tasks.id = runs.task WHERE runs.ended IS NULL
-                 ORDER BY runs.id"
-            ),
-            [],
-        )?,
-        "ended": rows(
-            db,
-            &format!(
-                "SELECT id, key, {TITLE}, workflow, step, state, reason, changed AS ended FROM tasks
-                 WHERE state IN ('done', 'failed', 'dropped')
-                   AND changed >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day')
-                 ORDER BY changed DESC, id DESC"
-            ),
-            [],
-        )?,
+        "asleep": asleep,
+        "running": running,
+        "ended": ended,
     }))
+}
+
+/// Adds the rows of `more` after those of `list`, both JSON arrays.
+fn append(list: &mut Value, more: Value) {
+    if let (Some(list), Value::Array(more)) = (list.as_array_mut(), more) {
+        list.extend(more);
+    }
 }
 
 /// Each lane with a `max_running`: its live runs, the cap in force at `now`, and the cap's
@@ -2053,8 +2111,8 @@ pub fn desk(
     let asleep: i64 = db.query_row(
         "SELECT count(*) FROM tasks WHERE state = 'asleep'",
         [],
-        |row| row.get(0),
-    )?;
+        |row| row.get::<_, i64>(0),
+    )? + crate::runners::remote_tasks_in(db, &["asleep"], None)?.len() as i64;
     let day_ago = (now - jiff::SignedDuration::from_hours(24)).to_string();
     let day = (day_ago.as_str(), now.to_string());
     let mut unrouted = 0;

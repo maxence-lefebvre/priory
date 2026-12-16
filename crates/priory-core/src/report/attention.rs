@@ -186,6 +186,98 @@ fn acts(db: &Connection, until: &str, key: &str) -> rusqlite::Result<Vec<Act>> {
         .collect()
 }
 
+/// The split's value of another runner's ask, from its mirrored post in `remote_asks.data`: its
+/// task's workflow from the claim's request, its lane or its kind.
+fn remote_key(by: &str) -> &'static str {
+    match by {
+        "workflow" => {
+            "coalesce((SELECT json_extract(request.data, '$.workflow') FROM claims
+               JOIN inbox AS request ON request.id = claims.request
+               WHERE claims.key = json_extract(remote_asks.data, '$.key')), '-')"
+        }
+        "lane" => "coalesce(json_extract(remote_asks.data, '$.lane'), '-')",
+        _ => "coalesce(json_extract(remote_asks.data, '$.kind'), '-')",
+    }
+}
+
+/// The other runners' asks that this machine mirrors, each revision once: when it was asked, the
+/// person's answer to it, whether it is the ask's open revision, and whether it is the last one.
+const REMOTE_REVISIONS: &str = "SELECT remote_asks.data,
+       json_extract(revision.value, '$.at') AS asked,
+       CASE WHEN {answerer} THEN json_extract(revision.value, '$.answered_at') END AS answered,
+       revision.key = json_array_length(remote_asks.data, '$.revisions') - 1 AS last
+     FROM remote_asks, json_each(remote_asks.data, '$.revisions') AS revision
+     WHERE remote_asks.runner IS NOT (SELECT name FROM runner)";
+
+/// The person's answers and dismissals on other runners' asks up to `until`, from their posts.
+fn remote_acts(db: &Connection, until: &str, by: &str) -> rusqlite::Result<Vec<Act>> {
+    let revisions = REMOTE_REVISIONS.replace(
+        "{answerer}",
+        &person("json_extract(remote_asks.data, '$.answered_by')"),
+    );
+    let mut statement = db.prepare(&format!(
+        "WITH revisions AS ({revisions}),
+         acts AS (
+           SELECT answered AS time, data FROM revisions WHERE answered IS NOT NULL
+           UNION ALL SELECT json_extract(data, '$.withdrawn_at'), data FROM revisions
+             WHERE last AND json_extract(data, '$.withdrawn_reason') = 'dismissed')
+         SELECT {time}, {key} FROM acts AS remote_asks
+         WHERE julianday(remote_asks.time) <= julianday(?1) ORDER BY 1",
+        time = ms("remote_asks.time"),
+        key = remote_key(by),
+    ))?;
+    statement
+        .query_map([until], |row| {
+            Ok(Act {
+                at: row.get(0)?,
+                key: row.get(1)?,
+                task: None,
+            })
+        })?
+        .collect()
+}
+
+/// Each revision of another runner's ask asked in `window`, and the person's answer to it, or the
+/// dismissal of its last revision, up to `until`. One no act ended is kept only while it is open.
+fn remote_waits(db: &Connection, window: &Window, by: &str) -> rusqlite::Result<Vec<Wait>> {
+    let revisions = REMOTE_REVISIONS.replace(
+        "{answerer}",
+        &person("json_extract(remote_asks.data, '$.answered_by')"),
+    );
+    let mut statement = db.prepare(&format!(
+        "WITH revisions AS ({revisions})
+         SELECT {asked}, CASE WHEN julianday(acted) <= julianday(?2) THEN {acted} END, open, {key}
+         FROM (SELECT data, asked, coalesce(answered, CASE WHEN last
+             AND json_extract(data, '$.withdrawn_reason') = 'dismissed'
+             THEN json_extract(data, '$.withdrawn_at') END) AS acted,
+           last AND json_extract(data, '$.state') = 'open' AS open
+           FROM revisions) AS remote_asks
+         WHERE julianday(asked) >= julianday(?1) AND julianday(asked) < julianday(?2)
+         ORDER BY 1",
+        asked = ms("asked"),
+        acted = ms("acted"),
+        key = remote_key(by),
+    ))?;
+    let rows = statement.query_map([&window.start, &window.until], |row| {
+        Ok((
+            Wait {
+                asked: row.get(0)?,
+                acted: row.get(1)?,
+                key: row.get(3)?,
+            },
+            row.get::<_, bool>(2)?,
+        ))
+    })?;
+    let mut waits = Vec::new();
+    for row in rows {
+        let (wait, open) = row?;
+        if wait.acted.is_some() || open {
+            waits.push(wait);
+        }
+    }
+    Ok(waits)
+}
+
 /// Each revision of an ask asked in `window`, and the person's first act on it up to `until`: its
 /// answer, its dismissal, or a snooze before the next revision. A revision that no act ended is
 /// kept only while it is the ask's open revision.
@@ -366,8 +458,20 @@ pub fn attention(db: &Connection, window: &Window, by: &str) -> Result<Attention
         until: window.until.clone(),
         start,
         by: by.to_owned(),
-        acts: acts(db, &window.until, key).map_err(error)?,
-        waits: waits(db, window, key).map_err(error)?,
+        acts: acts(db, &window.until, key)
+            .and_then(|mut acts| {
+                acts.extend(remote_acts(db, &window.until, by)?);
+                acts.sort_by_key(|act| act.at);
+                Ok(acts)
+            })
+            .map_err(error)?,
+        waits: waits(db, window, key)
+            .and_then(|mut waits| {
+                waits.extend(remote_waits(db, window, by)?);
+                waits.sort_by_key(|wait| wait.asked);
+                Ok(waits)
+            })
+            .map_err(error)?,
         noop: noops(db, &tasks).map_err(error)?,
         tasks,
         merges,

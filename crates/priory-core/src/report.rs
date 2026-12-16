@@ -455,14 +455,17 @@ pub fn window(db: &Connection, since: Option<&str>, now: &str) -> Result<Window,
     }
 }
 
-/// The merges of pull requests a task owns or owned the head branch of, each at its first merged
-/// close, as the `merged` table of a `WITH` clause.
+/// The merges of pull requests a task of this machine or, as their runners said, of another runner
+/// owns or owned the head branch of, each once at its first merged close, as the `merged` table of a
+/// `WITH` clause.
 const MERGED: &str = "WITH merged AS (
-  SELECT min(strftime('%Y-%m-%dT%H:%M:%fZ', time)) AS time FROM inbox
-  WHERE type = 'github.pull_request.closed' AND json_extract(data, '$.merged') = 1
-  AND EXISTS (SELECT 1 FROM owns WHERE owns.resource IN ('github:' || inbox.subject,
-    'github:' || json_extract(inbox.data, '$.repo') || '@'
-      || json_extract(inbox.data, '$.head_branch')))
+  SELECT min(time) AS time FROM (
+    SELECT subject, strftime('%Y-%m-%dT%H:%M:%fZ', time) AS time FROM inbox
+    WHERE type = 'github.pull_request.closed' AND json_extract(data, '$.merged') = 1
+    AND EXISTS (SELECT 1 FROM owns WHERE owns.resource IN ('github:' || inbox.subject,
+      'github:' || json_extract(inbox.data, '$.repo') || '@'
+        || json_extract(inbox.data, '$.head_branch')))
+    UNION ALL SELECT pull_request, strftime('%Y-%m-%dT%H:%M:%fZ', time) FROM remote_merges)
   GROUP BY subject)";
 
 /// The costs of model steps, handler calls and summarizer calls in `window` and the one before

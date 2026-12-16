@@ -19,7 +19,10 @@ use std::collections::BTreeMap;
 use uuid::Uuid;
 
 mod costs;
+mod posts;
 mod settled;
+
+pub(crate) use posts::{remote_runs, remote_tasks_in};
 
 pub(crate) use settled::served;
 
@@ -142,7 +145,9 @@ pub(crate) fn view(
 }
 
 /// The messages that name the runner they come from or go to, refused for a runner without a file.
-const NAMED: [&str; 13] = [
+const NAMED: [&str; 15] = [
+    intake::RUN_POSTED,
+    intake::PR_MERGED,
     ALIVE,
     HELD,
     POSTED,
@@ -211,6 +216,23 @@ pub(crate) fn handle(
                 ],
             )?;
             renew(tx, text("runner"), message.time)?;
+            // A build before held states sends none: another runner's task then shows no state.
+            if text("runner") != me && message.data.get("state").is_some() {
+                tx.execute(
+                    "INSERT INTO claim_holds (key, runner, state, step, changed)
+                     SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS
+                       (SELECT 1 FROM claims WHERE key = ?1 AND runner = ?2)
+                     ON CONFLICT (key) DO UPDATE SET runner = excluded.runner,
+                       state = excluded.state, step = excluded.step, changed = excluded.changed",
+                    params![
+                        text("key"),
+                        text("runner"),
+                        message.data["state"].as_str(),
+                        message.data["step"].as_str(),
+                        message.data["changed"].as_str(),
+                    ],
+                )?;
+            }
             // A build before held specs sends none: its key's hold stays unknown.
             if let Some(spec) = message.data.get("spec") {
                 tx.execute(
@@ -236,6 +258,16 @@ pub(crate) fn handle(
         }
         // `priory costs` reads every cost row of the inbox, whatever its outcome.
         intake::STEP_COST => "noted",
+        intake::RUN_POSTED => {
+            if text("runner") != me {
+                posts::mirror_run(tx, message)?;
+            }
+            "noted"
+        }
+        intake::PR_MERGED => {
+            posts::mirror_merge(tx, message)?;
+            "noted"
+        }
         POSTED => {
             if text("runner") != me {
                 mirror(tx, message)?;
@@ -1597,6 +1629,8 @@ pub(crate) fn tick(
     let tx = db.transaction()?;
     settled::backfill(&tx, me)?;
     costs::backfill(&tx, me)?;
+    posts::runs(&tx, me)?;
+    posts::merges(&tx, me)?;
     let minute = now.as_second().div_euclid(60);
     if *said != Some(minute) {
         let alive = stamped(
@@ -1611,16 +1645,19 @@ pub(crate) fn tick(
             "SELECT claims.key, tasks.state,
                EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id), claims.published,
                tasks.generation, claims.published_generation, tasks.id, claims.hold,
-               claims.generation IS claims.published_generation,
-               (SELECT published FROM claim_holds WHERE claim_holds.key = claims.key)
+               claims.generation IS claims.published_generation, said.published,
+               tasks.step, tasks.changed, said.state, said.step,
+               tasks.changed >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-7 days')
              FROM claims JOIN tasks ON tasks.id =
                (SELECT max(id) FROM tasks WHERE tasks.key = claims.key)
+               LEFT JOIN claim_holds AS said ON said.key = claims.key
              WHERE claims.runner = ?1",
         )?
         .query_map([me], |row| {
+            let state = row.get::<_, String>(1)?;
             Ok((
                 row.get::<_, String>(0)?,
-                hold(&row.get::<_, String>(1)?, row.get(2)?),
+                hold(&state, row.get(2)?),
                 row.get::<_, Option<String>>(3)?,
                 row.get::<_, i64>(4)?,
                 row.get::<_, Option<i64>>(5)?,
@@ -1628,12 +1665,30 @@ pub(crate) fn tick(
                 row.get::<_, String>(7)?,
                 row.get::<_, bool>(8)?,
                 row.get::<_, Option<String>>(9)?,
+                Said {
+                    state,
+                    step: row.get(10)?,
+                    changed: row.get(11)?,
+                    said_state: row.get(12)?,
+                    said_step: row.get(13)?,
+                    recent: row.get::<_, Option<bool>>(14)?.unwrap_or(false),
+                },
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     post(&tx, me, now)?;
-    for (key, hold, published, generation, said_generation, task, logged, current, said_spec) in
-        changed
+    for (
+        key,
+        hold,
+        published,
+        generation,
+        said_generation,
+        task,
+        logged,
+        current,
+        said_spec,
+        said,
+    ) in changed
     {
         // Nothing may follow a `waiting` that gives a kept key back before it is read.
         if logged == "kept" && published.as_deref() == Some("waiting") {
@@ -1661,12 +1716,14 @@ pub(crate) fn tick(
             && spec
                 .as_ref()
                 .is_none_or(|spec| said_spec.as_deref() == Some(spec.to_string().as_str()))
+            && said.unchanged(hold)
         {
             continue;
         }
         let spec = spec.unwrap_or(Value::Null);
         let held = json!({
             "key": key, "runner": me, "hold": hold.as_str(), "generation": generation, "spec": spec,
+            "state": said.state, "step": said.step, "changed": said.changed,
         });
         send(&tx, &Message::new(HELD, held).subject(&key).time(now))?;
         tx.execute(
@@ -1674,9 +1731,10 @@ pub(crate) fn tick(
             params![key, hold.as_str(), generation],
         )?;
         tx.execute(
-            "INSERT INTO claim_holds (key, published) VALUES (?1, ?2)
-             ON CONFLICT (key) DO UPDATE SET published = excluded.published",
-            params![key, spec.to_string()],
+            "INSERT INTO claim_holds (key, published, state, step) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (key) DO UPDATE SET published = excluded.published,
+               state = excluded.state, step = excluded.step",
+            params![key, spec.to_string(), said.state, said.step],
         )?;
     }
     tx.commit()?;
@@ -2150,11 +2208,16 @@ fn request_title(request: &str) -> String {
 }
 
 /// In a factory of several runners, names this runner and each task's hold on `tasks`, and adds
-/// each task another runner holds, from its claim: its key, runner, hold, generation and the
-/// request's workflow, band, lane and TL;DR. Their owner keeps their state, steps and runs, so `id`
-/// and `state` are null. A key whose task ended is left out, since its owner holds it no more.
+/// each task another runner holds, from its claim: its key, runner, hold, generation, the state and
+/// step its held message said, and the request's workflow, band, lane and TL;DR. Their owner keeps
+/// their runs, so `id` is null, and `state` is null from a build that sends none. A task that ended
+/// shows when its runner said so and it ended since `since`, or with no `since`.
 /// Every row lists the actions sent to it from any machine, with what became of each.
-pub(crate) fn with_remote_tasks(db: &Connection, tasks: &mut Value) -> rusqlite::Result<()> {
+pub(crate) fn with_remote_tasks(
+    db: &Connection,
+    tasks: &mut Value,
+    since: Option<&str>,
+) -> rusqlite::Result<()> {
     let (Some(me), Some(list)) = (me(db)?, tasks.as_array_mut()) else {
         return Ok(());
     };
@@ -2178,17 +2241,21 @@ pub(crate) fn with_remote_tasks(db: &Connection, tasks: &mut Value) -> rusqlite:
     }
     let mut remote = db
         .prepare(&format!(
-            "SELECT claims.key, claims.runner, claims.hold, claim.time,
+            "SELECT claims.key, claims.runner, claims.hold, coalesce(said.changed, claim.time),
                json_extract(request.data, '$.workflow'), json_extract(request.data, '$.band'),
                json_extract(request.data, '$.lane'), {title},
-               claims.generation, coalesce(json_extract(request.data, '$.labels'), '{{}}')
+               claims.generation, coalesce(json_extract(request.data, '$.labels'), '{{}}'),
+               said.state, said.step
              FROM claims LEFT JOIN inbox AS claim ON claim.seq = claims.won
                LEFT JOIN inbox AS request ON request.id = claims.request
-             WHERE claims.runner != ?1 AND claims.hold != 'ended'
+               LEFT JOIN claim_holds AS said ON said.key = claims.key
+                 AND said.runner = claims.runner
+             WHERE claims.runner != ?1 AND (claims.hold != 'ended' OR (said.state IS NOT NULL
+               AND (?2 IS NULL OR julianday(said.changed) >= julianday(?2))))
              ORDER BY claim.seq, claims.key",
             title = request_title("request")
         ))?
-        .query_map([&me], |row| {
+        .query_map(params![&me, since], |row| {
             Ok((
                 row.get::<_, String>(1)?,
                 json!({
@@ -2201,7 +2268,8 @@ pub(crate) fn with_remote_tasks(db: &Connection, tasks: &mut Value) -> rusqlite:
                     "generation": row.get::<_, Option<i64>>(8)?,
                     "labels": serde_json::from_str::<Value>(&row.get::<_, String>(9)?)
                         .unwrap_or_default(),
-                    "state": null, "step": null,
+                    "state": row.get::<_, Option<String>>(10)?,
+                    "step": row.get::<_, Option<String>>(11)?,
                 }),
             ))
         })?
@@ -2593,6 +2661,34 @@ pub(crate) fn hold(state: &str, started: bool) -> Hold {
     }
 }
 
+/// A task's state and step now, and what its runner last said of them on the log.
+struct Said {
+    state: String,
+    step: Option<String>,
+    changed: Option<String>,
+    said_state: Option<String>,
+    said_step: Option<String>,
+    /// Whether the task changed in the last 7 days.
+    recent: bool,
+}
+
+impl Said {
+    /// Whether the log already has the task's state and step. An ended task's step stays as it was
+    /// said, and one that ended before held states is said again only when it ended this week.
+    fn unchanged(&self, hold: Hold) -> bool {
+        match hold {
+            Hold::Ended => self
+                .said_state
+                .as_deref()
+                .map_or(!self.recent, |said| said == self.state),
+            _ => {
+                self.said_state.as_deref() == Some(self.state.as_str())
+                    && self.said_step == self.step
+            }
+        }
+    }
+}
+
 /// A key's owner, as the log says at a claim's place in it.
 pub(crate) struct Owner<'a> {
     pub(crate) runner: &'a str,
@@ -2849,7 +2945,7 @@ mod tests {
         held("cli:bare", json!({}));
 
         let mut tasks = json!([]);
-        with_remote_tasks(&db, &mut tasks).unwrap();
+        with_remote_tasks(&db, &mut tasks, None).unwrap();
 
         let titles: Vec<_> = tasks
             .as_array()

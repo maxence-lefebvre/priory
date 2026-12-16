@@ -1224,6 +1224,16 @@ pub struct TaskHeld {
     /// The task's open hold, null when it has none. A runner given the task holds it so. A build
     /// before it sends none, and the runner given its task then holds it as its request says.
     pub spec: Option<HeldSpec>,
+    /// The task's state, such as `running`, `asleep` or `done`. A build before it sends none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    /// The task's step. Left out before its first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    /// When the task's state last changed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("format" = "date-time"))]
+    pub changed: Option<String>,
 }
 
 /// A task's open hold, as the runner it moves to takes it.
@@ -1389,6 +1399,53 @@ pub struct StepCost {
     pub lane: Option<String>,
     /// The record's tokens, or null when it has none.
     pub tokens: Option<CostTokens>,
+}
+
+/// A runner posts one of its runs as it starts and again as it ends, so every machine lists it.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunPosted {
+    /// The runner that started the run.
+    pub runner: String,
+    /// The run's id on that runner.
+    pub run: i64,
+    /// The task's key.
+    pub key: String,
+    /// The task's title.
+    pub title: Option<String>,
+    /// The step the run works on.
+    pub step: String,
+    /// The run's agent.
+    pub agent: Option<String>,
+    /// When the run started.
+    #[schemars(extend("format" = "date-time"))]
+    pub started: String,
+    /// When the run ended, null while it is live.
+    pub ended: Option<String>,
+    /// How the run ended, such as `exited`, null while it is live.
+    pub end: Option<String>,
+    /// Its result's outcome.
+    pub outcome: Option<String>,
+    /// The model its step's end recorded.
+    pub model: Option<String>,
+    /// The tokens its step's end recorded.
+    pub tokens: Option<CostTokens>,
+}
+
+/// A runner says a pull request that one of its tasks owned merged, so every machine counts the
+/// merge.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PrMerged {
+    /// The runner whose task owned the pull request.
+    pub runner: String,
+    /// The task's key.
+    pub key: Option<String>,
+    /// The pull request, such as `owner/name#7`.
+    pub pull_request: String,
+    /// When it merged.
+    #[schemars(extend("format" = "date-time"))]
+    pub time: String,
 }
 
 /// The tokens of a priced record.

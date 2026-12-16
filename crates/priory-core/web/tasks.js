@@ -83,12 +83,24 @@ export function runnerLine(shown, ago, now = Date.now()) {
  * kept task also takes Say. Its runner refuses what does not fit. @param {any} task @returns {string[]}
  */
 export function remoteActs(task) {
-  if (task.id != null || !task.runner) return [];
+  if (task.id != null || !task.runner || task.hold === "ended" || ENDED.includes(task.state)) return [];
   return task.hold === "kept" ? ["resume", "cancel", "release"] : ["cancel"];
 }
 
 /** Another runner's task's id in `/api/tasks/{id}/{act}`: its runner and key, percent-encoded. @param {any} task */
 export const remoteId = (task) => `${task.runner}:${encodeURIComponent(task.key)}`;
+
+/**
+ * Where a row of task `id` and `key` opens: its own page, or for another runner's task, which has no
+ * id here, the Tasks list searched for its key. @param {number | null | undefined} id @param {string} key
+ */
+export const taskHref = (id, key) => (id != null ? `/tasks/${id}` : `/tasks?q=${encodeURIComponent(taskLabel(key))}`);
+
+/** A React key for a task row of this runner or another. @param {any} task */
+export const rowKey = (task) => task.id ?? remoteId(task);
+
+/** A React key for a run row of this runner or another. @param {any} run */
+export const runKey = (run) => (run.runner && run.task == null ? `${run.runner}:${run.run}` : run.run);
 
 /**
  * What became of the newest action sent to another runner's task: pending, refused with why, or

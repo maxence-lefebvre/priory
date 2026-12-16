@@ -26,7 +26,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176, SCHEMA_177,
     SCHEMA_178, SCHEMA_179, SCHEMA_180, SCHEMA_181, SCHEMA_182, SCHEMA_183, SCHEMA_184, SCHEMA_185,
     SCHEMA_186, SCHEMA_187, SCHEMA_188, SCHEMA_189, SCHEMA_190, SCHEMA_191, SCHEMA_192, SCHEMA_193,
-    SCHEMA_194, SCHEMA_195,
+    SCHEMA_194, SCHEMA_195, SCHEMA_196,
 ];
 
 /// What a migration does to the releases before it.
@@ -195,6 +195,9 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 195 only adds `grant_runs`: a release before it counts every held grant in full, as before.
     Kind::Additive,
+    // 196 mirrors other runners' task states, runs and merges from the log: a release before it
+    // would leave them behind.
+    Kind::Rebuild,
 ];
 
 /// The oldest schema that opens a file once the migrations `from` to `VERSION` ran on it, when
