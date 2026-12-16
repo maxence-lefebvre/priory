@@ -1,4 +1,5 @@
 // What the lists of rows draw around their rows: the panel, the facets and the older rows.
+import { placePick } from "../facets.js";
 import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { searchOf } from "../frame.js";
 import { go } from "../router.js";
@@ -30,7 +31,7 @@ const Facet = memo(function Facet({ view, picks, spec: [key, label, values, orde
   for (const item of items) for (const value of values(item)) counts.set(value, (counts.get(value) || 0) + 1);
   const offered = [...counts].sort(([a], [b]) => (order ? order().indexOf(a) - order().indexOf(b) : a.localeCompare(b)));
   return (
-    <details className="facet"><summary aria-label={`Filter by ${key}`}>{label}<Icon name="chevron-down" size="s13" /></summary>
+    <details className="facet" onToggle={placePick}><summary aria-label={`Filter by ${key}`}>{label}<Icon name="chevron-down" size="s13" /></summary>
       <div className="pick">{offered.map(([name, count]) => <a key={name} href={`${base}?view=${view}${facetQuery(others)}&${key}=${encodeURIComponent(name)}${kept}`}>{named(name)}<span className="num">{count}</span></a>)}</div></details>
   );
 });

@@ -1,6 +1,7 @@
 // Asks (DESIGN.md, Asks panel and Ask detail): the list by saved view and facets, an ask's detail in
 // the drawer or alone on a phone, and the answer sheet. The first tap on an option arms it, and a
 // second within ARM_MS sends it with the revision drawn. A draft outlives the page.
+import { placePick } from "../facets.js";
 import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -85,7 +86,7 @@ const Facet = memo(function Facet({ view, picks, spec: [key, label, values, orde
   for (const item of asks) for (const value of values(item)) counts.set(value, (counts.get(value) || 0) + 1);
   const offered = [...counts].sort(([a], [b]) => (order ? order().indexOf(a) - order().indexOf(b) : a.localeCompare(b)));
   return (
-    <details className="facet"><summary aria-label={`Filter by ${key}`}>{label}<Icon name="chevron-down" size="s13" /></summary>
+    <details className="facet" onToggle={placePick}><summary aria-label={`Filter by ${key}`}>{label}<Icon name="chevron-down" size="s13" /></summary>
       <div className="pick">{offered.map(([name, count]) => <a key={name} href={`/asks?view=${view}${facetQuery(others)}&${key}=${encodeURIComponent(name)}`}>{named(name)}<span className="num">{count}</span></a>)}</div></details>
   );
 });
