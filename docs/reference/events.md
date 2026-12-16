@@ -1430,9 +1430,10 @@ Runners hold their leases across a gap in these, as
 | ----- | ---- | ------- |
 | `diocese` | string | The diocese's machine, named by its hostname |
 | `pushes` | boolean | The diocese serves the web view, a browser subscribes there, and it sends ask notifications, so a runner sends none for its asks while it hears the diocese. A reader takes a message without it as false |
+| `pushes_notes` | boolean | The diocese also sends the notifications of runners' notes, so a runner sends none for its own notes while it hears the diocese. A reader takes a message without it as false, and keeps sending its notes |
 
 ```json
-{ "diocese": "diocese", "pushes": true }
+{ "diocese": "diocese", "pushes": true, "pushes_notes": true }
 ```
 
 ### `priory.ask.answered`

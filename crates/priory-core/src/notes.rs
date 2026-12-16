@@ -59,7 +59,7 @@ pub(crate) fn tool(
         }
     }
     let data = json!({ "line": line(&title, text.as_deref()), "title": title, "text": text, "task": run.task });
-    let seq = store(&tx, &at, &data)?;
+    let seq = store(&tx, &at, &data, true)?;
     if let Some(me) = runner {
         let key: String =
             tx.query_row("SELECT key FROM tasks WHERE id = ?1", [run.task], |row| {
@@ -122,25 +122,28 @@ fn line(title: &str, text: Option<&str>) -> String {
     line.chars().take(LINE_MAX).collect()
 }
 
-/// Stores a note and queues its notification while a browser subscribes.
-fn store(tx: &Transaction, at: &str, data: &Value) -> rusqlite::Result<i64> {
+/// Stores a note and, when `push`, queues its notification while a browser subscribes.
+fn store(tx: &Transaction, at: &str, data: &Value, push: bool) -> rusqlite::Result<i64> {
     tx.execute(
         "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
          VALUES (lower(hex(randomblob(16))), ?1, ?2, ?3, ?4, '[]', 'report')",
         params![REPORT, SOURCE, at, data.to_string()],
     )?;
     let seq = tx.last_insert_rowid();
-    tx.execute(
-        "INSERT INTO push_queue (kind, item, state) SELECT 'alarm', ?1, 'notify'
-         WHERE EXISTS (SELECT 1 FROM push_subscriptions)",
-        [seq],
-    )?;
+    if push {
+        tx.execute(
+            "INSERT INTO push_queue (kind, item, state) SELECT 'alarm', ?1, 'notify'
+             WHERE EXISTS (SELECT 1 FROM push_subscriptions)",
+            [seq],
+        )?;
+    }
     Ok(seq)
 }
 
 /// Keeps another runner's note as a report on this view-only machine's desk, which queues its
-/// notification here.
-pub(crate) fn mirror(tx: &Transaction, message: &Message) -> rusqlite::Result<()> {
+/// notification here at `now`. A note older than `GAP` came from a backlog after an outage, when
+/// its runner sent the notification itself: the desk keeps it, unpushed.
+pub(crate) fn mirror(tx: &Transaction, message: &Message, now: Timestamp) -> rusqlite::Result<()> {
     let data = &message.data;
     let (Some(runner), Some(key), Some(title)) = (
         data["runner"].as_str(),
@@ -154,12 +157,13 @@ pub(crate) fn mirror(tx: &Transaction, message: &Message) -> rusqlite::Result<()
     let line = line(&format!("task {key} on {runner}: {title}"), text);
     let at = message.time.strftime(AT).to_string();
     let data = json!({ "line": line, "title": title, "text": text, "runner": runner, "key": key });
-    store(tx, &at, &data)?;
+    let fresh = now.duration_since(message.time) <= crate::runners::GAP;
+    store(tx, &at, &data, fresh)?;
     Ok(())
 }
 
 /// The title and path of the notification of note `seq`, or none once a person read it. While a
-/// diocese sends notifications, a runner sends none for its own notes: the diocese sends them.
+/// diocese sends the notifications of notes, a runner sends none for its own: the diocese sends them.
 pub(crate) fn notice(
     db: &Connection,
     seq: i64,
@@ -168,7 +172,8 @@ pub(crate) fn notice(
     let note = db
         .query_row(
             "SELECT data ->> '$.title', data ->> '$.task', data ->> '$.runner' FROM inbox
-             WHERE seq = ?1 AND type = ?2 AND subject = ?3 AND read IS NULL",
+             WHERE seq = ?1 AND type = ?2 AND subject = ?3 AND read IS NULL
+             AND data ->> '$.title' IS NOT NULL",
             params![seq, REPORT, SOURCE],
             |row| {
                 Ok((
@@ -348,7 +353,7 @@ mod tests {
             .unwrap();
         let mut diocese = diocese;
         let tx = diocese.transaction().unwrap();
-        mirror(&tx, &message).unwrap();
+        mirror(&tx, &message, message.time).unwrap();
         tx.commit().unwrap();
         let queued = queued(&diocese);
         assert_eq!(queued.len(), 1);
@@ -357,5 +362,91 @@ mod tests {
             Some(("PR 7 is green".to_owned(), "/".to_owned())),
             "the diocese sends another runner's note while it sends asks"
         );
+    }
+
+    /// Notes the diocese's heartbeat a minute ago: it sends asks' notifications, and notes' when
+    /// `notes`.
+    fn diocese_beat(db: &Connection, notes: bool) {
+        db.execute_batch(
+            "INSERT INTO diocese (id, last, back) VALUES (1, unixepoch() - 60, 0);
+             INSERT INTO diocese_pushes (id, last) VALUES (1, unixepoch() - 60);",
+        )
+        .unwrap();
+        if notes {
+            db.execute(
+                "INSERT INTO diocese_notes (id, last) VALUES (1, unixepoch() - 60)",
+                [],
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn a_runner_sends_its_own_note_while_an_older_diocese_sends_only_asks() {
+        for (notes, sends) in [(false, true), (true, false)] {
+            let mut db = setup();
+            diocese_beat(&db, notes);
+            let call = Call {
+                tool: "notify".into(),
+                session: "s".into(),
+                arguments: json!({ "title": "PR 7 is green" }),
+            };
+            tool(&mut db, &call, Some("desktop"), NOW.parse().unwrap())
+                .unwrap()
+                .unwrap();
+            let (seq, _) = queued(&db)[0].clone();
+
+            let notice = notice(&db, seq, || crate::push::diocese_pushes_notes(&db)).unwrap();
+
+            assert_eq!(notice.is_some(), sends, "the diocese sends notes: {notes}");
+        }
+    }
+
+    #[test]
+    fn a_diocese_keeps_a_backlog_note_older_than_the_heartbeat_gap_unpushed() {
+        let mut diocese = setup();
+        let note = |minutes: i64| {
+            crate::runners::stamped(
+                NOTIFY_POSTED,
+                json!({ "runner": "desktop", "key": "cli:a", "title": format!("{minutes} ago") }),
+                &format!("notify/desktop/{minutes}"),
+            )
+            .time(NOW.parse::<Timestamp>().unwrap() - SignedDuration::from_mins(minutes))
+        };
+        let tx = diocese.transaction().unwrap();
+        let now = NOW.parse().unwrap();
+        mirror(&tx, &note(60), now).unwrap();
+        mirror(&tx, &note(1), now).unwrap();
+        tx.commit().unwrap();
+
+        let titles: Vec<_> = desk_reports(&diocese)
+            .iter()
+            .map(|report| report["title"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(titles.len(), 2, "the desk keeps both: {titles:?}");
+        let pushed: Vec<String> = queued(&diocese)
+            .iter()
+            .map(|(seq, _)| notice(&diocese, *seq, || Ok(true)).unwrap().unwrap().0)
+            .collect();
+        assert_eq!(pushed, ["1 ago"]);
+    }
+
+    #[test]
+    fn a_titleless_notify_report_shows_its_line_on_the_desk_and_pushes_nothing() {
+        let db = setup();
+        db.execute(
+            "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+             VALUES ('n', 'priory.report', 'notify', ?1, json_object('line', 'backup done'),
+               '[]', 'report')",
+            [NOW],
+        )
+        .unwrap();
+        let seq = db.last_insert_rowid();
+
+        let reports = desk_reports(&db);
+
+        assert_eq!(reports.len(), 1, "{reports:?}");
+        assert_eq!(reports[0]["title"], "backup done");
+        assert_eq!(notice(&db, seq, || Ok(false)).unwrap(), None);
     }
 }

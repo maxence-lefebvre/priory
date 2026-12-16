@@ -14,6 +14,8 @@ const TITLE: usize = 120;
 pub(crate) struct Desktop {
     running: Vec<Child>,
     missing: bool,
+    /// The program run in place of `notify-send`, for a test.
+    program: Option<&'static str>,
 }
 
 /// Runs `notify-send` once for the desk's next item, when it is an ask or an alarm not told yet,
@@ -64,6 +66,7 @@ fn notes(db: &Connection, desktop: &mut Desktop, quiet: bool) -> rusqlite::Resul
         .prepare(
             "SELECT seq, data ->> '$.title' FROM inbox
              WHERE type = ?1 AND subject = ?2 AND read IS NULL AND data ->> '$.runner' IS NULL
+             AND data ->> '$.title' IS NOT NULL
              AND NOT EXISTS (SELECT 1 FROM notified
                WHERE notified.kind = ?2 AND notified.item = CAST(inbox.seq AS TEXT))
              ORDER BY seq",
@@ -73,11 +76,17 @@ fn notes(db: &Connection, desktop: &mut Desktop, quiet: bool) -> rusqlite::Resul
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for (seq, title) in untold {
+        let item = seq.to_string();
         db.execute(
             "INSERT OR IGNORE INTO notified (kind, item) VALUES (?1, ?2)",
-            [crate::notes::SOURCE, &seq.to_string()],
+            [crate::notes::SOURCE, &item],
         )?;
         if !quiet && let Err(error) = send(desktop, &title) {
+            // A launch that failed told nobody: forget the note so a fixed `notify-send` tells it.
+            db.execute(
+                "DELETE FROM notified WHERE kind = ?1 AND item = ?2",
+                [crate::notes::SOURCE, &item],
+            )?;
             log(desktop, &error);
         }
     }
@@ -87,7 +96,7 @@ fn notes(db: &Connection, desktop: &mut Desktop, quiet: bool) -> rusqlite::Resul
 fn send(desktop: &mut Desktop, title: &str) -> std::io::Result<()> {
     let title: String = title.chars().take(TITLE).collect();
     // `--` keeps a title that starts with `-` from reading as an option.
-    let child = Command::new("notify-send")
+    let child = Command::new(desktop.program.unwrap_or("notify-send"))
         .args(["--", &title])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -168,5 +177,59 @@ mod tests {
             )
             .unwrap();
         assert_eq!(told, 1, "the quiet note never tells later");
+    }
+
+    fn told(db: &Connection) -> i64 {
+        db.query_row(
+            "SELECT count(*) FROM notified WHERE kind = 'notify'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_note_whose_notify_send_fails_is_told_once_it_runs() {
+        let db = crate::state::memory();
+        db.execute(
+            "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+             VALUES ('n', 'priory.report', 'notify', '2026-12-16T10:00:00Z',
+               json_object('line', 'PR 7 is green', 'title', 'PR 7 is green', 'task', 1),
+               '[]', 'report')",
+            [],
+        )
+        .unwrap();
+        let mut desktop = Desktop {
+            program: Some("/nonexistent/notify-send"),
+            ..Desktop::default()
+        };
+
+        tick(&db, &mut desktop, &[]).unwrap();
+
+        assert_eq!(told(&db), 0, "a failed launch keeps the note untold");
+        desktop.program = Some("true");
+        tick(&db, &mut desktop, &[]).unwrap();
+        assert_eq!(told(&db), 1);
+        assert_eq!(desktop.running.len(), 1);
+    }
+
+    #[test]
+    fn a_titleless_notify_report_from_before_the_tool_tells_nothing_and_stops_nothing() {
+        let db = crate::state::memory();
+        db.execute(
+            "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+             VALUES ('n', 'priory.report', 'notify', '2026-12-16T10:00:00Z',
+               json_object('line', 'backup done'), '[]', 'report')",
+            [],
+        )
+        .unwrap();
+        let mut desktop = Desktop {
+            program: Some("true"),
+            ..Desktop::default()
+        };
+
+        tick(&db, &mut desktop, &[]).unwrap();
+
+        assert_eq!(told(&db), 0);
     }
 }

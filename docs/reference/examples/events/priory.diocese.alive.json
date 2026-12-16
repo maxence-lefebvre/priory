@@ -5,7 +5,8 @@
   "time": "2026-11-21T10:00:00Z",
   "data": {
     "diocese": "diocese",
-    "pushes": true
+    "pushes": true,
+    "pushes_notes": true
   },
   "links": []
 }

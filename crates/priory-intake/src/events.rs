@@ -1478,6 +1478,10 @@ pub struct DioceseAlive {
     /// notifications, so runners send none for asks while it is heard. Absent means false.
     #[serde(default)]
     pub pushes: bool,
+    /// The diocese also sends the notifications of runners' notes, so a runner sends none for
+    /// its own notes while it is heard. Absent means false: an older diocese sends none.
+    #[serde(default)]
+    pub pushes_notes: bool,
 }
 
 /// A person answers an ask of another runner, with `priory answer RUNNER:ASK`. Only that runner

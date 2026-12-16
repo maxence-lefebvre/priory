@@ -261,9 +261,12 @@ not read their task states. A runner notifies for none of the asks it mirrors. E
 view-only daemon keeps each as a report and notifies for it once, as for an ask.
 
 Subscribe on the diocese only. While the diocese serves the web view and a browser subscribes there,
-its heartbeat says it sends ask notifications. Each runner that heard that heartbeat in the last 3
-minutes sends none for its own asks and notes, so a browser subscribed on both gets each ask and note once. A runner
-still sends its alarms. Since each runner decides when it sends, an ask queued as the diocese stops
+its heartbeat says it sends the notifications of asks and notes. Each runner that heard that
+heartbeat in the last 3 minutes sends none for its own asks and notes, so a browser subscribed on
+both gets each once. A diocese on a release before notes says it sends asks only, so each runner
+keeps sending its own notes. A note the diocese reads more than 3 minutes late, after an outage,
+stays on its desk without a notification, since its runner sent one. A runner still sends its
+alarms. Since each runner decides when it sends, an ask queued as the diocese stops
 or comes back within those 3 minutes can reach a browser twice, or not at all.
 
 ### Each notification

@@ -813,10 +813,11 @@ instead. A task run gets it; an investigator's run, `priory mcp --outside` and t
 | `title` | string | The news in one line of at most 120 characters. The notification shows only this |
 | `text` | string | Detail for the desk |
 
-The daemon stores the note as a report on the inbox, with `notify` as its source and the task as
-its link, so the desk lists it as a `report` row with the title. `priory inbox read SEQ` clears it.
-The note sends one notification with the title and the path of the task, never the text, under the
-browser's `ask` choice ([serve.md](../daemon/serve.md#notifications)). It never repeats, and
+The daemon stores the note as a report on the inbox, with `notify` as its source and the task's id
+in its data, so the desk lists it as a `report` row with the title and the task. `priory inbox read
+SEQ` clears it. The note sends one notification with the title, never the text, under the browser's
+`ask` choice ([serve.md](../daemon/serve.md#notifications)). The notification opens the task's
+page when the task's own machine sends it, and the desk when a diocese sends it for a runner. It never repeats, and
 `priory quiet` drops it unsent.
 
 The daemon refuses a title that is empty, longer than 120 characters or on two lines, and a second

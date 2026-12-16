@@ -721,7 +721,7 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
         })
         .transpose()?
     } else if state.as_deref() == Some("notify") {
-        crate::notes::notice(db, item, || diocese_pushes(db))?
+        crate::notes::notice(db, item, || diocese_pushes_notes(db))?
     } else if state.as_deref() == Some("cap") {
         // Gone once the cap's window ended or its spend fell back under it.
         db.query_row(
@@ -851,6 +851,17 @@ fn diocese_pushes(db: &Connection) -> rusqlite::Result<bool> {
     db.query_row(
         // The newest heartbeat said so, and came within `GAP`.
         "SELECT EXISTS (SELECT 1 FROM diocese JOIN diocese_pushes USING (last)
+           WHERE last > unixepoch() - ?1)",
+        [crate::runners::GAP.as_secs()],
+        |row| row.get(0),
+    )
+}
+
+/// Whether a diocese heard within `GAP` sends the notifications of notes, so this runner sends none
+/// for its own. An older diocese says it pushes asks but drops notes, so it does not count.
+pub(crate) fn diocese_pushes_notes(db: &Connection) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM diocese JOIN diocese_notes USING (last)
            WHERE last > unixepoch() - ?1)",
         [crate::runners::GAP.as_secs()],
         |row| row.get(0),

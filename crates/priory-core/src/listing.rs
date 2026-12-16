@@ -137,7 +137,8 @@ const DESK_TITLE: &str = concat!(
              THEN ' stay at their' ELSE ' stays at its' END || ' review limit'
            FROM review_limits WHERE review_limits.id = desk.id)
          WHEN desk.kind = 'report' AND desk.what LIKE 'notify: %'
-           THEN (SELECT data ->> '$.title' FROM inbox WHERE inbox.seq = desk.id)
+           THEN (SELECT coalesce(data ->> '$.title', data ->> '$.line') FROM inbox
+             WHERE inbox.seq = desk.id)
          WHEN desk.task IS NOT NULL THEN 'task '
            || (SELECT key FROM tasks WHERE tasks.id = desk.task) || ' ' || desk.kind
          WHEN desk.kind = 'report' AND desk.what LIKE 'intake: %' THEN 'the intake fails to poll '
