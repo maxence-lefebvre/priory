@@ -71,7 +71,7 @@ const NoTerminal = memo(function NoTerminal({ task }) {
     const live = last && !last.ended;
     return (
       <Section id="terminal" icon="terminal" title="Terminal" meta={live ? <StateWord state="running" /> : ""}>
-        <p className="note">{`This terminal runs on ${task.runner}. Its screen is not on the log, so this machine cannot show it. Open the task on ${task.runner}'s web view, or run `}<code>{"priory attach TASK --read-only"}</code>{` on ${task.runner}.`}</p>
+        <p className="note"><span>{`This terminal runs on ${task.runner}. Its screen is not on the log, so this machine cannot show it. Open the task on ${task.runner}'s web view, or run `}<code>{"priory attach TASK --read-only"}</code>{` on ${task.runner}.`}</span></p>
       </Section>
     );
   }
@@ -117,7 +117,8 @@ export function taskTabs(task, tasks, open, wide) {
   ].filter(Boolean);
 }
 
-const taskHeading = (task) => task.tldr || task.brief?.title || task.brief?.request?.split("\n")[0] || taskLabel(task.key);
+// Another runner's task holds its claim's `title` until its runner posts its story.
+const taskHeading = (task) => task.tldr || task.brief?.title || task.brief?.request?.split("\n")[0] || task.title || taskLabel(task.key);
 
 // The pinned head: state, key, step and title, then the tabs, which are in-page links.
 export const TaskHead = memo(function TaskHead({ task, tabs, lit }) {

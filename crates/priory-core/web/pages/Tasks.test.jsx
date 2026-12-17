@@ -43,7 +43,7 @@ const K = (name, all) => JSON.stringify(keyOf(name, { all: { asks: false, tasks:
 test("Tasks draws its views, facets and table rows as before React", (t) => {
   const html = draw(t, TasksList, { data: { [K("tasks")]: TASKS } });
   assert.match(html, /^<div class="list" role="region" aria-label="Tasks"><div class="lhead"><h1>Tasks<\/h1><\/div><nav class="views" aria-label="Saved views"><a href="\/tasks\?view=active" aria-current="true">Active<span class="num">3<\/span><\/a><a href="\/tasks\?view=running" aria-current="false">Running now<\/a><a href="\/tasks\?view=changed" aria-current="false">Changed<span class="num">0<\/span><\/a><a href="\/tasks\?view=blocked" aria-current="false">Blocked<span class="num">1<\/span><\/a><a href="\/tasks\?view=ended" aria-current="false">Ended<span class="num">4<\/span><\/a><label class="find"><svg[^>]*>.*?<\/svg><span class="sr">Search tasks<\/span><input type="search" data-search=""[^>]* placeholder="Search key, title, lane or step"[^>]*\/><kbd aria-hidden="true">\/<\/kbd><\/label><\/nav><div class="facets" aria-label="Facets"><details class="facet"><summary aria-label="Filter by state">State<svg/);
-  assert.match(html, /<div class="scroll"><table class="tbl tasks"><thead><tr><th>State<\/th><th>Task<\/th><th>Title<\/th><th>Workflow and step<\/th><th>Runner<\/th><th>Lane<\/th><th>Band<\/th><th class="r">Age<\/th><th class="go"><span class="sr">Open<\/span><\/th><\/tr><\/thead><tbody><tr data-href="\/tasks\/1"><td><span class="sti t-/);
+  assert.match(html, /<div class="scroll"><table class="tbl tasks"><thead><tr><th>State<\/th><th>Task<\/th><th>Title<\/th><th class="wf">Workflow and step<\/th><th class="runner">Runner<\/th><th class="lane">Lane<\/th><th class="band">Band<\/th><th class="r age">Age<\/th><th class="go"><span class="sr">Open<\/span><\/th><\/tr><\/thead><tbody><tr data-href="\/tasks\/1"><td><span class="sti t-/);
   assert.match(html, /<td class="mono"><a href="\/tasks\/1" title="task 1">ENG-1<\/a><\/td><td class="q full"><span class="line"><span>Ship &lt;it&gt;<\/span><\/span><\/td><td>build <span class="t3">implement<\/span><\/td><td><\/td><td>web<\/td><td>now<\/td><td class="r"><time[^>]*>[^<]*<\/time><\/td><td class="go"><svg/);
   // A task with no title says so, never its key twice. Its batch tag follows the title, outside the text the ellipsis cuts.
   assert.match(html, /<td class="q full"><span class="line"><span class="t3">No title yet<\/span><a class="tag" href="\/batches\/4"><svg[^>]*>.*?<\/svg>batch 4<\/a><\/span><span class="why t-[a-z]+">needs a key<\/span><\/td>/);
@@ -186,7 +186,7 @@ test("the Runner column names each row's runner, and when it was last seen only 
   const quiet = new Date(Date.now() - 2 * 3600000).toISOString();
   const tasks = [task(1, "running", { runner: "laptop" }), remote("cli:A-1", "desktop", { title: "One" }), remote("cli:B-1", "server", { title: "Two", last_seen: quiet })];
   const wide = draw(t, TasksList, { data: { [K("tasks")]: { revision: 1, older: 0, tasks } } });
-  assert.match(wide, /<th>Runner<\/th>/);
+  assert.match(wide, /<th class="runner">Runner<\/th>/);
   assert.match(wide, /<td>laptop<\/td>/, "this runner's own row");
   assert.match(wide, /<td>desktop<\/td>/, "a runner seen just now");
   assert.match(wide, /<td>server<span class="t-warn"> last seen 2 h ago<\/span><\/td>/);
@@ -194,7 +194,7 @@ test("the Runner column names each row's runner, and when it was last seen only 
   const phone = draw(t, TasksPage, { size: "compact", data: { [K("tasks")]: { revision: 1, older: 0, tasks } } });
   assert.match(phone, /<span class="l2 r">One<\/span><span class="l3"><span>desktop<\/span><span>web<\/span><\/span>/);
   const local = draw(t, TasksList, { data: { [K("tasks")]: { revision: 1, older: 0, tasks: [task(1, "running")] } } });
-  assert.ok(!local.includes("<th>Runner</th>"), "a factory of one runner has no Runner column");
+  assert.ok(!local.includes(">Runner</th>"), "a factory of one runner has no Runner column");
 });
 
 test("the search box follows Back and Forward while focused, and keeps the letters being typed", () => {

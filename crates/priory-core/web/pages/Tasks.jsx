@@ -130,7 +130,7 @@ function body({ data, runs, runsError, href, current }, wide) {
   const visit = current === "changed" ? visitLine(data.last_visit) : null;
   const line = visit ? <p className="note runners">{visit}</p> : null;
   const rows = wide
-    ? <>{line}<table className="tbl tasks"><thead><tr><th>State</th><th>Task</th><th>Title</th><th>Workflow and step</th>{runners ? <th>Runner</th> : null}<th>Lane</th><th>Band</th><th className="r">Age</th><th className="go"><span className="sr">Open</span></th></tr></thead><tbody>{list.map((task) => <TaskTableRow key={keyOf(task)} task={task} query={query} runners={runners} />)}<OlderRow listing="tasks" count={unloaded} wide columns={runners ? 9 : 8} /></tbody></table></>
+    ? <>{line}<table className="tbl tasks"><thead><tr><th>State</th><th>Task</th><th>Title</th><th className="wf">Workflow and step</th>{runners ? <th className="runner">Runner</th> : null}<th className="lane">Lane</th><th className="band">Band</th><th className="r age">Age</th><th className="go"><span className="sr">Open</span></th></tr></thead><tbody>{list.map((task) => <TaskTableRow key={keyOf(task)} task={task} query={query} runners={runners} />)}<OlderRow listing="tasks" count={unloaded} wide columns={runners ? 9 : 8} /></tbody></table></>
     : <>{line}{list.map((task) => <TaskListRow key={keyOf(task)} task={task} query={query} />)}<OlderRow listing="tasks" count={unloaded} /></>;
   return { head, rows };
 }
