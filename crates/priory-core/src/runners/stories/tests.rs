@@ -177,3 +177,70 @@ fn cut_stops_at_a_character_and_marks_the_cut() {
     cut(&mut short, 5);
     assert_eq!(short, json!({ "a": "short" }));
 }
+
+#[test]
+fn the_changed_tasks_look_up_each_issue_by_the_issue_index() {
+    let db = crate::state::memory();
+
+    let plan = crate::state::query_plan(&db, &changed());
+
+    assert!(
+        plan.contains("INDEX inbox_by_issue (<expr>=?)"),
+        "without it each claim reads the whole inbox:\n{plan}"
+    );
+}
+
+#[test]
+fn a_posted_tasks_events_are_looked_up_without_reading_the_whole_inbox() {
+    let db = crate::state::memory();
+
+    let plan = crate::state::query_plan(&db, crate::listing::TASK_INBOX);
+
+    assert!(plan.contains("INDEX inbox_by_task (task=?)"), "{plan}");
+    assert!(!plan.contains("SCAN inbox"), "{plan}");
+}
+
+/// A runner's state about the size that slowed 1.3.75: 200,000 inbox rows, 1 in 100 a Linear
+/// issue event, and 1,000 claims of this runner, 1 in 10 a Linear task, 1 in 20 still running.
+fn large() -> Connection {
+    let db = crate::state::memory();
+    db.execute_batch(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000)
+         INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+           SELECT i, CASE WHEN i % 10 = 0 THEN 'linear:ENG-' || i ELSE 'cli:task-' || i END,
+             'build', 'code', CASE WHEN i % 20 = 0 THEN 'running' ELSE 'done' END, 'cli', 'e' || i
+           FROM n;
+         INSERT INTO claims (key, runner, request) SELECT key, 'desktop', '{}' FROM tasks;
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200000)
+         INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+           SELECT 'e' || i,
+             CASE WHEN i % 100 = 0 THEN 'linear.issue.state_changed'
+               ELSE 'github.check_run.completed' END,
+             'owner/repo', '2026-12-01T00:00:00Z',
+             CASE WHEN i % 100 = 0 THEN json_object('issue', 'ENG-' || (i / 100 % 1000), 'to', 'Done')
+               ELSE json_object('repo', 'owner/repo', 'head_sha', 'sha' || i) END,
+             '[]', 'noted'
+           FROM n;",
+    )
+    .unwrap();
+    db
+}
+
+#[test]
+fn a_tick_over_200000_inbox_rows_and_1000_claims_takes_under_15_seconds() {
+    let mut db = large();
+    let now = "2026-12-17T08:00:00Z".parse().unwrap();
+
+    let started = std::time::Instant::now();
+    crate::runners::tick(&mut db, "desktop", &Default::default(), now, &mut None).unwrap();
+    let took = started.elapsed();
+
+    let posted: i64 = db
+        .query_row("SELECT count(*) FROM task_posts", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(
+        posted, CHUNK,
+        "the tick posted its first chunk of running tasks"
+    );
+    assert!(took.as_secs() < 15, "a tick took {took:?}");
+}
